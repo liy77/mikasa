@@ -366,8 +366,7 @@ impl Interpreter {
     }
 
     /// Marshals args into the wasm ABI, calls the export, and lifts the result
-    /// back to a [`Value`]. Scalars: `i64` / `bool` / `f64` (and `i32`/`f32`
-    /// at the wasm boundary).
+    /// back to a [`Value`]. Scalars plus `String` / `Vec<i64>` via ptr+len.
     fn call_wasm(
         &mut self,
         rt: &Rc<RefCell<crate::wasm::WasmRuntime>>,
@@ -382,10 +381,30 @@ impl Interpreter {
                 Value::Int(n) => wa.push(WasmArg::Int(*n)),
                 Value::Bool(b) => wa.push(WasmArg::Bool(*b)),
                 Value::Float(f) => wa.push(WasmArg::Float(*f)),
+                Value::Str(s) => wa.push(WasmArg::Str(s.clone())),
+                Value::Vec(items) => {
+                    let borrowed = items.borrow();
+                    let mut ints = Vec::with_capacity(borrowed.len());
+                    for it in borrowed.iter() {
+                        match it {
+                            Value::Int(n) => ints.push(*n),
+                            other => {
+                                return Err(RuntimeError::new(
+                                    format!(
+                                        "wasm call `{name}`: Vec args must be i64, got {}",
+                                        other.type_name()
+                                    ),
+                                    span,
+                                ))
+                            }
+                        }
+                    }
+                    wa.push(WasmArg::VecI64(ints));
+                }
                 other => {
                     return Err(RuntimeError::new(
                         format!(
-                            "wasm call `{name}`: only i64/bool/f64 args supported, got {}",
+                            "wasm call `{name}`: unsupported arg type {}",
                             other.type_name()
                         ),
                         span,
@@ -401,6 +420,10 @@ impl Interpreter {
             WasmRet::Unit => Value::Unit,
             WasmRet::Int(n) => Value::Int(n),
             WasmRet::Float(f) => Value::Float(f),
+            WasmRet::Str(s) => Value::Str(s),
+            WasmRet::VecI64(v) => {
+                Value::Vec(Rc::new(RefCell::new(v.into_iter().map(Value::Int).collect())))
+            }
         })
     }
 
@@ -473,9 +496,68 @@ impl Interpreter {
                 self.eval_unary(*op, v, expr.span)
             }
             ExprKind::Binary { op, lhs, rhs } => {
-                let l = self.eval_expr(lhs, env)?;
-                let r = self.eval_expr(rhs, env)?;
-                self.eval_binary(*op, l, r, expr.span)
+                // `&&` / `||` must short-circuit: do not evaluate `rhs` when
+                // the left side already decides the result (and reject
+                // non-bool left operands before touching the right).
+                match op {
+                    BinOp::And => {
+                        let l = self.eval_expr(lhs, env)?;
+                        match l.as_bool() {
+                            Some(false) => Ok(Value::Bool(false)),
+                            Some(true) => {
+                                let r = self.eval_expr(rhs, env)?;
+                                match r.as_bool() {
+                                    Some(b) => Ok(Value::Bool(b)),
+                                    None => Err(RuntimeError::new(
+                                        format!(
+                                            "operator And invalid for bool and {}",
+                                            r.type_name()
+                                        ),
+                                        expr.span,
+                                    )),
+                                }
+                            }
+                            None => Err(RuntimeError::new(
+                                format!(
+                                    "operator And invalid for {} and <rhs>",
+                                    l.type_name()
+                                ),
+                                lhs.span,
+                            )),
+                        }
+                    }
+                    BinOp::Or => {
+                        let l = self.eval_expr(lhs, env)?;
+                        match l.as_bool() {
+                            Some(true) => Ok(Value::Bool(true)),
+                            Some(false) => {
+                                let r = self.eval_expr(rhs, env)?;
+                                match r.as_bool() {
+                                    Some(b) => Ok(Value::Bool(b)),
+                                    None => Err(RuntimeError::new(
+                                        format!(
+                                            "operator Or invalid for bool and {}",
+                                            r.type_name()
+                                        ),
+                                        expr.span,
+                                    )),
+                                }
+                            }
+                            None => Err(RuntimeError::new(
+                                format!(
+                                    "operator Or invalid for {} and <rhs>",
+                                    l.type_name()
+                                ),
+                                lhs.span,
+                            )),
+                        }
+                    }
+                    _ => {
+                        let l = self.eval_expr(lhs, env)?;
+                        let r = self.eval_expr(rhs, env)?;
+                        self.eval_binary(*op, l, r, expr.span)
+                    }
+                }
             }
             ExprKind::Ternary { cond, then, els } => {
                 let c = self.eval_expr(cond, env)?;
@@ -2115,6 +2197,30 @@ mod tests {
         assert_eq!(eval("1 < 2"), Value::Bool(true));
         assert_eq!(eval("!false"), Value::Bool(true));
         assert_eq!(eval("true && false"), Value::Bool(false));
+    }
+
+    #[test]
+    fn and_or_short_circuit() {
+        // Right side must not run when left decides the result.
+        let and_skip = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\nfalse && bump()\nhits",
+        );
+        assert_eq!(and_skip, Value::Int(0), "&& must skip rhs when lhs is false");
+
+        let or_skip = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return false }\ntrue || bump()\nhits",
+        );
+        assert_eq!(or_skip, Value::Int(0), "|| must skip rhs when lhs is true");
+
+        let and_run = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\ntrue && bump()\nhits",
+        );
+        assert_eq!(and_run, Value::Int(1), "&& must eval rhs when lhs is true");
+
+        let or_run = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\nfalse || bump()\nhits",
+        );
+        assert_eq!(or_run, Value::Int(1), "|| must eval rhs when lhs is false");
     }
 
     fn eval_err(src: &str) -> Result<Value, RuntimeError> {

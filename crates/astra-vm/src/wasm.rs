@@ -8,17 +8,16 @@
 //! leaves cross into wasm. This keeps `.ast` / `.loy` portable — wasm is itself
 //! a platform-independent bytecode.
 //!
-//! **Supported ABI (scalars):** `i64` / `i32` / `bool` / `f64` (and narrower
-//! integer widths widened at the boundary). The `.rs` may export
-//! `#[no_mangle] pub extern "C"` directly, **or** declare ordinary
-//! `pub fn` — Astra auto-generates an export-wrapper cdylib so idiomatic Rust
-//! modules work from `.mika` without the `extern "C"` boilerplate.
+//! **Supported ABI:** scalars (`i64` / `i32` / `bool` / `f64`) **and** UTF-8
+//! strings / `Vec<i64>` via guest linear memory (`ptr` + `len`). The `.rs` may
+//! export `#[no_mangle] pub extern "C"` directly, **or** declare ordinary
+//! `pub fn` — Astra auto-generates an export-wrapper cdylib (with a tiny bump
+//! allocator) so idiomatic Rust modules work from `.mika`.
 //!
-//! Richer types (strings/`Vec`/structs via WASI + alloc ABI) are the next phase
-//! — see `docs/superpowers/specs/2026-06-22-alloy-wasm-interop-design.md`.
+//! Spec: `docs/superpowers/specs/2026-06-22-alloy-wasm-interop-design.md`.
 
 use std::path::{Path, PathBuf};
-use wasmi::{Engine, Instance, Linker, Module, Store, Val, ValType, F32, F64};
+use wasmi::{Engine, Instance, Linker, Memory, Module, Store, Val, ValType, F32, F64};
 
 /// A compiled+instantiated `.rs` module, ready to call.
 pub struct WasmRuntime {
@@ -53,6 +52,49 @@ impl WasmRuntime {
         Ok(Self { store, instance })
     }
 
+    fn memory(&mut self) -> Result<Memory, String> {
+        self.instance
+            .get_memory(&self.store, "memory")
+            .ok_or_else(|| "wasm module has no exported `memory`".to_string())
+    }
+
+    /// Write bytes into guest memory via `__astra_alloc` (or at offset 64 as fallback).
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(i32, i32), String> {
+        let len = bytes.len() as i32;
+        let ptr = if self.exports("__astra_alloc") {
+            self.call_i64("__astra_alloc", &[len as i64])? as i32
+        } else {
+            64
+        };
+        let mem = self.memory()?;
+        let data = mem.data_mut(&mut self.store);
+        let start = ptr as usize;
+        let end = start + bytes.len();
+        if end > data.len() {
+            return Err(format!(
+                "wasm memory too small for write ({end} > {})",
+                data.len()
+            ));
+        }
+        data[start..end].copy_from_slice(bytes);
+        Ok((ptr, len))
+    }
+
+    /// Read `len` bytes from guest memory at `ptr`.
+    pub fn read_bytes(&mut self, ptr: i32, len: i32) -> Result<Vec<u8>, String> {
+        let mem = self.memory()?;
+        let data = mem.data(&self.store);
+        let start = ptr as usize;
+        let end = start + len as usize;
+        if end > data.len() {
+            return Err(format!(
+                "wasm memory read OOB ({end} > {})",
+                data.len()
+            ));
+        }
+        Ok(data[start..end].to_vec())
+    }
+
     /// `true` if the module exports a callable function named `name`.
     pub fn exports(&self, name: &str) -> bool {
         self.instance.get_func(&self.store, name).is_some()
@@ -75,29 +117,80 @@ impl WasmRuntime {
         }
     }
 
-    /// Calls an export, marshaling host scalars to the export's declared
-    /// param types and lifting the result.
+    /// Calls an export, marshaling host args (scalars / strings / int vecs)
+    /// to the export's declared param types and lifting the result.
     pub fn call(&mut self, name: &str, args: &[WasmArg]) -> Result<WasmRet, String> {
         let func = self
             .instance
             .get_func(&self.store, name)
             .ok_or_else(|| format!("wasm export `{name}` not found"))?;
         let ty = func.ty(&self.store);
-        let params = ty.params();
-        if params.len() != args.len() {
+        let params: Vec<ValType> = ty.params().iter().copied().collect();
+
+        // Expand rich args (Str / VecI64 → ptr+len) before matching arity.
+        let mut vals = Vec::new();
+        for got in args {
+            match got {
+                WasmArg::Str(s) => {
+                    let (ptr, len) = self.write_bytes(s.as_bytes())?;
+                    vals.push(Val::I32(ptr));
+                    vals.push(Val::I32(len));
+                }
+                WasmArg::VecI64(v) => {
+                    let mut bytes = Vec::with_capacity(v.len() * 8);
+                    for n in v {
+                        bytes.extend_from_slice(&n.to_le_bytes());
+                    }
+                    let (ptr, len) = self.write_bytes(&bytes)?;
+                    vals.push(Val::I32(ptr));
+                    vals.push(Val::I32(len / 8)); // element count
+                }
+                other => {
+                    // Scalar — one wasm value. Type taken from next expected param.
+                    let want = params.get(vals.len()).copied().unwrap_or(ValType::I64);
+                    vals.push(marshal_arg(want, other).map_err(|e| {
+                        format!("wasm call `{name}` arg: {e}")
+                    })?);
+                }
+            }
+        }
+        if vals.len() != params.len() {
             return Err(format!(
-                "wasm call `{name}`: expects {} args, got {}",
+                "wasm call `{name}`: expects {} wasm params, got {} after marshaling",
                 params.len(),
-                args.len()
+                vals.len()
             ));
         }
-        let mut vals = Vec::with_capacity(args.len());
-        for (i, (want, got)) in params.iter().zip(args.iter()).enumerate() {
-            vals.push(marshal_arg(*want, got).map_err(|e| {
-                format!("wasm call `{name}` arg {i}: {e}")
-            })?);
-        }
         let raw = self.call_raw(name, &vals)?;
+
+        // String / vec returns: wrapper stores ptr+len in `__astra_ret_*`.
+        if self.exports("__astra_ret_ptr") && self.exports("__astra_ret_len") {
+            let kind = self
+                .call_i64("__astra_ret_kind", &[])
+                .unwrap_or(0);
+            if kind == 1 {
+                let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
+                let len = self.call_i64("__astra_ret_len", &[])? as i32;
+                let bytes = self.read_bytes(ptr, len)?;
+                let s = String::from_utf8(bytes)
+                    .map_err(|e| format!("wasm string ret not utf-8: {e}"))?;
+                // Reset kind so a later scalar call isn't mistaken for a string.
+                let _ = self.call_i64("__astra_ret_clear", &[]);
+                return Ok(WasmRet::Str(s));
+            }
+            if kind == 2 {
+                let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
+                let len = self.call_i64("__astra_ret_len", &[])? as i32; // element count
+                let bytes = self.read_bytes(ptr, len.saturating_mul(8))?;
+                let mut out = Vec::with_capacity(len as usize);
+                for chunk in bytes.chunks_exact(8) {
+                    out.push(i64::from_le_bytes(chunk.try_into().unwrap()));
+                }
+                let _ = self.call_i64("__astra_ret_clear", &[]);
+                return Ok(WasmRet::VecI64(out));
+            }
+        }
+
         Ok(match raw {
             None => WasmRet::Unit,
             Some(Val::I64(n)) => WasmRet::Int(n),
@@ -135,20 +228,24 @@ impl WasmRuntime {
     }
 }
 
-/// Host-side scalar passed into a wasm export.
-#[derive(Debug, Clone, Copy)]
+/// Host-side value passed into a wasm export.
+#[derive(Debug, Clone)]
 pub enum WasmArg {
     Int(i64),
     Float(f64),
     Bool(bool),
+    Str(String),
+    VecI64(Vec<i64>),
 }
 
-/// Host-side scalar returned from a wasm export.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Host-side value returned from a wasm export.
+#[derive(Debug, Clone, PartialEq)]
 pub enum WasmRet {
     Unit,
     Int(i64),
     Float(f64),
+    Str(String),
+    VecI64(Vec<i64>),
 }
 
 fn marshal_arg(want: ValType, got: &WasmArg) -> Result<Val, String> {
@@ -203,7 +300,7 @@ pub fn compile_rs_to_wasm_named(rs_path: &Path, names: &[String]) -> Result<Vec<
             Some(_) => {
                 return Err(format!(
                     "`{name}` in {} uses types Astra's wasm bridge can't wrap yet \
-                     (scalars only: i64/i32/bool/f64)",
+                     (supported: i64/i32/bool/f64, String/&str, Vec<i64>)",
                     rs_path.display()
                 ));
             }
@@ -301,7 +398,7 @@ fn compile_bytes_cached(
     Ok(bytes)
 }
 
-/// Scalar kind for wrapper / ABI decisions.
+/// ABI kind for wrapper / marshaling decisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scalar {
     I64,
@@ -310,36 +407,47 @@ enum Scalar {
     F64,
     F32,
     Unit,
+    /// UTF-8 `&str` — wasm ABI `(ptr, len)`.
+    StrRef,
+    /// UTF-8 owned `String` — wasm ABI `(ptr, len)`.
+    Str,
+    /// `Vec<i64>` — wasm ABI is `(ptr: i32, len: i32)` of little-endian i64s.
+    VecI64,
 }
 
 impl Scalar {
     fn parse(ty: &str) -> Option<Self> {
         match ty.trim() {
             "" | "()" => Some(Self::Unit),
-            // Exact ABI types only — wrappers pass these through without
-            // guessing signedness/width (i16/u64/… stay unsupported for now).
             "i64" => Some(Self::I64),
             "i32" => Some(Self::I32),
             "bool" => Some(Self::Bool),
             "f64" => Some(Self::F64),
             "f32" => Some(Self::F32),
+            "String" | "&String" => Some(Self::Str),
+            "&str" => Some(Self::StrRef),
+            "Vec<i64>" | "Vec::<i64>" => Some(Self::VecI64),
             _ => None,
         }
+    }
+
+    fn is_fat(&self) -> bool {
+        matches!(self, Self::Str | Self::StrRef | Self::VecI64)
     }
 
     fn wasm_param(self) -> &'static str {
         match self {
             Self::I64 | Self::Bool => "i64",
-            Self::I32 => "i32",
+            Self::I32 | Self::Str | Self::StrRef | Self::VecI64 => "i32",
             Self::F64 => "f64",
             Self::F32 => "f32",
-            Self::Unit => "i64", // shouldn't appear as a param
+            Self::Unit => "i64",
         }
     }
 
     fn wasm_ret(self) -> Option<&'static str> {
         match self {
-            Self::Unit => None,
+            Self::Unit | Self::Str | Self::StrRef | Self::VecI64 => None,
             Self::I64 | Self::Bool => Some("i64"),
             Self::I32 => Some("i32"),
             Self::F64 => Some("f64"),
@@ -360,7 +468,14 @@ impl FnSig {
         let param_ok = |p: &Scalar| {
             matches!(
                 p,
-                Scalar::I64 | Scalar::I32 | Scalar::Bool | Scalar::F64 | Scalar::F32
+                Scalar::I64
+                    | Scalar::I32
+                    | Scalar::Bool
+                    | Scalar::F64
+                    | Scalar::F32
+                    | Scalar::Str
+                    | Scalar::StrRef
+                    | Scalar::VecI64
             )
         };
         self.params.iter().all(param_ok)
@@ -372,7 +487,14 @@ impl FnSig {
                     | Scalar::Bool
                     | Scalar::F64
                     | Scalar::F32
+                    | Scalar::Str
+                    | Scalar::StrRef
+                    | Scalar::VecI64
             )
+    }
+
+    fn needs_alloc_runtime(&self) -> bool {
+        self.params.iter().any(|p| p.is_fat()) || self.ret.is_fat()
     }
 }
 
@@ -500,29 +622,116 @@ fn generate_wrapper(rs_path: &Path, fns: &[FnSig]) -> Result<String, String> {
     let abs = rs_path
         .canonicalize()
         .unwrap_or_else(|_| rs_path.to_path_buf());
-    // Escape for a Rust string literal in `#[path = "…"]`.
     let path_lit = abs.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let mut out = String::new();
     out.push_str("// Generated by Astra — export wrapper for plain `pub fn` Rust modules.\n");
-    out.push_str("#![allow(dead_code, unused_imports)]\n");
+    out.push_str("#![allow(dead_code, unused_imports, static_mut_refs)]\n");
     out.push_str(&format!("#[path = \"{path_lit}\"]\nmod __astra_rs;\n\n"));
+
+    let needs_alloc = fns.iter().any(|f| f.needs_alloc_runtime());
+    if needs_alloc {
+        out.push_str(
+            r#"static mut __ASTRA_HEAP: [u8; 1 << 20] = [0; 1 << 20];
+static mut __ASTRA_BUMP: usize = 64;
+static mut __ASTRA_RET_PTR: i32 = 0;
+static mut __ASTRA_RET_LEN: i32 = 0;
+static mut __ASTRA_RET_KIND: i32 = 0; // 0=none 1=str 2=vec_i64
+
+#[no_mangle]
+pub extern "C" fn __astra_alloc(n: i32) -> i32 {
+    unsafe {
+        let n = n as usize;
+        let off = __ASTRA_BUMP;
+        if off + n > __ASTRA_HEAP.len() { return 0; }
+        __ASTRA_BUMP = off + ((n + 7) & !7);
+        // Return absolute linear-memory address so host Memory writes match.
+        __ASTRA_HEAP.as_mut_ptr().add(off) as i32
+    }
+}
+#[no_mangle]
+pub extern "C" fn __astra_ret_ptr() -> i32 { unsafe { __ASTRA_RET_PTR } }
+#[no_mangle]
+pub extern "C" fn __astra_ret_len() -> i32 { unsafe { __ASTRA_RET_LEN } }
+#[no_mangle]
+pub extern "C" fn __astra_ret_kind() -> i32 { unsafe { __ASTRA_RET_KIND } }
+#[no_mangle]
+pub extern "C" fn __astra_ret_clear() -> i32 { unsafe { __ASTRA_RET_KIND = 0; 0 } }
+
+fn __astra_read_str(ptr: i32, len: i32) -> String {
+    // `ptr` is a wasm linear-memory address (same index the host writes).
+    let slice = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) };
+    String::from_utf8_lossy(slice).into_owned()
+}
+fn __astra_store_str(s: &str) {
+    let bytes = s.as_bytes();
+    let ptr = __astra_alloc(bytes.len() as i32);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
+        __ASTRA_RET_PTR = ptr;
+        __ASTRA_RET_LEN = bytes.len() as i32;
+        __ASTRA_RET_KIND = 1;
+    }
+}
+fn __astra_read_vec_i64(ptr: i32, len: i32) -> Vec<i64> {
+    let nbytes = (len as usize) * 8;
+    let slice = unsafe { std::slice::from_raw_parts(ptr as *const u8, nbytes) };
+    slice.chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect()
+}
+fn __astra_store_vec_i64(v: &[i64]) {
+    let nbytes = v.len() * 8;
+    let ptr = __astra_alloc(nbytes as i32);
+    unsafe {
+        let dst = ptr as *mut u8;
+        for (i, n) in v.iter().enumerate() {
+            let b = n.to_le_bytes();
+            std::ptr::copy_nonoverlapping(b.as_ptr(), dst.add(i * 8), 8);
+        }
+        __ASTRA_RET_PTR = ptr;
+        __ASTRA_RET_LEN = v.len() as i32;
+        __ASTRA_RET_KIND = 2;
+    }
+}
+
+"#,
+        );
+        // Export linear memory so the host can write string/vec args.
+        out.push_str("#[no_mangle]\npub static mut memory: [u8; 0] = [];\n\n");
+        // Actually wasm32 cdylib exports memory automatically from rustc —
+        // remove the fake static; rustc always exports `memory`.
+        // Keep bump heap only.
+        // (Leave note — rustc wasm32-unknown-unknown cdylib exports memory.)
+    }
+
     for f in fns {
         out.push_str("#[no_mangle]\n");
         out.push_str("pub extern \"C\" fn ");
         out.push_str(&f.name);
         out.push('(');
-        for (i, p) in f.params.iter().enumerate() {
-            if i > 0 {
-                out.push_str(", ");
+        let mut abi_i = 0;
+        let mut first = true;
+        for p in &f.params {
+            if p.is_fat() {
+                if !first {
+                    out.push_str(", ");
+                }
+                out.push_str(&format!("a{abi_i}_ptr: i32, a{abi_i}_len: i32"));
+                first = false;
+                abi_i += 1;
+            } else {
+                if !first {
+                    out.push_str(", ");
+                }
+                out.push_str(&format!("a{abi_i}: {}", p.wasm_param()));
+                first = false;
+                abi_i += 1;
             }
-            out.push_str(&format!("a{i}: {}", p.wasm_param()));
         }
         out.push(')');
         if let Some(r) = f.ret.wasm_ret() {
             out.push_str(&format!(" -> {r}"));
         }
-        out.push_str(" {\n    ");
-        // Build the inner call with casts from wasm ABI → Rust types.
+        out.push_str(" {\n");
+        // Reconstruct Rust args.
         let mut call = format!("__astra_rs::{}(", f.name);
         for (i, p) in f.params.iter().enumerate() {
             if i > 0 {
@@ -534,37 +743,50 @@ fn generate_wrapper(rs_path: &Path, fns: &[FnSig]) -> Result<String, String> {
                 Scalar::I32 => call.push_str(&format!("a{i} as i32")),
                 Scalar::F64 => call.push_str(&format!("a{i}")),
                 Scalar::F32 => call.push_str(&format!("a{i} as f32")),
+                Scalar::Str => call.push_str(&format!("__astra_read_str(a{i}_ptr, a{i}_len)")),
+                Scalar::StrRef => {
+                    call.push_str(&format!("__astra_read_str(a{i}_ptr, a{i}_len).as_str()"))
+                }
+                Scalar::VecI64 => call.push_str(&format!("__astra_read_vec_i64(a{i}_ptr, a{i}_len)")),
                 Scalar::Unit => {}
             }
         }
         call.push(')');
         match f.ret {
             Scalar::Unit => {
-                out.push_str(&call);
-                out.push_str(";\n");
+                out.push_str(&format!("    {call};\n"));
             }
             Scalar::Bool => {
-                out.push_str(&format!("if {call} {{ 1 }} else {{ 0 }}\n"));
+                out.push_str(&format!("    if {call} {{ 1 }} else {{ 0 }}\n"));
             }
             Scalar::I64 => {
-                out.push_str(&call);
-                out.push('\n');
+                out.push_str(&format!("    {call}\n"));
             }
             Scalar::I32 => {
-                // Inner may return i32/i16/… — cast to i32 for the export.
-                out.push_str(&format!("{call} as i32\n"));
+                out.push_str(&format!("    {call} as i32\n"));
             }
             Scalar::F64 => {
-                out.push_str(&call);
-                out.push('\n');
+                out.push_str(&format!("    {call}\n"));
             }
             Scalar::F32 => {
-                out.push_str(&format!("{call} as f32\n"));
+                out.push_str(&format!("    {call} as f32\n"));
+            }
+            Scalar::Str | Scalar::StrRef => {
+                out.push_str(&format!("    let __s = {call};\n"));
+                out.push_str("    __astra_store_str(__s.as_ref());\n");
+            }
+            Scalar::VecI64 => {
+                out.push_str(&format!("    let __v = {call};\n"));
+                out.push_str("    __astra_store_vec_i64(&__v);\n");
             }
         }
         out.push_str("}\n\n");
     }
-    Ok(out)
+    // Strip the fake memory static if we accidentally left a marker — we don't emit it above.
+    Ok(out.replace(
+        "#[no_mangle]\npub static mut memory: [u8; 0] = [];\n\n",
+        "",
+    ))
 }
 
 fn strip_rust_comments(src: &str) -> String {
@@ -759,7 +981,10 @@ mod tests {
         assert!(sigs.iter().find(|s| s.name == "fib").unwrap().wasm_compatible());
         assert!(sigs.iter().find(|s| s.name == "add").unwrap().wasm_compatible());
         assert!(sigs.iter().find(|s| s.name == "flag").unwrap().wasm_compatible());
-        assert!(!sigs.iter().find(|s| s.name == "bad").unwrap().wasm_compatible());
+        assert!(
+            sigs.iter().find(|s| s.name == "bad").unwrap().wasm_compatible(),
+            "String should be wrappable via ptr+len"
+        );
         assert!(!names.contains(&"fake"));
     }
 

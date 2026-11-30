@@ -48,11 +48,32 @@ impl Backend {
             .map(|e| Diagnostic {
                 range: doc.span_to_range(e.span),
                 severity: Some(DiagnosticSeverity::ERROR),
-                source: Some("copper".to_string()),
+                source: Some("mikasa".to_string()),
                 message: e.message.clone(),
                 ..Default::default()
             })
             .collect();
+
+        // Lightweight unused / undefined locals (analyze.rs).
+        let prog = mikasa_syntax::program::parse_program(&doc.text.to_string());
+        for d in mikasa_syntax::analyze::analyze_program(&prog) {
+            let severity = match d.severity {
+                mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
+                mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
+            };
+            diagnostics.push(Diagnostic {
+                range: doc.span_to_range(d.span),
+                severity: Some(severity),
+                source: Some("mikasa".to_string()),
+                message: d.message,
+                tags: if severity == DiagnosticSeverity::HINT {
+                    Some(vec![DiagnosticTag::UNNECESSARY])
+                } else {
+                    None
+                },
+                ..Default::default()
+            });
+        }
 
         // Unresolved-import warnings: flag any `import … from <module>` whose
         // module isn't std/cstd, a sibling file, or a declared dependency.

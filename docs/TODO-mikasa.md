@@ -9,11 +9,12 @@
 
 ## Alta
 
-- [ ] **Genéricos em parâmetros de função** — `func<T> name(x: T)` ainda não transpila
-  (`crates/mikasa-parser` / `parse_function`).
-- [ ] **MUI codegen — `if` / `for` / `match` estruturais reativos** — hoje o branch/`for`
-  não reage de verdade; spec em `docs/superpowers/specs/2026-06-17-mui-structural-codegen-design.md`.
-- [ ] **Handlers + reatividade live (M3/M4)** — emitidos como placeholders no codegen MUI.
+- [x] **Genéricos em parâmetros de função** — `func<T> name(x: T)` → `fn name<T>(…)`
+  (tokenizer + parser; testes em `tests/func_generics.rs`).
+- [x] **MUI codegen — `if` / `for` / `match` estruturais reativos** — rebuild `__seed`/`__dirty`
+  + subscribe (já em `mui-codegen`; spec 2026-06-17).
+- [x] **Handlers + reatividade live (M3/M4)** — handlers + effects int/str/list; gaps menores
+  (effects condicionais complexos) ficam em média.
 - [ ] **`?:` ternary dentro de `${expr}`** — não passa pelo rewrite de ternário.
 
 ---
@@ -22,10 +23,11 @@
 
 - [ ] **Aliases de tipo** — `type Foo = Bar<T>` não lowera bem em `static` / `as`.
 - [ ] **`obj?.field`** — devolve `Option<&T>`; documentar / facilitar `.clone()` quando preciso.
-- [ ] **mikasa-lsp** — `inlayHints`, `codeAction` (auto-import), `rename`, `formatting`,
-  diagnósticos de tipo (hoje só parse).
+- [ ] **mikasa-lsp** — `inlayHints`, `codeAction` (auto-import), `rename` (formatting já
+  existe; unused/undefined locals via `analyze` desde 2026-11-30).
 - [ ] **mui-lsp** — `inlayHints` de `signal`, `codeAction` de import, `rename` de view,
   props inválidas.
+- [x] **scope / unused-var analysis** — `mikasa-syntax::analyze` + LSP hints.
 - [ ] **`mika_import!` polish** — newline-as-`,` no transpile streaming ainda precisa de
   polish genérico (hoje há heurística em `transpile_as_module`); alinhar emit do parser.
 - [ ] **Turbofish em expressões** — `foo::<T>()` (spec próprio).
@@ -38,8 +40,6 @@
 - [ ] **Docs de usuário** — `docs/INSTALL.md` / `README.md`: quick start Mikasa
   (`mikasa init|run|vm|install|upgrade`), `import("…")`, `mika_import!`.
 - [ ] **installer-gui Windows** — PATH via `winreg` + `WM_SETTINGCHANGE` end-to-end.
-- [ ] **scope / unused-var analysis** no transpiler (`scope.rs` quase vazio) —
-  base para type-check leve.
 - [ ] **CI / hooks** — manter fmt+clippy verdes; reduzir `#![allow(...)]` legado em `src/main.rs`.
 
 ---

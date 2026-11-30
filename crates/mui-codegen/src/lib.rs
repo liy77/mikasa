@@ -16,7 +16,8 @@
 //! positional labels, `size:` / `color:` / `orientation:` / `gap:` /
 //! `padding:` props, `${...}` interpolation with view-param defaults and
 //! `signal(...)` initial values. Handlers and live reactivity are emitted as
-//! TODOs for now (that's the M3/M4 evaluator work, ported into codegen later).
+//! Structural `if`/`for`/`match` + handlers/effects are emitted; remaining gaps
+//! are complex conditional effects and non-trivial prop expressions.
 
 use mikasa_syntax::expr::{BinOp, Expr, ExprKind, Literal, StrPart, StrTemplate};
 use mui_syntax::ast::{Document, Element, HandlerAction, Node, PropValue, View};
@@ -563,25 +564,70 @@ fn emit_node(
             }
         }
         Node::Effect { raw, .. } => {
-            // Run the effect's interpretable statements once, here at build time.
-            // (Conditional / string / cross-signal effects await the evaluator.)
+            // Effects run at build time and subscribe structural signals so a
+            // rebuild re-applies them when deps change (M3/M4).
             let actions = mui_syntax::ast::parse_actions(raw);
             if actions.is_empty() {
                 e.line("// effect { ... } (no interpretable statements yet)");
             }
             for action in actions {
-                // Effects run once at build time; only the int-signal mutation
-                // path is interpreted here (str/list effects await the evaluator).
-                if sigs.kind(action.name()) == Some(crate::eval::SigKind::Int) {
-                    let v = sigs.var(action.name()).unwrap();
-                    let update = action_update_expr(&action);
-                    e.line("{");
-                    e.indent();
-                    e.line(&format!("let __cur = {v}.borrow().get();"));
-                    e.line(&format!("let __next = {update};"));
-                    e.line(&format!("let _ = {v}.borrow_mut().set(__next);"));
-                    e.dedent();
-                    e.line("}");
+                use crate::eval::SigKind;
+                match sigs.kind(action.name()) {
+                    Some(SigKind::Int) => {
+                        let v = sigs.var(action.name()).unwrap();
+                        let update = action_update_expr(&action);
+                        e.line("{");
+                        e.indent();
+                        e.line(&format!("let __cur = {v}.borrow().get();"));
+                        e.line(&format!("let __next = {update};"));
+                        e.line(&format!("let _ = {v}.borrow_mut().set(__next);"));
+                        // Re-run on next rebuild when this signal is dirtied elsewhere.
+                        emit_structural_subscribe(e, sigs, action.name());
+                        e.dedent();
+                        e.line("}");
+                    }
+                    Some(SigKind::Str) => {
+                        if let HandlerAction::SetStr { value, .. } = &action {
+                            let v = sigs.var(action.name()).unwrap();
+                            e.line(&format!(
+                                "let _ = {v}.borrow_mut().set({value:?}.to_string());"
+                            ));
+                            emit_structural_subscribe(e, sigs, action.name());
+                        }
+                    }
+                    Some(SigKind::List) => {
+                        let v = sigs.var(action.name()).unwrap();
+                        match &action {
+                            HandlerAction::ClearList { .. } => {
+                                e.line(&format!("{v}.borrow_mut().clear();"));
+                                e.line("__dirty.set(true);");
+                            }
+                            HandlerAction::PushList { value, .. } => {
+                                e.line(&format!(
+                                    "{v}.borrow_mut().push({value:?}.to_string());"
+                                ));
+                                e.line("__dirty.set(true);");
+                            }
+                            HandlerAction::SetList { values, .. } => {
+                                let items = values
+                                    .iter()
+                                    .map(|x| format!("{x:?}.to_string()"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                e.line(&format!("*{v}.borrow_mut() = vec![{items}];"));
+                                e.line("__dirty.set(true);");
+                            }
+                            _ => {
+                                e.line("// effect: list action not applied");
+                            }
+                        }
+                    }
+                    None => {
+                        e.line(&format!(
+                            "// effect: unknown signal `{}`",
+                            action.name()
+                        ));
+                    }
                 }
             }
         }

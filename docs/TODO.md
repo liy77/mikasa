@@ -15,14 +15,15 @@ MUI / Astra GUI: [`docs/mui.md`](./mui.md) · [`astra-gui/README.md`](../astra-g
 ## Resumo — alta prioridade
 
 ### Mikasa
-- Genéricos em parâmetros de função (`func<T> name(x: T)`).
-- MUI codegen estrutural reativo (`if` / `for` / `match`).
-- Handlers + reatividade live (M3/M4).
+- ~~Genéricos em parâmetros de função (`func<T> name(x: T)`).~~
+- ~~MUI codegen estrutural reativo (`if` / `for` / `match`).~~
+- ~~Handlers + effects básicos (M3/M4).~~
+- `?:` ternary dentro de `${expr}`; LSP inlay/rename/codeAction.
 
 ### Astra
-- Wasm ABI rica (strings / `Vec` / slices + WASI).
-- `&&` / `||` short-circuit.
-- GUI: streaming de output, erros estruturados, packaging.
+- ~~Wasm ABI strings / `Vec<i64>` (ptr+len).~~
+- ~~`&&` / `||` short-circuit.~~
+- Wasm Fase 3 (structs/Option) + WASI; GUI streaming / packaging.
 
 Detalhes e checkboxes → arquivos acima.
 

@@ -10,11 +10,10 @@
 
 ## Alta
 
-- [ ] **Wasm ABI rica** — strings, `Vec<T>`, slices via guest memory + alloc/free
-  (`wasm32-wasip1` + WASI no `wasmi::Linker`). Spec:
-  `docs/superpowers/specs/2026-06-22-alloy-wasm-interop-design.md`.
+- [x] **Wasm ABI rica** — `String` / `&str` / `Vec<i64>` via guest bump alloc + ptr+len
+  (`wasm.rs` wrapper + host Memory). WASI I/O ainda não.
 - [ ] **Wasm Fase 3** — structs, `Option`/`Result`, traits (Component Model / `wit-bindgen`).
-- [ ] **`&&` / `||` short-circuit** — hoje os dois lados pré-avaliam em `interp.rs`.
+- [x] **`&&` / `||` short-circuit** — `interp.rs` (rhs só avalia quando necessário).
 
 ---
 
