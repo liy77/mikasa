@@ -1,8 +1,8 @@
-//! Multi-module Copper (`crs/**/*.crs`) transpiler, post-processor, and asset/template
-//! embedder built directly into `cforge`.
+//! Multi-module Mikasa (`src/**/*.mika` or legacy `crs/**/*`) transpiler,
+//! post-processor, and asset/template embedder built directly into `mikasa`.
 //!
 //! Eliminates the need for per-crate `build.rs` files, `Cargo.toml` manifests,
-//! or `src/*.rs` stubs in Copper projects such as `mocidad-engine`,
+//! or `src/*.rs` stubs in Mikasa projects such as `mocidad-engine`,
 //! `engine/native-host`, and `mocidad-launcher`.
 
 #![allow(unused_variables, clippy::all)]
@@ -12,8 +12,26 @@ use crate::parser::parse;
 use crate::tokenizer::tokenizer::Tokenizer;
 use std::path::{Path, PathBuf};
 
-/// Transpile an entire Copper project directory (`<project_dir>/crs/**/*.crs`,
-/// plus optional `<project_dir>/mocidad_logic.crs`, `../app.bundle`, and `../templates`)
+/// Prefer `src/` (Mikasa), fall back to legacy `crs/` (Copper).
+pub fn mikasa_source_dir(project_dir: &Path) -> Option<PathBuf> {
+    let src = project_dir.join("src");
+    if src.is_dir() {
+        return Some(src);
+    }
+    let crs = project_dir.join("crs");
+    if crs.is_dir() {
+        return Some(crs);
+    }
+    None
+}
+
+/// True when `project_dir` looks like a Mikasa/Copper lib/bin package.
+pub fn is_mikasa_package(project_dir: &Path) -> bool {
+    project_dir.join("properties.kson").is_file() && mikasa_source_dir(project_dir).is_some()
+}
+
+/// Transpile an entire Mikasa project directory (`src/**/*.mika` or legacy `crs/`,
+/// plus optional `mocidad_logic.crs`, `../app.bundle`, and `../templates`)
 /// into `<project_dir>/dist/rust/src/`, and generate `<project_dir>/dist/rust/Cargo.toml`
 /// from `<project_dir>/properties.kson`.
 pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
@@ -22,10 +40,12 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         .map_err(|e| format!("canonicalize {}: {e}", project_dir.display()))?;
     let project_dir_str = clean_win_path(&project_dir);
 
-    let crs_dir = project_dir.join("crs");
-    if !crs_dir.is_dir() {
-        return Err(format!("No crs/ directory in {}", project_dir.display()));
-    }
+    let crs_dir = mikasa_source_dir(&project_dir).ok_or_else(|| {
+        format!(
+            "No src/ or crs/ directory in {}",
+            project_dir.display()
+        )
+    })?;
 
     let dist_dir = project_dir.join("dist");
     let rust_dir = dist_dir.join("rust");
@@ -44,10 +64,13 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
     );
     let mut cache = TranspileCache::load(&dist_dir_str, &compiler_ver);
 
-    // 1. Optional root `mocidad_logic.crs`
-    let logic_crs = project_dir.join("mocidad_logic.crs");
-    if logic_crs.is_file() {
-        let src = std::fs::read_to_string(&logic_crs).map_err(|e| e.to_string())?;
+    // 1. Optional root `mocidad_logic.mika` (or legacy `.crs`)
+    let logic_path = ["mocidad_logic.mika", "mocidad_logic.crs"]
+        .iter()
+        .map(|n| project_dir.join(n))
+        .find(|p| p.is_file());
+    if let Some(logic_file) = logic_path.as_ref() {
+        let src = std::fs::read_to_string(logic_file).map_err(|e| e.to_string())?;
         let mut rust = transpile("mocidad_logic", &src);
         if let Some(i) = rust.find("fn main()") {
             let tail = rust[i..].trim();
@@ -72,19 +95,20 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
     // 2. Optional `../templates` and `../app.bundle` (used by mocidad-launcher)
     if let Some(parent) = project_dir.parent() {
         let templates_dir = parent.join("templates");
-        if templates_dir.is_dir() && logic_crs.is_file() {
+        if templates_dir.is_dir() && logic_path.is_some() {
             embed_templates(&templates_dir, &src_dir);
         }
         let bundle_file = parent.join("app.bundle");
-        if bundle_file.is_file() && logic_crs.is_file() {
+        if bundle_file.is_file() && logic_path.is_some() {
             embed_assets(parent, &bundle_file, &src_dir);
         }
     }
 
-    // 3. Collect all `crs/**/*.crs`
+    // 3. Collect all sources under src/ (or legacy crs/)
     let mut entries: Vec<PathBuf> = Vec::new();
     collect_crs(&crs_dir, &mut entries);
     entries.sort();
+    copy_rs_siblings(&crs_dir, &src_dir);
 
     let mut modules: Vec<String> = Vec::new();
     let mut has_lib_crs = false;
@@ -662,6 +686,29 @@ fn collect_crs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Copy hand-written `.rs` siblings from the Mikasa source dir (e.g. `game_preview.rs`).
+fn copy_rs_siblings(crs_dir: &Path, src_dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(crs_dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            continue;
+        }
+        if p.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let Some(name) = p.file_name() else {
+            continue;
+        };
+        let dest = src_dir.join(name);
+        if let Ok(bytes) = std::fs::read(&p) {
+            let _ = write_if_changed(&dest, &String::from_utf8_lossy(&bytes));
+        }
+    }
+}
+
 fn embed_assets(root: &Path, bundle: &Path, out_dir: &Path) {
     let Ok(text) = std::fs::read_to_string(bundle) else {
         return;
@@ -798,6 +845,8 @@ fn pre_fix_copper(rust: &str) -> String {
     s = s.replace("\ncrate\n", "\n");
     s = s.replace("\ncrate;", "\n");
     s = s.replace("\nreturn crate;", "\n");
+    // Parser sometimes glues `use` + `std` → `usestd::` (breaks hoist + compile)
+    s = s.replace("usestd::", "use std::");
     // Copper includes `std` as an import item from `import { ... } from std::X`
     // e.g. `use ::collections::{BTreeMap, HashMap, std}` → remove `, std` from the braces
     s = s.replace(", std}", "}");
@@ -955,6 +1004,29 @@ fn post_fix_copper_bugs(rust: &str) -> String {
     s = s.replace("return impl ", "impl ");
     s = s.replace("return pub impl ", "pub impl ");
     s = s.replace(";;", ";");
+    // VecExt reduce: bare reassign must not become `let init =` (shadow + move).
+    s = s.replace("let init = f(init, x);", "init = f(init, x);");
+    // Iterator adapters: Copper sometimes emits `.find(&|…|)` / `.get(&action)`.
+    s = s.replace(".find(&|", ".find(|");
+    s = s.replace(".filter(&|", ".filter(|");
+    s = s.replace(".get(&action)", ".get(action)");
+    s = add_mut_on_mut_ref_params(&s);
+    s = ensure_use_semicolons(&s);
+    s = fix_slice_reassign_semicolons(&s);
+    // Exact form emitted by agent_tools::calls_in (spacing preserved).
+    s = s.replace("let rest =  &rest[end..]\n}", "let rest =  &rest[end..];\n}");
+    s = s.replace("let rest =  &rest[end..]\n};", "let rest =  &rest[end..];\n};");
+    s = s.replace("let rest = &rest[end..]\n};", "let rest = &rest[end..];\n};");
+    // Parser sometimes adds a spurious `&` before move-closures / constructors.
+    s = s.replace("Box::new(&move ", "Box::new(move ");
+    s = s.replace("Rc::new(&RefCell::new(", "Rc::new(RefCell::new(");
+    s = s.replace("World::new(\n        &editor_scene.doc.tree,", "World::new(\n        editor_scene.doc.tree,");
+    s = s.replace("World::new(&editor_scene.doc.tree,", "World::new(editor_scene.doc.tree,");
+    // `return expr?;` where expr is Result<(), E> in a Result<String,E> fn.
+    s = s.replace(
+        "return fs::remove_file(&source).map_err(|e|e.to_string())?;",
+        "fs::remove_file(&source).map_err(|e| e.to_string())?;",
+    );
     s = strip_struct_semicolons(&s);
     s = strip_return_before_match_arms(&s);
     s = s.replace("\"text\":text;", "\"text\":text");
@@ -966,8 +1038,11 @@ fn post_fix_copper_bugs(rust: &str) -> String {
         "\"contentChanges\":vec![{\"text\":text}",
         "\"contentChanges\":[{\"text\":text}",
     );
+    // Only strip trailing `;` after `]` when the next token is a bare `}`,
+    // not `};` (that would eat `let x = &s[a..];\n};`).
     s = s.replace("];\n                    }", "]\n                    }");
-    s = s.replace("];\n}", "]\n}");
+    s = s.replace("];\n}\n", "]\n}\n");
+    s = s.replace("];\n}\r\n", "]\n}\r\n");
     s = s.replace(
         "};\n            crate::device_frame::",
         "},\n            crate::device_frame::",
@@ -1055,6 +1130,143 @@ fn strip_lone_semicolons(rust: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
         + if rust.ends_with('\n') { "\n" } else { "" }
+}
+
+/// `let rest = &rest[end..]` before `};` needs a semicolon (reassign in loop).
+fn fix_slice_reassign_semicolons(rust: &str) -> String {
+    let lines: Vec<&str> = rust.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_end();
+        let next = lines.get(i + 1).map(|l| l.trim()).unwrap_or("");
+        if t.contains("=  &") || t.contains("= &") {
+            if !t.ends_with(';')
+                && (t.ends_with("..]") || t.ends_with("..]"))
+                && (next == "};" || next == "}" || next.starts_with("};"))
+            {
+                out.push(format!("{t};"));
+                continue;
+            }
+        }
+        out.push((*line).to_string());
+    }
+    let mut s = out.join("\n");
+    if rust.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+/// `use foo::{…}` / `pub use …` must end with `;`.
+/// Only pure use-lines — never touch glued `use …;#[derive…]` rows.
+fn ensure_use_semicolons(rust: &str) -> String {
+    let mut out = String::with_capacity(rust.len() + 16);
+    for line in rust.lines() {
+        let t = line.trim_end();
+        let s = t.trim_start();
+        let pure_use = (s.starts_with("use ") || s.starts_with("pub use "))
+            && !s.ends_with(';')
+            && !s.ends_with('{')
+            && !s.ends_with(',')
+            && !s.contains("#[")
+            && !s.contains("pub struct")
+            && !s.contains("pub enum")
+            && !s.contains("pub fn")
+            && s.matches("use ").count() + s.matches("pub use ").count() <= 2;
+        // A pure use ends with `}` or an ident (e.g. `use foo::Bar`) — no `{` open.
+        let ends_ok = s.ends_with('}')
+            || s
+                .chars()
+                .last()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        if pure_use && ends_ok {
+            out.push_str(t);
+            out.push(';');
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    if !rust.ends_with('\n') && out.ends_with('\n') {
+        out.pop();
+    }
+    out
+}
+
+/// `fn f(x: &mut T)` bodies that do `&mut x` need `mut x: &mut T`.
+/// Also covers multi-line param lists and `let x = …_mut(…)` reborrows.
+fn add_mut_on_mut_ref_params(rust: &str) -> String {
+    let mut out = String::with_capacity(rust.len() + 32);
+    for line in rust.lines() {
+        let t = line.trim_start();
+        let indent = &line[..line.len() - t.len()];
+        // `let targets = targets_mut(...)` → `let mut targets = …`
+        if let Some(rest) = t.strip_prefix("let ") {
+            if !rest.starts_with("mut ") {
+                if let Some(eq) = rest.find('=') {
+                    let lhs = rest[..eq].trim();
+                    let rhs = rest[eq + 1..].trim_start();
+                    if lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && (rhs.contains("_mut(") || rhs.starts_with("targets_mut("))
+                    {
+                        out.push_str(indent);
+                        out.push_str("let mut ");
+                        out.push_str(rest);
+                        out.push('\n');
+                        continue;
+                    }
+                }
+            }
+        }
+        let looks_like_param = (t.contains(":&mut ") || t.contains(": &mut "))
+            && !t.starts_with("struct ")
+            && !t.starts_with("pub struct ")
+            && !t.starts_with("//")
+            && !t.contains("let ")
+            && (t.contains("fn ")
+                || (!t.contains('=')
+                    && t.chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_lowercase() || c == '_')));
+        if !looks_like_param {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let mut fixed = line.to_string();
+        for pat in [":&mut ", ": &mut "] {
+            let mut rebuilt = String::with_capacity(fixed.len() + 16);
+            let mut rest = fixed.as_str();
+            while let Some(at) = rest.find(pat) {
+                let before = &rest[..at];
+                let name_start = before
+                    .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .map(|i| i + 1)
+                    .unwrap_or(0);
+                let name = &before[name_start..];
+                let prefix = &before[..name_start];
+                let already_mut = prefix.ends_with("mut ")
+                    || prefix.ends_with("mut\t")
+                    || name == "self"
+                    || name.is_empty();
+                rebuilt.push_str(prefix);
+                if !already_mut {
+                    rebuilt.push_str("mut ");
+                }
+                rebuilt.push_str(name);
+                rebuilt.push_str(pat);
+                rest = &rest[at + pat.len()..];
+            }
+            rebuilt.push_str(rest);
+            fixed = rebuilt;
+        }
+        out.push_str(&fixed);
+        out.push('\n');
+    }
+    if !rust.ends_with('\n') && out.ends_with('\n') {
+        out.pop();
+    }
+    out
 }
 
 /// Drop a semicolon that sits alone as the last statement before `}` so the
@@ -1539,8 +1751,16 @@ fn fix_duplicate_type_imports(rust: &str) -> String {
 }
 
 fn strip_junk_main(rust: &str) -> String {
-    // Drop `fn main() { Ident; }` or `pub fn main() { crate }` leftovers from failed hoists
-    let markers = ["\npub fn main()", "\nfn main()"];
+    // Drop leftover `fn main` / `async fn main` / `#[tokio::main] pub async fn main`
+    // stubs from failed hoists (library modules must not keep a main).
+    let markers = [
+        "\n#[tokio::main]\npub async fn main()",
+        "\n#[tokio::main]\nasync fn main()",
+        "\npub async fn main()",
+        "\nasync fn main()",
+        "\npub fn main()",
+        "\nfn main()",
+    ];
     for marker in &markers {
         let re_start = rust.rfind(marker);
         let Some(at) = re_start else { continue };
@@ -1552,16 +1772,42 @@ fn strip_junk_main(rust: &str) -> String {
                 .trim_start_matches('{')
                 .trim_end_matches('}')
                 .trim();
+            let only_use = inner.starts_with("use ")
+                || inner.starts_with("usestd::")
+                || inner.starts_with("pub use ");
             let junk = inner.is_empty()
                 || inner.chars().all(|c| c == ';' || c.is_whitespace())
                 || inner == "crate"
+                || inner == "pub"
+                || only_use
                 || inner
                     .split(';')
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .all(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+                    .all(|s| {
+                        s == "pub"
+                            || s.chars()
+                                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    });
             if junk {
                 let mut s = rust[..at].to_string();
+                // Drop tokio prelude injected only for the junk async main.
+                let body_has_tokio = s.contains("tokio::spawn")
+                    || s.contains("tokio::time")
+                    || s.contains("join!")
+                    || s.contains("select!");
+                if !body_has_tokio {
+                    s = s.replace(
+                        "#[allow(unused_imports)]\npub use tokio::{join, select};\n",
+                        "",
+                    );
+                    s = s.replace(
+                        "#[allow(unused_imports)]\nuse tokio::{join, select};\n",
+                        "",
+                    );
+                    s = s.replace("pub use tokio::{join, select};\n", "");
+                    s = s.replace("use tokio::{join, select};\n", "");
+                }
                 s.push('\n');
                 return s;
             }
@@ -1662,6 +1908,16 @@ fn fix_tail_returns(rust: &str) -> String {
             && !t.ends_with("};")
         {
             let body = t[..t.len() - 1].trim();
+            // `T: Trait` / `T: std::fmt::Display` are where-bounds, not values.
+            let is_where_bound = body.split_once(':').is_some_and(|(lhs, _)| {
+                let lhs = lhs.trim();
+                !lhs.is_empty()
+                    && lhs
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && !body.contains(" = ")
+                    && !body.contains('(')
+            });
             let banned = body.starts_with("return ")
                 || body.starts_with("let ")
                 || body.starts_with("if ")
@@ -1670,8 +1926,10 @@ fn fix_tail_returns(rust: &str) -> String {
                 || body.starts_with("match ")
                 || body.starts_with("break")
                 || body.starts_with("continue")
+                || body.starts_with("where ")
                 || body.starts_with('.')
                 || body.starts_with("return .")
+                || is_where_bound
                 || body.contains("retain(")
                 || body.contains("insert(")
                 || body.contains("push(")
@@ -1893,13 +2151,15 @@ fn strip_return_variant_arms(rust: &str, pat: &str, repl: &str) -> String {
 
 fn strip_struct_semicolons(rust: &str) -> String {
     // Only `pub struct Foo { ... };\n` / `pub enum Foo { ... };\n` → drop trailing `;`
-    // when the next non-empty line starts a new item. Avoid touching type aliases.
+    // when the next non-empty line starts a new item. Avoid touching type aliases
+    // and `use …::{…};` (also ends with `};`).
     let lines: Vec<&str> = rust.lines().collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     for (i, line) in lines.iter().enumerate() {
         let t = line.trim_end();
         let mut rewritten = (*line).to_string();
-        if t.ends_with("};") {
+        let is_use = t.starts_with("use ") || t.starts_with("pub use ");
+        if t.ends_with("};") && !is_use {
             let next = lines[i + 1..]
                 .iter()
                 .map(|l| l.trim())
@@ -1918,13 +2178,18 @@ fn strip_struct_semicolons(rust: &str) -> String {
                 None => true,
             };
             // Require struct/enum on this line or recently above.
+            // Do NOT treat a nearby `#[…]` alone as proof — that false-positives
+            // on `use tokio::{join, select};` sitting under `#[allow(...)]`.
             let mut has_type = t.contains("struct ") || t.contains("enum ");
             if !has_type {
                 for prev in lines[..i].iter().rev().take(3) {
                     let p = prev.trim();
-                    if p.contains("struct ") || p.contains("enum ") || p.starts_with("#[") {
+                    if p.contains("struct ") || p.contains("enum ") {
                         has_type = true;
                         break;
+                    }
+                    if p.starts_with("#[") {
+                        continue;
                     }
                     if !p.is_empty() {
                         break;
@@ -2313,6 +2578,9 @@ fn inject_aliases(module: &str, rust: &str) -> String {
             prelude.push_str("type StringMap = std::collections::HashMap<String, String>;\n");
         }
         // mocidad-launcher modules
+        "asset_store" => {
+            prelude.push_str("pub const SEP: char = '\\u{1}';\n");
+        }
         "input_view" => {
             // Imports and constants live in input_view.crs directly.
         }
@@ -2461,14 +2729,52 @@ fn inject_aliases(module: &str, rust: &str) -> String {
     let mut body = String::new();
     body.push_str(&prelude);
     body.push_str(rust);
+    // Class parser sometimes drops `World::spawn` between load_scene / change_scene.
+    if module == "world" && !body.contains("fn spawn(") {
+        let spawn_fn = r#"
+    pub fn spawn(&mut self, scene: &str, pos: Value) -> Option<NodeId> {
+        let t = match self.load_scene(scene) {
+            Some(t) => t,
+            None => return None,
+        };
+        let branch = match t.branch(t.root()) {
+            Ok(b) => b,
+            Err(_) => return None,
+        };
+        let root = self.tree.root();
+        let at = self.tree.get(root).map_or(0, |r| r.children.len());
+        let id = match self.tree.insert_copy(&branch, root, at) {
+            Ok(id) => id,
+            Err(_) => return None,
+        };
+        self.set(Some(id), "position", pos);
+        self.start_timers(id);
+        for si in self.attach_scripts(id) {
+            self.fire_event(si, "event.ready", None);
+        }
+        Some(id)
+    }
+"#;
+        if let Some(at) = body.find("pub fn change_scene(") {
+            body.insert_str(at, spawn_fn);
+        } else {
+            body.push_str(spawn_fn);
+        }
+    }
     if module == "graph" {
-        body.push_str(
-            r#"
+        if !body.contains("Display for GraphError") {
+            body.push_str(
+                r#"
 impl std::fmt::Display for GraphError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.to_string())
     }
 }
+"#,
+            );
+        }
+        body.push_str(
+            r#"
 fn catalog() -> &'static Vec<BlockDef> {
     static CAT: std::sync::OnceLock<Vec<BlockDef>> = std::sync::OnceLock::new();
     CAT.get_or_init(make_catalog)
@@ -2482,7 +2788,7 @@ pub fn block_defs() -> Vec<&'static BlockDef> {
 "#,
         );
     }
-    if module == "scene_file" {
+    if module == "scene_file" && !body.contains("Display for SceneError") {
         body.push_str(
             r#"
 impl std::fmt::Display for SceneError {
@@ -2493,7 +2799,7 @@ impl std::fmt::Display for SceneError {
 "#,
         );
     }
-    if module == "variant" {
+    if module == "variant" && !body.contains("Display for Variant") {
         body.push_str(
             r#"
 impl std::fmt::Display for Variant {
@@ -2585,13 +2891,19 @@ pub fn model_rows_slice(models: &[String], current: &str, provider: &str) -> Vec
     let v: Vec<String> = models.to_vec();
     model_rows(&v, current, provider)
 }
+"#,
+        );
+        if !body.contains("fn chat_rows_pairs(") {
+            body.push_str(
+                r#"
 pub fn chat_rows_pairs(history: &[(String, String)], provider: &str) -> Vec<String> {
     let roles: Vec<String> = history.iter().map(|(r, _)| r.clone()).collect();
     let texts: Vec<String> = history.iter().map(|(_, t)| t.clone()).collect();
     chat_rows(&turns_from(&roles, &texts), provider)
 }
 "#,
-        );
+            );
+        }
     }
     if module == "api_docs" {
         body.push_str(
@@ -2899,8 +3211,61 @@ fn promote_all_fns(rust: &str) -> String {
     }
     // Trait impl methods and extern C callbacks must not have `pub` after `extern "C"`.
     s = s.replace("unsafe extern \"C\" pub fn ", "unsafe extern \"C\" fn ");
+    // `async fn` → `async pub fn` above; Rust wants `pub async fn`.
+    s = s.replace("async pub fn ", "pub async fn ");
+    s = s.replace("const pub fn ", "pub const fn ");
+    // Parser sometimes glues `use` + `std` → `usestd::`
+    s = s.replace("usestd::", "use std::");
+    s = s.replace("pub usestd::", "pub use std::");
     s = strip_pub_in_trait_impls(&s);
+    s = strip_pub_in_trait_defs(&s);
     s
+}
+
+/// Trait *definitions* cannot mark methods `pub` (only impls / inherent items).
+fn strip_pub_in_trait_defs(rust: &str) -> String {
+    let is_ident_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = String::with_capacity(rust.len());
+    let mut rest = rust;
+    while !rest.is_empty() {
+        let Some(at) = rest.find("trait") else {
+            out.push_str(rest);
+            break;
+        };
+        let bytes = rest.as_bytes();
+        let left_ok = at == 0 || !is_ident_char(bytes[at - 1]);
+        let after = at + 5;
+        let right_ok = after < bytes.len() && bytes[after].is_ascii_whitespace();
+        out.push_str(&rest[..after]);
+        rest = &rest[after..];
+        if !(left_ok && right_ok) {
+            continue;
+        }
+        let Some(brace_rel) = rest.find('{') else {
+            continue;
+        };
+        let header = &rest[..brace_rel];
+        if header.contains(';') || header.contains('}') {
+            continue;
+        }
+        out.push_str(&rest[..brace_rel + 1]);
+        let open = brace_rel;
+        let Some(close_rel) = find_closing_brace(rest, open) else {
+            out.push_str(&rest[brace_rel + 1..]);
+            break;
+        };
+        let body = &rest[open + 1..close_rel];
+        let mut fixed = body
+            .replace(" pub fn ", " fn ")
+            .replace("\npub fn ", "\nfn ");
+        if fixed.starts_with("pub fn ") {
+            fixed = format!("fn {}", &fixed["pub fn ".len()..]);
+        }
+        out.push_str(&fixed);
+        out.push('}');
+        rest = &rest[close_rel + 1..];
+    }
+    out
 }
 
 fn strip_pub_in_trait_impls(rust: &str) -> String {

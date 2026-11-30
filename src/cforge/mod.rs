@@ -1337,10 +1337,10 @@ pub fn run() {
 }
 
 pub fn ensure_copper_dep_built(pkg_dir: &path::Path) {
-    if pkg_dir.join("crs").is_dir() {
+    if module_transpile::is_mikasa_package(pkg_dir) {
         if let Err(e) = module_transpile::transpile_crs_project(pkg_dir) {
             eprintln!(
-                "⚠️  Failed to transpile Copper package {}: {e}",
+                "⚠️  Failed to transpile Mikasa package {}: {e}",
                 pkg_dir.display()
             );
         }
