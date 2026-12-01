@@ -25,10 +25,7 @@ fn phantom_marker_lowers_to_phantom_data() {
         rust.contains("PhantomData") && rust.contains("_phantom_t"),
         "missing PhantomData field:\n{rust}"
     );
-    assert!(
-        rust.contains("value"),
-        "value field lost:\n{rust}"
-    );
+    assert!(rust.contains("value"), "value field lost:\n{rust}");
 }
 
 #[test]
@@ -74,7 +71,8 @@ fn unused_generic_emits_hint() {
          }\n",
     );
     assert!(
-        h.iter().any(|m| m.contains("`T`") && m.contains("phantom T")),
+        h.iter()
+            .any(|m| m.contains("`T`") && m.contains("phantom T")),
         "expected unused-T hint, got: {h:?}"
     );
 }
@@ -87,10 +85,7 @@ fn marked_phantom_suppresses_hint() {
              value: i32\n\
          }\n",
     );
-    assert!(
-        h.is_empty(),
-        "marked phantom should not warn: {h:?}"
-    );
+    assert!(h.is_empty(), "marked phantom should not warn: {h:?}");
 }
 
 #[test]

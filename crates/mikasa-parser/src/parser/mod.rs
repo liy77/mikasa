@@ -29,12 +29,12 @@ const WS_SOURCE: &str = include_str!("../../../../std/ws.mika");
 const REFLECT_SOURCE: &str = include_str!("../../../../std/reflect.mika");
 mod async_sugar;
 mod autoborrow;
+mod mika_sugar;
 mod phantom;
 pub mod result;
 pub mod scope;
 pub mod scope_manager;
 mod sugar;
-mod mika_sugar;
 mod ternary;
 pub mod utils;
 
@@ -500,9 +500,9 @@ impl Parser {
         let uses_phantom = lowered
             .iter()
             .any(|t| t.value.starts_with("_phantom_") || t.value == "PhantomData");
-        let uses_mika_show = lowered.iter().any(|t| {
-            t.kind == TokenKind::InterpolatedString || t.value.contains("__mika_show")
-        });
+        let uses_mika_show = lowered
+            .iter()
+            .any(|t| t.kind == TokenKind::InterpolatedString || t.value.contains("__mika_show"));
         let uses_keypath = lowered.iter().any(|t| t.value.contains("__MikaKeyPath"));
         let needs_async = lowered.iter().any(|t| {
             t.value == "await"
@@ -2088,8 +2088,7 @@ impl Parser {
                     self.project_root.as_deref(),
                 );
                 let root = module.split("::").next().unwrap_or(module.as_str());
-                if mikasa_syntax::ext::is_stdlib(root) || mikasa_syntax::ext::is_stdlib(&module)
-                {
+                if mikasa_syntax::ext::is_stdlib(root) || mikasa_syntax::ext::is_stdlib(&module) {
                     // `cstd` is the deprecated name. Both spellings land on the
                     // one stdlib crate, which is aliased as `mika`.
                     if module == "cstd" {
@@ -2345,9 +2344,9 @@ impl Parser {
                     w[0].kind == TokenKind::Identifier && w[1].kind == TokenKind::ParenthesesStart
                 })
             };
-            let has_observers = class_tokens.iter().any(|t| {
-                matches!(t.value.as_str(), "willSet" | "didSet")
-            });
+            let has_observers = class_tokens
+                .iter()
+                .any(|t| matches!(t.value.as_str(), "willSet" | "didSet"));
             if !has_inline_ctor_or_methods && !has_observers {
                 return self.parse_struct_or_class_fields(true);
             }
@@ -2691,7 +2690,10 @@ impl Parser {
         while i < body.len() {
             if matches!(
                 body[i].kind,
-                TokenKind::Newline | TokenKind::Comment | TokenKind::DocComment | TokenKind::Whitespace
+                TokenKind::Newline
+                    | TokenKind::Comment
+                    | TokenKind::DocComment
+                    | TokenKind::Whitespace
             ) {
                 i += 1;
                 continue;
@@ -2751,11 +2753,7 @@ impl Parser {
         (will, did)
     }
 
-    fn flush_actor_param(
-        arg: &[&Token],
-        params: &mut Vec<String>,
-        param_names: &mut Vec<String>,
-    ) {
+    fn flush_actor_param(arg: &[&Token], params: &mut Vec<String>, param_names: &mut Vec<String>) {
         if arg.is_empty() {
             return;
         }
@@ -2962,7 +2960,9 @@ impl Parser {
             self.result.record_codable_type(class_name);
         }
         if !self.has_preceding_derive() {
-            let all_copy = rust_fields.iter().all(|(_, t, _, _)| Self::type_is_copyish(t));
+            let all_copy = rust_fields
+                .iter()
+                .all(|(_, t, _, _)| Self::type_is_copyish(t));
             if want_codable {
                 if all_copy {
                     output.push_str(
@@ -3143,7 +3143,11 @@ impl Parser {
                 output.push_str("    }\n\n");
             }
         }
-        if !had_ctor && rust_fields.iter().any(|(_, _, w, d)| w.is_some() || d.is_some()) {
+        if !had_ctor
+            && rust_fields
+                .iter()
+                .any(|(_, _, w, d)| w.is_some() || d.is_some())
+        {
             let params: Vec<String> = rust_fields
                 .iter()
                 .map(|(n, t, _, _)| format!("{}: {}", n, t))

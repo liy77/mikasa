@@ -159,10 +159,7 @@ fn collect(
                 let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
                 if visited.insert(canon) {
                     let sub_src = std::fs::read_to_string(&path).map_err(|e| {
-                        format!(
-                            "import({module:?}): could not read {}: {e}",
-                            path.display()
-                        )
+                        format!("import({module:?}): could not read {}: {e}", path.display())
                     })?;
                     let sub = parse_program(&sub_src);
                     if !sub.errors.is_empty() {
@@ -216,9 +213,8 @@ fn collect(
                             continue;
                         }
                         (Some(acc), ImportKind::Glob | ImportKind::Alias(_)) => {
-                            let names = crate::wasm::list_wrappable_fns(rs).map_err(|e| {
-                                format!("import * from {module}: {e}")
-                            })?;
+                            let names = crate::wasm::list_wrappable_fns(rs)
+                                .map_err(|e| format!("import * from {module}: {e}"))?;
                             if names.is_empty() {
                                 return Err(format!(
                                     "import * from {module}: no wrappable pub fn \

@@ -241,10 +241,7 @@ impl LanguageServer for Backend {
         Ok(Some(DocumentSymbolResponse::Nested(symbols)))
     }
 
-    async fn folding_range(
-        &self,
-        params: FoldingRangeParams,
-    ) -> Result<Option<Vec<FoldingRange>>> {
+    async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
         let Some(doc) = self.docs.get(&params.text_document.uri) else {
             return Ok(None);
         };
@@ -1760,13 +1757,7 @@ fn token_type(kind: &mikasa_syntax::tokenizer::kind::TokenKind, value: &str) -> 
         Comment | DocComment => ST_COMMENT,
         Operator | OptionalChain => ST_OPERATOR,
         Identifier if value.ends_with('!') => ST_MACRO,
-        Identifier if value
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_uppercase()) =>
-        {
-            ST_TYPE
-        }
+        Identifier if value.chars().next().is_some_and(|c| c.is_ascii_uppercase()) => ST_TYPE,
         Identifier => ST_VARIABLE,
         ReturnType => ST_TYPE,
         _ => return None,
@@ -1790,11 +1781,7 @@ fn semantic_tokens(text: &str) -> Vec<SemanticToken> {
         let line = loc.first_line.max(0) as u32;
         let col = loc.first_column as u32;
         let delta_line = line - prev_line;
-        let delta_start = if delta_line == 0 {
-            col - prev_col
-        } else {
-            col
-        };
+        let delta_start = if delta_line == 0 { col - prev_col } else { col };
         out.push(SemanticToken {
             delta_line,
             delta_start,

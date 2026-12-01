@@ -343,6 +343,13 @@ pub enum HandlerAction {
     /// `name = name + delta` / `name = name - delta` (delta defaults to 1 for
     /// `name++` / `name--`). `delta` is signed: `-1` for decrement.
     AddAssign { name: String, delta: i64 },
+    /// `name += other` / `name -= other` where `other` is another int signal.
+    /// Applied with a live read of `from` at fire time (`neg` for `-=`).
+    AddAssignFrom {
+        name: String,
+        from: String,
+        neg: bool,
+    },
     /// `name = <int literal>`.
     SetInt { name: String, value: i64 },
     /// `name = "literal"` — set a string signal.
@@ -384,21 +391,21 @@ fn parse_handler_action(raw: &str) -> Option<HandlerAction> {
         }
     }
 
-    // `name += N` / `name -= N`
-    if toks.len() == 3 && is_ident(toks[0]) {
+    // `name += N` / `name -= N` / `name += other` / `name -= other`
+    if toks.len() == 3 && is_ident(toks[0]) && (toks[1] == "+=" || toks[1] == "-=") {
+        let neg = toks[1] == "-=";
         if let Ok(n) = toks[2].parse::<i64>() {
-            if toks[1] == "+=" {
-                return Some(HandlerAction::AddAssign {
-                    name: toks[0].to_string(),
-                    delta: n,
-                });
-            }
-            if toks[1] == "-=" {
-                return Some(HandlerAction::AddAssign {
-                    name: toks[0].to_string(),
-                    delta: -n,
-                });
-            }
+            return Some(HandlerAction::AddAssign {
+                name: toks[0].to_string(),
+                delta: if neg { -n } else { n },
+            });
+        }
+        if is_ident(toks[2]) {
+            return Some(HandlerAction::AddAssignFrom {
+                name: toks[0].to_string(),
+                from: toks[2].to_string(),
+                neg,
+            });
         }
     }
 
@@ -569,6 +576,22 @@ mod handler_action_tests {
             Some(HandlerAction::SetInt {
                 name: "count".into(),
                 value: 5
+            })
+        );
+        assert_eq!(
+            parse_handler_action("count += step"),
+            Some(HandlerAction::AddAssignFrom {
+                name: "count".into(),
+                from: "step".into(),
+                neg: false
+            })
+        );
+        assert_eq!(
+            parse_handler_action("count -= step"),
+            Some(HandlerAction::AddAssignFrom {
+                name: "count".into(),
+                from: "step".into(),
+                neg: true
             })
         );
     }

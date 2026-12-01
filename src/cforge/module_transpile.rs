@@ -811,9 +811,8 @@ fn pre_fix_copper(rust: &str) -> String {
 pub fn transpile(module: &str, src: &str) -> String {
     // Expand `import("…")` when the caller didn't already (path-less: relative
     // to CWD — prefer the path-aware entry points for real projects).
-    let expanded =
-        mikasa_syntax::file_import::expand_file_imports(src, std::path::Path::new("."))
-            .unwrap_or_else(|_| src.to_string());
+    let expanded = mikasa_syntax::file_import::expand_file_imports(src, std::path::Path::new("."))
+        .unwrap_or_else(|_| src.to_string());
     let src = expanded.as_str();
     if matches!(module, "graph_view" | "scene_view" | "main") {
         return convert_crs_host_to_rust(src);
@@ -900,6 +899,58 @@ fn post_fix_copper_bugs(rust: &str) -> String {
     s = s.replace(";,", ";");
     s = s.replace("\n ;,", ";");
     s = s.replace("& mut ", "&mut ");
+    // `use std::…` sometimes loses the space → `usestd::…`
+    s = s.replace("usestd::", "use std::");
+    // Autoborrow / emit sometimes wraps owned ctors: `Rc::new(&RefCell::new(…))`
+    s = s.replace("Rc::new(&RefCell::new(", "Rc::new(RefCell::new(");
+    s = s.replace(
+        "Rc::new(&std::cell::RefCell::new(",
+        "Rc::new(std::cell::RefCell::new(",
+    );
+    // `World::new` takes an owned `SceneTree`, not a reference.
+    s = s.replace("World::new(\n        &", "World::new(\n        ");
+    s = s.replace("World::new(&", "World::new(");
+    // `str::split` is an iterator — collect before indexing / `.len()`.
+    s = s.replace(
+        "let bits = parts.split(\"x\");\n            if bits.len() == 2 {\n                w = bits[0]",
+        "let bits: Vec<&str> = parts.split('x').collect();\n            if bits.len() == 2 {\n                w = bits[0]",
+    );
+    // Drop leftover `fn main() { use std::…; }` stubs from top-level `use` lines.
+    s = strip_use_only_main(&s);
+    // `set_str(name, String)` — API takes `&str`.
+    s = s.replace(
+        "r.set_str(\"packages_job_detail\", dir.display().to_string())",
+        "r.set_str(\"packages_job_detail\", &dir.display().to_string())",
+    );
+    // Match arms: `None => break,` sometimes becomes `None => break ,&`.
+    s = s.replace("break ,&", "break");
+    s = s.replace("break,&", "break");
+    s = s.replace("break, &", "break");
+    // Mika `func Ret name(...)` plus accidental `-> Ret` → `-> Ret->Ret`.
+    s = s.replace(") -> PathBuf->PathBuf{", ") -> PathBuf {");
+    // Slice reassignment inside `while let` sometimes loses its semicolon (LF or CRLF).
+    s = s.replace(
+        "let rest =  &rest[end..]\r\n};",
+        "let rest = &rest[end..];\r\n};",
+    );
+    s = s.replace(
+        "let rest =  &rest[end..]\n};",
+        "let rest = &rest[end..];\n};",
+    );
+    s = s.replace(
+        "let rest = &rest[end..]\r\n};",
+        "let rest = &rest[end..];\r\n};",
+    );
+    s = s.replace(
+        "let rest = &rest[end..]\n};",
+        "let rest = &rest[end..];\n};",
+    );
+    if s.contains("let rest =  &rest[end..]") && !s.contains("let rest =  &rest[end..];") {
+        s = s.replace("let rest =  &rest[end..]", "let rest = &rest[end..];");
+    }
+    if s.contains("let rest = &rest[end..]") && !s.contains("let rest = &rest[end..];") {
+        s = s.replace("let rest = &rest[end..]", "let rest = &rest[end..];");
+    }
     // promote_struct_fields / depth bugs sometimes prefix statements with pub
     s = s.replace("pub let ", "let ");
     s = s.replace("pub mut ", "mut ");
@@ -949,11 +1000,15 @@ fn post_fix_copper_bugs(rust: &str) -> String {
     s = fix_tail_expr_semicolons(&s);
     s = fix_closure_tail_semicolons(&s);
     s = fix_tail_returns(&s);
+    // Copper drops `return` on single-expr bodies but keeps the semicolon.
+    s = ensure_return_mem_take(&s);
     // Collapse accidental double returns from stacked post-fixes.
     s = s.replace("return return ", "return ");
     s = s.replace("return .", ".");
     s = s.replace("return impl ", "impl ");
     s = s.replace("return pub impl ", "pub impl ");
+    // fix_tail_returns once turned `T: Trait` where-bounds into `return T: Trait`.
+    s = strip_return_before_type_bounds(&s);
     s = s.replace(";;", ";");
     s = strip_struct_semicolons(&s);
     s = strip_return_before_match_arms(&s);
@@ -1006,6 +1061,17 @@ fn post_fix_copper_bugs(rust: &str) -> String {
     s = s.replace("\ncrate use ", "\nuse ");
     // Copper corrupts raw string literals with regex patterns
     s = fix_corrupted_raw_strings(&s);
+    // Final pass: slice reassignment inside `while let` can lose its semicolon.
+    s = s.replace(
+        "let rest =  &rest[end..]\r\n",
+        "let rest = &rest[end..];\r\n",
+    );
+    s = s.replace("let rest =  &rest[end..]\n", "let rest = &rest[end..];\n");
+    s = s.replace(
+        "let rest = &rest[end..]\r\n",
+        "let rest = &rest[end..];\r\n",
+    );
+    s = s.replace("let rest = &rest[end..]\n", "let rest = &rest[end..];\n");
     s
 }
 
@@ -1178,10 +1244,27 @@ fn extract_pattern_idents(pat: &str, out: &mut Vec<String>) {
 }
 
 fn collect_fn_param_idents(sig_line: &str, out: &mut Vec<String>) {
-    let Some(p_start) = sig_line.find('(') else {
+    // Skip `(` inside generics (`FnMut(U, T)`) and find the real parameter list:
+    // the `(` that sits at angle-bracket depth 0 after the function name.
+    let bytes = sig_line.as_bytes();
+    let mut angle = 0i32;
+    let mut p_start = None;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'<' => angle += 1,
+            b'>' => angle = (angle - 1).max(0),
+            b'(' if angle == 0 => {
+                p_start = Some(i);
+                break;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let Some(p_start) = p_start else {
         return;
     };
-    let bytes = sig_line.as_bytes();
     let mut depth = 0i32;
     let mut p_end = None;
     for i in p_start..bytes.len() {
@@ -1538,23 +1621,74 @@ fn fix_duplicate_type_imports(rust: &str) -> String {
     s
 }
 
-fn strip_junk_main(rust: &str) -> String {
-    // Drop `fn main() { Ident; }` or `pub fn main() { crate }` leftovers from failed hoists
+/// Drop `pub fn main() { use std::…; use std::… }` leftovers from Copper `use` lines.
+fn strip_use_only_main(rust: &str) -> String {
     let markers = ["\npub fn main()", "\nfn main()"];
+    for marker in &markers {
+        let Some(at) = rust.rfind(marker) else {
+            continue;
+        };
+        let tail = &rust[at + 1..];
+        let prefix = marker.trim_start_matches('\n');
+        let Some(rest) = tail.strip_prefix(prefix) else {
+            continue;
+        };
+        let Some(brace_at) = rest.find('{') else {
+            continue;
+        };
+        let after_brace = &rest[brace_at + 1..];
+        let Some(end) = find_closing_brace_in(after_brace) else {
+            continue;
+        };
+        let inner = after_brace[..end].trim();
+        let only_uses = !inner.is_empty()
+            && inner.lines().all(|l| {
+                let t = l.trim().trim_end_matches(';');
+                t.is_empty() || t.starts_with("use ")
+            });
+        if only_uses {
+            let mut s = rust[..at].to_string();
+            s.push('\n');
+            // Keep any trailing content after this main (unlikely).
+            let after = &after_brace[end + 1..];
+            if !after.trim().is_empty() {
+                s.push_str(after);
+            }
+            return s;
+        }
+    }
+    rust.to_string()
+}
+
+fn strip_junk_main(rust: &str) -> String {
+    // Drop leftover auto-`main` stubs (including false-positive tokio wrappers).
+    let markers = [
+        "\n#[tokio::main]\nasync pub fn main()",
+        "\n#[tokio::main]\nasync fn main()",
+        "\n#[tokio::main]\npub async fn main()",
+        "\nasync pub fn main()",
+        "\npub async fn main()",
+        "\nasync fn main()",
+        "\npub fn main()",
+        "\nfn main()",
+    ];
     for marker in &markers {
         let re_start = rust.rfind(marker);
         let Some(at) = re_start else { continue };
         let tail = &rust[at + 1..];
         let prefix = marker.trim_start_matches('\n');
         if let Some(rest) = tail.strip_prefix(prefix) {
-            let inner = rest
-                .trim()
-                .trim_start_matches('{')
-                .trim_end_matches('}')
-                .trim();
+            let brace = rest.find('{');
+            let Some(brace_at) = brace else { continue };
+            let after_brace = &rest[brace_at + 1..];
+            let Some(end) = find_closing_brace_in(after_brace) else {
+                continue;
+            };
+            let inner = after_brace[..end].trim();
             let junk = inner.is_empty()
                 || inner.chars().all(|c| c == ';' || c.is_whitespace())
                 || inner == "crate"
+                || inner == "pub"
                 || inner
                     .split(';')
                     .map(str::trim)
@@ -1562,12 +1696,33 @@ fn strip_junk_main(rust: &str) -> String {
                     .all(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
             if junk {
                 let mut s = rust[..at].to_string();
+                // False-positive async detection leaves a tokio prelude — drop it.
+                s = s.replace("#[allow(unused_imports)]\nuse tokio::{join, select};\n", "");
+                s = s.replace("use tokio::{join, select};\n", "");
+                s = s.replace("\nuse tokio::{join, select};", "");
                 s.push('\n');
                 return s;
             }
         }
     }
     rust.to_string()
+}
+
+fn find_closing_brace_in(s: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                if depth == 0 {
+                    return Some(i);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn fix_closure_tail_semicolons(rust: &str) -> String {
@@ -1644,7 +1799,8 @@ fn fix_closure_tail_semicolons(rust: &str) -> String {
     s
 }
 
-fn fix_tail_returns(rust: &str) -> String {
+/// `std::mem::take(...);` immediately before `}` → `return std::mem::take(...);`
+fn ensure_return_mem_take(rust: &str) -> String {
     let lines: Vec<&str> = rust.lines().collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     for (idx, line) in lines.iter().enumerate() {
@@ -1653,16 +1809,67 @@ fn fix_tail_returns(rust: &str) -> String {
             .iter()
             .map(|l| l.trim())
             .find(|l| !l.is_empty() && !l.starts_with("//"));
-        let at_end = next == Some("}");
+        if next == Some("}")
+            && t.ends_with(';')
+            && !t.starts_with("return ")
+            && (t.contains("mem::take(") || t.contains("mem::replace("))
+        {
+            let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+            let body = t.trim_end_matches(';').trim();
+            out.push(format!("{indent}return {body};"));
+        } else {
+            out.push((*line).to_string());
+        }
+    }
+    let mut s = out.join("\n");
+    if rust.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+fn fix_tail_returns(rust: &str) -> String {
+    let lines: Vec<&str> = rust.lines().collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut depth = 0i32;
+    let mut fn_body_depths: Vec<i32> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        let next = lines[idx + 1..]
+            .iter()
+            .map(|l| l.trim())
+            .find(|l| !l.is_empty() && !l.starts_with("//"));
+        // Only the last stmt of a real `fn` body — not `for`/`if`/`match` arms.
+        let in_fn_body = fn_body_depths.last().copied() == Some(depth);
+        let at_end = next == Some("}") && in_fn_body;
         let mut rewritten = None;
+        // `?;` is a try-statement (side effect), never a tail return.
+        // Plain `);` may still be a valued call (`mem::take(...)`).
         if at_end
             && t.ends_with(';')
             && !t.ends_with("];")
-            && !t.ends_with(");")
             && !t.ends_with("};")
+            && !t.ends_with("?;")
         {
             let body = t[..t.len() - 1].trim();
-            let banned = body.starts_with("return ")
+            // Where-clause bounds (`T: Display` / `T: std::fmt::Display`) must
+            // not become `return T: …`. Allow `::` paths (including `std::…`).
+            let looks_type_bound = body.contains(':')
+                && !body.contains('(')
+                && !body.contains('=')
+                && body.split_once(':').is_some_and(|(lhs, rhs)| {
+                    let lhs = lhs.trim().trim_start_matches("return ").trim();
+                    let rhs = rhs.trim();
+                    let rhs_ok = !rhs.is_empty()
+                        && (rhs
+                            .starts_with(|c: char| c.is_ascii_uppercase() || c == '&' || c == '?')
+                            || rhs.contains("::"));
+                    !lhs.is_empty()
+                        && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && rhs_ok
+                });
+            let banned = looks_type_bound
+                || body.starts_with("return ")
                 || body.starts_with("let ")
                 || body.starts_with("if ")
                 || body.starts_with("for ")
@@ -1674,11 +1881,15 @@ fn fix_tail_returns(rust: &str) -> String {
                 || body.starts_with("return .")
                 || body.contains("retain(")
                 || body.contains("insert(")
+                || body.contains("insert_copy(")
                 || body.contains("push(")
                 || body.contains("remove(")
                 || body.contains("clear(")
                 || body.contains(" = ");
-            let valued = body.starts_with("self.")
+            // `self.foo` field reads are valued; `self.foo(...)` calls usually are
+            // statements in void methods (e.g. `self.attach_scripts(root);`).
+            let self_field = body.starts_with("self.") && !body.contains('(');
+            let valued = self_field
                 || body.starts_with('!')
                 || body.starts_with("Some(")
                 || body.starts_with("None")
@@ -1688,23 +1899,55 @@ fn fix_tail_returns(rust: &str) -> String {
                 || body.starts_with("false")
                 || body.starts_with("format!(")
                 || body.starts_with("json!(")
+                || body.contains("mem::take")
+                || body.contains("mem::replace")
                 || body.contains(".clone()")
                 || body.contains(".to_string()")
                 || body.contains(".as_str()")
                 || body.contains(".is_empty()")
                 || body.contains(".map(")
                 || body.contains(".unwrap_or")
+                || body.contains("::take(")
                 || body
                     .chars()
                     .next()
                     .map(|c| c.is_ascii_uppercase())
                     .unwrap_or(false);
-            if !banned && valued {
+            // Calls ending in `);` only wrap when clearly valued (avoid `return foo();`).
+            let ok_call = !t.ends_with(");") || valued;
+            if !banned && valued && ok_call {
                 let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
                 rewritten = Some(format!("{indent}return {body};"));
             }
         }
         out.push(rewritten.unwrap_or_else(|| (*line).to_string()));
+
+        // Track brace depth / which depths are `fn` bodies.
+        let opens_fn = {
+            let compact = t.trim_start_matches("pub ").trim_start_matches("async ");
+            (compact.starts_with("fn ") || compact.contains(" fn "))
+                && t.contains('{')
+                && !t.trim_end().ends_with(';')
+        };
+        let mut opened_fn_on_line = opens_fn;
+        for ch in line.chars() {
+            match ch {
+                '{' => {
+                    depth += 1;
+                    if opened_fn_on_line {
+                        fn_body_depths.push(depth);
+                        opened_fn_on_line = false;
+                    }
+                }
+                '}' => {
+                    if fn_body_depths.last().copied() == Some(depth) {
+                        fn_body_depths.pop();
+                    }
+                    depth = (depth - 1).max(0);
+                }
+                _ => {}
+            }
+        }
     }
     let mut s = out.join("\n");
     if rust.ends_with('\n') {
@@ -1819,6 +2062,43 @@ fn fix_tail_expr_semicolons(rust: &str) -> String {
         }
         out.push(bytes[i] as char);
         i += 1;
+    }
+    out
+}
+
+fn strip_return_before_type_bounds(rust: &str) -> String {
+    // `where\n    return T: Trait` → `where\n    T: Trait`
+    let mut out = String::with_capacity(rust.len());
+    for line in rust.lines() {
+        let trimmed = line.trim_start();
+        let indent = &line[..line.len() - trimmed.len()];
+        if let Some(rest) = trimmed.strip_prefix("return ") {
+            // Where-bounds only — never strip real returns like `return std::mem::take(...)`.
+            let looks_bound = !rest.contains('(')
+                && !rest.contains('=')
+                && rest.split_once(':').is_some_and(|(lhs, rhs)| {
+                    let lhs = lhs.trim();
+                    let rhs = rhs.trim().trim_end_matches(';').trim();
+                    let rhs_ok = !rhs.is_empty()
+                        && (rhs
+                            .starts_with(|c: char| c.is_ascii_uppercase() || c == '&' || c == '?')
+                            || rhs.contains("::"));
+                    !lhs.is_empty()
+                        && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && rhs_ok
+                });
+            if looks_bound {
+                out.push_str(indent);
+                out.push_str(rest);
+                out.push('\n');
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !rust.ends_with('\n') && out.ends_with('\n') {
+        out.pop();
     }
     out
 }
@@ -2266,6 +2546,16 @@ fn inject_aliases(module: &str, rust: &str) -> String {
             prelude.push_str("type BlockId = u32;\n");
             prelude.push_str("type StaticBlockDef = &'static BlockDef;\n");
             prelude.push_str("type BlockPin = (BlockId, String);\n");
+            // Catalog helpers (formerly build.rs) — look up defs from `make_catalog`.
+            prelude.push_str(
+                "pub fn block_defs() -> &'static [BlockDef] {\n\
+                 \tstatic C: std::sync::OnceLock<Vec<BlockDef>> = std::sync::OnceLock::new();\n\
+                 \tC.get_or_init(make_catalog).as_slice()\n\
+                 }\n\
+                 pub fn block_def(id: &str) -> Option<&'static BlockDef> {\n\
+                 \tblock_defs().iter().find(|b| b.id == id)\n\
+                 }\n",
+            );
         }
         "world" => {
             prelude.push_str(
@@ -2456,6 +2746,14 @@ fn inject_aliases(module: &str, rust: &str) -> String {
             prelude.push_str("use std::path::{Path, PathBuf};\n");
             prelude.push_str("use std::process::{Child, Command, Stdio};\n");
         }
+        "asset_store" => {
+            prelude.push_str("pub const SEP: char = '\\u{1}';\n");
+            prelude.push_str("use std::io::Read;\n");
+            prelude.push_str("use std::path::{Path, PathBuf};\n");
+        }
+        "agent_tools" => {
+            prelude.push_str("use std::path::{Path, PathBuf};\n");
+        }
         _ => {}
     }
     let mut body = String::new();
@@ -2584,11 +2882,6 @@ pub fn tour_at(i: usize) -> &'static TourStep {
 pub fn model_rows_slice(models: &[String], current: &str, provider: &str) -> Vec<String> {
     let v: Vec<String> = models.to_vec();
     model_rows(&v, current, provider)
-}
-pub fn chat_rows_pairs(history: &[(String, String)], provider: &str) -> Vec<String> {
-    let roles: Vec<String> = history.iter().map(|(r, _)| r.clone()).collect();
-    let texts: Vec<String> = history.iter().map(|(_, t)| t.clone()).collect();
-    chat_rows(&turns_from(&roles, &texts), provider)
 }
 "#,
         );
@@ -2899,11 +3192,23 @@ fn promote_all_fns(rust: &str) -> String {
     }
     // Trait impl methods and extern C callbacks must not have `pub` after `extern "C"`.
     s = s.replace("unsafe extern \"C\" pub fn ", "unsafe extern \"C\" fn ");
-    s = strip_pub_in_trait_impls(&s);
+    s = strip_pub_in_traits_and_impls(&s);
     s
 }
 
-fn strip_pub_in_trait_impls(rust: &str) -> String {
+fn strip_pub_from_fn_body(body: &str) -> String {
+    let mut fixed = body
+        .replace(" pub fn ", " fn ")
+        .replace("\npub fn ", "\nfn ");
+    if fixed.starts_with("pub fn ") {
+        fixed = format!("fn {}", &fixed["pub fn ".len()..]);
+    }
+    fixed
+}
+
+/// Strip illegal `pub` from trait method declarations and from `impl Trait for T`
+/// method bodies. (`promote_all_fns` adds `pub` blindly; Rust rejects it there.)
+fn strip_pub_in_traits_and_impls(rust: &str) -> String {
     let is_ident_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
     let header_has_for = |hdr: &str| -> bool {
         let bytes = hdr.as_bytes();
@@ -2923,51 +3228,56 @@ fn strip_pub_in_trait_impls(rust: &str) -> String {
         false
     };
 
-    let mut out = String::with_capacity(rust.len());
-    let mut rest = rust;
-    while !rest.is_empty() {
-        let Some(at) = rest.find("impl") else {
-            out.push_str(rest);
-            break;
-        };
-        let bytes = rest.as_bytes();
-        let left_ok = at == 0 || !is_ident_char(bytes[at - 1]);
-        let after = at + 4;
-        let right_ok =
-            after < bytes.len() && (bytes[after].is_ascii_whitespace() || bytes[after] == b'<');
+    let strip_keyword_blocks = |rust: &str, keyword: &str, require_for: bool| -> String {
+        let mut out = String::with_capacity(rust.len());
+        let mut rest = rust;
+        let kw_len = keyword.len();
+        while !rest.is_empty() {
+            let Some(at) = rest.find(keyword) else {
+                out.push_str(rest);
+                break;
+            };
+            let bytes = rest.as_bytes();
+            let left_ok = at == 0 || !is_ident_char(bytes[at - 1]);
+            let after = at + kw_len;
+            let right_ok = after < bytes.len()
+                && (bytes[after].is_ascii_whitespace()
+                    || bytes[after] == b'<'
+                    || bytes[after] == b'{');
 
-        out.push_str(&rest[..after]);
-        rest = &rest[after..];
-        if !(left_ok && right_ok) {
-            continue;
-        }
+            out.push_str(&rest[..after]);
+            rest = &rest[after..];
+            if !(left_ok && right_ok) {
+                continue;
+            }
 
-        let Some(brace_rel) = rest.find('{') else {
-            continue;
-        };
-        let header = &rest[..brace_rel];
-        if header.contains(';') || header.contains('}') || !header_has_for(header) {
-            continue;
-        }
+            let Some(brace_rel) = rest.find('{') else {
+                continue;
+            };
+            let header = &rest[..brace_rel];
+            if header.contains(';') || header.contains('}') {
+                continue;
+            }
+            if require_for && !header_has_for(header) {
+                continue;
+            }
 
-        out.push_str(&rest[..brace_rel + 1]);
-        let open = brace_rel;
-        let Some(close_rel) = find_closing_brace(rest, open) else {
-            out.push_str(&rest[brace_rel + 1..]);
-            break;
-        };
-        let body = &rest[open + 1..close_rel];
-        let mut fixed = body
-            .replace(" pub fn ", " fn ")
-            .replace("\npub fn ", "\nfn ");
-        if fixed.starts_with("pub fn ") {
-            fixed = format!("fn {}", &fixed["pub fn ".len()..]);
+            out.push_str(&rest[..brace_rel + 1]);
+            let open = brace_rel;
+            let Some(close_rel) = find_closing_brace(rest, open) else {
+                out.push_str(&rest[brace_rel + 1..]);
+                break;
+            };
+            let body = &rest[open + 1..close_rel];
+            out.push_str(&strip_pub_from_fn_body(body));
+            out.push('}');
+            rest = &rest[close_rel + 1..];
         }
-        out.push_str(&fixed);
-        out.push('}');
-        rest = &rest[close_rel + 1..];
-    }
-    out
+        out
+    };
+
+    let s = strip_keyword_blocks(rust, "trait", false);
+    strip_keyword_blocks(&s, "impl", true)
 }
 
 fn cleanup_blank_lines(rust: &str) -> String {

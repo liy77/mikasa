@@ -148,7 +148,9 @@ impl Interpreter {
         if self.source.is_empty() {
             return 1;
         }
-        let at = (span.start as usize).saturating_sub(2).min(self.source.len());
+        let at = (span.start as usize)
+            .saturating_sub(2)
+            .min(self.source.len());
         self.source[..=at].bytes().filter(|b| *b == b'\n').count() + 1
     }
 
@@ -2281,7 +2283,9 @@ mod tests {
             BreakAction::Continue
         }));
         let prog = parse_program("mut i = 0\nwhile i < 3 {\ni = i + 1\n}");
-        interp.run_program(&prog).expect("continues through breakpoints");
+        interp
+            .run_program(&prog)
+            .expect("continues through breakpoints");
         assert_eq!(*hits.borrow(), 3);
     }
 

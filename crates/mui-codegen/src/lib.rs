@@ -2659,7 +2659,8 @@ fn action_update_expr(action: &HandlerAction) -> String {
         // Non-int actions don't use the `__cur`/`__next` i32 path; they are
         // emitted by `emit_action` directly. Provide a harmless fallback so the
         // match stays exhaustive.
-        HandlerAction::SetStr { .. }
+        HandlerAction::AddAssignFrom { .. }
+        | HandlerAction::SetStr { .. }
         | HandlerAction::SetList { .. }
         | HandlerAction::PushList { .. }
         | HandlerAction::ClearList { .. } => "__cur".to_string(),
@@ -3200,6 +3201,7 @@ impl ActionName for HandlerAction {
     fn name(&self) -> &str {
         match self {
             HandlerAction::AddAssign { name, .. }
+            | HandlerAction::AddAssignFrom { name, .. }
             | HandlerAction::SetInt { name, .. }
             | HandlerAction::SetStr { name, .. }
             | HandlerAction::SetList { name, .. }

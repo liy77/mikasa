@@ -103,7 +103,12 @@ struct FuncSig {
 
 fn classify_type_str(raw: &str) -> ParamMode {
     let t = raw.trim();
-    if t.starts_with("&mut ") || t.starts_with("& mut ") {
+    // Accept `&mut T`, `& mut T`, and glued `&mutT` (token join without space).
+    if t.starts_with("&mut ")
+        || t.starts_with("& mut ")
+        || t.starts_with("&mut")
+        || t.starts_with("& mut")
+    {
         return ParamMode::RefMut;
     }
     if t.starts_with('&') {
@@ -117,8 +122,8 @@ fn classify_type_str(raw: &str) -> ParamMode {
     let rust = convert_type(t);
     match rust.as_str() {
         "String" => ParamMode::OwnedString,
-        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64"
-        | "u128" | "usize" | "f32" | "f64" | "bool" | "char" | "()" => ParamMode::Copy,
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128"
+        | "usize" | "f32" | "f64" | "bool" | "char" | "()" => ParamMode::Copy,
         // Bare `str` in a signature is almost always meant as `&str`.
         "str" => ParamMode::RefStr,
         _ => ParamMode::OwnedOther,
@@ -169,7 +174,10 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
         ("crypto::hex_decode", &[ParamMode::RefStr]),
         ("crypto::sha256", &[ParamMode::RefStr]),
         ("crypto::sha512", &[ParamMode::RefStr]),
-        ("crypto::hmac_sha256", &[ParamMode::RefStr, ParamMode::RefStr]),
+        (
+            "crypto::hmac_sha256",
+            &[ParamMode::RefStr, ParamMode::RefStr],
+        ),
         ("crypto::crc32", &[ParamMode::RefStr]),
         ("url::encode", &[ParamMode::RefStr]),
         ("url::encode_component", &[ParamMode::RefStr]),
@@ -248,22 +256,52 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
 fn parse_func_sig(tokens: &[Token], func_idx: usize) -> Option<(String, FuncSig, usize)> {
     let mut cursor = func_idx + 1;
     let mut open = None;
+    // Skip `(` inside return-type generics (`Result<(&'a T), E> name(...)`).
+    let mut angle = 0i32;
     while cursor < tokens.len() {
         let v = tokens[cursor].value.as_str();
-        if v == "(" && matches!(tokens[cursor].kind, TokenKind::ParenthesesStart | TokenKind::ParametersStart) {
-            open = Some(cursor);
-            break;
+        match v {
+            "<" => angle += 1,
+            ">" => angle = (angle - 1).max(0),
+            "(" if angle == 0
+                && matches!(
+                    tokens[cursor].kind,
+                    TokenKind::ParenthesesStart | TokenKind::ParametersStart
+                ) =>
+            {
+                open = Some(cursor);
+                break;
+            }
+            "{" | ";" => return None,
+            _ => {}
         }
-        if v == "{" || v == ";" || tokens[cursor].kind == TokenKind::Eof {
+        if tokens[cursor].kind == TokenKind::Eof {
             return None;
         }
         cursor += 1;
     }
     let open = open?;
     let close = find_matching_paren(tokens, open)?;
-    let fn_name = prev_sig(tokens, open)
-        .filter(|&p| tokens[p].kind == TokenKind::Identifier)
-        .map(|p| tokens[p].value.clone())?;
+    // `name<'a, T>(...)` — skip trailing generics so we don't treat `>` as the name.
+    let fn_name = {
+        let mut p = prev_sig(tokens, open)?;
+        if tokens[p].value == ">" {
+            let mut angle = 1i32;
+            while angle > 0 {
+                p = prev_sig(tokens, p)?;
+                match tokens[p].value.as_str() {
+                    ">" => angle += 1,
+                    "<" => angle -= 1,
+                    _ => {}
+                }
+            }
+            p = prev_sig(tokens, p)?;
+        }
+        if tokens[p].kind != TokenKind::Identifier {
+            return None;
+        }
+        tokens[p].value.clone()
+    };
 
     let inner = &tokens[open + 1..close];
     let mut params = Vec::new();
@@ -305,7 +343,11 @@ fn parse_func_sig(tokens: &[Token], func_idx: usize) -> Option<(String, FuncSig,
                 .unwrap_or_default();
             let mut ty_str = String::new();
             for (k, t) in sig_toks[cp + 1..].iter().enumerate() {
-                if k > 0 && matches!(sig_toks[cp + 1 + k - 1].value.as_str(), "mut" | "dyn" | "impl")
+                if k > 0
+                    && matches!(
+                        sig_toks[cp + 1 + k - 1].value.as_str(),
+                        "mut" | "dyn" | "impl"
+                    )
                 {
                     ty_str.push(' ');
                 }
@@ -403,7 +445,8 @@ fn record_method_block_sigs(
         };
         if associated {
             map.insert(format!("{owner}::{name}"), strip_self(sig.clone()));
-            map.entry(name.clone()).or_insert_with(|| strip_self(sig.clone()));
+            map.entry(name.clone())
+                .or_insert_with(|| strip_self(sig.clone()));
         }
         if instance {
             // `.name` so `obj.name(args)` rewrites args without touching the receiver.
@@ -437,7 +480,8 @@ enum VarKind {
 impl VarKind {
     fn from_param_mode(m: ParamMode) -> Self {
         match m {
-            ParamMode::RefStr | ParamMode::Ref => VarKind::Borrowed,
+            ParamMode::RefStr => VarKind::BorrowedStr,
+            ParamMode::Ref => VarKind::Borrowed,
             ParamMode::RefMut => VarKind::MutBorrowed,
             ParamMode::OwnedString => VarKind::OwnedString,
             ParamMode::Copy => VarKind::Copy,
@@ -505,7 +549,9 @@ fn rewrite_scopes(tokens: Vec<Token>, sigs: &HashMap<String, FuncSig>) -> Vec<To
             || (tokens[i].kind == TokenKind::Keyword && tokens[i].value == "enum")
         {
             let mut j = i;
-            while j < tokens.len() && tokens[j].value != "{" && tokens[j].kind != TokenKind::Semicolon
+            while j < tokens.len()
+                && tokens[j].value != "{"
+                && tokens[j].kind != TokenKind::Semicolon
             {
                 j += 1;
             }
@@ -818,7 +864,10 @@ fn rewrite_call_args(
     }
     if start < inner.len() {
         let tail = &inner[start..];
-        if tail.iter().any(|t| !is_trivia(t) && t.kind != TokenKind::Newline) {
+        if tail
+            .iter()
+            .any(|t| !is_trivia(t) && t.kind != TokenKind::Newline)
+        {
             raw_args.push(tail);
         }
     }
@@ -847,14 +896,31 @@ fn rewrite_call_args(
         }
 
         let already_ref = non_ws[0].1.value == "&" || non_ws[0].1.value == "&&";
-        let already_mut_ref = already_ref
-            && non_ws.get(1).is_some_and(|(_, t)| t.value == "mut");
+        let already_mut_ref = already_ref && non_ws.get(1).is_some_and(|(_, t)| t.value == "mut");
         let already_as_ref = ends_with_as_ref(&non_ws);
-        let is_plain_str_lit =
-            non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::String && !non_ws[0].1.value.starts_with("b\"");
-        let is_interp_str =
-            non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::InterpolatedString;
-        let single_ident = if non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::Identifier {
+        // Closures (`|…|` / `move |…|`) are values, never places to borrow.
+        // Without this, a user method like `.find(&self, path: &str)` steals
+        // Iterator::find / similar call sites and wraps the closure in `&`.
+        let is_closure = {
+            let head = non_ws[0].1.value.as_str();
+            head == "|"
+                || head == "||"
+                || (head == "move"
+                    && non_ws
+                        .get(1)
+                        .is_some_and(|(_, t)| t.value == "|" || t.value == "||"))
+        };
+        let is_plain_str_lit = non_ws.len() == 1
+            && non_ws[0].1.kind == TokenKind::String
+            && !non_ws[0].1.value.starts_with("b\"");
+        let is_interp_str = non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::InterpolatedString;
+        // Call args often keep `TokenKind::Param` for names that were function
+        // parameters; treat them like identifiers so we don't double-borrow.
+        let single_ident = if non_ws.len() == 1
+            && matches!(
+                non_ws[0].1.kind,
+                TokenKind::Identifier | TokenKind::Param | TokenKind::ModuleVar
+            ) {
             Some(non_ws[0].1.value.clone())
         } else {
             None
@@ -873,7 +939,8 @@ fn rewrite_call_args(
 
         match param_mode {
             ParamMode::RefStr => {
-                if already_ref
+                if is_closure
+                    || already_ref
                     || already_as_ref
                     || is_plain_str_lit
                     || matches!(
@@ -896,7 +963,8 @@ fn rewrite_call_args(
                 }
             }
             ParamMode::Ref => {
-                if already_ref
+                if is_closure
+                    || already_ref
                     || already_as_ref
                     || matches!(
                         ident_kind,
@@ -913,7 +981,8 @@ fn rewrite_call_args(
                 }
             }
             ParamMode::RefMut => {
-                if already_mut_ref || matches!(ident_kind, Some(VarKind::MutBorrowed)) {
+                if is_closure || already_mut_ref || matches!(ident_kind, Some(VarKind::MutBorrowed))
+                {
                     out.extend(inner_rewritten);
                 } else if already_ref {
                     // Upgrade `&x` → `&mut x` when the callee needs exclusive access.
@@ -1032,7 +1101,7 @@ fn is_simple_place(non_ws: &[(usize, &Token)]) -> bool {
     }
     if !matches!(
         non_ws[i].1.kind,
-        TokenKind::Identifier | TokenKind::Keyword
+        TokenKind::Identifier | TokenKind::Keyword | TokenKind::Param | TokenKind::ModuleVar
     ) && non_ws[i].1.value != "self"
     {
         return false;
@@ -1043,7 +1112,13 @@ fn is_simple_place(non_ws: &[(usize, &Token)]) -> bool {
             "." => {
                 i += 1;
                 if i >= non_ws.len()
-                    || !matches!(non_ws[i].1.kind, TokenKind::Identifier | TokenKind::Keyword)
+                    || !matches!(
+                        non_ws[i].1.kind,
+                        TokenKind::Identifier
+                            | TokenKind::Keyword
+                            | TokenKind::Param
+                            | TokenKind::ModuleVar
+                    )
                 {
                     return false;
                 }
@@ -1072,7 +1147,12 @@ fn is_binding_at(tokens: &[Token], idx: usize) -> bool {
     let at_stmt_start = idx == 0
         || matches!(
             prev_sig_or_nl(tokens, idx).map(|p| tokens[p].kind),
-            Some(TokenKind::Newline | TokenKind::Semicolon | TokenKind::BraceStart | TokenKind::BraceEnd)
+            Some(
+                TokenKind::Newline
+                    | TokenKind::Semicolon
+                    | TokenKind::BraceStart
+                    | TokenKind::BraceEnd
+            )
         );
     if !at_stmt_start {
         return false;
@@ -1083,7 +1163,8 @@ fn is_binding_at(tokens: &[Token], idx: usize) -> bool {
     }
     if cur.kind == TokenKind::Identifier {
         if let Some(n1) = next_sig(tokens, idx + 1) {
-            if tokens[n1].value == "=" && tokens.get(n1 + 1).map(|t| t.value.as_str()) != Some(">") {
+            if tokens[n1].value == "=" && tokens.get(n1 + 1).map(|t| t.value.as_str()) != Some(">")
+            {
                 return true;
             }
             if tokens[n1].value == ":" {
@@ -1181,6 +1262,23 @@ fn infer_rhs_var_kind(rhs: &[&Token]) -> VarKind {
         }
         return VarKind::Borrowed;
     }
+    // `targets_mut(project)` / `foo_mut(...)` already yield `&mut _`.
+    if let Some(callee) = rhs.first().map(|t| t.value.as_str()) {
+        let is_call = rhs.iter().any(|t| {
+            matches!(
+                t.kind,
+                TokenKind::ParenthesesStart | TokenKind::ParametersStart
+            ) || t.value == "("
+        });
+        if is_call
+            && (callee.ends_with("_mut")
+                || callee == "object"
+                || callee == "targets_mut"
+                || callee == "entry")
+        {
+            return VarKind::MutBorrowed;
+        }
+    }
     if rhs.len() == 1 && rhs[0].kind == TokenKind::String && !rhs[0].value.starts_with("b\"") {
         return VarKind::BorrowedStr;
     }
@@ -1225,7 +1323,9 @@ fn find_for_in_keyword(tokens: &[Token], mut idx: usize) -> Option<usize> {
             "(" | "[" => depth += 1,
             ")" | "]" => depth = (depth - 1).max(0),
             "{" if depth == 0 => return None,
-            "in" if depth == 0 && matches!(tokens[idx].kind, TokenKind::In | TokenKind::Keyword) => {
+            "in" if depth == 0
+                && matches!(tokens[idx].kind, TokenKind::In | TokenKind::Keyword) =>
+            {
                 return Some(idx)
             }
             _ => {}
@@ -1303,10 +1403,8 @@ fn rewrite_string_plus(tokens: Vec<Token>) -> Vec<Token> {
                 if let Some(cb) = find_matching_brace(&tokens, ob) {
                     out.extend_from_slice(&tokens[i..=ob]);
                     let mut fn_str_vars = HashMap::new();
-                    let body = rewrite_string_plus_slice(
-                        tokens[ob + 1..cb].to_vec(),
-                        &mut fn_str_vars,
-                    );
+                    let body =
+                        rewrite_string_plus_slice(tokens[ob + 1..cb].to_vec(), &mut fn_str_vars);
                     out.extend(body);
                     out.push(tokens[cb].clone());
                     i = cb + 1;
@@ -1320,7 +1418,10 @@ fn rewrite_string_plus(tokens: Vec<Token>) -> Vec<Token> {
                 && matches!(tokens[i].value.as_str(), "class" | "enum"))
         {
             let mut j = i;
-            while j < tokens.len() && tokens[j].value != "{" && tokens[j].kind != TokenKind::Semicolon {
+            while j < tokens.len()
+                && tokens[j].value != "{"
+                && tokens[j].kind != TokenKind::Semicolon
+            {
                 j += 1;
             }
             if j < tokens.len() && tokens[j].value == "{" {
@@ -1493,7 +1594,16 @@ fn find_plus_lhs_start(tokens: &[Token], plus_pos: usize) -> usize {
             TokenKind::Keyword | TokenKind::In | TokenKind::Yield if depth == 0 => {
                 if matches!(
                     t.value.as_str(),
-                    "return" | "yield" | "in" | "mut" | "let" | "if" | "else" | "guard" | "defer" | "match"
+                    "return"
+                        | "yield"
+                        | "in"
+                        | "mut"
+                        | "let"
+                        | "if"
+                        | "else"
+                        | "guard"
+                        | "defer"
+                        | "match"
                 ) {
                     return i + 1;
                 }
@@ -1501,8 +1611,25 @@ fn find_plus_lhs_start(tokens: &[Token], plus_pos: usize) -> usize {
             TokenKind::Operator if depth == 0 => {
                 if matches!(
                     t.value.as_str(),
-                    "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | ":" | "?"
-                        | "==" | "!=" | "<" | "<=" | ">" | ">=" | "||" | "&&" | "+"
+                    "=" | "+="
+                        | "-="
+                        | "*="
+                        | "/="
+                        | "%="
+                        | "&="
+                        | "|="
+                        | "^="
+                        | ":"
+                        | "?"
+                        | "=="
+                        | "!="
+                        | "<"
+                        | "<="
+                        | ">"
+                        | ">="
+                        | "||"
+                        | "&&"
+                        | "+"
                 ) {
                     return i + 1;
                 }

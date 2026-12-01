@@ -157,3 +157,66 @@ fn as_str_is_not_double_borrowed() {
         "expected bare as_str call:\n{rust}"
     );
 }
+
+#[test]
+fn already_refstr_param_is_not_double_borrowed() {
+    let rust = transpile(
+        "class Bag {\n\
+             m: std::collections::HashMap<String, i32>\n\
+             func i32 get(&self, key: &str) {\n\
+                 return self.m.get(key).copied().unwrap_or(0)\n\
+             }\n\
+             func i32 strength(&self, action: &str) {\n\
+                 return self.get(action)\n\
+             }\n\
+         }\n",
+    );
+    assert!(
+        !rust.contains("get(&action)") && !rust.contains("get(& action)"),
+        "action: &str must not become &&str at .get:\n{rust}"
+    );
+    assert!(
+        !rust.contains(".get(&key)") && !rust.contains(".get(& key)"),
+        "key: &str must not become &&str at HashMap::get:\n{rust}"
+    );
+}
+
+#[test]
+fn mut_ref_param_is_not_double_mut_borrowed() {
+    let rust = transpile(
+        "func void migrate(project: &mut i32) {\n\
+             *project = 1\n\
+         }\n\
+         func void run(project: &mut i32) {\n\
+             migrate(project)\n\
+         }\n",
+    );
+    assert!(
+        !rust.contains("migrate(&mut project)")
+            && !rust.contains("migrate(& mut project)")
+            && !rust.contains("migrate(&mut  project)"),
+        "project: &mut T must not become &mut &mut T:\n{rust}"
+    );
+    assert!(
+        rust.contains("migrate(project)"),
+        "expected bare migrate(project):\n{rust}"
+    );
+}
+
+#[test]
+fn iterator_find_closure_is_not_borrowed_like_user_find() {
+    let rust = transpile(
+        "class Tree {\n\
+             func Option<i32> find(&self, path: &str) {\n\
+                 return None\n\
+             }\n\
+             func Option<i32> walk(&self, items: Vec<i32>) {\n\
+                 return items.iter().find(|c| *c == 1).copied()\n\
+             }\n\
+         }\n",
+    );
+    assert!(
+        !rust.contains("find(&|") && !rust.contains("find(& |"),
+        "Iterator::find closure must not get a leading & from Tree::find:\n{rust}"
+    );
+}

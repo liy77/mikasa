@@ -45,8 +45,8 @@ fn prev_sig(tokens: &[Token], mut idx: usize) -> Option<usize> {
 
 fn find_matching_paren(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::ParenthesesStart | TokenKind::ParametersStart => depth += 1,
             TokenKind::ParenthesesEnd | TokenKind::ParametersEnd => {
                 depth -= 1;
@@ -62,8 +62,8 @@ fn find_matching_paren(tokens: &[Token], open: usize) -> Option<usize> {
 
 fn find_matching_brace(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::BraceStart => depth += 1,
             TokenKind::BraceEnd => {
                 depth -= 1;
@@ -118,6 +118,48 @@ fn is_free_call(tokens: &[Token], name_i: usize) -> bool {
     }
 }
 
+/// `func … spawn(` / method signatures must not become `tokio::spawn(…)`.
+fn is_fn_definition(tokens: &[Token], name_i: usize, open: usize, close: usize) -> bool {
+    // Walk back for `func` before a statement boundary.
+    let mut i = name_i;
+    while let Some(p) = prev_sig(tokens, i) {
+        let v = tokens[p].value.as_str();
+        if v == "func" || v == "fn" {
+            return true;
+        }
+        if matches!(v, ";" | "{" | "}" | "=>") {
+            break;
+        }
+        i = p;
+    }
+    // Typed params (`&mut self`, `name: Type`) ⇒ signature, not a call.
+    // Only look at top-level param list (depth 0), so `spawn({ let x: T })` still rewrites.
+    let args = &tokens[open + 1..close];
+    let mut depth = 0i32;
+    let mut saw_colon = false;
+    for t in args {
+        match t.value.as_str() {
+            "(" | "[" | "{" | "<" => depth += 1,
+            ")" | "]" | "}" | ">" => depth = (depth - 1).max(0),
+            ":" if depth == 0 => saw_colon = true,
+            "self" if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    if saw_colon {
+        return true;
+    }
+    // `spawn(...) {` body — definition, not `spawn({ ... })` (brace inside parens).
+    if let Some(after) = next_sig(tokens, close + 1) {
+        if tokens[after].kind == TokenKind::BraceStart || tokens[after].value == "{" {
+            // Call form is `spawn({ ... })` — brace is inside the parens, already closed.
+            // A definition has `{` *after* the closing `)`.
+            return true;
+        }
+    }
+    false
+}
+
 pub(super) fn rewrite_async_builtins(tokens: Vec<Token>) -> Vec<Token> {
     // Innermost first: a `sleep` inside `spawn({ sleep(10) })` must lower
     // before the outer `spawn` snapshots its body as source text.
@@ -158,6 +200,10 @@ fn rewrite_async_builtins_once(tokens: &[Token]) -> Vec<Token> {
                     TokenKind::ParenthesesStart | TokenKind::ParametersStart
                 ) {
                     if let Some(close) = find_matching_paren(tokens, open) {
+                        if is_fn_definition(tokens, i, open, close) {
+                            i += 1;
+                            continue;
+                        }
                         // Keep scanning inside the args so nested `sleep`
                         // inside `spawn({…})` becomes the rightmost (last).
                         last = Some((i, open, close));
@@ -188,9 +234,7 @@ fn rewrite_async_builtins_once(tokens: &[Token]) -> Vec<Token> {
 
 fn rewrite_sleep(args: &[Token]) -> String {
     let ms = tokens_to_src(args);
-    format!(
-        "tokio::time::sleep(std::time::Duration::from_millis(({ms}) as u64)).await"
-    )
+    format!("tokio::time::sleep(std::time::Duration::from_millis(({ms}) as u64)).await")
 }
 
 fn rewrite_spawn(args: &[Token]) -> String {
@@ -246,6 +290,23 @@ mod tests {
             "bare sleep remained: {joined}"
         );
     }
+
+    #[test]
+    fn method_named_spawn_is_not_tokio() {
+        let src =
+            "func Option<NodeId> spawn(&mut self, scene: &str, pos: Value) {\n  return None\n}\n";
+        let tokens = Tokenizer::new(src.to_string()).tokenize();
+        let out = rewrite_async_builtins(tokens);
+        let joined: String = out.iter().map(|t| t.value.clone()).collect();
+        assert!(
+            !joined.contains("tokio::"),
+            "fn spawn must not become tokio::spawn: {joined}"
+        );
+        assert!(
+            joined.contains("spawn"),
+            "fn spawn name was dropped: {joined}"
+        );
+    }
 }
 
 fn rewrite_timeout(args: &[Token]) -> String {
@@ -271,13 +332,9 @@ fn rewrite_timeout(args: &[Token]) -> String {
     }
     let Some(c) = comma else {
         let src = tokens_to_src(args);
-        return format!(
-            "tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await"
-        );
+        return format!("tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await");
     };
     let ms = tokens_to_src(&args[..c]);
     let fut = tokens_to_src(&args[c + 1..]);
-    format!(
-        "tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await"
-    )
+    format!("tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await")
 }

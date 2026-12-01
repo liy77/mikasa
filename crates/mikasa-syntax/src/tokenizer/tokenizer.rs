@@ -214,7 +214,7 @@ const COPPER_KEYWORDS: &[&str] = &[
     "import", "from", // Class Keywords
     "class", "extends", // Struct and Impl Keywords
     "struct", "impl", "trait", "for", // Data Format Types
-    "json", "xml", "toml", // Visibility (alias for `pub`)
+    "json", "xml", "toml",   // Visibility (alias for `pub`)
     "public", // Language features
     "codable", "actor", "willSet", "didSet",
 ];

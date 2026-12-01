@@ -104,10 +104,7 @@ fn run(file: &Path) -> ExitCode {
     // breakpoint the interpreter grew; the editor drives the same API.
     let bp_file = file.with_extension("breakpoints");
     if let Ok(text) = std::fs::read_to_string(&bp_file) {
-        let lines: Vec<usize> = text
-            .lines()
-            .filter_map(|l| l.trim().parse().ok())
-            .collect();
+        let lines: Vec<usize> = text.lines().filter_map(|l| l.trim().parse().ok()).collect();
         if !lines.is_empty() {
             interp.set_breakpoints(lines);
             interp.on_break(std::rc::Rc::new(|info| {

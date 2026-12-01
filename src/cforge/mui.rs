@@ -23,7 +23,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-
 /// True if `file` is a MocidaUI document cforge should render rather than
 /// transpile: a `.mui`, the retired `.crm`, or a `.mika` that declares a
 /// `view` or an `App()`.
@@ -655,11 +654,7 @@ pub fn run_listen(file: &str, port: u16) -> i32 {
 
 /// Stage a complete browser package into `out` (wasm host + generated boot +
 /// project sources + fonts/media). Shared by `build_web` and `run_listen`.
-fn prepare_web_package(
-    file: &str,
-    out: &Path,
-    prefer_release: bool,
-) -> Result<StagedMui, String> {
+fn prepare_web_package(file: &str, out: &Path, prefer_release: bool) -> Result<StagedMui, String> {
     let abs = std::fs::canonicalize(file)
         .map(|p| strip_unc(&p))
         .unwrap_or_else(|_| file.to_string());
@@ -688,17 +683,29 @@ fn prepare_web_package(
     // entry .mui (e.g. site/www) so listen works with plain `cforge run --listen`.
     let shell = project_web_shell(entry_path);
     if !out.join("logo.png").is_file() {
-        if let Some(logo) = shell.as_ref().map(|s| s.join("logo.png")).filter(|p| p.is_file()) {
+        if let Some(logo) = shell
+            .as_ref()
+            .map(|s| s.join("logo.png"))
+            .filter(|p| p.is_file())
+        {
             let _ = std::fs::copy(&logo, out.join("logo.png"));
         }
     }
     if !out.join("media").is_dir() {
-        if let Some(media) = shell.as_ref().map(|s| s.join("media")).filter(|p| p.is_dir()) {
+        if let Some(media) = shell
+            .as_ref()
+            .map(|s| s.join("media"))
+            .filter(|p| p.is_dir())
+        {
             let _ = copy_dir_recursive(&media, &out.join("media"));
         }
     }
     if !out.join("fonts").is_dir() {
-        if let Some(fonts) = shell.as_ref().map(|s| s.join("fonts")).filter(|p| p.is_dir()) {
+        if let Some(fonts) = shell
+            .as_ref()
+            .map(|s| s.join("fonts"))
+            .filter(|p| p.is_dir())
+        {
             let _ = copy_dir_recursive(&fonts, &out.join("fonts"));
         }
     }
@@ -767,7 +774,10 @@ fn prepare_web_package(
     write_listen_host(out, &stamp, &title, &font_vfs, &early)?;
 
     vlog(&format!("web host = {}", web.display()));
-    vlog(&format!("build_id = {}  built_at = {}", stamp.id, stamp.built_at_iso));
+    vlog(&format!(
+        "build_id = {}  built_at = {}",
+        stamp.id, stamp.built_at_iso
+    ));
     Ok(staged)
 }
 
@@ -937,8 +947,8 @@ struct BuildStamp {
 fn hash_file(hasher: &mut Sha256, path: &Path) {
     if let Ok(bytes) = std::fs::read(path) {
         hasher.update(path.to_string_lossy().as_bytes());
-        hasher.update(&(bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
     }
 }
 
@@ -1087,26 +1097,23 @@ fn mui_app_title(file: &str) -> String {
 /// `lazy_media` = ZoomImage screenshots — staged in preRun via man.media
 /// but NOT in earlyFiles (that raced the wasm download and black-screened).
 fn collect_mui_asset_refs(sources: &[PathBuf]) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let font_re = regex::Regex::new(
-        r#"FontFace\s*\(\s*"[^"]*"\s*,\s*"([^"]+\.(?:ttf|otf|woff2?))"\s*\)"#,
-    )
-    .expect("font regex");
-    let image_re =
-        regex::Regex::new(r#"Image\s*\(\s*"([^"]+\.(?:png|jpe?g|webp|gif|svg))"\s*"#)
-            .expect("image regex");
+    let font_re =
+        regex::Regex::new(r#"FontFace\s*\(\s*"[^"]*"\s*,\s*"([^"]+\.(?:ttf|otf|woff2?))"\s*\)"#)
+            .expect("font regex");
+    let image_re = regex::Regex::new(r#"Image\s*\(\s*"([^"]+\.(?:png|jpe?g|webp|gif|svg))"\s*"#)
+        .expect("image regex");
     let sprite_re =
         regex::Regex::new(r#"Sprite3D\s*\(\s*"([^"]+\.(?:png|jpe?g|webp|gif|svg))"\s*"#)
             .expect("sprite regex");
-    let zoom_re = regex::Regex::new(
-        r#"ZoomImage\s*\(\s*src:\s*"([^"]+\.(?:png|jpe?g|webp|gif|svg))"\s*"#,
-    )
-    .expect("zoom regex");
+    let zoom_re =
+        regex::Regex::new(r#"ZoomImage\s*\(\s*src:\s*"([^"]+\.(?:png|jpe?g|webp|gif|svg))"\s*"#)
+            .expect("zoom regex");
     let mut fonts: Vec<String> = Vec::new();
     let mut early_media: Vec<String> = Vec::new();
     let mut lazy_media: Vec<String> = Vec::new();
     /* First-paint media only from the ENTRY .mui. Scanning imports (docs.mui)
-       pulled Sprite3D/Image into earlyMedia, blocked boot on mobile, and the
-       1.5s preRun timeout then started wasm without docs.mui → `[ZoomImage]`. */
+    pulled Sprite3D/Image into earlyMedia, blocked boot on mobile, and the
+    1.5s preRun timeout then started wasm without docs.mui → `[ZoomImage]`. */
     let entry = sources.first();
     for src in sources {
         let Ok(text) = std::fs::read_to_string(src) else {
@@ -1395,7 +1402,9 @@ fn web_dir_ok(dir: &Path) -> bool {
 
 fn web_dir_rich(dir: &Path) -> bool {
     web_dir_ok(dir)
-        && (dir.join("logo.png").is_file() || dir.join("media").is_dir() || dir.join("fonts").is_dir())
+        && (dir.join("logo.png").is_file()
+            || dir.join("media").is_dir()
+            || dir.join("fonts").is_dir())
 }
 
 /// Map a request URL to a path relative to the listen stage. Allows the wasm
@@ -1430,8 +1439,24 @@ fn listen_rel_path(url_path: &str) -> Option<String> {
                 .to_ascii_lowercase();
             if matches!(
                 ext.as_str(),
-                "mui" | "mika" | "crm" | "json" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"
-                    | "ttf" | "otf" | "woff" | "woff2" | "js" | "wasm" | "data" | "html"
+                "mui"
+                    | "mika"
+                    | "crm"
+                    | "json"
+                    | "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "gif"
+                    | "svg"
+                    | "ttf"
+                    | "otf"
+                    | "woff"
+                    | "woff2"
+                    | "js"
+                    | "wasm"
+                    | "data"
+                    | "html"
             ) {
                 trimmed.to_string()
             } else {

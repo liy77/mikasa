@@ -41,6 +41,8 @@ pub struct ShadowSpec {
     pub spread: f32,
     /// Shadow tint (alpha gates intensity).
     pub color: Rgba,
+    /// Inner (inset) box-shadow.
+    pub inset: bool,
 }
 
 impl ShadowSpec {
@@ -57,6 +59,7 @@ impl ShadowSpec {
             b: 0,
             a: 64,
         },
+        inset: false,
     };
 }
 
@@ -604,9 +607,14 @@ pub fn shadow(el: &Element) -> Option<ShadowSpec> {
 pub fn parse_css_shadow(s: &str) -> Option<ShadowSpec> {
     let mut nums: Vec<f32> = Vec::new();
     let mut color: Option<Rgba> = None;
+    let mut inset = false;
     for tok in s.split_whitespace() {
         let t = tok.trim();
         if t.is_empty() {
+            continue;
+        }
+        if t.eq_ignore_ascii_case("inset") {
+            inset = true;
             continue;
         }
         if let Some(c) = parse_css_color(t) {
@@ -618,7 +626,7 @@ pub fn parse_css_shadow(s: &str) -> Option<ShadowSpec> {
             nums.push(n);
         }
     }
-    if nums.is_empty() && color.is_none() {
+    if nums.is_empty() && color.is_none() && !inset {
         return None;
     }
     Some(ShadowSpec {
@@ -632,6 +640,7 @@ pub fn parse_css_shadow(s: &str) -> Option<ShadowSpec> {
             b: 0,
             a: 64,
         }),
+        inset,
     })
 }
 

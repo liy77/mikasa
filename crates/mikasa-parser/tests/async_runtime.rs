@@ -27,10 +27,7 @@ fn sleep_lowers_without_citing_tokio_in_source() {
         rust.contains("tokio::time::sleep"),
         "sleep not lowered: {rust}"
     );
-    assert!(
-        rust.contains(".await"),
-        "sleep should auto-await: {rust}"
-    );
+    assert!(rust.contains(".await"), "sleep should auto-await: {rust}");
 }
 
 #[test]
