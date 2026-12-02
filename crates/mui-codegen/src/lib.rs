@@ -331,9 +331,10 @@ fn generate_main(
         .unwrap_or_else(|| format!("{fallback_title} — {}", entry.name));
     let width = app.and_then(|a| a.width).unwrap_or(900);
     let height = app.and_then(|a| a.height).unwrap_or(600);
-    let (br, bg, bb, _ba) = app
+    let (br, bg, bb, ba) = app
         .and_then(|a| a.background)
         .unwrap_or((241, 245, 249, 255));
+    let ba_f = (ba as f32) / 255.0;
 
     let mut e = Emitter::new();
     e.line("fn main() -> MuiResult<()> {");
@@ -361,14 +362,29 @@ fn generate_main(
     if custom_titlebar {
         e.line("mocida::app::request_custom_titlebar(true);");
     }
+    // Transparent / alpha window clear must be requested before App::new so
+    // Mica/Acrylic can show through (dropping alpha used to paint an opaque
+    // gray/black wash behind content).
+    let backdrop = app.and_then(|a| a.backdrop.clone());
+    let needs_transparent = ba < 255
+        || backdrop
+            .as_deref()
+            .map(|s| {
+                let s = s.to_ascii_lowercase();
+                s != "off" && s != "none" && s != "opaque"
+            })
+            .unwrap_or(false);
+    if needs_transparent {
+        e.line("mocida::app::request_transparent(true);");
+    }
     e.line(&format!(
         "let mut app = App::new({title:?}, {width}, {height})?;"
     ));
     e.line(&format!(
-        "app.set_background_color(Color::rgb({br}, {bg}, {bb}));"
+        "app.set_background_color(Color::rgba({br}, {bg}, {bb}, {ba_f:?}));"
     ));
     // OS window backdrop (Mica / Acrylic / KDE blur) from `app { backdrop }`.
-    if let Some(spec) = app.and_then(|a| a.backdrop.clone()) {
+    if let Some(spec) = backdrop {
         e.line("{");
         e.indent();
         e.line(&format!(
