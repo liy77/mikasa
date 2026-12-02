@@ -362,18 +362,26 @@ fn generate_main(
     if custom_titlebar {
         e.line("mocida::app::request_custom_titlebar(true);");
     }
-    // Transparent / alpha window clear must be requested before App::new so
-    // Mica/Acrylic can show through (dropping alpha used to paint an opaque
-    // gray/black wash behind content).
+    // Transparent swapchain before App::new — required for Acrylic/vibrancy
+    // composition. MUST NOT be set for Windows Mica/MicaAlt: DWMSBT on a
+    // transparent window (+ companion) paints the client solid black. Match
+    // mui-dev: Mica stays an opaque window with DwmExtendFrame + DWMSBT.
     let backdrop = app.and_then(|a| a.backdrop.clone());
-    let needs_transparent = ba < 255
-        || backdrop
-            .as_deref()
-            .map(|s| {
-                let s = s.to_ascii_lowercase();
-                s != "off" && s != "none" && s != "opaque"
-            })
-            .unwrap_or(false);
+    let bd_lc = backdrop
+        .as_deref()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_mica = matches!(
+        bd_lc.as_str(),
+        "mica" | "mica-alt" | "mica_alt" | "micaalt"
+    );
+    let needs_transparent = if is_mica {
+        false
+    } else if ba < 255 {
+        true
+    } else {
+        !bd_lc.is_empty() && bd_lc != "off" && bd_lc != "none" && bd_lc != "opaque"
+    };
     if needs_transparent {
         e.line("mocida::app::request_transparent(true);");
     }
