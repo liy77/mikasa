@@ -31,8 +31,8 @@ fn next_sig(tokens: &[Token], mut idx: usize) -> Option<usize> {
 
 fn find_matching_brace(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::BraceStart => depth += 1,
             TokenKind::BraceEnd => {
                 depth -= 1;
@@ -142,9 +142,7 @@ pub(super) fn rewrite_property_wrappers(tokens: Vec<Token>) -> Vec<Token> {
                                     TokenKind::BraceEnd
                                     | TokenKind::ParenthesesEnd
                                     | TokenKind::BracketEnd
-                                    | TokenKind::AngleEnd => {
-                                        depth = depth.saturating_sub(1)
-                                    }
+                                    | TokenKind::AngleEnd => depth = depth.saturating_sub(1),
                                     TokenKind::Operator if t.value == "<" => depth += 1,
                                     TokenKind::Operator if t.value == ">" => {
                                         depth = depth.saturating_sub(1)
@@ -196,9 +194,7 @@ pub(super) fn rewrite_result_builders(tokens: Vec<Token>) -> Vec<Token> {
                     let mut found_brace = None;
                     while j < tokens.len() {
                         match tokens[j].kind {
-                            TokenKind::ParenthesesStart | TokenKind::ParametersStart => {
-                                pdepth += 1
-                            }
+                            TokenKind::ParenthesesStart | TokenKind::ParametersStart => pdepth += 1,
                             TokenKind::ParenthesesEnd | TokenKind::ParametersEnd => {
                                 pdepth = pdepth.saturating_sub(1)
                             }
@@ -218,9 +214,7 @@ pub(super) fn rewrite_result_builders(tokens: Vec<Token>) -> Vec<Token> {
                             // rewritten body, then `}`.
                             out.extend(tokens[func_i..=open].iter().cloned());
                             let joined = exprs.join(", ");
-                            let ret = format!(
-                                "return {builder}::buildBlock(vec![{joined}]);"
-                            );
+                            let ret = format!("return {builder}::buildBlock(vec![{joined}]);");
                             out.push(synth(TokenKind::Identifier, &ret));
                             out.push(tokens[close].clone());
                             i = close + 1;
@@ -324,8 +318,8 @@ fn prev_sig(tokens: &[Token], mut idx: usize) -> Option<usize> {
 
 fn find_matching_paren(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::ParenthesesStart | TokenKind::ParametersStart => depth += 1,
             TokenKind::ParenthesesEnd | TokenKind::ParametersEnd => {
                 depth -= 1;
@@ -363,9 +357,7 @@ pub(super) fn rewrite_decode_calls(tokens: Vec<Token>) -> Vec<Token> {
                     ) {
                         if let Some(close) = find_matching_paren(&tokens, open) {
                             if let Some((ty, src)) = split_decode_args(&tokens[open + 1..close]) {
-                                let expr = format!(
-                                    "JSONDecoder::new().decode::<{ty}>({src})"
-                                );
+                                let expr = format!("JSONDecoder::new().decode::<{ty}>({src})");
                                 out.push(synth(TokenKind::Identifier, &expr));
                                 i = close + 1;
                                 continue;
@@ -420,7 +412,10 @@ fn split_decode_args(args: &[Token]) -> Option<(String, String)> {
         return None;
     }
     let mut src = String::new();
-    for t in args[c + 1..].iter().filter(|t| !is_trivia(t) && t.kind != TokenKind::Newline) {
+    for t in args[c + 1..]
+        .iter()
+        .filter(|t| !is_trivia(t) && t.kind != TokenKind::Newline)
+    {
         src.push_str(&t.value);
     }
     let src = src.trim();
@@ -438,8 +433,8 @@ fn split_decode_args(args: &[Token]) -> Option<(String, String)> {
 
 fn find_matching_bracket(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::BracketStart => depth += 1,
             TokenKind::BracketEnd => {
                 depth -= 1;
@@ -490,7 +485,11 @@ pub(super) fn rewrite_json_literals(tokens: Vec<Token>) -> Vec<Token> {
             );
         if is_json_kw {
             let prev_ok = match prev_sig(&tokens, i) {
-                Some(p) if tokens[p].value == "!" || tokens[p].value == "::" || tokens[p].value == "." => {
+                Some(p)
+                    if tokens[p].value == "!"
+                        || tokens[p].value == "::"
+                        || tokens[p].value == "." =>
+                {
                     false
                 }
                 Some(p) if tokens[p].value == "from" => false,
@@ -511,10 +510,7 @@ pub(super) fn rewrite_json_literals(tokens: Vec<Token>) -> Vec<Token> {
                     } else if tokens[open].kind == TokenKind::BracketStart {
                         if let Some(close) = find_matching_bracket(&tokens, open) {
                             let inner = tokens_src(&tokens[open + 1..close]);
-                            out.push(synth(
-                                TokenKind::Identifier,
-                                &format!("json!([{inner}])"),
-                            ));
+                            out.push(synth(TokenKind::Identifier, &format!("json!([{inner}])")));
                             i = close + 1;
                             continue;
                         }

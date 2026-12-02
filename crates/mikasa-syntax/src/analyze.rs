@@ -65,8 +65,20 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
 
 fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
     for b in [
-        "println", "print", "eprintln", "eprint", "panic", "unreachable", "Some", "None", "Ok",
-        "Err", "vec", "format", "true", "false",
+        "println",
+        "print",
+        "eprintln",
+        "eprint",
+        "panic",
+        "unreachable",
+        "Some",
+        "None",
+        "Ok",
+        "Err",
+        "vec",
+        "format",
+        "true",
+        "false",
     ] {
         globals.insert(b.into());
     }

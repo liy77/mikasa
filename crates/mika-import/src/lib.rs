@@ -44,7 +44,10 @@ pub fn mika_import(input: TokenStream) -> TokenStream {
         Err(e) => {
             return syn::Error::new(
                 span,
-                format!("mika_import!({raw:?}): could not read {}: {e}", path.display()),
+                format!(
+                    "mika_import!({raw:?}): could not read {}: {e}",
+                    path.display()
+                ),
             )
             .to_compile_error()
             .into();
@@ -53,9 +56,7 @@ pub fn mika_import(input: TokenStream) -> TokenStream {
 
     // Absolute path so `include_bytes!` (resolved relative to the calling
     // `.rs`) doesn't double-prefix `src/`. Forces rebuild when the .mika changes.
-    let abs = path
-        .canonicalize()
-        .unwrap_or_else(|_| path.clone());
+    let abs = path.canonicalize().unwrap_or_else(|_| path.clone());
     let path_str = abs.to_string_lossy().replace('\\', "/");
     let watch = quote! { const _: &[u8] = include_bytes!(#path_str); };
 

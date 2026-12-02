@@ -490,9 +490,7 @@ impl Result {
         let mut out = String::new();
         for name in &self.codable_types {
             out.push_str(&format!("impl {name} {{\n"));
-            out.push_str(
-                "    fn to_json(&self) -> String { JSONEncoder::new().encode(self) }\n",
-            );
+            out.push_str("    fn to_json(&self) -> String { JSONEncoder::new().encode(self) }\n");
             out.push_str(
                 "    fn to_json_pretty(&self) -> String { JSONEncoder::pretty().encode(self) }\n",
             );

@@ -47,8 +47,7 @@ pub fn dispatch(
 
 /// Set of modules handled by this layer (for import registration).
 pub fn handles(module: &str) -> bool {
-    mikasa_syntax::ext::is_stdlib(module)
-        || matches!(module, "fs" | "time" | "url" | "net" | "ws")
+    mikasa_syntax::ext::is_stdlib(module) || matches!(module, "fs" | "time" | "url" | "net" | "ws")
 }
 
 // --- helpers de extração de argumentos ------------------------------------

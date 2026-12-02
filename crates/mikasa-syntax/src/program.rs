@@ -1009,11 +1009,7 @@ mod tests {
     #[test]
     fn parses_file_import() {
         let p = parse_program("import(\"util.mika\")\nfunc main() {}\n");
-        assert!(
-            p.errors.is_empty(),
-            "errors: {:?}",
-            p.errors
-        );
+        assert!(p.errors.is_empty(), "errors: {:?}", p.errors);
         assert!(
             matches!(
                 &p.items[0],

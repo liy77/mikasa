@@ -1210,8 +1210,7 @@ fn expr_field<'a>(
 fn font_face_from_expr(e: &mikasa_syntax::expr::Expr) -> Option<ast::FontFace> {
     use mikasa_syntax::expr::ExprKind;
     match &e.kind {
-        ExprKind::Call { callee, args, .. }
-            if matches!(&callee.kind, ExprKind::Ident(n) if n == "FontFace" || n == "fontFace") =>
+        ExprKind::Call { callee, args, .. } if matches!(&callee.kind, ExprKind::Ident(n) if n == "FontFace" || n == "fontFace") =>
         {
             // FontFace("Inter", "/fonts/x.ttf") or FontFace("/fonts/x.ttf")
             let a0 = args.first().and_then(expr_string)?;

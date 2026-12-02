@@ -313,18 +313,17 @@ fn run_vm(sub: &str, file: &str) -> i32 {
             }
         }
         for imp in &resolved.rs_imports {
-            let rt =
-                match astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names) {
-                    Ok(rt) => rt,
-                    Err(e) => {
-                        eprintln!(
-                            "mikasa vm: could not run {} via wasm ({e}). \
+            let rt = match astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names) {
+                Ok(rt) => rt,
+                Err(e) => {
+                    eprintln!(
+                        "mikasa vm: could not run {} via wasm ({e}). \
                              Use the native transpile: mikasa run {file}",
-                            imp.rs_path.display()
-                        );
-                        return 1;
-                    }
-                };
+                        imp.rs_path.display()
+                    );
+                    return 1;
+                }
+            };
             if let Some(missing) = imp.names.iter().find(|n| !rt.exports(n)) {
                 eprintln!(
                     "mikasa vm: `{missing}` from {} isn't exported after wrap. \
@@ -713,7 +712,9 @@ async fn main() {
 
     if !is_command_available("cargo") {
         println!("🦀 Cargo is not installed — needed for transpile/build/check.");
-        println!("   Cargo-free commands: mikasa init | install | upgrade | vm run | format | check");
+        println!(
+            "   Cargo-free commands: mikasa init | install | upgrade | vm run | format | check"
+        );
         println!("   Install Rust from https://rustup.rs/ when you want native builds.");
         return;
     }

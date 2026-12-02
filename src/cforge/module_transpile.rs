@@ -40,12 +40,8 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         .map_err(|e| format!("canonicalize {}: {e}", project_dir.display()))?;
     let project_dir_str = clean_win_path(&project_dir);
 
-    let crs_dir = mikasa_source_dir(&project_dir).ok_or_else(|| {
-        format!(
-            "No src/ or crs/ directory in {}",
-            project_dir.display()
-        )
-    })?;
+    let crs_dir = mikasa_source_dir(&project_dir)
+        .ok_or_else(|| format!("No src/ or crs/ directory in {}", project_dir.display()))?;
 
     let dist_dir = project_dir.join("dist");
     let rust_dir = dist_dir.join("rust");
@@ -860,9 +856,8 @@ fn pre_fix_copper(rust: &str) -> String {
 pub fn transpile(module: &str, src: &str) -> String {
     // Expand `import("…")` when the caller didn't already (path-less: relative
     // to CWD — prefer the path-aware entry points for real projects).
-    let expanded =
-        mikasa_syntax::file_import::expand_file_imports(src, std::path::Path::new("."))
-            .unwrap_or_else(|_| src.to_string());
+    let expanded = mikasa_syntax::file_import::expand_file_imports(src, std::path::Path::new("."))
+        .unwrap_or_else(|_| src.to_string());
     let src = expanded.as_str();
     if matches!(module, "graph_view" | "scene_view" | "main") {
         return convert_crs_host_to_rust(src);
@@ -1014,14 +1009,29 @@ fn post_fix_copper_bugs(rust: &str) -> String {
     s = ensure_use_semicolons(&s);
     s = fix_slice_reassign_semicolons(&s);
     // Exact form emitted by agent_tools::calls_in (spacing preserved).
-    s = s.replace("let rest =  &rest[end..]\n}", "let rest =  &rest[end..];\n}");
-    s = s.replace("let rest =  &rest[end..]\n};", "let rest =  &rest[end..];\n};");
-    s = s.replace("let rest = &rest[end..]\n};", "let rest = &rest[end..];\n};");
+    s = s.replace(
+        "let rest =  &rest[end..]\n}",
+        "let rest =  &rest[end..];\n}",
+    );
+    s = s.replace(
+        "let rest =  &rest[end..]\n};",
+        "let rest =  &rest[end..];\n};",
+    );
+    s = s.replace(
+        "let rest = &rest[end..]\n};",
+        "let rest = &rest[end..];\n};",
+    );
     // Parser sometimes adds a spurious `&` before move-closures / constructors.
     s = s.replace("Box::new(&move ", "Box::new(move ");
     s = s.replace("Rc::new(&RefCell::new(", "Rc::new(RefCell::new(");
-    s = s.replace("World::new(\n        &editor_scene.doc.tree,", "World::new(\n        editor_scene.doc.tree,");
-    s = s.replace("World::new(&editor_scene.doc.tree,", "World::new(editor_scene.doc.tree,");
+    s = s.replace(
+        "World::new(\n        &editor_scene.doc.tree,",
+        "World::new(\n        editor_scene.doc.tree,",
+    );
+    s = s.replace(
+        "World::new(&editor_scene.doc.tree,",
+        "World::new(editor_scene.doc.tree,",
+    );
     // `return expr?;` where expr is Result<(), E> in a Result<String,E> fn.
     s = s.replace(
         "return fs::remove_file(&source).map_err(|e|e.to_string())?;",
@@ -1175,8 +1185,7 @@ fn ensure_use_semicolons(rust: &str) -> String {
             && s.matches("use ").count() + s.matches("pub use ").count() <= 2;
         // A pure use ends with `}` or an ident (e.g. `use foo::Bar`) — no `{` open.
         let ends_ok = s.ends_with('}')
-            || s
-                .chars()
+            || s.chars()
                 .last()
                 .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
         if pure_use && ends_ok {
@@ -1785,9 +1794,7 @@ fn strip_junk_main(rust: &str) -> String {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .all(|s| {
-                        s == "pub"
-                            || s.chars()
-                                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        s == "pub" || s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                     });
             if junk {
                 let mut s = rust[..at].to_string();
@@ -1801,10 +1808,7 @@ fn strip_junk_main(rust: &str) -> String {
                         "#[allow(unused_imports)]\npub use tokio::{join, select};\n",
                         "",
                     );
-                    s = s.replace(
-                        "#[allow(unused_imports)]\nuse tokio::{join, select};\n",
-                        "",
-                    );
+                    s = s.replace("#[allow(unused_imports)]\nuse tokio::{join, select};\n", "");
                     s = s.replace("pub use tokio::{join, select};\n", "");
                     s = s.replace("use tokio::{join, select};\n", "");
                 }
@@ -1912,9 +1916,7 @@ fn fix_tail_returns(rust: &str) -> String {
             let is_where_bound = body.split_once(':').is_some_and(|(lhs, _)| {
                 let lhs = lhs.trim();
                 !lhs.is_empty()
-                    && lhs
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                     && !body.contains(" = ")
                     && !body.contains('(')
             });

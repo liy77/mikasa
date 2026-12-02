@@ -20,8 +20,8 @@
 
 pub mod analyze;
 pub mod ast;
-pub mod ext;
 pub mod expr;
+pub mod ext;
 pub mod file_import;
 pub mod lexicon;
 pub mod program;

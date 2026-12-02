@@ -12,8 +12,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use mikasa_syntax::program::{self, Item};
 use mikasa_syntax::ast::Span;
+use mikasa_syntax::program::{self, Item};
 
 use crate::cforge::pretty;
 
@@ -179,13 +179,16 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                     path: path.to_string(),
                     line,
                     col,
-                    message: format!(
-                        "duplicate function `{name}` — also defined at line {pline}"
-                    ),
+                    message: format!("duplicate function `{name}` — also defined at line {pline}"),
                 });
             }
         }
-        if let Item::Import { path: mod_path, span, .. } = item {
+        if let Item::Import {
+            path: mod_path,
+            span,
+            ..
+        } = item
+        {
             check_import(path, src, mod_path, *span, diags);
         }
     }
@@ -217,9 +220,7 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
             path: path.to_string(),
             line: 1,
             col: 1,
-            message: format!(
-                "unbalanced braces: {opens} `{{` vs {closes} `}}`"
-            ),
+            message: format!("unbalanced braces: {opens} `{{` vs {closes} `}}`"),
         });
     }
 }
@@ -257,17 +258,19 @@ fn check_import(file: &str, src: &str, module: &str, span: Span, diags: &mut Vec
 
 fn is_known_module(module: &str, from_file: &str) -> bool {
     const STDLIB: &[&str] = &[
-        "std", "core", "alloc", "crate", "super", "self", "mika", "cstd", "fs", "time",
-        "url", "net", "ws", "json", "crypto", "http",
+        "std", "core", "alloc", "crate", "super", "self", "mika", "cstd", "fs", "time", "url",
+        "net", "ws", "json", "crypto", "http",
     ];
-    if STDLIB.iter().any(|s| *s == module) {
+    if STDLIB.contains(&module) {
         return true;
     }
     // Path-style / crate:: imports are left alone.
     if module.contains('/') || module.contains('\\') || module.contains("::") {
         return true;
     }
-    let dir = Path::new(from_file).parent().unwrap_or_else(|| Path::new("."));
+    let dir = Path::new(from_file)
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
     for ext in ["mika", "crs", "rs", "mui"] {
         if dir.join(format!("{module}.{ext}")).is_file() {
             return true;

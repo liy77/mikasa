@@ -126,6 +126,9 @@ struct FuncSpec {
     params: Vec<ParamSpec>,
 }
 
+/// Emitted rewrite, next token index, and optional `(fn_name, FuncSpec)`.
+type FuncRewrite = (Vec<Token>, usize, Option<(String, FuncSpec)>);
+
 fn rewrite_funcs_and_calls(tokens: Vec<Token>) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut func_specs: HashMap<String, FuncSpec> = HashMap::new();
@@ -155,16 +158,18 @@ fn rewrite_funcs_and_calls(tokens: Vec<Token>) -> Vec<Token> {
 
 /// Rewrite one `func ...` declaration starting at `func_idx`.
 /// Returns `(emitted_tokens, next_index, optional_(fn_name, FuncSpec))`.
-fn parse_and_rewrite_func(
-    tokens: &[Token],
-    func_idx: usize,
-) -> Option<(Vec<Token>, usize, Option<(String, FuncSpec)>)> {
+fn parse_and_rewrite_func(tokens: &[Token], func_idx: usize) -> Option<FuncRewrite> {
     // Skip ahead from `func` to find the parameter list `(` (before `{` or `=>`).
     let mut cursor = func_idx + 1;
     let mut paren_open = None;
     while cursor < tokens.len() {
         let v = tokens[cursor].value.as_str();
-        if v == "(" && matches!(tokens[cursor].kind, TokenKind::ParenthesesStart | TokenKind::ParametersStart) {
+        if v == "("
+            && matches!(
+                tokens[cursor].kind,
+                TokenKind::ParenthesesStart | TokenKind::ParametersStart
+            )
+        {
             paren_open = Some(cursor);
             break;
         }
@@ -185,12 +190,11 @@ fn parse_and_rewrite_func(
     // If `func` had NO return type before the name, `tokens[func_idx + 1 .. paren_open]`
     // starts directly with the function name (not `ReturnType`).
     let header_slice = &tokens[func_idx + 1..paren_open];
-    let has_leading_ret = header_slice
-        .iter()
-        .any(|t| t.kind == TokenKind::ReturnType);
+    let has_leading_ret = header_slice.iter().any(|t| t.kind == TokenKind::ReturnType);
 
     // Parse parameter list (strip `= default` and record ParamSpec).
-    let (clean_param_tokens, param_specs) = strip_default_params(&tokens[paren_open + 1..paren_close]);
+    let (clean_param_tokens, param_specs) =
+        strip_default_params(&tokens[paren_open + 1..paren_close]);
 
     // Check for trailing `-> RetType` after `)` and before `{` or `=>`.
     let mut after = paren_close + 1;
@@ -233,7 +237,9 @@ fn parse_and_rewrite_func(
     }
 
     // Check for `=> expr` single-expression body!
-    while after < tokens.len() && (is_trivia(&tokens[after]) || tokens[after].kind == TokenKind::Newline) {
+    while after < tokens.len()
+        && (is_trivia(&tokens[after]) || tokens[after].kind == TokenKind::Newline)
+    {
         if tokens[after].kind == TokenKind::Newline && tokens[after].value.contains(';') {
             break;
         }
@@ -246,7 +252,11 @@ fn parse_and_rewrite_func(
         let mut depth = 0i32;
         while p < tokens.len() {
             let t = &tokens[p];
-            if depth == 0 && (t.kind == TokenKind::Newline || t.kind == TokenKind::Semicolon || t.kind == TokenKind::Eof) {
+            if depth == 0
+                && (t.kind == TokenKind::Newline
+                    || t.kind == TokenKind::Semicolon
+                    || t.kind == TokenKind::Eof)
+            {
                 break;
             }
             match t.value.as_str() {
@@ -277,8 +287,19 @@ fn parse_and_rewrite_func(
     // If nothing changed (standard `func`), fast-path return None so existing tokens stay verbatim.
     let has_defaults = param_specs.iter().any(|p| p.default.is_some());
     if ret_tokens.is_empty() && arrow_body.is_none() && !has_defaults {
-        let spec = fn_name.map(|n| (n, FuncSpec { params: param_specs }));
-        return Some((tokens[func_idx..=paren_close].to_vec(), paren_close + 1, spec));
+        let spec = fn_name.map(|n| {
+            (
+                n,
+                FuncSpec {
+                    params: param_specs,
+                },
+            )
+        });
+        return Some((
+            tokens[func_idx..=paren_close].to_vec(),
+            paren_close + 1,
+            spec,
+        ));
     }
 
     let mut emitted = Vec::new();
@@ -317,7 +338,14 @@ fn parse_and_rewrite_func(
         after
     };
 
-    let spec = fn_name.map(|n| (n, FuncSpec { params: param_specs }));
+    let spec = fn_name.map(|n| {
+        (
+            n,
+            FuncSpec {
+                params: param_specs,
+            },
+        )
+    });
     Some((emitted, next_i, spec))
 }
 
@@ -496,7 +524,10 @@ fn resolve_call_args(inner: &[Token], spec: &FuncSpec) -> Option<Vec<Token>> {
     }
     if start < inner.len() {
         let tail = &inner[start..];
-        if tail.iter().any(|t| !is_trivia(t) && t.kind != TokenKind::Newline) {
+        if tail
+            .iter()
+            .any(|t| !is_trivia(t) && t.kind != TokenKind::Newline)
+        {
             raw_args.push(tail);
         }
     }
@@ -909,9 +940,9 @@ fn rewrite_defer_once(tokens: &[Token]) -> Vec<Token> {
     let mut n = 0usize;
     while i < tokens.len() {
         if tokens[i].value == "defer" {
-            if let Some(open) = next_sig(&tokens, i + 1) {
+            if let Some(open) = next_sig(tokens, i + 1) {
                 if tokens[open].value == "{" {
-                    if let Some(close) = find_matching_brace(&tokens, open) {
+                    if let Some(close) = find_matching_brace(tokens, open) {
                         n += 1;
                         let slot = format!("__defer{n}");
                         let guard = format!("__deferg{n}");
@@ -1027,8 +1058,8 @@ fn strip_tail_expr_semi(body: &[Token]) -> Vec<Token> {
         }
     }
 
-    let first_tok = (stmt_start..li)
-        .find(|&k| !is_trivia(&out[k]) && out[k].kind != TokenKind::Newline);
+    let first_tok =
+        (stmt_start..li).find(|&k| !is_trivia(&out[k]) && out[k].kind != TokenKind::Newline);
     if let Some(ft) = first_tok {
         let kw = out[ft].value.as_str();
         let is_stmt = matches!(
@@ -1099,7 +1130,16 @@ fn find_coalesce_lhs_start(tokens: &[Token], q_pos: usize) -> usize {
             TokenKind::Keyword | TokenKind::In | TokenKind::Yield if depth == 0 => {
                 if matches!(
                     tok.value.as_str(),
-                    "return" | "yield" | "in" | "mut" | "let" | "if" | "else" | "guard" | "defer" | "match"
+                    "return"
+                        | "yield"
+                        | "in"
+                        | "mut"
+                        | "let"
+                        | "if"
+                        | "else"
+                        | "guard"
+                        | "defer"
+                        | "match"
                 ) {
                     return i + 1;
                 }
@@ -1107,11 +1147,19 @@ fn find_coalesce_lhs_start(tokens: &[Token], q_pos: usize) -> usize {
             TokenKind::Operator if depth == 0 => {
                 if matches!(
                     tok.value.as_str(),
-                    "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | ":" | "?"
-                        | "||" | "&&"
-                ) || (tok.value == ">"
-                    && i > 0
-                    && tokens[i - 1].value == "=")
+                    "=" | "+="
+                        | "-="
+                        | "*="
+                        | "/="
+                        | "%="
+                        | "&="
+                        | "|="
+                        | "^="
+                        | ":"
+                        | "?"
+                        | "||"
+                        | "&&"
+                ) || (tok.value == ">" && i > 0 && tokens[i - 1].value == "=")
                 {
                     return i + 1;
                 }

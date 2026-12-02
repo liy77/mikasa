@@ -117,8 +117,8 @@ fn classify_type_str(raw: &str) -> ParamMode {
     let rust = convert_type(t);
     match rust.as_str() {
         "String" => ParamMode::OwnedString,
-        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64"
-        | "u128" | "usize" | "f32" | "f64" | "bool" | "char" | "()" => ParamMode::Copy,
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128"
+        | "usize" | "f32" | "f64" | "bool" | "char" | "()" => ParamMode::Copy,
         // Bare `str` in a signature is almost always meant as `&str`.
         "str" => ParamMode::RefStr,
         _ => ParamMode::OwnedOther,
@@ -169,7 +169,10 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
         ("crypto::hex_decode", &[ParamMode::RefStr]),
         ("crypto::sha256", &[ParamMode::RefStr]),
         ("crypto::sha512", &[ParamMode::RefStr]),
-        ("crypto::hmac_sha256", &[ParamMode::RefStr, ParamMode::RefStr]),
+        (
+            "crypto::hmac_sha256",
+            &[ParamMode::RefStr, ParamMode::RefStr],
+        ),
         ("crypto::crc32", &[ParamMode::RefStr]),
         ("url::encode", &[ParamMode::RefStr]),
         ("url::encode_component", &[ParamMode::RefStr]),
@@ -250,7 +253,12 @@ fn parse_func_sig(tokens: &[Token], func_idx: usize) -> Option<(String, FuncSig,
     let mut open = None;
     while cursor < tokens.len() {
         let v = tokens[cursor].value.as_str();
-        if v == "(" && matches!(tokens[cursor].kind, TokenKind::ParenthesesStart | TokenKind::ParametersStart) {
+        if v == "("
+            && matches!(
+                tokens[cursor].kind,
+                TokenKind::ParenthesesStart | TokenKind::ParametersStart
+            )
+        {
             open = Some(cursor);
             break;
         }
@@ -305,7 +313,11 @@ fn parse_func_sig(tokens: &[Token], func_idx: usize) -> Option<(String, FuncSig,
                 .unwrap_or_default();
             let mut ty_str = String::new();
             for (k, t) in sig_toks[cp + 1..].iter().enumerate() {
-                if k > 0 && matches!(sig_toks[cp + 1 + k - 1].value.as_str(), "mut" | "dyn" | "impl")
+                if k > 0
+                    && matches!(
+                        sig_toks[cp + 1 + k - 1].value.as_str(),
+                        "mut" | "dyn" | "impl"
+                    )
                 {
                     ty_str.push(' ');
                 }
@@ -403,7 +415,8 @@ fn record_method_block_sigs(
         };
         if associated {
             map.insert(format!("{owner}::{name}"), strip_self(sig.clone()));
-            map.entry(name.clone()).or_insert_with(|| strip_self(sig.clone()));
+            map.entry(name.clone())
+                .or_insert_with(|| strip_self(sig.clone()));
         }
         if instance {
             // `.name` so `obj.name(args)` rewrites args without touching the receiver.
@@ -505,7 +518,9 @@ fn rewrite_scopes(tokens: Vec<Token>, sigs: &HashMap<String, FuncSig>) -> Vec<To
             || (tokens[i].kind == TokenKind::Keyword && tokens[i].value == "enum")
         {
             let mut j = i;
-            while j < tokens.len() && tokens[j].value != "{" && tokens[j].kind != TokenKind::Semicolon
+            while j < tokens.len()
+                && tokens[j].value != "{"
+                && tokens[j].kind != TokenKind::Semicolon
             {
                 j += 1;
             }
@@ -818,7 +833,10 @@ fn rewrite_call_args(
     }
     if start < inner.len() {
         let tail = &inner[start..];
-        if tail.iter().any(|t| !is_trivia(t) && t.kind != TokenKind::Newline) {
+        if tail
+            .iter()
+            .any(|t| !is_trivia(t) && t.kind != TokenKind::Newline)
+        {
             raw_args.push(tail);
         }
     }
@@ -847,13 +865,12 @@ fn rewrite_call_args(
         }
 
         let already_ref = non_ws[0].1.value == "&" || non_ws[0].1.value == "&&";
-        let already_mut_ref = already_ref
-            && non_ws.get(1).is_some_and(|(_, t)| t.value == "mut");
+        let already_mut_ref = already_ref && non_ws.get(1).is_some_and(|(_, t)| t.value == "mut");
         let already_as_ref = ends_with_as_ref(&non_ws);
-        let is_plain_str_lit =
-            non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::String && !non_ws[0].1.value.starts_with("b\"");
-        let is_interp_str =
-            non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::InterpolatedString;
+        let is_plain_str_lit = non_ws.len() == 1
+            && non_ws[0].1.kind == TokenKind::String
+            && !non_ws[0].1.value.starts_with("b\"");
+        let is_interp_str = non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::InterpolatedString;
         let single_ident = if non_ws.len() == 1 && non_ws[0].1.kind == TokenKind::Identifier {
             Some(non_ws[0].1.value.clone())
         } else {
@@ -1030,10 +1047,8 @@ fn is_simple_place(non_ws: &[(usize, &Token)]) -> bool {
             return false;
         }
     }
-    if !matches!(
-        non_ws[i].1.kind,
-        TokenKind::Identifier | TokenKind::Keyword
-    ) && non_ws[i].1.value != "self"
+    if !matches!(non_ws[i].1.kind, TokenKind::Identifier | TokenKind::Keyword)
+        && non_ws[i].1.value != "self"
     {
         return false;
     }
@@ -1072,7 +1087,12 @@ fn is_binding_at(tokens: &[Token], idx: usize) -> bool {
     let at_stmt_start = idx == 0
         || matches!(
             prev_sig_or_nl(tokens, idx).map(|p| tokens[p].kind),
-            Some(TokenKind::Newline | TokenKind::Semicolon | TokenKind::BraceStart | TokenKind::BraceEnd)
+            Some(
+                TokenKind::Newline
+                    | TokenKind::Semicolon
+                    | TokenKind::BraceStart
+                    | TokenKind::BraceEnd
+            )
         );
     if !at_stmt_start {
         return false;
@@ -1083,7 +1103,8 @@ fn is_binding_at(tokens: &[Token], idx: usize) -> bool {
     }
     if cur.kind == TokenKind::Identifier {
         if let Some(n1) = next_sig(tokens, idx + 1) {
-            if tokens[n1].value == "=" && tokens.get(n1 + 1).map(|t| t.value.as_str()) != Some(">") {
+            if tokens[n1].value == "=" && tokens.get(n1 + 1).map(|t| t.value.as_str()) != Some(">")
+            {
                 return true;
             }
             if tokens[n1].value == ":" {
@@ -1225,7 +1246,9 @@ fn find_for_in_keyword(tokens: &[Token], mut idx: usize) -> Option<usize> {
             "(" | "[" => depth += 1,
             ")" | "]" => depth = (depth - 1).max(0),
             "{" if depth == 0 => return None,
-            "in" if depth == 0 && matches!(tokens[idx].kind, TokenKind::In | TokenKind::Keyword) => {
+            "in" if depth == 0
+                && matches!(tokens[idx].kind, TokenKind::In | TokenKind::Keyword) =>
+            {
                 return Some(idx)
             }
             _ => {}
@@ -1303,10 +1326,8 @@ fn rewrite_string_plus(tokens: Vec<Token>) -> Vec<Token> {
                 if let Some(cb) = find_matching_brace(&tokens, ob) {
                     out.extend_from_slice(&tokens[i..=ob]);
                     let mut fn_str_vars = HashMap::new();
-                    let body = rewrite_string_plus_slice(
-                        tokens[ob + 1..cb].to_vec(),
-                        &mut fn_str_vars,
-                    );
+                    let body =
+                        rewrite_string_plus_slice(tokens[ob + 1..cb].to_vec(), &mut fn_str_vars);
                     out.extend(body);
                     out.push(tokens[cb].clone());
                     i = cb + 1;
@@ -1320,7 +1341,10 @@ fn rewrite_string_plus(tokens: Vec<Token>) -> Vec<Token> {
                 && matches!(tokens[i].value.as_str(), "class" | "enum"))
         {
             let mut j = i;
-            while j < tokens.len() && tokens[j].value != "{" && tokens[j].kind != TokenKind::Semicolon {
+            while j < tokens.len()
+                && tokens[j].value != "{"
+                && tokens[j].kind != TokenKind::Semicolon
+            {
                 j += 1;
             }
             if j < tokens.len() && tokens[j].value == "{" {
@@ -1461,10 +1485,7 @@ fn looks_like_string_expr(toks: &[Token], str_vars: &HashMap<String, bool>) -> b
         }
     }
     // Result of our previous `format!("{}{}", ...)` rewrite
-    if sig.len() >= 2 && sig[0].value == "format" && sig[1].value == "!" {
-        return true;
-    }
-    false
+    sig.len() >= 2 && sig[0].value == "format" && sig[1].value == "!"
 }
 
 fn find_plus_lhs_start(tokens: &[Token], plus_pos: usize) -> usize {
@@ -1493,7 +1514,16 @@ fn find_plus_lhs_start(tokens: &[Token], plus_pos: usize) -> usize {
             TokenKind::Keyword | TokenKind::In | TokenKind::Yield if depth == 0 => {
                 if matches!(
                     t.value.as_str(),
-                    "return" | "yield" | "in" | "mut" | "let" | "if" | "else" | "guard" | "defer" | "match"
+                    "return"
+                        | "yield"
+                        | "in"
+                        | "mut"
+                        | "let"
+                        | "if"
+                        | "else"
+                        | "guard"
+                        | "defer"
+                        | "match"
                 ) {
                     return i + 1;
                 }
@@ -1501,8 +1531,25 @@ fn find_plus_lhs_start(tokens: &[Token], plus_pos: usize) -> usize {
             TokenKind::Operator if depth == 0 => {
                 if matches!(
                     t.value.as_str(),
-                    "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | ":" | "?"
-                        | "==" | "!=" | "<" | "<=" | ">" | ">=" | "||" | "&&" | "+"
+                    "=" | "+="
+                        | "-="
+                        | "*="
+                        | "/="
+                        | "%="
+                        | "&="
+                        | "|="
+                        | "^="
+                        | ":"
+                        | "?"
+                        | "=="
+                        | "!="
+                        | "<"
+                        | "<="
+                        | ">"
+                        | ">="
+                        | "||"
+                        | "&&"
+                        | "+"
                 ) {
                     return i + 1;
                 }

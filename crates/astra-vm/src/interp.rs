@@ -148,7 +148,9 @@ impl Interpreter {
         if self.source.is_empty() {
             return 1;
         }
-        let at = (span.start as usize).saturating_sub(2).min(self.source.len());
+        let at = (span.start as usize)
+            .saturating_sub(2)
+            .min(self.source.len());
         self.source[..=at].bytes().filter(|b| *b == b'\n').count() + 1
     }
 
@@ -421,9 +423,9 @@ impl Interpreter {
             WasmRet::Int(n) => Value::Int(n),
             WasmRet::Float(f) => Value::Float(f),
             WasmRet::Str(s) => Value::Str(s),
-            WasmRet::VecI64(v) => {
-                Value::Vec(Rc::new(RefCell::new(v.into_iter().map(Value::Int).collect())))
-            }
+            WasmRet::VecI64(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Int).collect(),
+            ))),
         })
     }
 
@@ -518,10 +520,7 @@ impl Interpreter {
                                 }
                             }
                             None => Err(RuntimeError::new(
-                                format!(
-                                    "operator And invalid for {} and <rhs>",
-                                    l.type_name()
-                                ),
+                                format!("operator And invalid for {} and <rhs>", l.type_name()),
                                 lhs.span,
                             )),
                         }
@@ -544,10 +543,7 @@ impl Interpreter {
                                 }
                             }
                             None => Err(RuntimeError::new(
-                                format!(
-                                    "operator Or invalid for {} and <rhs>",
-                                    l.type_name()
-                                ),
+                                format!("operator Or invalid for {} and <rhs>", l.type_name()),
                                 lhs.span,
                             )),
                         }
@@ -2205,7 +2201,11 @@ mod tests {
         let and_skip = run_prog(
             "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\nfalse && bump()\nhits",
         );
-        assert_eq!(and_skip, Value::Int(0), "&& must skip rhs when lhs is false");
+        assert_eq!(
+            and_skip,
+            Value::Int(0),
+            "&& must skip rhs when lhs is false"
+        );
 
         let or_skip = run_prog(
             "mut hits = 0\nfunc bool bump() { hits = hits + 1; return false }\ntrue || bump()\nhits",
@@ -2377,6 +2377,7 @@ mod tests {
         assert_eq!(hits.borrow().as_slice(), &[2]);
     }
 
+    #[test]
     fn breakpoint_inside_a_loop_fires_each_iteration() {
         let hits = Rc::new(RefCell::new(0));
         let seen = Rc::clone(&hits);
@@ -2387,10 +2388,13 @@ mod tests {
             BreakAction::Continue
         }));
         let prog = parse_program("mut i = 0\nwhile i < 3 {\ni = i + 1\n}");
-        interp.run_program(&prog).expect("continues through breakpoints");
+        interp
+            .run_program(&prog)
+            .expect("continues through breakpoints");
         assert_eq!(*hits.borrow(), 3);
     }
 
+    #[test]
     fn with_output_captures_println_and_print() {
         let buf = Rc::new(RefCell::new(String::new()));
         let prog = parse_program("println(\"a\")\nprint(\"b\")");

@@ -25,9 +25,18 @@ fn codable_emits_encoder_and_to_json() {
          js = u.to_json()\n\
          back = decode(User, js)\n",
     );
-    assert!(rust.contains("struct JSONEncoder"), "encoder missing: {rust}");
-    assert!(rust.contains("struct JSONDecoder"), "decoder missing: {rust}");
-    assert!(rust.contains("fn to_json(&self)"), "to_json missing: {rust}");
+    assert!(
+        rust.contains("struct JSONEncoder"),
+        "encoder missing: {rust}"
+    );
+    assert!(
+        rust.contains("struct JSONDecoder"),
+        "decoder missing: {rust}"
+    );
+    assert!(
+        rust.contains("fn to_json(&self)"),
+        "to_json missing: {rust}"
+    );
     assert!(
         rust.contains("fn from_json(s: &str)"),
         "from_json missing: {rust}"

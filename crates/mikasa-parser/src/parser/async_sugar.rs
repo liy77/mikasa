@@ -45,8 +45,8 @@ fn prev_sig(tokens: &[Token], mut idx: usize) -> Option<usize> {
 
 fn find_matching_paren(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::ParenthesesStart | TokenKind::ParametersStart => depth += 1,
             TokenKind::ParenthesesEnd | TokenKind::ParametersEnd => {
                 depth -= 1;
@@ -62,8 +62,8 @@ fn find_matching_paren(tokens: &[Token], open: usize) -> Option<usize> {
 
 fn find_matching_brace(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0isize;
-    for i in open..tokens.len() {
-        match tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate().skip(open) {
+        match tok.kind {
             TokenKind::BraceStart => depth += 1,
             TokenKind::BraceEnd => {
                 depth -= 1;
@@ -188,9 +188,7 @@ fn rewrite_async_builtins_once(tokens: &[Token]) -> Vec<Token> {
 
 fn rewrite_sleep(args: &[Token]) -> String {
     let ms = tokens_to_src(args);
-    format!(
-        "tokio::time::sleep(std::time::Duration::from_millis(({ms}) as u64)).await"
-    )
+    format!("tokio::time::sleep(std::time::Duration::from_millis(({ms}) as u64)).await")
 }
 
 fn rewrite_spawn(args: &[Token]) -> String {
@@ -271,13 +269,9 @@ fn rewrite_timeout(args: &[Token]) -> String {
     }
     let Some(c) = comma else {
         let src = tokens_to_src(args);
-        return format!(
-            "tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await"
-        );
+        return format!("tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await");
     };
     let ms = tokens_to_src(&args[..c]);
     let fut = tokens_to_src(&args[c + 1..]);
-    format!(
-        "tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await"
-    )
+    format!("tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await")
 }

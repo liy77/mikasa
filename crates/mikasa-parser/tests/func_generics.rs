@@ -14,10 +14,7 @@ fn func_type_param_before_name() {
         rust.contains("fn id<T>(") || rust.contains("fn id<T> ("),
         "expected fn id<T>(…), got:\n{rust}"
     );
-    assert!(
-        rust.contains("x: T"),
-        "param type dropped:\n{rust}"
-    );
+    assert!(rust.contains("x: T"), "param type dropped:\n{rust}");
     assert!(
         !rust.contains("fn <"),
         "generics leaked before name:\n{rust}"

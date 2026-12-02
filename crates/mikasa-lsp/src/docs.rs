@@ -5,8 +5,8 @@
 //! files under a few thousand lines; incremental tokenization is a future
 //! optimization.
 
-use mikasa_syntax::ast::{ParsedFile, Span};
 use dashmap::DashMap;
+use mikasa_syntax::ast::{ParsedFile, Span};
 use ropey::Rope;
 use tower_lsp::lsp_types::{Position, Range, Url};
 

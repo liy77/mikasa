@@ -371,10 +371,7 @@ fn generate_main(
         .as_deref()
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
-    let is_mica = matches!(
-        bd_lc.as_str(),
-        "mica" | "mica-alt" | "mica_alt" | "micaalt"
-    );
+    let is_mica = matches!(bd_lc.as_str(), "mica" | "mica-alt" | "mica_alt" | "micaalt");
     let needs_transparent = if is_mica {
         false
     } else if ba < 255 {
@@ -630,9 +627,7 @@ fn emit_node(
                                 e.line("__dirty.set(true);");
                             }
                             HandlerAction::PushList { value, .. } => {
-                                e.line(&format!(
-                                    "{v}.borrow_mut().push({value:?}.to_string());"
-                                ));
+                                e.line(&format!("{v}.borrow_mut().push({value:?}.to_string());"));
                                 e.line("__dirty.set(true);");
                             }
                             HandlerAction::SetList { values, .. } => {
@@ -650,10 +645,7 @@ fn emit_node(
                         }
                     }
                     None => {
-                        e.line(&format!(
-                            "// effect: unknown signal `{}`",
-                            action.name()
-                        ));
+                        e.line(&format!("// effect: unknown signal `{}`", action.name()));
                     }
                 }
             }
@@ -968,7 +960,7 @@ fn emit_component(e: &mut Emitter, el: &Element, env: &Env, comps: &Registry, si
     // `count`) and needs an emission-ordering restructure — deferred. We make the
     // limitation loud here so it's discoverable in the generated output rather
     // than silently losing state. See the spec's "Known limitations" section.
-    for (name, _) in inner_sigs.vars.iter() {
+    for name in inner_sigs.vars.keys() {
         e.line(&format!(
             "// NOTE: component-local signal `{name}` is re-seeded on rebuild (depth-1 inline limit); its state does not survive a structural rebuild."
         ));

@@ -288,7 +288,8 @@ mod tests {
 
     #[test]
     fn idempotent() {
-        let src = "func main() {\n    mut x = 1\n    if x > 0 {\n        println(\"${x}\")\n    }\n}\n";
+        let src =
+            "func main() {\n    mut x = 1\n    if x > 0 {\n        println(\"${x}\")\n    }\n}\n";
         let once = format_mika(src);
         assert_eq!(once, format_mika(&once));
     }

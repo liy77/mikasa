@@ -29,9 +29,7 @@ fn expand_rec(
     while let Some((before, raw_path, after)) = find_next_file_import(rest) {
         out.push_str(before);
         let resolved = resolve_import_path(base_dir, &raw_path)?;
-        let canon = resolved
-            .canonicalize()
-            .unwrap_or_else(|_| resolved.clone());
+        let canon = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
         if !visited.insert(canon.clone()) {
             return Err(format!(
                 "cycle in import({raw_path:?}): already importing {}",
@@ -157,11 +155,7 @@ fn find_next_file_import(src: &str) -> Option<(&str, String, &str)> {
                         } else {
                             end = after;
                         }
-                        return Some((
-                            &src[..start],
-                            path,
-                            &src[end..],
-                        ));
+                        return Some((&src[..start], path, &src[end..]));
                     }
                 }
             }
@@ -233,10 +227,7 @@ mod tests {
 
     #[test]
     fn expands_nested() {
-        let dir = std::env::temp_dir().join(format!(
-            "mika-file-import-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("mika-file-import-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("leaf.mika"), "func leaf() { println(\"L\") }\n").unwrap();
@@ -259,10 +250,8 @@ mod tests {
 
     #[test]
     fn cycle_is_rejected() {
-        let dir = std::env::temp_dir().join(format!(
-            "mika-file-import-cycle-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("mika-file-import-cycle-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut a = std::fs::File::create(dir.join("a.mika")).unwrap();
