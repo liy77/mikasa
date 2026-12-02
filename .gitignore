@@ -46,4 +46,8 @@ astra-gui/target/
 astra-gui/.shot*.png
 astra-gui/mocida_crash_*.log
 
+# Remote Control app (Mikasa UI + Node host)
+/apps/remote-control/host/node_modules/
+/apps/remote-control/host/dist/
+
 .DS_Store

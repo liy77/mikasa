@@ -3,7 +3,7 @@ members = [".", "crates/mikasa-syntax", "crates/mikasa-parser", "crates/mikasa-l
 # `dist/rust` is the output dir for cforge-transpiled programs; it has its
 # own Cargo.toml that must NOT be a workspace member. The installer-gui
 # is its own self-contained Tauri app — also kept out.
-exclude = ["dist", "installer-gui", "alloy-gui", "examples/mika-import-rs"]
+exclude = ["dist", "installer-gui", "alloy-gui", "examples/mika-import-rs", "apps"]
 resolver = "2"
 
 [package]

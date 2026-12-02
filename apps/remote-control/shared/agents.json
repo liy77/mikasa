@@ -1,0 +1,29 @@
+{
+  "agents": [
+    {
+      "id": "cursor",
+      "label": "Cursor Agent",
+      "command": "echo [stub] cursor agent cwd={cwd} :: {prompt}"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "command": "echo [stub] claude cwd={cwd} :: {prompt}"
+    },
+    {
+      "id": "codex",
+      "label": "OpenAI Codex CLI",
+      "command": "echo [stub] codex cwd={cwd} :: {prompt}"
+    },
+    {
+      "id": "grok",
+      "label": "Grok / xAI",
+      "command": "echo [stub] grok cwd={cwd} :: {prompt}"
+    },
+    {
+      "id": "custom",
+      "label": "Custom command",
+      "command": "echo [stub] custom cwd={cwd} :: {prompt}"
+    }
+  ]
+}

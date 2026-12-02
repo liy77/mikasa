@@ -1,0 +1,511 @@
+// Remote Control — Mikasa / MocidaUI skeleton (Parsec-like connection UX,
+// folders + CLI + agent launchers — NOT screen sharing).
+//
+// Run (dev):  mikasa run apps/remote-control/ui/remote-control.mika
+// Branding: dark utility chrome inspired by astra-gui / Apple HIG.
+
+App() {
+  name: "Remote Control"
+  id: "net.liy77.remote-control"
+  width: 1180
+  height: 760
+  minWidth: 900
+  minHeight: 600
+  background: #1C1C1E
+  mainContent: RemoteControlApp
+}
+
+view RemoteControlApp() {
+  mut screen = signal(0)
+  mut pair_code = signal("")
+  mut host_url = signal("ws://127.0.0.1:7788")
+  mut status = signal("Desconectado")
+  mut share_path = signal("C:\\Users\\Public")
+  mut folder_listing = signal("(ainda não listado — use o host daemon)")
+  mut cli_cmd = signal("dir")
+  mut cli_out = signal("")
+  mut agent_id = signal("cursor")
+  mut agent_prompt = signal("")
+  mut agent_log = signal("Nenhum agente lançado ainda.")
+
+  if screen == 0 {
+    PairingScreen(screen, pair_code, host_url, status)
+  } else {
+    MainShell(screen, status, share_path, folder_listing, cli_cmd, cli_out, agent_id, agent_prompt, agent_log, host_url)
+  }
+}
+
+view PairingScreen(screen, pair_code, host_url, status) {
+  Stack(
+    orientation: vertical,
+    align: center,
+    justify: center,
+    gap: 20,
+    width: Window.width,
+    height: Window.height,
+    background: #1C1C1E,
+    padding: 40
+  ) {
+    Text("Remote Control", size: 32, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Display")
+    Text(
+      "Pastas e CLI no PC remoto — sem compartilhar a tela.",
+      size: 14,
+      color: #98989D,
+      fontFamily: "SF Pro Text"
+    )
+
+    Rectangle(
+      width: 480,
+      background: #2C2C2E,
+      radius: 14,
+      borderColor: #38383A,
+      borderWidth: 1,
+      padding: 24
+    ) {
+      Stack(orientation: vertical, align: stretch, gap: 14, width: 432) {
+        Text("Pareamento", size: 13, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Text")
+        Text("Código do host (6 dígitos) ou cole o URL de sinalização.", size: 12, color: #98989D, wrap: true, width: 432, fontFamily: "SF Pro Text")
+
+        Input(
+          value: pair_code,
+          placeholder: "código · ex. 482913",
+          width: 432,
+          height: 36,
+          background: #1C1C1E,
+          textColor: #F5F5F7,
+          placeholderColor: #636366,
+          borderColor: #38383A,
+          borderColorFocused: #0A84FF,
+          borderWidth: 1,
+          radius: 8,
+          padding: 10,
+          fontSize: 13,
+          fontFamily: "SF Pro Text",
+          cursor: text,
+          onChange: { |v| pair_code = v }
+        )
+
+        Input(
+          value: host_url,
+          placeholder: "ws://127.0.0.1:7788",
+          width: 432,
+          height: 36,
+          background: #1C1C1E,
+          textColor: #F5F5F7,
+          placeholderColor: #636366,
+          borderColor: #38383A,
+          borderColorFocused: #0A84FF,
+          borderWidth: 1,
+          radius: 8,
+          padding: 10,
+          fontSize: 13,
+          fontFamily: "SF Mono",
+          cursor: text,
+          onChange: { |v| host_url = v }
+        )
+
+        Stack(orientation: horizontal, gap: 8, align: center) {
+          Button(
+            "Conectar",
+            radius: 9,
+            background: #0A84FF,
+            textColor: #FFFFFF,
+            cursor: pointer,
+            onClick: {
+              status = "Conectado (loopback stub)"
+              screen = 1
+            }
+          )
+          Button(
+            "Modo host (local)",
+            radius: 9,
+            background: #48484A,
+            textColor: #F5F5F7,
+            cursor: pointer,
+            onClick: {
+              status = "Host local — aguardando cliente"
+              screen = 1
+            }
+          )
+        }
+
+        Text("Status: ${status}", size: 12, color: #8E8E93, fontFamily: "SF Pro Text")
+      }
+    }
+  }
+}
+
+view MainShell(screen, status, share_path, folder_listing, cli_cmd, cli_out, agent_id, agent_prompt, agent_log, host_url) {
+  mut tab = signal(0)
+
+  Stack(
+    orientation: horizontal,
+    align: stretch,
+    width: Window.width,
+    height: Window.height,
+    background: #1C1C1E
+  ) {
+    // Sidebar
+    Rectangle(width: 220, height: Window.height, background: #2C2C2E) {
+      Stack(
+        orientation: vertical,
+        align: stretch,
+        justify: spaceBetween,
+        width: 220,
+        height: Window.height,
+        paddingTop: 18,
+        paddingBottom: 16,
+        paddingLeft: 12,
+        paddingRight: 12
+      ) {
+        Stack(orientation: vertical, align: stretch, gap: 20, width: 196) {
+          Stack(orientation: vertical, gap: 2, align: left) {
+            Text("Remote Control", size: 15, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Text")
+            Text("${status}", size: 11, color: #98989D, fontFamily: "SF Pro Text")
+          }
+
+          Stack(orientation: vertical, align: stretch, gap: 2, width: 196) {
+            NavItem("Pastas", tab == 0, 0, tab)
+            NavItem("Terminal", tab == 1, 1, tab)
+            NavItem("Agentes", tab == 2, 2, tab)
+            NavItem("Sessão", tab == 3, 3, tab)
+          }
+        }
+
+        Stack(orientation: vertical, align: stretch, gap: 8, width: 196) {
+          Rectangle(width: 196, height: 1, background: #38383A) {}
+          Button(
+            "Desconectar",
+            radius: 9,
+            background: #48484A,
+            textColor: #F5F5F7,
+            cursor: pointer,
+            onClick: {
+              status = "Desconectado"
+              screen = 0
+            }
+          )
+        }
+      }
+    }
+
+    if tab == 0 {
+      FoldersPanel(share_path, folder_listing, host_url)
+    } else if tab == 1 {
+      TerminalPanel(cli_cmd, cli_out, host_url)
+    } else if tab == 2 {
+      AgentsPanel(agent_id, agent_prompt, agent_log, share_path)
+    } else {
+      SessionPanel(status, host_url)
+    }
+  }
+}
+
+view NavItem(label, on, index, target) {
+  if on {
+    Stack(
+      orientation: horizontal,
+      align: center,
+      gap: 10,
+      height: 34,
+      width: 196,
+      background: #0A84FF28,
+      radius: 8,
+      paddingLeft: 10,
+      cursor: pointer,
+      onClick: { target = index }
+    ) {
+      Text(label, size: 13, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Text")
+    }
+  } else {
+    Stack(
+      orientation: horizontal,
+      align: center,
+      gap: 10,
+      height: 34,
+      width: 196,
+      background: #2C2C2E,
+      radius: 8,
+      paddingLeft: 10,
+      cursor: pointer,
+      onClick: { target = index }
+    ) {
+      Text(label, size: 13, color: #98989D, fontFamily: "SF Pro Text")
+    }
+  }
+}
+
+view FoldersPanel(share_path, folder_listing, host_url) {
+  Stack(
+    orientation: vertical,
+    align: stretch,
+    gap: 16,
+    padding: 24,
+    width: Window.width - 220,
+    height: Window.height,
+    background: #1C1C1E
+  ) {
+    Text("Pastas compartilhadas", size: 20, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Display")
+    Text(
+      "Escolha pastas no host. O cliente lista / lê / escreve via sessão criptografada.",
+      size: 13,
+      color: #98989D,
+      wrap: true,
+      width: Window.width - 268,
+      fontFamily: "SF Pro Text"
+    )
+
+    Input(
+      value: share_path,
+      placeholder: "caminho absoluto no host",
+      width: Window.width - 268,
+      height: 36,
+      background: #2C2C2E,
+      textColor: #F5F5F7,
+      placeholderColor: #636366,
+      borderColor: #38383A,
+      borderColorFocused: #0A84FF,
+      borderWidth: 1,
+      radius: 8,
+      padding: 10,
+      fontSize: 13,
+      fontFamily: "SF Mono",
+      cursor: text,
+      onChange: { |v| share_path = v }
+    )
+
+    Stack(orientation: horizontal, gap: 8) {
+      Button(
+        "Listar (via host)",
+        radius: 9,
+        background: #0A84FF,
+        textColor: #FFFFFF,
+        cursor: pointer,
+        onClick: {
+          folder_listing = "Stub UI → host: POST /v1/fs/list  (veja host_url / share_path nos campos). Ex.: curl -X POST http://127.0.0.1:7788/v1/fs/list -H Content-Type: application/json -d {\"path\":\"C:\\\\Users\\\\Public\"}"
+        }
+      )
+      Button(
+        "Adicionar share (stub)",
+        radius: 9,
+        background: #48484A,
+        textColor: #F5F5F7,
+        cursor: pointer,
+        onClick: {
+          folder_listing = "Share marcado (stub). ACL real grava em shared/shares.json no próximo passo."
+        }
+      )
+    }
+
+    Rectangle(
+      width: Window.width - 268,
+      height: Window.height - 220,
+      background: #2C2C2E,
+      radius: 12,
+      borderColor: #38383A,
+      borderWidth: 1,
+      padding: 14
+    ) {
+      Text(
+        folder_listing,
+        size: 12,
+        color: #E5E5EA,
+        align: left,
+        vAlign: top,
+        wrap: true,
+        fontFamily: "SF Mono"
+      )
+    }
+  }
+}
+
+view TerminalPanel(cli_cmd, cli_out, host_url) {
+  Stack(
+    orientation: vertical,
+    align: stretch,
+    gap: 16,
+    padding: 24,
+    width: Window.width - 220,
+    height: Window.height,
+    background: #1C1C1E
+  ) {
+    Text("Terminal remoto", size: 20, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Display")
+    Text(
+      "Comandos no host com stdout/stderr em streaming (sandbox no plano).",
+      size: 13,
+      color: #98989D,
+      wrap: true,
+      width: Window.width - 268,
+      fontFamily: "SF Pro Text"
+    )
+
+    Stack(orientation: horizontal, gap: 8, align: center) {
+      Input(
+        value: cli_cmd,
+        placeholder: "comando",
+        width: Window.width - 380,
+        height: 36,
+        background: #2C2C2E,
+        textColor: #F5F5F7,
+        placeholderColor: #636366,
+        borderColor: #38383A,
+        borderColorFocused: #0A84FF,
+        borderWidth: 1,
+        radius: 8,
+        padding: 10,
+        fontSize: 13,
+        fontFamily: "SF Mono",
+        cursor: text,
+        onChange: { |v| cli_cmd = v }
+      )
+      Button(
+        "Executar",
+        radius: 9,
+        background: #0A84FF,
+        textColor: #FFFFFF,
+        cursor: pointer,
+        onClick: {
+          cli_out = "(stub) Envie no WS /session: {\"type\":\"shell.exec\",\"cmd\":\"dir\",\"requestId\":\"1\"}\nEndpoint padrão: ws://127.0.0.1:7788/session"
+        }
+      )
+    }
+
+    Rectangle(
+      width: Window.width - 268,
+      height: Window.height - 180,
+      background: #111113,
+      radius: 12,
+      borderColor: #38383A,
+      borderWidth: 1,
+      padding: 14
+    ) {
+      Text(
+        cli_out,
+        size: 12,
+        color: #30D158,
+        align: left,
+        vAlign: top,
+        wrap: true,
+        fontFamily: "SF Mono"
+      )
+    }
+  }
+}
+
+view AgentsPanel(agent_id, agent_prompt, agent_log, share_path) {
+  Stack(
+    orientation: vertical,
+    align: stretch,
+    gap: 16,
+    padding: 24,
+    width: Window.width - 220,
+    height: Window.height,
+    background: #1C1C1E
+  ) {
+    Text("Agentes de código", size: 20, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Display")
+    Text(
+      "Lança CLIs/APIs externas no workspace remoto (cwd = pasta compartilhada).",
+      size: 13,
+      color: #98989D,
+      wrap: true,
+      width: Window.width - 268,
+      fontFamily: "SF Pro Text"
+    )
+
+    Stack(orientation: horizontal, gap: 8, wrap: true) {
+      AgentChip("Cursor", "cursor", agent_id)
+      AgentChip("Claude", "claude", agent_id)
+      AgentChip("Codex", "codex", agent_id)
+      AgentChip("Grok", "grok", agent_id)
+      AgentChip("Outro…", "custom", agent_id)
+    }
+
+    Text("Selecionado: ${agent_id}", size: 12, color: #8E8E93, fontFamily: "SF Pro Text")
+
+    TextArea(
+      value: agent_prompt,
+      placeholder: "Descreva a tarefa para o agente…",
+      width: Window.width - 268,
+      height: 120,
+      background: #2C2C2E,
+      textColor: #F5F5F7,
+      borderColor: #38383A,
+      borderWidth: 1,
+      radius: 10,
+      padding: 12,
+      fontSize: 13,
+      fontFamily: "SF Pro Text",
+      cursor: text,
+      onChange: { |v| agent_prompt = v }
+    )
+
+    Button(
+      "Lançar agente (stub)",
+      radius: 9,
+      background: #0A84FF,
+      textColor: #FFFFFF,
+      cursor: pointer,
+      onClick: {
+        agent_log = "(stub) Host: {\"type\":\"agent.launch\",\"agentId\":\"cursor\",\"prompt\":\"…\",\"requestId\":\"1\"}\nComandos reais em shared/agents.json"
+      }
+    )
+
+    Rectangle(
+      width: Window.width - 268,
+      height: Window.height - 360,
+      background: #2C2C2E,
+      radius: 12,
+      borderColor: #38383A,
+      borderWidth: 1,
+      padding: 14
+    ) {
+      Text(agent_log, size: 12, color: #E5E5EA, align: left, vAlign: top, wrap: true, fontFamily: "SF Mono")
+    }
+  }
+}
+
+view AgentChip(label, id, agent_id) {
+  if agent_id == id {
+    Button(
+      label,
+      radius: 9,
+      background: #0A84FF,
+      textColor: #FFFFFF,
+      cursor: pointer,
+      onClick: { agent_id = id }
+    )
+  } else {
+    Button(
+      label,
+      radius: 9,
+      background: #48484A,
+      textColor: #F5F5F7,
+      cursor: pointer,
+      onClick: { agent_id = id }
+    )
+  }
+}
+
+view SessionPanel(status, host_url) {
+  Stack(
+    orientation: vertical,
+    align: stretch,
+    gap: 16,
+    padding: 24,
+    width: Window.width - 220,
+    height: Window.height,
+    background: #1C1C1E
+  ) {
+    Text("Sessão", size: 20, color: #F5F5F7, weight: bold, fontFamily: "SF Pro Display")
+    Text("Status: ${status}", size: 14, color: #E5E5EA, fontFamily: "SF Pro Text")
+    Text("Endpoint: ${host_url}", size: 13, color: #98989D, fontFamily: "SF Mono")
+    Text(
+      "MVP: WebSocket loopback no host daemon. Próximo: WebRTC data channels + relay/TURN.",
+      size: 13,
+      color: #8E8E93,
+      wrap: true,
+      width: Window.width - 268,
+      fontFamily: "SF Pro Text"
+    )
+  }
+}
