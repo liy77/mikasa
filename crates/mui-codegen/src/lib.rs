@@ -382,7 +382,10 @@ fn generate_main(
     } else {
         !bd_lc.is_empty() && bd_lc != "off" && bd_lc != "none" && bd_lc != "opaque"
     };
+    // Acrylic/composition needs Direct3D 11 (not D3D12). Match mui-dev's
+    // prefer_renderer before App::new.
     if needs_transparent {
+        e.line("std::env::set_var(\"SDL_RENDER_DRIVER\", \"direct3d11\");");
         e.line("mocida::app::request_transparent(true);");
     }
     e.line(&format!(
