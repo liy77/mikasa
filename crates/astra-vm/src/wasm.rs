@@ -177,8 +177,8 @@ impl WasmRuntime {
                 let len = self.call_i64("__astra_ret_len", &[])? as i32; // element count
                 let bytes = self.read_bytes(ptr, len.saturating_mul(8))?;
                 let mut out = Vec::with_capacity(len as usize);
-                for chunk in bytes.chunks_exact(8) {
-                    out.push(i64::from_le_bytes(chunk.try_into().unwrap()));
+                for chunk in bytes.as_chunks::<8>().0 {
+                    out.push(i64::from_le_bytes(*chunk));
                 }
                 let _ = self.call_i64("__astra_ret_clear", &[]);
                 return Ok(WasmRet::VecI64(out));
