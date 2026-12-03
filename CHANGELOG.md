@@ -7,7 +7,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 ### Added
 - **`cforge update`** — downloads the newest `nightly*` release of
-  `liy77/copper-lang` whose asset matches this OS (`apple`/`darwin`,
+  `liy77/mikasa` whose asset matches this OS (`apple`/`darwin`,
   `windows`, `linux`) and replaces the running `cforge` binary.
 - **`cforge format`** — a pretty-printer for MUI (`.mui` / `.crm`) files. Tokenizes
   the source (keeping comments + strings verbatim), builds a shallow node tree and
@@ -24,7 +24,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
   the same flags (`--release`, `--clean`, `--bundle`, `--output`, `--target`,
   `--verbose`), so `cforge build app.mui --release --clean` behaves exactly like
   `cforge -c -i app.mui -r --clean`. The original `-c -i` form is unchanged.
-- **Copper: optional return-type sugar** — `func Type? name(...)` lowers to
+- **Mikasa: optional return-type sugar** — `func Type? name(...)` lowers to
   `-> Option<Type>` (the tokenizer folds the trailing `?` into the return-type
   token, so `convert_type` resolves it).
 - **MUI: computed dimension props** — `width` / `height` now resolve
@@ -52,13 +52,13 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
   lifetime. New example: `examples/mui/dialog/`.
 
 ### Changed
-- **Copper: a bare `self` receiver now borrows (`&self`)** on `impl` methods,
-  matching the `class` path and the convention across real Copper code
+- **Mikasa: a bare `self` receiver now borrows (`&self`)** on `impl` methods,
+  matching the `class` path and the convention across real Mikasa code
   (read-only accessors). Methods no longer consume the receiver by default, so a
   value can be inspected by many methods without being moved.
 
 ### Fixed
-- **Copper: `for x in <identifier> { … }` got `,` separators instead of `;`.**
+- **Mikasa: `for x in <identifier> { … }` got `,` separators instead of `;`.**
   The struct-literal brace detector mistook the loop body `{` (which follows an
   identifier) for a struct literal, so multi-statement loop bodies transpiled to
   invalid Rust. `for` now arms `expect_block_brace` like the other control-flow
@@ -69,20 +69,20 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
   wrapper failed with ~40 "cannot find function in sys" errors. It now uses the
   staged SDK only when it's at least as fresh as `mocida/src/headers`, otherwise
   binds against the source headers + the source `build/` lib.
-- **Copper: generic return / parameter types on `impl` methods** —
+- **Mikasa: generic return / parameter types on `impl` methods** —
   `func Option<T> find(self, xs: Vec<T>)` no longer silently drops the method.
   `process_impl_methods` now gobbles the `<…>` after the return-type base (so it
   finds the real method name) and on param types (so `Vec<T>` isn't split at the
   inner comma). New example: `examples/mikasa/methods.crs`.
-- **Copper: `impl` method bodies now lower through the real statement machinery**
+- **Mikasa: `impl` method bodies now lower through the real statement machinery**
   (a sub-parser) instead of a naive token-join. Multi-statement bodies get `let`
   injection and `;` terminators, instead of collapsing onto one invalid line
   (`len = self.length() if len == 0.0 {…}`).
-- **Copper: struct-literal fields are no longer mistaken for typed declarations**
+- **Mikasa: struct-literal fields are no longer mistaken for typed declarations**
   — `Vec2 { x: self.x }` stayed correct but `x: self.x` (identifier value) became
   `let x: self; .x`. `parse_type_declaration` now skips when the value continues
   as an expression or sits between struct fields.
-- **Copper: multi-line struct literals and operator-continued lines** no longer
+- **Mikasa: multi-line struct literals and operator-continued lines** no longer
   get a spurious `;`. The tokenizer tracks struct-literal braces (separating
   fields with `,`) and suppresses the statement `;` after a line that ends in a
   binary/infix operator (`a &&` / `x +` / `obj.`). Regression tests:
@@ -95,7 +95,7 @@ shipped as the `cforge` compiler, with a declarative UI front-end (**MUI**) on
 top of the mocida toolkit.
 
 ### Added
-- **Copper language front-end** — tokenizer, parser and LSP. Variables
+- **Mikasa language front-end** — tokenizer, parser and LSP. Variables
   (`mut x = 1`), `func` declarations, classes/structs/impl, imports, loops,
   `match` (guards / `_` / `|`), `if let`/`while let`, vec literals, closures,
   the try operator, optional chaining (`obj?.field`), string interpolation

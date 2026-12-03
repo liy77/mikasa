@@ -104,7 +104,7 @@ então cross-compila limpo.
 
 ## Testes
 
-- **Round-trip (CI):** para cada `examples/copper/*.crs`,
+- **Round-trip (CI):** para cada `examples/mikasa/*.crs`,
   `astra build` → `.loy` → `astra run app.loy` produz **a mesma saída**
   que `astra run app.crs`. (Harness compara stdout/exit.)
 - **Unit:** `compile`/`load` round-trip de um `Program` em memória; `is_bytecode`

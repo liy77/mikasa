@@ -9,14 +9,14 @@ Richer ABI (strings/structs) + auto-wrappers = next phases.
 
 ## Problem
 
-Alloy is a tree-walking interpreter for Copper; it cannot execute Rust. When a
+Alloy is a tree-walking interpreter for Mikasa; it cannot execute Rust. When a
 `.crs` imports a sibling `.rs` (`import { add } from math`), Alloy historically
 gave up and delegated the **whole** program to `cforge` (transpile → rustc →
 `cargo run`) via `LoadOutcome::NeedsCforge`. That loses Alloy's two reasons to
 exist: instant startup and a portable `.loy` artifact.
 
 We want Alloy itself to **run the Rust**, while keeping:
-- **Instant `run`** for the Copper part (interpreted) and for repeat runs.
+- **Instant `run`** for the Mikasa part (interpreted) and for repeat runs.
 - **Portability** — the `.loy` must still run on any platform.
 
 ## Why not embed rustc/Miri
@@ -41,7 +41,7 @@ bincoded AST). So:
   compiles each imported `.rs` to a wasm module.
 - **Run time** (fast): an embedded wasm engine ([`wasmi`], pure-Rust → trivial
   cross-compile; `wasmtime`/Cranelift later as a speed mode) instantiates and
-  calls it. The Copper code stays interpreted; only the Rust leaves cross into
+  calls it. The Mikasa code stays interpreted; only the Rust leaves cross into
   wasm.
 
 ### `astra run` flow
@@ -53,11 +53,11 @@ astra run file.crs
   │    ├─ compile each .rs → wasm  (cached by content hash under ~/.astra/cache)
   │    │     1st run: pays rustc;  later runs / unchanged .rs: cache hit → instant
   │    ├─ instantiate via wasmi; register exports as interpreter functions
-  │    └─ interpret Copper; at an imported-name call, marshal args → wasm → result
+  │    └─ interpret Mikasa; at an imported-name call, marshal args → wasm → result
   └─ app.loy               → if it carries wasm, instantiate & run; else interpret
 ```
 
-The instant-iteration loop (edit **Copper**, rerun) stays instant because the
+The instant-iteration loop (edit **Mikasa**, rerun) stays instant because the
 `.rs` is unchanged → its wasm is cached. You only pay rustc when the `.rs`
 changes — inherent to running real Rust.
 
@@ -92,7 +92,7 @@ and deleting the `.rs`: the `.loy` still runs the Rust.
   `call_wasm`.
 - **`bin/astra.rs`** — `run` compiles+instantiates each `.rs`, verifies every
   imported name is a wasm export (else falls back to cforge), then interprets.
-- **Example** — `examples/copper/rust-interop-wasm/` (`mathwasm.rs` exporting
+- **Example** — `examples/mikasa/rust-interop-wasm/` (`mathwasm.rs` exporting
   `add`/`fib`, `main.crs` importing them). 1st run ≈ rustc cost; cached run
   ≈ 12 ms.
 

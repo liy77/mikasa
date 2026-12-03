@@ -36,7 +36,7 @@ pub struct RsImport {
     pub rs_path: PathBuf,
 }
 
-/// The fully-resolved input to run: the (Copper) program, plus the Rust to run
+/// The fully-resolved input to run: the (Mikasa) program, plus the Rust to run
 /// via wasm — either as `.rs` files still to compile ([`RsImport`]) or as
 /// already-compiled modules embedded in a `.loy` ([`bytecode::WasmModule`]).
 pub struct Resolved {
@@ -185,7 +185,7 @@ fn collect(
             }
 
             if is_stdlib(module) {
-                // `cstd` is interpreted from its Copper source (single source of
+                // `cstd` is interpreted from its Mikasa source (single source of
                 // truth) — merge the imported functions so the interpreter runs
                 // them. The few native-only ones (CSTD_NATIVE) resolve through
                 // the stdlib dispatch instead and are skipped here.

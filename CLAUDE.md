@@ -1,12 +1,10 @@
 # CLAUDE.md
 
-Context for AI assistants on **copper-lang** — traps, invariants, conventions.
+Context for AI assistants on **mikasa** — traps, invariants, conventions.
 
-> **Copper is now Mikasa, and Alloy is now Astra.** The rename is branding:
-> docs, window titles, and logos say Mikasa / Astra. The toolchain binary is
-> `mikasa` (formerly `cforge`). The interpreter binary is `astra` (formerly
-> `alloy`); crate names (`copper-*`, `astra-vm`) and module paths stay as they
-> are — do not rename them further to match the brand.
+> **The language is Mikasa and the interpreter is Astra.** Use these names in
+> docs, window titles, code, package paths, and installer settings. The toolchain
+> binary is `mikasa`; the interpreter binary is `astra`.
 >
 > Extensions (`crates/mikasa-syntax/src/ext.rs`): `.mika` source, `.ast`
 > bytecode, `.mklib` library, `.mipkg` package. `.crs` and `.loy` still load
@@ -19,7 +17,7 @@ Context for AI assistants on **copper-lang** — traps, invariants, conventions.
 
 ## What this project is
 
-Mikasa (formerly Copper) transpiles to Rust. Binary: `mikasa`. Pipeline:
+Mikasa transpiles to Rust. Binary: `mikasa`. Pipeline:
 `.crs` → tokenizer → token rewrites → parser → Rust source → `cargo build`.
 
 **Second engine: Astra** (formerly Alloy; `crates/astra-vm`, binary `astra`) — tree-walking interpreter
@@ -173,7 +171,7 @@ Required env vars: `MOCIDA_INCLUDE_DIR`, `MOCIDA_LIB_DIR`, `MOCIDA_LIB_NAME=moci
 
 ## Standard-library policy
 
-**`std/*.crs` is written in Mikasa, not Rust.** `std/*_native.rs` is deprecated — do not add new native files. When Copper can't express something yet, fix the transpiler. A `.crs` may use Rust-native spellings, fully-qualified paths, method chains, generics, `format!` specifiers — those all transpile through.
+**`std/*.crs` is written in Mikasa, not Rust.** `std/*_native.rs` is deprecated — do not add new native files. When Mikasa can't express something yet, fix the transpiler. A `.crs` may use Rust-native spellings, fully-qualified paths, method chains, generics, `format!` specifiers — those all transpile through.
 
 ## `unsafe` support
 

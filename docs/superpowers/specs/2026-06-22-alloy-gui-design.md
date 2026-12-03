@@ -19,7 +19,7 @@ Transformar `astra` num binário **dual-mode** distribuível, construído com
 
 ## Decisão de arquitetura: crate host separado
 
-O `CLAUDE.md` do copper-lang exige que o caminho portátil **nunca linke
+O `CLAUDE.md` do mikasa exige que o caminho portátil **nunca linke
 mocida** (senão quebra CI Linux/macOS). Portanto:
 
 - `crates/astra-vm` **permanece portátil** (lib + lógica de interpretação, sem

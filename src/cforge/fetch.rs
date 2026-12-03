@@ -41,7 +41,7 @@ fn semver_sort_key(v: &Value) -> (bool, bool, u64, u64, u64) {
 }
 
 /// Check if a version exists in the registry (with persistent disk cache in
-/// `~/.copper/cache/registry.json`).
+/// `~/.mikasa/cache/registry.json`).
 pub async fn check_version_exists(
     crate_name: &str,
     version: &str,

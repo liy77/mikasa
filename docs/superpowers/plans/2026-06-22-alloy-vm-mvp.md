@@ -128,7 +128,7 @@ mod tests {
 - [ ] **Step 4: Escrever `crates/astra-vm/src/lib.rs`**
 
 ```rust
-//! Alloy: interpretador tree-walking para Copper.
+//! Alloy: interpretador tree-walking para Mikasa.
 
 pub mod value;
 ```
@@ -279,7 +279,7 @@ mod tests {
 - [ ] **Step 3: Registrar os módulos em `lib.rs`**
 
 ```rust
-//! Alloy: interpretador tree-walking para Copper.
+//! Alloy: interpretador tree-walking para Mikasa.
 
 pub mod env;
 pub mod error;
@@ -469,7 +469,7 @@ mod tests {
 - [ ] **Step 2: Registrar `interp` em `lib.rs`**
 
 ```rust
-//! Alloy: interpretador tree-walking para Copper.
+//! Alloy: interpretador tree-walking para Mikasa.
 
 pub mod env;
 pub mod error;
@@ -919,7 +919,7 @@ Adicionar métodos:
         self.load_program(prog);
         let globals = Env::new();
         self.globals = Some(Rc::clone(&globals));
-        // statements de topo (Copper permite código solto → vira main implícita)
+        // statements de topo (Mikasa permite código solto → vira main implícita)
         for item in &prog.items {
             if let Item::Stmt(stmt) = item {
                 if let Outcome::Return(v) = self.exec_stmt(stmt, &globals)? {
@@ -1043,7 +1043,7 @@ git commit -m "feat(alloy): user functions, calls, recursion and println"
 - [ ] **Step 1: Escrever `crates/astra-vm/src/bin/astra.rs`**
 
 ```rust
-//! CLI do Alloy: interpretador tree-walking de Copper.
+//! CLI do Alloy: interpretador tree-walking de Mikasa.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -1053,7 +1053,7 @@ use clap::{Parser, Subcommand};
 use mikasa_syntax::program::parse_program;
 
 #[derive(Parser)]
-#[command(name = "astra", about = "Interpretador Alloy para Copper")]
+#[command(name = "astra", about = "Interpretador Alloy para Mikasa")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -1166,14 +1166,14 @@ git commit -m "feat(alloy): astra run CLI subcommand"
 ### Task 8: Exemplo executável + checagem de qualidade do workspace
 
 **Files:**
-- Create: `examples/copper/alloy-hello.crs`
+- Create: `examples/mikasa/alloy-hello.crs`
 - Test: comandos de verificação (fmt/clippy/test)
 
 **Interfaces:**
 - Consumes: tudo das tasks anteriores.
 - Produces: um exemplo `.crs` que roda em `astra run` e o crate passa fmt/clippy/test.
 
-- [ ] **Step 1: Criar `examples/copper/alloy-hello.crs`**
+- [ ] **Step 1: Criar `examples/mikasa/alloy-hello.crs`**
 
 ```text
 func int soma_ate(n: int) {
@@ -1193,7 +1193,7 @@ func main() {
 
 - [ ] **Step 2: Rodar o exemplo**
 
-Run: `cargo run -p astra-vm --bin astra -- run examples/copper/alloy-hello.crs`
+Run: `cargo run -p astra-vm --bin astra -- run examples/mikasa/alloy-hello.crs`
 Expected:
 ```
 Alloy VM
@@ -1214,7 +1214,7 @@ Expected: PASS — confirma que adicionar `astra-vm` não quebrou `cforge`/`mui-
 - [ ] **Step 5: Commit**
 
 ```bash
-git add examples/copper/alloy-hello.crs
+git add examples/mikasa/alloy-hello.crs
 git commit -m "docs(alloy): runnable alloy-hello.crs example"
 ```
 

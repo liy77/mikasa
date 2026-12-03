@@ -8,8 +8,8 @@ params, and the nested element/children tree (`let` / `if` / `for` / `match` /
 `effect` nodes), with element args and prop expressions lowered into
 [`mikasa-syntax`](../mikasa-syntax) `Expr` trees.
 
-Lexing **reuses Copper's own tokenizer**, so MUI and Copper stay in lockstep:
-embedded Copper expressions (`${...}`, handlers, signal initializers) parse with
+Lexing **reuses Mikasa's own tokenizer**, so MUI and Mikasa stay in lockstep:
+embedded Mikasa expressions (`${...}`, handlers, signal initializers) parse with
 exactly the same rules as a `.crs` file.
 
 ## Consumers

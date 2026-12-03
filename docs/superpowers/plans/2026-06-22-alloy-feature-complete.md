@@ -1,8 +1,8 @@
-# Alloy feature-complete — rodar TODOS os examples/copper/*.crs
+# Alloy feature-complete — rodar TODOS os examples/mikasa/*.crs
 
 > **For agentic workers:** executado via subagent-driven-development. Os EXEMPLOS são o critério de aceitação: cada cluster termina com `astra run` executando os exemplos-alvo sem gaps de linguagem.
 
-**Goal:** Estender `crates/astra-vm` para que todo `examples/copper/*.crs` rode pelo `astra run` como o `cforge` rodaria.
+**Goal:** Estender `crates/astra-vm` para que todo `examples/mikasa/*.crs` rode pelo `astra run` como o `cforge` rodaria.
 
 **Acceptance:** `astra run <ex>` executa cada exemplo. Para exemplos puramente locais (ternary, tuples, optional, methods, matching, collections, unsafe, url, cstd, fs, time, json, crypto): exit 0 + saída coerente. Para os que dependem de rede/servidor (http, net, ws): o interpretador executa as chamadas nativas (sem "construção não suportada"/"função não definida"); falha de rede/servidor é ambiental e aceitável.
 
@@ -36,7 +36,7 @@ Adicionar a `enum Value`:
 
 ### Cluster 2 — Tuplas (desbloqueia: tuples)
 - Tuple literal `(a,b)`, indexação `.0`/`.1`, destructuring em `let`/`mut` (`(a,b) = ...`), tuplas aninhadas, função retornando tupla.
-- Acceptance: `astra run examples/copper/tuples.crs` → exit 0.
+- Acceptance: `astra run examples/mikasa/tuples.crs` → exit 0.
 
 ### Cluster 3 — Structs, classes, impl, métodos (desbloqueia: methods, optional, unsafe)
 - `Item::Struct`/`Item::Class`/`Item::Impl` registrados; `Class` lowered p/ struct+métodos.

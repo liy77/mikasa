@@ -104,7 +104,7 @@ pub fn load_with(
         if !already {
             visited.push(norm);
         }
-        // Copper/Rust imports contribute logic to the generated crate, not MUI
+        // Mikasa/Rust imports contribute logic to the generated crate, not MUI
         // views. We still read them (so hot-reload watches them via `sources`),
         // but we don't parse them as MUI or look for view names in them.
         if !imp.kind.is_mui() {

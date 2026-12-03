@@ -7,15 +7,15 @@ What it does:
   1. cd to the project root (the parent of scripts/).
   2. Verify Cargo.toml + cargo are present.
   3. Pick an install scope from your privilege level:
-        admin / root  -> global  (C:\\Program Files\\Copper  |  /usr/local/lib/copper)
-        normal user   -> local   (%USERPROFILE%\\.copper      |  $HOME/.copper)
+        admin / root  -> global  (C:\\Program Files\\Mikasa  |  /usr/local/lib/mikasa)
+        normal user   -> local   (%USERPROFILE%\\.mikasa      |  $HOME/.mikasa)
   4. Build cforge in release mode (fresh link — deletes the old binary first).
   5. Build lson from lson-src/ (git submodule).
-  6. Copy mikasa + astra + copper-lsp + mui-lsp + Cargo.toml + std/ + built lson
+  6. Copy mikasa + astra + mikasa-lsp + mui-lsp + Cargo.toml + std/ + built lson
      binary into the install dir (binaries land in bin/, so on PATH).
-  7. Register COPPER_PATH and add %COPPER_PATH%/bin to PATH:
+  7. Register MIKASA_PATH and add %MIKASA_PATH%/bin to PATH:
       Windows -> HKCU/HKLM registry (REG_EXPAND_SZ) + a settings broadcast
-      Unix    -> /etc/profile.d/copper.sh, fish conf.d, or a managed block in your rc files
+      Unix    -> /etc/profile.d/mikasa.sh, fish conf.d, or a managed block in your rc files
   8. Drop uninstall.py (+ a uninstall.bat shim on Windows) next to the install.
 
 Usage:
@@ -33,17 +33,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _pretty import banner, c, COPPER, DIM, fail, head, info, ok, step, warn  # noqa: E402
+from _pretty import banner, c, MIKASA, DIM, fail, head, info, ok, step, warn  # noqa: E402
 
 SYS = platform.system()
 ROOT = Path(__file__).resolve().parent.parent
 
-# Profile block markers (Unix) — kept byte-identical to the old installer so an
-# install done by the shell script can still be cleanly removed, and vice versa.
-BLOCK_BEGIN = "# >>> COPPER PATH (copper-lang) >>>"
-BLOCK_END = "# <<< COPPER PATH <<<"
-FISH_BLOCK_BEGIN = "# >>> COPPER PATH (copper-lang, fish) >>>"
-FISH_BLOCK_END = "# <<< COPPER PATH (copper-lang, fish) <<<"
+# Profile block markers (Unix) used by the installer and uninstaller.
+BLOCK_BEGIN = "# >>> MIKASA PATH (mikasa) >>>"
+BLOCK_END = "# <<< MIKASA PATH <<<"
+FISH_BLOCK_BEGIN = "# >>> MIKASA PATH (mikasa, fish) >>>"
+FISH_BLOCK_END = "# <<< MIKASA PATH (mikasa, fish) <<<"
 
 
 # --- privilege detection ------------------------------------------------
@@ -61,7 +60,7 @@ def is_admin():
 def check_prereqs():
     if not (ROOT / "Cargo.toml").exists():
         fail(f"Cargo.toml not found at {ROOT}.")
-        info("Keep install.py inside the scripts/ folder of the copper-lang project.")
+        info("Keep install.py inside the scripts/ folder of the mikasa project.")
         sys.exit(1)
     if not shutil.which("cargo"):
         fail("Cargo/Rust is not installed or not on PATH.")
@@ -80,9 +79,9 @@ def resolve_scope(force):
     glob = (force == "global") or (force is None and admin)
 
     if SYS == "Windows":
-        install_dir = Path(r"C:\Program Files\Copper") if glob else Path(os.environ["USERPROFILE"]) / ".copper"
+        install_dir = Path(r"C:\Program Files\Mikasa") if glob else Path(os.environ["USERPROFILE"]) / ".mikasa"
     else:
-        install_dir = Path("/usr/local/lib/copper") if glob else Path.home() / ".copper"
+        install_dir = Path("/usr/local/lib/mikasa") if glob else Path.home() / ".mikasa"
 
     return ("global" if glob else "local"), install_dir
 
@@ -94,7 +93,7 @@ def build_release():
         step("Removing stale release binary to force a fresh link…")
         exe.unlink()
     head("Building Mikasa in release mode (cargo build --release --workspace)")
-    # --workspace so all members build (astra, copper-lsp, mui-lsp), not just the
+    # --workspace so all members build (astra, mikasa-lsp, mui-lsp), not just the
     # root package. Without it cargo builds only the current package.
     if subprocess.run(["cargo", "build", "--release", "--workspace"], cwd=str(ROOT)).returncode != 0:
         fail("cargo build --release failed.")
@@ -119,7 +118,7 @@ def build_lson():
     binary_name = "lson.exe" if SYS == "Windows" else "lson"
     built_bin = lson_src / "target" / "release" / binary_name
 
-    # lson-src is a git submodule physically nested inside the copper-lang
+    # lson-src is a git submodule physically nested inside the mikasa
     # workspace. Even though it's in the root [workspace].exclude list, cargo
     # (1.96) still attaches it to the parent workspace when built from within,
     # failing with "believes it's in a workspace when it's not". The fix cargo
@@ -179,7 +178,7 @@ def copy_payload(exe, install_dir, lson_bin=None):
 
     # Astra — the Mikasa interpreter (binary `astra`, crate astra-vm). It is a
     # workspace member, so the release build above produced it for free. Ship it
-    # in bin/ next to mikasa so it lands on PATH via %COPPER_PATH%\bin.
+    # in bin/ next to mikasa so it lands on PATH via %MIKASA_PATH%\bin.
     astra_name = "astra.exe" if SYS == "Windows" else "astra"
     src_astra = exe.parent / astra_name
     if src_astra.exists():
@@ -191,12 +190,12 @@ def copy_payload(exe, install_dir, lson_bin=None):
     else:
         warn(f"astra not found at {src_astra} — skipping (rebuild the workspace).")
 
-    # Language servers (copper-lsp / mui-lsp) live in bin/ next to cforge, so
-    # they land on PATH via %COPPER_PATH%\bin. Mocidad resolves them through
-    # $COPPER_PATH/bin (see mocidad-launcher/src/lsp.rs server_cmd). They are built
+    # Language servers (mikasa-lsp / mui-lsp) live in bin/ next to cforge, so
+    # they land on PATH via %MIKASA_PATH%\bin. Mocidad resolves them through
+    # $MIKASA_PATH/bin (see mocidad-launcher/src/lsp.rs server_cmd). They are built
     # for free by the workspace `cargo build --release` (no default-members).
     suffix = ".exe" if SYS == "Windows" else ""
-    for lsp in ("copper-lsp", "mui-lsp"):
+    for lsp in ("mikasa-lsp", "mui-lsp"):
         src_lsp = exe.parent / f"{lsp}{suffix}"
         if src_lsp.exists():
             dst_lsp = bin_dir / src_lsp.name
@@ -255,21 +254,21 @@ def register_windows(install_dir, scope):
         root, subkey = winreg.HKEY_CURRENT_USER, "Environment"
 
     with winreg.OpenKey(root, subkey, 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
-        winreg.SetValueEx(key, "COPPER_PATH", 0, winreg.REG_SZ, str(install_dir))
-        ok(f"COPPER_PATH = {install_dir}")
+        winreg.SetValueEx(key, "MIKASA_PATH", 0, winreg.REG_SZ, str(install_dir))
+        ok(f"MIKASA_PATH = {install_dir}")
 
         try:
             cur, _ = winreg.QueryValueEx(key, "PATH")
         except FileNotFoundError:
             cur = ""
-        marker = r"%COPPER_PATH%\bin"
+        marker = r"%MIKASA_PATH%\bin"
         entries = [p for p in cur.split(";") if p]
         if marker in entries:
-            info("%COPPER_PATH%\\bin already on PATH.")
+            info("%MIKASA_PATH%\\bin already on PATH.")
         else:
             entries.append(marker)
             winreg.SetValueEx(key, "PATH", 0, winreg.REG_EXPAND_SZ, ";".join(entries))
-            ok("Added %COPPER_PATH%\\bin to PATH.")
+            ok("Added %MIKASA_PATH%\\bin to PATH.")
 
     _broadcast_setting_change()
 
@@ -290,30 +289,30 @@ def _broadcast_setting_change():
 def register_unix(install_dir, scope):
     block = "\n".join([
         BLOCK_BEGIN,
-        f'export COPPER_PATH="{install_dir}"',
+        f'export MIKASA_PATH="{install_dir}"',
         'case ":$PATH:" in',
-        '  *:"$COPPER_PATH/bin":*) ;;',
-        '  *) export PATH="$PATH:$COPPER_PATH/bin" ;;',
+        '  *:"$MIKASA_PATH/bin":*) ;;',
+        '  *) export PATH="$PATH:$MIKASA_PATH/bin" ;;',
         "esac",
         BLOCK_END,
     ])
     fish_block = "\n".join([
         FISH_BLOCK_BEGIN,
-        f'set -gx COPPER_PATH "{install_dir}"',
-        'if not contains -- "$COPPER_PATH/bin" $PATH',
-        '    set -gx PATH $PATH "$COPPER_PATH/bin"',
+        f'set -gx MIKASA_PATH "{install_dir}"',
+        'if not contains -- "$MIKASA_PATH/bin" $PATH',
+        '    set -gx PATH $PATH "$MIKASA_PATH/bin"',
         'end',
         FISH_BLOCK_END,
     ])
 
     if scope == "global":
-        profile = Path("/etc/profile.d/copper.sh")
+        profile = Path("/etc/profile.d/mikasa.sh")
         profile.parent.mkdir(parents=True, exist_ok=True)
         profile.write_text(block + "\n", encoding="utf-8")
         os.chmod(profile, 0o644)
-        ok(f"COPPER_PATH set via {profile}")
+        ok(f"MIKASA_PATH set via {profile}")
 
-        fish_profile = Path("/etc/fish/conf.d/copper.fish")
+        fish_profile = Path("/etc/fish/conf.d/mikasa.fish")
         fish_profile.parent.mkdir(parents=True, exist_ok=True)
         existing = fish_profile.read_text(encoding="utf-8") if fish_profile.exists() else ""
         if existing and not (FISH_BLOCK_BEGIN in existing and FISH_BLOCK_END in existing):
@@ -323,7 +322,7 @@ def register_unix(install_dir, scope):
         else:
             fish_profile.write_text(fish_block + "\n", encoding="utf-8")
         os.chmod(fish_profile, 0o644)
-        ok(f"COPPER_PATH set via {fish_profile}")
+        ok(f"MIKASA_PATH set via {fish_profile}")
     else:
         for name in (".zshrc", ".bashrc", ".profile"):
             f = Path.home() / name
@@ -335,7 +334,7 @@ def register_unix(install_dir, scope):
                     fh.write(("\n" if existing and not existing.endswith("\n") else "") + block + "\n")
                 ok(f"Updated: {f}")
 
-        fish_profile = Path.home() / ".config" / "fish" / "conf.d" / "copper.fish"
+        fish_profile = Path.home() / ".config" / "fish" / "conf.d" / "mikasa.fish"
         fish_profile.parent.mkdir(parents=True, exist_ok=True)
         existing = fish_profile.read_text(encoding="utf-8") if fish_profile.exists() else ""
         has_begin = FISH_BLOCK_BEGIN in existing
@@ -373,7 +372,7 @@ def main():
     lson_bin = build_lson()
     copy_payload(exe, install_dir, lson_bin)
 
-    head("Registering COPPER_PATH and PATH")
+    head("Registering MIKASA_PATH and PATH")
     if SYS == "Windows":
         register_windows(install_dir, scope)
     else:
@@ -383,7 +382,7 @@ def main():
     info(f"Install dir : {install_dir}")
     info(f"Executable  : {install_dir / 'bin' / exe.name}")
     print()
-    print(c("  Next steps", f"{COPPER}"))
+    print(c("  Next steps", f"{MIKASA}"))
     info("Open a NEW terminal so the PATH change is picked up.")
     info("Then run mikasa from anywhere:")
     print(c("      mikasa run main.mika", DIM))

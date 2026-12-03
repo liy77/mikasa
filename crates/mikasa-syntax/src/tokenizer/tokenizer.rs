@@ -8,7 +8,7 @@ use regex::Regex;
 /// Remove `/* ... */` block comments from `source`, leaving everything else
 /// (including embedded newlines) intact so subsequent tokenization keeps the
 /// same line numbers. Block comments inside string literals are preserved.
-/// Block comments do not nest in Copper, mirroring Rust's older rules — the
+/// Block comments do not nest in Mikasa, mirroring Rust's older rules — the
 /// first `*/` ends the comment.
 fn strip_block_comments(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
@@ -208,7 +208,7 @@ const RUST_KEYWORDS: &[&str] = &[
     "try",
 ];
 
-const COPPER_KEYWORDS: &[&str] = &[
+const MIKASA_KEYWORDS: &[&str] = &[
     // Function Definition and Implementation Keywords
     "func", "$init", "$child", // Module Handling Keywords
     "import", "from", // Class Keywords
@@ -671,7 +671,7 @@ impl Tokenizer {
             }
         }
 
-        // Copper attributes symbol
+        // Mikasa attributes symbol
         if self.current_char() == '$' {
             value.push(self.current_char());
             self.next_char();
@@ -1145,7 +1145,7 @@ impl Tokenizer {
 
             if BOOL.contains(&value.as_str()) {
                 kind = TokenKind::Keyword;
-            } else if COPPER_KEYWORDS.contains(&value.as_str())
+            } else if MIKASA_KEYWORDS.contains(&value.as_str())
                 // `from` is contextual: it is only the import keyword while an
                 // import statement is in progress. Anywhere else (`From` trait,
                 // `X::from`, `.from(`, a variable named `from`) it must fall
@@ -1237,7 +1237,7 @@ impl Tokenizer {
                 // Without this the void `main` (and any void function) would
                 // be mislabeled as a return type, leaving the function nameless
                 // (`fn (...)`). Emit it as a plain Identifier — the parser's
-                // name handling (incl. the `main` → `__copper_main` rename)
+                // name handling (incl. the `main` → `__mikasa_main` rename)
                 // then applies.
                 self.seen_func = false;
                 kind = TokenKind::Identifier;

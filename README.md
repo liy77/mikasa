@@ -1,9 +1,7 @@
 <img src="./assets/mikasa.png" width="128"/>
 
-> **Copper is now Mikasa.** The language was renamed: Copper → **Mikasa**, and
-> its interpreter Alloy → **Astra**. The toolchain binary is `mikasa` (formerly
-> `cforge`); the interpreter binary is `astra` (the `astra` name still works
-> where installed as an alias).
+> The language is **Mikasa** and its interpreter is **Astra**. The toolchain
+> binary is `mikasa`; the interpreter binary is `astra`.
 >
 > File extensions were renamed too. The old ones still open, they are just no
 > longer the recommended spelling:
@@ -246,7 +244,7 @@ shared between the transpiler and Astra (single source of truth).
 ## Project layout
 
 ```
-copper-lang/
+mikasa/
 ├── src/                # cforge compiler entrypoint + legacy re-exports
 ├── crates/
 │   ├── mikasa-syntax/  # Tokenizer + AST (shared by mikasa, astra, LSPs)
@@ -259,7 +257,7 @@ copper-lang/
 ├── astra-gui/          # Astra GUI playground (MUI host, standalone workspace)
 ├── installer-gui/      # Native MUI installer (Windows-first)
 ├── examples/
-│   ├── copper/         # .mika demos (loops, interpolation, matching, cstd, ...)
+│   ├── mikasa/         # .mika demos (loops, interpolation, matching, cstd, ...)
 │   └── mui/            # MocidaUI demos (hello, counter, keyboard, app, ...)
 ├── scripts/            # Python tooling: install / build / cleanup / diagnose / hooks
 ├── docs/               # INSTALL.md, TODO.md, design specs

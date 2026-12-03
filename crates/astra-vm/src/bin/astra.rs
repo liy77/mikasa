@@ -1,4 +1,4 @@
-//! Astra CLI: tree-walking interpreter for Copper.
+//! Astra CLI: tree-walking interpreter for Mikasa.
 //!
 //! * `astra run <file>` — runs instantly (node/python style): interprets a
 //!   `.crs` directly (no compilation step), merges local `.crs` imports,
@@ -18,7 +18,7 @@ use astra_vm::loader;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "astra", about = "Astra interpreter for Copper")]
+#[command(name = "astra", about = "Astra interpreter for Mikasa")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,

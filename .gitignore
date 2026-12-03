@@ -27,10 +27,10 @@ __pycache__/
 /editors/vscode/out/
 
 # Installer GUI — the MUI installer SOURCE (installer.mui, backend.rs,
-# app.bundle, assets) is committed; the copper-installer host crate is
+# app.bundle, assets) is committed; the mikasa-installer host crate is
 # NOT tracked (local-only / generated).
 /installer-gui/dist/
-/installer-gui/copper-installer/
+/installer-gui/mikasa-installer/
 
 # lson submodule build output (lson-src/ has its own .gitignore, but be explicit)
 lson-src/target/
@@ -43,6 +43,7 @@ example.html
 alloy-gui/target/
 
 astra-gui/target/
+/crates/astra-vm/dist/rust/target/
 astra-gui/.shot*.png
 astra-gui/mocida_crash_*.log
 

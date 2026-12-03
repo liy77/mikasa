@@ -11,7 +11,7 @@ name = "mikasa"
 version = "0.1.0-beta.0"
 edition = "2021"
 build = "build.rs"
-authors = ["Liy", "Copper Authors"]
+authors = ["Liy", "Mikasa Authors"]
 
 [[bin]]
 name = "mikasa"

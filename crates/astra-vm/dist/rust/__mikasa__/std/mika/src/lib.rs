@@ -1,6 +1,6 @@
 #![allow(dead_code, unused_imports, unused_mut, unused_variables, clippy::all)]
 #[allow(dead_code)]
-pub trait __CopperVecExt<T: Clone> {
+pub trait __MikasaVecExt<T: Clone> {
     fn map<U, F: FnMut(T) -> U>(&self, f: F) -> Vec<U>;
     fn filter<F: FnMut(T) -> bool>(&self, f: F) -> Vec<T>;
     fn find<F: FnMut(T) -> bool>(&self, f: F) -> Option<T>;
@@ -17,7 +17,7 @@ pub trait __CopperVecExt<T: Clone> {
     where
         T: std::fmt::Display;
 }
-impl<T: Clone> __CopperVecExt<T> for [T] {
+impl<T: Clone> __MikasaVecExt<T> for [T] {
     fn map<U, F: FnMut(T) -> U>(&self, mut f: F) -> Vec<U> {
         self.iter().cloned().map(|x| f(x)).collect()
     }

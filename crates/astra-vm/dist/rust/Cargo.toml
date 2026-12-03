@@ -20,4 +20,4 @@ sha2 = "0.10"
 ureq = "2"
 wasmi = "1.1.0"
 wat = "1.252.0"
-copper_mika = { path = "__copper__/std/mika" }
+mikasa_mika = { path = "__mikasa__/std/mika" }

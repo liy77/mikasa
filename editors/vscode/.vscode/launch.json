@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Copper Extension",
+      "name": "Run Mikasa Extension",
       "type": "extensionHost",
       "request": "launch",
       "runtimeExecutable": "${execPath}",
@@ -13,7 +13,7 @@
       "outFiles": ["${workspaceFolder}/out/**/*.js"],
       "preLaunchTask": "npm: compile",
       "env": {
-        "RUST_LOG": "copper_lsp=info"
+        "RUST_LOG": "mikasa_lsp=info"
       }
     }
   ]

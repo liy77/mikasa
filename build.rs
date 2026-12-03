@@ -17,12 +17,12 @@ fn main() {
 
     let (y, m, _d) = build_ymd();
 
-    // CalVer: 0.YY.M  (e.g. 2026-06 → 0.26.6) — shared by both cforge and copper.
+    // CalVer: 0.YY.M  (e.g. 2026-06 → 0.26.6) — shared by both cforge and mikasa.
     let yy = y % 100;
     println!("cargo:rustc-env=CFORGE_VERSION=0.{}.{}", yy, m);
-    println!("cargo:rustc-env=COPPER_VERSION=0.{}.{}", yy, m);
+    println!("cargo:rustc-env=MIKASA_VERSION=0.{}.{}", yy, m);
     println!(
-        "cargo:rustc-env=COPPER_BUILD_DATE={:04}-{:02}-{:02}",
+        "cargo:rustc-env=MIKASA_BUILD_DATE={:04}-{:02}-{:02}",
         y, m, _d
     );
 

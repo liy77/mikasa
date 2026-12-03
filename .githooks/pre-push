@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Pre-push hook for copper-lang. Adds the slower checks that pre-commit
+# Pre-push hook for Mikasa. Adds the slower checks that pre-commit
 # skips, so a successful push is a strong CI-green signal.
 #
 # To bypass in an emergency: `git push --no-verify`.

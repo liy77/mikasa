@@ -1,4 +1,4 @@
-// The full Copper parser is still being incrementally restored from a
+// The full Mikasa parser is still being incrementally restored from a
 // previous stub state; pre-existing untouched code carries a backlog of
 // stylistic clippy warnings. We silence the categories that aren't bugs
 // here so `cargo clippy -- -D warnings` stays green for CI. Tighten this
@@ -295,7 +295,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
             }
         }
     } else {
-        // Resolve the Copper program + Rust to run via wasm.
+        // Resolve the Mikasa program + Rust to run via wasm.
         let resolved = match loader::resolve_runnable_wasm(p) {
             Ok(x) => x,
             Err(e) => {
@@ -349,11 +349,11 @@ fn run_vm(sub: &str, file: &str) -> i32 {
 }
 
 /// Build date stamped in by `build.rs` at compile time (UTC, `YYYY-MM-DD`).
-const BUILD_DATE: &str = env!("COPPER_BUILD_DATE");
+const BUILD_DATE: &str = env!("MIKASA_BUILD_DATE");
 
-/// CalVer `0.YY.M` derived from the build date by `build.rs` — shared by cforge and copper.
+/// CalVer `0.YY.M` derived from the build date by `build.rs` — shared by cforge and mikasa.
 const CFORGE_VERSION: &str = env!("CFORGE_VERSION");
-const COPPER_VERSION: &str = env!("COPPER_VERSION");
+const MIKASA_VERSION: &str = env!("MIKASA_VERSION");
 /// Short git commit hash stamped in by `build.rs`.
 const GIT_HASH: &str = env!("GIT_COMMIT_HASH");
 
@@ -624,7 +624,7 @@ async fn main() {
         );
         println!(
             "Mikasa v{} (build {}, commit {})",
-            COPPER_VERSION, BUILD_DATE, GIT_HASH
+            MIKASA_VERSION, BUILD_DATE, GIT_HASH
         );
         return;
     }
@@ -726,10 +726,10 @@ async fn main() {
     }
 
     env::set_var("CFORGE_VERSION", CFORGE_VERSION);
-    env::set_var("COPPER_VERSION", COPPER_VERSION);
-    if env::var("COPPER_PATH").is_err() {
+    env::set_var("MIKASA_VERSION", MIKASA_VERSION);
+    if env::var("MIKASA_PATH").is_err() {
         env::set_var(
-            "COPPER_PATH",
+            "MIKASA_PATH",
             env::current_exe()
                 .unwrap()
                 .parent()
@@ -768,7 +768,7 @@ async fn main() {
         );
         println!(
             "Mikasa v{} (build {}, commit {})",
-            COPPER_VERSION, BUILD_DATE, GIT_HASH
+            MIKASA_VERSION, BUILD_DATE, GIT_HASH
         );
         return;
     }
@@ -856,7 +856,7 @@ async fn main() {
     if commands.get_command("compile").unwrap().is_valid {
         // A single MocidaUI file (`.mui`, or a `.mika` with a `view`/`App()`) is
         // a mocida UI: "compiling" it means lowering
-        // the component AST to Rust (mui-codegen) rather than the Copper→Rust
+        // the component AST to Rust (mui-codegen) rather than the Mikasa→Rust
         // transpile. Same `-c` entry point, file extension picks the backend.
         // `--release` additionally `cargo build`s the generated crate; `--bundle`
         // embeds the app.bundle (assets + config) into the binary.

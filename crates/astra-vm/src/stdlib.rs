@@ -30,7 +30,7 @@ pub fn dispatch(
     // handful of functions whose bodies use Rust-std builder/iterator chains the
     // interpreter cannot execute (`run`, `list_dir`, `append_file`, `rand_int`)
     // are implemented natively here; everything else returns `None` so the
-    // dispatcher falls through to the interpreted Copper definition.
+    // dispatcher falls through to the interpreted Mikasa definition.
     if mikasa_syntax::ext::is_stdlib(module) {
         return cstd(name, args, span);
     }
@@ -90,7 +90,7 @@ fn vec_of_strings(items: Vec<String>) -> Value {
 fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeError>> {
     // Only the functions whose `std/cstd.crs` bodies use Rust-std builder /
     // iterator chains the interpreter can't walk live here. Everything else is
-    // `None` → resolved from the merged Copper source (single source of truth).
+    // `None` → resolved from the merged Mikasa source (single source of truth).
     let r = match name {
         // `std::process::Command::new("sh").args(["-c", cmd]).output()`
         "run" => {

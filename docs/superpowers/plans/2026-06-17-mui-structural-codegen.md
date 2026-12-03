@@ -152,7 +152,7 @@ git commit -m "feat(mui-syntax): parse match arms (pattern => body) instead of s
 **Interfaces:**
 - Consumes: `mikasa_syntax::expr::{Expr, ExprKind, Literal, BinOp, UnOp}`; a `SigKind` lookup `Fn(&str) -> Option<SigKind>` (defined in Task 3 but stub a local copy here — see note).
 - Produces:
-  - `pub fn expr_to_rust(expr: &Expr, sig: &dyn Fn(&str) -> Option<SigKind>, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String>` — returns a Rust expression string evaluating the Copper expr at runtime; `Err` describes the first unsupported construct.
+  - `pub fn expr_to_rust(expr: &Expr, sig: &dyn Fn(&str) -> Option<SigKind>, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String>` — returns a Rust expression string evaluating the Mikasa expr at runtime; `Err` describes the first unsupported construct.
   - `pub fn collect_reads(expr: &Expr, out: &mut Vec<String>)` — appends every bare `Ident` name referenced (so the lowering can subscribe those that are signals).
   - `pub enum SigKind { Int, Str, List }` lives here (re-used by lib.rs).
 
@@ -217,7 +217,7 @@ Expected: FAIL — `eval` module/functions don't exist.
 - [ ] **Step 3: Implement `eval.rs`**
 
 ```rust
-//! Build-time transpiler: lowers a Copper control-flow `Expr` into a Rust
+//! Build-time transpiler: lowers a Mikasa control-flow `Expr` into a Rust
 //! expression string, emitted inside the view fn so it re-evaluates against
 //! live signal values each rebuild. Reactivity is whole-view rebuild, not
 //! const-folding — nothing here is evaluated at codegen time.
@@ -947,7 +947,7 @@ git commit -m "feat(mui-codegen): lower reactive match with literal + wildcard a
 Run: `cargo test`
 Expected: all pass (≥131 tests; the new tests add to the count).
 
-- [ ] **Step 2: Compile every MUI/copper example**
+- [ ] **Step 2: Compile every MUI/mikasa example**
 
 ```bash
 for f in examples/mui/*/*.mui examples/mui/*/*.crm; do

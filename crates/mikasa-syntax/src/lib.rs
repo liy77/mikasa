@@ -1,4 +1,4 @@
-//! Copper language syntax: tokenizer + AST.
+//! Mikasa language syntax: tokenizer + AST.
 //!
 //! Shared between `cforge` (the transpiler) and `mikasa-lsp` (the language
 //! server). The transpiler ignores `ast` and walks tokens directly; the LSP

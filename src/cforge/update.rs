@@ -10,7 +10,7 @@ pub fn run() -> i32 {
     let current = format!(
         "{} ({} {})",
         env!("CFORGE_VERSION"),
-        env!("COPPER_BUILD_DATE"),
+        env!("MIKASA_BUILD_DATE"),
         env!("GIT_COMMIT_HASH")
     );
     println!("mikasa {current}");

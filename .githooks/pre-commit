@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Pre-commit hook for copper-lang. Runs the same style/lint gates that CI
+# Pre-commit hook for Mikasa. Runs the same style/lint gates that CI
 # runs, so a clean local commit means CI will not bounce you back for
 # rustfmt or clippy issues.
 #

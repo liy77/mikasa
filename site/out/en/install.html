@@ -66,9 +66,9 @@
   <article class="content">
     <p class="tech-note">Technical guide kept in English; UI follows your language.</p>
     <h1 id="installing-mikasa">Installing Mikasa</h1>
-<blockquote><p><strong>Copper is now Mikasa.</strong> The language was renamed (Copper → Mikasa, Alloy →</p></blockquote>
-<blockquote><p>Astra). The toolchain binary is now <code>mikasa</code>.</p></blockquote>
-<p>The Mikasa compiler ships with a universal installer that exposes <code>cforge</code></p>
+<blockquote><p>Mikasa is the language and Astra is its interpreter. The toolchain binary is</p></blockquote>
+<blockquote><p><code>mikasa</code>.</p></blockquote>
+<p>The Mikasa compiler ships with a universal installer that exposes <code>mikasa</code></p>
 <p>globally on your system. Installers live in <a href="../scripts"><code>scripts/</code></a> at the</p>
 <p>project root.</p>
 <h2 id="prerequisites">Prerequisites</h2>
@@ -92,8 +92,8 @@
 <p>privileges:</p>
 <table>
 <tr><th>Privilege</th><th>Scope</th><th>Path</th></tr>
-<tr><td>Admin / root</td><td>Global (all users)</td><td><code>C:\Program Files\Copper</code> <em>(Windows)</em>, <code>/usr/local/lib/copper</code> <em>(Unix)</em></td></tr>
-<tr><td>Normal user</td><td>Local (current user)</td><td><code>%USERPROFILE%\.copper</code> <em>(Windows)</em>, <code>$HOME/.copper</code> <em>(Unix)</em></td></tr>
+<tr><td>Admin / root</td><td>Global (all users)</td><td><code>C:\Program Files\Mikasa</code> <em>(Windows)</em>, <code>/usr/local/lib/mikasa</code> <em>(Unix)</em></td></tr>
+<tr><td>Normal user</td><td>Local (current user)</td><td><code>%USERPROFILE%\.mikasa</code> <em>(Windows)</em>, <code>$HOME/.mikasa</code> <em>(Unix)</em></td></tr>
 </table>
 <p>Restart your terminal after installation so the new <code>PATH</code> is picked up.</p>
 <h2 id="usage">Usage</h2>
@@ -117,11 +117,11 @@ cforge --version</code></pre>
 <h2 id="bundled-scripts">Bundled scripts</h2>
 <p>All live in <a href="../scripts"><code>scripts/</code></a> and are plain Python — one file per task,</p>
 <p>cross-platform (Windows / Linux / macOS). The <code>_pretty.py</code> module holds the</p>
-<p>shared copper-themed output styling.</p>
+<p>shared mikasa-themed output styling.</p>
 <table>
 <tr><th>Script</th><th>Purpose</th></tr>
 <tr><td><code>install.py</code></td><td>Build a release binary and install it system- or user-wide</td></tr>
-<tr><td><code>uninstall.py</code></td><td>Remove the installation, the <code>COPPER_PATH</code> env var, and <code>bin</code> from <code>PATH</code></td></tr>
+<tr><td><code>uninstall.py</code></td><td>Remove the installation, the <code>MIKASA_PATH</code> env var, and <code>bin</code> from <code>PATH</code></td></tr>
 <tr><td><code>build.py</code></td><td>Build a release binary into <code>target/release/</code> without installing</td></tr>
 <tr><td><code>cleanup.py</code></td><td>Remove <code>target/</code>, <code>dist/</code>, and stray debug logs</td></tr>
 <tr><td><code>diagnose.py</code></td><td>Print install diagnostics</td></tr>
@@ -132,24 +132,24 @@ cforge --version</code></pre>
 <p>forward to the matching <code>.py</code>.</p>
 <h2 id="examples">Examples</h2>
 <p>The repo ships sample programs in <a href="../examples"><code>examples/</code></a>:</p>
-<pre><code class="lang-sh">cforge run examples/copper/loops.mika
-cforge run examples/copper/interpolation.mika
-cforge run examples/copper/collections.mika
-cforge run examples/copper/matching.mika
-cforge run examples/copper/optional.mika
-cforge run examples/copper/ternary.mika</code></pre>
+<pre><code class="lang-sh">cforge run examples/mikasa/loops.mika
+cforge run examples/mikasa/interpolation.mika
+cforge run examples/mikasa/collections.mika
+cforge run examples/mikasa/matching.mika
+cforge run examples/mikasa/optional.mika
+cforge run examples/mikasa/ternary.mika</code></pre>
 <h2 id="uninstall">Uninstall</h2>
 <table>
 <tr><th>Install scope</th><th>How to uninstall</th></tr>
-<tr><td>Local (Windows)</td><td><code>python &quot;%USERPROFILE%\.copper\uninstall.py&quot;</code> (or double-click <code>uninstall.bat</code>)</td></tr>
-<tr><td>Global (Windows)</td><td>Run <code>python &quot;C:\Program Files\Copper\uninstall.py&quot;</code> <strong>as Administrator</strong></td></tr>
-<tr><td>Unix</td><td><code>python ~/.copper/uninstall.py</code> (or <code>sudo python /usr/local/lib/copper/uninstall.py</code> for global)</td></tr>
+<tr><td>Local (Windows)</td><td><code>python &quot;%USERPROFILE%\.mikasa\uninstall.py&quot;</code> (or double-click <code>uninstall.bat</code>)</td></tr>
+<tr><td>Global (Windows)</td><td>Run <code>python &quot;C:\Program Files\Mikasa\uninstall.py&quot;</code> <strong>as Administrator</strong></td></tr>
+<tr><td>Unix</td><td><code>python ~/.mikasa/uninstall.py</code> (or <code>sudo python /usr/local/lib/mikasa/uninstall.py</code> for global)</td></tr>
 </table>
 <p>The uninstaller auto-detects scope from your privilege level. You can also run</p>
 <p><code>python scripts/uninstall.py</code> directly from the source tree if the installed</p>
 <p>copy is missing or broken — it works the same way.</p>
 <h2 id="project-configuration">Project configuration</h2>
-<p>Copper projects use <code>properties.kson</code> at their root:</p>
+<p>Mikasa projects use <code>properties.kson</code> at their root:</p>
 <pre><code class="lang-kson">name = &quot;MyProject&quot;
 version = &quot;1.0.0&quot;
 edition = 2021
@@ -157,15 +157,15 @@ edition = 2021
 [dependencies]
 serde_json = &quot;1.0.120&quot;
 regex      = &quot;1.10.5&quot;
-ai_copper  = { git = &quot;https://github.com/CopperRS/ai_copper.git&quot; }</code></pre>
+ai_mikasa  = { git = &quot;https://github.com/MikasaRS/ai_mikasa.git&quot; }</code></pre>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <h3 id="cforge-is-not-recognized"><code>cforge</code> is not recognized</h3>
 <ol>
 <li>1. Open a <strong>new</strong> terminal (the running one cached the old <code>PATH</code>).</li>
 <li>2. Confirm the install location is in <code>PATH</code>:</li>
 </ol>
-<p>   - Windows: <code>echo %PATH%</code> should contain <code>%COPPER_PATH%\bin</code>.</p>
-<p>   - Unix: <code>echo $PATH</code> should contain <code>$HOME/.copper/bin</code> or <code>/usr/local/lib/copper/bin</code>.</p>
+<p>   - Windows: <code>echo %PATH%</code> should contain <code>%MIKASA_PATH%\bin</code>.</p>
+<p>   - Unix: <code>echo $PATH</code> should contain <code>$HOME/.mikasa/bin</code> or <code>/usr/local/lib/mikasa/bin</code>.</p>
 <ol>
 <li>3. In PowerShell, <code>where</code> is <code>Where-Object</code> (a cmdlet), not the PATH search</li>
 </ol>

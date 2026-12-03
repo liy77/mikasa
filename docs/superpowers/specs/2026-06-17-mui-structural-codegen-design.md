@@ -1,7 +1,7 @@
 # Reactive `if`/`for`/`match` in the MUI codegen — design
 
 - **Date:** 2026-06-17
-- **Repo:** `copper-lang` (`crates/mui-codegen`, `crates/mui-syntax`)
+- **Repo:** `mikasa` (`crates/mui-codegen`, `crates/mui-syntax`)
 - **Status:** approved design, pre-implementation
 
 ## Problem
@@ -35,9 +35,9 @@ interpreter that drives Mocidad), ported into the codegen as emitted Rust.
 
 ## Non-goals (tracked as follow-ups)
 
-- General Rust generics / turbofish in Copper syntax (`Rc<RefCell<Signal<T>>>`,
+- General Rust generics / turbofish in Mikasa syntax (`Rc<RefCell<Signal<T>>>`,
   `foo::<T>()`, `app.add_event::<E>()`). The user's north-star — "everything you
-  can do in Rust must be doable in Copper" — is bigger than this feature and gets
+  can do in Rust must be doable in Mikasa" — is bigger than this feature and gets
   its own spec.
 - Arbitrary `Signal<Struct>` of user types. This design generalizes signals only
   to the types `mui-runtime` already supports (`Int`, `Str`, `List<Str>`).
@@ -131,7 +131,7 @@ runtime's ceiling:
 
 ### 3. Expression evaluator (the "reactive evaluator" port)
 
-A small evaluator over Copper's `Expr`, run at build time inside the view fn:
+A small evaluator over Mikasa's `Expr`, run at build time inside the view fn:
 
 - Input: `cond_raw` / `iter` / `scrutinee`, parsed via
   `mikasa_syntax::expr::parse_expr`.

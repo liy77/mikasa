@@ -9,7 +9,7 @@ path (M5)** instead: it lowers the MUI file to a real Rust crate (via
 `mui-codegen`), native-builds it against the sibling `mocida` crate, and runs
 the resulting binary.
 
-It also wires up `MOCIDA_RS_DIR` automatically when copper-lang and mocida sit
+It also wires up `MOCIDA_RS_DIR` automatically when mikasa and mocida sit
 side by side, so codegen can find the `mocida` path dependency.
 
 Usage:
@@ -147,7 +147,7 @@ def main():
         info(f"mocida-rs: {mocida}")
     else:
         warn("mocida-rs workspace not found; codegen may fail to resolve `mocida`.")
-        warn("Set MOCIDA_RS_DIR, or place copper-lang and mocida side by side.")
+        warn("Set MOCIDA_RS_DIR, or place mikasa and mocida side by side.")
 
     # mocida-sys needs the C SDK (headers + prebuilt lib). Honor anything the
     # user already exported; otherwise auto-detect a staged SDK and prefer the

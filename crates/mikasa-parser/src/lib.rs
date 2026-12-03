@@ -1,4 +1,4 @@
-//! Copper parser: the transpiler's emit pass.
+//! Mikasa parser: the transpiler's emit pass.
 //!
 //! Consumes the token stream produced by `mikasa-syntax`'s tokenizer and
 //! walks it, emitting Rust source into a `result::Result` buffer. This is
@@ -34,7 +34,7 @@ pub use parser::Parser;
 use mikasa_syntax::tokenizer::tokenizer::Tokenizer;
 use std::path::{Path, PathBuf};
 
-/// Tokenize + transpile Mikasa/Copper source to Rust.
+/// Tokenize and transpile Mikasa source to Rust.
 pub fn transpile_source(src: &str) -> String {
     transpile_source_with_paths(src, None, None)
 }

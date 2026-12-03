@@ -1,4 +1,4 @@
-import { prereqs_quick, prereqs_check, install_copper } from "./backend.rs"
+import { prereqs_quick, prereqs_check, install_mikasa } from "./backend.rs"
 
 App() {
   name: "Mikasa Installer"
@@ -12,7 +12,7 @@ App() {
   // `cforge run installer.mui` launches this native host (which links
   // backend.rs) instead of the generic mui-dev, so prereqs + the real install
   // work in the dev loop too.
-  host: "copper-installer"
+  host: "mikasa-installer"
 }
 
 // Orchestrador principal
@@ -43,7 +43,7 @@ view Installer() {
   }
 
   // Prerequisite detection + the actual install run on the native host
-  // (copper-installer), which links backend.rs and drives this view's signals
+  // (mikasa-installer), which links backend.rs and drives this view's signals
   // (source_dir/has_cargo/… are seeded; clicking Install flips `phase`, and the
   // host streams progress into `log_text` and finally sets `phase = "done"`).
 

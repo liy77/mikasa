@@ -285,7 +285,7 @@ def parse_std_module(path: Path) -> StdModule:
                 if text.startswith("─") or text.startswith("---") or text.startswith("=="):
                     doc_lines = []
                     continue
-                if text.startswith("Copper ") or text.startswith("Mikasa `"):
+                if text.startswith("Mikasa ") or text.startswith("Mikasa `"):
                     doc_lines = []
                     continue
                 doc_lines.append(text)

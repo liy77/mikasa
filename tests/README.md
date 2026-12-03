@@ -9,7 +9,7 @@ python scripts/test.py
 ```
 
 Por padrão o runner **recompila** `astra` em `CARGO_TARGET_DIR` (default
-`/tmp/copper-target`) e usa esse binário — evita cair num `target/debug/astra`
+`/tmp/mikasa-target`) e usa esse binário — evita cair num `target/debug/astra`
 antigo sem `import("…")` / wrap de `pub fn`.
 
 Flags:

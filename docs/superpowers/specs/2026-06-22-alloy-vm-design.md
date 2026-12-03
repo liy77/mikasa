@@ -1,11 +1,11 @@
-# Alloy — VM de iteração para Copper
+# Alloy — VM de iteração para Mikasa
 
 **Data:** 2026-06-22
 **Status:** Design aprovado (pré-implementação)
 
 ## Resumo
 
-Alloy é uma **VM de bytecode** para Copper, distribuída como um binário separado
+Alloy é uma **VM de bytecode** para Mikasa, distribuída como um binário separado
 (`astra`), pensada para iteração rápida: `astra run`, `astra repl`, hot-reload
 de MUI e `astra build` (binário self-contained). Ela **não substitui** o caminho
 de produção atual (transpile `.crs` → Rust → `cargo build`, dono do `cforge`),
@@ -118,14 +118,14 @@ a stdlib registrada evita o custo no caminho comum.
 
 ### 6. Ponte de paridade (CI)
 
-Harness que roda cada `examples/copper/*.crs` em `astra run` e `cforge run` e
+Harness que roda cada `examples/mikasa/*.crs` em `astra run` e `cforge run` e
 compara stdout/exit. Divergência = falha de CI.
 
 ## Tratamento de erros
 
 - **Compile-time da VM:** erros de tipo/nome viram diagnósticos com span
   (reusa a infra de erro recuperável da AST). `astra check` expõe só isso.
-- **Runtime:** panics da VM com **stack trace Copper** (linha/coluna do `.crs`),
+- **Runtime:** panics da VM com **stack trace Mikasa** (linha/coluna do `.crs`),
   não stack trace Rust.
 - **Shim/interop:** falha de `cargo build` do shim é reportada como erro de
   import, incluindo o output do cargo.
@@ -133,7 +133,7 @@ compara stdout/exit. Divergência = falha de CI.
 ## Testes
 
 - **Unit:** lowering AST→bytecode e execução por opcode.
-- **Paridade (invariante-chave):** `examples/copper/*.crs` nos dois alvos;
+- **Paridade (invariante-chave):** `examples/mikasa/*.crs` nos dois alvos;
   stdout/exit têm que bater. Roda no CI.
 - **REPL/snapshot:** regressões de execução.
 

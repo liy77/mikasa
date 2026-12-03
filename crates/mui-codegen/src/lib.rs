@@ -98,9 +98,9 @@ pub fn generate_program_with(
     out
 }
 
-/// `mod`/`use` declarations for Copper (`.crs`) and Rust (`.rs`) imports, so the
+/// `mod`/`use` declarations for Mikasa (`.crs`) and Rust (`.rs`) imports, so the
 /// items they define are in scope for handlers and expressions. cforge writes
-/// the matching `<module>.rs` files into the generated crate (transpiling Copper
+/// the matching `<module>.rs` files into the generated crate (transpiling Mikasa
 /// and copying Rust). De-duplicated by module name.
 fn foreign_modules(doc: &Document) -> String {
     use mui_syntax::ast::ImportKind;
@@ -116,7 +116,7 @@ fn foreign_modules(doc: &Document) -> String {
         }
         seen.push(module.clone());
         let lang = match imp.kind {
-            ImportKind::Copper => "Copper",
+            ImportKind::Mikasa => "Mikasa",
             ImportKind::Rust => "Rust",
             ImportKind::Mui => unreachable!(),
         };
@@ -2261,7 +2261,7 @@ fn emit_video(e: &mut Emitter, el: &Element, env: &Env, sigs: &SignalScope, sink
             fill_mode_lit(Some(fm.as_str()))
         ));
     }
-    // `loop` is a Copper keyword (dropped before it becomes a prop) — accept the
+    // `loop` is a Mikasa keyword (dropped before it becomes a prop) — accept the
     // keyword-safe `repeat:` too.
     if style::bool_prop(el, "loop") == Some(true) || style::bool_prop(el, "repeat") == Some(true) {
         e.line("__vid = __vid.loop_playback(true);");
@@ -3303,7 +3303,7 @@ fn fmt_f32(v: f32) -> String {
     }
 }
 
-/// Map a MUI/Copper param type to the Rust type the generated `fn` takes.
+/// Map a MUI/Mikasa param type to the Rust type the generated `fn` takes.
 fn param_type(ty: Option<&str>) -> &'static str {
     match ty {
         Some("string") | Some("str") => "&str",

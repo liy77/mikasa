@@ -73,7 +73,7 @@ cforge check app.crs --no-miri   # só borrow/type check (cargo check)
   `check` monta `cargo +nightly miri run` com o `RUSTUP_HOME` certo) — testável
   sem baixar nada (injetar um "runner" fake / testar a montagem de `Command`).
 - **Integração (best-effort, fora do CICD por padrão):** num ambiente com rede,
-  `cforge check examples/copper/loops.crs` provisiona e roda; um exemplo com
+  `cforge check examples/mikasa/loops.crs` provisiona e roda; um exemplo com
   violação de borrow deliberada retorna erro. Marcado `#[ignore]` (depende de
   baixar nightly+miri).
 - **Limite honesto:** o download do nightly (~centenas de MB) não roda no CI

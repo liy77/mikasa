@@ -1,5 +1,5 @@
 //! Multi-layer cache system for CForge:
-//!   1. Global package registry cache (`~/.copper/cache/registry.json`) — caches
+//!   1. Global package registry cache (`~/.mikasa/cache/registry.json`) — caches
 //!      resolved crates.io versions so `cforge install` / `generate_toml` never
 //!      re-queries the network for recently resolved packages.
 //!   2. Incremental `.crs` transpilation cache (`<dist>/.cforge_cache.json`) —
@@ -94,12 +94,12 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Global cache directory (`~/.copper/cache`).
+/// Global cache directory (`~/.mikasa/cache`).
 pub fn global_cache_dir() -> PathBuf {
     let home = env::var("USERPROFILE")
         .or_else(|_| env::var("HOME"))
         .unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".copper").join("cache")
+    PathBuf::from(home).join(".mikasa").join("cache")
 }
 
 pub fn registry_cache_path() -> PathBuf {
