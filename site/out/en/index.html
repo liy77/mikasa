@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/index.html">
+<link rel="alternate" hreflang="pt" href="../pt/index.html">
+<link rel="alternate" hreflang="ja" href="../ja/index.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Language</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/index.html" aria-current="page" hreflang="en">English</a><a href="../pt/index.html" hreflang="pt">Português</a><a href="../ja/index.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <div class="reveal">
+      <div class="eyebrow">language · transpile · astra</div>
+      <div class="ribbon"></div>
+      <h1>Documentation<br><span class="accent">Mikasa</span></h1>
+      <p class="hero-lead">Modern syntax that transpiles to Rust — plus the Astra interpreter for script-speed iteration. One AST, two engines.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="install.html">Install</a>
+        <a class="btn btn-ghost" href="stdlib.html">Stdlib · 140 functions</a>
+      </div>
+    </div>
+    <div class="hero-mark reveal" aria-hidden="true">
+      <object class="bird-logo" type="image/svg+xml" data="../assets/mikasa-bird.svg" aria-label="Mikasa"></object>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow">map</div>
+        <h2>Two paths, one language</h2>
+      </div>
+    </div>
+    <div class="split-2">
+      <div class="panel reveal">
+        <img src="../assets/mikasa-bird.png" alt="">
+        <h3>mikasa</h3>
+        <p>Transpiles <code>.mika</code> → Rust → <code>cargo</code>. Production, real borrow-checking, native speed.</p>
+        <a class="chip" href="language.html">language →</a>
+      </div>
+      <div class="panel reveal">
+        <img src="../assets/astra-logo.png" alt="">
+        <h3>astra</h3>
+        <p>Runs instantly. Portable <code>.ast</code> artifacts, sibling <code>.rs</code> as wasm, check via rustc+Miri.</p>
+        <a class="chip" href="astra.html">astra →</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow">explore</div>
+        <h2>What’s here</h2>
+      </div>
+    </div>
+    <div class="cards">
+      <a class="card reveal" href="stdlib.html">
+        <h3>Stdlib</h3>
+        <p>11 modules in <code>std/*.mika</code> — mika, fs, http, json, ws…</p>
+        <span class="chip">reference</span>
+      </a>
+      <a class="card reveal" href="mui.html">
+        <h3>MocidaUI</h3>
+        <p><code>.mui</code> / <code>.mika</code> docs with <code>view</code> — native UI.</p>
+        <span class="chip">guide</span>
+      </a>
+      <a class="card reveal" href="examples.html">
+        <h3>Examples</h3>
+        <p>36 demos in <code>examples/mikasa</code> — loops, match, wasm, actors…</p>
+        <span class="chip">code</span>
+      </a>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs from README, guides, and std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

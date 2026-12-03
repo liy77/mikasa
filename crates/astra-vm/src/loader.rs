@@ -218,7 +218,7 @@ fn collect(
                             if names.is_empty() {
                                 return Err(format!(
                                     "import * from {module}: no wrappable pub fn \
-                                     (scalars only: i64/i32/bool/f64) in {}",
+                                     with a supported Astra wasm signature in {}",
                                     rs.display()
                                 ));
                             }

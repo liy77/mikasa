@@ -65,6 +65,8 @@ pub struct Interpreter {
     on_break: Option<BreakHook>,
     /// The source being executed, so a byte span maps back to a line.
     source: String,
+    /// Byte offset of each source line for O(log n) breakpoint lookup.
+    source_line_starts: Vec<usize>,
 }
 
 /// What a debugger tells the interpreter to do when a breakpoint fires.
@@ -128,7 +130,13 @@ impl Interpreter {
         let action = match &self.on_break {
             Some(hook) => hook(BreakInfo {
                 line,
-                text: String::new(),
+                text: self
+                    .source
+                    .lines()
+                    .nth(line.saturating_sub(1))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string(),
             }),
             None => BreakAction::Continue,
         };
@@ -153,7 +161,16 @@ impl Interpreter {
         let at = (span.start as usize)
             .saturating_sub(2)
             .min(self.source.len().saturating_sub(1));
-        self.source[..=at].bytes().filter(|b| *b == b'\n').count() + 1
+        if !self.source_line_starts.is_empty() {
+            self.source_line_starts
+                .partition_point(|start| *start <= at.saturating_add(1))
+        } else {
+            self.source.as_bytes()[..=at]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count()
+                + 1
+        }
     }
 
     fn emit(&mut self, text: &str, newline: bool) {
@@ -330,6 +347,19 @@ impl Interpreter {
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
         self.source = prog.source.clone();
+        self.source_line_starts.clear();
+        self.source_line_starts.push(0);
+        self.source_line_starts.extend(
+            self.source
+                .bytes()
+                .enumerate()
+                .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
+        );
+        self.funcs.clear();
+        self.methods.clear();
+        self.imports.clear();
+        self.constructors.clear();
+        self.defers.clear();
         self.load_program(prog);
         let globals = Env::new();
         self.globals = Some(Rc::clone(&globals));
@@ -386,24 +416,91 @@ impl Interpreter {
                 Value::Bool(b) => wa.push(WasmArg::Bool(*b)),
                 Value::Float(f) => wa.push(WasmArg::Float(*f)),
                 Value::Str(s) => wa.push(WasmArg::Str(s.clone())),
-                Value::Vec(items) => {
-                    let borrowed = items.borrow();
-                    let mut ints = Vec::with_capacity(borrowed.len());
-                    for it in borrowed.iter() {
-                        match it {
-                            Value::Int(n) => ints.push(*n),
-                            other => {
+                Value::Enum {
+                    ty,
+                    variant,
+                    payload,
+                } if ty == "Option" => {
+                    let value = match variant.as_str() {
+                        "None" => None,
+                        "Some" => match payload.as_slice() {
+                            [Value::Int(n)] => Some(*n),
+                            _ => {
                                 return Err(RuntimeError::new(
-                                    format!(
-                                        "wasm call `{name}`: Vec args must be i64, got {}",
-                                        other.type_name()
-                                    ),
+                                    "wasm Option argument must contain int",
                                     span,
                                 ))
                             }
+                        },
+                        _ => return Err(RuntimeError::new("invalid Option variant", span)),
+                    };
+                    wa.push(WasmArg::OptionI64(value));
+                }
+                Value::Enum {
+                    ty,
+                    variant,
+                    payload,
+                } if ty == "Result" => {
+                    let value = match (variant.as_str(), payload.as_slice()) {
+                        ("Ok", [Value::Int(n)]) => Ok(*n),
+                        ("Err", [Value::Str(s)]) => Err(s.clone()),
+                        _ => {
+                            return Err(RuntimeError::new(
+                                "wasm Result argument must be Ok(int) or Err(string)",
+                                span,
+                            ))
                         }
+                    };
+                    wa.push(WasmArg::ResultI64String(value));
+                }
+                Value::Vec(items) => {
+                    let borrowed = items.borrow();
+                    if borrowed.iter().all(|v| matches!(v, Value::Str(_))) && !borrowed.is_empty() {
+                        wa.push(WasmArg::VecString(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Str(s) => s.clone(),
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else if borrowed.iter().all(|v| matches!(v, Value::Int(_))) {
+                        wa.push(WasmArg::VecI64(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Int(n) => *n,
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else if borrowed.iter().all(|v| matches!(v, Value::Float(_))) {
+                        wa.push(WasmArg::VecFloat(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Float(n) => *n,
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else if borrowed.iter().all(|v| matches!(v, Value::Bool(_))) {
+                        wa.push(WasmArg::VecBool(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Bool(n) => *n,
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else {
+                        return Err(RuntimeError::new(
+                            format!("wasm call `{name}`: Vec args must contain only ints or only strings"),
+                            span,
+                        ));
                     }
-                    wa.push(WasmArg::VecI64(ints));
                 }
                 other => {
                     return Err(RuntimeError::new(
@@ -428,6 +525,19 @@ impl Interpreter {
             WasmRet::VecI64(v) => Value::Vec(Rc::new(RefCell::new(
                 v.into_iter().map(Value::Int).collect(),
             ))),
+            WasmRet::VecFloat(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Float).collect(),
+            ))),
+            WasmRet::VecBool(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Bool).collect(),
+            ))),
+            WasmRet::VecString(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Str).collect(),
+            ))),
+            WasmRet::OptionI64(Some(n)) => Value::some(Value::Int(n)),
+            WasmRet::OptionI64(None) => Value::none(),
+            WasmRet::ResultI64String(Ok(n)) => Value::ok(Value::Int(n)),
+            WasmRet::ResultI64String(Err(s)) => Value::err(Value::Str(s)),
         })
     }
 
@@ -465,7 +575,10 @@ impl Interpreter {
         for (p, a) in def.params.iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        let ret = match self.run_block_in(&def.body, &scope)? {
+        let ret = match self
+            .run_block_in(&def.body, &scope)
+            .map_err(|e| e.in_call(name))?
+        {
             Outcome::Return(v) | Outcome::Normal(v) => v,
             Outcome::Break | Outcome::Continue => {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
@@ -1098,7 +1211,10 @@ impl Interpreter {
         for (p, a) in rest.into_iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        let ret = match self.run_block_in(&def.body, &scope)? {
+        let ret = match self
+            .run_block_in(&def.body, &scope)
+            .map_err(|e| e.in_call(&def.name))?
+        {
             Outcome::Return(v) | Outcome::Normal(v) => v,
             Outcome::Break | Outcome::Continue => {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
@@ -1265,6 +1381,9 @@ impl Interpreter {
         if let Some(res) = builtin_method(&recv, name, &args, span) {
             return res;
         }
+        if let Some(res) = crate::reflect::call_method(&recv, name, &args, span) {
+            return res;
+        }
         // Native std handle methods (`__Path.exists()`, `__Duration.as_millis()`…).
         if let Some(res) = crate::intrinsics::call_method(&recv, name, &args, span) {
             return res;
@@ -1290,6 +1409,12 @@ impl Interpreter {
         // Native `std::...` / `String::new` / `Vec::new` intrinsics first.
         if let Some(res) = crate::intrinsics::call_path(segments, &args, span) {
             return res;
+        }
+        if segments.len() == 2 && segments[0] == "reflect" && segments[1] == "of" {
+            return match args.as_slice() {
+                [value] => Ok(crate::reflect::of(value)),
+                _ => Err(RuntimeError::new("reflect::of expects one value", span)),
+            };
         }
         if segments.len() == 2 {
             let (ty, name) = (&segments[0], &segments[1]);
@@ -2294,6 +2419,42 @@ mod tests {
     }
 
     #[test]
+    fn interpreter_reuse_does_not_keep_old_functions() {
+        let mut interp = Interpreter::new();
+        let first = parse_program("func int main() { return 7 }");
+        assert!(first.errors.is_empty());
+        assert_eq!(interp.run_program(&first).unwrap(), Value::Int(7));
+        let second = parse_program("42");
+        assert!(second.errors.is_empty());
+        assert_eq!(interp.run_program(&second).unwrap(), Value::Int(42));
+    }
+
+    #[test]
+    fn reflect_import_exposes_runtime_fields() {
+        let src = "import { of } from reflect\nstruct Point { x: int, y: int }\nmut p = Point { x: 1, y: 2 }\nmut r = of(p)\nr.get(\"x\").unwrap()";
+        assert_eq!(run_prog(src), Value::Int(1));
+    }
+
+    #[test]
+    fn runtime_errors_include_call_stack() {
+        let prog = parse_program(
+            "func int inner() { return 1 / 0 }\nfunc int outer() { return inner() }\nouter()",
+        );
+        let err = Interpreter::new().run_program(&prog).unwrap_err();
+        assert_eq!(err.frames, ["inner", "outer"]);
+    }
+
+    #[test]
+    fn breakpoint_line_handles_utf8_byte_offsets() {
+        let mut interp = Interpreter::new();
+        interp.source = "é\nnext".into();
+        assert_eq!(
+            interp.line_of(mikasa_syntax::ast::Span { start: 3, end: 3 }),
+            1
+        );
+    }
+
+    #[test]
     fn user_function_with_return() {
         let v = run_prog("func int add(a: int, b: int) { return a + b }\nmut r = add(2, 3)\nr");
         assert_eq!(v, Value::Int(5));
@@ -2370,13 +2531,14 @@ mod tests {
         let mut interp = Interpreter::new();
         interp.set_breakpoints([2]);
         interp.on_break(Rc::new(move |info| {
-            seen.borrow_mut().push(info.line);
+            seen.borrow_mut().push(info);
             BreakAction::Stop
         }));
         let prog = parse_program("mut x = 1\nx = x + 1\nx = x + 1");
         let err = interp.run_program(&prog).expect_err("breakpoint must stop");
         assert!(err.message.contains("line 2"), "{}", err.message);
-        assert_eq!(hits.borrow().as_slice(), &[2]);
+        assert_eq!(hits.borrow()[0].line, 2);
+        assert_eq!(hits.borrow()[0].text, "x = x + 1");
     }
 
     // Not `#[test]` yet: loop-body spans currently miss the line-3 breakpoint

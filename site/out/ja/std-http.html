@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>標準ライブラリ · http · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-http.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-http.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-http.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">ホーム</a>
+      <a href="install.html">インストール</a>
+      <a href="language.html">言語</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">標準ライブラリ</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">サンプル</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-http.html" hreflang="en">English</a><a href="../pt/std-http.html" hreflang="pt">Português</a><a href="../ja/std-http.html" aria-current="page" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>ガイド</h4>
+<a href="install.html">インストール</a>
+<a href="language.html">言語</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">サンプル</a>
+<h4>標準ライブラリ</h4>
+<a href="stdlib.html">概要</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html" aria-current="page">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">モジュール</div>
+    <div class="ribbon"></div>
+    <h1>http</h1>
+    <p>Copper <code>http</code> standard library — HTTP / HTTPS client. Loaded when a program does <code>import { ... } from http</code>. The compiler wraps this file into <code>pub mod http { ... }</code> and adds the <code>ureq</code> crate (a small, blocking, pure-…</p>
+    <p><code>std/http.mika</code>
+    · 14 関数</p>
+    
+<input class="search" type="search" placeholder="関数を絞り込み…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="delete delete `url`."><div class="sig">func <span class="ret">Response</span> <span class="fn">delete</span>(url: &amp;str)</div><p class="doc">DELETE <code>url</code>.</p></div><div class="api-item" data-name="download stream `url` to a local file at `path`. returns true on success."><div class="sig">func <span class="ret">bool</span> <span class="fn">download</span>(url: &amp;str, path: &amp;str)</div><p class="doc">Stream <code>url</code> to a local file at <code>path</code>. Returns true on success.</p></div><div class="api-item" data-name="fetch core request driver. `method` is case-insensitive; `content_type`/`body`
+may be empty for bodyless verbs. always returns a response (status 0 +
+error text in `body` on a transport error)."><div class="sig">func <span class="ret">Response</span> <span class="fn">fetch</span>(method: &amp;str, url: &amp;str, content_type: &amp;str, body: &amp;str)</div><p class="doc">Core request driver. <code>method</code> is case-insensitive; <code>content_type</code>/<code>body</code> may be empty for bodyless verbs. Always returns a Response (status 0 + error text in <code>body</code> on a transport error).</p></div><div class="api-item" data-name="get get `url`."><div class="sig">func <span class="ret">Response</span> <span class="fn">get</span>(url: &amp;str)</div><p class="doc">GET <code>url</code>.</p></div><div class="api-item" data-name="get_header read one response header (case-insensitive name). &quot;&quot; if absent/error."><div class="sig">func <span class="ret">String</span> <span class="fn">get_header</span>(url: &amp;str, name: &amp;str)</div><p class="doc">Read one response header (case-insensitive name). &quot;&quot; if absent/error.</p></div><div class="api-item" data-name="get_status get `url`, return only the http status code (e.g. 200, 404). 0 on a
+transport error."><div class="sig">func <span class="ret">i64</span> <span class="fn">get_status</span>(url: &amp;str)</div><p class="doc">GET <code>url</code>, return only the HTTP status code (e.g. 200, 404). 0 on a transport error.</p></div><div class="api-item" data-name="is_ok true when the status is 2xx."><div class="sig">func <span class="ret">bool</span> <span class="fn">is_ok</span>(&amp;self)</div><p class="doc">True when the status is 2xx.</p></div><div class="api-item" data-name="json parse the body as json and return the `serde_json::value` so the caller
+can navigate / convert it however they like (`r.json()[&quot;a&quot;][&quot;b&quot;]`,
+`.as_str()`, `.get(...)`, pattern-match, etc.). returns `value::null` if
+the body is not valid json."><div class="sig">func <span class="ret">serde_json::Value</span> <span class="fn">json</span>(&amp;self)</div><p class="doc">Parse the body as JSON and return the <code>serde_json::Value</code> so the caller can navigate / convert it however they like (<code>r.json()[&quot;a&quot;][&quot;b&quot;]</code>, <code>.as_str()</code>, <code>.get(...)</code>, pattern-match, etc.). Returns <code>Value::Null</code> if the body is not valid JSON.</p></div><div class="api-item" data-name="ok true when get `url` returns a 2xx status."><div class="sig">func <span class="ret">bool</span> <span class="fn">ok</span>(url: &amp;str)</div><p class="doc">True when GET <code>url</code> returns a 2xx status.</p></div><div class="api-item" data-name="post post `body` with an explicit `content_type`."><div class="sig">func <span class="ret">Response</span> <span class="fn">post</span>(url: &amp;str, content_type: &amp;str, body: &amp;str)</div><p class="doc">POST <code>body</code> with an explicit <code>content_type</code>.</p></div><div class="api-item" data-name="post_json post a json string body (`content-type: application/json`)."><div class="sig">func <span class="ret">Response</span> <span class="fn">post_json</span>(url: &amp;str, json_body: &amp;str)</div><p class="doc">POST a JSON string body (<code>Content-Type: application/json</code>).</p></div><div class="api-item" data-name="put put `body` with an explicit `content_type`."><div class="sig">func <span class="ret">Response</span> <span class="fn">put</span>(url: &amp;str, content_type: &amp;str, body: &amp;str)</div><p class="doc">PUT <code>body</code> with an explicit <code>content_type</code>.</p></div><div class="api-item" data-name="request generic request. `method` is case-insensitive (&quot;get&quot;/&quot;post&quot;/...)."><div class="sig">func <span class="ret">Response</span> <span class="fn">request</span>(method: &amp;str, url: &amp;str, content_type: &amp;str, body: &amp;str)</div><p class="doc">Generic request. <code>method</code> is case-insensitive (&quot;GET&quot;/&quot;POST&quot;/...).</p></div><div class="api-item" data-name="text the response body as text."><div class="sig">func <span class="ret">String</span> <span class="fn">text</span>(&amp;self)</div><p class="doc">The response body as text.</p></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · README / ガイド / std/*.mika から生成</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

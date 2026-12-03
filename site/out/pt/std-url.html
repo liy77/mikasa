@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · url · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-url.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-url.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-url.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Linguagem</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-url.html" hreflang="en">English</a><a href="../pt/std-url.html" aria-current="page" hreflang="pt">Português</a><a href="../ja/std-url.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guias</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Linguagem</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Visão geral</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html" aria-current="page">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">módulo</div>
+    <div class="ribbon"></div>
+    <h1>url</h1>
+    <p>Copper <code>url</code> standard library — URL percent-encoding and helpers. Loaded via <code>import { ... } from url</code>. Pure Rust std, no dependencies. Bundled as <code>pub mod url { ... }</code> with std/url_native.rs. Public surface (implemen…</p>
+    <p><code>std/url.mika</code>
+    · 9 funções</p>
+    
+<input class="search" type="search" placeholder="Filtrar funções…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="decode reverse percent-encoding: `%xx` -&gt; byte, `+` -&gt; space. invalid `%`
+sequences are passed through literally. output is lossy-utf-8."><div class="sig">func <span class="ret">String</span> <span class="fn">decode</span>(s: &amp;str)</div><p class="doc">Reverse percent-encoding: <code>%XX</code> -&gt; byte, <code>+</code> -&gt; space. Invalid <code>%</code> sequences are passed through literally. Output is lossy-UTF-8.</p></div><div class="api-item" data-name="encode percent-encode a query value: keep the rfc 3986 unreserved set
+(a-z a-z 0-9 - _ . ~), encode everything else as %xx. spaces become
+%20 (not `+`) so the output is valid in both path and query positions."><div class="sig">func <span class="ret">String</span> <span class="fn">encode</span>(s: &amp;str)</div><p class="doc">Percent-encode a query value: keep the RFC 3986 unreserved set (A-Z a-z 0-9 - _ . ~), encode everything else as %XX. Spaces become %20 (not <code>+</code>) so the output is valid in both path and query positions.</p></div><div class="api-item" data-name="encode_component stricter form for a single component — same as `encode` (the unreserved
+set already excludes `/ ? &amp; = #`, so they are encoded). kept as a
+distinct name for intent at call sites."><div class="sig">func <span class="ret">String</span> <span class="fn">encode_component</span>(s: &amp;str)</div><p class="doc">Stricter form for a single component — same as <code>encode</code> (the unreserved set already excludes <code>/ ? &amp; = #</code>, so they are encoded). Kept as a distinct name for intent at call sites.</p></div><div class="api-item" data-name="encode_with core encoder: keep unreserved bytes, optionally encode space as &#x27;+&#x27;,
+everything else as %xx (uppercase hex)."><div class="sig">func <span class="ret">String</span> <span class="fn">encode_with</span>(s: &amp;str, space_as_plus: bool)</div><p class="doc">Core encoder: keep unreserved bytes, optionally encode space as &#x27;+&#x27;, everything else as %XX (uppercase hex).</p></div><div class="api-item" data-name="hex_digit_char return the upper-hex character for a nibble (0..=15)."><div class="sig">func <span class="ret">char</span> <span class="fn">hex_digit_char</span>(n: u8)</div><p class="doc">Return the upper-hex character for a nibble (0..=15).</p></div><div class="api-item" data-name="hex_val decode a single hex ascii byte to its numeric value, or none."><div class="sig">func <span class="ret">Option&lt;u8&gt;</span> <span class="fn">hex_val</span>(b: u8)</div><p class="doc">Decode a single hex ASCII byte to its numeric value, or None.</p></div><div class="api-item" data-name="is_unreserved rfc 3986 unreserved characters: a-z a-z 0-9 - _ . ~"><div class="sig">func <span class="ret">bool</span> <span class="fn">is_unreserved</span>(b: u8)</div><p class="doc">RFC 3986 unreserved characters: A-Z a-z 0-9 - _ . ~</p></div><div class="api-item" data-name="join join a base url and a path with exactly one `/` between them."><div class="sig">func <span class="ret">String</span> <span class="fn">join</span>(base: &amp;str, path: &amp;str)</div><p class="doc">Join a base URL and a path with exactly one <code>/</code> between them.</p></div><div class="api-item" data-name="query2 build a two-pair query string `k1=v1&amp;k2=v2`, encoding every key/value.
+a blank key is skipped, so passing one pair (and two empty args) yields
+a single-pair query."><div class="sig">func <span class="ret">String</span> <span class="fn">query2</span>(k1: &amp;str, v1: &amp;str, k2: &amp;str, v2: &amp;str)</div><p class="doc">Build a two-pair query string <code>k1=v1&amp;k2=v2</code>, encoding every key/value. A blank key is skipped, so passing one pair (and two empty args) yields a single-pair query.</p></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs gerados de README, guias e std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

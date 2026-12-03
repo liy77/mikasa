@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · net · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-net.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-net.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-net.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Language</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-net.html" aria-current="page" hreflang="en">English</a><a href="../pt/std-net.html" hreflang="pt">Português</a><a href="../ja/std-net.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guides</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Language</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Overview</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html" aria-current="page">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">module</div>
+    <div class="ribbon"></div>
+    <h1>net</h1>
+    <p>Copper <code>net</code> standard library — TCP / UDP networking over the Rust standard library (no external dependencies). Loaded when a program does <code>import { ... } from net</code>. The compiler wraps this file + <code>std/net_native.rs</code>…</p>
+    <p><code>std/net.mika</code>
+    · 7 functions</p>
+    
+<input class="search" type="search" placeholder="Filter functions…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="is_port_open true if a tcp connection to `host:port` succeeds within 2 seconds."><div class="sig">func <span class="ret">bool</span> <span class="fn">is_port_open</span>(host: &amp;str, port: u16)</div><p class="doc">True if a TCP connection to <code>host:port</code> succeeds within 2 seconds.</p></div><div class="api-item" data-name="local_ip best-effort local outbound ip: opens a udp socket &quot;connected&quot; to a public
+address (no packets are sent) and reads back the chosen local interface.
+returns &quot;&quot; if it can&#x27;t be determined."><div class="sig">func <span class="ret">String</span> <span class="fn">local_ip</span>()</div><p class="doc">Best-effort local outbound IP: opens a UDP socket &quot;connected&quot; to a public address (no packets are sent) and reads back the chosen local interface. Returns &quot;&quot; if it can&#x27;t be determined.</p></div><div class="api-item" data-name="resolve resolve a host (or &quot;host:port&quot;) to its first socket address as a string
+(&quot;93.184.216.34:80&quot;). returns &quot;&quot; when resolution fails. a bare host with
+no port resolves against port 0 (so the ip is still useful)."><div class="sig">func <span class="ret">String</span> <span class="fn">resolve</span>(host: &amp;str)</div><p class="doc">Resolve a host (or &quot;host:port&quot;) to its first socket address as a string (&quot;93.184.216.34:80&quot;). Returns &quot;&quot; when resolution fails. A bare host with no port resolves against port 0 (so the IP is still useful).</p></div><div class="api-item" data-name="tcp_request connect to `addr` (&quot;host:port&quot;), send `payload`, read the full response
+until the peer closes (or a 10s read timeout), and return it as a
+lossy-utf-8 string. returns &quot;&quot; on any connection/io error."><div class="sig">func <span class="ret">String</span> <span class="fn">tcp_request</span>(addr: &amp;str, payload: &amp;str)</div><p class="doc">Connect to <code>addr</code> (&quot;host:port&quot;), send <code>payload</code>, read the full response until the peer closes (or a 10s read timeout), and return it as a lossy-UTF-8 String. Returns &quot;&quot; on any connection/IO error.</p></div><div class="api-item" data-name="tcp_send fire-and-forget: connect, write `payload`, close. returns true on success."><div class="sig">func <span class="ret">bool</span> <span class="fn">tcp_send</span>(addr: &amp;str, payload: &amp;str)</div><p class="doc">Fire-and-forget: connect, write <code>payload</code>, close. Returns true on success.</p></div><div class="api-item" data-name="udp_request send a udp datagram to `addr` and wait (up to 5s) for one reply datagram,
+returned as a lossy-utf-8 string. &quot;&quot; on timeout/error."><div class="sig">func <span class="ret">String</span> <span class="fn">udp_request</span>(addr: &amp;str, payload: &amp;str)</div><p class="doc">Send a UDP datagram to <code>addr</code> and wait (up to 5s) for one reply datagram, returned as a lossy-UTF-8 String. &quot;&quot; on timeout/error.</p></div><div class="api-item" data-name="udp_send send a single udp datagram to `addr`. returns true on success."><div class="sig">func <span class="ret">bool</span> <span class="fn">udp_send</span>(addr: &amp;str, payload: &amp;str)</div><p class="doc">Send a single UDP datagram to <code>addr</code>. Returns true on success.</p></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs from README, guides, and std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

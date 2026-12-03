@@ -34,6 +34,12 @@ pub fn dispatch(
     if mikasa_syntax::ext::is_stdlib(module) {
         return cstd(name, args, span);
     }
+    if module == "reflect" {
+        return Some(match (name, args) {
+            ("of", [value]) => Ok(crate::reflect::of(value)),
+            _ => Err(RuntimeError::new("reflect::of expects one value", span)),
+        });
+    }
     let r = match module {
         "fs" => fs(name, args, span),
         "time" => time(name, args, span),
@@ -47,7 +53,8 @@ pub fn dispatch(
 
 /// Set of modules handled by this layer (for import registration).
 pub fn handles(module: &str) -> bool {
-    mikasa_syntax::ext::is_stdlib(module) || matches!(module, "fs" | "time" | "url" | "net" | "ws")
+    mikasa_syntax::ext::is_stdlib(module)
+        || matches!(module, "fs" | "time" | "url" | "net" | "ws" | "reflect")
 }
 
 // --- helpers de extração de argumentos ------------------------------------
@@ -91,7 +98,15 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
                 Ok(c) => c,
                 Err(e) => return Some(Err(e)),
             };
-            match std::process::Command::new("sh").args(["-c", &cmd]).output() {
+            let (shell, flag) = if cfg!(windows) {
+                ("cmd", "/C")
+            } else {
+                ("sh", "-c")
+            };
+            match std::process::Command::new(shell)
+                .args([flag, &cmd])
+                .output()
+            {
                 Ok(o) => Value::Str(String::from_utf8_lossy(&o.stdout).into_owned()),
                 Err(_) => Value::Str(String::new()),
             }

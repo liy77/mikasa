@@ -22,6 +22,7 @@ import {
     run,
     rand_int,
 } from mika
+import { mkdir } from fs
 
 func main() {
     check_eq_str("trim", trim("  ab  "), "ab")
@@ -55,9 +56,12 @@ func main() {
     }
     check("to_float", fv_ok)
 
-    mut dir = "/tmp/mikasa-stdlib-test"
-    mut path = "/tmp/mikasa-stdlib-test/sample.txt"
-    run("mkdir -p /tmp/mikasa-stdlib-test")
+    mut base = env("TEMP")
+    mut separator = "\\"
+    if base.len() == 0 { base = "/tmp"; separator = "/" }
+    mut dir = base + separator + "mikasa-stdlib-test"
+    mut path = dir + separator + "sample.txt"
+    mkdir(dir)
     write_file(path, "hi")
     append_file(path, "!")
     check_eq_str("read_file", read_file(path), "hi!")
@@ -65,7 +69,7 @@ func main() {
     check("is_file", is_file(path))
     check("is_dir", is_dir(dir))
     check("!is_dir file", !is_dir(path))
-    check("!exists missing", !exists("/tmp/mikasa-stdlib-test/missing-xyz"))
+    check("!exists missing", !exists(dir + separator + "missing-xyz"))
 
     mut listing = list_dir(dir)
     check("list_dir nonempty", listing.len() > 0)

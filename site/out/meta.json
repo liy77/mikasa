@@ -1,0 +1,7 @@
+{
+  "modules": 11,
+  "functions": 140,
+  "examples": 36,
+  "langs": ['en', 'pt', 'ja'],
+  "brand": {"red": "#e11d2e"}
+}

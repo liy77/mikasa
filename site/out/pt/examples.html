@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/examples.html">
+<link rel="alternate" hreflang="pt" href="../pt/examples.html">
+<link rel="alternate" hreflang="ja" href="../ja/examples.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Linguagem</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html" aria-current="page">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/examples.html" hreflang="en">English</a><a href="../pt/examples.html" aria-current="page" hreflang="pt">Português</a><a href="../ja/examples.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guias</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Linguagem</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html" aria-current="page">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Visão geral</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">código</div>
+    <div class="ribbon"></div>
+    <h1>Examples</h1>
+    <p>Demos em <code>examples/mikasa/</code>. Rode com:</p>
+    <pre><code>astra run examples/mikasa/loops.mika
+mikasa run examples/mikasa/loops.mika</code></pre>
+    <div class="example-grid"><div class="example-card" title="examples/mikasa/actors.mika">actors.mika</div><div class="example-card" title="examples/mikasa/astra-hello.mika">astra-hello.mika</div><div class="example-card" title="examples/mikasa/async.mika">async.mika</div><div class="example-card" title="examples/mikasa/codable.mika">codable.mika</div><div class="example-card" title="examples/mikasa/collections.mika">collections.mika</div><div class="example-card" title="examples/mikasa/crypto.mika">crypto.mika</div><div class="example-card" title="examples/mikasa/cstd.mika">cstd.mika</div><div class="example-card" title="examples/mikasa/defer.mika">defer.mika</div><div class="example-card" title="examples/mikasa/file-import/main.mika">file-import/main.mika</div><div class="example-card" title="examples/mikasa/file-import/util.mika">file-import/util.mika</div><div class="example-card" title="examples/mikasa/fs.mika">fs.mika</div><div class="example-card" title="examples/mikasa/guard.mika">guard.mika</div><div class="example-card" title="examples/mikasa/http.mika">http.mika</div><div class="example-card" title="examples/mikasa/interpolation.mika">interpolation.mika</div><div class="example-card" title="examples/mikasa/json.mika">json.mika</div><div class="example-card" title="examples/mikasa/keypaths.mika">keypaths.mika</div><div class="example-card" title="examples/mikasa/loops.mika">loops.mika</div><div class="example-card" title="examples/mikasa/matching.mika">matching.mika</div><div class="example-card" title="examples/mikasa/methods.mika">methods.mika</div><div class="example-card" title="examples/mikasa/multifile/app.mika">multifile/app.mika</div><div class="example-card" title="examples/mikasa/multifile/math.mika">multifile/math.mika</div><div class="example-card" title="examples/mikasa/net.mika">net.mika</div><div class="example-card" title="examples/mikasa/observers.mika">observers.mika</div><div class="example-card" title="examples/mikasa/optional.mika">optional.mika</div><div class="example-card" title="examples/mikasa/phantom.mika">phantom.mika</div><div class="example-card" title="examples/mikasa/result_builders.mika">result_builders.mika</div><div class="example-card" title="examples/mikasa/rust-interop/main.mika">rust-interop/main.mika</div><div class="example-card" title="examples/mikasa/rust-interop-wasm/main.mika">rust-interop-wasm/main.mika</div><div class="example-card" title="examples/mikasa/rust-interop-wasm/sieve.mika">rust-interop-wasm/sieve.mika</div><div class="example-card" title="examples/mikasa/ternary.mika">ternary.mika</div><div class="example-card" title="examples/mikasa/time.mika">time.mika</div><div class="example-card" title="examples/mikasa/tuples.mika">tuples.mika</div><div class="example-card" title="examples/mikasa/unsafe.mika">unsafe.mika</div><div class="example-card" title="examples/mikasa/url.mika">url.mika</div><div class="example-card" title="examples/mikasa/wrappers.mika">wrappers.mika</div><div class="example-card" title="examples/mikasa/ws.mika">ws.mika</div></div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs gerados de README, guias e std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

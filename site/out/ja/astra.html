@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astra · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/astra.html">
+<link rel="alternate" hreflang="pt" href="../pt/astra.html">
+<link rel="alternate" hreflang="ja" href="../ja/astra.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">ホーム</a>
+      <a href="install.html">インストール</a>
+      <a href="language.html">言語</a>
+      <a href="astra.html" aria-current="page">Astra</a>
+      <a href="stdlib.html">標準ライブラリ</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">サンプル</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/astra.html" hreflang="en">English</a><a href="../pt/astra.html" hreflang="pt">Português</a><a href="../ja/astra.html" aria-current="page" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>ガイド</h4>
+<a href="install.html">インストール</a>
+<a href="language.html">言語</a>
+<a href="astra.html" aria-current="page">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">サンプル</a>
+<h4>標準ライブラリ</h4>
+<a href="stdlib.html">概要</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    
+    <h1 id="astra">Astra</h1>
+<p>Astra（バイナリ <code>astra</code>）はコンパイルなしで <code>.mika</code> を解釈し、持ち運び可能な</p>
+<p><code>.ast</code> を作ります。</p>
+<p class="center"><img src="../assets/astra-logo.png" width="160" alt="Astra"></p>
+<h2 id="">コマンド</h2>
+<pre><code class="lang-sh">astra run file.mika            # 即時 — コンパイルなし
+astra build file.mika          # ポータブル .ast
+astra run app.ast              # 成果物を実行
+astra check file.mika          # rustc + Miri
+mikasa vm run file.mika        # 同じエンジン</code></pre>
+<h2 id="ast"><code>.ast</code> 成果物</h2>
+<p>マジック <code>ASTRABC\0</code> + bincode の AST（v2 では wasm 埋め込み）。兄弟 <code>.rs</code> は</p>
+<p>一度 wasm32 にコンパイル（<code>~/.astra/cache</code>）され成果物に入ります。</p>
+<h2 id="import">import</h2>
+<table>
+<tr><th><code>import { x } from …</code></th><th>解決</th></tr>
+<tr><td><code>fs</code>, <code>time</code>, <code>url</code>, <code>net</code>, <code>ws</code>, <code>json</code>, <code>crypto</code>, <code>http</code></td><td>ネイティブ / stdlib</td></tr>
+<tr><td><code>mika</code> / <code>cstd</code></td><td><code>std/cstd.mika</code></td></tr>
+<tr><td>兄弟 <code>.mika</code></td><td>パース + マージ</td></tr>
+<tr><td>兄弟 <code>.rs</code></td><td>wasmi 経由の wasm</td></tr>
+</table>
+<h2 id="">値</h2>
+<p><code>Int</code> / <code>Float</code> / <code>Bool</code> / <code>Str</code> / <code>Unit</code> / <code>Vec</code> / <code>Tuple</code> / <code>Struct</code> /</p>
+<p><code>Enum</code> / <code>Closure</code>。算術は <strong>checked</strong> — オーバーフローは <code>RuntimeError</code>。</p>
+<h2 id="rust">Rust 連携</h2>
+<pre><code class="lang-mika">import { fib } from math   // math.rs sibling
+
+func main() {
+    println(&quot;${fib(10)}&quot;)
+}</code></pre>
+<p>現状の ABI: スカラー（<code>i64</code>/<code>i32</code>/<code>bool</code>/<code>f64</code>）。String/Vec/struct は次の段階。</p>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · README / ガイド / std/*.mika から生成</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

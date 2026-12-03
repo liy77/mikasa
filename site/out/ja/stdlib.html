@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>標準ライブラリ · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/stdlib.html">
+<link rel="alternate" hreflang="pt" href="../pt/stdlib.html">
+<link rel="alternate" hreflang="ja" href="../ja/stdlib.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">ホーム</a>
+      <a href="install.html">インストール</a>
+      <a href="language.html">言語</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">標準ライブラリ</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">サンプル</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/stdlib.html" hreflang="en">English</a><a href="../pt/stdlib.html" hreflang="pt">Português</a><a href="../ja/stdlib.html" aria-current="page" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>ガイド</h4>
+<a href="install.html">インストール</a>
+<a href="language.html">言語</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">サンプル</a>
+<h4>標準ライブラリ</h4>
+<a href="stdlib.html" aria-current="page">概要</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">リファレンス</div>
+    <div class="ribbon"></div>
+    <h1>標準ライブラリ</h1>
+    <p><code>std/*.mika</code> — <code>mikasa</code> と <code>astra</code> の単一ソース。<code>import { … } from mika</code>（旧別名 <code>cstd</code>）またはモジュール名で import。</p>
+    <div class="module-grid"><a class="module-card" href="std-cstd.html"><strong>mika (cstd)</strong><span>25 関数 · cstd.mika</span></a><a class="module-card" href="std-crypto.html"><strong>crypto</strong><span>9 関数 · crypto.mika</span></a><a class="module-card" href="std-fs.html"><strong>fs</strong><span>14 関数 · fs.mika</span></a><a class="module-card" href="std-http.html"><strong>http</strong><span>14 関数 · http.mika</span></a><a class="module-card" href="std-import.html"><strong>import</strong><span>0 関数 · import.mika</span></a><a class="module-card" href="std-json.html"><strong>json</strong><span>32 関数 · json.mika</span></a><a class="module-card" href="std-net.html"><strong>net</strong><span>7 関数 · net.mika</span></a><a class="module-card" href="std-reflect.html"><strong>reflect</strong><span>12 関数 · reflect.mika</span></a><a class="module-card" href="std-time.html"><strong>time</strong><span>8 関数 · time.mika</span></a><a class="module-card" href="std-url.html"><strong>url</strong><span>9 関数 · url.mika</span></a><a class="module-card" href="std-ws.html"><strong>ws</strong><span>10 関数 · ws.mika</span></a></div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · README / ガイド / std/*.mika から生成</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>
