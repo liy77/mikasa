@@ -2046,12 +2046,14 @@ fn find_mocida_rs() -> Option<PathBuf> {
     }
 
     let mut roots: Vec<PathBuf> = Vec::new();
+    // Prefer the active project: an installed compiler can live beside an
+    // unrelated, older Mocida checkout in the user's home directory.
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.push(cwd);
+    }
     // The cforge install / build dir (MIKASA_PATH) and its ancestors.
     if let Ok(cp) = std::env::var("MIKASA_PATH") {
         roots.push(PathBuf::from(cp));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        roots.push(cwd);
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
