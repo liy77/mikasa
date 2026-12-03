@@ -2851,8 +2851,6 @@ fn inject_aliases(module: &str, rust: &str) -> String {
         // mocidad-launcher modules
         "asset_store" => {
             prelude.push_str("pub const SEP: char = '\\u{1}';\n");
-            prelude.push_str("use std::io::Read;\n");
-            prelude.push_str("use std::path::{Path, PathBuf};\n");
         }
         "input_view" => {
             // Imports and constants live in input_view.crs directly.
@@ -2996,9 +2994,6 @@ fn inject_aliases(module: &str, rust: &str) -> String {
             prelude.push_str("use std::io::Read;\n");
             prelude.push_str("use std::path::{Path, PathBuf};\n");
             prelude.push_str("use std::process::{Child, Command, Stdio};\n");
-        }
-        "agent_tools" => {
-            prelude.push_str("use std::path::{Path, PathBuf};\n");
         }
         _ => {}
     }

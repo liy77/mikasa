@@ -116,29 +116,14 @@ def build_lson():
         return None
 
     binary_name = "lson.exe" if SYS == "Windows" else "lson"
-    built_bin = lson_src / "target" / "release" / binary_name
+    built_bin = ROOT / "target" / "release" / binary_name
 
-    # lson-src is a git submodule physically nested inside the mikasa
-    # workspace. Even though it's in the root [workspace].exclude list, cargo
-    # (1.96) still attaches it to the parent workspace when built from within,
-    # failing with "believes it's in a workspace when it's not". The fix cargo
-    # itself recommends is an empty [workspace] table in the sub-manifest, which
-    # makes it a standalone workspace. We inject it idempotently into the
-    # working tree (not committed to the submodule).
-    manifest = lson_src / "Cargo.toml"
-    text = manifest.read_text(encoding="utf-8")
-    if "[workspace]" not in text:
-        manifest.write_text(text.rstrip() + "\n\n[workspace]\n", encoding="utf-8")
-        info("Added standalone [workspace] table to lson-src/Cargo.toml")
-
-    head("Building lson from lson-src/ (cargo build --release)")
-    target_dir = lson_src / "target"
+    # lson is a path dependency of the root package and therefore a member of
+    # this Cargo workspace. Build its binary from the workspace root; adding a
+    # second [workspace] table inside the submodule breaks future installs.
+    head("Building lson (cargo build --release -p lson --bin lson)")
     result = subprocess.run(
-        [
-            "cargo", "build", "--release",
-            "--manifest-path", str(lson_src / "Cargo.toml"),
-            "--target-dir", str(target_dir),
-        ],
+        ["cargo", "build", "--release", "-p", "lson", "--bin", "lson"],
         cwd=str(ROOT),
     )
     if result.returncode != 0:
