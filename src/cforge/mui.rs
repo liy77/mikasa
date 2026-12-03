@@ -948,7 +948,7 @@ fn hash_file(hasher: &mut Sha256, path: &Path) {
     if let Ok(bytes) = std::fs::read(path) {
         hasher.update(path.to_string_lossy().as_bytes());
         hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(bytes);
+        hasher.update(&bytes);
     }
 }
 

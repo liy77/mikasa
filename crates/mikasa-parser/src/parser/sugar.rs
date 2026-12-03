@@ -126,6 +126,9 @@ struct FuncSpec {
     params: Vec<ParamSpec>,
 }
 
+/// Emitted rewrite, next token index, and optional `(fn_name, FuncSpec)`.
+type FuncRewrite = (Vec<Token>, usize, Option<(String, FuncSpec)>);
+
 fn rewrite_funcs_and_calls(tokens: Vec<Token>) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut func_specs: HashMap<String, FuncSpec> = HashMap::new();
@@ -155,11 +158,7 @@ fn rewrite_funcs_and_calls(tokens: Vec<Token>) -> Vec<Token> {
 
 /// Rewrite one `func ...` declaration starting at `func_idx`.
 /// Returns `(emitted_tokens, next_index, optional_(fn_name, FuncSpec))`.
-#[allow(clippy::type_complexity)]
-fn parse_and_rewrite_func(
-    tokens: &[Token],
-    func_idx: usize,
-) -> Option<(Vec<Token>, usize, Option<(String, FuncSpec)>)> {
+fn parse_and_rewrite_func(tokens: &[Token], func_idx: usize) -> Option<FuncRewrite> {
     // Skip ahead from `func` to find the parameter list `(` (before `{` or `=>`).
     let mut cursor = func_idx + 1;
     let mut paren_open = None;

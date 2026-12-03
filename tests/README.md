@@ -43,6 +43,8 @@ e termina com `exit(1)` se algum assert falhar.
 | `10_mika_stdlib` | **cada** fn headless de `mika`/`cstd` |
 | `11_file_import` | `import("…")` + nested |
 | `12_rust_interop` | `import { fib } from` `.rs` via wasm |
+| `13_reflect` | reflexão nativa sobre structs Astra |
+| `14_rust_values` | `Option`, `Result` e vetores Rust via wasm |
 
 Fixtures: `tests/mikasa/fixtures/`.
 

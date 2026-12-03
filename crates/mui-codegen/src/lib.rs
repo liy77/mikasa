@@ -16,7 +16,8 @@
 //! positional labels, `size:` / `color:` / `orientation:` / `gap:` /
 //! `padding:` props, `${...}` interpolation with view-param defaults and
 //! `signal(...)` initial values. Handlers and live reactivity are emitted as
-//! TODOs for now (that's the M3/M4 evaluator work, ported into codegen later).
+//! Structural `if`/`for`/`match` + handlers/effects are emitted; remaining gaps
+//! are complex conditional effects and non-trivial prop expressions.
 
 use mikasa_syntax::expr::{BinOp, Expr, ExprKind, Literal, StrPart, StrTemplate};
 use mui_syntax::ast::{Document, Element, HandlerAction, Node, PropValue, View};
@@ -330,9 +331,10 @@ fn generate_main(
         .unwrap_or_else(|| format!("{fallback_title} — {}", entry.name));
     let width = app.and_then(|a| a.width).unwrap_or(900);
     let height = app.and_then(|a| a.height).unwrap_or(600);
-    let (br, bg, bb, _ba) = app
+    let (br, bg, bb, ba) = app
         .and_then(|a| a.background)
         .unwrap_or((241, 245, 249, 255));
+    let ba_f = (ba as f32) / 255.0;
 
     let mut e = Emitter::new();
     e.line("fn main() -> MuiResult<()> {");
@@ -360,14 +362,37 @@ fn generate_main(
     if custom_titlebar {
         e.line("mocida::app::request_custom_titlebar(true);");
     }
+    // Transparent swapchain before App::new — required for Acrylic/vibrancy
+    // composition. MUST NOT be set for Windows Mica/MicaAlt: DWMSBT on a
+    // transparent window (+ companion) paints the client solid black. Match
+    // mui-dev: Mica stays an opaque window with DwmExtendFrame + DWMSBT.
+    let backdrop = app.and_then(|a| a.backdrop.clone());
+    let bd_lc = backdrop
+        .as_deref()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_mica = matches!(bd_lc.as_str(), "mica" | "mica-alt" | "mica_alt" | "micaalt");
+    let needs_transparent = if is_mica {
+        false
+    } else if ba < 255 {
+        true
+    } else {
+        !bd_lc.is_empty() && bd_lc != "off" && bd_lc != "none" && bd_lc != "opaque"
+    };
+    // Acrylic/composition needs Direct3D 11 (not D3D12). Match mui-dev's
+    // prefer_renderer before App::new.
+    if needs_transparent {
+        e.line("std::env::set_var(\"SDL_RENDER_DRIVER\", \"direct3d11\");");
+        e.line("mocida::app::request_transparent(true);");
+    }
     e.line(&format!(
         "let mut app = App::new({title:?}, {width}, {height})?;"
     ));
     e.line(&format!(
-        "app.set_background_color(Color::rgb({br}, {bg}, {bb}));"
+        "app.set_background_color(Color::rgba({br}, {bg}, {bb}, {ba_f:?}));"
     ));
     // OS window backdrop (Mica / Acrylic / KDE blur) from `app { backdrop }`.
-    if let Some(spec) = app.and_then(|a| a.backdrop.clone()) {
+    if let Some(spec) = backdrop {
         e.line("{");
         e.indent();
         e.line(&format!(
@@ -563,25 +588,65 @@ fn emit_node(
             }
         }
         Node::Effect { raw, .. } => {
-            // Run the effect's interpretable statements once, here at build time.
-            // (Conditional / string / cross-signal effects await the evaluator.)
+            // Effects run at build time and subscribe structural signals so a
+            // rebuild re-applies them when deps change (M3/M4).
             let actions = mui_syntax::ast::parse_actions(raw);
             if actions.is_empty() {
                 e.line("// effect { ... } (no interpretable statements yet)");
             }
             for action in actions {
-                // Effects run once at build time; only the int-signal mutation
-                // path is interpreted here (str/list effects await the evaluator).
-                if sigs.kind(action.name()) == Some(crate::eval::SigKind::Int) {
-                    let v = sigs.var(action.name()).unwrap();
-                    let update = action_update_expr(&action);
-                    e.line("{");
-                    e.indent();
-                    e.line(&format!("let __cur = {v}.borrow().get();"));
-                    e.line(&format!("let __next = {update};"));
-                    e.line(&format!("let _ = {v}.borrow_mut().set(__next);"));
-                    e.dedent();
-                    e.line("}");
+                use crate::eval::SigKind;
+                match sigs.kind(action.name()) {
+                    Some(SigKind::Int) => {
+                        let v = sigs.var(action.name()).unwrap();
+                        let update = action_update_expr(&action);
+                        e.line("{");
+                        e.indent();
+                        e.line(&format!("let __cur = {v}.borrow().get();"));
+                        e.line(&format!("let __next = {update};"));
+                        e.line(&format!("let _ = {v}.borrow_mut().set(__next);"));
+                        // Re-run on next rebuild when this signal is dirtied elsewhere.
+                        emit_structural_subscribe(e, sigs, action.name());
+                        e.dedent();
+                        e.line("}");
+                    }
+                    Some(SigKind::Str) => {
+                        if let HandlerAction::SetStr { value, .. } = &action {
+                            let v = sigs.var(action.name()).unwrap();
+                            e.line(&format!(
+                                "let _ = {v}.borrow_mut().set({value:?}.to_string());"
+                            ));
+                            emit_structural_subscribe(e, sigs, action.name());
+                        }
+                    }
+                    Some(SigKind::List) => {
+                        let v = sigs.var(action.name()).unwrap();
+                        match &action {
+                            HandlerAction::ClearList { .. } => {
+                                e.line(&format!("{v}.borrow_mut().clear();"));
+                                e.line("__dirty.set(true);");
+                            }
+                            HandlerAction::PushList { value, .. } => {
+                                e.line(&format!("{v}.borrow_mut().push({value:?}.to_string());"));
+                                e.line("__dirty.set(true);");
+                            }
+                            HandlerAction::SetList { values, .. } => {
+                                let items = values
+                                    .iter()
+                                    .map(|x| format!("{x:?}.to_string()"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                e.line(&format!("*{v}.borrow_mut() = vec![{items}];"));
+                                e.line("__dirty.set(true);");
+                            }
+                            _ => {
+                                e.line("// effect: list action not applied");
+                            }
+                        }
+                    }
+                    None => {
+                        e.line(&format!("// effect: unknown signal `{}`", action.name()));
+                    }
                 }
             }
         }
@@ -895,7 +960,7 @@ fn emit_component(e: &mut Emitter, el: &Element, env: &Env, comps: &Registry, si
     // `count`) and needs an emission-ordering restructure — deferred. We make the
     // limitation loud here so it's discoverable in the generated output rather
     // than silently losing state. See the spec's "Known limitations" section.
-    for (name, _) in inner_sigs.vars.iter() {
+    for name in inner_sigs.vars.keys() {
         e.line(&format!(
             "// NOTE: component-local signal `{name}` is re-seeded on rebuild (depth-1 inline limit); its state does not survive a structural rebuild."
         ));

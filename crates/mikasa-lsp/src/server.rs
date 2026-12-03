@@ -48,11 +48,32 @@ impl Backend {
             .map(|e| Diagnostic {
                 range: doc.span_to_range(e.span),
                 severity: Some(DiagnosticSeverity::ERROR),
-                source: Some("copper".to_string()),
+                source: Some("mikasa".to_string()),
                 message: e.message.clone(),
                 ..Default::default()
             })
             .collect();
+
+        // Lightweight unused / undefined locals (analyze.rs).
+        let prog = mikasa_syntax::program::parse_program(&doc.text.to_string());
+        for d in mikasa_syntax::analyze::analyze_program(&prog) {
+            let severity = match d.severity {
+                mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
+                mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
+            };
+            diagnostics.push(Diagnostic {
+                range: doc.span_to_range(d.span),
+                severity: Some(severity),
+                source: Some("mikasa".to_string()),
+                message: d.message,
+                tags: if severity == DiagnosticSeverity::HINT {
+                    Some(vec![DiagnosticTag::UNNECESSARY])
+                } else {
+                    None
+                },
+                ..Default::default()
+            });
+        }
 
         // Unresolved-import warnings: flag any `import … from <module>` whose
         // module isn't std/cstd, a sibling file, or a declared dependency.
@@ -102,7 +123,7 @@ impl LanguageServer for Backend {
             }),
             capabilities: ServerCapabilities {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                    TextDocumentSyncKind::FULL,
+                    TextDocumentSyncKind::INCREMENTAL,
                 )),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
@@ -174,14 +195,14 @@ impl LanguageServer for Backend {
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri.clone();
-        if let Some(change) = params.content_changes.into_iter().next() {
-            self.docs.change(&uri, change.text);
-        }
+        self.docs.change(&uri, params.content_changes);
         self.refresh_diagnostics(&uri).await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        self.docs.close(&params.text_document.uri);
+        let uri = params.text_document.uri;
+        self.docs.close(&uri);
+        self.client.publish_diagnostics(uri, Vec::new(), None).await;
     }
 
     async fn document_symbol(
@@ -1768,24 +1789,64 @@ fn token_type(kind: &mikasa_syntax::tokenizer::kind::TokenKind, value: &str) -> 
 fn semantic_tokens(text: &str) -> Vec<SemanticToken> {
     let mut tokenizer = mikasa_syntax::tokenizer::tokenizer::Tokenizer::new(text.to_string());
     let tokens = tokenizer.tokenize();
+    let rope = ropey::Rope::from_str(text);
+    let position = |byte: usize| -> (u32, u32) {
+        let char_idx = rope.byte_to_char(byte.min(rope.len_bytes()));
+        let line = rope.char_to_line(char_idx);
+        let start = rope.line_to_char(line);
+        let col: usize = rope
+            .slice(start..char_idx)
+            .chars()
+            .map(char::len_utf16)
+            .sum();
+        (line as u32, col as u32)
+    };
     let mut out = Vec::new();
     let mut prev_line: u32 = 0;
     let mut prev_col: u32 = 0;
-    for token in &tokens {
-        let Some(ty) = token_type(&token.kind, &token.value) else {
+    let mut cursor = 0usize;
+    for (i, token) in tokens.iter().enumerate() {
+        let Some(mut ty) = token_type(&token.kind, &token.value) else {
             continue;
         };
-        let Some(loc) = &token.location_data else {
+        // Tokenizer locations describe offsets inside rewritten chunks, not
+        // stable offsets in the original document. Locate each source lexeme
+        // monotonically; generated tokens with no source match are skipped.
+        let Some(relative) = text[cursor..].find(&token.value) else {
             continue;
         };
-        let line = loc.first_line.max(0) as u32;
-        let col = loc.first_column as u32;
+        let start = cursor + relative;
+        cursor = start + token.value.len();
+        let (line, col) = position(start);
+        let (end_line, end_col) = position(cursor);
+        if line != end_line || end_col <= col {
+            continue;
+        }
+        if token.kind == mikasa_syntax::tokenizer::kind::TokenKind::Identifier
+            && ty == ST_VARIABLE
+            && tokens
+                .iter()
+                .skip(i + 1)
+                .find(|next| next.kind != mikasa_syntax::tokenizer::kind::TokenKind::Whitespace)
+                .is_some_and(|next| {
+                    matches!(
+                        next.kind,
+                        mikasa_syntax::tokenizer::kind::TokenKind::ParenthesesStart
+                            | mikasa_syntax::tokenizer::kind::TokenKind::ParametersStart
+                    )
+                })
+        {
+            ty = ST_FUNCTION;
+        }
+        if line < prev_line || (line == prev_line && col < prev_col) {
+            continue;
+        }
         let delta_line = line - prev_line;
         let delta_start = if delta_line == 0 { col - prev_col } else { col };
         out.push(SemanticToken {
             delta_line,
             delta_start,
-            length: token.length as u32,
+            length: end_col - col,
             token_type: ty,
             token_modifiers_bitset: 0,
         });
@@ -1815,3 +1876,20 @@ static CSTD_FNS: Lazy<Vec<CstdFn>> = Lazy::new(|| {
         })
         .collect()
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semantic_tokens_use_utf16_and_mark_calls() {
+        let tokens = semantic_tokens("println(\"😀\")");
+        assert!(tokens.iter().any(|t| t.token_type == ST_FUNCTION));
+        assert!(
+            tokens
+                .iter()
+                .any(|t| t.token_type == ST_STRING && t.length == 4),
+            "{tokens:?}"
+        );
+    }
+}

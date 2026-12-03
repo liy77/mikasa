@@ -1,7 +1,7 @@
 # Astra — TODO
 
 > Backlog da **VM** (`astra` / `crates/astra-vm`), wasm interop e GUI (`astra-gui`).
-> Atualizado: 2026-11-23.
+> Atualizado: 2026-12-03.
 >
 > Índice geral: [`TODO.md`](./TODO.md) · Mikasa: [`TODO-mikasa.md`](./TODO-mikasa.md)
 > README da VM: [`crates/astra-vm/README.md`](../crates/astra-vm/README.md)
@@ -10,11 +10,14 @@
 
 ## Alta
 
-- [ ] **Wasm ABI rica** — strings, `Vec<T>`, slices via guest memory + alloc/free
-  (`wasm32-wasip1` + WASI no `wasmi::Linker`). Spec:
-  `docs/superpowers/specs/2026-06-22-alloy-wasm-interop-design.md`.
-- [ ] **Wasm Fase 3** — structs, `Option`/`Result`, traits (Component Model / `wit-bindgen`).
-- [ ] **`&&` / `||` short-circuit** — hoje os dois lados pré-avaliam em `interp.rs`.
+- [x] **Wasm ABI rica** — `String` / `&str` / `Vec<i64>` via guest bump alloc + ptr+len
+  (`wasm.rs` wrapper + host Memory). WASI I/O ainda não.
+- [ ] **Wasm Fase 3** — structs, outras combinações de `Option`/`Result`,
+  traits e crates Cargo (Component Model / `wit-bindgen`).
+- [ ] **Ciclos de closures** — bindings que guardam uma closure no próprio
+  `Env` capturado formam um ciclo de `Rc`. Reestruturar captura sem quebrar
+  closures que escapam do escopo.
+- [x] **`&&` / `||` short-circuit** — `interp.rs` (rhs só avalia quando necessário).
 
 ---
 
@@ -29,7 +32,7 @@
   - [ ] Painel de erros estruturado.
   - [ ] Packaging `.app` / `.exe` com ícone (`packaging/`, `make-app.sh`).
 - [ ] **`astra check` UX** — filtrar/formatar saída crua do Miri.
-- [ ] **Cache wasm** — incluir versão do rustc / flags na chave (hoje só hash do `.rs`).
+- [x] **Cache wasm** — inclui versão do rustc, flags e versão da ABI na chave.
 
 ---
 

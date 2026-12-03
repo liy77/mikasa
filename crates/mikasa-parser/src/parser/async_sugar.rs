@@ -266,6 +266,36 @@ fn rewrite_spawn(args: &[Token]) -> String {
     format!("tokio::spawn({fut})")
 }
 
+fn rewrite_timeout(args: &[Token]) -> String {
+    // Split on top-level comma: `timeout(ms, fut)`
+    let mut depth = 0isize;
+    let mut comma = None;
+    for (k, t) in args.iter().enumerate() {
+        match t.kind {
+            TokenKind::ParenthesesStart
+            | TokenKind::ParametersStart
+            | TokenKind::BracketStart
+            | TokenKind::BraceStart => depth += 1,
+            TokenKind::ParenthesesEnd
+            | TokenKind::ParametersEnd
+            | TokenKind::BracketEnd
+            | TokenKind::BraceEnd => depth -= 1,
+            _ if depth == 0 && t.value == "," => {
+                comma = Some(k);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some(c) = comma else {
+        let src = tokens_to_src(args);
+        return format!("tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await");
+    };
+    let ms = tokens_to_src(&args[..c]);
+    let fut = tokens_to_src(&args[c + 1..]);
+    format!("tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,34 +337,4 @@ mod tests {
             "fn spawn name was dropped: {joined}"
         );
     }
-}
-
-fn rewrite_timeout(args: &[Token]) -> String {
-    // Split on top-level comma: `timeout(ms, fut)`
-    let mut depth = 0isize;
-    let mut comma = None;
-    for (k, t) in args.iter().enumerate() {
-        match t.kind {
-            TokenKind::ParenthesesStart
-            | TokenKind::ParametersStart
-            | TokenKind::BracketStart
-            | TokenKind::BraceStart => depth += 1,
-            TokenKind::ParenthesesEnd
-            | TokenKind::ParametersEnd
-            | TokenKind::BracketEnd
-            | TokenKind::BraceEnd => depth -= 1,
-            _ if depth == 0 && t.value == "," => {
-                comma = Some(k);
-                break;
-            }
-            _ => {}
-        }
-    }
-    let Some(c) = comma else {
-        let src = tokens_to_src(args);
-        return format!("tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await");
-    };
-    let ms = tokens_to_src(&args[..c]);
-    let fut = tokens_to_src(&args[c + 1..]);
-    format!("tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await")
 }

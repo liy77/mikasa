@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · time · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-time.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-time.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-time.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Linguagem</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-time.html" hreflang="en">English</a><a href="../pt/std-time.html" aria-current="page" hreflang="pt">Português</a><a href="../ja/std-time.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guias</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Linguagem</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Visão geral</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html" aria-current="page">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">módulo</div>
+    <div class="ribbon"></div>
+    <h1>time</h1>
+    <p>Copper <code>time</code> standard library — clocks, sleeping, timestamps. <code>import { ... } from time</code>. Pure Rust std, no dependencies. Authored in Copper (self-hosting std lib); bundled as <code>pub mod time { ... }</code>. time::now_ms() -…</p>
+    <p><code>std/time.mika</code>
+    · 8 funções</p>
+    
+<input class="search" type="search" placeholder="Filtrar funções…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="iso8601 format a unix-seconds timestamp as utc &quot;yyyy-mm-ddthh:mm:ssz&quot;.
+civil-from-days algorithm (howard hinnant); exact, no external crate."><div class="sig">func <span class="ret">string</span> <span class="fn">iso8601</span>(secs: i64)</div><p class="doc">Format a Unix-seconds timestamp as UTC &quot;YYYY-MM-DDTHH:MM:SSZ&quot;. Civil-from-days algorithm (Howard Hinnant); exact, no external crate.</p></div><div class="api-item" data-name="mono_ms "><div class="sig">func <span class="ret">i64</span> <span class="fn">mono_ms</span>()</div></div><div class="api-item" data-name="now_iso "><div class="sig">func <span class="ret">string</span> <span class="fn">now_iso</span>()</div></div><div class="api-item" data-name="now_ms "><div class="sig">func <span class="ret">i64</span> <span class="fn">now_ms</span>()</div></div><div class="api-item" data-name="now_nanos "><div class="sig">func <span class="ret">i64</span> <span class="fn">now_nanos</span>()</div></div><div class="api-item" data-name="now_secs "><div class="sig">func <span class="ret">i64</span> <span class="fn">now_secs</span>()</div></div><div class="api-item" data-name="sleep_ms "><div class="sig">func <span class="ret">void</span> <span class="fn">sleep_ms</span>(ms: i64)</div></div><div class="api-item" data-name="sleep_secs "><div class="sig">func <span class="ret">void</span> <span class="fn">sleep_secs</span>(s: i64)</div></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs gerados de README, guias e std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

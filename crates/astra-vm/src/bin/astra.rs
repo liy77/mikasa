@@ -108,7 +108,7 @@ fn run(file: &Path) -> ExitCode {
         if !lines.is_empty() {
             interp.set_breakpoints(lines);
             interp.on_break(std::rc::Rc::new(|info| {
-                eprintln!("breakpoint: line {}", info.line);
+                eprintln!("breakpoint: line {}: {}", info.line, info.text);
                 astra_vm::interp::BreakAction::Continue
             }));
         }
@@ -149,10 +149,25 @@ fn run(file: &Path) -> ExitCode {
     match interp.run_program(&resolved.program) {
         Ok(_) => ExitCode::SUCCESS,
         Err(e) => {
+            let source = &resolved.program.source;
+            let at = (e.span.start as usize).saturating_sub(2).min(source.len());
+            let line = source.as_bytes()[..at]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count()
+                + 1;
             eprintln!(
-                "astra: runtime error @ {}..{}: {}",
-                e.span.start, e.span.end, e.message
+                "astra: {}:{}: runtime error: {}",
+                file.display(),
+                line,
+                e.message
             );
+            if let Some(text) = source.lines().nth(line - 1) {
+                eprintln!("  {}", text.trim());
+            }
+            for frame in &e.frames {
+                eprintln!("  in {frame}");
+            }
             ExitCode::FAILURE
         }
     }

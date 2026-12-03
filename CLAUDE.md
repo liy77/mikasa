@@ -184,16 +184,16 @@ Required env vars: `MOCIDA_INCLUDE_DIR`, `MOCIDA_LIB_DIR`, `MOCIDA_LIB_NAME=moci
 ## Known limitations
 
 **Transpiler:**
-- **No generics in free-function parameters** — `func<T> name(arg: T)` not supported.
+- **`func<T> name(arg: T)`** is supported (emits `fn name<T>(…)`).
 - **`?:` ternary inside `${expr}`** not rewritten (captured opaque before `ternary::rewrite`).
 - **`obj?.field`** → `Option<&T>` (reference). Non-`Copy` payloads may need `.clone()`.
 - **Type aliases** (`type Foo = Bar<T>`) don't lower inside `static`/`as` casts.
 
 **Astra:**
-- **No static borrow/ownership checking** — dynamic `Rc<RefCell>`; pointer aliasing doesn't propagate. Use `cforge` or `astra check` for real borrow-checking.
-- **`&&`/`||` are not short-circuit** — both operands pre-evaluated before `eval_binary`.
-- **Wasm ABI is prototype-only** — `i64`/`bool` + `extern "C"` only. Strings/structs = next phase.
-- **`.loy` v2** bundles wasm from imported `.rs`; self-contained, no rustc needed at run time.
+- **No static borrow/ownership checking** — dynamic `Rc<RefCell>`; pointer aliasing doesn't propagate. Use `mikasa` or `astra check` for real borrow-checking.
+- **`&&`/`||` short-circuit** in the interpreter.
+- **Wasm ABI** — scalars + `String`/`&str`/`Vec<i64>` via ptr+len bump alloc. Structs/Option = next phase.
+- **`.ast`/`.loy` v2** bundles wasm from imported `.rs`; self-contained, no rustc needed at run time.
 
 ## Testing & verification
 

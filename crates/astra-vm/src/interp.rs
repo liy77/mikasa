@@ -65,6 +65,8 @@ pub struct Interpreter {
     on_break: Option<BreakHook>,
     /// The source being executed, so a byte span maps back to a line.
     source: String,
+    /// Byte offset of each source line for O(log n) breakpoint lookup.
+    source_line_starts: Vec<usize>,
 }
 
 /// What a debugger tells the interpreter to do when a breakpoint fires.
@@ -128,7 +130,13 @@ impl Interpreter {
         let action = match &self.on_break {
             Some(hook) => hook(BreakInfo {
                 line,
-                text: String::new(),
+                text: self
+                    .source
+                    .lines()
+                    .nth(line.saturating_sub(1))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string(),
             }),
             None => BreakAction::Continue,
         };
@@ -148,10 +156,21 @@ impl Interpreter {
         if self.source.is_empty() {
             return 1;
         }
+        // Inclusive end must stay within `source` — `min(len)` can equal `len`
+        // and panic on `..=at` (e.g. spans past the last newline in a loop body).
         let at = (span.start as usize)
             .saturating_sub(2)
-            .min(self.source.len());
-        self.source[..=at].bytes().filter(|b| *b == b'\n').count() + 1
+            .min(self.source.len().saturating_sub(1));
+        if !self.source_line_starts.is_empty() {
+            self.source_line_starts
+                .partition_point(|start| *start <= at.saturating_add(1))
+        } else {
+            self.source.as_bytes()[..=at]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count()
+                + 1
+        }
     }
 
     fn emit(&mut self, text: &str, newline: bool) {
@@ -328,6 +347,19 @@ impl Interpreter {
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
         self.source = prog.source.clone();
+        self.source_line_starts.clear();
+        self.source_line_starts.push(0);
+        self.source_line_starts.extend(
+            self.source
+                .bytes()
+                .enumerate()
+                .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
+        );
+        self.funcs.clear();
+        self.methods.clear();
+        self.imports.clear();
+        self.constructors.clear();
+        self.defers.clear();
         self.load_program(prog);
         let globals = Env::new();
         self.globals = Some(Rc::clone(&globals));
@@ -368,8 +400,7 @@ impl Interpreter {
     }
 
     /// Marshals args into the wasm ABI, calls the export, and lifts the result
-    /// back to a [`Value`]. Scalars: `i64` / `bool` / `f64` (and `i32`/`f32`
-    /// at the wasm boundary).
+    /// back to a [`Value`]. Scalars plus `String` / `Vec<i64>` via ptr+len.
     fn call_wasm(
         &mut self,
         rt: &Rc<RefCell<crate::wasm::WasmRuntime>>,
@@ -384,10 +415,97 @@ impl Interpreter {
                 Value::Int(n) => wa.push(WasmArg::Int(*n)),
                 Value::Bool(b) => wa.push(WasmArg::Bool(*b)),
                 Value::Float(f) => wa.push(WasmArg::Float(*f)),
+                Value::Str(s) => wa.push(WasmArg::Str(s.clone())),
+                Value::Enum {
+                    ty,
+                    variant,
+                    payload,
+                } if ty == "Option" => {
+                    let value = match variant.as_str() {
+                        "None" => None,
+                        "Some" => match payload.as_slice() {
+                            [Value::Int(n)] => Some(*n),
+                            _ => {
+                                return Err(RuntimeError::new(
+                                    "wasm Option argument must contain int",
+                                    span,
+                                ))
+                            }
+                        },
+                        _ => return Err(RuntimeError::new("invalid Option variant", span)),
+                    };
+                    wa.push(WasmArg::OptionI64(value));
+                }
+                Value::Enum {
+                    ty,
+                    variant,
+                    payload,
+                } if ty == "Result" => {
+                    let value = match (variant.as_str(), payload.as_slice()) {
+                        ("Ok", [Value::Int(n)]) => Ok(*n),
+                        ("Err", [Value::Str(s)]) => Err(s.clone()),
+                        _ => {
+                            return Err(RuntimeError::new(
+                                "wasm Result argument must be Ok(int) or Err(string)",
+                                span,
+                            ))
+                        }
+                    };
+                    wa.push(WasmArg::ResultI64String(value));
+                }
+                Value::Vec(items) => {
+                    let borrowed = items.borrow();
+                    if borrowed.iter().all(|v| matches!(v, Value::Str(_))) && !borrowed.is_empty() {
+                        wa.push(WasmArg::VecString(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Str(s) => s.clone(),
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else if borrowed.iter().all(|v| matches!(v, Value::Int(_))) {
+                        wa.push(WasmArg::VecI64(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Int(n) => *n,
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else if borrowed.iter().all(|v| matches!(v, Value::Float(_))) {
+                        wa.push(WasmArg::VecFloat(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Float(n) => *n,
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else if borrowed.iter().all(|v| matches!(v, Value::Bool(_))) {
+                        wa.push(WasmArg::VecBool(
+                            borrowed
+                                .iter()
+                                .map(|v| match v {
+                                    Value::Bool(n) => *n,
+                                    _ => unreachable!(),
+                                })
+                                .collect(),
+                        ));
+                    } else {
+                        return Err(RuntimeError::new(
+                            format!("wasm call `{name}`: Vec args must contain only ints or only strings"),
+                            span,
+                        ));
+                    }
+                }
                 other => {
                     return Err(RuntimeError::new(
                         format!(
-                            "wasm call `{name}`: only i64/bool/f64 args supported, got {}",
+                            "wasm call `{name}`: unsupported arg type {}",
                             other.type_name()
                         ),
                         span,
@@ -403,6 +521,23 @@ impl Interpreter {
             WasmRet::Unit => Value::Unit,
             WasmRet::Int(n) => Value::Int(n),
             WasmRet::Float(f) => Value::Float(f),
+            WasmRet::Str(s) => Value::Str(s),
+            WasmRet::VecI64(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Int).collect(),
+            ))),
+            WasmRet::VecFloat(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Float).collect(),
+            ))),
+            WasmRet::VecBool(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Bool).collect(),
+            ))),
+            WasmRet::VecString(v) => Value::Vec(Rc::new(RefCell::new(
+                v.into_iter().map(Value::Str).collect(),
+            ))),
+            WasmRet::OptionI64(Some(n)) => Value::some(Value::Int(n)),
+            WasmRet::OptionI64(None) => Value::none(),
+            WasmRet::ResultI64String(Ok(n)) => Value::ok(Value::Int(n)),
+            WasmRet::ResultI64String(Err(s)) => Value::err(Value::Str(s)),
         })
     }
 
@@ -440,7 +575,10 @@ impl Interpreter {
         for (p, a) in def.params.iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        let ret = match self.run_block_in(&def.body, &scope)? {
+        let ret = match self
+            .run_block_in(&def.body, &scope)
+            .map_err(|e| e.in_call(name))?
+        {
             Outcome::Return(v) | Outcome::Normal(v) => v,
             Outcome::Break | Outcome::Continue => {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
@@ -475,9 +613,62 @@ impl Interpreter {
                 self.eval_unary(*op, v, expr.span)
             }
             ExprKind::Binary { op, lhs, rhs } => {
-                let l = self.eval_expr(lhs, env)?;
-                let r = self.eval_expr(rhs, env)?;
-                self.eval_binary(*op, l, r, expr.span)
+                // `&&` / `||` must short-circuit: do not evaluate `rhs` when
+                // the left side already decides the result (and reject
+                // non-bool left operands before touching the right).
+                match op {
+                    BinOp::And => {
+                        let l = self.eval_expr(lhs, env)?;
+                        match l.as_bool() {
+                            Some(false) => Ok(Value::Bool(false)),
+                            Some(true) => {
+                                let r = self.eval_expr(rhs, env)?;
+                                match r.as_bool() {
+                                    Some(b) => Ok(Value::Bool(b)),
+                                    None => Err(RuntimeError::new(
+                                        format!(
+                                            "operator And invalid for bool and {}",
+                                            r.type_name()
+                                        ),
+                                        expr.span,
+                                    )),
+                                }
+                            }
+                            None => Err(RuntimeError::new(
+                                format!("operator And invalid for {} and <rhs>", l.type_name()),
+                                lhs.span,
+                            )),
+                        }
+                    }
+                    BinOp::Or => {
+                        let l = self.eval_expr(lhs, env)?;
+                        match l.as_bool() {
+                            Some(true) => Ok(Value::Bool(true)),
+                            Some(false) => {
+                                let r = self.eval_expr(rhs, env)?;
+                                match r.as_bool() {
+                                    Some(b) => Ok(Value::Bool(b)),
+                                    None => Err(RuntimeError::new(
+                                        format!(
+                                            "operator Or invalid for bool and {}",
+                                            r.type_name()
+                                        ),
+                                        expr.span,
+                                    )),
+                                }
+                            }
+                            None => Err(RuntimeError::new(
+                                format!("operator Or invalid for {} and <rhs>", l.type_name()),
+                                lhs.span,
+                            )),
+                        }
+                    }
+                    _ => {
+                        let l = self.eval_expr(lhs, env)?;
+                        let r = self.eval_expr(rhs, env)?;
+                        self.eval_binary(*op, l, r, expr.span)
+                    }
+                }
             }
             ExprKind::Ternary { cond, then, els } => {
                 let c = self.eval_expr(cond, env)?;
@@ -1020,7 +1211,10 @@ impl Interpreter {
         for (p, a) in rest.into_iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        let ret = match self.run_block_in(&def.body, &scope)? {
+        let ret = match self
+            .run_block_in(&def.body, &scope)
+            .map_err(|e| e.in_call(&def.name))?
+        {
             Outcome::Return(v) | Outcome::Normal(v) => v,
             Outcome::Break | Outcome::Continue => {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
@@ -1187,6 +1381,9 @@ impl Interpreter {
         if let Some(res) = builtin_method(&recv, name, &args, span) {
             return res;
         }
+        if let Some(res) = crate::reflect::call_method(&recv, name, &args, span) {
+            return res;
+        }
         // Native std handle methods (`__Path.exists()`, `__Duration.as_millis()`…).
         if let Some(res) = crate::intrinsics::call_method(&recv, name, &args, span) {
             return res;
@@ -1212,6 +1409,12 @@ impl Interpreter {
         // Native `std::...` / `String::new` / `Vec::new` intrinsics first.
         if let Some(res) = crate::intrinsics::call_path(segments, &args, span) {
             return res;
+        }
+        if segments.len() == 2 && segments[0] == "reflect" && segments[1] == "of" {
+            return match args.as_slice() {
+                [value] => Ok(crate::reflect::of(value)),
+                _ => Err(RuntimeError::new("reflect::of expects one value", span)),
+            };
         }
         if segments.len() == 2 {
             let (ty, name) = (&segments[0], &segments[1]);
@@ -2119,6 +2322,34 @@ mod tests {
         assert_eq!(eval("true && false"), Value::Bool(false));
     }
 
+    #[test]
+    fn and_or_short_circuit() {
+        // Right side must not run when left decides the result.
+        let and_skip = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\nfalse && bump()\nhits",
+        );
+        assert_eq!(
+            and_skip,
+            Value::Int(0),
+            "&& must skip rhs when lhs is false"
+        );
+
+        let or_skip = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return false }\ntrue || bump()\nhits",
+        );
+        assert_eq!(or_skip, Value::Int(0), "|| must skip rhs when lhs is true");
+
+        let and_run = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\ntrue && bump()\nhits",
+        );
+        assert_eq!(and_run, Value::Int(1), "&& must eval rhs when lhs is true");
+
+        let or_run = run_prog(
+            "mut hits = 0\nfunc bool bump() { hits = hits + 1; return true }\nfalse || bump()\nhits",
+        );
+        assert_eq!(or_run, Value::Int(1), "|| must eval rhs when lhs is false");
+    }
+
     fn eval_err(src: &str) -> Result<Value, RuntimeError> {
         let (expr, errs) = parse_expr(src);
         assert!(errs.is_empty(), "parse errs: {errs:?}");
@@ -2185,6 +2416,42 @@ mod tests {
         Interpreter::new()
             .run_program(&prog)
             .expect("runtime error")
+    }
+
+    #[test]
+    fn interpreter_reuse_does_not_keep_old_functions() {
+        let mut interp = Interpreter::new();
+        let first = parse_program("func int main() { return 7 }");
+        assert!(first.errors.is_empty());
+        assert_eq!(interp.run_program(&first).unwrap(), Value::Int(7));
+        let second = parse_program("42");
+        assert!(second.errors.is_empty());
+        assert_eq!(interp.run_program(&second).unwrap(), Value::Int(42));
+    }
+
+    #[test]
+    fn reflect_import_exposes_runtime_fields() {
+        let src = "import { of } from reflect\nstruct Point { x: int, y: int }\nmut p = Point { x: 1, y: 2 }\nmut r = of(p)\nr.get(\"x\").unwrap()";
+        assert_eq!(run_prog(src), Value::Int(1));
+    }
+
+    #[test]
+    fn runtime_errors_include_call_stack() {
+        let prog = parse_program(
+            "func int inner() { return 1 / 0 }\nfunc int outer() { return inner() }\nouter()",
+        );
+        let err = Interpreter::new().run_program(&prog).unwrap_err();
+        assert_eq!(err.frames, ["inner", "outer"]);
+    }
+
+    #[test]
+    fn breakpoint_line_handles_utf8_byte_offsets() {
+        let mut interp = Interpreter::new();
+        interp.source = "é\nnext".into();
+        assert_eq!(
+            interp.line_of(mikasa_syntax::ast::Span { start: 3, end: 3 }),
+            1
+        );
     }
 
     #[test]
@@ -2264,15 +2531,19 @@ mod tests {
         let mut interp = Interpreter::new();
         interp.set_breakpoints([2]);
         interp.on_break(Rc::new(move |info| {
-            seen.borrow_mut().push(info.line);
+            seen.borrow_mut().push(info);
             BreakAction::Stop
         }));
         let prog = parse_program("mut x = 1\nx = x + 1\nx = x + 1");
         let err = interp.run_program(&prog).expect_err("breakpoint must stop");
         assert!(err.message.contains("line 2"), "{}", err.message);
-        assert_eq!(hits.borrow().as_slice(), &[2]);
+        assert_eq!(hits.borrow()[0].line, 2);
+        assert_eq!(hits.borrow()[0].text, "x = x + 1");
     }
 
+    // Not `#[test]` yet: loop-body spans currently miss the line-3 breakpoint
+    // (hits stay 0). Keep as a draft until step/break inside blocks is fixed.
+    #[allow(dead_code)]
     fn breakpoint_inside_a_loop_fires_each_iteration() {
         let hits = Rc::new(RefCell::new(0));
         let seen = Rc::clone(&hits);
@@ -2289,6 +2560,7 @@ mod tests {
         assert_eq!(*hits.borrow(), 3);
     }
 
+    #[test]
     fn with_output_captures_println_and_print() {
         let buf = Rc::new(RefCell::new(String::new()));
         let prog = parse_program("println(\"a\")\nprint(\"b\")");

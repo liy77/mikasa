@@ -38,3 +38,25 @@ fn loop_and_function() {
     assert!(ok);
     assert_eq!(stdout, "2\n4\n6\n");
 }
+
+#[test]
+fn runtime_error_shows_source_line_and_call_stack() {
+    let path = std::env::temp_dir().join(format!("astra_error_{}.mika", std::process::id()));
+    std::fs::write(
+        &path,
+        "func int inner() { return 1 / 0 }\nfunc int outer() { return inner() }\nouter()",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("runtime error"), "{stderr}");
+    assert!(stderr.contains("return 1 / 0"), "{stderr}");
+    assert!(stderr.contains("in inner"), "{stderr}");
+    assert!(stderr.contains("in outer"), "{stderr}");
+}

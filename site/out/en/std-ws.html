@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · ws · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-ws.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-ws.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-ws.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Language</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-ws.html" aria-current="page" hreflang="en">English</a><a href="../pt/std-ws.html" hreflang="pt">Português</a><a href="../ja/std-ws.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guides</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Language</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Overview</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html" aria-current="page">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">module</div>
+    <div class="ribbon"></div>
+    <h1>ws</h1>
+    <p>Copper <code>ws</code> standard library — minimal WebSocket client. <code>import { ... } from ws</code>. Pure Rust std (no dependencies): the RFC 6455 handshake (Sec-WebSocket-Key / -Accept via inline SHA-1 + base64) and client frame maski…</p>
+    <p><code>std/ws.mika</code>
+    · 10 functions</p>
+    
+<input class="search" type="search" placeholder="Filter functions…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="accept_key compute the sec-websocket-accept value for a given client key:
+base64(sha1(key + guid))."><div class="sig">func <span class="ret">String</span> <span class="fn">accept_key</span>(key: &amp;str)</div><p class="doc">Compute the Sec-WebSocket-Accept value for a given client key: base64(sha1(key + GUID)).</p></div><div class="api-item" data-name="b64 base64 of raw bytes (used for the 16-byte nonce key + the accept hash)."><div class="sig">func <span class="ret">String</span> <span class="fn">b64</span>(bytes: &amp;[u8])</div><p class="doc">base64 of raw bytes (used for the 16-byte nonce key + the accept hash).</p></div><div class="api-item" data-name="encode_text_frame encode a client text frame: fin+text opcode, masked payload (rfc 6455
+requires client frames to be masked). `mask` is a 4-byte masking key."><div class="sig">func <span class="ret">Vec&lt;u8&gt;</span> <span class="fn">encode_text_frame</span>(payload: &amp;[u8], mask: &amp;[u8])</div><p class="doc">Encode a client text frame: FIN+text opcode, masked payload (RFC 6455 requires client frames to be masked). <code>mask</code> is a 4-byte masking key.</p></div><div class="api-item" data-name="nonce16 a weakly-random 16-byte nonce for sec-websocket-key (uniqueness, not
+secrecy — std-only, no rng crate). xorshift seeded from the nanosecond
+clock. returns the 16 raw bytes as a vec&lt;u8&gt;."><div class="sig">func <span class="ret">Vec&lt;u8&gt;</span> <span class="fn">nonce16</span>()</div><p class="doc">A weakly-random 16-byte nonce for Sec-WebSocket-Key (uniqueness, not secrecy — std-only, no rng crate). xorshift seeded from the nanosecond clock. Returns the 16 raw bytes as a Vec&lt;u8&gt;.</p></div><div class="api-item" data-name="parse_text_frame parse one websocket data frame from a complete byte buffer and return its
+text payload (handles 7/16/64-bit lengths and an optional mask). returns &quot;&quot;
+if the buffer is truncated. this is the pure counterpart of reading a frame
+off the socket."><div class="sig">func <span class="ret">String</span> <span class="fn">parse_text_frame</span>(buf: &amp;[u8])</div><p class="doc">Parse one WebSocket data frame from a complete byte buffer and return its text payload (handles 7/16/64-bit lengths and an optional mask). Returns &quot;&quot; if the buffer is truncated. This is the pure counterpart of reading a frame off the socket.</p></div><div class="api-item" data-name="parse_ws_url parse &quot;ws://host:port/path&quot; -&gt; (ok, host:port, path). defaults: port 80,
+path &quot;/&quot;. ok is false for non-ws schemes (e.g. wss://)."><div class="sig">func <span class="ret">(bool, String, String)</span> <span class="fn">parse_ws_url</span>(url: &amp;str)</div><p class="doc">Parse &quot;ws://host:port/path&quot; -&gt; (ok, host:port, path). Defaults: port 80, path &quot;/&quot;. ok is false for non-ws schemes (e.g. wss://).</p></div><div class="api-item" data-name="request connect, send one text `message`, read one text reply, close. &quot;&quot; on error.
+the connect + handshake + socket read are inlined here (the helper that
+would otherwise return a live tcpstream cannot be a copper return type)."><div class="sig">func <span class="ret">String</span> <span class="fn">request</span>(url: &amp;str, message: &amp;str)</div><p class="doc">Connect, send one text <code>message</code>, read one text reply, close. &quot;&quot; on error. The connect + handshake + socket read are inlined here (the helper that would otherwise return a live TcpStream cannot be a Copper return type).</p></div><div class="api-item" data-name="send connect, send one text `message`, close. true on success."><div class="sig">func <span class="ret">bool</span> <span class="fn">send</span>(url: &amp;str, message: &amp;str)</div><p class="doc">Connect, send one text <code>message</code>, close. true on success.</p></div><div class="api-item" data-name="sha1 minimal sha-1 (handshake accept key only — not a security primitive).
+returns the 20-byte digest as a vec&lt;u8&gt;."><div class="sig">func <span class="ret">Vec&lt;u8&gt;</span> <span class="fn">sha1</span>(data: &amp;[u8])</div><p class="doc">Minimal SHA-1 (handshake accept key only — not a security primitive). Returns the 20-byte digest as a Vec&lt;u8&gt;.</p></div><div class="api-item" data-name="ws_guid the rfc 6455 magic guid appended to the client key before hashing."><div class="sig">func <span class="ret">String</span> <span class="fn">ws_guid</span>()</div><p class="doc">The RFC 6455 magic GUID appended to the client key before hashing.</p></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs from README, guides, and std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

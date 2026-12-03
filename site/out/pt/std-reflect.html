@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · reflect · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-reflect.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-reflect.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-reflect.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Linguagem</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-reflect.html" hreflang="en">English</a><a href="../pt/std-reflect.html" aria-current="page" hreflang="pt">Português</a><a href="../ja/std-reflect.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guias</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Linguagem</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Visão geral</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html" aria-current="page">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">módulo</div>
+    <div class="ribbon"></div>
+    <h1>reflect</h1>
+    <p>Copper <code>reflect</code> standard library — real runtime reflection. <code>import { Reflected, Value } from reflect</code>. Pure Rust std, no dependencies. Bundled as <code>pub mod reflect { ... }</code>. Importing <code>reflect</code> makes EVERY Copper typ…</p>
+    <p><code>std/reflect.mika</code>
+    · 12 funções</p>
+    
+<input class="search" type="search" placeholder="Filtrar funções…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="fields "><div class="sig">func <span class="ret">Vec&lt;(String, Value)&gt;</span> <span class="fn">fields</span>(&amp;self)</div></div><div class="api-item" data-name="get "><div class="sig">func <span class="ret">Option&lt;Value&gt;</span> <span class="fn">get</span>(&amp;self, name: &amp;str)</div></div><div class="api-item" data-name="has "><div class="sig">func <span class="ret">bool</span> <span class="fn">has</span>(&amp;self, name: &amp;str)</div></div><div class="api-item" data-name="is_empty "><div class="sig">func <span class="ret">bool</span> <span class="fn">is_empty</span>(&amp;self)</div></div><div class="api-item" data-name="keys "><div class="sig">func <span class="ret">Vec&lt;String&gt;</span> <span class="fn">keys</span>(&amp;self)</div></div><div class="api-item" data-name="len "><div class="sig">func <span class="ret">i64</span> <span class="fn">len</span>(&amp;self)</div></div><div class="api-item" data-name="new "><div class="sig">func <span class="ret">Reflected</span> <span class="fn">new</span>(type_name: &amp;str, fields: Vec&lt;(String, Value)</div></div><div class="api-item" data-name="reflect "><div class="sig">func <span class="ret">Reflected</span> <span class="fn">reflect</span>(&amp;self)</div></div><div class="api-item" data-name="show human-readable rendering (recurses into lists and objects)."><div class="sig">func <span class="ret">String</span> <span class="fn">show</span>(&amp;self)</div><p class="doc">Human-readable rendering (recurses into lists and objects).</p></div><div class="api-item" data-name="to_value "><div class="sig">func <span class="ret">Value</span> <span class="fn">to_value</span>(&amp;self)</div></div><div class="api-item" data-name="type_name "><div class="sig">func <span class="ret">String</span> <span class="fn">type_name</span>(&amp;self)</div></div><div class="api-item" data-name="values "><div class="sig">func <span class="ret">Vec&lt;Value&gt;</span> <span class="fn">values</span>(&amp;self)</div></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs gerados de README, guias e std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

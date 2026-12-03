@@ -18,6 +18,7 @@
     clippy::while_let_loop
 )]
 
+pub mod analyze;
 pub mod ast;
 pub mod expr;
 pub mod ext;

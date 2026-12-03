@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · json · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-json.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-json.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-json.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Linguagem</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-json.html" hreflang="en">English</a><a href="../pt/std-json.html" aria-current="page" hreflang="pt">Português</a><a href="../ja/std-json.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guias</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Linguagem</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Visão geral</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html" aria-current="page">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">módulo</div>
+    <div class="ribbon"></div>
+    <h1>json</h1>
+    <p>Mikasa <code>json</code> — serde_json-backed helpers. Prefer native <code>json</code> values: doc = json { &quot;name&quot;: &quot;Ana&quot;, &quot;tags&quot;: [&quot;a&quot;, &quot;b&quot;] } doc[&quot;name&quot;] / doc[&quot;tags&quot;][0] parse / stringify / at_* below String+path helpers remain for quick…</p>
+    <p><code>std/json.mika</code>
+    · 32 funções</p>
+    
+<input class="search" type="search" placeholder="Filtrar funções…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="array "><div class="sig">func <span class="ret">json</span> <span class="fn">array</span>()</div></div><div class="api-item" data-name="at dotted path on a value (`&quot;user.name&quot;`, `&quot;tags.0&quot;`). missing → `null`."><div class="sig">func <span class="ret">json</span> <span class="fn">at</span>(v: &amp;json, path: &amp;str)</div><p class="doc">Dotted path on a value (<code>&quot;user.name&quot;</code>, <code>&quot;tags.0&quot;</code>). Missing → <code>Null</code>.</p></div><div class="api-item" data-name="at_bool "><div class="sig">func <span class="ret">bool</span> <span class="fn">at_bool</span>(v: &amp;json, path: &amp;str)</div></div><div class="api-item" data-name="at_float "><div class="sig">func <span class="ret">f64</span> <span class="fn">at_float</span>(v: &amp;json, path: &amp;str)</div></div><div class="api-item" data-name="at_int "><div class="sig">func <span class="ret">i64</span> <span class="fn">at_int</span>(v: &amp;json, path: &amp;str)</div></div><div class="api-item" data-name="at_str "><div class="sig">func <span class="ret">String</span> <span class="fn">at_str</span>(v: &amp;json, path: &amp;str)</div></div><div class="api-item" data-name="from_bool "><div class="sig">func <span class="ret">json</span> <span class="fn">from_bool</span>(b: bool)</div></div><div class="api-item" data-name="from_float "><div class="sig">func <span class="ret">json</span> <span class="fn">from_float</span>(n: f64)</div></div><div class="api-item" data-name="from_int "><div class="sig">func <span class="ret">json</span> <span class="fn">from_int</span>(n: int)</div></div><div class="api-item" data-name="from_str "><div class="sig">func <span class="ret">json</span> <span class="fn">from_str</span>(s: &amp;str)</div></div><div class="api-item" data-name="get "><div class="sig">func <span class="ret">String</span> <span class="fn">get</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="get_bool "><div class="sig">func <span class="ret">bool</span> <span class="fn">get_bool</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="get_float "><div class="sig">func <span class="ret">f64</span> <span class="fn">get_float</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="get_int "><div class="sig">func <span class="ret">i64</span> <span class="fn">get_int</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="has "><div class="sig">func <span class="ret">bool</span> <span class="fn">has</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="has_path "><div class="sig">func <span class="ret">bool</span> <span class="fn">has_path</span>(v: &amp;json, path: &amp;str)</div></div><div class="api-item" data-name="is_array "><div class="sig">func <span class="ret">bool</span> <span class="fn">is_array</span>(v: &amp;json)</div></div><div class="api-item" data-name="is_null "><div class="sig">func <span class="ret">bool</span> <span class="fn">is_null</span>(v: &amp;json)</div></div><div class="api-item" data-name="is_object "><div class="sig">func <span class="ret">bool</span> <span class="fn">is_object</span>(v: &amp;json)</div></div><div class="api-item" data-name="is_valid "><div class="sig">func <span class="ret">bool</span> <span class="fn">is_valid</span>(s: &amp;str)</div></div><div class="api-item" data-name="keys "><div class="sig">func <span class="ret">Vec&lt;String&gt;</span> <span class="fn">keys</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="keys_of "><div class="sig">func <span class="ret">Vec&lt;String&gt;</span> <span class="fn">keys_of</span>(v: &amp;json)</div></div><div class="api-item" data-name="len "><div class="sig">func <span class="ret">i64</span> <span class="fn">len</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="len_at "><div class="sig">func <span class="ret">i64</span> <span class="fn">len_at</span>(v: &amp;json, path: &amp;str)</div></div><div class="api-item" data-name="locate "><div class="sig">func <span class="ret">Option&lt;String&gt;</span> <span class="fn">locate</span>(s: &amp;str, path: &amp;str)</div></div><div class="api-item" data-name="minify "><div class="sig">func <span class="ret">String</span> <span class="fn">minify</span>(s: &amp;str)</div></div><div class="api-item" data-name="null "><div class="sig">func <span class="ret">json</span> <span class="fn">null</span>()</div></div><div class="api-item" data-name="object "><div class="sig">func <span class="ret">json</span> <span class="fn">object</span>()</div></div><div class="api-item" data-name="parse "><div class="sig">func <span class="ret">json</span> <span class="fn">parse</span>(s: &amp;str)</div></div><div class="api-item" data-name="pretty "><div class="sig">func <span class="ret">String</span> <span class="fn">pretty</span>(s: &amp;str)</div></div><div class="api-item" data-name="stringify "><div class="sig">func <span class="ret">String</span> <span class="fn">stringify</span>(v: &amp;json)</div></div><div class="api-item" data-name="stringify_pretty "><div class="sig">func <span class="ret">String</span> <span class="fn">stringify_pretty</span>(v: &amp;json)</div></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs gerados de README, guias e std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

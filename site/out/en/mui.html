@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MocidaUI · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/mui.html">
+<link rel="alternate" hreflang="pt" href="../pt/mui.html">
+<link rel="alternate" hreflang="ja" href="../ja/mui.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Language</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html">Stdlib</a>
+      <a href="mui.html" aria-current="page">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/mui.html" aria-current="page" hreflang="en">English</a><a href="../pt/mui.html" hreflang="pt">Português</a><a href="../ja/mui.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guides</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Language</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html" aria-current="page">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Overview</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <p class="tech-note">Technical guide kept in English; UI follows your language.</p>
+    <h1 id="mocidaui-mui-guia-atualizado">MocidaUI (MUI) — guia atualizado</h1>
+<blockquote><p>Data: 2026-11-24</p></blockquote>
+<blockquote><p>Escopo: documentos <code>.mui</code> / <code>.mika</code> com <code>view</code> ou <code>App()</code>, host Astra GUI,</p></blockquote>
+<blockquote><p>e o runtime mocida. Branding: <strong>Mikasa</strong> (linguagem) / <strong>Astra</strong> (VM+GUI) /</p></blockquote>
+<blockquote><p><strong>MocidaUI</strong> (UI). Extensões legadas <code>.crs</code> / <code>.crm</code> ainda abrem.</p></blockquote>
+<h2 id="o-que">O que é</h2>
+<p>MocidaUI é a UI declarativa do mocida. Um arquivo é documento MUI quando:</p>
+<ul>
+<li>- a extensão é <code>.mui</code>, <strong>ou</strong></li>
+<li>- a extensão é <code>.mika</code> e declara <code>view</code> / <code>App()</code> (<code>source_is_mui</code>).</li>
+</ul>
+<p>Caso contrário, <code>.mika</code> transpila / interpreta como Mikasa puro.</p>
+<p>Dois verbos no toolchain:</p>
+<table>
+<tr><th>Comando</th><th>Efeito</th></tr>
+<tr><td><code>mikasa run foo.mui</code> (ou <code>cforge run</code>)</td><td>Dev render via <code>mui-dev</code> (nunca linka mocida no crate portátil)</td></tr>
+<tr><td><code>mikasa -c [-r] [-b] foo.mui</code></td><td>Codegen M5 → projeto cargo em <code>&lt;out&gt;/mui/</code></td></tr>
+</table>
+<p>Astra GUI (<code>astra-gui/</code>) é um <strong>host separado</strong>: parseia <code>astra.mika</code>, linka</p>
+<p>mocida + <code>mui-runtime</code>, e injeta signals do backend.</p>
+<h2 id="anatomia-de-um-documento">Anatomia de um documento</h2>
+<pre><code class="lang-mika">App() {
+  name: &quot;Astra&quot;
+  width: 1120
+  height: 740
+  minWidth: 800
+  minHeight: 560
+  background: #1C1C1E
+  mainContent: AstraApp
+  host: &quot;.&quot;
+}
+
+view AstraApp() {
+  mut nav = signal(0)
+  // …
+  Stack(orientation: horizontal, align: stretch, …) { … }
+}</code></pre>
+<ul>
+<li>- <code>App()</code> — config da janela (<code>window_config</code>).</li>
+<li>- <code>view Name(params…)</code> — árvore reativa; <code>signal</code> + rebuild em <code>take_dirty</code>.</li>
+<li>- Widgets: <code>Stack</code>, <code>Rectangle</code>, <code>Text</code>, <code>TextArea</code>, <code>Input</code>, <code>Image</code>,</li>
+</ul>
+<p>  <code>Switch</code>, <code>Button</code>, …</p>
+<h2 id="layout-gotchas-do-runtime">Layout (gotchas do runtime)</h2>
+<ul>
+<li>- <code>Stack.align</code> = eixo cruzado; <code>Stack.justify</code> = eixo principal.</li>
+<li>- <code>align: stretch</code> <strong>não</strong> é válido — para pin à esquerda em coluna stretch:</li>
+</ul>
+<p>  <code>width:</code> explícito + <code>justify: start</code>.</p>
+<ul>
+<li>- Resize é <strong>host-driven</strong>: poll <code>UIApp_GetWidthG/HeightG</code> e rebuild.</li>
+<li>- <code>Button</code> color é <strong>literal-only</strong> — <code>if/else</code> em <code>background:</code>/<code>textColor:</code></li>
+</ul>
+<p>  cai no azul default. Preferir dois botões com cores literais.</p>
+<ul>
+<li>- <code>Input</code>/<code>TextField</code> = single-line; multi-line → <code>TextArea</code>.</li>
+<li>- <code>renderer: vulkan</code> falha no macOS — omitir (Metal).</li>
+</ul>
+<h2 id="assets-mocida-e-icon">Assets (<code>mocida://</code>) e <code>Icon</code></h2>
+<p><code>Image(&quot;mocida://…&quot;)</code> só resolve se o host registrou caminho <strong>absoluto</strong>:</p>
+<pre><code class="lang-rust">mocida::bundle::set(&quot;mocida://icon&quot;, &quot;/abs/path/to/app.png&quot;);</code></pre>
+<p>Para ícones de UI, preferir o componente <strong><code>Icon</code></strong> (mocida <code>UIIcon</code>):</p>
+<pre><code class="lang-mika">// SF no Apple; PNG em Android/Windows/Linux (obrigatório fora da Apple)
+Icon(&quot;play.fill&quot;, fallback: &quot;mocida://icons/play.png&quot;, size: 18, tint: #FFFFFF)
+Icon(&quot;sf://folder.fill&quot;, fallback: &quot;mocida://icons/folder.png&quot;, size: 16, tint: #98989D)
+Icon(source: &quot;mocida://logo.png&quot;, size: 24)         // imagem (todas as plataformas)
+Icon(glyph: &quot;⌘&quot;, fontFamily: &quot;SF Pro Text&quot;, size: 16, tint: #F5F5F7)  // glifo de fonte</code></pre>
+<p><strong>Apple only:</strong> nomes bare (<code>play.fill</code>) / <code>sf://…</code> → AppKit</p>
+<p><code>NSImage systemSymbolName</code>. <strong>Android / Windows / Linux / web:</strong> nunca SF —</p>
+<p><code>fallback:</code> (PNG/<code>mocida://</code>) ou o mapa built-in em <code>UIIcon_ResolveSourceEx</code></p>
+<p>(<code>play.fill</code> → <code>mocida://icons/play.png</code>, etc.). Sem fallback e sem mapa →</p>
+<p>tenta <code>mocida://icons/&lt;name&gt;.png</code>.</p>
+<p><code>app.bundle</code> aceita paths relativos ao CWD — no Astra GUI o host <strong>sempre</strong></p>
+<p>re-registra absolutos após <code>load_manifest</code>.</p>
+<h2 id="headless-screenshot-mocida">Headless + screenshot (mocida)</h2>
+<p>Já existe no C toolkit — não reinventar:</p>
+<table>
+<tr><th>Env</th><th>Efeito</th></tr>
+<tr><td><code>MOCIDA_WINDOW_HIDDEN=1</code></td><td>Janela criada hidden; <code>ShowWindow</code> no-op; macOS background app</td></tr>
+<tr><td><code>MOCIDA_SHOT_FRAME=N</code> + <code>MOCIDA_SHOT_PATH=file.png</code></td><td>Salva o frame N como PNG</td></tr>
+<tr><td><code>MOCIDA_SCREENSHOT_DIR=…</code></td><td>Destino do screenshot do device simulator</td></tr>
+<tr><td><code>MOCIDA_WINDOW_MINIMIZED=1</code></td><td>Inicia minimizado</td></tr>
+<tr><td><code>MOCIDA_WINDOW_DISPLAY=N</code></td><td>Centraliza no display N (1-based)</td></tr>
+</table>
+<p>API programática: <code>UIWindow_RequestShot(path)</code> (próximo frame).</p>
+<p>Astra GUI expõe isso de forma amigável:</p>
+<pre><code class="lang-sh"># Usuário normal — janela em primeiro plano
+astra gui
+
+# Agente / CI — sem foco, captura e sai
+astra gui --headless --shot /tmp/astra.png --shot-frame 8
+# ou:
+ASTRA_GUI_HEADLESS=1 ASTRA_GUI_SHOT=/tmp/astra.png astra gui</code></pre>
+<p><code>--shot</code> implica headless. O host chama <code>UIApp_CloseG</code> após o frame da captura.</p>
+<h2 id="text-signals">Text + signals</h2>
+<ul>
+<li>- Prefer <code>Text(name)</code> or <code>Text(format(&quot;v{}&quot;, name))</code> for live string signals.</li>
+</ul>
+<p>  A literal <code>&quot;v${name}&quot;</code> can drop the interpolated part in some parse paths</p>
+<p>  (only the static <code>&quot;v&quot;</code> remains).</p>
+<ul>
+<li>- <code>SegmentedControl</code> exists in mocida, but destroying it on structural rebuild</li>
+</ul>
+<p>  (<code>UIApp_SetChildren</code>) currently crashes — keep ModeChip-style stacks for now.</p>
+<h2 id="design-language-apple-hig">Design language (Apple HIG)</h2>
+<p>O <code>astra.mika</code> de referência segue o HIG macOS (dark):</p>
+<table>
+<tr><th>Token</th><th>Valor</th><th>Uso</th></tr>
+<tr><td>Background</td><td><code>#1C1C1E</code></td><td><code>systemBackground</code></td></tr>
+<tr><td>Sidebar / elevated</td><td><code>#2C2C2E</code></td><td>secondary grouped</td></tr>
+<tr><td>Card / field</td><td><code>#3A3A3C</code></td><td>tertiary fill</td></tr>
+<tr><td>Separator</td><td><code>#38383A</code></td><td>hairline</td></tr>
+<tr><td>Label</td><td><code>#F5F5F7</code></td><td>primary</td></tr>
+<tr><td>Secondary label</td><td><code>#98989D</code></td><td>captions</td></tr>
+<tr><td>Accent</td><td><code>#0A84FF</code></td><td>systemBlue (dark)</td></tr>
+<tr><td>Destructive / Run</td><td><code>#0A84FF</code> (primário)</td><td>CTA</td></tr>
+<tr><td>Radius</td><td>8–12</td><td>controles; 10 sidebar row</td></tr>
+<tr><td>Font</td><td><code>SF Pro Text</code></td><td>corpo; Display só em títulos grandes</td></tr>
+<tr><td>Spacing</td><td>8 / 12 / 16 / 20</td><td>ritmo HIG</td></tr>
+</table>
+<p>Evitar: vermelho neon como “selecionado”, pills excessivos, glow, cards</p>
+<p>aninhados sem necessidade. Uma coluna de nav + um painel de conteúdo.</p>
+<h2 id="pipeline-de-hosts">Pipeline de hosts</h2>
+<pre><code class="lang-">astra.mika ──parse──► mui-syntax AST
+                 │
+                 ▼
+           mui-runtime::build_view_seeded
+                 │
+                 ▼
+           mocida App (SDL3 / Metal)
+                 ▲
+        on_tick: dirty / resize / hot-reload / backend I/O</code></pre>
+<p><code>backend.mika</code> → <code>src/backend_gen.rs</code> (lógica sem mocida). O host Rust só</p>
+<p>faz janela, interpreter I/O, file dialog e curl de update.</p>
+<h2 id="refer-ncias">Referências</h2>
+<ul>
+<li>- Spec GUI: <a href="./superpowers/specs/2026-06-22-astra-gui-design.md"><code>docs/superpowers/specs/2026-06-22-astra-gui-design.md</code></a></li>
+<li>- Codegen M5: <a href="./superpowers/specs/2026-06-17-mui-structural-codegen-design.md"><code>docs/superpowers/specs/2026-06-17-mui-structural-codegen-design.md</code></a></li>
+<li>- Host README: <a href="../astra-gui/README.md"><code>astra-gui/README.md</code></a></li>
+<li>- Backlog: <a href="./TODO-astra.md"><code>docs/TODO-astra.md</code></a></li>
+</ul>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs from README, guides, and std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

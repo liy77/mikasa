@@ -29,7 +29,12 @@ fn two_bare_args_get_two_placeholders() {
 #[test]
 fn interpolated_string_renders_as_macro_args_not_nested_format() {
     let rust = transpile("func void run() {\n  name = \"world\"\n  println(\"hi $name\")\n}\n");
-    assert!(rust.contains(r#"println!("hi {}", name)"#), "got: {rust}");
+    // Interpolated `$name` becomes a macro arg via `__mika_show!` (Display/Debug
+    // dispatch), not a nested `format!` inside println!.
+    assert!(
+        rust.contains(r#"println!("hi {}", __mika_show!(name))"#),
+        "got: {rust}"
+    );
     assert!(!rust.contains("println!(format!"), "nested format!: {rust}");
 }
 

@@ -65,11 +65,25 @@ sum 1..5 = 10
 - Literais, interpolação `"${…}"`, `println` / `print`
 - Controle de fluxo, funções, structs/classes/`impl`, enums, `match`, closures, tuples
 - Checagem de tipo de retorno no interpreter
-- Stdlib (`mika`/`cstd`, `fs`, `time`, `json`, `http`, …)
+- Stdlib (`mika`/`cstd`, `fs`, `time`, `json`, `http`, …) e `reflect`
 - Imports locais `.mika` (merge) e **`import("arquivo.mika")`**
-- **`.rs` via wasm** (`wasmi`, cache `~/.astra/cache`): `i64` / `i32` / `bool` / `f64`;
-  `pub fn` idiomático é auto-wrapped (não precisa `extern "C"`)
+- **`.rs` via wasm**, sem Miri (`wasmi`, cache `~/.astra/cache`): inteiros
+  `i8`–`i64`/`u8`–`u64`, `isize`/`usize`, `bool`, `f32`/`f64`, `String`, `&str`,
+  `&String`, vetores de inteiros, floats, bools e `String`, e referências a esses vetores,
+  `Option<i64>` e `Result<i64, String>`. `pub fn` é envolvida automaticamente.
 - Artefato `.ast`/`.loy` com wasm embutido (`astra build`)
+- Erros de execução mostram linha de origem e pilha de chamadas; breakpoints
+  entregam texto da linha ao hook.
+
+O import Rust requer `rustc` e o alvo `wasm32-unknown-unknown` na máquina que
+compila; o artefato `.ast` leva o wasm pronto. A ponte ainda não representa
+structs, traits, outras combinações de `Option`/`Result` ou crates externas
+com dependências Cargo.
+Valores `u64` acima de `i64::MAX` não cabem no `int` do Astra.
+
+`reflect::of(valor)` ou `valor.reflect()` expõe `type_name`, `keys`, `values`,
+`fields`, `get`, `has`, `len`, `is_empty` e `show`. Campos de structs são
+ordenados pelo nome no Astra, pois o ambiente armazena campos em `HashMap`.
 
 Aritmética **checked** (overflow / div-by-zero → `RuntimeError`). Sem borrow-check
 estático — use `mikasa` ou `astra check`.
@@ -98,8 +112,9 @@ host mocida fino em Rust.
 1. ✅ Core tree-walk + tipos compostos + stdlib + return-check  
 2. ✅ Artefato portável + `check` (Miri)  
 3. ✅ Wasm escalar + wrap de `pub fn` + `import("…")`  
-4. Wasm rica (strings / `Vec`) · short-circuit `&&`/`||` · `astra repl`  
-5. (futuro) bytecode / Cranelift JIT  
+4. ✅ Wasm rica (strings / `Vec`) · short-circuit `&&`/`||`
+5. `astra repl`, structs e tipos genéricos adicionais na ponte Wasm
+6. (futuro) bytecode / Cranelift JIT
 
 Lista completa: [`docs/TODO-astra.md`](../../docs/TODO-astra.md).
 Spec: [`docs/superpowers/specs/2026-06-22-astra-vm-design.md`](../../docs/superpowers/specs/2026-06-22-astra-vm-design.md).

@@ -1562,10 +1562,7 @@ fn looks_like_string_expr(toks: &[Token], str_vars: &HashMap<String, bool>) -> b
         }
     }
     // Result of our previous `format!("{}{}", ...)` rewrite
-    if sig.len() >= 2 && sig[0].value == "format" && sig[1].value == "!" {
-        return true;
-    }
-    false
+    sig.len() >= 2 && sig[0].value == "format" && sig[1].value == "!"
 }
 
 fn find_plus_lhs_start(tokens: &[Token], plus_pos: usize) -> usize {

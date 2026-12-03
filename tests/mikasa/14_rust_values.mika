@@ -1,0 +1,21 @@
+import("harness.mika")
+import { maybe, bump, parse_num, bump_result, upper, join, checksum, bytes, mean, invert } from "./fixtures/rust_values"
+
+func main() {
+    check_eq("rust Option Some", maybe(41).unwrap(), 41)
+    check("rust Option None", maybe(-1).is_none())
+    check_eq("rust Option arg", bump(Some(41)).unwrap(), 42)
+    check("rust Option None arg", bump(None).is_none())
+
+    check_eq("rust Result Ok", parse_num("42").unwrap(), 42)
+    check("rust Result Err", parse_num("bad").is_err())
+    check_eq("rust Result Ok arg", bump_result(Ok(41)).unwrap(), 42)
+    check("rust Result Err arg", bump_result(Err("bad")).is_err())
+    check_eq_str("rust Vec<String> return", upper(["olá", ""])[0], "OLÁ")
+    check_eq_str("rust &[String] arg", join(["a", "b"]), "a,b")
+    check_eq("rust &[u8] arg", checksum([1, 2, 255]), 258)
+    check_eq("rust Vec<u8> return", bytes()[2], 255)
+    check("rust &[f64] arg", mean([1.0, 3.0]) == 2.0)
+    check("rust Vec<bool> return", invert([true, false])[1])
+    summary()
+}

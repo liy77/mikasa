@@ -84,8 +84,8 @@ fn parse_line(line: &str, line_off: usize) -> Option<ImportRef> {
     let mod_start = after + lead;
     let raw = &line[mod_start..];
     // `from "…"` string path, or `from crate::math::vec2` / bare name.
-    let module: String = if raw.starts_with('"') {
-        let end = raw[1..].find('"').map(|i| i + 1)?;
+    let module: String = if let Some(stripped) = raw.strip_prefix('"') {
+        let end = stripped.find('"').map(|i| i + 1)?;
         raw[..=end].to_string()
     } else {
         raw.chars()

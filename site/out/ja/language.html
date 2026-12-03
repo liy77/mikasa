@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>言語 · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/language.html">
+<link rel="alternate" hreflang="pt" href="../pt/language.html">
+<link rel="alternate" hreflang="ja" href="../ja/language.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">ホーム</a>
+      <a href="install.html">インストール</a>
+      <a href="language.html" aria-current="page">言語</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html">標準ライブラリ</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">サンプル</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/language.html" hreflang="en">English</a><a href="../pt/language.html" hreflang="pt">Português</a><a href="../ja/language.html" aria-current="page" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>ガイド</h4>
+<a href="install.html">インストール</a>
+<a href="language.html" aria-current="page">言語</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">サンプル</a>
+<h4>標準ライブラリ</h4>
+<a href="stdlib.html">概要</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    
+    <h1 id="mikasa">Mikasa 言語</h1>
+<p>Mikasa は Rust にトランスパイルします。補間、optional chaining、三項演算子、</p>
+<p>モダンな <code>loop</code> / <code>match</code> / クロージャを備えつつ、Rust の性能とエコシステムを活かします。</p>
+<h2 id="hello">Hello</h2>
+<pre><code class="lang-mika">import { trim } from mika
+
+func main() {
+    mut name = trim(&quot;  Ada  &quot;)
+    println(&quot;Your name is $name&quot;)
+}</code></pre>
+<pre><code class="lang-sh">mikasa run ./main.mika
+astra run ./main.mika</code></pre>
+<h2 id="">クラス</h2>
+<pre><code class="lang-mika">class Greeter {
+    name: string
+
+    Greeter(name: string) {
+        self.name = name
+    }
+
+    void hello(self) {
+        println(&quot;Hello, ${self.name}!&quot;)
+    }
+}
+
+func main() {
+    Greeter::new(&quot;Brian&quot;).hello()
+}</code></pre>
+<h2 id="match-optional">ループ、match、optional、三項演算</h2>
+<pre><code class="lang-mika">mut count = 0
+loop {
+    count++
+    if count == 3 { break }
+}
+
+mut age = user?.age
+mut grade = score &gt;= 9 ? &quot;A&quot; : &quot;B&quot;
+
+mut kind = match n {
+    0 =&gt; 0,
+    1 | 2 | 3 =&gt; 1,
+    n if n &lt; 0 =&gt; -1,
+    _ =&gt; 2
+}</code></pre>
+<h2 id="cli-mikasa">CLI <code>mikasa</code></h2>
+<table>
+<tr><th>コマンド</th><th>効果</th></tr>
+<tr><td><code>mikasa run [file]</code></td><td>トランスパイル + cargo run（既定 <code>./main.mika</code>）</td></tr>
+<tr><td><code>mikasa build [path]</code></td><td>コンパイルのみ</td></tr>
+<tr><td><code>mikasa vm run file</code></td><td>mikasa CLI 経由の Astra</td></tr>
+<tr><td><code>mikasa update</code></td><td>GitHub nightly を導入</td></tr>
+</table>
+<table>
+<tr><th>フラグ</th><th>説明</th></tr>
+<tr><td><code>-i</code> / <code>--input</code></td><td>ファイルまたはディレクトリ</td></tr>
+<tr><td><code>-o</code> / <code>--output</code></td><td>出力ディレクトリ</td></tr>
+<tr><td><code>-t</code> / <code>--target</code></td><td>クロスコンパイル</td></tr>
+<tr><td><code>-c</code> / <code>--compile</code></td><td>実行なしでコンパイル</td></tr>
+<tr><td><code>--clean</code></td><td>出力を掃除</td></tr>
+<tr><td><code>-V</code> / <code>--verbose</code></td><td>詳細ログ</td></tr>
+<tr><td><code>-v</code> / <code>--version</code></td><td>バージョン</td></tr>
+</table>
+<h2 id="">拡張子</h2>
+<table>
+<tr><th></th><th>推奨</th><th>旧</th></tr>
+<tr><td>Source</td><td><code>.mika</code></td><td><code>.crs</code></td></tr>
+<tr><td>Astra bytecode</td><td><code>.ast</code></td><td><code>.loy</code></td></tr>
+<tr><td>Library</td><td><code>.mklib</code></td><td>—</td></tr>
+<tr><td>Package</td><td><code>.mipkg</code></td><td>—</td></tr>
+</table>
+<p><code>view</code> / <code>App()</code> のある <code>.mika</code> は MocidaUI ドキュメントです。</p>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · README / ガイド / std/*.mika から生成</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>

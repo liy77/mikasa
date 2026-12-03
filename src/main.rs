@@ -885,11 +885,11 @@ async fn main() {
 
         if let Some(ref dir) = input_dir {
             let p = path::Path::new(dir);
-            if p.join("crs").is_dir() && p.join("properties.kson").is_file() {
+            if cforge::module_transpile::is_mikasa_package(p) {
                 match cforge::module_transpile::transpile_crs_project(p) {
                     Ok(rust_dir) => {
                         cforge::pretty::ok(&format!(
-                            "Transpiled Copper project → {}",
+                            "Transpiled Mikasa project → {}",
                             rust_dir.display()
                         ));
                     }

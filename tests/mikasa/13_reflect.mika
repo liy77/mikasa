@@ -1,0 +1,17 @@
+import("harness.mika")
+import { of } from reflect
+
+struct Point { x: int, y: int }
+
+func main() {
+    mut point = Point { x: 4, y: 9 }
+    mut info = of(point)
+    check_eq_str("reflect type", info.type_name(), "Point")
+    check_eq("reflect count", info.len(), 2)
+    check_eq_str("reflect first key", info.keys()[0], "x")
+    check("reflect has", info.has("y"))
+    check_eq("reflect get", info.get("x").unwrap(), 4)
+    check("reflect missing", info.get("z").is_none())
+    check_eq_str("reflect method", point.reflect().type_name(), "Point")
+    summary()
+}

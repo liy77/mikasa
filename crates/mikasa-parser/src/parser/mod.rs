@@ -189,6 +189,9 @@ pub struct Parser {
     /// it to `__copper_main` (see `parse_any`), so it doesn't collide with the
     /// auto-generated entry point.
     expect_function_name: bool,
+    /// Type parameters captured from `func<T, U> name(...)` — emitted *after*
+    /// the function name so Rust sees `fn name<T, U>(...)`.
+    pending_fn_generics: String,
     /// Absolute path of the `.crs` being compiled — used to resolve
     /// `from "./foo.crs"` / `from "../bar.crs"` into `crate::…` / `super::…`.
     source_path: Option<std::path::PathBuf>,
@@ -545,6 +548,7 @@ impl Parser {
             uses_keypath,
             next_fn_async: false,
             expect_function_name: false,
+            pending_fn_generics: String::new(),
             source_path: None,
             project_root: None,
             emit_prelude: true,
@@ -557,6 +561,33 @@ impl Parser {
     /// Hints recommending `phantom T` for unused generic parameters.
     pub fn phantom_hints(&self) -> &[String] {
         &self.phantom_hints
+    }
+
+    /// Buffer `func<T, U> name` generics so they emit after the name (`fn name<T, U>`).
+    fn buffer_fn_generics(&mut self) {
+        let mut generics = String::from("<");
+        let mut depth = 1i32;
+        self.next();
+        while depth > 0 {
+            let Some(tok) = self.current() else { break };
+            let is_open = tok.kind == TokenKind::AngleStart || tok.value == "<";
+            let is_close = tok.kind == TokenKind::AngleEnd || tok.value == ">";
+            if is_open {
+                depth += 1;
+                generics.push('<');
+            } else if is_close {
+                depth -= 1;
+                generics.push('>');
+            } else if tok.kind == TokenKind::Eof {
+                break;
+            } else if tok.value == "," {
+                generics.push_str(", ");
+            } else if !matches!(tok.kind, TokenKind::Whitespace | TokenKind::Newline) {
+                generics.push_str(&tok.value);
+            }
+            self.next();
+        }
+        self.pending_fn_generics = generics;
     }
 
     /// Attach filesystem context so relative `from "./x.crs"` imports can be
@@ -1329,10 +1360,12 @@ impl Parser {
         // synthesize the real `fn main` entry (and suppress the colliding
         // auto-wrapper). The return type was already captured by the time we
         // reach the name (`func int main` → return_type set on `int`).
+        // Generics from `func<T> name` land *after* the name (`fn name<T>`).
         if self.expect_function_name && self.kind() == TokenKind::Identifier {
             self.expect_function_name = false;
             let was_async = self.next_fn_async;
             self.next_fn_async = false;
+            let generics = std::mem::take(&mut self.pending_fn_generics);
             if token_value == "main" {
                 let kind = if self.result.return_type.trim().is_empty()
                     || self.result.return_type.trim() == "()"
@@ -1343,7 +1376,11 @@ impl Parser {
                 };
                 self.result.set_user_main(kind);
                 self.result.set_user_main_async(was_async);
-                self.append("__copper_main", AppendMode::Append);
+                self.append(&format!("__copper_main{generics}"), AppendMode::Append);
+                return Consumed::consume(1);
+            }
+            if !generics.is_empty() {
+                self.append(&format!("{token_value}{generics}"), AppendMode::Append);
                 return Consumed::consume(1);
             }
         }
@@ -1937,8 +1974,10 @@ impl Parser {
             // Clear leftover return type from the previous function so a
             // following void `main` doesn't inherit `-> i64` from `func int …`.
             self.result.return_type.clear();
+            self.pending_fn_generics.clear();
             // The next identifier is this function's name; arm the `main`
-            // rename detector in parse_any.
+            // rename detector in parse_any. Generics `func<T> name` are
+            // buffered into `pending_fn_generics` first.
             self.expect_function_name = true;
             let is_pub = self.pending_pub;
             self.pending_pub = false;
@@ -5564,9 +5603,14 @@ impl Parser {
                             .consume_var(&mut self.current);
                     }
                     TokenKind::Operator => {
-                        self.parse_operator()
-                            .or(|| self.parse_any())
-                            .consume_var(&mut self.current);
+                        // `func<T> name` fallback if `<` stayed an Operator.
+                        if self.expect_function_name && dispatched_value == "<" {
+                            self.buffer_fn_generics();
+                        } else {
+                            self.parse_operator()
+                                .or(|| self.parse_any())
+                                .consume_var(&mut self.current);
+                        }
                     }
                     TokenKind::Regex => {
                         self.parse_regex()
@@ -5622,6 +5666,9 @@ impl Parser {
                                 Consumed::consume(1)
                             })
                             .consume_var(&mut self.current);
+                    }
+                    TokenKind::AngleStart if self.expect_function_name => {
+                        self.buffer_fn_generics();
                     }
                     TokenKind::String => {
                         // A plain string literal as a DIRECT struct-literal

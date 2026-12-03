@@ -230,6 +230,11 @@ pub struct Tokenizer {
     ends: Vec<EndToken>,
     seen_for: bool,
     seen_func: bool,
+    /// Inside `func<…>` type-parameter brackets. Identifiers here must NOT
+    /// become `ReturnType`. Depth starts at 0; the opening `<` bumps it to 1.
+    /// When depth returns to 0 we arm `seen_func` for the return type / name.
+    in_func_type_params: bool,
+    func_type_param_depth: i32,
     seen_import: bool,
     seen_public: bool,
     import_specifier_list: bool,
@@ -288,6 +293,8 @@ impl Tokenizer {
             ends: Vec::new(),
             seen_for: false,
             seen_func: false,
+            in_func_type_params: false,
+            func_type_param_depth: 0,
             seen_import: false,
             seen_public: false,
             import_specifier_list: false,
@@ -570,6 +577,22 @@ impl Tokenizer {
         }
 
         if consumed > 0 {
+            // Inside `func<…>` type params, `<`/`>` are angle brackets — not
+            // comparison ops. Remap so the parser can buffer `fn name<T>`.
+            if self.in_func_type_params {
+                if value == "<" {
+                    kind = TokenKind::AngleStart;
+                    self.func_type_param_depth += 1;
+                } else if value == ">" {
+                    kind = TokenKind::AngleEnd;
+                    self.func_type_param_depth -= 1;
+                    if self.func_type_param_depth <= 0 {
+                        self.in_func_type_params = false;
+                        self.func_type_param_depth = 0;
+                        self.seen_func = true;
+                    }
+                }
+            }
             self.token(kind, value);
         }
 
@@ -665,6 +688,20 @@ impl Tokenizer {
                 ">" => TokenKind::AngleEnd,
                 _ => TokenKind::Symbol,
             };
+            // Track `func<T, U>` so `T`/`U` stay Identifiers, then arm
+            // `seen_func` once the param list closes.
+            if self.in_func_type_params {
+                if kind == TokenKind::AngleStart {
+                    self.func_type_param_depth += 1;
+                } else if kind == TokenKind::AngleEnd {
+                    self.func_type_param_depth -= 1;
+                    if self.func_type_param_depth <= 0 {
+                        self.in_func_type_params = false;
+                        self.func_type_param_depth = 0;
+                        self.seen_func = true;
+                    }
+                }
+            }
         } else if self.current_char() == '(' && self.seen_func {
             // After `func`, `(` opens a tuple return type like `(i32, str)`.
             // Collect the full `(...)` as a single ReturnType token so the
@@ -1172,7 +1209,16 @@ impl Tokenizer {
                         kind = TokenKind::Toml;
                     }
                     "func" => {
-                        self.seen_func = true;
+                        // `func<T> name(...)` — generics come before the name.
+                        // Defer `seen_func` until after `<…>` so type params
+                        // are not tokenized as ReturnType.
+                        if self.peek_significant_char() == Some('<') {
+                            self.in_func_type_params = true;
+                            self.func_type_param_depth = 0;
+                            self.seen_func = false;
+                        } else {
+                            self.seen_func = true;
+                        }
                         kind = TokenKind::Keyword;
                     }
                     _ => {

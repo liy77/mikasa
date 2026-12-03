@@ -6,6 +6,8 @@ use mikasa_syntax::ast::Span;
 pub struct RuntimeError {
     pub message: String,
     pub span: Span,
+    /// Calls traversed from the failing operation outward.
+    pub frames: Vec<String>,
 }
 
 impl RuntimeError {
@@ -13,6 +15,12 @@ impl RuntimeError {
         Self {
             message: message.into(),
             span,
+            frames: Vec::new(),
         }
+    }
+
+    pub fn in_call(mut self, name: &str) -> Self {
+        self.frames.push(name.to_string());
+        self
     }
 }

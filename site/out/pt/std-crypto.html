@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stdlib · crypto · Mikasa</title>
+<meta name="description" content="Mikasa language docs">
+<link rel="icon" href="../assets/mikasa-bird.png" type="image/png">
+<link rel="alternate" hreflang="en" href="../en/std-crypto.html">
+<link rel="alternate" hreflang="pt" href="../pt/std-crypto.html">
+<link rel="alternate" hreflang="ja" href="../ja/std-crypto.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,650;1,9..144,500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+<script>
+(() => {
+  try {
+    const here = location.pathname.split('/').filter(Boolean);
+    const lang = here.find(p => ['en','pt','ja'].includes(p));
+    if (lang) localStorage.setItem('mikasa-docs-lang', lang);
+  } catch (_) {}
+})();
+</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="../assets/mikasa-bird.png" alt="" width="36" height="36">
+      Mikasa
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="install.html">Install</a>
+      <a href="language.html">Linguagem</a>
+      <a href="astra.html">Astra</a>
+      <a href="stdlib.html" aria-current="page">Stdlib</a>
+      <a href="mui.html">MUI</a>
+      <a href="examples.html">Examples</a>
+    </nav>
+    <div class="lang-switch" role="navigation" aria-label="Language"><a href="../en/std-crypto.html" hreflang="en">English</a><a href="../pt/std-crypto.html" aria-current="page" hreflang="pt">Português</a><a href="../ja/std-crypto.html" hreflang="ja">日本語</a></div>
+  </div>
+</header>
+
+<main class="wrap docs-layout">
+  <aside class="side"><h4>Guias</h4>
+<a href="install.html">Install</a>
+<a href="language.html">Linguagem</a>
+<a href="astra.html">Astra</a>
+<a href="mui.html">MocidaUI</a>
+<a href="examples.html">Examples</a>
+<h4>Stdlib</h4>
+<a href="stdlib.html">Visão geral</a>
+<a href="std-cstd.html">mika (cstd)</a>
+<a href="std-crypto.html" aria-current="page">crypto</a>
+<a href="std-fs.html">fs</a>
+<a href="std-http.html">http</a>
+<a href="std-import.html">import</a>
+<a href="std-json.html">json</a>
+<a href="std-net.html">net</a>
+<a href="std-reflect.html">reflect</a>
+<a href="std-time.html">time</a>
+<a href="std-url.html">url</a>
+<a href="std-ws.html">ws</a></aside>
+  <article class="content">
+    <div class="eyebrow">módulo</div>
+    <div class="ribbon"></div>
+    <h1>crypto</h1>
+    <p>Copper <code>crypto</code> standard library — hashing + encoding. <code>import { ... } from crypto</code>. base64/hex/crc32 are std-only; the SHA family and HMAC pull the small <code>sha2</code> / <code>hmac</code> crates into the generated Cargo.toml (only whe…</p>
+    <p><code>std/crypto.mika</code>
+    · 9 funções</p>
+    
+<input class="search" type="search" placeholder="Filtrar funções…" id="api-filter" autocomplete="off">
+<script>
+(() => {
+  const q = document.getElementById('api-filter');
+  const items = [...document.querySelectorAll('.api-item')];
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    items.forEach(el => {
+      el.style.display = !v || el.dataset.name.includes(v) ? '' : 'none';
+    });
+  });
+})();
+</script>
+
+    <div class="api-list">
+      <div class="api-item" data-name="b64_value map a base64 alphabet byte to its 6-bit value, or 255 if it is not a
+valid base64 character (used by `base64_decode`)."><div class="sig">func <span class="ret">u32</span> <span class="fn">b64_value</span>(c: u8)</div><p class="doc">Map a base64 alphabet byte to its 6-bit value, or 255 if it is not a valid base64 character (used by <code>base64_decode</code>).</p></div><div class="api-item" data-name="base64_decode decode standard base64 to a lossy-utf-8 string. invalid input -&gt; &quot;&quot;."><div class="sig">func <span class="ret">String</span> <span class="fn">base64_decode</span>(s: &amp;str)</div><p class="doc">Decode standard base64 to a lossy-UTF-8 String. Invalid input -&gt; &quot;&quot;.</p></div><div class="api-item" data-name="base64_encode standard base64 (with `=` padding) of the utf-8 bytes of `s`."><div class="sig">func <span class="ret">String</span> <span class="fn">base64_encode</span>(s: &amp;str)</div><p class="doc">Standard base64 (with <code>=</code> padding) of the UTF-8 bytes of <code>s</code>.</p></div><div class="api-item" data-name="crc32 crc-32 (ieee) of the utf-8 bytes of `s`, returned as an i64 holding the
+unsigned 32-bit value. std-only table-less bit algorithm."><div class="sig">func <span class="ret">i64</span> <span class="fn">crc32</span>(s: &amp;str)</div><p class="doc">CRC-32 (IEEE) of the UTF-8 bytes of <code>s</code>, returned as an i64 holding the unsigned 32-bit value. Std-only table-less bit algorithm.</p></div><div class="api-item" data-name="hex_decode decode a hex string to a lossy-utf-8 string. invalid input -&gt; &quot;&quot;."><div class="sig">func <span class="ret">String</span> <span class="fn">hex_decode</span>(s: &amp;str)</div><p class="doc">Decode a hex string to a lossy-UTF-8 String. Invalid input -&gt; &quot;&quot;.</p></div><div class="api-item" data-name="hex_encode lower-case hex of the utf-8 bytes of `s`."><div class="sig">func <span class="ret">String</span> <span class="fn">hex_encode</span>(s: &amp;str)</div><p class="doc">Lower-case hex of the UTF-8 bytes of <code>s</code>.</p></div><div class="api-item" data-name="hmac_sha256 hmac-sha256 of `msg` under `key`, as a hex digest. &quot;&quot; on a bad key length
+(hmac accepts any key length, so this effectively never fails)."><div class="sig">func <span class="ret">String</span> <span class="fn">hmac_sha256</span>(key: &amp;str, msg: &amp;str)</div><p class="doc">HMAC-SHA256 of <code>msg</code> under <code>key</code>, as a hex digest. &quot;&quot; on a bad key length (HMAC accepts any key length, so this effectively never fails).</p></div><div class="api-item" data-name="sha256 sha-256 of `s`, as a 64-char lower-case hex digest."><div class="sig">func <span class="ret">String</span> <span class="fn">sha256</span>(s: &amp;str)</div><p class="doc">SHA-256 of <code>s</code>, as a 64-char lower-case hex digest.</p></div><div class="api-item" data-name="sha512 sha-512 of `s`, as a 128-char lower-case hex digest."><div class="sig">func <span class="ret">String</span> <span class="fn">sha512</span>(s: &amp;str)</div><p class="doc">SHA-512 of <code>s</code>, as a 128-char lower-case hex digest.</p></div>
+    </div>
+  </article>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="mark">
+      <img src="../assets/mikasa-bird.png" alt="">
+      <span>Mikasa · docs gerados de README, guias e std/*.mika</span>
+    </div>
+    <span>scarf #e11d2e</span>
+  </div>
+</footer>
+</body>
+</html>
