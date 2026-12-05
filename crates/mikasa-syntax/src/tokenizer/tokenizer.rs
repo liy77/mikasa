@@ -1002,19 +1002,18 @@ impl Tokenizer {
                 consumed += 1;
             }
 
-            if self.current_char() == '.' {
-                if self.peek().is_numeric() {
+            // Leave a trailing `.` alone when the next char is not a digit:
+            // `link.from.1.clone()` / `s.0.x0` are member chains, and `1..n`
+            // is a range (the second `.` is tokenized next).
+            if self.current_char() == '.' && self.peek().is_numeric() {
+                value.push(self.current_char());
+                self.next_char();
+                consumed += 1;
+
+                while self.current_char().is_numeric() {
                     value.push(self.current_char());
                     self.next_char();
                     consumed += 1;
-
-                    while self.current_char().is_numeric() {
-                        value.push(self.current_char());
-                        self.next_char();
-                        consumed += 1;
-                    }
-                } else if self.peek() != '.' {
-                    self.error(&format!("Invalid float or range: {}", self.peek()));
                 }
             }
         }
@@ -1911,14 +1910,14 @@ impl Tokenizer {
 
     pub fn clean_source(&mut self) {
         let re = &*CARRIAGE_RETURN;
-        let mut thus_far = 0;
+        let mut prefix_offset = 0;
         let mut source = &self.source;
 
         if !source.is_empty() && source.chars().nth(0).unwrap() as u32 == BOM {
             self.source = source.chars().skip(1).collect::<String>();
             source = &self.source;
-            self.location_data_compensations[0] = 1;
-            thus_far += 1;
+            self.location_data_compensations.push(1);
+            prefix_offset = 1;
         }
 
         if TRAILING_SPACES.is_match(source) {
@@ -1932,14 +1931,11 @@ impl Tokenizer {
         }
 
         for mat in re.find_iter(source) {
-            let offset = mat.start();
-
-            while self.location_data_compensations.len() < (thus_far + offset) + 1 {
-                self.location_data_compensations.push(0);
-            }
-
-            self.location_data_compensations[thus_far + offset] = 1;
-            thus_far += offset;
+            // Regex offsets are already absolute. Adding the earlier offsets
+            // again made this table grow quadratically on Windows files.
+            let offset = prefix_offset + mat.start();
+            self.location_data_compensations.resize(offset + 1, 0);
+            self.location_data_compensations[offset] = 1;
         }
 
         self.source = re.replace_all(source, "").to_string();
@@ -1997,5 +1993,20 @@ impl Tokenizer {
             .chars()
             .nth(self.chunk_column + 1)
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Tokenizer;
+
+    #[test]
+    fn windows_lines_use_a_source_sized_offset_table() {
+        let source = "mut score = score + 1\r\n".repeat(256) + "score";
+        let source_bytes = source.len();
+        let tokenizer = Tokenizer::new(source);
+        assert_eq!(tokenizer.source.matches('\n').count(), 256);
+        assert!(!tokenizer.source.contains('\r'));
+        assert!(tokenizer.location_data_compensations.len() <= source_bytes);
     }
 }

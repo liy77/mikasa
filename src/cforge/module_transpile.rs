@@ -100,7 +100,7 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         }
     }
 
-    // 3. Collect all sources under src/ (or legacy crs/)
+    // 3. Collect Mikasa sources + hand-written .rs modules under src/ (or legacy crs/)
     let mut entries: Vec<PathBuf> = Vec::new();
     collect_crs(&crs_dir, &mut entries);
     entries.sort();
@@ -113,6 +113,41 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
     for path in &entries {
         let rel = path.strip_prefix(&crs_dir).unwrap_or(path);
         let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        // Hand-written Rust: copy verbatim and register as a module.
+        if ext == "rs" {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            if name == "lib" || name == "main" {
+                continue;
+            }
+            let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let key = path.to_string_lossy().replace('\\', "/");
+            let src_hash = hash_source(&content, &compiler_ver);
+            let dest = src_dir.join(format!("{name}.rs"));
+            if cache.get_valid(&key, &src_hash).is_none() {
+                let _ = write_if_changed(&dest, &content);
+                cache.insert(
+                    key,
+                    TranspileEntry {
+                        hash: src_hash,
+                        output_path: clean_win_path(&dest),
+                        dependencies: Vec::new(),
+                    },
+                );
+            } else {
+                let _ = write_if_changed(&dest, &content);
+            }
+            if !modules.contains(&name) {
+                modules.push(name);
+            }
+            continue;
+        }
+
         if rel_str.starts_with("bin/") {
             let bin_stem = path.file_stem().unwrap().to_string_lossy().into_owned();
             let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -131,7 +166,9 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
             has_main_crs = true;
             continue;
         }
-        if name == "main_host" && crs_dir.join("main.mika").is_file() {
+        if name == "main_host"
+            && (crs_dir.join("main.mika").is_file() || crs_dir.join("main.crs").is_file())
+        {
             continue;
         }
 
@@ -152,9 +189,12 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
                 },
             );
         }
-        modules.push(name);
+        if !modules.contains(&name) {
+            modules.push(name);
+        }
     }
 
+    modules.sort();
     let list = modules
         .iter()
         .map(|m| format!("    {m:?},\n"))
@@ -164,10 +204,14 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         &format!("pub const CRS_MODULES: &[&str] = &[\n{list}];\n"),
     );
 
-    // 4. Generate `src/lib.rs` if `crs/lib.mika` exists
+    // 4. Generate `src/lib.rs` if `lib.mika` / `lib.crs` exists
     if has_lib_crs {
-        let lib_src =
-            std::fs::read_to_string(crs_dir.join("lib.mika")).map_err(|e| e.to_string())?;
+        let lib_path = ["lib.mika", "lib.crs"]
+            .iter()
+            .map(|n| crs_dir.join(n))
+            .find(|p| p.is_file())
+            .ok_or_else(|| format!("lib module flagged but missing in {}", crs_dir.display()))?;
+        let lib_src = std::fs::read_to_string(&lib_path).map_err(|e| e.to_string())?;
         let mut lib_rust = transpile("lib", &lib_src);
         lib_rust = rewrite_manifest_and_out_dir(&lib_rust, &project_dir_str, &src_dir_str);
         let mut mod_decls = String::from(
@@ -182,9 +226,13 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         let _ = write_if_changed(src_dir.join("lib.rs"), &mod_decls);
     }
 
-    // 5. Generate `src/main.rs` if `crs/main.mika` exists
+    // 5. Generate `src/main.rs` if `main.mika` / `main.crs` exists
     if has_main_crs {
-        let main_path = crs_dir.join("main.mika");
+        let main_path = ["main.mika", "main.crs"]
+            .iter()
+            .map(|n| crs_dir.join(n))
+            .find(|p| p.is_file())
+            .ok_or_else(|| format!("main module flagged but missing in {}", crs_dir.display()))?;
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| e.to_string())?;
         let key = main_path.to_string_lossy().replace('\\', "/");
         let src_hash = hash_source(&main_src, &compiler_ver);
@@ -664,6 +712,18 @@ fn try_convert_func_line(indent: &str, trimmed: &str) -> Option<String> {
     ))
 }
 
+fn source_dir_has_mikasa(dir: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(mikasa_syntax::ext::is_source)
+    })
+}
+
 fn collect_crs(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -671,13 +731,16 @@ fn collect_crs(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
+            // Skip the generated Cargo tree if somehow nested.
+            if p.file_name().and_then(|n| n.to_str()) == Some("dist") {
+                continue;
+            }
             collect_crs(&p, out);
-        } else if p
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(mikasa_syntax::ext::is_source)
-        {
-            out.push(p);
+        } else {
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if mikasa_syntax::ext::is_source(ext) || ext.eq_ignore_ascii_case("rs") {
+                out.push(p);
+            }
         }
     }
 }
@@ -874,6 +937,10 @@ pub fn transpile(module: &str, src: &str) -> String {
     rust = fix_dyn_spacing(&rust);
     rust = inject_aliases(module, &rust);
     rust = promote_pub(&rust);
+    // `promote_pub` may rewrite `const` → `pub const` (or leave odd spacing).
+    // Drain any module decls that are still trapped in the synthetic main.
+    rust = hoist_from_main(&rust);
+    rust = strip_empty_main(&rust);
     rust = promote_struct_fields(&rust);
     rust = post_fix_mikasa_bugs(&rust);
     rust = promote_all_fns(&rust);
@@ -944,8 +1011,9 @@ fn post_fix_mikasa_bugs(rust: &str) -> String {
     s = s.replace(";,", ";");
     s = s.replace("\n ;,", ";");
     s = s.replace("& mut ", "&mut ");
-    // `use std::…` sometimes loses the space → `usestd::…`
-    s = s.replace("usestd::", "use std::");
+    // `use std::…` / `use mocida::…` sometimes lose the space → `usestd::…`.
+    // Repair any `use` fused onto the following path ident.
+    s = fix_fused_use_keyword(&s);
     // Autoborrow / emit sometimes wraps owned ctors: `Rc::new(&RefCell::new(…))`
     s = s.replace("Rc::new(&RefCell::new(", "Rc::new(RefCell::new(");
     s = s.replace(
@@ -962,6 +1030,8 @@ fn post_fix_mikasa_bugs(rust: &str) -> String {
     );
     // Drop leftover `fn main() { use std::…; }` stubs from top-level `use` lines.
     s = strip_use_only_main(&s);
+    // Hoist + strip can leave the same `use` at top and bottom.
+    s = dedupe_use_lines(&s);
     // `set_str(name, String)` — API takes `&str`.
     s = s.replace(
         "r.set_str(\"packages_job_detail\", dir.display().to_string())",
@@ -1863,15 +1933,62 @@ fn strip_use_only_main(rust: &str) -> String {
             continue;
         };
         let inner = after_brace[..end].trim();
+        let is_use_line = |t: &str| {
+            t.starts_with("use ")
+                || (t.starts_with("use") && t.len() > 3 && t.as_bytes()[3].is_ascii_alphabetic())
+        };
         let only_uses = !inner.is_empty()
             && inner.lines().all(|l| {
                 let t = l.trim().trim_end_matches(';');
-                t.is_empty() || t.starts_with("use ")
+                t.is_empty() || is_use_line(t)
             });
         if only_uses {
-            let mut s = rust[..at].to_string();
+            let prefix = &rust[..at];
+            let norm = |s: &str| -> String {
+                s.trim()
+                    .trim_end_matches(';')
+                    .trim_start_matches("pub ")
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect()
+            };
+            let mut uses = String::new();
+            for line in inner.lines() {
+                let mut t = line.trim().trim_end_matches(';').to_string();
+                if t.starts_with("use")
+                    && t.len() > 3
+                    && t.as_bytes()[3].is_ascii_alphabetic()
+                    && !t.starts_with("use ")
+                {
+                    t = format!("use {}", &t[3..]);
+                }
+                if !t.starts_with("use ") {
+                    continue;
+                }
+                let key = norm(&t);
+                // Skip if the same import already exists (`use` or `pub use`).
+                let already = prefix.lines().any(|l| {
+                    let l = l.trim().trim_end_matches(';');
+                    (l.starts_with("use ") || l.starts_with("pub use ")) && norm(l) == key
+                });
+                if already {
+                    continue;
+                }
+                uses.push_str(&t);
+                uses.push_str(";\n");
+            }
+            let mut s = prefix.to_string();
+            if !uses.is_empty() {
+                // Prefer uses near the top (after the generated header).
+                if let Some(nl) = s.find('\n') {
+                    let (head, rest) = s.split_at(nl + 1);
+                    s = format!("{head}{uses}{rest}");
+                } else {
+                    s.push('\n');
+                    s.push_str(&uses);
+                }
+            }
             s.push('\n');
-            // Keep any trailing content after this main (unlikely).
             let after = &after_brace[end + 1..];
             if !after.trim().is_empty() {
                 s.push_str(after);
@@ -2510,6 +2627,67 @@ fn fix_dyn_spacing(rust: &str) -> String {
     out
 }
 
+/// Repair `usemocida::X` / `usestd::path` → `use mocida::X` / `use std::path`.
+fn dedupe_use_lines(rust: &str) -> String {
+    let norm = |s: &str| -> String {
+        s.trim()
+            .trim_end_matches(';')
+            .trim_start_matches("pub ")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect()
+    };
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut out = String::with_capacity(rust.len());
+    for line in rust.lines() {
+        let t = line.trim();
+        let is_use = t.starts_with("use ")
+            || t.starts_with("pub use ")
+            || (t.starts_with("use") && t.len() > 3 && t.as_bytes()[3].is_ascii_alphabetic());
+        if is_use {
+            let key = norm(t);
+            if !seen.insert(key) {
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !rust.is_empty() && !rust.ends_with('\n') {
+        out.pop();
+    }
+    out
+}
+
+fn fix_fused_use_keyword(rust: &str) -> String {
+    let bytes = rust.as_bytes();
+    let mut out = String::with_capacity(rust.len() + 8);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // Repair `usemocida::…` / `usestd::…` only — never touch idents like `use_id`.
+        // Require a path (`::`) after the fused identifier.
+        if i + 3 <= bytes.len()
+            && &bytes[i..i + 3] == b"use"
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+            && i + 3 < bytes.len()
+            && bytes[i + 3].is_ascii_alphabetic()
+        {
+            let mut j = i + 3;
+            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                j += 1;
+            }
+            if j + 1 < bytes.len() && bytes[j] == b':' && bytes[j + 1] == b':' {
+                out.push_str("use ");
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
 fn hoist_from_main(rust: &str) -> String {
     let Some(main_at) = rust.find("fn main()") else {
         return rust.to_string();
@@ -2536,8 +2714,17 @@ fn hoist_from_main(rust: &str) -> String {
         if is_hoistable(t) {
             let mut item = t.to_string();
             item = item.replace(":let ", ": ").replace(": let ", ": ");
+            // `use path::{A, B}` is split at the closing `}`, so the trailing
+            // `;` is a separate item — restore it for braced uses.
+            let needs_semi = !item.ends_with(';')
+                && (item.starts_with("use ")
+                    || item.starts_with("pub use ")
+                    || (item.starts_with("use")
+                        && item.len() > 3
+                        && item.as_bytes()[3].is_ascii_alphabetic())
+                    || !item.ends_with('}'));
             hoisted.push_str(&item);
-            if !item.ends_with('}') && !item.ends_with(';') {
+            if needs_semi {
                 hoisted.push(';');
             }
             hoisted.push('\n');
@@ -2562,15 +2749,22 @@ fn hoist_from_main(rust: &str) -> String {
 }
 
 fn is_hoistable(t: &str) -> bool {
-    let t = t.trim_start();
+    // Accept `pub` and irregular whitespace (`pub  const`, fused `use`…`).
+    let mut t = t.trim_start();
+    if let Some(rest) = t.strip_prefix("pub") {
+        // `pub` must be a full keyword, then optional whitespace.
+        if rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace() {
+            t = rest.trim_start();
+        }
+    }
     t.starts_with("static ")
         || t.starts_with("const ")
         || t.starts_with("type ")
         || t.starts_with("use ")
-        || t.starts_with("pub static ")
-        || t.starts_with("pub const ")
-        || t.starts_with("pub type ")
-        || t.starts_with("pub use ")
+        // Fused emit before the `use ` spacing fix (`usemocida::…`).
+        || (t.starts_with("use") && t.len() > 3 && t.as_bytes()[3].is_ascii_alphabetic())
+        // `thread_local! { … }` is module-level state, not Play/runtime main.
+        || t.starts_with("thread_local!")
 }
 
 fn char_literal_end(s: &str, quote_at: usize) -> Option<usize> {
@@ -3774,4 +3968,53 @@ fn fix_corrupted_raw_strings(rust: &str) -> String {
         );
     }
     s
+}
+
+#[cfg(test)]
+mod use_hoist_tests {
+    use super::*;
+
+    #[test]
+    fn fix_fused_use_repairs_mocida_and_std() {
+        let src = "fn main() {\nusemocida::Color;\nusestd::cell::RefCell;\nuse already::Ok;\nlet mut use_id = 1;\n}\n";
+        let fixed = fix_fused_use_keyword(src);
+        assert!(fixed.contains("use mocida::Color"), "got: {fixed}");
+        assert!(fixed.contains("use std::cell::RefCell"), "got: {fixed}");
+        assert!(fixed.contains("use already::Ok"), "got: {fixed}");
+        assert!(!fixed.contains("usemocida"), "got: {fixed}");
+        assert!(
+            fixed.contains("use_id") && !fixed.contains("use _id"),
+            "must not split use_id: {fixed}"
+        );
+    }
+
+    #[test]
+    fn hoist_pulls_use_and_thread_local_from_main() {
+        let src = "pub fn f() -> i32 { 1 }\nfn main() {\nuse mocida::Color;\nthread_local! { static G: bool = false; }\n}\n";
+        let out = hoist_from_main(src);
+        assert!(out.contains("use mocida::Color"), "got: {out}");
+        assert!(out.contains("thread_local!"), "got: {out}");
+        // Remaining main should be empty or absent of those items.
+        if let Some(at) = out.find("fn main()") {
+            let tail = &out[at..];
+            assert!(
+                !tail.contains("use mocida") && !tail.contains("thread_local!"),
+                "still inside main: {tail}"
+            );
+        }
+    }
+
+    #[test]
+    fn hoist_pulls_pub_const_with_odd_spacing() {
+        let src = "pub fn f() -> i32 { 1 }\nfn main() {\npub  const SCENE_ID:&str=\"play-scene-3d\";\n}\n";
+        let out = hoist_from_main(src);
+        assert!(out.contains("SCENE_ID"), "got: {out}");
+        if let Some(at) = out.find("fn main()") {
+            let tail = &out[at..];
+            assert!(
+                !tail.contains("SCENE_ID"),
+                "const still inside main: {tail}"
+            );
+        }
+    }
 }

@@ -128,3 +128,40 @@ fn observers_emit_getter_setter() {
         "setter missing: {rust}"
     );
 }
+
+#[test]
+fn rust_style_use_keeps_space_before_path() {
+    // Regression: `use` was not in the spaced-keyword list, so
+    // `use mocida::Color` fused to `usemocida::Color` and broke hoist.
+    let rust = transpile(
+        "use mocida::Color;\n\
+         use mui_runtime::play3d::{self, CamPose};\n\
+         pub func i32 f() { 1 }\n",
+    );
+    assert!(
+        !rust.contains("usemocida") && !rust.contains("usemui_runtime"),
+        "use fused onto path: {rust}"
+    );
+    assert!(
+        rust.contains("use mocida::Color") || rust.contains("use  mocida::Color"),
+        "missing spaced use: {rust}"
+    );
+}
+
+#[test]
+fn hash_in_format_and_string_literals_survives() {
+    // Hex `#` in format strings / plain strings must not scramble the module.
+    let rust = transpile(
+        "use mocida::Color;\n\
+         pub func String color_hex(r: u8) { format!(\"#{:02x}\", r) }\n\
+         pub func String light() { return \"PointLight(color: #ffffff)\\n\"; }\n",
+    );
+    assert!(
+        rust.contains("#{") || rust.contains("\"#"),
+        "hash stripped from literals: {rust}"
+    );
+    assert!(
+        !rust.contains("usemocida"),
+        "use fused when hash present: {rust}"
+    );
+}

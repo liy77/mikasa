@@ -596,7 +596,11 @@ impl Parser {
         let mut seen_positional = false;
         loop {
             match self.peek_val() {
-                Some(")") | None => break,
+                Some(")") => break,
+                Some("}") | None => {
+                    self.err("expected `)` to close the element arguments");
+                    return;
+                }
                 Some(",") => {
                     self.bump();
                     continue;
@@ -1467,6 +1471,29 @@ view Hello(name: string = "world") {
             },
             "color #0f172a should parse to channels"
         );
+    }
+
+    #[test]
+    fn unterminated_arguments_report_an_error_and_preserve_the_view_boundary() {
+        for source in [
+            r#"view Broken() { Text("hello" }
+               view Next() { Text("ok") }"#,
+            r#"view Broken() { Mesh3D("light.obj", scale: 100, color: #f3dfbe")
+               }"#,
+            r#"view Broken() { Text("hello""#,
+        ] {
+            let doc = parse(source);
+            assert!(
+                doc.errors
+                    .iter()
+                    .any(|err| { err.message == "expected `)` to close the element arguments" }),
+                "{:?}",
+                doc.errors
+            );
+            if source.contains("view Next") {
+                assert_eq!(doc.views[1].name, "Next");
+            }
+        }
     }
 
     #[test]

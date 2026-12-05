@@ -1518,12 +1518,12 @@ impl Parser {
             }
         }
 
-        // Control-flow keywords need spaces on both sides so they don't fuse
-        // with neighbours: without the trailing space `while n` becomes
-        // `whilen`; without the leading space `n if x > 0 =>` becomes
-        // `nif x > 0 =>` (the `n` from a match-arm pattern fuses with the
-        // guard's `if`). Pad with a leading space too — at statement starts
-        // the extra space is harmless whitespace before indentation.
+        // Control-flow / item keywords need spaces on both sides so they don't
+        // fuse with neighbours: without the trailing space `while n` becomes
+        // `whilen`, and Rust-style `use mocida::Color` becomes `usemocida::Color`
+        // (which then fails hoist / strip_use_only_main). Without the leading
+        // space `n if x > 0 =>` becomes `nif x > 0 =>`. Pad with a leading
+        // space too — at statement starts the extra space is harmless.
         if matches!(
             token_value.as_str(),
             "if" | "else"
@@ -1556,6 +1556,7 @@ impl Parser {
                 | "dyn"
                 | "extern"
                 | "where"
+                | "use"
         ) {
             self.append(&format!(" {}", token_value), AppendMode::AppendWithSpace);
             return Consumed::consume(1);
