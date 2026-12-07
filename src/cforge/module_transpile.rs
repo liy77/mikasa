@@ -712,18 +712,6 @@ fn try_convert_func_line(indent: &str, trimmed: &str) -> Option<String> {
     ))
 }
 
-fn source_dir_has_mikasa(dir: &Path) -> bool {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    rd.flatten().any(|e| {
-        let p = e.path();
-        p.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(mikasa_syntax::ext::is_source)
-    })
-}
-
 fn collect_crs(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;

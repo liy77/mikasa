@@ -332,14 +332,33 @@ fn compile_host(
         return 1;
     }
     let dest_exe = out_dir.join(&exe_name);
-    if let Err(e) = std::fs::copy(&exe, &dest_exe) {
-        eprintln!(
-            "❌ cannot copy {} → {}: {e}",
-            exe.display(),
-            dest_exe.display()
-        );
-        return 1;
-    }
+    // The destination may be the currently running binary (e.g. `MocidadEngine
+    // --install` rebuilding itself). On Windows that fails with sharing
+    // violation (os error 32) — stage beside it as `*.new` and still succeed;
+    // installers/updaters pick the staged file up.
+    let staged_exe = out_dir.join(format!("{exe_name}.new"));
+    let delivered = match std::fs::copy(&exe, &dest_exe) {
+        Ok(_) => dest_exe.clone(),
+        Err(e) => match std::fs::copy(&exe, &staged_exe) {
+            Ok(_) => {
+                eprintln!(
+                    "! cannot overwrite {} ({e}); staged {}",
+                    dest_exe.display(),
+                    staged_exe.display()
+                );
+                staged_exe.clone()
+            }
+            Err(e2) => {
+                eprintln!(
+                    "❌ cannot copy {} → {} ({e}) or {}: {e2}",
+                    exe.display(),
+                    dest_exe.display(),
+                    staged_exe.display()
+                );
+                return 1;
+            }
+        },
+    };
     // Copy every *.dll staged beside the host exe (case-insensitive), like
     // mocida-sys's stage_runtime_dlls does for the build output.
     if let Ok(entries) = std::fs::read_dir(&release_dir) {
@@ -360,7 +379,7 @@ fn compile_host(
 
     crate::cforge::pretty::ok(&format!(
         "Self-contained host binary: {}",
-        dest_exe.display()
+        delivered.display()
     ));
     0
 }
