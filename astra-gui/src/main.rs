@@ -5,6 +5,7 @@
 
 #[path = "backend_gen.rs"]
 mod backend;
+mod mika_host;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -323,6 +324,214 @@ fn run_gui(opts: GuiOpts) -> ExitCode {
 }
 
 fn try_run_gui(opts: GuiOpts) -> Result<(), Box<dyn std::error::Error>> {
+    // External Mikasa apps (MoonLight, …): UI + backend.mika via Astra — no
+    // app-specific Rust. Built-in Astra playground keeps the transpiled backend.
+    if std::env::var_os("ASTRA_MUI_PATH").is_some() {
+        return try_run_mika_app(opts);
+    }
+    try_run_astra_playground(opts)
+}
+
+fn try_run_mika_app(opts: GuiOpts) -> Result<(), Box<dyn std::error::Error>> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use mocida::{App, Color};
+    use mui_runtime::Reactive;
+
+    let ui_path = mui_path();
+    let backend_path = mika_host::sibling_backend(&ui_path);
+    let mut backend = mika_host::MikaBackend::load(&backend_path)
+        .map_err(|e| format!("backend {}: {e}", backend_path.display()))?;
+
+    let mui_src = read_mui_source();
+    let doc = mui_syntax::parse(&mui_src);
+    let view = mui_runtime::entry_view(&doc).ok_or("no view found in UI .mika")?;
+    let view_name = view.name.clone();
+    let cfg = mui_runtime::window_config(&doc, &view_name);
+
+    mui_runtime::prefer_custom_titlebar(&cfg);
+    mui_runtime::prefer_renderer(&cfg);
+
+    if let Some(parent) = ui_path.parent() {
+        let bundle = parent.join("app.bundle");
+        if bundle.is_file() {
+            mocida::bundle::load_manifest(&bundle.to_string_lossy());
+        }
+    }
+
+    let (br, bg, bb, _) = cfg.background;
+    let mut app = App::new(&cfg.title, cfg.width, cfg.height)?;
+    app.set_background_color(Color::rgb(br as i32, bg as i32, bb as i32));
+    if let Some(name) = &cfg.name {
+        mocida::bundle::set_name(name);
+        let _ = app.set_name(name);
+    }
+    if let Some(id) = &cfg.id {
+        let _ = app.set_app_id(id);
+    }
+    if cfg.min_width > 0 || cfg.min_height > 0 {
+        app.set_min_size(cfg.min_width, cfg.min_height);
+    }
+    mui_runtime::apply_render_config(&mut app, &cfg);
+    mui_runtime::apply_backdrop(&cfg);
+    mocida::text::search_fonts();
+    for fam in ["SF Pro Text", "SF Pro Display", "SF Mono", "Helvetica Neue", "Arial"] {
+        let _ = mocida::text::get_font(fam);
+    }
+
+    let mut initial = backend.gui_seed();
+    let watch = backend.gui_watch();
+    let loaded = mui_syntax::loader::load_from(&mui_src, &ui_path);
+    let components = loaded.registry();
+    let (children, reactive) =
+        mui_runtime::build_view_seeded(view, &components, &initial)?;
+    for (k, v) in &initial {
+        if let Ok(n) = v.parse::<i32>() {
+            if reactive.get(k).is_some() {
+                reactive.set_int(k, n);
+                continue;
+            }
+        }
+        reactive.set_str(k, v);
+    }
+
+    let slot: Rc<RefCell<Option<Reactive>>> = Rc::new(RefCell::new(Some(reactive)));
+    app.set_children(children);
+
+    let app_ptr = app.as_ptr();
+    let source_cell = Rc::new(RefCell::new(mui_src));
+    let last_mtime: Rc<RefCell<Option<std::time::SystemTime>>> = Rc::new(RefCell::new(None));
+    let last_size = Rc::new(std::cell::Cell::new((0i32, 0i32, 0i32, 0i32)));
+    let shot_quit_after = opts.shot.as_ref().map(|_| opts.shot_frame.saturating_add(2));
+    let tick_n = Rc::new(std::cell::Cell::new(0u32));
+    let last_watch: Rc<RefCell<HashMap<String, i32>>> = Rc::new(RefCell::new(HashMap::new()));
+    let backend_cell = Rc::new(RefCell::new(backend));
+    let watch_names = Rc::new(watch);
+    let ui_path_cell = Rc::new(ui_path.clone());
+
+    let rebuild = {
+        let tick_slot = Rc::clone(&slot);
+        let source_cell = Rc::clone(&source_cell);
+        let ui_path_cell = Rc::clone(&ui_path_cell);
+        move || {
+            let mut seed = tick_slot
+                .borrow()
+                .as_ref()
+                .map(|r| r.values())
+                .unwrap_or_default();
+            let src = source_cell.borrow().clone();
+            let loaded = mui_syntax::loader::load_from(&src, ui_path_cell.as_path());
+            let comps = loaded.registry();
+            if let Some(v) = mui_runtime::entry_view(&loaded.entry) {
+                if let Ok((c, r)) = mui_runtime::build_view_seeded(v, &comps, &seed) {
+                    let raw = c.into_raw();
+                    unsafe {
+                        mocida::sys::UIApp_SetChildren(app_ptr, raw);
+                    }
+                    *tick_slot.borrow_mut() = Some(r);
+                }
+            }
+        }
+    };
+
+    let tick_slot = Rc::clone(&slot);
+    let watch_source = Rc::clone(&source_cell);
+    app.on_tick(move || {
+        let n = tick_n.get().saturating_add(1);
+        tick_n.set(n);
+        if let Some(after) = shot_quit_after {
+            if n >= after {
+                std::process::exit(0);
+            }
+        }
+
+        let cur_m = std::fs::metadata(ui_path_cell.as_path())
+            .ok()
+            .and_then(|md| md.modified().ok());
+        if let Some(m) = cur_m {
+            let prev = *last_mtime.borrow();
+            if prev != Some(m) {
+                *last_mtime.borrow_mut() = Some(m);
+                if prev.is_some() {
+                    *watch_source.borrow_mut() = read_mui_source();
+                    rebuild();
+                }
+            }
+        }
+
+        let cur_size = unsafe {
+            (
+                mocida::sys::UIApp_GetWidthG(),
+                mocida::sys::UIApp_GetHeightG(),
+                mocida::sys::UIScreen_GetWidth(),
+                mocida::sys::UIScreen_GetHeight(),
+            )
+        };
+        if cur_size.0 > 0 && cur_size.1 > 0 && cur_size != last_size.get() {
+            last_size.set(cur_size);
+            rebuild();
+        }
+
+        if let Some(r) = tick_slot.borrow().as_ref() {
+            let state = mika_host::state_json(r);
+            let mut be = backend_cell.borrow_mut();
+
+            // Watched counter / command signals (fire on value change).
+            for name in watch_names.iter() {
+                let cur = r.get(name).unwrap_or(0);
+                let prev = last_watch.borrow().get(name).copied();
+                last_watch.borrow_mut().insert(name.clone(), cur);
+                if let Some(p) = prev {
+                    if p != cur {
+                        match be.gui_on(name, &state) {
+                            Ok(patch) if !patch.is_empty() => {
+                                if let Some(action) = mika_host::apply_patch(r, &patch) {
+                                    mika_host::run_host_action(r, action);
+                                }
+                            }
+                            Err(e) => {
+                                r.set_str("term_log", &format!("gui_on({name}): {e}\n"));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            // Async drain (ACP pipes, …).
+            let state2 = mika_host::state_json(r);
+            match be.gui_poll(&state2) {
+                Ok(patch) if !patch.is_empty() && patch != "{}" => {
+                    if let Some(action) = mika_host::apply_patch(r, &patch) {
+                        mika_host::run_host_action(r, action);
+                    }
+                }
+                Err(e) => {
+                    let prev = r.get_str("term_log").unwrap_or_default();
+                    r.set_str("term_log", &format!("{prev}gui_poll: {e}\n"));
+                }
+                _ => {}
+            }
+        }
+
+        let dirty = tick_slot
+            .borrow()
+            .as_ref()
+            .map(|r| r.take_dirty())
+            .unwrap_or(false);
+        if dirty {
+            rebuild();
+        }
+    });
+
+    app.show().run();
+    drop(slot);
+    Ok(())
+}
+
+fn try_run_astra_playground(opts: GuiOpts) -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     register_assets(manifest_dir);
 

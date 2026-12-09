@@ -159,8 +159,13 @@ astra.mika ──parse──► mui-syntax AST
         on_tick: dirty / resize / hot-reload / backend I/O
 ```
 
-`backend.mika` → `src/backend_gen.rs` (lógica sem mocida). O host Rust só
-faz janela, interpreter I/O, file dialog e curl de update.
+**Astra playground (built-in):** `backend.mika` → `src/backend_gen.rs` (lógica
+sem mocida). O host Rust só faz janela, interpreter I/O, file dialog e curl de
+update.
+
+**Apps externos (MoonLight, …):** `ASTRA_MUI_PATH=/path/app.mika` faz o
+`astra-gui` carregar a UI e o sibling `backend.mika` **interpretado pelo Astra**
+(`gui_seed` / `gui_watch` / `gui_on` / `gui_poll`). Zero Rust no app.
 
 ## Referências
 

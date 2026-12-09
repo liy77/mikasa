@@ -128,6 +128,10 @@ v1 = `Vec<Item>` (AST). v2 = `Vec<Item>` + `Vec<WasmModule { names, bytes }>` (w
 Build `astra-gui/` against sibling `mocida-rs` at `/Volumes/MCUDevDisk/mocida/mocida-rs`.
 Required env vars: `MOCIDA_INCLUDE_DIR`, `MOCIDA_LIB_DIR`, `MOCIDA_LIB_NAME=mocida`, `MOCIDA_STATIC=0`, `SDL3_INCLUDE_DIR`. Runtime: `DYLD_FALLBACK_LIBRARY_PATH=<mocida>/mocida/build`.
 
+**Generic Mikasa apps:** `ASTRA_MUI_PATH=/app/ui.mika astra gui` loads the UI and
+interprets sibling `backend.mika` via Astra (`gui_seed` / `gui_watch` / `gui_on` /
+`gui_poll`). No app-specific Rust. Override backend with `ASTRA_BACKEND_PATH`.
+
 **mui-runtime quirks (any `.mui` host must handle these):**
 - **`renderer: vulkan` fails on macOS** (returns NULL). Omit → Metal auto-picked.
 - **Button color is literal-only** — conditional `if/else` on `background:`/`textColor:` falls back to default blue. Use two Buttons via `if/else` with literal colors instead. Stack/Text/Rectangle DO evaluate conditional colors.

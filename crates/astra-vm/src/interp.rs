@@ -541,6 +541,16 @@ impl Interpreter {
         })
     }
 
+    /// Call a loaded function by name (e.g. GUI host → `gui_on` / `gui_poll`).
+    pub fn call_fn(&mut self, name: &str, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        self.call_user(name, args, mikasa_syntax::ast::Span::default())
+    }
+
+    /// True when a function with this name was loaded into the interpreter.
+    pub fn has_fn(&self, name: &str) -> bool {
+        self.funcs.contains_key(name) || self.wasm.contains_key(name)
+    }
+
     fn call_user(
         &mut self,
         name: &str,
