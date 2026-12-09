@@ -1,44 +1,24 @@
-# astra-gui — native host crate for the Astra GUI.
-#
-# NOT a member of the mikasa workspace (it links mocida, which the portable
-# crates must not). Build it explicitly:
-#   cargo build --release --manifest-path astra-gui/Cargo.toml
-# Requires MOCIDA_INCLUDE_DIR / MOCIDA_LIB_DIR (see mocida-sys build.rs).
-#
-# Paths assume the mocida-rs workspace sits as a sibling:
-#   <root>/mikasa/        (this repo)
-#   <root>/mocida/mocida-rs/   (mocida runtime)
+# astra-gui — dual-mode Astra host (links mocida; own workspace).
 
-# Standalone workspace root (this crate is excluded from the mikasa
-# workspace because it links mocida, which the portable crates must not).
 [workspace]
 
 [package]
 name = "astra-gui"
 version = "0.1.0"
 edition = "2021"
-description = "Astra — GUI + dual-mode binary (playground, file runner, updater)"
+description = "Astra — GUI + dual-mode binary"
 
-# The shipped binary is named `astra` (the dual-mode GUI/CLI executable).
 [[bin]]
 name = "astra"
 path = "src/main.rs"
 
 [dependencies]
-# Portable Astra interpreter (lib) — reused for the CLI passthrough and the
-# playground/runner "Run".
 astra-vm = { path = "../crates/astra-vm" }
 mikasa-syntax = { path = "../crates/mikasa-syntax" }
-
-# MUI / mocida runtime (the part the portable crates can't link).
-mocida = { path = "../../mocida/mocida-rs/mocida" }
-mui-runtime = { path = "../../mocida/mocida-rs/mui-runtime" }
+mocida = { path = "../mocida-rs/mocida" }
+mui-runtime = { path = "../mocida-rs/mui-runtime" }
 mui-syntax = { path = "../crates/mui-syntax" }
-
-# Native OS file-open dialog for the File runner's "Open" button (mocida has no
-# native file picker — only an in-app modal `Dialog`).
 rfd = "0.14"
 
 [target.'cfg(windows)'.build-dependencies]
-# Embeds assets/astra-icon.ico into the .exe PE header (taskbar/Explorer icon).
 winresource = "0.1"
