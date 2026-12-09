@@ -31,11 +31,16 @@ AST do `mikasa-syntax` que o transpiler (`mikasa` / `cforge`) — o que roda aqu
 
 ```sh
 astra run program.mika          # interpreta
+astra run program.mika -- detect foo   # argv → `import { args } from mika`
 astra build program.mika -o out.ast   # artefato portável (.ast / .loy)
 astra run out.ast               # roda artefato (magic ASTRABC)
 astra check program.mika        # rustc + Miri (via mikasa/cforge)
 mikasa vm run program.mika      # mesmo engine
 ```
+
+Arquivos com `view` / `App()` são MocidaUI: o `astra` da VM tenta entregar ao
+host GUI (`ASTRA_GUI_BIN` / `astra-gui`) com `ASTRA_MUI_PATH` apontando para o
+arquivo. Sem host mocida, imprime o comando.
 
 Exemplo:
 

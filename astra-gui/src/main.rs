@@ -6,7 +6,7 @@
 #[path = "backend_gen.rs"]
 mod backend;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 struct GuiOpts {
@@ -177,6 +177,13 @@ fn cli_run(file: &Path) -> ExitCode {
 const MUI_BAKED: &str = include_str!("../astra.mika");
 
 fn mui_path() -> std::path::PathBuf {
+    // External apps (e.g. MoonLight) point the host at their `.mika` UI:
+    //   ASTRA_MUI_PATH=/path/to/moonlight.mika astra gui
+    if let Ok(p) = std::env::var("ASTRA_MUI_PATH") {
+        if !p.is_empty() {
+            return PathBuf::from(p);
+        }
+    }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("astra.mika")
 }
 

@@ -69,7 +69,7 @@ v1 = `Vec<Item>` (AST). v2 = `Vec<Item>` + `Vec<WasmModule { names, bytes }>` (w
 | `import { x } from …` | Resolution |
 | --- | --- |
 | `fs`, `time`, `url`, `net`, `ws`, `json`, `crypto`, `http` | Native Rust in `stdlib.rs` / `stdlib_ext.rs` |
-| `cstd` | Interpreted from `std/cstd.mika` (merged); 4 native exceptions: `run`, `list_dir`, `append_file`, `rand_int` (`CSTD_NATIVE`) |
+| `cstd` / `mika` | Interpreted from `std/cstd.mika` (merged); native exceptions: `run`, `list_dir`, `append_file`, `rand_int`, `proc_spawn`, `proc_write_line`, `proc_try_stdout`, `proc_try_stderr`, `proc_alive`, `proc_kill`, `which`, `args`, `env` (`CSTD_NATIVE`) |
 | `math` (sibling `.crs`) | Parsed + merged recursively; bundled into `.loy` |
 | `foo` (sibling `.rs`) | Compiled to wasm32 once (cached in `~/.astra/cache` by hash), run via `wasmi`. Prototype ABI: `i64`/`bool`, requires `#[no_mangle] pub extern "C"`. Plain `pub fn` → `LoadOutcome::NeedsCforge`. |
 

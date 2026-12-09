@@ -107,7 +107,19 @@ pub fn call_path(
             Ok(v) => Value::ok(Value::Str(v)),
             Err(_) => Value::err(Value::Str("NotPresent".into())),
         },
-        ["std", "env", "args"] => vec_of(std::env::args().map(Value::Str).collect()),
+        // Prefer `astra run <file> [--] …` script args when set; otherwise fall
+        // back to the real process argv (includes `astra` / binary path).
+        ["std", "env", "args"] => {
+            if crate::script_args::is_set() {
+                // Shape matches `cstd`/`mika` `args()`: `.skip(1).collect()`.
+                // Synthesize argv0 so skip(1) yields only program args.
+                let mut v = vec![Value::Str("astra".into())];
+                v.extend(crate::script_args::get().into_iter().map(Value::Str));
+                vec_of(v)
+            } else {
+                vec_of(std::env::args().map(Value::Str).collect())
+            }
+        }
 
         ["std", "path", "Path", "new"] => {
             handle("__Path", vec![("path", Value::Str(str_of(args.first())))])

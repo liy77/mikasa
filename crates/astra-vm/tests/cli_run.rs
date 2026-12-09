@@ -40,6 +40,29 @@ fn loop_and_function() {
 }
 
 #[test]
+fn trailing_argv_reaches_mika_args() {
+    let path = std::env::temp_dir().join(format!("astra_args_{}.mika", std::process::id()));
+    std::fs::write(
+        &path,
+        "import { args } from mika\nfunc main() {\n  mut a = args()\n  println(a[0])\n  println(a[1])\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .arg("--")
+        .arg("detect")
+        .arg("extra")
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr={stderr}");
+    assert_eq!(stdout, "detect\nextra\n");
+}
+
+#[test]
 fn runtime_error_shows_source_line_and_call_stack() {
     let path = std::env::temp_dir().join(format!("astra_error_{}.mika", std::process::id()));
     std::fs::write(

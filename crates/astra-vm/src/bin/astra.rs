@@ -26,8 +26,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Interprets a `.crs` (instantly) or executes a `.loy`.
-    Run { file: PathBuf },
+    /// Interprets a `.crs` / `.mika` (instantly) or executes a `.loy` / `.ast`.
+    ///
+    /// Extra args after the file are forwarded to the program (`import { args } from mika`).
+    /// Example: `astra run main.mika -- detect --verbose`
+    Run {
+        file: PathBuf,
+        /// Arguments for the Mikasa program (after `--` or trailing).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Compiles a `.crs` to a portable `.loy` artifact.
     Build {
         file: PathBuf,
@@ -47,7 +55,10 @@ enum Cmd {
 
 fn main() -> ExitCode {
     match Cli::parse().cmd {
-        Cmd::Run { file } => run(&file),
+        Cmd::Run { file, args } => {
+            astra_vm::script_args::set(args);
+            run(&file)
+        }
         Cmd::Build { file, output } => build(&file, output.as_deref()),
         Cmd::Check { file, no_miri } => check(&file, no_miri),
     }
@@ -85,6 +96,11 @@ fn run(file: &Path) -> ExitCode {
             if let Some(warning) = astra_vm::source_ext::stdlib_deprecation("cstd") {
                 eprintln!("warning: {warning}");
             }
+        }
+        // MocidaUI documents (`view` / `App()`) need the GUI host, not the
+        // tree-walker. Prefer handing off to a mocida-linked `astra`/`astra-gui`.
+        if astra_vm::source_ext::source_is_mui(&src) {
+            return run_mui(file);
         }
     }
     // Resolve the program + Rust to run via wasm (`.rs` to compile, or modules
@@ -171,6 +187,73 @@ fn run(file: &Path) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Hand a MocidaUI `.mika` / `.mui` to a mocida-linked GUI host.
+///
+/// Looks for `ASTRA_GUI_BIN`, then sibling `astra-gui` / `astra` builds that
+/// understand `ASTRA_MUI_PATH`. Without a host, prints how to run the file.
+fn run_mui(file: &Path) -> ExitCode {
+    let abs = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(p) = std::env::var("ASTRA_GUI_BIN") {
+        if !p.is_empty() {
+            candidates.push(PathBuf::from(p));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ["astra-gui", "astra"] {
+                let p = dir.join(name);
+                if p != exe {
+                    candidates.push(p);
+                }
+                #[cfg(windows)]
+                {
+                    let p = dir.join(format!("{name}.exe"));
+                    if p != exe {
+                        candidates.push(p);
+                    }
+                }
+            }
+        }
+    }
+    // Common in-tree build of the dual-mode host.
+    candidates.push(PathBuf::from("astra-gui/target/debug/astra"));
+    candidates.push(PathBuf::from("astra-gui/target/release/astra"));
+
+    for bin in candidates {
+        if !bin.is_file() {
+            continue;
+        }
+        let mut cmd = Command::new(&bin);
+        cmd.env("ASTRA_MUI_PATH", &abs);
+        // Dual-mode host: `gui` opens the window; bare `astra` without subcommand
+        // also enters GUI — prefer explicit `gui` when the binary looks like the
+        // dual-mode one (same name as us would recurse forever, so we skip self).
+        if let Ok(self_exe) = std::env::current_exe() {
+            if bin == self_exe {
+                continue;
+            }
+        }
+        cmd.arg("gui");
+        match cmd.status() {
+            Ok(status) => return ExitCode::from(status.code().unwrap_or(1) as u8),
+            Err(_) => continue,
+        }
+    }
+
+    eprintln!(
+        "astra: `{}` is a MocidaUI document (has `view` / `App()`).\n\
+         Build the GUI host (astra-gui, needs mocida) and run:\n\
+           ASTRA_MUI_PATH={} ASTRA_GUI_BIN=/path/to/astra-gui astra run {}\n\
+         Or: ASTRA_MUI_PATH={} /path/to/astra-gui gui",
+        file.display(),
+        abs.display(),
+        file.display(),
+        abs.display()
+    );
+    ExitCode::FAILURE
 }
 
 fn build(file: &Path, output: Option<&Path>) -> ExitCode {

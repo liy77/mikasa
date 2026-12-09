@@ -20,7 +20,24 @@ const CSTD_SRC: &str = include_str!("../../../std/cstd.mika");
 /// `cstd` functions whose bodies use Rust-std builder/iterator chains (or `<<`
 /// shifts) the interpreter can't walk — these stay implemented natively in
 /// [`crate::stdlib`] and are NOT merged from the source.
-const CSTD_NATIVE: &[&str] = &["run", "list_dir", "append_file", "rand_int"];
+const CSTD_NATIVE: &[&str] = &[
+    "run",
+    "list_dir",
+    "append_file",
+    "rand_int",
+    // Long-lived process pipes (stdout/stderr line queues + stdin write).
+    "proc_spawn",
+    "proc_write_line",
+    "proc_try_stdout",
+    "proc_try_stderr",
+    "proc_alive",
+    "proc_kill",
+    "which",
+    // `astra run file -- …` trailing argv (native so we don't walk `.skip().collect()`).
+    "args",
+    // `std::env::var(...).unwrap_or_default()` — Result methods aren't walked yet.
+    "env",
+];
 
 pub enum LoadOutcome {
     /// Program ready to interpret (local imports merged; native stdlib).

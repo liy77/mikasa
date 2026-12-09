@@ -1938,6 +1938,40 @@ fn builtin_method(
                 Some(Value::Str(p)) => s.contains(p.as_str()),
                 _ => false,
             }))),
+            // Byte index of needle, or -1. Enough for scrapers / ACP parsers.
+            "find" => Some(Ok(Value::Int(match args.first() {
+                Some(Value::Str(p)) => s.find(p.as_str()).map(|i| i as i64).unwrap_or(-1),
+                _ => -1,
+            }))),
+            // `s.slice(start, end)` — end exclusive; negative end => to len.
+            "slice" => {
+                let start = match args.first() {
+                    Some(Value::Int(n)) => (*n).max(0) as usize,
+                    _ => 0,
+                };
+                let end = match args.get(1) {
+                    Some(Value::Int(n)) if *n >= 0 => (*n as usize).min(s.len()),
+                    _ => s.len(),
+                };
+                let start = start.min(s.len());
+                let end = end.max(start);
+                Some(Ok(Value::Str(s.get(start..end).unwrap_or("").to_string())))
+            }
+            "char_at" => {
+                let i = match args.first() {
+                    Some(Value::Int(n)) => *n,
+                    _ => 0,
+                };
+                if i < 0 {
+                    return Some(Ok(Value::Str(String::new())));
+                }
+                Some(Ok(Value::Str(
+                    s.chars()
+                        .nth(i as usize)
+                        .map(|c| c.to_string())
+                        .unwrap_or_default(),
+                )))
+            }
             _ => None,
         },
         Value::Vec(items) => match name {

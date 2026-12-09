@@ -8,14 +8,19 @@
 //!
 //! `cstd` is **not** reimplemented here — it's interpreted from `std/cstd.crs`
 //! (the single source of truth, shared with cforge; see `loader::merge_cstd`).
-//! Only the four functions whose bodies the interpreter can't walk (`run`,
-//! `list_dir`, `append_file`, `rand_int`) keep a native implementation in
-//! [`cstd`].
+//! Native-only `cstd` helpers: `run`, `list_dir`, `append_file`, `rand_int`,
+//! plus process pipes (`proc_*`, `which`).
 
 use crate::error::RuntimeError;
 use crate::value::Value;
 use mikasa_syntax::ast::Span;
-use std::io::{Read, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
 
 /// Resolves `module::name(args)`. Returns `None` if the module/function is
 /// not known to this layer (the caller then tries other paths / errors).
@@ -27,10 +32,9 @@ pub fn dispatch(
 ) -> Option<Result<Value, RuntimeError>> {
     // `cstd` is special: its logic lives in `std/cstd.crs` (the single source,
     // shared with cforge) and is merged + interpreted by the loader. Only the
-    // handful of functions whose bodies use Rust-std builder/iterator chains the
-    // interpreter cannot execute (`run`, `list_dir`, `append_file`, `rand_int`)
-    // are implemented natively here; everything else returns `None` so the
-    // dispatcher falls through to the interpreted Mikasa definition.
+    // native-only `cstd` functions (see `CSTD_NATIVE` in loader) are implemented
+    // here; everything else returns `None` so the dispatcher falls through to
+    // the interpreted Mikasa definition.
     if mikasa_syntax::ext::is_stdlib(module) {
         return cstd(name, args, span);
     }
@@ -77,10 +81,76 @@ fn arg_int(args: &[Value], i: usize, span: Span) -> Result<i64, RuntimeError> {
     }
 }
 
+fn arg_str_vec(args: &[Value], i: usize, span: Span) -> Result<Vec<String>, RuntimeError> {
+    match args.get(i) {
+        Some(Value::Vec(v)) => {
+            let mut out = Vec::new();
+            for item in v.borrow().iter() {
+                match item {
+                    Value::Str(s) => out.push(s.clone()),
+                    other => {
+                        return Err(RuntimeError::new(
+                            format!(
+                                "argument {i} must be Vec<String>, got {}",
+                                other.type_name()
+                            ),
+                            span,
+                        ))
+                    }
+                }
+            }
+            Ok(out)
+        }
+        Some(other) => Err(RuntimeError::new(
+            format!(
+                "argument {i} must be Vec<String>, got {}",
+                other.type_name()
+            ),
+            span,
+        )),
+        None => Err(RuntimeError::new(format!("argument {i} missing"), span)),
+    }
+}
+
 fn vec_of_strings(items: Vec<String>) -> Value {
     Value::Vec(std::rc::Rc::new(std::cell::RefCell::new(
         items.into_iter().map(Value::Str).collect(),
     )))
+}
+
+struct ProcEntry {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout_rx: Receiver<String>,
+    stderr_rx: Receiver<String>,
+}
+
+fn proc_table() -> &'static Mutex<HashMap<i64, ProcEntry>> {
+    static TABLE: OnceLock<Mutex<HashMap<i64, ProcEntry>>> = OnceLock::new();
+    TABLE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn next_proc_id() -> i64 {
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+    NEXT.fetch_add(1, Ordering::SeqCst)
+}
+
+fn spawn_line_reader<R: std::io::Read + Send + 'static>(reader: R) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let buf = BufReader::new(reader);
+        for line in buf.lines() {
+            match line {
+                Ok(l) => {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    rx
 }
 
 // ===========================================================================
@@ -169,6 +239,183 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
             x ^= x << 17;
             let span_u: u64 = (max - min).max(1) as u64;
             Value::Int(min + (x % span_u) as i64)
+        }
+        // Long-lived child process with line-oriented pipes.
+        "proc_spawn" => {
+            let program = match arg_str(args, 0, span) {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            let argv = match arg_str_vec(args, 1, span) {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            let cwd = match arg_str(args, 2, span) {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut cmd = Command::new(&program);
+            cmd.args(&argv)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            if !cwd.is_empty() {
+                cmd.current_dir(&cwd);
+            }
+            match cmd.spawn() {
+                Ok(mut child) => {
+                    let stdout = child.stdout.take();
+                    let stderr = child.stderr.take();
+                    let stdin = child.stdin.take();
+                    let stdout_rx = match stdout {
+                        Some(out) => spawn_line_reader(out),
+                        None => mpsc::channel().1,
+                    };
+                    let stderr_rx = match stderr {
+                        Some(err) => spawn_line_reader(err),
+                        None => mpsc::channel().1,
+                    };
+                    let id = next_proc_id();
+                    proc_table().lock().unwrap().insert(
+                        id,
+                        ProcEntry {
+                            child,
+                            stdin,
+                            stdout_rx,
+                            stderr_rx,
+                        },
+                    );
+                    Value::Int(id)
+                }
+                Err(e) => {
+                    return Some(Err(RuntimeError::new(
+                        format!("proc_spawn({program}): {e}"),
+                        span,
+                    )));
+                }
+            }
+        }
+        "proc_write_line" => {
+            let handle = match arg_int(args, 0, span) {
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            };
+            let line = match arg_str(args, 1, span) {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut table = proc_table().lock().unwrap();
+            let Some(entry) = table.get_mut(&handle) else {
+                return Some(Ok(Value::Bool(false)));
+            };
+            let ok = if let Some(stdin) = entry.stdin.as_mut() {
+                writeln!(stdin, "{line}")
+                    .and_then(|_| stdin.flush())
+                    .is_ok()
+            } else {
+                false
+            };
+            Value::Bool(ok)
+        }
+        "proc_try_stdout" => {
+            let handle = match arg_int(args, 0, span) {
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            };
+            let table = proc_table().lock().unwrap();
+            let Some(entry) = table.get(&handle) else {
+                return Some(Ok(Value::Str(String::new())));
+            };
+            match entry.stdout_rx.try_recv() {
+                Ok(line) => Value::Str(line),
+                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => {
+                    Value::Str(String::new())
+                }
+            }
+        }
+        "proc_try_stderr" => {
+            let handle = match arg_int(args, 0, span) {
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            };
+            let table = proc_table().lock().unwrap();
+            let Some(entry) = table.get(&handle) else {
+                return Some(Ok(Value::Str(String::new())));
+            };
+            match entry.stderr_rx.try_recv() {
+                Ok(line) => Value::Str(line),
+                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => {
+                    Value::Str(String::new())
+                }
+            }
+        }
+        "proc_alive" => {
+            let handle = match arg_int(args, 0, span) {
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut table = proc_table().lock().unwrap();
+            let Some(entry) = table.get_mut(&handle) else {
+                return Some(Ok(Value::Bool(false)));
+            };
+            match entry.child.try_wait() {
+                Ok(None) => Value::Bool(true),
+                Ok(Some(_)) | Err(_) => Value::Bool(false),
+            }
+        }
+        "proc_kill" => {
+            let handle = match arg_int(args, 0, span) {
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut table = proc_table().lock().unwrap();
+            let Some(mut entry) = table.remove(&handle) else {
+                return Some(Ok(Value::Int(-1)));
+            };
+            let _ = entry.child.kill();
+            match entry.child.wait() {
+                Ok(status) => Value::Int(status.code().unwrap_or(-1) as i64),
+                Err(_) => Value::Int(-1),
+            }
+        }
+        "which" => {
+            let name = match arg_str(args, 0, span) {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            // Prefer `command -v` for POSIX; on Windows use `where`.
+            let output = if cfg!(windows) {
+                Command::new("cmd").args(["/C", "where", &name]).output()
+            } else {
+                Command::new("sh")
+                    .args(["-c", &format!("command -v {name}")])
+                    .output()
+            };
+            match output {
+                Ok(o) if o.status.success() => {
+                    let s = String::from_utf8_lossy(&o.stdout);
+                    Value::Str(s.lines().next().unwrap_or("").trim().to_string())
+                }
+                _ => Value::Str(String::new()),
+            }
+        }
+        // Trailing args from `astra run <file> [--] …` (empty when unset / none).
+        "args" => {
+            let list = if crate::script_args::is_set() {
+                crate::script_args::get()
+            } else {
+                // Outside `astra run`, mimic `std::env::args().skip(1)`.
+                std::env::args().skip(1).collect()
+            };
+            vec_of_strings(list)
+        }
+        // `env(name)` — prefer over shelling out to `printenv`.
+        "env" => {
+            let key = match arg_str(args, 0, span) {
+                Ok(c) => c,
+                Err(e) => return Some(Err(e)),
+            };
+            Value::Str(std::env::var(&key).unwrap_or_default())
         }
         _ => return None,
     };

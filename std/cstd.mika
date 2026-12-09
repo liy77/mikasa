@@ -127,6 +127,62 @@ func String run(cmd: &str) {
     }
 }
 
+// ── Process pipes (Astra: native; mikasa transpile: same API) ──────────────
+// Opaque handle i64. Empty stdout/stderr string means "no line ready".
+// `cwd` may be "" to keep the current directory.
+//
+// These bodies are CSTD_NATIVE in Astra (skipped by merge_cstd). For cforge
+// transpile they lower through the Rust below.
+
+func i64 proc_spawn(program: &str, args: Vec<String>, cwd: &str) {
+    mut cmd = std::process::Command::new(program)
+    cmd.args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
+    if !cwd.is_empty() {
+        cmd.current_dir(cwd)
+    }
+    // Astra overrides this native; transpile path needs a real handle table —
+    // for now panic so GUI apps use `astra run` until cforge gains the table.
+    panic!("proc_spawn: use Astra (`astra run`) — pipe table is native in the VM")
+}
+
+func bool proc_write_line(handle: i64, line: &str) {
+    let _ = (handle, line)
+    panic!("proc_write_line: use Astra")
+}
+
+func String proc_try_stdout(handle: i64) {
+    let _ = handle
+    panic!("proc_try_stdout: use Astra")
+}
+
+func String proc_try_stderr(handle: i64) {
+    let _ = handle
+    panic!("proc_try_stderr: use Astra")
+}
+
+func bool proc_alive(handle: i64) {
+    let _ = handle
+    panic!("proc_alive: use Astra")
+}
+
+func i64 proc_kill(handle: i64) {
+    let _ = handle
+    panic!("proc_kill: use Astra")
+}
+
+func String which(name: &str) {
+    if cfg!(target_os = "windows") {
+        return match std::process::Command::new("cmd").args(["/C", "where", name]).output() {
+            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string(),
+            _ => String::new()
+        }
+    }
+    return match std::process::Command::new("sh").args(["-c", &format!("command -v {}", name)]).output() {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string(),
+        _ => String::new()
+    }
+}
+
 func Vec<String> split(s: &str, sep: &str) {
     return s.split(sep).map(|p| p.to_string()).collect()
 }

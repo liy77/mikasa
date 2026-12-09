@@ -9,6 +9,7 @@ pub mod interp;
 pub mod intrinsics;
 pub mod loader;
 pub mod reflect;
+pub mod script_args;
 pub mod stdlib;
 pub mod stdlib_ext;
 pub mod value;
