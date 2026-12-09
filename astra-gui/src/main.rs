@@ -190,6 +190,9 @@ fn mui_path() -> std::path::PathBuf {
 
 /// Register assets under absolute paths so `mocida://` resolves no matter
 /// which directory the binary was launched from.
+///
+/// Scans `assets/icons/*.png` so hosted apps (MoonLight etc.) can ship their
+/// own SF-Symbols-like fallbacks next to the `.mika` UI.
 fn register_assets(manifest_dir: &Path) {
     let mac_icon = manifest_dir.join("assets").join("astra-icon-mac.png");
     if mac_icon.is_file() {
@@ -203,14 +206,18 @@ fn register_assets(manifest_dir: &Path) {
     if logo.is_file() {
         mocida::bundle::set("mocida://astra-logo.png", &logo.to_string_lossy());
     }
-    for name in ["play", "code", "terminal", "update", "folder", "split"] {
-        let path = manifest_dir
-            .join("assets")
-            .join("icons")
-            .join(format!("{name}.png"));
-        if path.is_file() {
+    let icons_dir = manifest_dir.join("assets").join("icons");
+    if let Ok(entries) = std::fs::read_dir(&icons_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("png") {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
             mocida::bundle::set(
-                &format!("mocida://icons/{name}.png"),
+                &format!("mocida://icons/{name}"),
                 &path.to_string_lossy(),
             );
         }
@@ -354,11 +361,15 @@ fn try_run_mika_app(opts: GuiOpts) -> Result<(), Box<dyn std::error::Error>> {
     mui_runtime::prefer_custom_titlebar(&cfg);
     mui_runtime::prefer_renderer(&cfg);
 
+    // Host builtins first, then the app's own `assets/icons/*.png` so MoonLight
+    // (and other ASTRA_MUI_PATH apps) can override / extend the icon map.
+    register_assets(Path::new(env!("CARGO_MANIFEST_DIR")));
     if let Some(parent) = ui_path.parent() {
         let bundle = parent.join("app.bundle");
         if bundle.is_file() {
             mocida::bundle::load_manifest(&bundle.to_string_lossy());
         }
+        register_assets(parent);
     }
 
     let (br, bg, bb, _) = cfg.background;
