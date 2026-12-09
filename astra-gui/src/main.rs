@@ -377,7 +377,24 @@ fn try_run_mika_app(opts: GuiOpts) -> Result<(), Box<dyn std::error::Error>> {
     mui_runtime::apply_render_config(&mut app, &cfg);
     mui_runtime::apply_backdrop(&cfg);
     mocida::text::search_fonts();
-    for fam in ["SF Pro Text", "SF Pro Display", "SF Mono", "Helvetica Neue", "Arial"] {
+    // Cross-platform UI + mono stacks (Linux Xvfb, macOS, Windows).
+    for fam in [
+        "Inter",
+        "Segoe UI",
+        "Noto Sans",
+        "SF Pro Text",
+        "SF Pro Display",
+        "Helvetica Neue",
+        "Arial",
+        "Cascadia Mono",
+        "Cascadia Code",
+        "JetBrains Mono",
+        "Consolas",
+        "SF Mono",
+        "DejaVu Sans Mono",
+        "Liberation Mono",
+        "Noto Sans Mono",
+    ] {
         let _ = mocida::text::get_font(fam);
     }
 
@@ -584,7 +601,23 @@ fn try_run_astra_playground(opts: GuiOpts) -> Result<(), Box<dyn std::error::Err
     }
 
     mocida::text::search_fonts();
-    for fam in ["SF Pro Text", "SF Pro Display", "SF Mono", "Helvetica Neue", "Arial"] {
+    for fam in [
+        "Inter",
+        "Segoe UI",
+        "Noto Sans",
+        "SF Pro Text",
+        "SF Pro Display",
+        "Helvetica Neue",
+        "Arial",
+        "Cascadia Mono",
+        "Cascadia Code",
+        "JetBrains Mono",
+        "Consolas",
+        "SF Mono",
+        "DejaVu Sans Mono",
+        "Liberation Mono",
+        "Noto Sans Mono",
+    ] {
         let _ = mocida::text::get_font(fam);
     }
 
