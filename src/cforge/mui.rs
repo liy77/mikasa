@@ -1813,6 +1813,7 @@ fn cargo_run_host(dir: &Path, file: &str) -> i32 {
 fn spawn_binary(bin: &str, file: &str) -> i32 {
     vlog(&format!("exec {bin} {file}"));
     let mut cmd = Command::new(bin);
+    project_graphics::configure(&mut cmd, Path::new(file), Path::new(bin));
     cmd.arg(file)
         .stdin(std::process::Stdio::inherit())
         .stdout(std::process::Stdio::inherit())
@@ -2150,3 +2151,6 @@ fn vlog(msg: &str) {
         println!("   {} {}", "mui:".dimmed(), msg.dimmed());
     }
 }
+
+#[path = "project_graphics.rs"]
+mod project_graphics;
