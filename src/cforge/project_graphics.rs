@@ -29,6 +29,8 @@ pub(super) fn configure(cmd: &mut Command, file: &Path, bin: &Path) {
         "MOCIDA_DEPTH_PREPASS",
         "MOCIDA_RESIDENT_GLASS",
         "MOCIDA_PREWARM_LOD",
+        "MOCIDA_INDEX_STATIC",
+        "MOCIDA_FRAME_PHASES",
         "MOCIDA_FOG_VOLUME",
         "MOCIDA_DLSS",
         "MOCIDA_SHARED_GPU",
@@ -68,7 +70,8 @@ fn renderer_settings_only_follow_the_matching_host() {
         "play_runtime":{(std::env::consts::OS):"host","env":{
             "MOCIDA_SHADER_DIR":"shaders","PATH":"invalid","MOCIDA_SCRIPT":"untrusted",
             "MOCIDA_DLSS":"balanced","MOCIDA_FOG_VOLUME":"1","MOCIDA_RESIDENT_GLASS":"1",
-            "MOCIDA_DEPTH_PREPASS":"1","MOCIDA_PREWARM_LOD":"1"
+            "MOCIDA_DEPTH_PREPASS":"1","MOCIDA_PREWARM_LOD":"1",
+            "MOCIDA_INDEX_STATIC":"1","MOCIDA_FRAME_PHASES":"1"
         }}
     });
     fs::write(root.join("mocidad.project"), manifest.to_string()).unwrap();
@@ -83,6 +86,8 @@ fn renderer_settings_only_follow_the_matching_host() {
         "MOCIDA_RESIDENT_GLASS",
         "MOCIDA_DEPTH_PREPASS",
         "MOCIDA_PREWARM_LOD",
+        "MOCIDA_INDEX_STATIC",
+        "MOCIDA_FRAME_PHASES",
     ];
     let env: Vec<_> = cmd.get_envs().map(|(key, _)| key.to_str().unwrap()).collect();
     for key in expected {
