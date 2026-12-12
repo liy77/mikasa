@@ -26,6 +26,11 @@ pub(super) fn configure(cmd: &mut Command, file: &Path, bin: &Path) {
     let env = &runtime["env"];
     for key in [
         "MOCIDA_MSAA",
+        "MOCIDA_DEPTH_PREPASS",
+        "MOCIDA_RESIDENT_GLASS",
+        "MOCIDA_PREWARM_LOD",
+        "MOCIDA_FOG_VOLUME",
+        "MOCIDA_DLSS",
         "MOCIDA_SHARED_GPU",
         "MOCIDA_VSYNC",
         "MOCIDA_TARGET_FPS",
@@ -61,7 +66,9 @@ fn renderer_settings_only_follow_the_matching_host() {
     let manifest = serde_json::json!({
         "play_entry":"game.mika",
         "play_runtime":{(std::env::consts::OS):"host","env":{
-            "MOCIDA_SHADER_DIR":"shaders","PATH":"invalid","MOCIDA_SCRIPT":"untrusted"
+            "MOCIDA_SHADER_DIR":"shaders","PATH":"invalid","MOCIDA_SCRIPT":"untrusted",
+            "MOCIDA_DLSS":"balanced","MOCIDA_FOG_VOLUME":"1","MOCIDA_RESIDENT_GLASS":"1",
+            "MOCIDA_DEPTH_PREPASS":"1","MOCIDA_PREWARM_LOD":"1"
         }}
     });
     fs::write(root.join("mocidad.project"), manifest.to_string()).unwrap();
@@ -69,11 +76,19 @@ fn renderer_settings_only_follow_the_matching_host() {
     configure(&mut cmd, &file, &file);
     assert_eq!(cmd.get_envs().count(), 0);
     configure(&mut cmd, &file, &bin);
-    assert_eq!(
-        cmd.get_envs().count(),
-        usize::from(std::env::var_os("MOCIDA_SHADER_DIR").is_none())
-    );
-    assert!(cmd.get_envs().all(|(key, _)| key == "MOCIDA_SHADER_DIR"));
+    let expected = [
+        "MOCIDA_SHADER_DIR",
+        "MOCIDA_DLSS",
+        "MOCIDA_FOG_VOLUME",
+        "MOCIDA_RESIDENT_GLASS",
+        "MOCIDA_DEPTH_PREPASS",
+        "MOCIDA_PREWARM_LOD",
+    ];
+    let env: Vec<_> = cmd.get_envs().map(|(key, _)| key.to_str().unwrap()).collect();
+    for key in expected {
+        assert_eq!(env.contains(&key), std::env::var_os(key).is_none());
+    }
+    assert!(env.iter().all(|key| expected.contains(key)));
     for name in ["game.mika", "host", "mocidad.project"] {
         fs::remove_file(root.join(name)).unwrap();
     }
