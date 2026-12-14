@@ -519,6 +519,7 @@ fn value_items(prop: &str) -> Vec<CompletionItem> {
             | "tint"
             | "textColor"
             | "selectionColor"
+            | "echoColor"
     ) {
         return vec![
             snippet_item("#${1:rrggbb}", "hex color"),
@@ -922,6 +923,54 @@ mod tests {
         let ctx = arg_context("  Button(").expect("in args");
         assert_eq!(ctx.element, "Button");
         assert!(ctx.prop.is_none());
+    }
+
+    #[test]
+    fn world_props_offer_documented_completions() {
+        for (name, props) in [
+            (
+                "Audio",
+                &[
+                    "worldSanity",
+                    "sanityScale",
+                    "worldActive",
+                    "volStep",
+                    "musicVolume",
+                    "musicDuck",
+                ][..],
+            ),
+            (
+                "Scene3D",
+                &["worldSanity", "sanityScale", "cellSize", "worldRules"][..],
+            ),
+            (
+                "Mesh3D",
+                &[
+                    "worldLayer",
+                    "streamCell",
+                    "pcgGroup",
+                    "echoColor",
+                    "lodX",
+                    "lodZ",
+                ][..],
+            ),
+        ] {
+            let ctx = arg_context(&format!("{name}(")).unwrap();
+            let widget = catalog::widget(&ctx.element).unwrap();
+            for prop in props {
+                assert!(widget.props.contains(prop), "{name}.{prop}");
+                assert!(prop_item(prop).detail.is_some());
+            }
+        }
+        let labels = |prop| {
+            value_items(prop)
+                .into_iter()
+                .map(|i| i.label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels("worldLayer"), ["\"real\"", "\"echo\""]);
+        assert_eq!(labels("streamCell"), ["true", "false"]);
+        assert!(labels("echoColor").contains(&"#".to_string()));
     }
 
     #[test]
