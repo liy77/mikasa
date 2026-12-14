@@ -13,6 +13,8 @@ export interface WidgetDef {
   doc: string;
   /** Common named props for this element. */
   props: string[];
+  /** The 3D host can register additional game-specific properties. */
+  hostProps?: boolean;
   /** True if the element usually takes a positional first arg (label/source). */
   positional?: boolean;
   /** Describes the positional first arg, when there is one. */
@@ -96,8 +98,15 @@ export const WIDGETS: WidgetDef[] = [
   { name: 'TabView', doc: 'Tabbed container.', container: true, props: ['tabs'] },
   { name: 'Video', doc: 'Video surface.', positional: true,
     positionalDoc: 'The video source path (a string).', props: ['source'] },
-  { name: 'Audio', doc: 'Non-visual one-shot sound (a WAV clip). Plays on load unless `autoplay: false`; contributes no widget to the layout.', positional: true,
-    positionalDoc: 'The WAV source path (a string); same as `source:`.', props: ['source', 'src', 'volume', 'gain', 'autoplay'] },
+  { name: 'Audio', doc: 'Play a WAV clip or bind `worldSanity` to drive the adaptive score. This element takes no layout space.', positional: true,
+    positionalDoc: 'Optional WAV source path. Omit it when using worldSanity.',
+    props: ['source', 'src', 'volume', 'gain', 'autoplay', 'worldSanity', 'sanityScale', 'worldActive', 'volStep', 'musicVolume', 'musicDuck'] },
+  { name: 'Scene3D', doc: '3D scene. Bind `worldSanity` for layer changes and set `cellSize` for streaming. Configure the project profile in Mocidad.',
+    container: true, hostProps: true,
+    props: ['background', 'orbit', 'fps', 'fpsX', 'fpsZ', 'fpsYaw', 'fpsFov', 'worldSanity', 'sanityScale', 'cellSize', 'worldRules'] },
+  { name: 'Mesh3D', doc: 'Mesh in a Scene3D. Optional world properties control layering, variation and streaming.',
+    positional: true, positionalDoc: 'Model path.', hostProps: true,
+    props: ['z', 'yaw', 'pitch', 'roll', 'scale', 'color', 'albedo', 'roughness', 'doubleSided', 'worldLayer', 'streamCell', 'pcgGroup', 'echoColor', 'lodX', 'lodZ'] },
   { name: 'WebView', doc: 'Embedded WebView2.', props: ['url'] },
   { name: 'MouseArea', doc: 'Pointer-event region.', container: true, props: ['onPress', 'onDrag'] },
 ];
@@ -239,7 +248,7 @@ export const PROP_DOCS: Record<string, string> = {
   itemHeight: 'Row height of a `ListView` in pixels.',
   cellWidth: 'Cell width of a `GridView` in pixels.',
   cellHeight: 'Cell height of a `GridView` in pixels.',
-  cellSize: 'Cell width AND height of a `GridView` (shorthand).',
+  cellSize: 'XZ cell width in scene units for `Scene3D`. For `GridView`, sets cell width and height.',
   wheelSpeed: 'Scroll wheel speed in pixels per notch.',
   scrollbar: 'Show (`true`, default) or hide (`false`) the scrollbar.',
   scrollbarColor: 'Scrollbar thumb color.',
@@ -259,10 +268,27 @@ export const PROP_DOCS: Record<string, string> = {
   volume: 'Playback gain (`1.0` = original, `0.0` = silent, `>1.0` amplifies).',
   gain: 'Playback gain — alias of `volume`.',
   autoplay: 'Play as soon as the element is built (default `true` for `Audio`).',
+  // Adaptive world
+  worldSanity: 'Integer signal shared by Scene3D and Audio. Lower values raise tension. Set the full value with `sanityScale`.',
+  sanityScale: 'Positive number representing full sanity. Use the same scale on Audio and Scene3D.',
+  worldActive: 'Integer signal. Zero silences the adaptive score.',
+  volStep: 'Master volume signal from 0 to 10.',
+  musicVolume: 'Music volume signal from 0 to 10.',
+  musicDuck: 'Integer signal. A nonzero value halves the adaptive score gain during dialogue.',
+  worldRules: 'Apply model rules from `data/world_meshes.tsv`. Defaults to true if a sanity signal is bound.',
+  worldLayer: 'Show the mesh in the `"real"` or `"echo"` layer. Omit to inherit the model rule or show in both.',
+  streamCell: 'Set to true to stream this mesh with its XZ cell.',
+  lodX: 'X anchor for streaming and procedural selection. Defaults to mesh X.',
+  lodZ: 'Z anchor for streaming and procedural selection. Defaults to mesh Z.',
+  pcgGroup: 'Group name for seeded density selection. Parts sharing a group and XZ anchor share the same draw.',
+  echoColor: 'Mesh color in the echo layer, for example `#bc6340`.',
 };
 
 // Values often used for specific props (helps `orientation:` etc. + hover).
 export const PROP_VALUES: Record<string, string[]> = {
+  worldLayer: ['"real"', '"echo"'],
+  worldRules: ['true', 'false'],
+  streamCell: ['true', 'false'],
   orientation: ['vertical', 'horizontal'],
   direction: ['vertical', 'horizontal', 'both'],
   align: ['start', 'center', 'end', 'left', 'right'],
@@ -380,7 +406,7 @@ export function widgetByName(name: string): WidgetDef | undefined {
 
 export function isKnownProp(widget: WidgetDef | undefined, name: string): boolean {
   if (COMMON_PROPS.includes(name)) return true;
-  return !!widget && widget.props.includes(name);
+  return !!widget && (widget.hostProps === true || widget.props.includes(name));
 }
 
 /** Look up any keyword (MUI or Mikasa) or primitive type by exact label. */
