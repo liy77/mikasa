@@ -1,0 +1,12 @@
+func Pure<IntRange<1,11>> next(x: IntRange<0,10>) {
+    return x + 1
+}
+
+func IO<void> main() {
+    mut result = next(4)
+    {
+        alias = &mut result;
+        *alias = *alias + 1
+    }
+    println(result)
+}

@@ -1,0 +1,13 @@
+App() {
+    name: "Skill preview"
+    width: 480
+    height: 240
+    mainContent: Preview
+}
+
+view Preview() {
+    Stack(orientation: vertical, gap: 12, padding: 24) {
+        Text("Hello from MocidaUI", size: 24, color: #0F172A, weight: bold)
+        Text("A standalone view for local preview.", size: 14, color: #475569)
+    }
+}

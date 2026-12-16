@@ -1,0 +1,9 @@
+#[needs()]
+func int answer() {
+    return comptime(6 * 7)
+}
+
+#[needs(io)]
+func main() {
+    println(answer())
+}
