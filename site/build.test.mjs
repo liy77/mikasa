@@ -12,6 +12,7 @@ async function fixture(t) {
   await mkdir(join(dir, 'docs'));
   await mkdir(join(dir, 'out'));
   await cp(new URL('./build.mjs', import.meta.url), join(dir, 'build.mjs'));
+  await cp(new URL('./highlight.mjs', import.meta.url), join(dir, 'highlight.mjs'));
   await writeFile(join(dir, 'assets', 'site.css'), 'main { display: block; }');
   await writeFile(join(dir, 'index.html'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
   await writeFile(join(dir, '404.html'), '<a href="/mikasa/">Home</a>');
@@ -43,4 +44,34 @@ test('fails on links outside the Pages project and on missing fragments', async 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /escapes the \/mikasa\/ project path/);
   assert.match(result.stderr, /missing page anchor/);
+});
+
+test('pre-renders annotated docs snippets for static hosting without changing source', async t => {
+  const dir = await fixture(t);
+  const page = join(dir, 'docs', 'index.html');
+  const source = '<main id="start"><pre id="snippet"><code data-lang="mikasa">func main() { println(&quot;&lt;tag&gt;&amp;&quot;) }</code></pre></main>';
+  await writeFile(page, source);
+  const out = join(dir, 'rendered');
+  const result = run(dir, '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  const artifact = await readFile(join(out, 'docs', 'index.html'), 'utf8');
+  assert.match(artifact, /<span class="tok-keyword">func<\/span>/);
+  assert.match(artifact, /<span class="tok-string">&quot;&lt;tag&gt;&amp;&quot;<\/span>/);
+  assert.equal(artifact.replace(/<span class="tok-[a-z]+">|<\/span>/g, ''), source);
+  assert.equal(await readFile(page, 'utf8'), source);
+  await assert.rejects(readFile(join(out, 'highlight.mjs')), { code: 'ENOENT' });
+});
+
+test('reports the source path for missing and unsupported code languages', async t => {
+  const dir = await fixture(t);
+  const page = join(dir, 'docs', 'index.html');
+  for (const [attribute, diagnostic] of [
+    ['', /docs[\\/]index\.html: Missing or malformed data-lang/],
+    [' data-lang="madeup"', /docs[\\/]index\.html: Unknown code language "madeup"/],
+  ]) {
+    await writeFile(page, `<main id="start"><pre><code${attribute}>sample</code></pre></main>`);
+    const result = run(dir, '--check');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, diagnostic);
+  }
 });

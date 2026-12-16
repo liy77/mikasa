@@ -14,7 +14,7 @@ are relative to the project site, so the same pages also work in a preview.
 Requires Node.js 20+; no packages or accounts are needed.
 
 ```sh
-node --test site/build.test.mjs
+node --test site/build.test.mjs site/highlight.test.mjs site/theme.test.mjs
 node site/build.mjs --check
 node site/build.mjs --out site/dist
 ```
@@ -24,6 +24,10 @@ Run `node site/preview.mjs site/dist` to serve the output behind the
 `/mikasa/` path to test the exact GitHub Pages URL structure.
 The build checks internal assets, links, and anchors and adds the sitemap
 and `.nojekyll` file.
+Documentation snippets use `<pre><code data-lang="…">`; choose `mikasa`,
+`rust`, `shell`, `toml`, `json`, or `text`. The build adds syntax color
+without changing the source copied from each example. Without JavaScript,
+the site still follows the system theme.
 
 ## Publish an update
 

@@ -3,6 +3,7 @@ import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderDocumentationCode } from './highlight.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const project = 'https://liy77.github.io/mikasa/';
@@ -67,6 +68,20 @@ async function htmlLinks(dir) {
   return { pages: docs.size, checked, paths: [...docs.keys()].sort() };
 }
 
+async function highlightDocs(stage) {
+  const files = await list(join(stage, 'docs'));
+  await Promise.all(files.filter(file => extname(file) === '.html').map(async file => {
+    const html = await readFile(file, 'utf8');
+    let rendered;
+    try {
+      rendered = renderDocumentationCode(html);
+    } catch (error) {
+      throw new Error(`${relative(stage, file)}: ${error.message}`, { cause: error });
+    }
+    if (rendered !== html) await writeFile(file, rendered);
+  }));
+}
+
 const stage = await mkdtemp(join(tmpdir(), 'mikasa-pages-'));
 try {
   for (const item of ['index.html', '404.html', 'docs', 'assets']) {
@@ -76,6 +91,7 @@ try {
     if (attributes.isDirectory()) await list(from);
     await cp(from, join(stage, item), { recursive: true, errorOnExist: true, force: false });
   }
+  await highlightDocs(stage);
   await writeFile(join(stage, '.nojekyll'), '');
   const { pages, checked, paths } = await htmlLinks(stage);
   const urls = paths.filter(path => path !== "404.html").map(path =>

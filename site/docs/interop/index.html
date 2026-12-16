@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Call supported Rust and Cargo libraries from Mikasa or Astra.">
   <title>Rust &amp; Cargo | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/interop/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -54,17 +58,17 @@
       <p class="lead">The Rust backend links Rust code natively. The Astra VM uses a WebAssembly bridge. Astra’s direct native emitter supports neither bridge.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#rust-file">Rust files</a> <a href="#cargo-package">Cargo packages</a> <a href="#artifacts">Packaged Wasm</a></nav>
       <h2 id="rust-file">Import a Rust source file</h2>
-      <pre><code>import { add, fib } from mathwasm
+      <pre><code data-lang="mikasa">import { add, fib } from mathwasm
 
 func main() {
     println(add(20, 22))
     println(fib(10))
 }</code></pre>
       <p>The <a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/rust-interop-wasm">standalone Rust example</a> imports a neighboring <code>mathwasm.rs</code>. Astra compiles supported exports for <code>wasm32-unknown-unknown</code>. Install Rust, then add that target with <code>rustup target add wasm32-unknown-unknown</code>.</p>
-      <pre><code>astra run examples/mikasa/rust-interop-wasm/main.mika</code></pre>
+      <pre><code data-lang="shell">astra run examples/mikasa/rust-interop-wasm/main.mika</code></pre>
       <p>The example prints <code>42</code> and <code>55</code> with labels. This standalone import example is for Astra VM; use the local Cargo package form below for a shared Rust-backend and VM path. The standalone bridge can automatically wrap supported <code>pub fn</code> types, including fixed-width scalar types and some strings, vectors, and option/result combinations. It does not bridge arbitrary structs, traits, or Rust types.</p>
       <h2 id="cargo-package">Import a local Cargo package</h2>
-      <pre><code>import { score, total } from "./bridge"
+      <pre><code data-lang="mikasa">import { score, total } from "./bridge"
 
 println(score(6))
 println(total(6, 7))</code></pre>
@@ -72,7 +76,7 @@ println(total(6, 7))</code></pre>
       <p>Use a valid <code>Cargo.lock</code>, install the Wasm Rust target, and make all dependencies available locally. Astra builds the selected library with <code>--offline --locked</code>; it neither downloads dependencies nor updates the lockfile. A library needing WASI or other host imports is not supported in Astra.</p>
       <p class="callout">Cargo may run build scripts and procedural macros on your machine even offline. Only compile packages and dependencies you trust.</p>
       <p>From the Mikasa checkout, the <a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/rust-interop-cargo">Cargo package example</a> prints <code>42</code> and <code>91</code>:</p>
-      <pre><code>astra run examples/mikasa/rust-interop-cargo/main.mika
+      <pre><code data-lang="shell">astra run examples/mikasa/rust-interop-cargo/main.mika
 astra build examples/mikasa/rust-interop-cargo/main.mika -o score.ast
 astra run score.ast</code></pre>
       <p>To use the Rust backend, place the same <code>main.mika</code> and <code>bridge/</code> next to a project’s <code>properties.kson</code> (created with <code>mikasa init</code> for a new project), then run <code>mikasa run main.mika</code> with Cargo on <code>PATH</code>. This links a native Rust library instead of running the Wasm bridge.</p>
