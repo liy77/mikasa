@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Instale Mikasa e Astra, escreva seu primeiro programa e teste os modos VM e nativo.">
+  <title>Início rápido (PT-BR) | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/">
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <link rel="stylesheet" href="../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../docs/">Documentação</a>
+        <a href="../../#examples">Exemplos</a>
+        <a href="../../docs/agents/">Agentes de IA</a>
+      </nav>
+      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Install &amp; quickstart</a>
+          <a href="../../docs/language/">Language</a>
+          <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+          <a href="../../docs/pt-br/" aria-current="page" lang="pt-BR">Início rápido (PT-BR)</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Localização">
+        <ol>
+          <li><a href="../../">Início</a></li>
+          <li><a href="../../docs/">Documentação</a></li>
+          <li aria-current="page">Início rápido (PT-BR)</li>
+        </ol>
+      </nav>
+      <p class="eyebrow">Primeiros passos</p>
+      <h1 id="inicio">Comece com Mikasa</h1>
+      <p class="lead">Mikasa é a linguagem. Astra é o interpretador e o compilador nativo experimental. Você consegue testar seu primeiro programa sem chamar Rust nem Cargo, depois de instalar o Astra.</p>
+      <nav class="docs-toc" aria-label="Nesta página"><a href="#instalar">Instalar</a> <a href="#programa">Primeiro programa</a> <a href="#executar">Executar e compilar</a></nav>
+      <h2 id="instalar">Instale as ferramentas</h2>
+      <p>Na página de <a href="https://github.com/liy77/mikasa/releases">releases do GitHub</a>, baixe <code>mikasa</code> e <code>astra</code> para seu sistema, quando disponíveis. Renomeie os arquivos para o nome do comando e coloque-os no <code>PATH</code>. No Windows, mantenha a extensão <code>.exe</code> e abra um novo terminal. No Linux ou macOS, dê permissão de execução com <code>chmod +x mikasa astra</code>.</p>
+      <pre><code>mikasa --version
+astra --help</code></pre>
+      <p>Se preferir montar a ferramenta pelo código-fonte, siga <a href="../install/#source">os comandos de instalação com Cargo</a> (em inglês).</p>
+      <h2 id="programa">Escreva o primeiro programa</h2>
+      <pre><code>mkdir ola-mikasa
+cd ola-mikasa
+mikasa init</code></pre>
+      <p>Substitua o conteúdo de <code>main.mika</code>:</p>
+      <pre><code>#[needs()]
+func int resposta() {
+    return comptime(6 * 7)
+}
+
+#[needs(io)]
+func main() {
+    println(resposta())
+}</code></pre>
+      <h2 id="executar">Execute ou compile</h2>
+      <pre><code>astra run main.mika</code></pre>
+      <p>O resultado é <code>42</code>. Para guardar um artefato que ainda roda na VM, use <code>astra build main.mika -o ola.ast</code> e depois <code>astra run ola.ast</code>.</p>
+      <p>No Windows x86-64, abra o PowerShell para gerar um executável independente:</p>
+      <pre><code>astra build --native --target windows-x86_64 main.mika -o ola.exe
+.\ola.exe</code></pre>
+      <p>No Linux x86-64:</p>
+      <pre><code>astra build --native --target linux-x86_64 main.mika -o ola
+./ola</code></pre>
+      <p>Use um novo caminho de saída: a compilação nativa não sobrescreve arquivos. O modo nativo aceita um subconjunto da linguagem. Para gerar Rust e compilar com Cargo, use <code>mikasa run main.mika</code> com Cargo no <code>PATH</code>.</p>
+      <p>Continue pela <a href="../language/">linguagem</a>, pelos <a href="../backends/">backends</a> ou pelas <a href="../tooling/">ferramentas de edição e teste</a> (guias em inglês).</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../docs/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

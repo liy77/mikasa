@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Mikasa functions, bindings, configuration, effects and compile-time expressions.">
+  <title>Language | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/language/">
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <link rel="stylesheet" href="../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="../../docs/">Docs</a>
+        <a href="../../#examples">Examples</a>
+        <a href="../../docs/agents/">AI agents</a>
+      </nav>
+      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentation</p>
+      <nav aria-label="Documentation">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Install &amp; quickstart</a>
+          <a href="../../docs/language/" aria-current="page">Language</a>
+          <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../../">Home</a></li>
+          <li><a href="../../docs/">Docs</a></li>
+          <li aria-current="page">Language</li>
+        </ol>
+      </nav>
+      <p class="eyebrow">Language</p>
+      <h1 id="language">Mikasa language guide</h1>
+      <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
+      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <h2 id="functions">Functions, bindings, and ranges</h2>
+      <pre><code>func int sum_to(n: int) {
+    mut total = 0
+    for i in 1..n {
+        total += i
+    }
+    return total
+}
+
+func main() {
+    n = 5
+    println("Total: ${sum_to(n)}")
+}</code></pre>
+      <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>, or <code>func name(parameters) -&gt; result_type</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
+      <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build.</p>
+      <h2 id="config">Select source with <code>#[config(...)]</code></h2>
+      <pre><code>#[config(windows)]
+func string platform() { return "Windows" }
+
+#[config(not(windows))]
+func string platform() { return "Other" }
+
+func main() { println(platform()) }</code></pre>
+      <p>A condition selects the next top-level declaration or import. Unselected imports are skipped before lookup. Multiple annotations on one item must all pass. The available conditions include <code>target_os</code>, <code>target_arch</code>, <code>target_family</code>, and <code>backend</code> (<code>"vm"</code>, <code>"native"</code>, <code>"rust"</code>), plus the <code>unix</code> and <code>windows</code> shortcuts. Combine them with <code>all(...)</code>, <code>any(...)</code>, and <code>not(...)</code>.</p>
+      <p>The VM selects the platform running Astra. Native and Rust builds use their requested target. An <code>.ast</code> file keeps the choices made when it was built, even when moved to another computer. See the <a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/config">platform-import example</a>.</p>
+      <h2 id="needs">Bound host effects with <code>#[needs(...)]</code></h2>
+      <pre><code>#[needs()]
+func int next(n: int) { return n + 1 }
+
+#[needs(io)]
+func main() { println(next(41)) }</code></pre>
+      <p>In a checked function, <code>#[needs()]</code> allows no recognized host effects. <code>#[needs(io)]</code> allows textual I/O. Known capabilities are <code>io</code>, <code>fs</code>, <code>net</code>, <code>process</code>, <code>time</code>, and <code>env</code>. The checker walks supported direct calls and rejects unlisted effects or calls it cannot verify. Imported Rust functions and unrecognized dynamic calls are opaque in this context.</p>
+      <p class="callout">Capabilities are opt-in compile-time contracts, not an operating-system sandbox. A capability does not make an operation available on a backend that does not implement it.</p>
+      <h2 id="comptime">Evaluate constants with <code>comptime(expr)</code></h2>
+      <pre><code>func int answer() {
+    return comptime(6 * 7)
+}</code></pre>
+      <p>All three backends use the same bounded evaluator for scalar expressions over checked integers, booleans, and plain UTF-8 strings. It runs after configuration selection and before capability checking. It cannot call user functions, read files, or invoke Cargo. An unsupported expression, overflow, or invalid operation fails before execution. It is not a general metaprogramming interpreter.</p>
+      <p><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">Browse language examples on GitHub</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

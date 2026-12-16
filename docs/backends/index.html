@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Choose the Mikasa Rust backend, Astra VM or direct Astra native compilation.">
+  <title>Backends | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/backends/">
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <link rel="stylesheet" href="../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="../../docs/">Docs</a>
+        <a href="../../#examples">Examples</a>
+        <a href="../../docs/agents/">AI agents</a>
+      </nav>
+      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentation</p>
+      <nav aria-label="Documentation">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Install &amp; quickstart</a>
+          <a href="../../docs/language/">Language</a>
+          <a href="../../docs/backends/" aria-current="page">Backends</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../../">Home</a></li>
+          <li><a href="../../docs/">Docs</a></li>
+          <li aria-current="page">Backends</li>
+        </ol>
+      </nav>
+      <p class="eyebrow">Execution</p>
+      <h1 id="backends">Choose a backend</h1>
+      <p class="lead">The same <code>.mika</code> file can target different tools, but each backend has a distinct purpose and supported subset.</p>
+      <nav class="docs-toc" aria-label="On this page"><a href="#comparison">Comparison</a> <a href="#run-and-build">Run and build</a> <a href="#limits">Native limits</a></nav>
+      <h2 id="comparison">Compare the three paths</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th scope="col">Path</th><th scope="col">Use it for</th><th scope="col">Output and tools</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Mikasa Rust backend</th><td>Rust integration and broader language features</td><td>For CLI programs, <code>mikasa build</code> normally emits Rust under <code>dist/rust/</code>. Use <code>mikasa run</code> to build and execute it via Cargo, or <code>mikasa build --target</code> to request a target build.</td></tr>
+          <tr><th scope="row">Astra VM</th><td>Scripts, <a href="../libraries/">VM libraries</a>, and deterministic tests</td><td><code>astra run</code> interprets source without transpiling. <code>astra build</code> creates a portable <code>.ast</code> that still needs Astra to run.</td></tr>
+          <tr><th scope="row">Astra native AOT</th><td>Standalone programs in the supported subset</td><td><code>astra build --native</code> emits machine code directly: ELF for Linux x86-64 or PE for Windows x86-64.</td></tr>
+        </tbody>
+      </table></div>
+      <h2 id="run-and-build">Run and build</h2>
+      <p>Use <code>main.mika</code> from <a href="../install/#first-program">the first program</a>. Run through the VM, or package and run a VM artifact:</p>
+      <pre><code>astra run main.mika
+astra build main.mika -o hello.ast
+astra run hello.ast</code></pre>
+      <p>Use <code>mikasa run main.mika</code> in a project with <code>properties.kson</code> (run <code>mikasa init</code> in a new project) and Cargo installed to transpile, build, and run. When Cargo is absent from <code>PATH</code>, this command falls back to Astra for file execution; <code>mikasa vm run main.mika</code> explicitly asks for the VM.</p>
+      <p>Native Linux x86-64:</p>
+      <pre><code>astra check --native --target linux-x86_64 main.mika
+astra build --native --target linux-x86_64 main.mika -o hello
+./hello</code></pre>
+      <p>Native Windows x86-64, in PowerShell:</p>
+      <pre><code>astra build --native --target windows-x86_64 main.mika -o hello.exe
+.\hello.exe</code></pre>
+      <p>You can emit either target from a supported host, then run the output on a matching system. Choose a new output path; a native build will not overwrite an existing file.</p>
+      <h2 id="limits">Native limits</h2>
+      <p>The experimental native backend supports checked <code>int</code> arithmetic, booleans, UTF-8 string literals, direct function calls, common control flow, and text output. It does not currently support floats, the VM’s filesystem and networking APIs, or Rust, Cargo, and WebAssembly imports. Unsupported source is rejected rather than silently run on another backend.</p>
+      <p>The native checker can verify inclusive integer-range refinements, simple local borrows that do not escape the block, and I/O effects. These checks are not heap ownership, a full Rust borrow checker, or a sandbox. For native-only syntax and examples, see the <a href="https://github.com/liy77/mikasa/tree/main/crates/astra-vm#compilação-nativa-experimental">Astra native reference</a>.</p>
+      <p>Native emission does not launch Rust, Cargo, an external linker, or a VM. The Astra compiler binary itself is built with Rust and Cargo. AOT writes an executable before it runs; it is not a JIT.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>
