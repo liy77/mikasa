@@ -297,3 +297,18 @@ fn clean_never_follows_configured_output_symlinks() {
     assert!(error.contains("refusing to clean a symlink"), "{error}");
     assert_eq!(f.get("unrelated/note.txt"), "safe");
 }
+
+#[test]
+fn top_level_help_sends_users_to_subcommands_not_legacy_flags() {
+    let f = Fixture::new();
+    let help = stdout(f.command(".", false, &["--help"]));
+    assert!(help.contains("mikasa config init"), "{help}");
+    assert!(help.contains("Legacy -c -i FILE"), "{help}");
+    assert!(!help.contains("--compile"), "{help}");
+    assert!(!help.contains("--output"), "{help}");
+    let build = stdout(f.command(".", false, &["build", "--help"]));
+    assert!(
+        build.contains("--output") && build.contains("--target"),
+        "{build}"
+    );
+}
