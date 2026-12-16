@@ -1,0 +1,12 @@
+import { read, write } from fs
+import { now_ms, sleep_ms } from time
+
+#[needs(fs, time, io)]
+func main() {
+    println(read("input.txt"))
+    println(now_ms())
+    sleep_ms(30)
+    write("result.txt", "gravado só em memória")
+    println(read("result.txt"))
+    println(now_ms())
+}

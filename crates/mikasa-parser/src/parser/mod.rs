@@ -1898,8 +1898,22 @@ impl Parser {
         while i < self.tokens.len() {
             let tok = &self.tokens[i];
             match tok.kind {
-                TokenKind::ParenthesesStart | TokenKind::ParametersStart => depth += 1,
-                TokenKind::ParenthesesEnd | TokenKind::ParametersEnd => {
+                TokenKind::ParenthesesStart
+                | TokenKind::ParametersStart
+                | TokenKind::BracketStart
+                | TokenKind::BraceStart => {
+                    if depth == 1 {
+                        // A grouped expression is itself an argument, even
+                        // when everything inside it was folded at compile time.
+                        first_token_seen = true;
+                        seen_arg_token = true;
+                    }
+                    depth += 1;
+                }
+                TokenKind::ParenthesesEnd
+                | TokenKind::ParametersEnd
+                | TokenKind::BracketEnd
+                | TokenKind::BraceEnd => {
                     depth -= 1;
                     if depth == 0 {
                         if seen_arg_token {

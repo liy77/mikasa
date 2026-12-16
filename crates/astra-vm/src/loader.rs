@@ -10,7 +10,7 @@
 //! - `import { f } from "./crate"` selects a local Cargo library with explicit
 //!   Wasm exports, without generating Rust wrappers.
 
-use crate::bytecode;
+use crate::{bytecode, watch::WatchFiles};
 use mikasa_syntax::capabilities::{
     check_program, parse_for_check, strip_declarations, CapabilityDecl,
 };
@@ -31,6 +31,7 @@ struct Visited<'target> {
     declarations: Vec<CapabilityDecl>,
     declaration_paths: Vec<PathBuf>,
     imported_sources: Vec<(PathBuf, String)>,
+    watched: Option<WatchFiles>,
 }
 
 impl<'target> Visited<'target> {
@@ -45,23 +46,48 @@ impl<'target> Visited<'target> {
             declarations: Vec::new(),
             declaration_paths: Vec::new(),
             imported_sources: Vec::new(),
+            watched: None,
         }
+    }
+
+    fn is_file(&mut self, path: &Path) -> bool {
+        match &mut self.watched {
+            Some(watch) => watch.probe(path),
+            None => path.is_file(),
+        }
+    }
+
+    fn canonical(&mut self, path: &Path) -> Option<PathBuf> {
+        match &mut self.watched {
+            Some(watch) => watch.canonical(path),
+            None => path.canonicalize().ok(),
+        }
+    }
+
+    fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        let bytes = read(path)?;
+        if let Some(watch) = &mut self.watched {
+            watch.observe_read(path, &bytes);
+        }
+        Ok(bytes)
     }
 
     fn visit_file(&mut self, path: &Path) -> bool {
         // Don't canonicalize the root unless an actual source import reaches
         // the file resolver. If an import leads back to the root, skip it.
         if let Some(root) = self.root.take() {
-            self.files
-                .insert(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
+            let canonical = self.canonical(root).unwrap_or_else(|| root.to_path_buf());
+            self.files.insert(canonical);
         }
-        self.files
-            .insert(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+        let canonical = self.canonical(path).unwrap_or_else(|| path.to_path_buf());
+        self.files.insert(canonical)
     }
 
     fn parse_user_source(&mut self, source: &str, path: &Path) -> Result<Program, String> {
+        let lowered = mikasa_syntax::comptime::lower_source(source)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let (source, declarations) =
-            strip_declarations(source).map_err(|e| format!("{}: {e}", path.display()))?;
+            strip_declarations(&lowered).map_err(|e| format!("{}: {e}", path.display()))?;
         if !declarations.is_empty() {
             self.declaration_paths
                 .extend(std::iter::repeat_n(path.to_path_buf(), declarations.len()));
@@ -325,13 +351,32 @@ pub(crate) fn resolve_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
 ) -> Result<Resolved, String> {
-    let bytes = read(path)?;
+    resolve_native_source_with_trace(path, target, false).map(|(program, _)| program)
+}
+
+pub(crate) fn resolve_watched_native_source(
+    path: &Path,
+    target: ConfigTarget<'_>,
+) -> Result<(Resolved, WatchFiles), String> {
+    resolve_native_source_with_trace(path, target, true)
+        .map(|(program, trace)| (program, trace.expect("native watch requested a trace")))
+}
+
+fn resolve_native_source_with_trace(
+    path: &Path,
+    target: ConfigTarget<'_>,
+    trace: bool,
+) -> Result<(Resolved, Option<WatchFiles>), String> {
+    let mut visited = Visited::new(path, target);
+    visited.watched = trace.then(WatchFiles::default);
+    let bytes = visited.read_file(path)?;
     if bytecode::is_bytecode(&bytes) {
         return Err("native compilation needs source, not an Astra bytecode artifact".into());
     }
     let source = source_utf8(path, bytes)?;
     let src = configured(&source, path.display(), target)?;
-    resolve_configured(path, &src, target)
+    let program = collect_configured(path, &src, &mut visited)?;
+    Ok((program, visited.watched))
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -378,6 +423,14 @@ fn resolve_configured(
     target: ConfigTarget<'_>,
 ) -> Result<Resolved, String> {
     let mut visited = Visited::new(path, target);
+    collect_configured(path, src, &mut visited)
+}
+
+fn collect_configured(
+    path: &Path,
+    src: &str,
+    visited: &mut Visited<'_>,
+) -> Result<Resolved, String> {
     let Program { items, source, .. } = visited.parse_user_source(src, path)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
@@ -386,7 +439,7 @@ fn resolve_configured(
         items,
         base,
         &mut merged,
-        &mut visited,
+        visited,
         Some(&mut rs_imports),
     )?;
     let program = Program {
@@ -459,7 +512,11 @@ fn collect(
 
             // `import("file.mika")` — merge that source file (dynamic file import).
             if matches!(kind, ImportKind::File) {
-                let path = mikasa_syntax::file_import::resolve_import_path(base, module)?;
+                let path = mikasa_syntax::file_import::resolve_import_path_with_probe(
+                    base,
+                    module,
+                    |path| visited.is_file(path),
+                )?;
                 if let Some(rs) = collect_file(&path, out, visited, rs_imports.as_deref_mut())? {
                     return Ok(Some(rs));
                 }
@@ -482,7 +539,7 @@ fn collect(
             }
             // An explicit crate directory wins over a same-stem standalone
             // file. A bare module or `./foo.rs` never selects a Cargo package.
-            if let Some(manifest) = cargo_manifest(base, module) {
+            if let Some(manifest) = cargo_manifest(base, module, visited) {
                 let Some(acc) = rs_imports.as_deref_mut() else {
                     return Ok(Some(LoadOutcome::NeedsCforge {
                         module: module.to_string(),
@@ -527,7 +584,7 @@ fn collect(
             // `import ... from "./foo.rs"` / `from foo` with sibling `foo.rs`.
             let rs_candidate = sibling(base, module, "rs");
             if let Some(rs) = &rs_candidate {
-                if rs.is_file() {
+                if visited.is_file(rs) {
                     // In wasm mode, collect the Rust import (the caller compiles
                     // it to wasm — wrapping plain `pub fn` when needed).
                     match (rs_imports.as_deref_mut(), kind) {
@@ -568,7 +625,7 @@ fn collect(
             // `.mika` first (recommended), then the legacy `.crs`.
             let crs_candidate = mikasa_syntax::ext::SOURCE_EXTS
                 .iter()
-                .find_map(|ext| sibling(base, module, ext).filter(|path| path.is_file()));
+                .find_map(|ext| sibling(base, module, ext).filter(|path| visited.is_file(path)));
             if let Some(crs) = crs_candidate {
                 if let Some(rs) = collect_file(&crs, out, visited, rs_imports.as_deref_mut())? {
                     return Ok(Some(rs));
@@ -589,7 +646,7 @@ fn collect(
     Ok(None)
 }
 
-fn cargo_manifest(base: &Path, module: &str) -> Option<PathBuf> {
+fn cargo_manifest(base: &Path, module: &str, visited: &mut Visited<'_>) -> Option<PathBuf> {
     if !(module.starts_with("./") || module.starts_with("../")) {
         return None;
     }
@@ -601,7 +658,7 @@ fn cargo_manifest(base: &Path, module: &str) -> Option<PathBuf> {
         return None;
     }
     let manifest = base.join(dir).join("Cargo.toml");
-    manifest.is_file().then_some(manifest)
+    visited.is_file(&manifest).then_some(manifest)
 }
 
 fn collect_file(
@@ -613,7 +670,7 @@ fn collect_file(
     if !visited.visit_file(path) {
         return Ok(None);
     }
-    let source = source_utf8(path, read(path)?)?;
+    let source = source_utf8(path, visited.read_file(path)?)?;
     let src = configured(&source, path.display(), visited.target)?;
     let prog = visited.parse_user_source(&src, path)?;
     visited

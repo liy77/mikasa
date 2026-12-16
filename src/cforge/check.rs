@@ -125,7 +125,7 @@ fn check_file(path: &str, diags: &mut Vec<Diag>) {
     let file = Path::new(path);
     let selected =
         super::config::with_target(Path::new("./dist/rust"), |target| -> Result<_, String> {
-            let selected = target.filter(file, &src)?;
+            let selected = target.select_mikasa(file, &src)?;
             // Check opted-in contracts on the same selected textual call graph
             // as build. Keep offsets from the entry file for ordinary linting.
             if (selected.contains('#') && selected.contains("needs"))

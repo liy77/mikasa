@@ -63,6 +63,21 @@ impl RustTarget {
         filter_source(source, config).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    pub(crate) fn select_mikasa<'a>(
+        &self,
+        path: &Path,
+        source: &'a str,
+    ) -> Result<Cow<'a, str>, String> {
+        let selected = self.filter(path, source)?;
+        let lowered = match mikasa_syntax::comptime::lower_source(&selected)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+        {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(text) => Some(text),
+        };
+        Ok(lowered.map(Cow::Owned).unwrap_or(selected))
+    }
+
     fn discover(&self) -> Result<TargetFacts, String> {
         let build_dir = absolute(&self.build_dir)?;
         let target = match override_target("CFORGE_TARGET")? {
@@ -308,7 +323,7 @@ fn prepare_file<'a>(
     source: &'a str,
     cargo_imports: &mut super::interop::CargoImports,
 ) -> Result<Cow<'a, str>, String> {
-    match target.filter(file, source)? {
+    match target.select_mikasa(file, source)? {
         Cow::Borrowed(source) => cargo_imports.rewrite(file, source),
         Cow::Owned(selected) => match cargo_imports.rewrite(file, &selected)? {
             Cow::Borrowed(_) => Ok(Cow::Owned(selected)),

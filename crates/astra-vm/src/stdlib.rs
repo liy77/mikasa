@@ -55,6 +55,137 @@ pub fn dispatch(
     Some(r)
 }
 
+/// Override effectful leaves before considering any host dispatch. Returning
+/// an error for an unsupported operation in a substituted module is
+/// intentional: tests must not quietly touch the real filesystem or clock.
+pub(crate) fn dispatch_scoped(
+    services: &mut crate::test_services::TestServices,
+    module: &str,
+    name: &str,
+    args: &[Value],
+    span: Span,
+) -> Option<Result<Value, RuntimeError>> {
+    let fail = |detail| RuntimeError::new(detail, span);
+    let path = |i| arg_str(args, i, span);
+    let num = |i| arg_int(args, i, span);
+    let blocked = || {
+        fail(format!(
+            "{module}::{name} is not available with test services"
+        ))
+    };
+    let result = match module {
+        "fs" => scoped_fs(services, name, args, span),
+        "time" => (|| {
+            let clock = |result: Result<i64, String>| result.map(Value::Int).map_err(fail);
+            match name {
+                "now_ms" => clock(services.wall(1_000_000)),
+                "now_secs" => clock(services.wall(1_000_000_000)),
+                "now_nanos" => clock(services.wall(1)),
+                "mono_ms" => clock(services.mono_ms()),
+                "sleep_ms" | "sleep_secs" => {
+                    let scale = if name == "sleep_ms" {
+                        1_000_000
+                    } else {
+                        1_000_000_000
+                    };
+                    services
+                        .advance(i128::from(num(0)?) * scale)
+                        .map_err(fail)?;
+                    Ok(Value::Unit)
+                }
+                "iso8601" | "now_iso" => {
+                    let secs = if name == "iso8601" && !args.is_empty() {
+                        num(0)?
+                    } else {
+                        services.wall(1_000_000_000).map_err(fail)?
+                    };
+                    Ok(Value::Str(iso_from_epoch(secs)))
+                }
+                _ => Err(blocked()),
+            }
+        })(),
+        "http" if name == "download" => Err(blocked()),
+        _ if mikasa_syntax::ext::is_stdlib(module) => {
+            // Leave pure cstd wrappers and unrelated services alone, but
+            // never let this scoped filesystem escape through shell helpers.
+            if name == "run" || name == "which" || name.starts_with("proc_") {
+                return Some(Err(blocked()));
+            }
+            let result = match name {
+                "list_dir" => (|| {
+                    Ok(vec_of_strings(
+                        services.children(&path(0)?, true).unwrap_or_default(),
+                    ))
+                })(),
+                "append_file" | "write_file" => (|| {
+                    services
+                        .write(&path(0)?, path(1)?.as_bytes(), name == "append_file")
+                        .map_err(fail)?;
+                    Ok(Value::Unit)
+                })(),
+                "read_file" => (|| Ok(Value::Str(services.text(&path(0)?).map_err(fail)?)))(),
+                "exists" | "is_file" | "is_dir" => scoped_fs(services, name, args, span),
+                "now_ms" | "sleep_ms" => {
+                    return dispatch_scoped(services, "time", name, args, span)
+                }
+                "rand_int" => (|| Ok(Value::Int(services.rand_int(num(0)?, num(1)?))))(),
+                _ => return None,
+            };
+            result
+        }
+        _ => return None,
+    };
+    Some(result)
+}
+
+fn scoped_fs(
+    services: &mut crate::test_services::TestServices,
+    name: &str,
+    args: &[Value],
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let path = |i| arg_str(args, i, span);
+    let err = |detail| RuntimeError::new(detail, span);
+    Ok(match name {
+        "read" | "read_lines" => Value::Str(services.text(&path(0)?).unwrap_or_default()),
+        "write" | "append" => Value::Bool(
+            services
+                .write(&path(0)?, path(1)?.as_bytes(), name == "append")
+                .is_ok(),
+        ),
+        "exists" => Value::Bool(services.exists(&path(0)?)),
+        "is_file" => Value::Bool(services.is_file(&path(0)?)),
+        "is_dir" => Value::Bool(services.is_dir(&path(0)?)),
+        "mkdir" => Value::Bool(services.mkdir(&path(0)?).is_ok()),
+        "remove_file" | "remove_dir" => {
+            Value::Bool(services.remove(&path(0)?, name == "remove_dir").is_ok())
+        }
+        "copy" => Value::Bool(services.copy(&path(0)?, &path(1)?).is_ok()),
+        "rename" => Value::Bool(services.rename(&path(0)?, &path(1)?).is_ok()),
+        "size" => Value::Int(
+            services
+                .info(&path(0)?)
+                .map(|(_, _, size)| size)
+                .unwrap_or(-1),
+        ),
+        "list" => vec_of_strings(services.children(&path(0)?, false).unwrap_or_default()),
+        "fs_children" => vec_of_strings(services.children(&path(0)?, true).map_err(err)?),
+        "fs_entry" => {
+            let (kind, name, len) = services.info(&path(0)?).map_err(err)?;
+            Value::Tuple(vec![
+                Value::Str(kind.into()),
+                Value::Str(name),
+                Value::Int(len),
+            ])
+        }
+        _ => {
+            return Err(err(format!(
+                "fs::{name} is not available with test services"
+            )))
+        }
+    })
+}
+
 /// Set of modules handled by this layer (for import registration).
 pub fn handles(module: &str) -> bool {
     mikasa_syntax::ext::is_stdlib(module)

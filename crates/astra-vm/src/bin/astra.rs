@@ -12,8 +12,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::rc::Rc;
+use std::time::Duration;
 
 use astra_vm::interp::Interpreter;
+use astra_vm::test_services::TestServices;
 use astra_vm::{loader, native_cli};
 use clap::{Parser, Subcommand};
 
@@ -38,6 +40,28 @@ enum Cmd {
         /// Arguments for the Mikasa program (after `--` or trailing).
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// Recheck native Mikasa on source changes, reusing verified contracts.
+    Watch {
+        file: PathBuf,
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
+        target: Option<String>,
+        /// Milliseconds between source checks.
+        #[arg(long, default_value_t = 250, value_parser = clap::value_parser!(u64).range(25..=60000))]
+        interval_ms: u64,
+        /// Perform one check and exit (useful in CI).
+        #[arg(long)]
+        once: bool,
+    },
+    /// Run a test program in the VM with in-memory files and a deterministic clock.
+    Test {
+        file: PathBuf,
+        /// Initial Unix epoch in milliseconds.
+        #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
+        time_ms: i64,
+        /// Import a host fixture as a virtual file: VIRTUAL_PATH=HOST_SOURCE.
+        #[arg(long = "file", value_name = "VIRTUAL_PATH=HOST_SOURCE")]
+        fixtures: Vec<String>,
     },
     /// Builds portable .ast bytecode or, with --native, an executable.
     Build {
@@ -72,8 +96,33 @@ fn main() -> ExitCode {
     match Cli::parse().cmd {
         Cmd::Run { file, args } => {
             astra_vm::script_args::set(args);
-            run(&file)
+            run(&file, None)
         }
+        Cmd::Watch {
+            file,
+            target,
+            interval_ms,
+            once,
+        } => report_native(astra_vm::watch::run(
+            &file,
+            target.as_deref(),
+            Duration::from_millis(interval_ms),
+            once,
+        )),
+        Cmd::Test {
+            file,
+            time_ms,
+            fixtures,
+        } => match test_services(time_ms, &fixtures) {
+            Ok(services) => {
+                astra_vm::script_args::set(Vec::new());
+                run(&file, Some(services))
+            }
+            Err(error) => {
+                eprintln!("astra test: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Build {
             file,
             output,
@@ -134,7 +183,22 @@ fn check(file: &Path, no_miri: bool) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn run(file: &Path) -> ExitCode {
+fn test_services(time_ms: i64, fixtures: &[String]) -> Result<TestServices, String> {
+    let mut services = TestServices::new(time_ms);
+    for fixture in fixtures {
+        let (virtual_path, host_path) = fixture
+            .split_once('=')
+            .filter(|(path, source)| !path.is_empty() && !source.is_empty())
+            .ok_or_else(|| format!("expected --file VIRTUAL_PATH=HOST_SOURCE, got {fixture:?}"))?;
+        let bytes = std::fs::read(host_path)
+            .map_err(|e| format!("could not read fixture {host_path:?}: {e}"))?;
+        services.seed_file(virtual_path, bytes)?;
+    }
+    Ok(services)
+}
+
+fn run(file: &Path, services: Option<TestServices>) -> ExitCode {
+    let testing = services.is_some();
     // `.crs` and `.loy` still run; tell the user the recommended names once.
     if let Some(ext) = file.extension().and_then(|e| e.to_str()) {
         if let Some(note) = astra_vm::source_ext::legacy_note(ext) {
@@ -145,7 +209,11 @@ fn run(file: &Path) -> ExitCode {
     // or resolving imports. Binary artifacts retain their build-time choices.
     let resolved = match loader::resolve_run_input(file) {
         Ok(loader::RunInput::Program(program)) => program,
-        Ok(loader::RunInput::MocidaUi) => return run_mui(file),
+        Ok(loader::RunInput::MocidaUi) if !testing => return run_mui(file),
+        Ok(loader::RunInput::MocidaUi) => {
+            eprintln!("astra test: the external MocidaUI host is not supported");
+            return ExitCode::FAILURE;
+        }
         Err(e) => {
             eprintln!("astra: {e}");
             return ExitCode::FAILURE;
@@ -157,13 +225,25 @@ fn run(file: &Path) -> ExitCode {
         }
     }
 
+    if testing && (!resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty()) {
+        eprintln!("astra test: Rust, Cargo, and embedded Wasm imports are not supported");
+        return ExitCode::FAILURE;
+    }
     let mut interp = Interpreter::new();
+    if let Some(services) = services {
+        interp.set_test_services(services);
+    }
 
     // A sibling `<file>.breakpoints` (one 1-based line per row) pauses the
     // run on those lines and prints each stop. This is the line-level
     // breakpoint the interpreter grew; the editor drives the same API.
     let bp_file = file.with_extension("breakpoints");
-    if let Ok(text) = std::fs::read_to_string(&bp_file) {
+    let breakpoint_text = if testing {
+        None
+    } else {
+        std::fs::read_to_string(&bp_file).ok()
+    };
+    if let Some(text) = breakpoint_text {
         let lines: Vec<usize> = text.lines().filter_map(|l| l.trim().parse().ok()).collect();
         if !lines.is_empty() {
             interp.set_breakpoints(lines);

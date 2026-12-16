@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub const TARGETS: [&str; 2] = ["linux-x86_64", "windows-x86_64"];
 
-fn target(name: Option<&str>) -> Result<Target, String> {
+pub(crate) fn target(name: Option<&str>) -> Result<Target, String> {
     match name {
         Some("linux-x86_64") => Ok(Target::LinuxX64),
         Some("windows-x86_64") => Ok(Target::WindowsX64),
@@ -20,17 +20,21 @@ fn target(name: Option<&str>) -> Result<Target, String> {
     }
 }
 
-fn artifact(file: &Path, target: Target) -> Result<Vec<u8>, String> {
+pub(crate) fn config(file: &Path, target: Target) -> Result<ConfigTarget<'static>, String> {
     if !matches!(
         file.extension().and_then(OsStr::to_str),
         Some("mika" | "crs")
     ) {
         return Err("native compilation expects .mika (or legacy .crs) source".into());
     }
-    let config = match target {
+    Ok(match target {
         Target::LinuxX64 => ConfigTarget::new("linux", "x86_64", "unix", "native"),
         Target::WindowsX64 => ConfigTarget::new("windows", "x86_64", "windows", "native"),
-    };
+    })
+}
+
+fn artifact(file: &Path, target: Target) -> Result<Vec<u8>, String> {
+    let config = config(file, target)?;
     let resolved = crate::loader::resolve_native_source(file, config)?;
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());

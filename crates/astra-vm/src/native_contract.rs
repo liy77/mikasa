@@ -134,6 +134,70 @@ struct Signature {
     span: Span,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct Contract {
+    params: Vec<Bounds>,
+    result: Bounds,
+    effect: Option<Effect>,
+}
+
+impl Signature {
+    fn contract(&self) -> Contract {
+        Contract {
+            params: self.params.clone(),
+            result: self.result,
+            effect: self.effect,
+        }
+    }
+
+    fn matches(&self, key: &Contract) -> bool {
+        self.params == key.params && self.result == key.result && self.effect == key.effect
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ProofCache {
+    entries: HashMap<String, Proof>,
+}
+
+#[derive(Default, Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ProofStats {
+    pub(crate) reused: usize,
+    pub(crate) checked: usize,
+}
+
+struct Proof {
+    params: Vec<mikasa_syntax::program::Param>,
+    original: Block,
+    // When lowering changed bindings (e.g. a lexical loan), replay the
+    // checked body only for a byte-identical AST key. For unchanged bodies
+    // don't copy the body back at all.
+    lowered: Option<(Vec<u8>, Block)>,
+    key: Contract,
+    deps: Vec<(String, Contract)>,
+    output: bool,
+}
+
+impl Proof {
+    fn valid(
+        &self,
+        params: &[mikasa_syntax::program::Param],
+        body: &Block,
+        sig: &Signature,
+        functions: &HashMap<String, Signature>,
+    ) -> bool {
+        self.params == params
+            && self.original == *body
+            && sig.matches(&self.key)
+            && self.deps.iter().all(|(name, contract)| {
+                functions.get(name).is_some_and(|sig| sig.matches(contract))
+            })
+            && self.lowered.as_ref().is_none_or(|(bytes, _)| {
+                bincode::serialize(body).is_ok_and(|current| current == *bytes)
+            })
+    }
+}
+
 fn is_output(name: &str) -> bool {
     matches!(name, "print" | "println" | "eprint" | "eprintln")
 }
@@ -144,7 +208,15 @@ pub fn prepare(input: &Program) -> Check<Program> {
     prepare_owned(input.clone())
 }
 
-pub(crate) fn prepare_owned(mut program: Program) -> Check<Program> {
+pub(crate) fn prepare_owned(program: Program) -> Check<Program> {
+    prepare_with_cache(program, None, &mut ProofStats::default())
+}
+
+pub(crate) fn prepare_with_cache(
+    mut program: Program,
+    mut cache: Option<&mut ProofCache>,
+    stats: &mut ProofStats,
+) -> Check<Program> {
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
     }
@@ -189,6 +261,9 @@ pub(crate) fn prepare_owned(mut program: Program) -> Check<Program> {
         }
     }
 
+    if let Some(cache) = cache.as_mut() {
+        cache.entries.retain(|name, _| functions.contains_key(name));
+    }
     let mut callers: HashMap<String, Vec<String>> = HashMap::new();
     let mut work = VecDeque::new();
     let mut top = Checker::new(&functions, Bounds::ANY);
@@ -198,6 +273,28 @@ pub(crate) fn prepare_owned(mut program: Program) -> Check<Program> {
                 name, params, body, ..
             } => {
                 let sig = &functions[name];
+                if let Some(proof) = cache
+                    .as_ref()
+                    .and_then(|cache| cache.entries.get(name))
+                    .filter(|proof| proof.valid(params, body, sig, &functions))
+                {
+                    stats.reused += 1;
+                    if let Some((_, lowered)) = &proof.lowered {
+                        body.clone_from(lowered);
+                    }
+                    if proof.output || sig.effect == Some(Effect::Io) {
+                        work.push_back(name.clone());
+                    }
+                    for (called, _) in &proof.deps {
+                        callers
+                            .entry(called.clone())
+                            .or_default()
+                            .push(name.clone());
+                    }
+                    continue;
+                }
+                stats.checked += 1;
+                let original = cache.is_some().then(|| body.clone());
                 let mut check = Checker::new(&functions, sig.result);
                 for (param, &bound) in params.iter().zip(&sig.params) {
                     if check.local(&param.name).is_some() {
@@ -214,6 +311,33 @@ pub(crate) fn prepare_owned(mut program: Program) -> Check<Program> {
                 }
                 if check.output || sig.effect == Some(Effect::Io) {
                     work.push_back(name.clone());
+                }
+                if let (Some(cache), Some(original)) = (cache.as_mut(), original) {
+                    let lowered = if original == *body {
+                        Some(None)
+                    } else {
+                        bincode::serialize(&original)
+                            .ok()
+                            .map(|bytes| Some((bytes, body.clone())))
+                    };
+                    if let Some(lowered) = lowered {
+                        let deps = check
+                            .calls
+                            .iter()
+                            .map(|called| (called.clone(), functions[called].contract()))
+                            .collect();
+                        cache.entries.insert(
+                            name.clone(),
+                            Proof {
+                                params: params.clone(),
+                                original,
+                                lowered,
+                                key: sig.contract(),
+                                deps,
+                                output: check.output,
+                            },
+                        );
+                    }
                 }
                 for called in check.calls {
                     callers.entry(called).or_default().push(name.clone());

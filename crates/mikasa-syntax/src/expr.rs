@@ -417,6 +417,28 @@ pub fn parse_expr(source: &str) -> (Option<Expr>, Vec<ParseError>) {
     (e, p.errors)
 }
 
+/// Parse a single expression from an already validated const-expression
+/// token stream. Unlike the forgiving embedded parser, require full input
+/// consumption, so malformed source cannot fold a valid prefix.
+pub(crate) fn parse_complete_expr(tokens: &[Token]) -> Result<Expr, ParseError> {
+    let mut p = Parser::from_tokens(tokens);
+    p.allow_macros = false;
+    let expression = p.parse_expr_bp(0);
+    if !p.errors.is_empty() {
+        return Err(p.errors.remove(0));
+    }
+    if p.pos != p.toks.len() {
+        return Err(ParseError {
+            span: p.cur_span(),
+            message: "unexpected trailing token in comptime expression".into(),
+        });
+    }
+    expression.ok_or_else(|| ParseError {
+        span: p.cur_span(),
+        message: "expected a single comptime expression".into(),
+    })
+}
+
 /// Parse a statement block body (`stmt; stmt; tail`) without surrounding
 /// braces. Useful for handler bodies and view-function bodies.
 pub fn parse_stmts(source: &str) -> (Block, Vec<ParseError>) {
@@ -469,6 +491,7 @@ struct Parser<'a> {
     /// `{` opens the block body, not a struct. Mirrors Rust's restriction.
     no_struct: bool,
     check_effects: bool,
+    allow_macros: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -493,6 +516,7 @@ impl<'a> Parser<'a> {
             errors: Vec::new(),
             no_struct: false,
             check_effects: false,
+            allow_macros: true,
         }
     }
 
@@ -597,7 +621,7 @@ impl<'a> Parser<'a> {
                     // Macro invocation: `name!(...)` / `name![...]` / `name!{...}`
                     // only when the `!` is immediately followed by a bracket.
                     let after = self.toks.get(self.pos + 1).map(|t| t.value.as_str());
-                    if matches!(after, Some("(") | Some("[") | Some("{")) {
+                    if self.allow_macros && matches!(after, Some("(") | Some("[") | Some("{")) {
                         let opaque_macro = self.check_effects
                             && !matches!(&lhs.kind, ExprKind::Ident(n) if crate::capabilities::tracked_macro(n));
                         let start = lhs.span;
@@ -966,7 +990,7 @@ impl<'a> Parser<'a> {
                     // prefix parser only folds a postfix `!` onto a callee it
                     // already parsed; a bare statement (`println!("x")`) lands
                     // here with the name still unconsumed. Treat it as a call.
-                    if self.pos > 0 {
+                    if self.allow_macros && self.pos > 0 {
                         let prev = self.toks[self.pos - 1];
                         if matches!(
                             prev.kind,
@@ -1654,7 +1678,7 @@ impl<'a> Parser<'a> {
                 // parser reads a leading `!` as negation, so `println!("x")`
                 // has to be recognised here, before it falls through.
                 Some("!")
-                    if self.pos > 0
+                    if self.allow_macros && self.pos > 0
                         && matches!(
                             self.toks[self.pos - 1].kind,
                             TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type

@@ -80,6 +80,16 @@ fn expand_rec<'src>(
 /// Resolve `raw` relative to `base_dir`. Accepts `foo`, `foo.mika`, `./foo.mika`,
 /// `subdir/foo.mika`. Prefers `.mika`, then legacy `.crs`.
 pub fn resolve_import_path(base_dir: &Path, raw: &str) -> Result<PathBuf, String> {
+    resolve_import_path_with_probe(base_dir, raw, Path::is_file)
+}
+
+/// Like [resolve_import_path], but lets a watcher record even the missing
+/// candidates that affect resolution order.
+pub fn resolve_import_path_with_probe(
+    base_dir: &Path,
+    raw: &str,
+    mut is_file: impl FnMut(&Path) -> bool,
+) -> Result<PathBuf, String> {
     let raw = raw.trim().trim_matches('"').trim_matches('\'').trim();
     if raw.is_empty() {
         return Err("import(\"\"): empty path".into());
@@ -90,14 +100,14 @@ pub fn resolve_import_path(base_dir: &Path, raw: &str) -> Result<PathBuf, String
         ));
     }
     let p = base_dir.join(raw.trim_start_matches("./"));
-    if p.is_file() {
+    if is_file(&p) {
         return Ok(p);
     }
     // Bare stem → try source extensions.
     if p.extension().is_none() {
         for ext in crate::ext::SOURCE_EXTS {
             let candidate = p.with_extension(ext);
-            if candidate.is_file() {
+            if is_file(&candidate) {
                 return Ok(candidate);
             }
         }
@@ -105,7 +115,7 @@ pub fn resolve_import_path(base_dir: &Path, raw: &str) -> Result<PathBuf, String
     // Wrong/missing extension: still try swapping to a source ext.
     for ext in crate::ext::SOURCE_EXTS {
         let candidate = p.with_extension(ext);
-        if candidate.is_file() {
+        if is_file(&candidate) {
             return Ok(candidate);
         }
     }

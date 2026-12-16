@@ -21,6 +21,7 @@
 pub mod analyze;
 pub mod ast;
 pub mod capabilities;
+pub mod comptime;
 pub mod config;
 pub mod expr;
 pub mod ext;

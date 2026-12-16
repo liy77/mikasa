@@ -12,6 +12,7 @@
 //! with user types.
 
 use crate::error::RuntimeError;
+use crate::test_services::TestServices;
 use crate::value::Value;
 use mikasa_syntax::ast::Span;
 use std::cell::RefCell;
@@ -58,7 +59,16 @@ fn unix_nanos() -> i64 {
 pub fn call_path(
     segments: &[String],
     args: &[Value],
-    _span: Span,
+    span: Span,
+) -> Option<Result<Value, RuntimeError>> {
+    call_path_with_services(segments, args, span, None)
+}
+
+pub(crate) fn call_path_with_services(
+    segments: &[String],
+    args: &[Value],
+    span: Span,
+    services: Option<&mut TestServices>,
 ) -> Option<Result<Value, RuntimeError>> {
     let segs: Vec<&str> = segments.iter().map(|s| s.as_str()).collect();
     let r: Value = match segs.as_slice() {
@@ -87,7 +97,13 @@ pub fn call_path(
             if let Some(Value::Struct { name, fields }) = args.first() {
                 if name == "__Duration" {
                     let ns = int_of(&fields.borrow().get("nanos").cloned());
-                    std::thread::sleep(std::time::Duration::from_nanos(ns.max(0) as u64));
+                    if let Some(test) = services {
+                        if let Err(err) = test.advance(i128::from(ns)) {
+                            return Some(Err(RuntimeError::new(err, span)));
+                        }
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_nanos(ns.max(0) as u64));
+                    }
                 }
             }
             Value::Unit
@@ -100,7 +116,15 @@ pub fn call_path(
             )
         }
         ["std", "time", "SystemTime", "now"] => {
-            handle("__Instant", vec![("nanos", Value::Int(unix_nanos()))])
+            let ns = if let Some(test) = services {
+                match test.wall(1) {
+                    Ok(ns) => ns,
+                    Err(err) => return Some(Err(RuntimeError::new(err, span))),
+                }
+            } else {
+                unix_nanos()
+            };
+            handle("__Instant", vec![("nanos", Value::Int(ns))])
         }
 
         ["std", "env", "var"] => match std::env::var(str_of(args.first())) {
@@ -125,14 +149,40 @@ pub fn call_path(
             handle("__Path", vec![("path", Value::Str(str_of(args.first())))])
         }
 
-        ["std", "fs", "read_to_string"] => match std::fs::read_to_string(str_of(args.first())) {
-            Ok(s) => Value::ok(Value::Str(s)),
-            Err(e) => Value::err(Value::Str(e.to_string())),
-        },
-        ["std", "fs", "write"] => match std::fs::write(str_of(args.first()), str_of(args.get(1))) {
-            Ok(_) => Value::ok(Value::Unit),
-            Err(e) => Value::err(Value::Str(e.to_string())),
-        },
+        ["std", "fs", "read_to_string"] => {
+            let path = str_of(args.first());
+            let result = if let Some(test) = services {
+                test.text(&path)
+            } else {
+                std::fs::read_to_string(path).map_err(|e| e.to_string())
+            };
+            match result {
+                Ok(s) => Value::ok(Value::Str(s)),
+                Err(e) => Value::err(Value::Str(e)),
+            }
+        }
+        ["std", "fs", "write"] => {
+            let path = str_of(args.first());
+            let data = str_of(args.get(1));
+            let result = if let Some(test) = services {
+                test.write(&path, data.as_bytes(), false)
+            } else {
+                std::fs::write(path, data).map_err(|e| e.to_string())
+            };
+            match result {
+                Ok(()) => Value::ok(Value::Unit),
+                Err(e) => Value::err(Value::Str(e)),
+            }
+        }
+        ["std", "fs" | "time" | "path" | "thread", ..] if services.is_some() => {
+            return Some(Err(RuntimeError::new(
+                format!(
+                    "{} is not available with test services",
+                    segments.join("::")
+                ),
+                span,
+            )));
+        }
         _ => return None,
     };
     Some(Ok(r))
@@ -155,21 +205,40 @@ pub fn call_method(
     recv: &Value,
     name: &str,
     args: &[Value],
-    _span: Span,
+    span: Span,
+) -> Option<Result<Value, RuntimeError>> {
+    call_method_with_services(recv, name, args, span, None)
+}
+
+pub(crate) fn call_method_with_services(
+    recv: &Value,
+    name: &str,
+    args: &[Value],
+    span: Span,
+    services: Option<&TestServices>,
 ) -> Option<Result<Value, RuntimeError>> {
     let Value::Struct { name: ty, fields } = recv else {
         return None;
     };
     let get = |k: &str| fields.borrow().get(k).cloned();
     let r: Value = match (ty.as_str(), name) {
-        ("__Path", "exists") => {
-            Value::Bool(std::path::Path::new(&str_of(get("path").as_ref())).exists())
-        }
-        ("__Path", "is_file") => {
-            Value::Bool(std::path::Path::new(&str_of(get("path").as_ref())).is_file())
-        }
-        ("__Path", "is_dir") => {
-            Value::Bool(std::path::Path::new(&str_of(get("path").as_ref())).is_dir())
+        ("__Path", "exists" | "is_file" | "is_dir") => {
+            let text = str_of(get("path").as_ref());
+            let matched = if let Some(test) = services {
+                match name {
+                    "exists" => test.exists(&text),
+                    "is_file" => test.is_file(&text),
+                    _ => test.is_dir(&text),
+                }
+            } else {
+                let path = std::path::Path::new(&text);
+                match name {
+                    "exists" => path.exists(),
+                    "is_file" => path.is_file(),
+                    _ => path.is_dir(),
+                }
+            };
+            Value::Bool(matched)
         }
 
         ("__Instant", "duration_since") => {
@@ -182,14 +251,22 @@ pub fn call_method(
             };
             Value::ok(handle(
                 "__Duration",
-                vec![("nanos", Value::Int((me - other).max(0)))],
+                vec![("nanos", Value::Int(me.saturating_sub(other).max(0)))],
             ))
         }
         ("__Instant", "elapsed") => {
             let me = int_of(&get("nanos"));
+            let latest = if let Some(test) = services {
+                match test.wall(1) {
+                    Ok(ns) => ns,
+                    Err(err) => return Some(Err(RuntimeError::new(err, span))),
+                }
+            } else {
+                unix_nanos()
+            };
             Value::ok(handle(
                 "__Duration",
-                vec![("nanos", Value::Int((unix_nanos() - me).max(0)))],
+                vec![("nanos", Value::Int(latest.saturating_sub(me).max(0)))],
             ))
         }
         ("__Duration", "as_nanos") => Value::Int(int_of(&get("nanos"))),

@@ -52,6 +52,8 @@ pub struct Interpreter {
     wasm: HashMap<String, Rc<RefCell<crate::wasm::WasmRuntime>>>,
     globals: Option<Rc<RefCell<Env>>>,
     out: Sink,
+    /// Overrides only the test-covered services, for this interpreter.
+    test_services: Option<crate::test_services::TestServices>,
     /// `defer` bodies registered in the scopes currently executing, outermost
     /// first. Each frame is one scope; within a frame, later entries run
     /// first (LIFO). A scope pushes a frame on entry and drains it — running
@@ -102,6 +104,21 @@ impl Interpreter {
             out: Sink::Buffer(buf),
             ..Self::default()
         }
+    }
+
+    /// Use an isolated virtual filesystem and clock for subsequent calls.
+    /// The state survives `run_program` calls until explicitly replaced/taken.
+    pub fn set_test_services(&mut self, services: crate::test_services::TestServices) {
+        self.test_services = Some(services);
+    }
+
+    pub fn test_services(&self) -> Option<&crate::test_services::TestServices> {
+        self.test_services.as_ref()
+    }
+
+    /// Return the virtual state and restore the standard host services.
+    pub fn take_test_services(&mut self) -> Option<crate::test_services::TestServices> {
+        self.test_services.take()
     }
 
     /// Pause on these 1-based source lines. A line only pauses once per
@@ -931,6 +948,17 @@ impl Interpreter {
                         let name = name.clone();
                         // Imported stdlib function?
                         if let Some(module) = self.imports.get(&name).cloned() {
+                            if let Some(services) = &mut self.test_services {
+                                if let Some(res) = crate::stdlib::dispatch_scoped(
+                                    services,
+                                    module.trim_matches(['\'', '"']),
+                                    &name,
+                                    &arg_vals,
+                                    expr.span,
+                                ) {
+                                    return res;
+                                }
+                            }
                             if let Some(res) =
                                 crate::stdlib::dispatch(&module, &name, &arg_vals, expr.span)
                             {
@@ -1395,7 +1423,13 @@ impl Interpreter {
             return res;
         }
         // Native std handle methods (`__Path.exists()`, `__Duration.as_millis()`…).
-        if let Some(res) = crate::intrinsics::call_method(&recv, name, &args, span) {
+        if let Some(res) = crate::intrinsics::call_method_with_services(
+            &recv,
+            name,
+            &args,
+            span,
+            self.test_services.as_ref(),
+        ) {
             return res;
         }
         if let Value::Struct { name: ty, .. } = &recv {
@@ -1417,8 +1451,18 @@ impl Interpreter {
         span: mikasa_syntax::ast::Span,
     ) -> Result<Value, RuntimeError> {
         // Native `std::...` / `String::new` / `Vec::new` intrinsics first.
-        if let Some(res) = crate::intrinsics::call_path(segments, &args, span) {
+        if let Some(res) = crate::intrinsics::call_path_with_services(
+            segments,
+            &args,
+            span,
+            self.test_services.as_mut(),
+        ) {
             return res;
+        }
+        if let ([module, name], Some(services)) = (segments, self.test_services.as_mut()) {
+            if let Some(res) = crate::stdlib::dispatch_scoped(services, module, name, &args, span) {
+                return res;
+            }
         }
         if segments.len() == 2 && segments[0] == "reflect" && segments[1] == "of" {
             return match args.as_slice() {

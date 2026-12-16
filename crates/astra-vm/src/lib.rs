@@ -15,5 +15,7 @@ pub mod reflect;
 pub mod script_args;
 pub mod stdlib;
 pub mod stdlib_ext;
+pub mod test_services;
 pub mod value;
 pub mod wasm;
+pub mod watch;

@@ -110,6 +110,8 @@ See [capability contracts](./docs/blood-inspiracao.md) for the shared
 `#[needs(...)]` checker and the native integer backend optimizations.
 See [Cargo library imports](./docs/astra-cargo-bridge.md) for the same explicit
 Rust package from the transpiler and the Astra VM.
+See [Astra developer tools](./docs/astra-dev-tools.md) for incremental
+`astra watch`, deterministic `astra test`, and bounded `comptime(...)`.
 
 <p align="center">
     <img src="./assets/astra-logo.png" width="180" alt="Astra" />

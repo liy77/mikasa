@@ -1,0 +1,384 @@
+//! Live native source checks. The import loader records the complete selected
+//! graph, including failed lookup candidates. A session keeps function proof
+//! summaries in RAM and rechecks the program-level effect graph and x86-64
+//! lowering after every input edit; it never publishes code or runs imports.
+#![forbid(unsafe_code)]
+
+use crate::{
+    loader, native, native_cli,
+    native_contract::{self, ProofCache, ProofStats},
+};
+use std::{
+    collections::HashMap,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+#[derive(Default)]
+pub(crate) struct WatchFiles {
+    reads: HashMap<PathBuf, Vec<u8>>,
+    probes: HashMap<PathBuf, bool>,
+    canonical: HashMap<PathBuf, Option<PathBuf>>,
+    unstable: bool,
+}
+
+impl WatchFiles {
+    pub(crate) fn observe_read(&mut self, path: &Path, bytes: &[u8]) {
+        if let Some(old) = self.reads.insert(path.to_owned(), bytes.to_vec()) {
+            self.unstable |= old != bytes;
+        }
+    }
+
+    pub(crate) fn probe(&mut self, path: &Path) -> bool {
+        let observed = path.is_file();
+        if let Some(old) = self.probes.insert(path.to_owned(), observed) {
+            self.unstable |= old != observed;
+        }
+        observed
+    }
+
+    pub(crate) fn canonical(&mut self, path: &Path) -> Option<PathBuf> {
+        let observed = path.canonicalize().ok();
+        if let Some(old) = self.canonical.insert(path.to_owned(), observed.clone()) {
+            self.unstable |= old != observed;
+        }
+        observed
+    }
+
+    fn current(&self) -> bool {
+        !self.unstable
+            && self.probes.iter().all(|(p, &old)| p.is_file() == old)
+            && self
+                .canonical
+                .iter()
+                .all(|(p, old)| p.canonicalize().ok() == *old)
+            && self
+                .reads
+                .iter()
+                .all(|(p, old)| std::fs::read(p).is_ok_and(|now| now == *old))
+    }
+}
+
+struct Session<'a> {
+    file: &'a Path,
+    target: native::Target,
+    config: mikasa_syntax::config::ConfigTarget<'static>,
+    cache: ProofCache,
+    snapshot: Option<WatchFiles>,
+}
+
+impl<'a> Session<'a> {
+    fn new(file: &'a Path, name: Option<&str>) -> Result<Self, String> {
+        let target = native_cli::target(name)?;
+        Ok(Self {
+            file,
+            target,
+            config: native_cli::config(file, target)?,
+            cache: ProofCache::default(),
+            snapshot: None,
+        })
+    }
+
+    fn poll(&mut self) -> Option<(Result<(), String>, ProofStats)> {
+        if self.snapshot.as_ref().is_some_and(WatchFiles::current) {
+            return None;
+        }
+        self.snapshot = None;
+        let mut stats = ProofStats::default();
+        let result = self.refresh(&mut stats);
+        Some((result, stats))
+    }
+
+    fn refresh(&mut self, stats: &mut ProofStats) -> Result<(), String> {
+        let (resolved, snapshot) = loader::resolve_watched_native_source(self.file, self.config)?;
+        self.snapshot = Some(snapshot);
+        if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
+            return Err(
+                "Rust and WebAssembly imports are not supported by the native backend".into(),
+            );
+        }
+        let checked =
+            native_contract::prepare_with_cache(resolved.program, Some(&mut self.cache), stats)?;
+        native::compile_checked(&checked, self.target).map(|_| ())
+    }
+}
+
+/// Check now (with `once`) or keep checking saved source changes until
+/// interrupted. The interval affects only polling, not checker semantics.
+pub fn run(
+    file: &Path,
+    target: Option<&str>,
+    interval: Duration,
+    once: bool,
+) -> Result<(), String> {
+    let mut session = Session::new(file, target)?;
+    if once {
+        let (result, stats) = session.poll().expect("initial watch check is not cached");
+        result?;
+        report(stats)?;
+        return Ok(());
+    }
+    let interval = interval.max(Duration::from_millis(25));
+    let mut last_error = None;
+    loop {
+        if let Some((result, stats)) = session.poll() {
+            match result {
+                Ok(()) => {
+                    last_error = None;
+                    report(stats)?;
+                }
+                Err(error) => {
+                    if last_error.as_ref() != Some(&error) {
+                        eprintln!("astra watch: {error}");
+                    }
+                    last_error = Some(error);
+                }
+            }
+        }
+        std::thread::sleep(interval);
+    }
+}
+
+fn report(stats: ProofStats) -> Result<(), String> {
+    let mut out = io::stdout().lock();
+    writeln!(
+        out,
+        "astra watch: ok ({} function proofs reused, {} checked)",
+        stats.reused, stats.checked
+    )
+    .and_then(|()| out.flush())
+    .map_err(|err| format!("could not report watch status: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            loop {
+                let dir = std::env::temp_dir().join(format!(
+                    "astra-watch-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match std::fs::create_dir(&dir) {
+                    Ok(()) => return Self(dir),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("create fixture: {e}"),
+                }
+            }
+        }
+
+        fn write(&self, path: &str, source: &str) -> PathBuf {
+            let out = self.0.join(path);
+            std::fs::write(&out, source).unwrap();
+            out
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn success(session: &mut Session<'_>) -> ProofStats {
+        let (status, stats) = session.poll().expect("an input changed");
+        status.unwrap();
+        stats
+    }
+
+    #[test]
+    fn a_same_length_dependency_edit_reuses_unchanged_functions_and_loan_lowering() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            r#"import { helper } from helper
+func int keep() {
+    mut value = 1
+    a = &mut value;
+    *a += 1;
+    return *a
+}
+func main() { println(keep() + helper()) }
+"#,
+        );
+        dir.write("helper.mika", "func int helper() { return 2 }");
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        assert_eq!(
+            success(&mut session),
+            ProofStats {
+                checked: 3,
+                reused: 0
+            }
+        );
+        assert!(session.poll().is_none());
+        dir.write("helper.mika", "func int helper() { return 3 }");
+        assert_eq!(
+            success(&mut session),
+            ProofStats {
+                checked: 1,
+                reused: 2
+            }
+        );
+        assert!(session.poll().is_none());
+    }
+
+    #[test]
+    fn changed_callee_contract_invalidates_its_direct_callers() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            r#"import("helper.mika")
+func int confirm(x: Positive) { return x }
+func int route() { return confirm(helper()) }
+func main() { println(route()) }
+"#,
+        );
+        dir.write("helper.mika", "func Positive helper() { return 1 }");
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        assert_eq!(success(&mut session).checked, 4);
+        dir.write("helper.mika", "func int helper() { return 0 }");
+        let (result, stats) = session.poll().unwrap();
+        assert!(result.unwrap_err().contains("cannot prove argument"));
+        assert!(stats.checked >= 2, "{stats:?}");
+        dir.write("helper.mika", "func Positive helper() { return 2 }");
+        assert_eq!(success(&mut session).checked, 1);
+    }
+
+    #[test]
+    fn uncached_global_effect_propagation_catches_changes_behind_cached_callers() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            r#"import("helper.mika")
+func Pure<int> outer() { return inner() }
+func int inner() { return helper() }
+func main() { println(outer()) }
+"#,
+        );
+        dir.write("helper.mika", "func int helper() { return 2 }");
+        let mut session = Session::new(&root, Some("windows-x86_64")).unwrap();
+        assert_eq!(success(&mut session).checked, 4);
+        dir.write("helper.mika", "func int helper() { println(0); return 2 }");
+        let (result, stats) = session.poll().unwrap();
+        assert!(result.unwrap_err().contains("Pure function `outer`"));
+        assert_eq!(
+            stats,
+            ProofStats {
+                checked: 1,
+                reused: 3
+            }
+        );
+    }
+
+    #[test]
+    fn a_new_file_can_win_a_previously_missing_lookup() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            "import { helper } from helper\nfunc main() { println(helper()) }",
+        );
+        dir.write("helper.crs", "func int helper() { return 2 }");
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        success(&mut session);
+        let preferred = dir.write("helper.mika", "func bool helper() { return 2 }");
+        assert!(session
+            .poll()
+            .unwrap()
+            .0
+            .unwrap_err()
+            .contains("return value"));
+        std::fs::remove_file(preferred).unwrap();
+        success(&mut session);
+        let foreign = dir.write("helper.rs", "pub fn helper() -> i64 { 2 }");
+        assert!(session
+            .poll()
+            .unwrap()
+            .0
+            .unwrap_err()
+            .contains("Rust and WebAssembly"));
+        std::fs::remove_file(foreign).unwrap();
+        success(&mut session);
+    }
+
+    #[test]
+    fn watch_recovers_from_a_missing_import_and_observes_only_selected_sources() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            r#"#[config(unix)]
+import("later.mika")
+#[config(windows)]
+import("inactive.mika")
+func main() { println(chosen()) }
+"#,
+        );
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        assert!(session
+            .poll()
+            .unwrap()
+            .0
+            .unwrap_err()
+            .contains("later.mika"));
+        dir.write("inactive.mika", "not valid Mikasa!");
+        dir.write("later.mika", "func int chosen() { return 7 }");
+        success(&mut session);
+        dir.write("inactive.mika", "still not valid");
+        assert!(session.poll().is_none());
+        dir.write("later.mika", "func int chosen() { return 8 }");
+        assert_eq!(
+            success(&mut session),
+            ProofStats {
+                checked: 1,
+                reused: 1
+            }
+        );
+    }
+
+    #[test]
+    fn dynamic_import_probe_recognizes_a_new_preferred_file() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            "import(\"value\")\nfunc main() { println(answer()) }",
+        );
+        dir.write("value.crs", "func int answer() { return 2 }");
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        success(&mut session);
+        let mika = dir.write("value.mika", "func bool answer() { return 2 }");
+        assert!(session.poll().unwrap().0.is_err());
+        std::fs::remove_file(mika).unwrap();
+        success(&mut session);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retargeted_symlink_invalidates_even_if_contents_are_unchanged() {
+        let dir = Fixture::new();
+        let root = dir.write(
+            "app.mika",
+            "import(\"path.mika\")\nimport(\"first.mika\")\nfunc main() { println(answer()) }",
+        );
+        let first = dir.write("first.mika", "func int answer() { return 2 }");
+        let second = dir.write("second.mika", "func int answer() { return 2 }");
+        let link = dir.0.join("path.mika");
+        std::os::unix::fs::symlink(first, &link).unwrap();
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        success(&mut session);
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(second, &link).unwrap();
+        assert!(session
+            .poll()
+            .unwrap()
+            .0
+            .unwrap_err()
+            .contains("duplicate function"));
+    }
+}

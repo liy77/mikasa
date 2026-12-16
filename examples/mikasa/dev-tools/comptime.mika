@@ -1,0 +1,9 @@
+#[needs()]
+func int number() {
+    return comptime((9 * 5) - 3)
+}
+
+func main() {
+    println(number())
+    println(comptime(true && (2 < 3)))
+}

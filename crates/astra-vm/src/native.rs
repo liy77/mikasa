@@ -46,7 +46,11 @@ pub fn compile_owned(program: Program, target: Target) -> Result<Vec<u8>, String
         ));
     }
     let checked = crate::native_contract::prepare_owned(program)?;
-    Compiler::new(target).build(&checked, target)
+    compile_checked(&checked, target)
+}
+
+pub(crate) fn compile_checked(program: &Program, target: Target) -> Result<Vec<u8>, String> {
+    Compiler::new(target).build(program, target)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

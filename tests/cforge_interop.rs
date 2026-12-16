@@ -229,3 +229,77 @@ func main() { hello(); }
     let msg = String::from_utf8_lossy(&err.stderr);
     assert!(msg.contains("io"), "{msg}");
 }
+
+#[test]
+fn comptime_agrees_through_transpiler_vm_and_native() {
+    let f = Fixture::new();
+    f.put(
+        "leaf.mika",
+        r#"
+#[config(all(backend = "rust", backend = "vm"))]
+func int dead() { return comptime(1 / 0); }
+#[needs()]
+func int answer() { return comptime(6 * 7); }
+"#,
+    );
+    f.put(
+        "main.mika",
+        r#"
+import("leaf.mika");
+func main() { println(answer()); println(comptime(!false && (1 < 2))); }
+"#,
+    );
+    success(f.mikasa(&["check", "main.mika"]));
+    success(f.mikasa(&["build", "main.mika"]));
+    let expected = "42\ntrue";
+    assert_eq!(
+        success(f.cargo_run("dist/rust"))
+            .trim()
+            .replace("\r\n", "\n"),
+        expected
+    );
+    assert_eq!(
+        success(f.mikasa(&["vm", "run", "main.mika"]))
+            .trim()
+            .replace("\r\n", "\n"),
+        expected
+    );
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    {
+        let executable = if cfg!(windows) {
+            "comptime.exe"
+        } else {
+            "comptime.out"
+        };
+        success(f.mikasa(&["vm", "build", "main.mika", "--native", "-o", executable]));
+        assert_eq!(
+            success(Command::new(f.0.join(executable)).output().unwrap())
+                .trim()
+                .replace("\r\n", "\n"),
+            expected
+        );
+    }
+}
+
+#[test]
+fn bad_comptime_in_an_active_import_is_rejected_before_codegen() {
+    let f = Fixture::new();
+    f.put("main.mika", "import(\"leaf.mika\");\nfunc main() {}\n");
+    f.put("leaf.mika", "func int bad() { return comptime(1 / 0); }\n");
+    for args in [
+        &["check", "main.mika"][..],
+        &["build", "main.mika"],
+        &["vm", "run", "main.mika"],
+    ] {
+        let out = f.mikasa(args);
+        assert!(!out.status.success(), "{args:?}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("comptime"),
+            "{out:?}"
+        );
+    }
+    assert!(!f.0.join("dist/rust/src/main.rs").exists());
+}
