@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Mikasa tools for editing, checking, watching and testing source.">
   <title>Developer tools | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/tooling/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -54,18 +58,18 @@
       <p class="lead">Use source diagnostics early, then verify the backend you plan to ship. Not every command runs the same checks.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#checks">Checks</a> <a href="#virtual-tests">Virtual test services</a> <a href="#editor">Editor setup</a></nav>
       <h2 id="checks">Format and check</h2>
-      <pre><code>mikasa format --check main.mika
-mikasa format --stdout main.mika
-mikasa check main.mika
-astra check --native main.mika</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">mikasa</span> format <span class="tok-property">--check</span> <span class="tok-string">main.mika</span>
+<span class="tok-function">mikasa</span> format <span class="tok-property">--stdout</span> <span class="tok-string">main.mika</span>
+<span class="tok-function">mikasa</span> <span class="tok-keyword">check</span> <span class="tok-string">main.mika</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">check</span> <span class="tok-property">--native</span> <span class="tok-string">main.mika</span></code></pre>
       <p><code>mikasa check</code> reports source diagnostics without compiling by default. Use <code>--deny-warnings</code> to reject warnings in CI. For Rust type and borrow checking, use <code>mikasa check --no-miri main.mika</code> with Cargo. <code>--miri</code> is the separate Rust/Miri verification path. <code>astra check --native</code> validates the native subset without producing an executable.</p>
       <h2 id="watch">Watch native source changes</h2>
-      <pre><code>astra watch main.mika
-astra watch main.mika --once --target linux-x86_64</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">watch</span> <span class="tok-string">main.mika</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">watch</span> <span class="tok-string">main.mika</span> <span class="tok-property">--once</span> <span class="tok-property">--target</span> linux-x86_64</code></pre>
       <p><code>watch</code> checks the native subset. It can reuse verified results for unchanged functions within a running session. Changing an import or signature can invalidate more results. It does not write an executable, link incrementally, or persist the cache between processes. Use <code>--once</code> in CI or <code>--interval-ms</code> to set the polling interval.</p>
       <h2 id="virtual-tests">Use virtual files and a deterministic clock</h2>
       <p>From the repository root, run the bundled fixture:</p>
-      <pre><code>astra test examples/mikasa/dev-tools/services.mika --time-ms 1700000000000 --file input.txt=examples/mikasa/dev-tools/input.txt</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">test</span> <span class="tok-string">examples/mikasa/dev-tools/services.mika</span> <span class="tok-property">--time-ms</span> <span class="tok-number">1700000000000</span> <span class="tok-property">--file</span> <span class="tok-string">input.txt=examples/mikasa/dev-tools/input.txt</span></code></pre>
       <p>The VM copies the named fixture into a virtual path. Writes are in memory, missing virtual files do not fall through to the host filesystem, and <code>sleep_ms</code> advances virtual time without sleeping. The example clock goes from <code>1700000000000</code> to <code>1700000000030</code>. This mode does not load Rust, Cargo, Wasm, or MocidaUI. It is not a general sandbox for untrusted code.</p>
       <h2 id="editor">Configure your editor</h2>
       <p>Put <code>mikasa-lsp</code> on <code>PATH</code> or set the VS Code extension’s <code>mikasa.serverPath</code> to the binary. The Mikasa language server provides diagnostics, completion, hover, symbols, go-to-definition, semantic highlighting, folding, and formatting. A <code>#[config]</code> diagnostic uses the local platform and the Rust backend selection.</p>

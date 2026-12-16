@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Install Mikasa and Astra, then run a first .mika program.">
   <title>Install &amp; quickstart | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/install/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -56,35 +60,35 @@
       <h2 id="release">Use a release</h2>
       <p>Open <a href="https://github.com/liy77/mikasa/releases">GitHub Releases</a> and choose an asset for your operating system and CPU, if available. Rename the binary to the command name, for example <code>mikasa-linux-x86_64</code> to <code>mikasa</code> or <code>mikasa-windows-x86_64.exe</code> to <code>mikasa.exe</code>. Repeat for Astra and the language server as needed.</p>
       <p>On Linux or macOS, make the files executable and place them in a directory on <code>PATH</code>. On Windows, put the <code>.exe</code> files in a directory on your user <code>Path</code> and open a fresh PowerShell window.</p>
-      <pre><code>mikasa --version
-astra --help</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">mikasa</span> <span class="tok-property">--version</span>
+<span class="tok-function">astra</span> <span class="tok-property">--help</span></code></pre>
       <p class="callout">An installed Astra runs plain Mikasa in the VM without invoking Rust or Cargo. Building the SDK from source, using the Rust backend, or compiling Rust interoperability code requires the appropriate Rust tools.</p>
       <h2 id="source">Build from source</h2>
       <p>Install Git and the stable Rust toolchain with <a href="https://rustup.rs/">rustup</a>. Clone the repository with its submodules:</p>
-      <pre id="source-commands"><code>git clone --recurse-submodules https://github.com/liy77/mikasa.git
-cd mikasa
-cargo build --locked --release -p mikasa -p astra-vm -p mikasa-lsp</code></pre>
-      <button type="button" hidden data-copy="#source-commands">Copy build commands</button>
+      <pre id="source-commands"><code data-lang="shell"><span class="tok-function">git</span> <span class="tok-keyword">clone</span> <span class="tok-property">--recurse-submodules</span> <span class="tok-string">https://github.com/liy77/mikasa.git</span>
+<span class="tok-function">cd</span> mikasa
+<span class="tok-function">cargo</span> <span class="tok-keyword">build</span> <span class="tok-property">--locked</span> <span class="tok-property">--release</span> <span class="tok-property">-p</span> mikasa <span class="tok-property">-p</span> astra-vm <span class="tok-property">-p</span> mikasa-lsp</code></pre>
+      <button class="copy-button" type="button" hidden data-copy="#source-commands">Copy build commands</button>
       <p>Find the binaries in <code>target/release/</code> (with <code>.exe</code> on Windows). Run them from there, or add that directory to <code>PATH</code>. To install them into Cargo’s bin directory instead:</p>
-      <pre><code>cargo install --locked --path . --bin mikasa
-cargo install --locked --path crates/astra-vm --bin astra
-cargo install --locked --path crates/mikasa-lsp --bin mikasa-lsp</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">cargo</span> <span class="tok-keyword">install</span> <span class="tok-property">--locked</span> <span class="tok-property">--path</span> . <span class="tok-property">--bin</span> mikasa
+<span class="tok-function">cargo</span> <span class="tok-keyword">install</span> <span class="tok-property">--locked</span> <span class="tok-property">--path</span> <span class="tok-string">crates/astra-vm</span> <span class="tok-property">--bin</span> astra
+<span class="tok-function">cargo</span> <span class="tok-keyword">install</span> <span class="tok-property">--locked</span> <span class="tok-property">--path</span> <span class="tok-string">crates/mikasa-lsp</span> <span class="tok-property">--bin</span> mikasa-lsp</code></pre>
       <h2 id="first-program">Run your first program</h2>
-      <pre><code>mkdir hello-mikasa
-cd hello-mikasa
-mikasa init</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">mkdir</span> hello-mikasa
+<span class="tok-function">cd</span> hello-mikasa
+<span class="tok-function">mikasa</span> <span class="tok-keyword">init</span></code></pre>
       <p>Replace the generated <code>main.mika</code> with this program:</p>
-      <pre id="first-source"><code>#[needs()]
-func int answer() {
-    return comptime(6 * 7)
+      <pre id="first-source"><code data-lang="mikasa"><span class="tok-keyword">#[needs</span>()]
+<span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">answer</span>() {
+    <span class="tok-keyword">return</span> <span class="tok-keyword">comptime</span>(<span class="tok-number">6</span> <span class="tok-operator">*</span> <span class="tok-number">7</span>)
 }
 
-#[needs(io)]
-func main() {
-    println(answer())
+<span class="tok-keyword">#[needs</span>(io)]
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    <span class="tok-function">println</span>(<span class="tok-function">answer</span>())
 }</code></pre>
-      <button type="button" hidden data-copy="#first-source">Copy Mikasa example</button>
-      <pre><code>astra run main.mika</code></pre>
+      <button class="copy-button" type="button" hidden data-copy="#first-source">Copy Mikasa example</button>
+      <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">run</span> <span class="tok-string">main.mika</span></code></pre>
       <p>Expected output: <code>42</code>. Use <code>mikasa run main.mika</code> to run through Cargo when Cargo is on <code>PATH</code>. For a VM artifact or standalone binary, see <a href="../backends/#run-and-build">run and build commands</a>.</p>
       <h2 id="troubleshooting">Troubleshooting</h2>
       <ul>

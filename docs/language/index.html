@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Mikasa functions, bindings, configuration, effects and compile-time expressions.">
   <title>Language | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/language/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -54,41 +58,41 @@
       <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
       <h2 id="functions">Functions, bindings, and ranges</h2>
-      <pre><code>func int sum_to(n: int) {
-    mut total = 0
-    for i in 1..n {
-        total += i
+      <pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">sum_to</span>(n: <span class="tok-constant">int</span>) {
+    <span class="tok-keyword">mut</span> total <span class="tok-operator">=</span> <span class="tok-number">0</span>
+    <span class="tok-keyword">for</span> i <span class="tok-keyword">in</span> <span class="tok-number">1</span><span class="tok-operator">..</span>n {
+        total <span class="tok-operator">+=</span> i
     }
-    return total
+    <span class="tok-keyword">return</span> total
 }
 
-func main() {
-    n = 5
-    println("Total: ${sum_to(n)}")
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    n <span class="tok-operator">=</span> <span class="tok-number">5</span>
+    <span class="tok-function">println</span>(<span class="tok-string">&quot;Total: ${sum_to(n)}&quot;</span>)
 }</code></pre>
       <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>, or <code>func name(parameters) -&gt; result_type</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
       <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build.</p>
       <h2 id="config">Select source with <code>#[config(...)]</code></h2>
-      <pre><code>#[config(windows)]
-func string platform() { return "Windows" }
+      <pre><code data-lang="mikasa"><span class="tok-keyword">#[config</span>(windows)]
+<span class="tok-keyword">func</span> <span class="tok-constant">string</span> <span class="tok-function">platform</span>() { <span class="tok-keyword">return</span> <span class="tok-string">&quot;Windows&quot;</span> }
 
-#[config(not(windows))]
-func string platform() { return "Other" }
+<span class="tok-keyword">#[config</span>(<span class="tok-keyword">not</span>(windows))]
+<span class="tok-keyword">func</span> <span class="tok-constant">string</span> <span class="tok-function">platform</span>() { <span class="tok-keyword">return</span> <span class="tok-string">&quot;Other&quot;</span> }
 
-func main() { println(platform()) }</code></pre>
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() { <span class="tok-function">println</span>(<span class="tok-function">platform</span>()) }</code></pre>
       <p>A condition selects the next top-level declaration or import. Unselected imports are skipped before lookup. Multiple annotations on one item must all pass. The available conditions include <code>target_os</code>, <code>target_arch</code>, <code>target_family</code>, and <code>backend</code> (<code>"vm"</code>, <code>"native"</code>, <code>"rust"</code>), plus the <code>unix</code> and <code>windows</code> shortcuts. Combine them with <code>all(...)</code>, <code>any(...)</code>, and <code>not(...)</code>.</p>
       <p>The VM selects the platform running Astra. Native and Rust builds use their requested target. An <code>.ast</code> file keeps the choices made when it was built, even when moved to another computer. See the <a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/config">platform-import example</a>.</p>
       <h2 id="needs">Bound host effects with <code>#[needs(...)]</code></h2>
-      <pre><code>#[needs()]
-func int next(n: int) { return n + 1 }
+      <pre><code data-lang="mikasa"><span class="tok-keyword">#[needs</span>()]
+<span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">next</span>(n: <span class="tok-constant">int</span>) { <span class="tok-keyword">return</span> n <span class="tok-operator">+</span> <span class="tok-number">1</span> }
 
-#[needs(io)]
-func main() { println(next(41)) }</code></pre>
+<span class="tok-keyword">#[needs</span>(io)]
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() { <span class="tok-function">println</span>(<span class="tok-function">next</span>(<span class="tok-number">41</span>)) }</code></pre>
       <p>In a checked function, <code>#[needs()]</code> allows no recognized host effects. <code>#[needs(io)]</code> allows textual I/O. Known capabilities are <code>io</code>, <code>fs</code>, <code>net</code>, <code>process</code>, <code>time</code>, and <code>env</code>. The checker walks supported direct calls and rejects unlisted effects or calls it cannot verify. Imported Rust functions and unrecognized dynamic calls are opaque in this context.</p>
       <p class="callout">Capabilities are opt-in compile-time contracts, not an operating-system sandbox. A capability does not make an operation available on a backend that does not implement it.</p>
       <h2 id="comptime">Evaluate constants with <code>comptime(expr)</code></h2>
-      <pre><code>func int answer() {
-    return comptime(6 * 7)
+      <pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">answer</span>() {
+    <span class="tok-keyword">return</span> <span class="tok-keyword">comptime</span>(<span class="tok-number">6</span> <span class="tok-operator">*</span> <span class="tok-number">7</span>)
 }</code></pre>
       <p>All three backends use the same bounded evaluator for scalar expressions over checked integers, booleans, and plain UTF-8 strings. It runs after configuration selection and before capability checking. It cannot call user functions, read files, or invoke Cargo. An unsupported expression, overflow, or invalid operation fails before execution. It is not a general metaprogramming interpreter.</p>
       <p><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">Browse language examples on GitHub</a>.</p>

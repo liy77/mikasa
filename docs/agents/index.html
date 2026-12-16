@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Install repo skills for an AI coding agent.">
   <title>AI agents | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/agents/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/" aria-current="page">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -55,10 +59,10 @@
       <nav class="docs-toc" aria-label="On this page"><a href="#install-skills">Install</a> <a href="#skills">Included skills</a> <a href="#use">Use a skill</a></nav>
       <h2 id="install-skills">Install into a project</h2>
       <p>Install Node.js 20 or newer, then run the installer from a Mikasa checkout. No npm dependency installation is needed.</p>
-      <pre id="agents-command"><code>git clone https://github.com/liy77/mikasa.git
-cd mikasa
-node scripts/install-skills.mjs --agent codex</code></pre>
-      <button class="button button-secondary" type="button" hidden data-copy="#agents-command">Copy install commands</button>
+      <pre id="agents-command"><code data-lang="shell"><span class="tok-function">git</span> <span class="tok-keyword">clone</span> <span class="tok-string">https://github.com/liy77/mikasa.git</span>
+<span class="tok-function">cd</span> mikasa
+<span class="tok-function">node</span> <span class="tok-string">scripts/install-skills.mjs</span> <span class="tok-property">--agent</span> codex</code></pre>
+      <button class="copy-button" type="button" hidden data-copy="#agents-command">Copy install commands</button>
       <p>Use the corresponding agent name for another client. Project installation uses the current working directory; to install into a different project, run the script by its path from that project directory. Use <code>--global</code> with an agent to install to its user-wide location, or <code>--dest PATH</code> to choose a destination explicitly.</p>
       <div class="table-scroll"><table>
       <thead><tr><th scope="col">Agent</th><th scope="col">Option</th><th scope="col">Project directory</th></tr></thead>
@@ -70,8 +74,8 @@ node scripts/install-skills.mjs --agent codex</code></pre>
       <tr><th scope="row">OpenCode</th><td><code>--agent opencode</code></td><td><code>.opencode/skills/</code></td></tr>
       </tbody>
       </table></div>
-      <pre><code>node scripts/install-skills.mjs --list
-node scripts/install-skills.mjs --help</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">node</span> <span class="tok-string">scripts/install-skills.mjs</span> <span class="tok-property">--list</span>
+<span class="tok-function">node</span> <span class="tok-string">scripts/install-skills.mjs</span> <span class="tok-property">--help</span></code></pre>
       <h2 id="skills">Included skills</h2>
       <dl>
         <dt><code>mikasa-programming</code></dt><dd>Write Mikasa and check syntax, configuration, and capability contracts.</dd>

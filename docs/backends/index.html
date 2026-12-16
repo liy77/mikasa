@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Choose the Mikasa Rust backend, Astra VM or direct Astra native compilation.">
   <title>Backends | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/backends/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -64,17 +68,17 @@
       </table></div>
       <h2 id="run-and-build">Run and build</h2>
       <p>Use <code>main.mika</code> from <a href="../install/#first-program">the first program</a>. Run through the VM, or package and run a VM artifact:</p>
-      <pre><code>astra run main.mika
-astra build main.mika -o hello.ast
-astra run hello.ast</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">run</span> <span class="tok-string">main.mika</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">build</span> <span class="tok-string">main.mika</span> <span class="tok-property">-o</span> <span class="tok-string">hello.ast</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">run</span> <span class="tok-string">hello.ast</span></code></pre>
       <p>Use <code>mikasa run main.mika</code> in a project with <code>properties.kson</code> (run <code>mikasa init</code> in a new project) and Cargo installed to transpile, build, and run. When Cargo is absent from <code>PATH</code>, this command falls back to Astra for file execution; <code>mikasa vm run main.mika</code> explicitly asks for the VM.</p>
       <p>Native Linux x86-64:</p>
-      <pre><code>astra check --native --target linux-x86_64 main.mika
-astra build --native --target linux-x86_64 main.mika -o hello
-./hello</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">check</span> <span class="tok-property">--native</span> <span class="tok-property">--target</span> linux-x86_64 <span class="tok-string">main.mika</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">build</span> <span class="tok-property">--native</span> <span class="tok-property">--target</span> linux-x86_64 <span class="tok-string">main.mika</span> <span class="tok-property">-o</span> hello
+<span class="tok-function">./hello</span></code></pre>
       <p>Native Windows x86-64, in PowerShell:</p>
-      <pre><code>astra build --native --target windows-x86_64 main.mika -o hello.exe
-.\hello.exe</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">build</span> <span class="tok-property">--native</span> <span class="tok-property">--target</span> windows-x86_64 <span class="tok-string">main.mika</span> <span class="tok-property">-o</span> <span class="tok-string">hello.exe</span>
+<span class="tok-function">.\hello.exe</span></code></pre>
       <p>You can emit either target from a supported host, then run the output on a matching system. Choose a new output path; a native build will not overwrite an existing file.</p>
       <h2 id="limits">Native limits</h2>
       <p>The experimental native backend supports checked <code>int</code> arithmetic, booleans, UTF-8 string literals, direct function calls, common control flow, and text output. It does not currently support floats, the VM’s filesystem and networking APIs, or Rust, Cargo, and WebAssembly imports. Unsupported source is rejected rather than silently run on another backend.</p>

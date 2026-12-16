@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Write declarative user interfaces and preview them with a Mocida host.">
   <title>MocidaUI | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/mocidaui/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
   <link rel="stylesheet" href="../../assets/mikasa.css">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
@@ -22,7 +23,10 @@
         <a href="../../#examples">Examples</a>
         <a href="../../docs/agents/">AI agents</a>
       </nav>
-      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
@@ -55,18 +59,18 @@
       <nav class="docs-toc" aria-label="On this page"><a href="#counter">Counter example</a> <a href="#host">Preview and build</a> <a href="#editor">MUI editor support</a></nav>
       <h2 id="counter">Define a reactive view</h2>
       <p>Use <code>.mui</code> for a standalone UI document. A <code>.mika</code> file containing a <code>view</code> or <code>App()</code> can also be recognized as MocidaUI by the CLI. If supplied, <code>App()</code> configures the window; a <code>view</code> declares the widget tree.</p>
-      <pre><code>view Counter(start: int = 0) {
-    mut count = signal(start)
-    Stack(orientation: vertical, gap: 8, padding: 16) {
-        Text("Count: ${count}")
-        Button("+", onClick: { count = count + 1 })
+      <pre><code data-lang="mikasa"><span class="tok-keyword">view</span> <span class="tok-function">Counter</span>(start: <span class="tok-constant">int</span> <span class="tok-operator">=</span> <span class="tok-number">0</span>) {
+    <span class="tok-keyword">mut</span> count <span class="tok-operator">=</span> <span class="tok-function">signal</span>(start)
+    <span class="tok-function">Stack</span>(orientation: vertical, gap: <span class="tok-number">8</span>, padding: <span class="tok-number">16</span>) {
+        <span class="tok-function">Text</span>(<span class="tok-string">&quot;Count: ${count}&quot;</span>)
+        <span class="tok-function">Button</span>(<span class="tok-string">&quot;+&quot;</span>, onClick: { count <span class="tok-operator">=</span> count <span class="tok-operator">+</span> <span class="tok-number">1</span> })
     }
 }</code></pre>
       <p>A <code>signal</code> holds reactive state. A handler updates that state, and text that reads it can update. The <a href="https://github.com/liy77/mikasa/blob/main/examples/mui/counter/counter.mui">complete counter example</a> also uses a conditional child and a second button.</p>
       <h2 id="host">Preview or build with a Mocida host</h2>
-      <pre><code>mikasa check examples/mui/counter/counter.mui
-mikasa run examples/mui/counter/counter.mui
-mikasa build --release examples/mui/counter/counter.mui</code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">mikasa</span> <span class="tok-keyword">check</span> <span class="tok-string">examples/mui/counter/counter.mui</span>
+<span class="tok-function">mikasa</span> <span class="tok-keyword">run</span> <span class="tok-string">examples/mui/counter/counter.mui</span>
+<span class="tok-function">mikasa</span> <span class="tok-keyword">build</span> <span class="tok-property">--release</span> <span class="tok-string">examples/mui/counter/counter.mui</span></code></pre>
       <p><code>check</code> verifies the source without rendering. For a preview, <code>mikasa run</code> looks for a suitable <code>mui-dev</code> host; set <code>MUI_DEV_BIN</code> to an executable if discovery does not find one. The release build generates Rust code and requires the Mocida/Rust build dependencies. The SDK command alone does not supply a renderer or a graphics runtime.</p>
       <p>Separately, when running a UI document, <code>astra run</code> can hand it off to an installed Astra GUI host. Set <code>ASTRA_GUI_BIN</code> to the host path when needed. The experimental <code>astra build --native</code> path is not a MocidaUI compiler.</p>
       <h2 id="editor">Edit MocidaUI in VS Code</h2>
