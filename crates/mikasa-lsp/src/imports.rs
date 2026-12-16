@@ -7,7 +7,10 @@
 //! resolves each target so the server can warn about unresolved imports and
 //! describe resolved ones on hover.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use mikasa_syntax::ast::Span;
 
@@ -20,6 +23,7 @@ pub struct ImportRef {
 }
 
 /// What an import's module resolves to.
+#[derive(Clone)]
 pub enum Resolution {
     /// Rust/Mikasa standard library (`std`, `core`, `alloc`, `crate`, …).
     Stdlib,
@@ -155,7 +159,40 @@ fn ltrim_after_keyword<'a>(line: &'a str, kw: &str) -> &'a str {
 /// Resolve an import module against the standard library, sibling files in
 /// `doc_dir`, and the nearest `properties.kson` dependency list.
 pub fn resolve(module: &str, doc_dir: Option<&Path>) -> Resolution {
-    let m = module.trim().trim_matches('"');
+    Resolver::new(doc_dir).lookup(module).clone()
+}
+
+/// Deduplicate probes in a single diagnostics pass. This deliberately does
+/// not outlive the request: sibling files or manifests may change without an
+/// edit notification for the document being analyzed.
+pub struct Resolver<'a> {
+    dir: Option<&'a Path>,
+    manifests: Option<HashMap<String, String>>,
+    imports: HashMap<String, Resolution>,
+}
+
+impl<'a> Resolver<'a> {
+    pub fn new(dir: Option<&'a Path>) -> Self {
+        Self {
+            dir,
+            manifests: None,
+            imports: HashMap::new(),
+        }
+    }
+
+    pub fn lookup(&mut self, module: &str) -> &Resolution {
+        let module = module.trim().trim_matches('"');
+        self.imports
+            .entry(module.to_owned())
+            .or_insert_with(|| resolve_inner(module, self.dir, &mut self.manifests))
+    }
+}
+
+fn resolve_inner(
+    m: &str,
+    doc_dir: Option<&Path>,
+    manifests: &mut Option<HashMap<String, String>>,
+) -> Resolution {
     let root = m.split("::").next().unwrap_or(m);
     match root {
         "std" | "core" | "alloc" | "crate" | "self" | "super" => {
@@ -171,6 +208,8 @@ pub fn resolve(module: &str, doc_dir: Option<&Path>) -> Resolution {
             return Resolution::Stdlib;
         }
         "cstd" | "mika" => return Resolution::Cstd,
+        "fs" | "net" | "ws" | "http" | "time" | "url" | "json" | "crypto" | "reflect" | "fd"
+        | "du" | "grep" | "awk" | "jq" => return Resolution::Stdlib,
         _ => {}
     }
     if let Some(dir) = doc_dir {
@@ -184,8 +223,11 @@ pub fn resolve(module: &str, doc_dir: Option<&Path>) -> Resolution {
                 return Resolution::Local(format!("{root}.{ext}"));
             }
         }
-        if let Some(ver) = find_dep_version(dir, root) {
-            return Resolution::Crate(ver);
+        if let Some(ver) = manifests
+            .get_or_insert_with(|| load_manifests(dir))
+            .get(root)
+        {
+            return Resolution::Crate(ver.clone());
         }
     }
     Resolution::Unknown
@@ -220,12 +262,6 @@ fn resolve_path_local(module: &str, dir: &Path) -> Option<String> {
         if cand.exists() {
             return Some(cand.file_name()?.to_string_lossy().into_owned());
         }
-        // Also try relative display path
-        if let Ok(rel) = cand.strip_prefix(dir) {
-            if cand.exists() {
-                return Some(rel.to_string_lossy().into_owned());
-            }
-        }
     }
     // Prefer returning the expected relative crs path even if missing — hover
     // can still show it as local.
@@ -237,26 +273,18 @@ fn resolve_path_local(module: &str, dir: &Path) -> Option<String> {
 
 /// Walk up from `dir` looking for a `properties.kson`; if found, return the
 /// version pinned for `module` under `$dependencies` (string values only).
-fn find_dep_version(dir: &Path, module: &str) -> Option<String> {
-    let mut cur: Option<&Path> = Some(dir);
-    let mut hops = 0;
-    while let Some(d) = cur {
+fn load_manifests(dir: &Path) -> HashMap<String, String> {
+    let mut deps = HashMap::new();
+    for d in dir.ancestors().take(9) {
         let manifest = d.join("properties.kson");
         if let Ok(text) = std::fs::read_to_string(&manifest) {
-            if let Some(v) = dep_version_in(&text, module) {
-                return Some(v);
-            }
-        }
-        cur = d.parent();
-        hops += 1;
-        if hops > 8 {
-            break;
+            manifest_deps(&text, &mut deps);
         }
     }
-    None
+    deps
 }
 
-fn dep_version_in(text: &str, module: &str) -> Option<String> {
+fn manifest_deps(text: &str, deps: &mut HashMap<String, String>) {
     let mut in_deps = false;
     for line in text.lines() {
         let trimmed = line.trim();
@@ -271,12 +299,10 @@ fn dep_version_in(text: &str, module: &str) -> Option<String> {
             continue;
         }
         if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim() == module {
-                return Some(v.trim().trim_matches('"').to_string());
-            }
+            deps.entry(k.trim().to_owned())
+                .or_insert_with(|| v.trim().trim_matches('"').to_owned());
         }
     }
-    None
 }
 
 /// Directory of a `file://` document URI.
@@ -284,4 +310,34 @@ pub fn dir_of_uri(uri: &tower_lsp::lsp_types::Url) -> Option<PathBuf> {
     uri.to_file_path()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn manifest_snapshot_is_reused_but_next_request_observes_disk_changes() {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "mikasa-lsp-manifest-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("properties.kson");
+        std::fs::write(&path, "$dependencies\n  alpha = \"1\"\n  beta = \"3\"\n").unwrap();
+        let mut first = Resolver::new(Some(&root));
+        assert!(matches!(first.lookup("alpha"),Resolution::Crate(v) if v=="1"));
+        std::fs::write(&path, "$dependencies\n  alpha = \"2\"\n  gamma = \"5\"\n").unwrap();
+        assert!(matches!(first.lookup("beta"),Resolution::Crate(v) if v=="3"));
+        assert!(!first.lookup("gamma").is_found());
+        let mut second = Resolver::new(Some(&root));
+        assert!(matches!(second.lookup("alpha"),Resolution::Crate(v) if v=="2"));
+        assert!(matches!(second.lookup("gamma"),Resolution::Crate(v) if v=="5"));
+        std::fs::write(root.join("missing.mika"), "func main() {}").unwrap();
+        assert!(matches!(second.lookup("missing"), Resolution::Local(_)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -1,0 +1,150 @@
+//! Freestanding, position-independent x86-64 runtime for emitted programs.
+//! Private ABI: every call site has RSP aligned to 16 bytes, RBP points at
+//! the current fixed frame, R15 is the lower stack budget. All other registers
+//! may be clobbered. The entry never returns to the OS loader.
+use super::x64::{Code, Cond, Label};
+use super::Target;
+
+pub(super) struct Runtime {
+    target: Target,
+    pub imports: [Label; 3],
+    pub arithmetic_error: Label,
+    pub stack_error: Label,
+    pub number: Label,
+    write: Label,
+    io_error: Label,
+}
+
+impl Runtime {
+    pub fn new(c: &mut Code, target: Target) -> Self {
+        Self {
+            target,
+            imports: [c.label(), c.label(), c.label()],
+            arithmetic_error: c.label(),
+            stack_error: c.label(),
+            number: c.label(),
+            write: c.label(),
+            io_error: c.label(),
+        }
+    }
+
+    pub fn entry(&self, c: &mut Code, start: Label) {
+        c.emit(&[0x48, 0x83, 0xe4, 0xf0]); // and rsp,-16
+        c.emit(&[0x4c, 0x8d, 0xbc, 0x24]); // lea r15,[rsp-512 KiB]
+        c.emit(&(-512_i32 * 1024).to_le_bytes());
+        c.call(start);
+        self.exit(c, 0);
+    }
+
+    fn exit(&self, c: &mut Code, status: u8) {
+        match self.target {
+            Target::LinuxX64 => {
+                c.emit(&[0xbf, status, 0, 0, 0]); // mov edi,status
+                c.emit(&[0xb8, 60, 0, 0, 0, 0x0f, 0x05]); // SYS_exit
+            }
+            Target::WindowsX64 => {
+                c.emit(&[0xb9, status, 0, 0, 0]); // mov ecx,status
+                c.emit(&[0x48, 0x83, 0xec, 0x20]); // 32-byte home area
+                c.call_import(self.imports[0]);
+            }
+        }
+        c.emit(&[0x0f, 0x0b]); // no fall-through if exit unexpectedly returns
+    }
+
+    /// The string in RAX is a pointer to a u32 length and UTF-8 bytes.
+    /// EDI contains 1 for stdout or 2 for stderr.
+    pub fn string(&self, c: &mut Code) {
+        c.emit(&[0x8b, 0x10, 0x48, 0x8d, 0x70, 0x04]); // mov edx,[rax]; lea rsi,[rax+4]
+        c.call(self.write);
+    }
+
+    pub fn emit(&self, c: &mut Code) {
+        for (label, message) in [
+            (
+                self.arithmetic_error,
+                "astra: integer overflow or division by zero\n",
+            ),
+            (self.stack_error, "astra: native stack budget exceeded\n"),
+        ] {
+            c.bind(label);
+            c.string(message);
+            c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
+            self.string(c);
+            self.exit(c, 1);
+        }
+        c.bind(self.io_error);
+        c.emit(&[0x48, 0x83, 0xe4, 0xf0]); // failure can arise at either stack alignment
+        self.exit(c, 2);
+
+        self.emit_decimal(c);
+        c.bind(self.write);
+        let done = c.label();
+        c.emit(&[0x48, 0x85, 0xd2]); // test rdx,rdx
+        c.branch(Cond::Equal, done);
+        match self.target {
+            Target::LinuxX64 => self.emit_linux_write(c),
+            Target::WindowsX64 => self.emit_windows_write(c),
+        }
+        c.bind(done);
+        c.emit(&[0xc3]);
+    }
+
+    fn emit_decimal(&self, c: &mut Code) {
+        c.bind(self.number);
+        let digits = c.label();
+        let write = c.label();
+        c.emit(&[0x48, 0x83, 0xec, 40, 0x48, 0x8d, 0x74, 0x24, 32]); // 32-byte buffer, aligned
+        c.emit(&[0x49, 0x89, 0xc0, 0xb9, 10, 0, 0, 0]); // r8 = signed input; ecx = 10
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::NonNegative, digits);
+        // Unsigned magnitude: wrapping NEG of i64::MIN is exactly 2^63.
+        c.emit(&[0x48, 0xf7, 0xd8]);
+        c.bind(digits);
+        c.emit(&[0x31, 0xd2, 0x48, 0xf7, 0xf1]); // xor edx,edx; div rcx
+        c.emit(&[0x80, 0xc2, b'0', 0x48, 0xff, 0xce, 0x88, 0x16]); // *--rsi = '0' + dl
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::NotEqual, digits);
+        c.emit(&[0x4d, 0x85, 0xc0]); // test r8,r8
+        c.branch(Cond::NonNegative, write);
+        c.emit(&[0x48, 0xff, 0xce, 0xc6, 0x06, b'-']);
+        c.bind(write);
+        c.emit(&[0x48, 0x8d, 0x54, 0x24, 32, 0x48, 0x29, 0xf2]); // rdx = buffer_end - rsi
+        c.call(self.write);
+        c.emit(&[0x48, 0x83, 0xc4, 40, 0xc3]);
+    }
+
+    fn emit_linux_write(&self, c: &mut Code) {
+        let retry = c.label();
+        c.bind(retry);
+        c.emit(&[0xb8, 1, 0, 0, 0, 0x0f, 0x05]); // SYS_write(fd,ptr,len)
+        c.emit(&[0x48, 0x83, 0xf8, 0xfc]);
+        c.branch(Cond::Equal, retry); // EINTR
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::LessEqual, self.io_error);
+        c.emit(&[0x48, 0x01, 0xc6, 0x48, 0x29, 0xc2]); // ptr += n; len -= n
+        c.branch(Cond::NotEqual, retry);
+    }
+
+    fn emit_windows_write(&self, c: &mut Code) {
+        let retry = c.label();
+        // Win64: [0..32) home space, +32 fifth parameter (OVERLAPPED*),
+        // +40 bytes written, +48 HANDLE, +56 pointer, +64 remaining count.
+        c.emit(&[0x48, 0x83, 0xec, 72]);
+        c.emit(&[0x48, 0x89, 0x74, 0x24, 56, 0x48, 0x89, 0x54, 0x24, 64]);
+        c.emit(&[0xb9, 0xf6, 0xff, 0xff, 0xff, 0x29, 0xf9]); // ecx = -10 - fd
+        c.call_import(self.imports[1]); // GetStdHandle
+        c.emit(&[0x48, 0x89, 0x44, 0x24, 48]);
+        c.bind(retry);
+        c.emit(&[0x48, 0x8b, 0x4c, 0x24, 48, 0x48, 0x8b, 0x54, 0x24, 56]); // rcx,rdx
+        c.emit(&[0x44, 0x8b, 0x44, 0x24, 64, 0x4c, 0x8d, 0x4c, 0x24, 40]); // r8d,r9
+        c.emit(&[0x48, 0xc7, 0x44, 0x24, 32, 0, 0, 0, 0]); // null OVERLAPPED
+        c.call_import(self.imports[2]); // WriteFile
+        c.emit(&[0x85, 0xc0]);
+        c.branch(Cond::Equal, self.io_error);
+        c.emit(&[0x8b, 0x44, 0x24, 40, 0x85, 0xc0]);
+        c.branch(Cond::Equal, self.io_error);
+        c.emit(&[0x48, 0x01, 0x44, 0x24, 56, 0x48, 0x29, 0x44, 0x24, 64]);
+        c.branch(Cond::NotEqual, retry);
+        c.emit(&[0x48, 0x83, 0xc4, 72]);
+    }
+}

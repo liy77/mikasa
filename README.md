@@ -97,7 +97,19 @@ directory.
 mikasa update                  # install the latest GitHub nightly
 ```
 
+## Target-specific modules with `#[config(...)]`
+
+Use `#[config(target_os = "windows")]` above an import or declaration
+to select it for one platform. Inactive imports are skipped before lookup.
+See the [configuration guide](./docs/astra-config.md) for predicates, native
+cross-compilation, and system-library examples.
+
 ## Astra — the Mikasa interpreter
+
+See [capability contracts](./docs/blood-inspiracao.md) for the shared
+`#[needs(...)]` checker and the native integer backend optimizations.
+See [Cargo library imports](./docs/astra-cargo-bridge.md) for the same explicit
+Rust package from the transpiler and the Astra VM.
 
 <p align="center">
     <img src="./assets/astra-logo.png" width="180" alt="Astra" />

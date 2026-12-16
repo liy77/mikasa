@@ -1,0 +1,5 @@
+// Sum of logical file lengths, including dotfiles. Not allocated disk blocks.
+// Count hard links by pathname. Links, directories and special files add zero.
+func du(root: string) -> int {
+    return AstraWalk::scan(root, "", true, true).1
+}

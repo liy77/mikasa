@@ -307,7 +307,7 @@ async fn cargo_fetch_locked(_resolved: &[(String, String)]) {
 
     // Build ./dist/rust/Cargo.toml from properties.kson + a stub entry so the
     // manifest is valid for `cargo fetch` (which reads deps but doesn't build).
-    crate::cforge::generate_toml(Vec::new()).await;
+    crate::cforge::generate_toml(Vec::new(), std::path::Path::new("./dist")).await;
     let src_dir = Path::new("./dist/rust/src");
     let _ = fs::create_dir_all(src_dir);
     let main_rs = src_dir.join("main.rs");

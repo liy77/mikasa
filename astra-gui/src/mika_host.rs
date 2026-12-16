@@ -34,8 +34,7 @@ impl MikaBackend {
                 .map_err(|e| e.to_string())?;
         }
         for imp in &resolved.rs_imports {
-            let rt = astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names)
-                .map_err(|e| e.to_string())?;
+            let rt = imp.load_wasm()?;
             interp.register_wasm(&imp.names, Rc::new(RefCell::new(rt)));
         }
         interp

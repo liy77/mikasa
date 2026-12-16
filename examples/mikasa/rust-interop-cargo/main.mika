@@ -1,0 +1,7 @@
+// Both astra run and mikasa run can link this explicit local Cargo package.
+import { score, total } from "./bridge"
+
+func main() {
+    println(score(6))
+    println(total(6, 7))
+}

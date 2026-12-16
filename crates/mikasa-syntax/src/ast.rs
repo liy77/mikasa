@@ -172,7 +172,12 @@ pub struct ParsedFile {
 
 /// Parse `source` into a [`ParsedFile`]. Never panics on malformed input.
 pub fn parse(source: &str) -> ParsedFile {
-    let mut tokens = Tokenizer::new(source.to_string()).tokenize();
+    parse_tokenized(source, Tokenizer::new(source.to_owned()).into_tokens())
+}
+
+/// Build the declaration AST from a complete, unfiltered lexer stream for
+/// this exact source. Recompute absolute spans just as [`parse`] does.
+pub fn parse_tokenized(source: &str, mut tokens: Vec<Token>) -> ParsedFile {
     fix_spans(&mut tokens, source);
     Builder::new(tokens, source.len()).build()
 }

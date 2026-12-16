@@ -35,6 +35,14 @@ pub fn is_mikasa_package(project_dir: &Path) -> bool {
 /// into `<project_dir>/dist/rust/src/`, and generate `<project_dir>/dist/rust/Cargo.toml`
 /// from `<project_dir>/properties.kson`.
 pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
+    let build_dir = project_dir.join("dist/rust");
+    super::config::with_target(&build_dir, |target| transpile_selected(project_dir, target))
+}
+
+fn transpile_selected(
+    project_dir: &Path,
+    target: &super::config::RustTarget,
+) -> Result<PathBuf, String> {
     let project_dir = project_dir
         .canonicalize()
         .map_err(|e| format!("canonicalize {}: {e}", project_dir.display()))?;
@@ -59,6 +67,7 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         )
     );
     let mut cache = TranspileCache::load(&dist_dir_str, &compiler_ver);
+    let mut cargo_imports = super::interop::CargoImports::default();
 
     // 1. Optional root `mocidad_logic.mika` (or legacy `.crs`)
     let logic_path = ["mocidad_logic.mika", "mocidad_logic.crs"]
@@ -66,7 +75,7 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
         .map(|n| project_dir.join(n))
         .find(|p| p.is_file());
     if let Some(logic_file) = logic_path.as_ref() {
-        let src = std::fs::read_to_string(logic_file).map_err(|e| e.to_string())?;
+        let src = super::config::source_file(target, logic_file, &mut cargo_imports)?;
         let mut rust = transpile("mocidad_logic", &src);
         if let Some(i) = rust.find("fn main()") {
             let tail = rust[i..].trim();
@@ -104,93 +113,99 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
     let mut entries: Vec<PathBuf> = Vec::new();
     collect_crs(&crs_dir, &mut entries);
     entries.sort();
-    copy_rs_siblings(&crs_dir, &src_dir);
-
-    let mut modules: Vec<String> = Vec::new();
+    let mut modules = Vec::new();
     let mut has_lib_crs = false;
     let mut has_main_crs = false;
+    let mut jobs = Vec::new();
+    let mut destinations = std::collections::HashSet::new();
+    let has_main_at_root =
+        crs_dir.join("main.mika").is_file() || crs_dir.join("main.crs").is_file();
 
     for path in &entries {
         let rel = path.strip_prefix(&crs_dir).unwrap_or(path);
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-
-        // Hand-written Rust: copy verbatim and register as a module.
-        if ext == "rs" {
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            if name == "lib" || name == "main" {
-                continue;
-            }
-            let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            let key = path.to_string_lossy().replace('\\', "/");
-            let src_hash = hash_source(&content, &compiler_ver);
-            let dest = src_dir.join(format!("{name}.rs"));
-            if cache.get_valid(&key, &src_hash).is_none() {
-                let _ = write_if_changed(&dest, &content);
-                cache.insert(
-                    key,
-                    TranspileEntry {
-                        hash: src_hash,
-                        output_path: clean_win_path(&dest),
-                        dependencies: Vec::new(),
-                    },
-                );
-            } else {
-                let _ = write_if_changed(&dest, &content);
-            }
-            if !modules.contains(&name) {
-                modules.push(name);
-            }
-            continue;
-        }
-
-        if rel_str.starts_with("bin/") {
-            let bin_stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            let rust = transpile(&bin_stem, &src);
-            let bin_dir = src_dir.join("bin");
-            let _ = std::fs::create_dir_all(&bin_dir);
-            let _ = write_if_changed(bin_dir.join(format!("{bin_stem}.rs")), &rust);
-            continue;
-        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-        if name == "lib" {
-            has_lib_crs = true;
+        let is_rust = ext.eq_ignore_ascii_case("rs");
+        let is_bin = !is_rust && rel.starts_with("bin");
+        if !is_bin && matches!(name.as_str(), "main" | "lib") {
+            // Hand-written crate entry files are copied only from the source
+            // root, as previously done by copy_rs_siblings.
+            if is_rust {
+                if rel.components().count() == 1 && ext == "rs" {
+                    let bytes =
+                        std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    write_if_changed(src_dir.join(rel), &String::from_utf8_lossy(&bytes))
+                        .map_err(|e| e.to_string())?;
+                }
+            } else if name == "main" {
+                has_main_crs = true;
+            } else {
+                has_lib_crs = true;
+            }
             continue;
         }
-        if name == "main" {
-            has_main_crs = true;
-            continue;
-        }
-        if name == "main_host"
-            && (crs_dir.join("main.mika").is_file() || crs_dir.join("main.crs").is_file())
-        {
+        if !is_rust && !is_bin && name == "main_host" && has_main_at_root {
             continue;
         }
 
-        let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let dest = if is_bin {
+            src_dir.join("bin").join(format!("{name}.rs"))
+        } else {
+            modules.push(name.clone());
+            src_dir.join(format!("{name}.rs"))
+        };
+        if !destinations.insert(dest.clone()) {
+            return Err(format!("multiple sources map to {}", dest.display()));
+        }
+
+        if is_rust {
+            let content =
+                std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            write_if_changed(&dest, &content).map_err(|e| format!("{}: {e}", dest.display()))?;
+            continue;
+        }
+
+        // Always prepare source and inspect all active imports/constraints
+        // before a cache lookup. Included source and selected branches are
+        // already part of the hashed bytes; unchanged Rust is left untouched.
+        let source = super::config::source_file(target, path, &mut cargo_imports)?;
         let key = path.to_string_lossy().replace('\\', "/");
-        let src_hash = hash_source(&src, &compiler_ver);
-        let dest = src_dir.join(format!("{name}.rs"));
-        if cache.get_valid(&key, &src_hash).is_none() {
-            let mut r = transpile(&name, &src);
-            r = rewrite_manifest_and_out_dir(&r, &project_dir_str, &src_dir_str);
-            let _ = write_if_changed(&dest, &r);
+        let hash = hash_source(&source, &compiler_ver);
+        if is_bin || cache.get_valid(&key, &hash).is_none() {
+            jobs.push(ModuleJob {
+                name,
+                source,
+                dest,
+                cache_key: (!is_bin).then_some((key, hash)),
+                output: std::sync::OnceLock::new(),
+            });
+        }
+    }
+
+    // Parser / rustfmt calls for independent modules need not run serially.
+    // Keep all checking and all writes in the driver, so no worker can bypass
+    // config or publish a partially formatted module out of order.
+    render_module_jobs(&jobs);
+    for job in jobs {
+        let rust = job
+            .output
+            .into_inner()
+            .ok_or_else(|| format!("missing Rust output for {}", job.name))?;
+        let rust = if job.cache_key.is_some() {
+            rewrite_manifest_and_out_dir(&rust, &project_dir_str, &src_dir_str)
+        } else {
+            rust
+        };
+        write_if_changed(&job.dest, &rust).map_err(|e| format!("{}: {e}", job.dest.display()))?;
+        if let Some((key, hash)) = job.cache_key {
             cache.insert(
                 key,
                 TranspileEntry {
-                    hash: src_hash,
-                    output_path: clean_win_path(&dest),
+                    hash,
+                    output_path: clean_win_path(&job.dest),
                     dependencies: Vec::new(),
                 },
             );
-        }
-        if !modules.contains(&name) {
-            modules.push(name);
         }
     }
 
@@ -211,7 +226,7 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
             .map(|n| crs_dir.join(n))
             .find(|p| p.is_file())
             .ok_or_else(|| format!("lib module flagged but missing in {}", crs_dir.display()))?;
-        let lib_src = std::fs::read_to_string(&lib_path).map_err(|e| e.to_string())?;
+        let lib_src = super::config::source_file(target, &lib_path, &mut cargo_imports)?;
         let mut lib_rust = transpile("lib", &lib_src);
         lib_rust = rewrite_manifest_and_out_dir(&lib_rust, &project_dir_str, &src_dir_str);
         let mut mod_decls = String::from(
@@ -233,12 +248,25 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
             .map(|n| crs_dir.join(n))
             .find(|p| p.is_file())
             .ok_or_else(|| format!("main module flagged but missing in {}", crs_dir.display()))?;
-        let main_src = std::fs::read_to_string(&main_path).map_err(|e| e.to_string())?;
+        let prior_rewrites = cargo_imports.rewrites();
+        let main_src = super::config::source_file(target, &main_path, &mut cargo_imports)?;
+        let needs_streaming_parser = cargo_imports.rewrites() != prior_rewrites;
         let key = main_path.to_string_lossy().replace('\\', "/");
         let src_hash = hash_source(&main_src, &compiler_ver);
         let dest = src_dir.join("main.rs");
         if cache.get_valid(&key, &src_hash).is_none() {
-            let mut r = transpile_main_entry(&main_src);
+            let mut r = if needs_streaming_parser {
+                // The legacy hand-written host converter does not understand
+                // Mikasa import declarations. Normal Mikasa source with a
+                // Cargo dependency goes through the existing parser instead.
+                mikasa_parser::transpile_source_with_paths(
+                    &main_src,
+                    Some(main_path.clone()),
+                    Some(crs_dir.clone()),
+                )
+            } else {
+                transpile_main_entry(&main_src)
+            };
             r = rewrite_manifest_and_out_dir(&r, &project_dir_str, &src_dir_str);
             let header = "#![allow(dead_code, unused_imports, unused_mut, unused_variables, unused_parens, non_snake_case, clippy::all)]\n";
             let _ = write_if_changed(&dest, &format!("{header}{r}"));
@@ -262,24 +290,19 @@ pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
     let prop_path = project_dir.join("properties.kson");
     if prop_path.is_file() {
         let (_, json) = crate::cforge::kson::read_properties(prop_path.to_str().unwrap());
-        let toml = match tokio::runtime::Handle::try_current() {
-            Ok(handle) => tokio::task::block_in_place(|| {
-                handle
-                    .block_on(crate::cforge::properties::Properties::from_kson_in_dir(
-                        &json,
-                        &project_dir,
-                    ))
-                    .to_toml()
-            }),
+        let properties =
+            crate::cforge::properties::Properties::from_kson_in_dir(&json, &project_dir);
+        let mut manifest = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => tokio::task::block_in_place(|| handle.block_on(properties)),
             Err(_) => {
-                let rt = tokio::runtime::Runtime::new().unwrap();
-                rt.block_on(crate::cforge::properties::Properties::from_kson_in_dir(
-                    &json,
-                    &project_dir,
-                ))
-                .to_toml()
+                let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+                rt.block_on(properties)
             }
         };
+        for (name, path) in cargo_imports.paths() {
+            manifest.try_add_path_dependency(name, &path)?;
+        }
+        let toml = manifest.to_toml();
         let _ = write_if_changed(rust_dir.join("Cargo.toml"), &toml);
     }
 
@@ -733,27 +756,40 @@ fn collect_crs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Copy hand-written `.rs` siblings from the Mikasa source dir (e.g. `game_preview.rs`).
-fn copy_rs_siblings(crs_dir: &Path, src_dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(crs_dir) else {
-        return;
+struct ModuleJob {
+    name: String,
+    source: String,
+    dest: PathBuf,
+    cache_key: Option<(String, String)>,
+    output: std::sync::OnceLock<String>,
+}
+
+fn render_module_jobs(jobs: &[ModuleJob]) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4)
+        .min(jobs.len());
+    let render = |job: &ModuleJob| {
+        let _ = job.output.set(transpile(&job.name, &job.source));
     };
-    for e in rd.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            continue;
-        }
-        if p.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        let Some(name) = p.file_name() else {
-            continue;
-        };
-        let dest = src_dir.join(name);
-        if let Ok(bytes) = std::fs::read(&p) {
-            let _ = write_if_changed(&dest, &String::from_utf8_lossy(&bytes));
-        }
+    if workers <= 1 {
+        jobs.iter().for_each(render);
+        return;
     }
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(|| {
+                while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    render(job);
+                }
+            });
+        }
+        while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+            render(job);
+        }
+    });
 }
 
 fn embed_assets(root: &Path, bundle: &Path, out_dir: &Path) {
@@ -904,17 +940,13 @@ fn pre_fix_mikasa(rust: &str) -> String {
     s
 }
 
-pub fn transpile(module: &str, src: &str) -> String {
-    // Expand `import("…")` when the caller didn't already (path-less: relative
-    // to CWD — prefer the path-aware entry points for real projects).
-    let expanded = mikasa_syntax::file_import::expand_file_imports(src, std::path::Path::new("."))
-        .unwrap_or_else(|_| src.to_string());
-    let src = expanded.as_str();
+fn transpile(module: &str, src: &str) -> String {
+    // For disk inputs the caller has selected config and expanded imports
+    // before hashing; don't rescan here with a different context.
     if matches!(module, "graph_view" | "scene_view" | "main") {
         return convert_crs_host_to_rust(src);
     }
-    let mut tokenizer = Tokenizer::new(src.to_string());
-    let tokens = tokenizer.tokenize();
+    let tokens = Tokenizer::new(src.to_string()).into_tokens();
     let mut rust = parse(tokens);
 
     // Pre-fix: clean up Mikasa artifacts before hoisting

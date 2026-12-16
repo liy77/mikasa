@@ -10,13 +10,13 @@ use regex::Regex;
 /// same line numbers. Block comments inside string literals are preserved.
 /// Block comments do not nest in Mikasa, mirroring Rust's older rules — the
 /// first `*/` ends the comment.
-fn strip_block_comments(source: &str) -> String {
+fn strip_block_comments(source: &str, preserve_offsets: bool) -> String {
     let mut out = String::with_capacity(source.len());
-    let mut chars = source.chars().peekable();
+    let mut chars = source.char_indices().peekable();
     let mut in_string = false;
     let mut escape = false;
 
-    while let Some(c) = chars.next() {
+    while let Some((at, c)) = chars.next() {
         if in_string {
             out.push(c);
             if escape {
@@ -27,6 +27,18 @@ fn strip_block_comments(source: &str) -> String {
                 in_string = false;
             }
             continue;
+        }
+
+        // Raw literals can contain unescaped quotes and comment openers. The
+        // source-range mode must not mistake either for source structure.
+        if preserve_offsets && matches!(c, 'r' | 'b') {
+            if let Some(end) = raw_string_end(source.as_bytes(), at) {
+                out.push_str(&source[at..end]);
+                while chars.peek().is_some_and(|(i, _)| *i < end) {
+                    chars.next();
+                }
+                continue;
+            }
         }
 
         if c == '"' {
@@ -40,10 +52,11 @@ fn strip_block_comments(source: &str) -> String {
         // doc comment) must NOT open a block comment — without this guard the
         // scan ran to the next `*/`/EOF and silently swallowed real code after
         // the comment (a `view` after such a line vanished -> "no view").
-        if c == '/' && chars.peek() == Some(&'/') {
+        if c == '/' && chars.peek().is_some_and(|(_, c)| *c == '/') {
             out.push(c);
-            out.push(chars.next().unwrap()); // the second '/'
-            for next in chars.by_ref() {
+            out.push('/'); // the second '/'
+            chars.next();
+            for (_, next) in chars.by_ref() {
                 out.push(next);
                 if next == '\n' {
                     break;
@@ -52,17 +65,22 @@ fn strip_block_comments(source: &str) -> String {
             continue;
         }
 
-        if c == '/' && chars.peek() == Some(&'*') {
+        if c == '/' && chars.peek().is_some_and(|(_, c)| *c == '*') {
             chars.next(); // consume `*`
-                          // Skip until matching `*/`, preserving any newlines so token
-                          // location data stays aligned with the source file.
+            if preserve_offsets {
+                out.push_str("  ");
+            }
+            // Skip until matching `*/`, preserving any newlines so token
+            // location data stays aligned with the source file.
             let mut prev = '\0';
-            for next in chars.by_ref() {
+            for (_, next) in chars.by_ref() {
+                if next == '\n' || (preserve_offsets && next == '\r') {
+                    out.push(next);
+                } else if preserve_offsets {
+                    out.extend(std::iter::repeat_n(' ', next.len_utf8()));
+                }
                 if prev == '*' && next == '/' {
                     break;
-                }
-                if next == '\n' {
-                    out.push('\n');
                 }
                 prev = next;
             }
@@ -73,6 +91,82 @@ fn strip_block_comments(source: &str) -> String {
     }
 
     out
+}
+
+fn raw_string_end(bytes: &[u8], at: usize) -> Option<usize> {
+    if at > 0
+        && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | 128..=255))
+    {
+        return None;
+    }
+    let r = at + usize::from(bytes[at] == b'b');
+    if bytes.get(r) != Some(&b'r') {
+        return None;
+    }
+    let mut body = r + 1;
+    while bytes.get(body) == Some(&b'#') {
+        body += 1;
+    }
+    if bytes.get(body) != Some(&b'"') {
+        return None;
+    }
+    let hashes = body - (r + 1);
+    let mut i = body + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'"'
+            && bytes
+                .get(i + 1..i + 1 + hashes)
+                .is_some_and(|s| s.iter().all(|&b| b == b'#'))
+        {
+            return Some(i + 1 + hashes);
+        }
+        i += 1;
+    }
+    Some(bytes.len())
+}
+
+// An attribute can span lines and contain strings with literal brackets.
+// Block comments have already been masked by the caller in source-range mode.
+fn attribute_end(bytes: &[u8], at: usize) -> Option<usize> {
+    if !bytes.get(at..)?.starts_with(b"#[") {
+        return None;
+    }
+    let mut i = at + 2;
+    let mut nesting = 1usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'r' | b'b' if raw_string_end(bytes, i).is_some() => {
+                i = raw_string_end(bytes, i)?;
+                continue;
+            }
+            b'\'' | b'"' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() && bytes[i] != quote {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                if i >= bytes.len() {
+                    return None;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            b'[' => nesting += 1,
+            b']' => {
+                nesting -= 1;
+                if nesting == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 pub(super) type EndToken = Token;
@@ -102,13 +196,7 @@ use crate::lexicon::{
     SYMBOL_OPERATORS as OPERATORS,
 };
 
-// `static`, not `const`: a `const Lazy` is a fresh, uncompiled Lazy at every
-// use site, which recompiled the regex for every tokenizer instance.
-static TRAILING_SPACES: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s+$").unwrap());
-static CARRIAGE_RETURN: Lazy<Regex> = Lazy::new(|| Regex::new(r"\r").unwrap());
 static REGEX_LITERAL: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(/)([^/]+)(/)?").unwrap());
-const COMMA_SEPARATORS: [&str; 2] = [",", ";"];
-const BOM: u32 = 65279;
 const RUST_KEYWORDS: &[&str] = &[
     // Control Flow Keywords
     "if",
@@ -223,6 +311,12 @@ pub struct Tokenizer {
     source: String,
     index: usize,
     chunk: String,
+    // Byte offsets just after each physical newline in this logical line.
+    // Location queries must never rescan the prefix for each token.
+    newline_ends: Vec<usize>,
+    // Legacy lookahead uses a character ordinal, even after multibyte text.
+    // Reuse the last seek rather than restarting at the beginning each time.
+    peek_cursor: (usize, usize),
     chunk_line: isize,
     chunk_column: usize,
     chunk_offset: usize,
@@ -266,6 +360,9 @@ pub struct Tokenizer {
     /// body.
     match_paren_depth: i32,
     location_data_compensations: Vec<usize>,
+    /// Config filtering needs exact *raw* ranges, independent of generated
+    /// token text (interpolated strings, inserted terminators, pub aliases).
+    source_ranges: Option<Vec<std::ops::Range<usize>>>,
     /// Collected tokenizer errors. The CLI driver (`cforge`) checks this
     /// and exits non-zero; the LSP reads them as diagnostics. Either way,
     /// `tokenize()` itself never aborts the process — that would kill the
@@ -275,17 +372,42 @@ pub struct Tokenizer {
 
 impl Tokenizer {
     pub fn new(source: String) -> Self {
+        Self::new_inner(source, false)
+    }
+
+    pub fn source_tokens(source: &str) -> impl Iterator<Item = (Token, std::ops::Range<usize>)> {
+        let mut tokenizer = Self::new_inner(source.to_owned(), true);
+        tokenizer.scan();
+        tokenizer
+            .tokens
+            .into_iter()
+            .zip(tokenizer.source_ranges.unwrap())
+    }
+
+    fn new_inner(source: String, preserve_offsets: bool) -> Self {
         // Strip `/* ... */` block comments before chunked tokenization.
         // The line-by-line scanner can't see across newlines, so the
         // simplest correct treatment is to remove block comments up front
         // while preserving each newline they contained — that keeps later
         // line/column reporting honest.
-        let source = strip_block_comments(&source);
+        let mut source = if source.contains("/*") {
+            strip_block_comments(&source, preserve_offsets)
+        } else {
+            source
+        };
+        if preserve_offsets {
+            // Mask the BOM so offsets still address the original bytes.
+            if source.starts_with('\u{feff}') {
+                source.replace_range(..'\u{feff}'.len_utf8(), "   ");
+            }
+        }
 
         let mut s = Self {
             source,
             index: 0,
             chunk: String::new(),
+            newline_ends: Vec::new(),
+            peek_cursor: (0, 0),
             chunk_line: 0,
             chunk_column: 0,
             chunk_offset: 0,
@@ -305,10 +427,13 @@ impl Tokenizer {
             expect_block_brace: false,
             match_paren_depth: 0,
             location_data_compensations: vec![],
+            source_ranges: preserve_offsets.then(Vec::new),
             errors: Vec::new(),
         };
 
-        s.clean_source();
+        if !preserve_offsets {
+            s.clean_source();
+        }
 
         s
     }
@@ -359,6 +484,12 @@ impl Tokenizer {
                 }
                 return if i < len { i + 1 } else { len };
             }
+            if self.source_ranges.is_some() && b == b'#' {
+                if let Some(end) = attribute_end(bytes, i) {
+                    i = end;
+                    continue;
+                }
+            }
             if (b == b'r' || (b == b'b' && i + 1 < len && bytes[i + 1] == b'r'))
                 && (i == start || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
             {
@@ -387,27 +518,73 @@ impl Tokenizer {
     }
 
     pub fn tokenize(&mut self) -> Vec<Token> {
+        self.scan();
+        self.tokens.clone()
+    }
+
+    /// Consume the lexer and transfer its tokens without cloning the stream.
+    pub fn into_tokens(self) -> Vec<Token> {
+        self.into_parts().0
+    }
+
+    /// Like tokenize(), but move out both tokens and diagnostics.
+    pub fn into_parts(mut self) -> (Vec<Token>, Vec<String>) {
+        self.scan();
+        (self.tokens, self.errors)
+    }
+
+    fn load_chunk(&mut self, line_end: usize) {
+        self.chunk.clear();
+        self.chunk.push_str(&self.source[self.index..line_end]);
+        self.peek_cursor = (0, 0);
+        self.newline_ends.clear();
+        self.newline_ends
+            .extend(self.chunk.match_indices('\n').map(|(i, _)| i + 1));
+        self.chunk_line += 1;
+        self.chunk_column = 0;
+        self.chunk_offset = self.index;
+    }
+
+    fn scan_one(&mut self) -> Consumed {
+        let ch = self.current_char();
+        if ch == '\'' || ch == '_' || ch.is_alphabetic() {
+            return self.identifier_token();
+        }
+        if ch.is_numeric() {
+            return self.number_token();
+        }
+        // The old speculative number scan emitted a sentinel before initial
+        // punctuation or whitespace. It is observable (including its empty
+        // raw source range), so direct dispatch must keep it.
+        if self.tokens.is_empty() {
+            self.token(TokenKind::Unknown, " ".into());
+        }
+        match ch {
+            ' ' => self.whitespace_token(),
+            '\n' => self.line_break_token(),
+            '"' => self.string_token(),
+            '/' => self
+                .comment_token()
+                .or(|| self.regex_token())
+                .or(|| self.operator_token()),
+            '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '#' | '@' | '$' | '\\' => {
+                self.symbol_token()
+            }
+            _ => self.operator_token().or(|| self.symbol_token()),
+        }
+    }
+
+    fn scan(&mut self) {
         while self.index < self.source.len() {
             // Find the end of current logical line (extending past multi-line raw strings)
             let line_end = self.find_logical_line_end(self.index);
 
-            self.chunk = self.source[self.index..line_end].to_string();
-            self.chunk_line += 1;
-            self.chunk_column = 0;
-            self.chunk_offset = self.index;
+            self.load_chunk(line_end);
 
             while self.chunk_column < self.chunk.len() {
                 let prev_col = self.chunk_column;
-                let consumed = self
-                    .identifier_token()
-                    .or(|| self.number_token())
-                    .or(|| self.string_token())
-                    .or(|| self.comment_token())
-                    .or(|| self.regex_token())
-                    .or(|| self.operator_token())
-                    .or(|| self.symbol_token())
-                    .or(|| self.whitespace_token())
-                    .or(|| self.line_break_token());
+                let prev_count = self.tokens.len();
+                let consumed = self.scan_one();
 
                 if !consumed.is_consumed() {
                     self.next_char();
@@ -419,6 +596,38 @@ impl Tokenizer {
                 // should make this branch unreachable.
                 if self.chunk_column == prev_col {
                     self.next_char();
+                }
+                if self.source_ranges.is_some() && !consumed.is_consumed() {
+                    let raw = self.chunk[prev_col..self.chunk_column].trim().to_owned();
+                    if !raw.is_empty() {
+                        // Preserve unrecognized syntax so strict front-ends
+                        // can reject it instead of mistaking it for nothing.
+                        self.token(TokenKind::Unknown, raw);
+                    }
+                }
+                if let Some(ranges) = &mut self.source_ranges {
+                    let start = self.chunk_offset + prev_col;
+                    let end = self.chunk_offset + self.chunk_column;
+                    if self.tokens.len() > prev_count {
+                        // A speculative consumer can emit an empty sentinel
+                        // before the *first* real lexeme. It has no source.
+                        ranges.resize(self.tokens.len() - 1, start..start);
+                        ranges.push(start..end);
+                    } else if consumed.is_consumed()
+                        && matches!(self.source.get(start..end), Some("." | "::"))
+                        && self.tokens.last().is_some_and(|t| {
+                            matches!(
+                                t.kind,
+                                TokenKind::ModulePath | TokenKind::ModuleVar | TokenKind::Own
+                            )
+                        })
+                    {
+                        // An import separator may have been appended to the
+                        // last token. Include every byte the lexer consumed.
+                        if let Some(range) = ranges.last_mut() {
+                            range.end = end;
+                        }
+                    }
                 }
             }
 
@@ -441,7 +650,9 @@ impl Tokenizer {
         }
 
         self.token(TokenKind::Eof, "END_OF_FILE".to_string());
-        self.tokens.clone()
+        if let Some(ranges) = &mut self.source_ranges {
+            ranges.resize(self.tokens.len(), self.source.len()..self.source.len());
+        }
     }
 
     pub fn operator_token(&mut self) -> Consumed {
@@ -533,8 +744,11 @@ impl Tokenizer {
                 {
                     if *sign == ":" && self.kind() == Some(TokenKind::Param) {
                         value.push(':');
-                        consumed += sign.len() + 1;
-                        self.chunk_column += sign.len() + 1;
+                        // Only swallow the optional separator, never the first
+                        // byte of a type (which may start a UTF-8 scalar).
+                        let space = self.chunk.as_bytes().get(self.chunk_column + 1) == Some(&b' ');
+                        consumed = sign.len() + usize::from(space);
+                        self.chunk_column += consumed;
                         kind = TokenKind::Colon;
                         break;
                     } else if *sign == "?" {
@@ -611,6 +825,14 @@ impl Tokenizer {
         // so the parser doesn't mis-parse `[...]` as a vec literal.
         if self.current_char() == '#' {
             let rest = &self.chunk[self.chunk_column..];
+            if self.source_ranges.is_some() {
+                if let Some(end) = attribute_end(rest.as_bytes(), 0) {
+                    let attr = rest[..end].to_owned();
+                    self.chunk_column += end;
+                    self.token(TokenKind::Attribute, attr);
+                    return Consumed::Consumed(end as isize);
+                }
+            }
             if rest.starts_with("#[") {
                 let mut depth = 0usize;
                 let mut end = 0usize;
@@ -634,6 +856,14 @@ impl Tokenizer {
                     self.token(TokenKind::Attribute, attr);
                     return Consumed::Consumed(len as isize);
                 }
+            }
+            if self.source_ranges.is_some() {
+                // Normal tokenization drops otherwise unknown punctuation.
+                // Let the config pass see the markers of an unterminated
+                // attribute (and a Rust-style inner attribute).
+                self.chunk_column += 1;
+                self.token(TokenKind::Symbol, "#".into());
+                return Consumed::Consumed(1);
             }
         }
 
@@ -795,7 +1025,11 @@ impl Tokenizer {
 
             kind = match value.as_str() {
                 "{" => {
-                    if self.seen_import && self.value(true) == Some("import".to_string()) {
+                    if self.seen_import
+                        && (self.value(true).as_deref() == Some("import")
+                            || (self.source_ranges.is_some()
+                                && self.last_significant().is_some_and(|t| t.value == "import")))
+                    {
                         self.import_specifier_list = true;
                     }
 
@@ -878,7 +1112,7 @@ impl Tokenizer {
                 }
                 _ => TokenKind::Symbol,
             };
-        } else if COMMA_SEPARATORS.contains(&self.current_char().to_string().as_str()) {
+        } else if matches!(self.current_char(), ',' | ';') {
             value.push(self.current_char());
             self.next_char();
             consumed += 1;
@@ -891,7 +1125,9 @@ impl Tokenizer {
                         consumed += 1;
 
                         if self.seen_import {
-                            self.set_kind(TokenKind::ModulePath);
+                            if self.source_ranges.is_none() {
+                                self.set_kind(TokenKind::ModulePath);
+                            }
                             self.seen_import = false;
                         }
 
@@ -1440,7 +1676,9 @@ impl Tokenizer {
 
             if self.seen_import {
                 self.seen_import = false;
-                self.set_kind(TokenKind::ModulePath);
+                if self.source_ranges.is_none() {
+                    self.set_kind(TokenKind::ModulePath);
+                }
             }
         } else if self.current_char() == '\n' {
             value.push(self.current_char());
@@ -1562,17 +1800,14 @@ impl Tokenizer {
             }
         }
 
-        // Process only from current position in chunk. Cloned so we can
-        // re-borrow self mutably for `self.error(...)` if the regex is
-        // unterminated.
-        let remaining_chunk: String = self.chunk[self.chunk_column..].to_string();
+        let remaining_chunk = &self.chunk[self.chunk_column..];
 
         // Check again in chunk if it's a comment
         if remaining_chunk.starts_with("//") {
             return Consumed::consume(0);
         }
 
-        if let Some(cap) = REGEX_LITERAL.captures(&remaining_chunk) {
+        if let Some(cap) = REGEX_LITERAL.captures(remaining_chunk) {
             let start = cap.get(1).unwrap().start();
             let end_cap = cap.get(3);
 
@@ -1708,16 +1943,12 @@ impl Tokenizer {
             _ => {}
         }
 
-        self.tokens.push(token.clone());
+        self.tokens.push(token);
         self.tokens.last_mut().unwrap()
     }
 
     pub fn skip_end(&mut self) {
-        if self.ends.is_empty() {
-            return;
-        }
-
-        self.ends.remove(self.ends.len() - 1);
+        self.ends.pop();
     }
 
     pub fn last_end(&mut self) -> Option<&mut Token> {
@@ -1725,13 +1956,9 @@ impl Tokenizer {
     }
 
     pub fn end(&mut self, kind: TokenKind, value: String) -> &mut EndToken {
-        self.ends.push(EndToken::new_end(
-            kind,
-            value.clone(),
-            value.len(),
-            Data::None,
-        ));
-
+        let length = value.len();
+        self.ends
+            .push(EndToken::new_end(kind, value, length, Data::None));
         self.ends.last_mut().unwrap()
     }
 
@@ -1744,23 +1971,11 @@ impl Tokenizer {
     }
 
     pub fn kind(&self) -> Option<TokenKind> {
-        let token = &self.tokens.last();
-
-        if token.is_some() {
-            return Some(token.unwrap().clone().kind);
-        }
-
-        None
+        self.tokens.last().map(|token| token.kind)
     }
 
     pub fn end_kind(&self) -> Option<TokenKind> {
-        let token = &self.ends.last();
-
-        if token.is_some() {
-            return Some(token.unwrap().clone().kind);
-        }
-
-        None
+        self.ends.last().map(|token| token.kind)
     }
 
     pub fn create_location_data(&self, offset_in_chunk: usize, length: usize) -> LocationData {
@@ -1793,7 +2008,7 @@ impl Tokenizer {
         // table's end they're all `None`, so the sum is 0. Without this the
         // `start == end` case spun the full 1000-iteration cap on every token
         // (the table is empty unless the source had `\r` / a BOM).
-        if start >= self.location_data_compensations.len() {
+        if start < end || start >= self.location_data_compensations.len() {
             return 0;
         }
         let mut total_compensation = 0;
@@ -1801,7 +2016,8 @@ impl Tokenizer {
         let mut current = start;
         let mut iterations = 0;
 
-        while start >= end && iterations < 1000 {
+        while start >= end && iterations < 1000 && current < self.location_data_compensations.len()
+        {
             iterations += 1;
 
             if current == end && start != initial_end {
@@ -1827,65 +2043,28 @@ impl Tokenizer {
         total_compensation
     }
 
-    #[allow(unused_assignments)]
     pub fn get_line_and_column(&self, offset: usize) -> (isize, usize, usize) {
-        let compensation =
-            self.get_location_data_compensation(self.chunk_offset, self.chunk_offset + offset);
-        let s: &str;
-        let mut line_count: usize = 0;
-        let mut column = 0;
-        let mut previous_lines_compensation = 0;
-        let mut column_compensation = 0;
-
-        if offset == 0 {
-            return (
-                self.chunk_line,
-                self.chunk_column + compensation,
-                self.chunk_offset + compensation,
-            );
+        let absolute = self.chunk_offset + offset;
+        let compensation = self.get_location_data_compensation(self.chunk_offset, absolute);
+        // Spans use byte offsets. Do not count the partial bytes of a UTF-8
+        // scalar if a generated token ends in the middle of one.
+        let mut end = offset.min(self.chunk.len());
+        while !self.chunk.is_char_boundary(end) {
+            end -= 1;
         }
-
-        if offset >= self.chunk.len() {
-            s = &self.chunk;
+        let lines = self.newline_ends.partition_point(|&next| next <= end);
+        let column = if lines == 0 {
+            self.chunk_column + end + compensation
         } else {
-            let end = match offset {
-                o if o > 0 => o,
-                _ => self.chunk.len(),
-            };
-
-            // Floor `end` to the nearest valid UTF-8 char boundary so the slice
-            // never panics on source with multi-byte characters.
-            let raw_end = end.min(self.chunk.len());
-            let safe_end = (0..=raw_end)
-                .rev()
-                .find(|&k| self.chunk.is_char_boundary(k))
-                .unwrap_or(0);
-            s = &self.chunk[0..safe_end];
-        }
-
-        line_count = self.count_occurrences(s, "\n");
-        column = self.chunk_column;
-
-        if line_count > 0 {
-            column = s.rsplit('\n').next().unwrap_or("").len();
-            previous_lines_compensation = self.get_location_data_compensation(
-                self.chunk_offset,
-                self.chunk_offset + offset - column,
-            );
-
-            column_compensation = self.get_location_data_compensation(
-                self.chunk_offset + offset - previous_lines_compensation - column,
-                self.chunk_offset + offset + previous_lines_compensation,
-            );
-        } else {
-            column += s.len();
-            column_compensation = compensation;
-        }
-
+            let col = end - self.newline_ends[lines - 1];
+            // A prefix containing a newline has col < offset, so the former
+            // previous-lines compensation (start < end) is always zero.
+            col + self.get_location_data_compensation(absolute - col, absolute)
+        };
         (
-            self.chunk_line + line_count as isize,
-            column + column_compensation,
-            self.chunk_offset + offset + compensation,
+            self.chunk_line + lines as isize,
+            column,
+            absolute + compensation,
         )
     }
 
@@ -1904,25 +2083,16 @@ impl Tokenizer {
         num
     }
 
-    // pub fn next_chunk(&self) -> String {
-    //     self.source.get(self.index..).unwrap_or_default().to_owned()
-    // }
-
     pub fn clean_source(&mut self) {
-        let re = &*CARRIAGE_RETURN;
-        let mut prefix_offset = 0;
-        let mut source = &self.source;
-
-        if !source.is_empty() && source.chars().nth(0).unwrap() as u32 == BOM {
-            self.source = source.chars().skip(1).collect::<String>();
-            source = &self.source;
+        let prefix_offset = usize::from(self.source.starts_with('\u{feff}'));
+        if prefix_offset != 0 {
+            self.source.remove(0);
             self.location_data_compensations.push(1);
-            prefix_offset = 1;
         }
 
-        if TRAILING_SPACES.is_match(source) {
-            self.source = TRAILING_SPACES.replace_all(source, "").to_string();
-            source = &self.source;
+        let trimmed = self.source.trim_end().len();
+        if trimmed < self.source.len() {
+            self.source.truncate(trimmed);
             self.chunk_line -= 1;
             self.location_data_compensations.insert(
                 0,
@@ -1930,15 +2100,14 @@ impl Tokenizer {
             );
         }
 
-        for mat in re.find_iter(source) {
-            // Regex offsets are already absolute. Adding the earlier offsets
-            // again made this table grow quadratically on Windows files.
-            let offset = prefix_offset + mat.start();
-            self.location_data_compensations.resize(offset + 1, 0);
-            self.location_data_compensations[offset] = 1;
+        if self.source.contains('\r') {
+            for (i, _) in self.source.match_indices('\r') {
+                let offset = prefix_offset + i;
+                self.location_data_compensations.resize(offset + 1, 0);
+                self.location_data_compensations[offset] = 1;
+            }
+            self.source.retain(|ch| ch != '\r');
         }
-
-        self.source = re.replace_all(source, "").to_string();
     }
 
     fn current_char(&self) -> char {
@@ -1967,38 +2136,87 @@ impl Tokenizer {
     /// from `func Type name(...)`: if a `(` immediately follows the first
     /// identifier after `func`, that identifier is the function name.
     fn peek_significant_char(&self) -> Option<char> {
-        self.chunk
-            .char_indices()
-            .filter(|(pos, _)| *pos >= self.chunk_column)
-            .map(|(_, ch)| ch)
+        let mut start = self.chunk_column;
+        if start > self.chunk.len() {
+            return None;
+        }
+        while !self.chunk.is_char_boundary(start) {
+            start += 1;
+        }
+        self.chunk[start..]
+            .chars()
             .find(|ch| *ch != ' ' && *ch != '\t')
     }
 
     fn next_char(&mut self) {
-        // Find the next character boundary
-        if let Some((next_pos, _)) = self
-            .chunk
-            .char_indices()
-            .find(|(pos, _)| *pos > self.chunk_column)
-        {
-            self.chunk_column = next_pos;
-        } else {
-            // End of string
-            self.chunk_column = self.chunk.len();
+        // Advance the cursor, not an iterator over the processed prefix of
+        // the line. If a recovery path left it inside UTF-8, skip only the
+        // continuation bytes instead of starting the search at byte zero.
+        if self.chunk_column >= self.chunk.len() {
+            return;
+        }
+        self.chunk_column += 1;
+        while !self.chunk.is_char_boundary(self.chunk_column) {
+            self.chunk_column += 1;
         }
     }
 
-    fn peek(&self) -> char {
-        self.chunk
-            .chars()
-            .nth(self.chunk_column + 1)
-            .unwrap_or_default()
+    fn peek(&mut self) -> char {
+        let target = self.chunk_column + 1;
+        let (ordinal, byte) = self.peek_cursor;
+        let (ordinal, byte) = if target < ordinal {
+            (0, 0)
+        } else {
+            (ordinal, byte)
+        };
+        // On the common ASCII path the ordinal and the byte offset coincide.
+        let step = target - ordinal;
+        let rest = &self.chunk[byte..];
+        let advance = if rest.as_bytes().get(..step).is_some_and(|s| s.is_ascii()) {
+            step
+        } else {
+            rest.char_indices().nth(step).map_or(rest.len(), |(i, _)| i)
+        };
+        self.peek_cursor = (target, byte + advance);
+        rest[advance..].chars().next().unwrap_or_default()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Tokenizer;
+
+    #[test]
+    fn cursor_advances_like_legacy_scan_at_every_utf8_byte() {
+        for chunk in [
+            "",
+            "func next() {\r\n",
+            "\t🙂 ñ 中文 \"🧪[]\" \r\n",
+            "func α() -> int { 7 }",
+        ] {
+            let mut tokenizer = Tokenizer::new(String::new());
+            tokenizer.source = chunk.to_owned();
+            tokenizer.load_chunk(chunk.len());
+            for at in 0..=chunk.len() {
+                tokenizer.chunk_column = at;
+                assert_eq!(
+                    tokenizer.peek(),
+                    chunk.chars().nth(at + 1).unwrap_or_default()
+                );
+                let expected_peek = chunk
+                    .char_indices()
+                    .find(|&(position, ch)| position >= at && ch != ' ' && ch != '\t')
+                    .map(|(_, ch)| ch);
+                assert_eq!(tokenizer.peek_significant_char(), expected_peek);
+                let expected_next = chunk
+                    .char_indices()
+                    .find(|&(position, _)| position > at)
+                    .map_or(chunk.len(), |(position, _)| position);
+                tokenizer.next_char();
+                assert_eq!(tokenizer.chunk_column, expected_next);
+            }
+        }
+    }
 
     #[test]
     fn windows_lines_use_a_source_sized_offset_table() {

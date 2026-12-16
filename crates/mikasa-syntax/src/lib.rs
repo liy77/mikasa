@@ -20,6 +20,8 @@
 
 pub mod analyze;
 pub mod ast;
+pub mod capabilities;
+pub mod config;
 pub mod expr;
 pub mod ext;
 pub mod file_import;

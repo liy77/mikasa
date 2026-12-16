@@ -9,10 +9,13 @@ the interpreter uses — so the editor never drifts from the compiler.
 
 ## Features
 
-- **Diagnostics** — surfaces `mikasa-syntax` parse errors as you type.
+- **Diagnostics** — reports versioned parse, local analysis and import
+  diagnostics. Intermediate edits are coalesced without a fixed debounce.
 - **Completion** — keywords, types, imported symbols, stdlib methods.
 - **Hover** — docs for builtins and stdlib.
 - **Go-to-definition** for imports.
+- **Semantic highlighting and folding** — cached per immutable document
+  revision; all editor positions use UTF-16 as required by the LSP.
 
 ## Layout
 
@@ -20,7 +23,7 @@ the interpreter uses — so the editor never drifts from the compiler.
 src/
 ├── main.rs              stdio JSON-RPC entrypoint (tower-lsp + tokio)
 ├── server.rs            the Backend (request handlers)
-├── docs.rs              hover/documentation content
+├── docs.rs              revisioned Rope snapshots and lazy feature caches
 ├── imports.rs           import resolution
 ├── lexicon.rs           keyword/type catalog for completion
 ├── rust_prelude.rs      Rust prelude symbols surfaced to Mikasa
@@ -32,3 +35,18 @@ src/
 The binary is `mikasa-lsp`. The installer ships it into `$MIKASA_PATH/bin`, where
 editor integrations (e.g. Mocidad) resolve it. Point your LSP client at the
 `mikasa-lsp` executable for `.crs` files.
+
+## Performance checks
+
+```sh
+cargo test --locked -p mikasa-lsp
+cargo build --release --locked -p mikasa-lsp
+node crates/mikasa-lsp/benches/stdio.cjs target/release/mikasa-lsp 900 24
+```
+
+The stdio benchmark reports milliseconds for the first diagnostics, isolated
+edits, warm semantic/folding/signature requests, and a burst of 51 changes.
+Give it two release executables on the same machine to compare versions.
+The server still reparses the latest revision for diagnostics; this is not
+incremental parsing across edits. Filesystem resolution is reused only within
+each diagnostic pass so subsequent requests can see filesystem changes.

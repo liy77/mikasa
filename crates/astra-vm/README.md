@@ -5,7 +5,7 @@
 <h1 align="center">Astra</h1>
 
 <p align="center">
-  <em>VM de iteração rápida do Mikasa — interpreter tree-walking.</em>
+  <em>Interpretador e compilador nativo experimental do Mikasa.</em>
 </p>
 
 > **Alloy → Astra** (branding). O binário da VM é **`astra`**. O nome de crate
@@ -26,6 +26,7 @@ AST do `mikasa-syntax` que o transpiler (`mikasa` / `cforge`) — o que roda aqu
 | `mikasa` / `cforge` | `.mika` → Rust → `cargo build` | release nativo |
 | **`astra`** | `.mika` → AST → interpret | script, playground, CI leve |
 | `mikasa vm run` | mesmo interpreter | via CLI Mikasa |
+| `astra build --native` | `.mika` → AST compartilhada → código de máquina | executável autônomo experimental |
 
 ## Comandos
 
@@ -65,7 +66,77 @@ Astra VM
 sum 1..5 = 10
 ```
 
-## Suporte hoje
+## Compilação nativa experimental
+
+Usa o parser Mikasa já usado pela VM, não passa pelo transpiler cforge e não
+executa Rust, Cargo, linker ou outra ferramenta externa. O executável não
+precisa de um processo Astra para rodar. A VM e o formato `.ast` continuam
+disponíveis, sem mudança no comando padrão.
+
+```sh
+astra check --native examples/mikasa/astra-hello.mika
+astra build --native examples/mikasa/astra-hello.mika -o hello.native
+./hello.native
+astra build --native --target windows-x86_64 examples/mikasa/astra-hello.mika -o hello.exe
+mikasa vm build --native --target linux-x86_64 examples/mikasa/astra-hello.mika -o outra-copia
+```
+
+O alvo padrão é o host Linux ou Windows x86-64. Sem `-o`, o comando usa
+`.native` no Linux e `.exe` no Windows. Por segurança, o caminho de saída
+deve ser novo; o comando se recusa a truncar arquivos existentes.
+
+O modo nativo tem um subconjunto independente: aceita os tipos e operações
+implementados no backend e rejeita, em vez de interpretar silenciosamente,
+recursos que ainda não consegue baixar para código de máquina. Imports Rust
+e Wasm não são aceitos. Isso não é compilação geral de Rust nem exporta um
+ABI Rust. Os novos módulos do backend proíbem `unsafe` no código Rust;
+isso não torna os executáveis uma sandbox.
+
+O checker nativo verifica chamadas e retornos com intervalos inclusivos,
+efeitos de I/O na cadeia de chamadas e empréstimos de locais delimitados pelo
+bloco. Por exemplo:
+
+```mika
+func Pure<IntRange<1,11>> next(x: IntRange<0,10>) {
+    return x + 1
+}
+
+func IO<void> main() {
+    mut result = next(4)
+    {
+        alias = &mut result;
+        *alias = *alias + 1
+    }
+    println(result)
+}
+```
+
+`Pure<T>` não permite efeitos de I/O, nem por chamadas indiretas no grafo.
+`IO<T>` declara que a função pode realizar I/O. Quando a anotação é
+omitida, o checker propaga o efeito das chamadas. Empréstimos locais não
+podem escapar e não são materializados como ponteiros. Isso não implementa
+ownership de heap ou lifetimes entre funções.
+
+O **bootstrap do binário do compilador** neste repositório ainda usa o
+toolchain Rust e Cargo. A independência vale para o uso de um Astra já
+compilado e para os executáveis emitidos. O backend é AOT: gravar um
+executável antes de iniciar o processo não é JIT.
+
+## Utilitários em Mikasa
+
+Os módulos embutidos funcionam com `astra run` e nos artefatos `.ast` da VM.
+Não executam utilitários externos. A geração nativa ainda não suporta as
+coleções e as primitivas de arquivos e JSON que eles usam.
+
+| Import | Operação |
+| --- | --- |
+| `import { grep, grep_select } from grep` | Filtro literal de linhas; opção de ignorar maiúsculas e inverter. |
+| `import { awk, awk_field } from awk` | Seleção de campo por índice e separador; não interpreta scripts AWK. |
+| `import { fd, fd_all } from fd` | Busca literal por nome em árvore; `fd_all` inclui nomes ocultos. |
+| `import { du } from du` | Soma tamanhos lógicos de arquivos regulares; não mede blocos alocados. |
+| `import { jq, jq_raw } from jq` | Seleção JSON por campos, índices e `[]`; não interpreta a linguagem jq completa. |
+
+## Suporte da VM hoje
 
 - Literais, interpolação `"${…}"`, `println` / `print`
 - Controle de fluxo, funções, structs/classes/`impl`, enums, `match`, closures, tuples
@@ -91,7 +162,8 @@ Valores `u64` acima de `i64::MAX` não cabem no `int` do Astra.
 ordenados pelo nome no Astra, pois o ambiente armazena campos em `HashMap`.
 
 Aritmética **checked** (overflow / div-by-zero → `RuntimeError`). Sem borrow-check
-estático — use `mikasa` ou `astra check`.
+estático no interpretador. Use `mikasa` ou `astra check` para a checagem Rust
+legada, ou `astra check --native` para as garantias do subconjunto nativo.
 
 ## Layout
 

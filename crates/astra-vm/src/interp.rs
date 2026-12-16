@@ -1537,17 +1537,20 @@ impl Interpreter {
     fn exec_stmt(&mut self, stmt: &Stmt, env: &Rc<RefCell<Env>>) -> Result<Outcome, RuntimeError> {
         self.check_break(stmt.span())?;
         match stmt {
-            Stmt::Let { name, value, .. } => {
+            Stmt::Let {
+                name,
+                value,
+                mutable,
+                ..
+            } => {
                 let v = match value {
                     Some(e) => self.eval_expr(e, env)?,
                     None => Value::Unit,
                 };
-                // Mikasa writes both `mut i = 0` and `i = i + 1` without a
-                // keyword, and the statement parser cannot tell a fresh
-                // binding from a reassignment. A name that already exists is a
-                // reassignment: update it in place so it isn't shadowed by a
-                // new binding that dies with the current block.
-                if env.borrow().get(name).is_some() {
+                // Explicit `mut` always declares a local; library temporaries
+                // must not overwrite a caller's global with the same name.
+                // A bare `i = i + 1` still updates the existing outer binding.
+                if !*mutable && env.borrow().get(name).is_some() {
                     env.borrow_mut().set(name, v);
                 } else {
                     env.borrow_mut().define(name.clone(), v);

@@ -33,6 +33,7 @@ struct Diag {
 
 /// Fast check: parse + lints, no compile. `deny_warnings` → warnings also fail.
 pub fn run_fast_check(paths: &[String], deny_warnings: bool) -> i32 {
+    super::config::set_build_root(Path::new("./dist/rust"));
     let mut files: Vec<String> = Vec::new();
     for p in paths {
         collect(Path::new(p), &mut files);
@@ -116,19 +117,56 @@ fn check_file(path: &str, diags: &mut Vec<Diag>) {
         });
     }
 
-    let is_mui = crate::cforge::mui::is_mui_file(path);
-    if is_mui {
+    if mikasa_syntax::ext::is_mui(&ext) || mikasa_syntax::ext::is_mui_legacy(&ext) {
         check_mui(path, &src, diags);
         return;
     }
 
-    check_mika(path, &src, diags);
+    let file = Path::new(path);
+    let selected =
+        super::config::with_target(Path::new("./dist/rust"), |target| -> Result<_, String> {
+            let selected = target.filter(file, &src)?;
+            // Check opted-in contracts on the same selected textual call graph
+            // as build. Keep offsets from the entry file for ordinary linting.
+            if (selected.contains('#') && selected.contains("needs"))
+                || selected.contains("import(")
+            {
+                super::config::source_text(
+                    target,
+                    file,
+                    &selected,
+                    &mut super::interop::CargoImports::default(),
+                )?;
+            }
+            match mikasa_syntax::capabilities::strip_declarations(&selected)
+                .map_err(|e| format!("{path}: {e}"))?
+                .0
+            {
+                std::borrow::Cow::Owned(checked) => Ok(std::borrow::Cow::Owned(checked)),
+                std::borrow::Cow::Borrowed(_) => Ok(selected),
+            }
+        });
+    match selected {
+        Ok(src) if mikasa_syntax::ext::source_is_mui(&src) => check_mui(path, &src, diags),
+        Ok(src) => check_mika(path, &src, diags),
+        Err(message) => diags.push(Diag {
+            severity: Severity::Error,
+            path: path.to_string(),
+            line: 1,
+            col: 1,
+            message,
+        }),
+    }
 }
 
 fn check_mui(path: &str, src: &str, diags: &mut Vec<Diag>) {
     let doc = mui_syntax::parse(src);
+    if doc.errors.is_empty() {
+        return;
+    }
+    let lines = SourceLines::new(src);
     for e in &doc.errors {
-        let (line, col) = offset_to_line_col(src, e.span.start as usize);
+        let (line, col) = lines.locate(e.span.start as usize);
         diags.push(Diag {
             severity: Severity::Error,
             path: path.to_string(),
@@ -140,9 +178,10 @@ fn check_mui(path: &str, src: &str, diags: &mut Vec<Diag>) {
 }
 
 fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
+    let lines = SourceLines::new(src);
     if src.contains("from cstd") {
         if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation("cstd") {
-            let (line, col) = find_substr_line(src, "from cstd");
+            let (line, col) = lines.locate(src.find("from cstd").unwrap_or_default());
             diags.push(Diag {
                 severity: Severity::Warning,
                 path: path.to_string(),
@@ -155,7 +194,7 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
 
     let prog = program::parse_program(src);
     for e in &prog.errors {
-        let (line, col) = offset_to_line_col(src, e.span.start as usize);
+        let (line, col) = lines.locate(e.span.start as usize);
         diags.push(Diag {
             severity: Severity::Error,
             path: path.to_string(),
@@ -166,14 +205,14 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     }
 
     // Duplicate top-level function names.
-    let mut seen: HashMap<String, Span> = HashMap::new();
-    let mut fn_names: Vec<(String, Span)> = Vec::new();
+    let mut seen: HashMap<&str, Span> = HashMap::new();
+    let mut fn_names: Vec<(&str, Span)> = Vec::new();
     for item in &prog.items {
         if let Item::Function { name, span, .. } = item {
-            fn_names.push((name.clone(), *span));
-            if let Some(prev) = seen.insert(name.clone(), *span) {
-                let (line, col) = offset_to_line_col(src, span.start as usize);
-                let (pline, _) = offset_to_line_col(src, prev.start as usize);
+            fn_names.push((name.as_str(), *span));
+            if let Some(prev) = seen.insert(name.as_str(), *span) {
+                let (line, col) = lines.locate(span.start as usize);
+                let (pline, _) = lines.locate(prev.start as usize);
                 diags.push(Diag {
                     severity: Severity::Error,
                     path: path.to_string(),
@@ -186,20 +225,39 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
         if let Item::Import {
             path: mod_path,
             span,
-            ..
+            kind,
         } = item
         {
-            check_import(path, src, mod_path, *span, diags);
+            if *kind == program::ImportKind::File {
+                let base = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
+                if let Err(message) =
+                    mikasa_syntax::file_import::resolve_import_path(base, mod_path)
+                {
+                    let (line, col) = lines.locate(span.start as usize);
+                    diags.push(Diag {
+                        severity: Severity::Error,
+                        path: path.to_string(),
+                        line,
+                        col,
+                        message,
+                    });
+                }
+            } else {
+                check_import(path, &lines, mod_path, *span, diags);
+            }
         }
     }
 
-    // Unused functions (heuristic): defined once, identifier never appears elsewhere.
-    for (name, span) in &fn_names {
-        if name == "main" || name.starts_with('_') {
-            continue;
-        }
-        if ident_count(src, name) <= 1 {
-            let (line, col) = offset_to_line_col(src, span.start as usize);
+    // Count all candidate identifiers (and braces) in one pass.
+    let mut counts: HashMap<&[u8], u8> = fn_names
+        .iter()
+        .filter(|(name, _)| *name != "main" && !name.starts_with('_'))
+        .map(|(name, _)| (name.as_bytes(), 0))
+        .collect();
+    let (opens, closes) = inspect_source(src, &mut counts);
+    for (name, span) in fn_names {
+        if counts.get(name.as_bytes()).is_some_and(|&n| n <= 1) {
+            let (line, col) = lines.locate(span.start as usize);
             diags.push(Diag {
                 severity: Severity::Warning,
                 path: path.to_string(),
@@ -213,7 +271,6 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     }
 
     // Brace balance (quick structural hint when the parser recovered).
-    let (opens, closes) = brace_balance(src);
     if opens != closes {
         diags.push(Diag {
             severity: Severity::Error,
@@ -225,13 +282,19 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     }
 }
 
-fn check_import(file: &str, src: &str, module: &str, span: Span, diags: &mut Vec<Diag>) {
+fn check_import(
+    file: &str,
+    lines: &SourceLines<'_>,
+    module: &str,
+    span: Span,
+    diags: &mut Vec<Diag>,
+) {
     let module = module.trim().trim_matches('"');
     if module.is_empty() {
         return;
     }
     if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation(module) {
-        let (line, col) = offset_to_line_col(src, span.start as usize);
+        let (line, col) = lines.locate(span.start as usize);
         diags.push(Diag {
             severity: Severity::Warning,
             path: file.to_string(),
@@ -243,7 +306,7 @@ fn check_import(file: &str, src: &str, module: &str, span: Span, diags: &mut Vec
     if is_known_module(module, file) {
         return;
     }
-    let (line, col) = offset_to_line_col(src, span.start as usize);
+    let (line, col) = lines.locate(span.start as usize);
     diags.push(Diag {
         severity: Severity::Warning,
         path: file.to_string(),
@@ -271,6 +334,11 @@ fn is_known_module(module: &str, from_file: &str) -> bool {
     let dir = Path::new(from_file)
         .parent()
         .unwrap_or_else(|| Path::new("."));
+    if (module.starts_with("./") || module.starts_with("../"))
+        && dir.join(module).join("Cargo.toml").is_file()
+    {
+        return true;
+    }
     for ext in ["mika", "crs", "rs", "mui"] {
         if dir.join(format!("{module}.{ext}")).is_file() {
             return true;
@@ -300,67 +368,15 @@ fn find_project_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
-fn ident_count(src: &str, name: &str) -> usize {
-    let bytes = src.as_bytes();
-    let n = name.as_bytes();
-    if n.is_empty() {
-        return 0;
-    }
-    let mut count = 0usize;
-    let mut i = 0usize;
-    // Skip strings / comments roughly so "foo" in a string doesn't count.
-    while i < bytes.len() {
-        if bytes[i] == b'"' {
-            i += 1;
-            while i < bytes.len() {
-                match bytes[i] {
-                    b'\\' => i += 2,
-                    b'"' => {
-                        i += 1;
-                        break;
-                    }
-                    _ => i += 1,
-                }
-            }
-            continue;
-        }
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
-            }
-            i = (i + 2).min(bytes.len());
-            continue;
-        }
-        if i + n.len() <= bytes.len() && &bytes[i..i + n.len()] == n {
-            let before_ok = i == 0 || !is_ident_byte(bytes[i - 1]);
-            let after_ok = i + n.len() >= bytes.len() || !is_ident_byte(bytes[i + n.len()]);
-            if before_ok && after_ok {
-                count += 1;
-            }
-            i += n.len();
-            continue;
-        }
-        i += 1;
-    }
-    count
-}
-
 fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn brace_balance(src: &str) -> (usize, usize) {
-    let mut opens = 0usize;
-    let mut closes = 0usize;
+fn inspect_source(src: &str, counts: &mut HashMap<&[u8], u8>) -> (usize, usize) {
+    let mut opens = 0;
+    let mut closes = 0;
     let b = src.as_bytes();
-    let mut i = 0usize;
+    let mut i = 0;
     while i < b.len() {
         match b[i] {
             b'"' => {
@@ -396,34 +412,68 @@ fn brace_balance(src: &str) -> (usize, usize) {
                 closes += 1;
                 i += 1;
             }
+            c if (is_ident_byte(c) || !c.is_ascii()) && !counts.is_empty() => {
+                let start = i;
+                // Fast byte-based ASCII handling; decode only extended
+                // identifier bytes, never string/comment payload.
+                while i < b.len() {
+                    if is_ident_byte(b[i]) {
+                        i += 1;
+                    } else if !b[i].is_ascii() {
+                        let ch = src[i..].chars().next().unwrap();
+                        if ch.is_alphanumeric() {
+                            i += ch.len_utf8();
+                        } else {
+                            if i == start {
+                                i += ch.len_utf8();
+                            }
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if let Some(amount) = counts.get_mut(&b[start..i]) {
+                    *amount = (*amount + 1).min(2);
+                }
+            }
             _ => i += 1,
         }
     }
     (opens, closes)
 }
 
-fn offset_to_line_col(src: &str, offset: usize) -> (usize, usize) {
-    let offset = offset.min(src.len());
-    let mut line = 1usize;
-    let mut col = 1usize;
-    for (i, ch) in src.char_indices() {
-        if i >= offset {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
-        }
-    }
-    (line, col)
+struct SourceLines<'src> {
+    source: &'src str,
+    starts: Vec<usize>,
+    ascii: bool,
 }
 
-fn find_substr_line(src: &str, needle: &str) -> (usize, usize) {
-    match src.find(needle) {
-        Some(off) => offset_to_line_col(src, off),
-        None => (1, 1),
+impl<'src> SourceLines<'src> {
+    fn new(source: &'src str) -> Self {
+        let mut starts = vec![0];
+        starts.extend(source.match_indices('\n').map(|(i, _)| i + 1));
+        Self {
+            source,
+            starts,
+            ascii: source.is_ascii(),
+        }
+    }
+
+    fn locate(&self, offset: usize) -> (usize, usize) {
+        let offset = offset.min(self.source.len());
+        let line = self.starts.partition_point(|&start| start <= offset);
+        let start = self.starts[line - 1];
+        if self.ascii {
+            return (line, offset - start + 1);
+        }
+        // Parser offsets may point into a multibyte character; count that
+        // character once, as the former char_indices scan did.
+        let mut end = offset;
+        while !self.source.is_char_boundary(end) {
+            end += 1;
+        }
+        (line, self.source[start..end].chars().count() + 1)
     }
 }
 
@@ -546,6 +596,9 @@ pub fn run_miri_check(no_miri: bool) -> i32 {
         cmd.arg("check");
     } else {
         cmd.arg("miri").arg("run");
+    }
+    if let Ok(target) = std::env::var("CFORGE_TARGET") {
+        cmd.args(["--target", &target]);
     }
     cmd.current_dir("./dist/rust")
         .env("RUSTUP_HOME", &home)

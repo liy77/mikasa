@@ -1,0 +1,38 @@
+// One-based field projection. Field 0 returns the complete input record.
+// A space collapses spaces and tabs; every other delimiter is literal.
+impl AstraAwk {
+    func field(record: string, field: int, separator: string) -> string {
+        if field < 0 { panic("awk: field must be non-negative") }
+        if separator.is_empty() { panic("awk: empty separator") }
+        if field == 0 { return record }
+        if separator == " " {
+            mut awk_parts = record.replace("\t", " ").split(" ")
+            mut awk_index = 0
+            for i in 0..awk_parts.len() {
+                if !awk_parts[i].is_empty() {
+                    awk_index += 1
+                    if awk_index == field { return awk_parts[i] }
+                }
+            }
+            return ""
+        }
+        mut awk_fields = record.split(separator)
+        if field > awk_fields.len() { return "" }
+        return awk_fields[field - 1]
+    }
+}
+
+func awk_field(record: string, field: int, separator: string) -> string {
+    return AstraAwk::field(record, field, separator)
+}
+
+func awk(text: string, field: int, separator: string) -> Vec<String> {
+    if field < 0 { panic("awk: field must be non-negative") }
+    if separator.is_empty() { panic("awk: empty separator") }
+    mut awk_rows = text.lines()
+    mut awk_result = Vec::new()
+    for i in 0..awk_rows.len() {
+        awk_result.push(AstraAwk::field(awk_rows[i], field, separator))
+    }
+    return awk_result
+}

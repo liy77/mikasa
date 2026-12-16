@@ -6,6 +6,7 @@
 //! lowers Mikasa → Rust. The Astra interpreter expands the same form via the
 //! AST ([`crate::program::ImportKind::File`]) instead.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -13,20 +14,35 @@ use std::path::{Path, PathBuf};
 /// `base_dir`. Cycles error out. Nested imports inside the included files are
 /// expanded too.
 pub fn expand_file_imports(src: &str, base_dir: &Path) -> Result<String, String> {
-    let mut visited = HashSet::new();
-    // Seed with a synthetic key for the caller so a file can't import itself
-    // through a relative loop without being detected once nested.
-    expand_rec(src, base_dir, &mut visited)
+    expand_file_imports_with(src, base_dir, |_, nested| Ok(Cow::Borrowed(nested)))
+        .map(Cow::into_owned)
 }
 
-fn expand_rec(
-    src: &str,
+/// Expand file imports, allowing the caller to transform each included file
+/// once it has been read but *before* its own imports are discovered. The
+/// caller supplies the already prepared entry source. No import means no copy.
+pub fn expand_file_imports_with<'src>(
+    src: &'src str,
+    base_dir: &Path,
+    mut prepare: impl for<'a> FnMut(&Path, &'a str) -> Result<Cow<'a, str>, String>,
+) -> Result<Cow<'src, str>, String> {
+    let mut visited = HashSet::new();
+    expand_rec(src, base_dir, &mut visited, &mut prepare)
+}
+
+fn expand_rec<'src>(
+    src: &'src str,
     base_dir: &Path,
     visited: &mut HashSet<PathBuf>,
-) -> Result<String, String> {
+    prepare: &mut impl for<'a> FnMut(&Path, &'a str) -> Result<Cow<'a, str>, String>,
+) -> Result<Cow<'src, str>, String> {
+    let mut next = find_next_file_import(src);
+    if next.is_none() {
+        return Ok(Cow::Borrowed(src));
+    }
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
-    while let Some((before, raw_path, after)) = find_next_file_import(rest) {
+    while let Some((before, raw_path, after)) = next {
         out.push_str(before);
         let resolved = resolve_import_path(base_dir, &raw_path)?;
         let canon = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
@@ -43,7 +59,8 @@ fn expand_rec(
             )
         })?;
         let nested_base = resolved.parent().unwrap_or(base_dir);
-        let expanded = expand_rec(&nested, nested_base, visited)?;
+        let prepared = prepare(&resolved, &nested)?;
+        let expanded = expand_rec(&prepared, nested_base, visited, prepare)?;
         visited.remove(&canon);
         out.push_str("\n// --- begin file import: ");
         out.push_str(&raw_path);
@@ -54,9 +71,10 @@ fn expand_rec(
         }
         out.push_str("// --- end file import ---\n");
         rest = after;
+        next = find_next_file_import(rest);
     }
     out.push_str(rest);
-    Ok(out)
+    Ok(Cow::Owned(out))
 }
 
 /// Resolve `raw` relative to `base_dir`. Accepts `foo`, `foo.mika`, `./foo.mika`,

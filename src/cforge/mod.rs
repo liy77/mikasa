@@ -1,8 +1,10 @@
 pub mod cache;
 pub mod check;
 pub mod commands;
+pub(crate) mod config;
 pub mod fetch;
 pub mod fmt;
+mod interop;
 pub mod kson;
 pub mod module_transpile;
 pub mod mui;
@@ -50,12 +52,15 @@ pub(crate) fn cargo_with_spinner(
         });
     }
 
-    let work_dir = cmd
-        .get_current_dir()
-        .map(path::PathBuf::from)
-        .unwrap_or_else(|| path::PathBuf::from("."));
-    let target_triple =
-        extract_target_arg(&cmd).unwrap_or_else(|| env!("CFORGE_HOST_TARGET").to_string());
+    let metadata = animated.then(|| {
+        let work_dir = cmd
+            .get_current_dir()
+            .map(path::PathBuf::from)
+            .unwrap_or_else(|| path::PathBuf::from("."));
+        let target_triple =
+            extract_target_arg(&cmd).unwrap_or_else(|| env!("CFORGE_HOST_TARGET").to_string());
+        (work_dir, target_triple)
+    });
 
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -72,13 +77,15 @@ pub(crate) fn cargo_with_spinner(
     let state = progress.state_handle();
 
     // Resolve total non-dev package count in the background without blocking cargo.
-    let meta_state = state.clone();
-    let meta_thread = std::thread::spawn(move || {
-        if let Some(total) = query_package_count(&work_dir, &target_triple) {
-            if let Ok(mut s) = meta_state.lock() {
-                s.total = Some(total);
+    let meta_thread = metadata.map(|(work_dir, target_triple)| {
+        let meta_state = state.clone();
+        std::thread::spawn(move || {
+            if let Some(total) = query_package_count(&work_dir, &target_triple) {
+                if let Ok(mut s) = meta_state.lock() {
+                    s.total = Some(total);
+                }
             }
-        }
+        })
     });
 
     let diagnostics = Arc::new(Mutex::new(String::new()));
@@ -125,7 +132,9 @@ pub(crate) fn cargo_with_spinner(
     for r in readers {
         let _ = r.join();
     }
-    let _ = meta_thread.join();
+    if let Some(meta_thread) = meta_thread {
+        let _ = meta_thread.join();
+    }
 
     let diag_out = diagnostics.lock().map(|c| c.clone()).unwrap_or_default();
     let err_out = stderr_buf.lock().map(|c| c.clone()).unwrap_or_default();
@@ -597,6 +606,11 @@ pub fn get_mikasa_version() -> String {
 }
 
 pub fn print() {
+    // The path probes only feed verbose output, so skip two subprocesses
+    // on every normal transpile/check/run.
+    if !vprint::is_verbose() {
+        return;
+    }
     vprint!("📂 Mikasa path: {}", (*MIKASA_PATH).blue());
     let cargo_output = if cfg!(windows) {
         Command::new("where")
@@ -638,8 +652,11 @@ pub fn compile(
     input_dir: Option<String>,
     output_dir: Option<String>,
 ) -> Vec<String> {
+    let build_dir = path::Path::new(output_dir.as_deref().unwrap_or("./dist")).join("rust");
+    config::set_build_root(&build_dir);
     let mikasa_version = get_mikasa_version();
     let mut all_dependencies = Vec::new();
+    let mut cargo_imports = interop::CargoImports::default();
 
     // When the user passes a single `.crs` file (no input dir), treat it as
     // the program's entry point and emit it as `dist/rust/src/main.rs`. That
@@ -695,7 +712,7 @@ pub fn compile(
                 }
                 format!("{src_root}{module}.rs")
             };
-            fs::write(&dest, content).unwrap();
+            cache::write_if_changed(&dest, &content).unwrap();
             written.push(dest.clone());
             vprint!("  {} {} {}", file, "=>".yellow(), dest);
             continue;
@@ -714,15 +731,12 @@ pub fn compile(
 
         vprint!("🔨 Compiling {}", file);
 
-        let c = fs::read(&file).unwrap();
-        let c = String::from_utf8(c).unwrap();
-        // `import("sibling.mika")` — splice the file in before tokenizing so
-        // the streaming emit pass never sees the call form.
-        let source_path_pre = path::PathBuf::from(&file);
-        let base_dir = source_path_pre
-            .parent()
-            .unwrap_or_else(|| path::Path::new("."));
-        let c = match mikasa_syntax::file_import::expand_file_imports(&c, base_dir) {
+        let source_path = path::PathBuf::from(&file);
+        // Gate each source before finding any imports, then share the existing
+        // expansion and streaming parser.
+        let c = match config::with_target(&build_dir, |target| {
+            config::source_file(target, &source_path, &mut cargo_imports)
+        }) {
             Ok(expanded) => expanded,
             Err(e) => {
                 eprintln!("Error: {e}");
@@ -730,18 +744,16 @@ pub fn compile(
             }
         };
 
-        let mut tokenizer = Tokenizer::new(c);
-        let tokens = tokenizer.tokenize();
-        if !tokenizer.errors.is_empty() {
+        let (tokens, errors) = Tokenizer::new(c).into_parts();
+        if !errors.is_empty() {
             // The tokenizer no longer aborts the process directly (so the
             // LSP can keep running across malformed edits). Mirror the
             // old CLI behavior here: print every collected error and exit.
-            for e in &tokenizer.errors {
+            for e in errors {
                 eprintln!("Error: {}", e);
             }
             std::process::exit(1);
         }
-        let source_path = path::PathBuf::from(&file);
         let project_root = input_dir
             .as_ref()
             .map(path::PathBuf::from)
@@ -781,7 +793,7 @@ pub fn compile(
             let rel = format!("__mikasa__/std/{name}");
             let crate_dir = format!("{rust_root}/{rel}");
             fs::create_dir_all(format!("{crate_dir}/src")).unwrap();
-            fs::write(format!("{crate_dir}/src/lib.rs"), lib_src).unwrap();
+            cache::write_if_changed(format!("{crate_dir}/src/lib.rs"), lib_src).unwrap();
             // The module crate's own deps (pinned `name@version`).
             let mut deps_section = String::new();
             for spec in parser::Parser::std_module_crate_dependencies(name) {
@@ -798,7 +810,7 @@ pub fn compile(
                  path = \"src/lib.rs\"\n\n\
                  [dependencies]\n{deps_section}"
             );
-            fs::write(format!("{crate_dir}/Cargo.toml"), manifest).unwrap();
+            cache::write_if_changed(format!("{crate_dir}/Cargo.toml"), &manifest).unwrap();
             let spec = format!("mikasa_{name}=path:{rel}");
             if !all_dependencies.contains(&spec) {
                 all_dependencies.push(spec);
@@ -876,7 +888,7 @@ pub fn compile(
         if let Some(parent) = path_obj.parent() {
             fs::create_dir_all(parent).unwrap();
         }
-        fs::write(path.clone(), result).unwrap();
+        cache::write_if_changed(&path, &result).unwrap();
         written.push(path.clone());
 
         vprint!("  {} {} {}", file, "=>".yellow(), path);
@@ -915,6 +927,11 @@ pub fn compile(
     // Drop deps that are really sibling modules (local `.rs`/`.crs` files
     // imported via `from <name>`), keeping only genuine external crates.
     all_dependencies.retain(|d| !local_modules.contains(d));
+    all_dependencies.extend(
+        cargo_imports
+            .paths()
+            .map(|(name, p)| format!("{name}=path:{p}")),
+    );
 
     pretty::ok("Successfully compiled");
     if !written.is_empty() {
@@ -1134,8 +1151,8 @@ fn wire_nested_mikasa_modules(src_root: &str, written: &[String]) {
     }
 }
 
-pub fn get_toml_package_name() -> String {
-    let toml = fs::read("./dist/rust/Cargo.toml").unwrap();
+pub fn get_toml_package_name(build_dir: &path::Path) -> String {
+    let toml = fs::read(build_dir.join("Cargo.toml")).unwrap();
     let toml = String::from_utf8(toml).unwrap();
 
     let name = toml.split("name = \"").collect::<Vec<&str>>()[1]
@@ -1145,8 +1162,8 @@ pub fn get_toml_package_name() -> String {
     name.to_string()
 }
 
-pub fn get_toml_package_version() -> String {
-    let toml = fs::read("./dist/rust/Cargo.toml").unwrap();
+pub fn get_toml_package_version(build_dir: &path::Path) -> String {
+    let toml = fs::read(build_dir.join("Cargo.toml")).unwrap();
     let toml = String::from_utf8(toml).unwrap();
 
     let version = toml.split("version = \"").collect::<Vec<&str>>()[1]
@@ -1231,8 +1248,9 @@ fn ensure_target_installed(triple: &str) {
 /// resulting binary to `dist/<name>-<os>[.exe]`.
 ///
 /// Returns the path to the output binary, or `None` on build failure.
-pub fn build_for_target(triple: &str, release: bool) -> Option<path::PathBuf> {
+pub fn build_for_target(triple: &str, release: bool, output: &path::Path) -> Option<path::PathBuf> {
     ensure_target_installed(triple);
+    let build_dir = output.join("rust");
 
     let label = target_os_label(triple);
     let profile = if release { "release" } else { "debug" };
@@ -1242,7 +1260,7 @@ pub fn build_for_target(triple: &str, release: bool) -> Option<path::PathBuf> {
     if release {
         cmd.arg("--release");
     }
-    cmd.current_dir("./dist/rust");
+    cmd.current_dir(&build_dir);
 
     let (ok, _) = cargo_with_spinner(
         cmd,
@@ -1258,17 +1276,15 @@ pub fn build_for_target(triple: &str, release: bool) -> Option<path::PathBuf> {
         return None;
     }
 
-    let name = get_toml_package_name();
+    let name = get_toml_package_name(&build_dir);
     let ext = target_exe_ext(triple);
-    let src = path::PathBuf::from(format!("./dist/rust/target/{triple}/{profile}/{name}{ext}"));
+    let src = build_dir.join(format!("target/{triple}/{profile}/{name}{ext}"));
 
-    fs::create_dir_all("./dist").ok();
-    let dest_name = format!("{name}-{label}{ext}");
-    let dest = path::PathBuf::from(format!("./dist/{dest_name}"));
+    let dest = output.join(format!("{name}-{label}{ext}"));
 
     match fs::copy(&src, &dest) {
         Ok(_) => {
-            pretty::ok(&format!("→  dist/{dest_name}"));
+            pretty::ok(&format!("→  {}", dest.display()));
             Some(dest)
         }
         Err(e) => {
@@ -1281,8 +1297,9 @@ pub fn build_for_target(triple: &str, release: bool) -> Option<path::PathBuf> {
     }
 }
 
-pub fn run() {
+pub fn run(output: &path::Path) -> i32 {
     pretty::head("Building and running project");
+    let build_dir = output.join("rust");
 
     let target = std::env::var("CFORGE_TARGET").ok();
     let release = std::env::var("CFORGE_RELEASE")
@@ -1292,27 +1309,30 @@ pub fn run() {
     // Cross-compile: produce the binary for the target OS but don't try to
     // execute it — you can't run a foreign binary on this host.
     if let Some(ref triple) = target {
-        build_for_target(triple, release);
-        return;
+        return i32::from(build_for_target(triple, release, output).is_none());
     }
 
-    // Native build.
-    let mut build_cmd = Command::new("cargo");
-    build_cmd.arg("build");
-    if release {
-        build_cmd.arg("--release");
-    }
-    build_cmd.current_dir("./dist/rust");
-    let (ok, _) = cargo_with_spinner(build_cmd, "compiling (cargo build)", "Build successful");
-    if !ok {
-        return;
+    // Cargo run already builds and supplies the platform loader/runner
+    // environment. The normal path must not start a second build just to
+    // show progress. Keep structured progress for explicit verbose sessions.
+    if vprint::is_verbose() && pretty::is_tty() {
+        let mut build_cmd = Command::new("cargo");
+        build_cmd.arg("build");
+        if release {
+            build_cmd.arg("--release");
+        }
+        build_cmd.current_dir(&build_dir);
+        let (ok, _) = cargo_with_spinner(build_cmd, "compiling (cargo build)", "Build successful");
+        if !ok {
+            return 1;
+        }
     }
 
     println!(
         "{} {} v{}:\n",
         pretty::arrow(),
-        get_toml_package_name().bold(),
-        get_toml_package_version().bold(),
+        get_toml_package_name(&build_dir).bold(),
+        get_toml_package_version(&build_dir).bold(),
     );
 
     // Run. Inherit stdio so interactive programs (input(), prompts, ...) work.
@@ -1321,42 +1341,47 @@ pub fn run() {
     if release {
         run_cmd.arg("--release");
     }
-    run_cmd.current_dir("./dist/rust");
+    run_cmd.current_dir(&build_dir);
     run_cmd.stdin(std::process::Stdio::inherit());
     run_cmd.stdout(std::process::Stdio::inherit());
     run_cmd.stderr(std::process::Stdio::inherit());
-    let status = run_cmd.status().expect("Failed to execute cargo run");
-
-    if !status.success() {
-        if let Some(code) = status.code() {
-            pretty::fail(&format!("Program exited with code {}", code));
-        } else {
-            pretty::fail("Program terminated by signal");
+    match run_cmd.status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(e) => {
+            pretty::fail(&format!("failed to execute cargo run: {e}"));
+            1
         }
     }
 }
 
-pub fn ensure_mikasa_dep_built(pkg_dir: &path::Path) {
+pub fn ensure_mikasa_dep_built(pkg_dir: &path::Path) -> Result<(), String> {
     if module_transpile::is_mikasa_package(pkg_dir) {
-        if let Err(e) = module_transpile::transpile_crs_project(pkg_dir) {
-            eprintln!(
-                "⚠️  Failed to transpile Mikasa package {}: {e}",
-                pkg_dir.display()
-            );
-        }
-        return;
+        return module_transpile::transpile_crs_project(pkg_dir)
+            .map(|_| ())
+            .map_err(|e| {
+                format!(
+                    "could not transpile Mikasa package {}: {e}",
+                    pkg_dir.display()
+                )
+            });
     }
-    let dist_cargo = pkg_dir.join("dist").join("rust").join("Cargo.toml");
-    if dist_cargo.exists() {
-        return;
+    let dist_cargo = pkg_dir.join("dist/rust/Cargo.toml");
+    if dist_cargo.is_file() {
+        return Ok(());
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = Command::new(exe)
-            .arg("-c")
-            .arg("-i")
-            .arg(pkg_dir)
-            .current_dir(pkg_dir)
-            .status();
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let status = Command::new(exe)
+        .args(["-c", "-i", "."])
+        .current_dir(pkg_dir)
+        .status()
+        .map_err(|e| format!("could not transpile {}: {e}", pkg_dir.display()))?;
+    if status.success() && dist_cargo.is_file() {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not transpile Mikasa package {}",
+            pkg_dir.display()
+        ))
     }
 }
 
@@ -1374,7 +1399,23 @@ fn parse_dep_spec(dep: &str) -> (&str, &str, Vec<String>) {
     }
 }
 
-pub async fn generate_toml(extra_dependencies: Vec<String>) {
+async fn merge_detected_dependencies(props: &mut properties::Properties<'_>, specs: &[String]) {
+    // Explicit source paths take precedence over heuristic registry guesses.
+    for (name, path) in specs.iter().filter_map(|s| s.split_once("=path:")) {
+        if let Err(e) = props.try_add_path_dependency(name, path) {
+            pretty::fail(&e);
+            std::process::exit(1);
+        }
+    }
+    for spec in specs.iter().filter(|s| !s.contains("=path:")) {
+        let (name, version, features) = parse_dep_spec(spec);
+        props
+            .add_dependency_with_features(name, version, features)
+            .await;
+    }
+}
+
+pub async fn generate_toml(extra_dependencies: Vec<String>, output: &path::Path) {
     let properties = kson::read_properties(
         std::env::current_dir()
             .unwrap()
@@ -1398,19 +1439,7 @@ pub async fn generate_toml(extra_dependencies: Vec<String>) {
         // Add extra detected dependencies. A `name@version` spec pins the
         // version (std modules target a specific crate API, e.g. `ureq@2`);
         // a bare name resolves to the latest.
-        for dep in &extra_dependencies {
-            // `name=path:<rel>` is a local path dependency (a per-module std
-            // crate under `__mikasa__/std/<name>/`).
-            if let Some((name, path)) = dep.split_once("=path:") {
-                properties_obj.add_path_dependency(name, path);
-                continue;
-            }
-            // `name@version+feat1+feat2` (e.g. `serde@1+derive`).
-            let (name, version, features) = parse_dep_spec(dep);
-            properties_obj
-                .add_dependency_with_features(name, version, features)
-                .await;
-        }
+        merge_detected_dependencies(&mut properties_obj, &extra_dependencies).await;
 
         toml = properties_obj.to_toml();
         vprint!("Using Cargo.toml for configuration");
@@ -1420,24 +1449,13 @@ pub async fn generate_toml(extra_dependencies: Vec<String>) {
         // Add extra detected dependencies. A `name@version` spec pins the
         // version (std modules target a specific crate API, e.g. `ureq@2`);
         // a bare name resolves to the latest.
-        for dep in &extra_dependencies {
-            // `name=path:<rel>` is a local path dependency (a per-module std
-            // crate under `__mikasa__/std/<name>/`).
-            if let Some((name, path)) = dep.split_once("=path:") {
-                properties_obj.add_path_dependency(name, path);
-                continue;
-            }
-            let (name, version, features) = parse_dep_spec(dep);
-            properties_obj
-                .add_dependency_with_features(name, version, features)
-                .await;
-        }
+        merge_detected_dependencies(&mut properties_obj, &extra_dependencies).await;
 
         toml = properties_obj.to_toml();
         vprint!("Using properties.kson for configuration");
     }
 
-    fs::write("./dist/rust/Cargo.toml", toml).unwrap();
+    cache::write_if_changed(output.join("rust/Cargo.toml"), &toml).unwrap();
     vprint!("📦 Cargo.toml generated")
 }
 

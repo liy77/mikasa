@@ -1,0 +1,42 @@
+# Bibliotecas de utilitários do Astra
+
+Estes módulos em Mikasa são incorporados ao Astra. Não abrem shell nem
+invocam os programas de mesmo nome. Use importações nomeadas ou `import *`.
+Um módulo local homônimo tem precedência. O carregador inclui o código na
+árvore do programa e no artefato portátil. São APIs em memória da VM, não
+implementações completas das CLIs Unix, nem suporte no backend nativo.
+
+```sh
+astra run examples/mikasa/astra-utilities.mika
+astra build examples/mikasa/astra-utilities.mika -o demo.ast
+astra run demo.ast
+```
+
+- **grep**: `grep(texto, padrão)` retorna as linhas que contêm o texto
+  literal (não regex). `grep_select(texto, padrão, ignorar_caixa, inverter)`
+  compara em minúsculas Unicode quando solicitado. Mantém a grafia original.
+- **awk**: `awk(texto, coluna, separador)` retorna uma coluna por linha;
+  `awk_field(linha, coluna, separador)` retorna um campo. A coluna 0 devolve
+  a linha, 1 é o primeiro campo e campos ausentes viram uma string vazia.
+  Um espaço agrupa espaços e tabulações; outros separadores são literais.
+  Coluna negativa e separador vazio são erros. Não interpreta scripts ou CSV.
+- **fd**: `fd(raiz, padrão)` procura por substring literal no nome de arquivos
+  regulares e devolve caminhos ordenados. O padrão vazio seleciona todos.
+  Por padrão ignora entradas iniciadas por ponto; `fd_all` inclui essas entradas.
+- **du**: `du(raiz)` soma bytes lógicos, não blocos alocados. Inclui entradas
+  iniciadas por ponto e conta cada caminho de um *hard link* separadamente.
+  Tanto `fd` quanto `du` aceitam um arquivo ou diretório. A caminhada é
+  iterativa, ignora links simbólicos e arquivos especiais e relata erros de
+  leitura, inclusive caminhos não representáveis em UTF-8. Não é um mecanismo
+  de isolamento contra alterações concorrentes na árvore.
+- **jq**: `jq(documento, seletor)` retorna um vetor de fragmentos JSON compactos;
+  `jq_raw` retira as aspas e decodifica escapes dos resultados do tipo string.
+  Suporta identidade (`.`), campos com letras ASCII, dígitos e sublinhado,
+  índices não negativos (`.[0]`) e expansão de objetos ou arrays (`.items[].id`).
+  Campo ou índice ausente produz `null`. JSON, seletor ou tipo incompatível
+  gera erro. A ponte usa o mesmo leitor de JSON da VM. Não há filtros arbitrários.
+
+Os algoritmos residem em `std/*.mika`. A VM existente, construída em Rust,
+fornece as operações básicas de sistema de arquivos e o codec de JSON.
+Nenhuma toolchain externa é necessária para executar esses módulos uma vez
+instalado o binário Astra atualizado.

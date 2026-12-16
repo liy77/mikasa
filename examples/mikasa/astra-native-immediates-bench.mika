@@ -1,0 +1,12 @@
+func main() {
+    mut total = 0
+    for i in 0..80000000 {
+        total = (((total * 3) + 7) & 65535) ^ -2
+        if total < -512 {
+            total += 17
+        } else {
+            total = total % 251 - 5
+        }
+    }
+    println(total)
+}

@@ -1,0 +1,6 @@
+import("math.mika")
+
+#[needs(io)]
+func main() {
+    println(next(41))
+}

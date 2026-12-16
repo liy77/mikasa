@@ -429,6 +429,54 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
 fn fs(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
     let path = |i| arg_str(args, i, span);
     match name {
+        // Strict OS primitives for std/walk.mika. Unlike the historical
+        // list/size API, these must not silently hide incomplete results.
+        "fs_entry" => {
+            let p = path(0)?;
+            // A trailing slash would otherwise dereference a symlink root.
+            let entry = std::path::Path::new(&p).components().as_path();
+            let meta = std::fs::symlink_metadata(entry)
+                .map_err(|e| RuntimeError::new(format!("fs_entry: {p}: {e}"), span))?;
+            #[cfg(windows)]
+            let skip = {
+                use std::os::windows::fs::MetadataExt;
+                // Also skip directory junctions and other reparse points.
+                meta.file_attributes() & 0x400 != 0
+            };
+            #[cfg(not(windows))]
+            let skip = meta.file_type().is_symlink();
+            let (kind, size) = if !skip && meta.is_file() {
+                let n = i64::try_from(meta.len()).map_err(|_| {
+                    RuntimeError::new(format!("fs_entry: {p}: byte length exceeds int"), span)
+                })?;
+                ("file", n)
+            } else if !skip && meta.is_dir() {
+                ("directory", 0)
+            } else {
+                ("other", 0)
+            };
+            let name = std::path::Path::new(&p)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            Ok(Value::Tuple(vec![
+                Value::Str(kind.into()),
+                Value::Str(name.into()),
+                Value::Int(size),
+            ]))
+        }
+        "fs_children" => {
+            let p = path(0)?;
+            let fail = |e| RuntimeError::new(format!("fs_children: {p}: {e}"), span);
+            let mut paths = Vec::new();
+            for entry in std::fs::read_dir(&p).map_err(fail)? {
+                let entry = entry.map_err(fail)?.path();
+                paths.push(entry.into_os_string().into_string().map_err(|_| {
+                    RuntimeError::new(format!("fs_children: {p}: non-UTF-8 path"), span)
+                })?);
+            }
+            Ok(vec_of_strings(paths))
+        }
         "read" => Ok(Value::Str(
             std::fs::read_to_string(path(0)?).unwrap_or_default(),
         )),

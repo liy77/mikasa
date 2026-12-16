@@ -1,0 +1,142 @@
+//! Executable containers. There are no absolute addresses in the code: branches,
+//! constants and the Windows import-address table all use RIP-relative fixups.
+use super::x64::{Code, Label};
+
+fn u16_at(buf: &mut [u8], off: usize, n: u16) {
+    buf[off..off + 2].copy_from_slice(&n.to_le_bytes());
+}
+
+fn u32_at(buf: &mut [u8], off: usize, n: u32) {
+    buf[off..off + 4].copy_from_slice(&n.to_le_bytes());
+}
+
+fn u64_at(buf: &mut [u8], off: usize, n: u64) {
+    buf[off..off + 8].copy_from_slice(&n.to_le_bytes());
+}
+
+/// Static PIE: RX load, non-executable stack, no interpreter or shared libraries.
+pub(super) fn elf(code: Code) -> Result<Vec<u8>, String> {
+    const ENTRY: usize = 64 + 2 * 56;
+    let text = code.link()?;
+    let size = (ENTRY + text.len()) as u64;
+    let mut out = vec![0; ENTRY];
+    out[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    u16_at(&mut out, 16, 3); // ET_DYN
+    u16_at(&mut out, 18, 62); // EM_X86_64
+    u32_at(&mut out, 20, 1);
+    u64_at(&mut out, 24, ENTRY as u64);
+    u64_at(&mut out, 32, 64);
+    u16_at(&mut out, 52, 64);
+    u16_at(&mut out, 54, 56);
+    u16_at(&mut out, 56, 2);
+    u32_at(&mut out, 64, 1); // PT_LOAD
+    u32_at(&mut out, 68, 5); // read + execute
+    u64_at(&mut out, 96, size);
+    u64_at(&mut out, 104, size);
+    u64_at(&mut out, 112, 4096);
+    u32_at(&mut out, 120, 0x6474e551); // PT_GNU_STACK
+    u32_at(&mut out, 124, 6); // read + write
+    u64_at(&mut out, 168, 16);
+    out.extend_from_slice(&text);
+    Ok(out)
+}
+
+const PAGE: usize = 4096;
+const FILE_ALIGN: usize = 512;
+const IAT_OFFSET: usize = 72;
+
+/// PE32+ for Windows x64, subsystem CONSOLE. The image only depends on
+/// KERNEL32; the loader can write its thunk table without making code writable.
+pub(super) fn pe(mut code: Code, imports: [Label; 3]) -> Result<Vec<u8>, String> {
+    if code.len() > i32::MAX as usize - 2 * PAGE {
+        return Err("native image exceeds 2 GiB".into());
+    }
+    let text_size = code.len();
+    let raw_text = text_size.next_multiple_of(FILE_ALIGN);
+    let data_rva = (PAGE + text_size).next_multiple_of(PAGE);
+    let raw_data = FILE_ALIGN + raw_text;
+    // Import directory (two 20-byte descriptors), INT and IAT (both terminated).
+    let mut data = vec![0; IAT_OFFSET + 4 * 8];
+    u32_at(&mut data, 0, (data_rva + 40) as u32);
+    let dll_rva = data_rva + data.len();
+    u32_at(&mut data, 12, dll_rva as u32);
+    u32_at(&mut data, 16, (data_rva + IAT_OFFSET) as u32);
+    data.extend_from_slice(b"KERNEL32.dll\0");
+    for (idx, name) in ["ExitProcess", "GetStdHandle", "WriteFile"]
+        .iter()
+        .enumerate()
+    {
+        data.resize(data.len().next_multiple_of(2), 0);
+        let name_rva = (data_rva + data.len()) as u64;
+        data.extend_from_slice(&[0, 0]); // import hint
+        data.extend_from_slice(name.as_bytes());
+        data.push(0);
+        let slot = IAT_OFFSET + idx * 8;
+        u64_at(&mut data, 40 + idx * 8, name_rva);
+        u64_at(&mut data, slot, name_rva);
+        code.bind_at(imports[idx], data_rva - PAGE + slot);
+    }
+    // A valid base-relocation block containing only no-ops. The image has
+    // no fixups but should still be relocatable under mandatory ASLR.
+    data.resize(data.len().next_multiple_of(4), 0);
+    let reloc_rva = data_rva + data.len();
+    data.extend_from_slice(&(PAGE as u32).to_le_bytes());
+    data.extend_from_slice(&12u32.to_le_bytes());
+    data.extend_from_slice(&[0; 4]); // two IMAGE_REL_BASED_ABSOLUTE entries
+
+    let mut out = vec![0; FILE_ALIGN];
+    out[..2].copy_from_slice(b"MZ");
+    u32_at(&mut out, 0x3c, 0x80);
+    out[0x80..0x84].copy_from_slice(b"PE\0\0");
+    u16_at(&mut out, 0x84, 0x8664); // AMD64
+    u16_at(&mut out, 0x86, 2); // section count
+    u16_at(&mut out, 0x94, 240); // optional header size
+    u16_at(&mut out, 0x96, 0x22); // executable, large-address-aware
+    let opt = &mut out[0x98..0x98 + 240];
+    u16_at(opt, 0, 0x20b); // PE32+
+    u32_at(opt, 4, raw_text as u32);
+    u32_at(opt, 8, FILE_ALIGN as u32);
+    u32_at(opt, 16, PAGE as u32); // entry point
+    u32_at(opt, 20, PAGE as u32); // code base
+    u64_at(opt, 24, 0x140000000);
+    u32_at(opt, 32, PAGE as u32);
+    u32_at(opt, 36, FILE_ALIGN as u32);
+    u16_at(opt, 40, 6); // OS minimum 6.0
+    u16_at(opt, 48, 6); // subsystem 6.0
+    u32_at(opt, 56, (data_rva + PAGE) as u32);
+    u32_at(opt, 60, FILE_ALIGN as u32);
+    u16_at(opt, 68, 3); // IMAGE_SUBSYSTEM_WINDOWS_CUI
+    u16_at(opt, 70, 0x160); // high entropy, dynamic base, NX compatible
+    u64_at(opt, 72, 1 << 20); // stack reserve
+    u64_at(opt, 80, PAGE as u64);
+    u64_at(opt, 88, 1 << 20); // heap reserve
+    u64_at(opt, 96, PAGE as u64);
+    u32_at(opt, 108, 16); // data directories
+    u32_at(opt, 120, data_rva as u32); // imports
+    u32_at(opt, 124, 40);
+    u32_at(opt, 152, reloc_rva as u32);
+    u32_at(opt, 156, 12);
+    u32_at(opt, 208, (data_rva + IAT_OFFSET) as u32);
+    u32_at(opt, 212, 32);
+
+    let text = &mut out[0x188..0x188 + 40];
+    text[..5].copy_from_slice(b".text");
+    u32_at(text, 8, text_size as u32);
+    u32_at(text, 12, PAGE as u32);
+    u32_at(text, 16, raw_text as u32);
+    u32_at(text, 20, FILE_ALIGN as u32);
+    u32_at(text, 36, 0x60000020); // code RX
+    let idata = &mut out[0x188 + 40..0x188 + 80];
+    idata[..6].copy_from_slice(b".idata");
+    u32_at(idata, 8, data.len() as u32);
+    u32_at(idata, 12, data_rva as u32);
+    u32_at(idata, 16, FILE_ALIGN as u32);
+    u32_at(idata, 20, raw_data as u32);
+    u32_at(idata, 36, 0xc0000040); // initialized data RW, no execute
+
+    out.extend_from_slice(&code.link()?);
+    out.resize(raw_data, 0);
+    out.extend_from_slice(&data);
+    out.resize(raw_data + FILE_ALIGN, 0);
+    Ok(out)
+}

@@ -10,7 +10,7 @@
 
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
@@ -30,7 +30,7 @@ pub struct TranspileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TranspileCache {
     pub compiler_version: String,
-    pub entries: HashMap<String, TranspileEntry>,
+    pub entries: BTreeMap<String, TranspileEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,7 +122,7 @@ impl TranspileCache {
         }
         Self {
             compiler_version: compiler_version.to_string(),
-            entries: HashMap::new(),
+            entries: BTreeMap::new(),
         }
     }
 

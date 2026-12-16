@@ -16,6 +16,8 @@
 //! export `#[no_mangle] pub extern "C"` directly, **or** declare ordinary
 //! `pub fn` — Astra auto-generates an export-wrapper cdylib (with a tiny bump
 //! allocator) so idiomatic Rust modules work from `.mika`.
+//! An explicitly imported Cargo package is a separate path: it supplies its
+//! own Wasm ABI exports and is built using its locked dependencies.
 //!
 //! Spec: `docs/superpowers/specs/2026-06-22-alloy-wasm-interop-design.md`.
 
@@ -23,17 +25,25 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use wasmi::{Engine, Instance, Linker, Memory, Module, Store, Val, ValType, F32, F64};
 
+mod call_cache;
+mod cargo_bridge;
+pub use cargo_bridge::compile_cargo_to_wasm;
+pub(crate) use cargo_bridge::load_cargo_wasm;
+
 /// A compiled+instantiated `.rs` module, ready to call.
 pub struct WasmRuntime {
     store: Store<()>,
     instance: Instance,
+    exports: call_cache::ExportCache,
+    abi: call_cache::Abi,
+    memory: Option<Memory>,
+    params: Vec<Val>,
+    results: Vec<Val>,
     scratch_next: usize,
 }
 
 impl WasmRuntime {
-    /// Compiles `rs_path` to wasm (cached) and instantiates it. Prefer
-    /// [`Self::from_rs_named`] when the Mikasa import list is known — that path
-    /// can wrap plain `pub fn` into wasm exports.
+    /// Compiles a standalone Rust file and instantiates it.
     pub fn from_rs(rs_path: &Path) -> Result<Self, String> {
         Self::from_rs_named(rs_path, &[])
     }
@@ -49,39 +59,46 @@ impl WasmRuntime {
     pub fn from_wasm(wasm: &[u8]) -> Result<Self, String> {
         let engine = Engine::default();
         let module = Module::new(&engine, wasm).map_err(|e| format!("invalid wasm: {e}"))?;
-        let mut store = Store::new(&engine, ());
-        let linker = <Linker<()>>::new(&engine);
+        Self::from_module(&module)
+    }
+
+    fn from_module(module: &Module) -> Result<Self, String> {
+        let engine = module.engine();
+        let mut store = Store::new(engine, ());
+        let linker = <Linker<()>>::new(engine);
         let instance = linker
-            .instantiate_and_start(&mut store, &module)
+            .instantiate_and_start(&mut store, module)
             .map_err(|e| format!("wasm link/start failed: {e}"))?;
+        let abi = call_cache::Abi::new(instance, &store);
+        let memory = instance.get_memory(&store, "memory");
         Ok(Self {
             store,
             instance,
+            exports: call_cache::ExportCache::default(),
+            abi,
+            memory,
+            params: Vec::new(),
+            results: Vec::new(),
             scratch_next: 64,
         })
     }
 
-    fn memory(&mut self) -> Result<Memory, String> {
-        self.instance
-            .get_memory(&self.store, "memory")
+    fn memory(&self) -> Result<Memory, String> {
+        self.memory
             .ok_or_else(|| "wasm module has no exported `memory`".to_string())
     }
 
-    /// Write bytes into guest memory via `__astra_alloc` (or at offset 64 as fallback).
-    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(i32, i32), String> {
-        let len = i32::try_from(bytes.len())
-            .map_err(|_| "wasm argument exceeds i32 length".to_string())?;
-        let ptr = if self.exports("__astra_alloc") {
-            let func = self
-                .instance
-                .get_func(&self.store, "__astra_alloc")
-                .unwrap();
-            let arg = match func.ty(&self.store).params().first() {
+    // Allocate first; only acquire the memory slice after the guest call,
+    // because the allocator can grow linear memory and invalidate old slices.
+    fn allocate(&mut self, len: usize) -> Result<(i32, i32), String> {
+        let len = i32::try_from(len).map_err(|_| "wasm argument exceeds i32 length".to_string())?;
+        let ptr = if let Some(func) = &self.abi.alloc {
+            let arg = match func.signature.params().first() {
                 Some(ValType::I32) => Val::I32(len),
-                Some(ValType::I64) => Val::I64(len as i64),
+                Some(ValType::I64) => Val::I64(i64::from(len)),
                 _ => return Err("wasm allocator has unsupported signature".into()),
             };
-            match self.call_raw("__astra_alloc", &[arg])? {
+            match func.call(&mut self.store, &mut self.results, "__astra_alloc", &[arg])? {
                 Some(Val::I32(n)) => n,
                 Some(Val::I64(n)) => {
                     i32::try_from(n).map_err(|_| "wasm allocator returned invalid address")?
@@ -91,46 +108,89 @@ impl WasmRuntime {
         } else {
             let start = self.scratch_next;
             self.scratch_next = start
-                .checked_add(bytes.len())
+                .checked_add(len as usize)
                 .and_then(|n| n.checked_add(7))
                 .map(|n| n & !7)
                 .ok_or("wasm scratch allocation overflow")?;
             i32::try_from(start).map_err(|_| "wasm scratch address exceeds i32")?
         };
-        if ptr < 0 || (ptr == 0 && !bytes.is_empty()) {
-            return Err("wasm allocation failed".to_string());
+        if ptr < 0 || (ptr == 0 && len != 0) {
+            return Err("wasm allocation failed".into());
         }
-        let mem = self.memory()?;
-        let data = mem.data_mut(&mut self.store);
-        let start = ptr as usize;
-        let end = start
-            .checked_add(bytes.len())
-            .ok_or("wasm write address overflow")?;
-        if end > data.len() {
-            return Err(format!(
-                "wasm memory too small for write ({end} > {})",
-                data.len()
-            ));
-        }
-        data[start..end].copy_from_slice(bytes);
         Ok((ptr, len))
     }
 
-    /// Read `len` bytes from guest memory at `ptr`.
-    pub fn read_bytes(&mut self, ptr: i32, len: i32) -> Result<Vec<u8>, String> {
+    fn writable(&mut self, ptr: i32, len: i32) -> Result<&mut [u8], String> {
+        let memory = self.memory()?;
+        let data = memory.data_mut(&mut self.store);
+        let start = ptr as usize;
+        let end = start
+            .checked_add(len as usize)
+            .ok_or("wasm write address overflow")?;
+        let limit = data.len();
+        data.get_mut(start..end)
+            .ok_or_else(|| format!("wasm memory too small for write ({end} > {limit})"))
+    }
+
+    /// Write bytes into guest memory via `__astra_alloc` (or at offset 64 as fallback).
+    pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<(i32, i32), String> {
+        let region @ (ptr, len) = self.allocate(bytes.len())?;
+        self.writable(ptr, len)?.copy_from_slice(bytes);
+        Ok(region)
+    }
+
+    fn read_slice(&self, ptr: i32, len: i32) -> Result<&[u8], String> {
         if ptr < 0 || len < 0 {
-            return Err("wasm memory read has negative address or length".to_string());
+            return Err("wasm memory read has negative address or length".into());
         }
-        let mem = self.memory()?;
-        let data = mem.data(&self.store);
+        let data = self.memory()?.data(&self.store);
         let start = ptr as usize;
         let end = start
             .checked_add(len as usize)
             .ok_or("wasm read address overflow")?;
-        if end > data.len() {
-            return Err(format!("wasm memory read OOB ({end} > {})", data.len()));
+        data.get(start..end)
+            .ok_or_else(|| format!("wasm memory read OOB ({end} > {})", data.len()))
+    }
+
+    /// Reads owned bytes from guest memory at `ptr`.
+    pub fn read_bytes(&mut self, ptr: i32, len: i32) -> Result<Vec<u8>, String> {
+        self.read_slice(ptr, len).map(<[u8]>::to_vec)
+    }
+
+    fn write_array<T>(
+        &mut self,
+        values: &[T],
+        encode: impl Fn(&T) -> [u8; 8],
+    ) -> Result<(i32, i32), String> {
+        let size = values
+            .len()
+            .checked_mul(8)
+            .ok_or("wasm vector byte length overflow")?;
+        let (ptr, len) = self.allocate(size)?;
+        let (chunks, _) = self.writable(ptr, len)?.as_chunks_mut::<8>();
+        for (dest, value) in chunks.iter_mut().zip(values) {
+            *dest = encode(value);
         }
-        Ok(data[start..end].to_vec())
+        Ok((ptr, len / 8))
+    }
+
+    fn write_strings(&mut self, values: &[String]) -> Result<(i32, i32), String> {
+        let size = values.iter().try_fold(0usize, |size, word| {
+            size.checked_add(4)
+                .and_then(|s| s.checked_add(word.len()))
+                .ok_or("wasm string vector byte length overflow")
+        })?;
+        let (ptr, len) = self.allocate(size)?;
+        let mut bytes = self.writable(ptr, len)?;
+        for word in values {
+            // The full buffer already fits in i32, so each word fits in u32.
+            let (prefix, rest) = bytes.split_at_mut(4);
+            prefix.copy_from_slice(&(word.len() as u32).to_le_bytes());
+            let (dest, rest) = rest.split_at_mut(word.len());
+            dest.copy_from_slice(word.as_bytes());
+            bytes = rest;
+        }
+        Ok((ptr, len))
     }
 
     /// `true` if the module exports a callable function named `name`.
@@ -138,189 +198,187 @@ impl WasmRuntime {
         self.instance.get_func(&self.store, name).is_some()
     }
 
-    /// Calls an exported function with `i64` args, returning its `i64` result
-    /// (or `0` for a `()`-returning export). Prefer [`Self::call`] when arg
-    /// types may include floats.
+    /// Calls an exported function with raw `i64` args, returning its result
+    /// cast to `i64` (or `0` for unit). Prefer [`Self::call`] for typed args.
     pub fn call_i64(&mut self, name: &str, args: &[i64]) -> Result<i64, String> {
-        let vals: Vec<Val> = args.iter().map(|n| Val::I64(*n)).collect();
-        match self.call_raw(name, &vals)? {
-            Some(Val::I64(n)) => Ok(n),
-            Some(Val::I32(n)) => Ok(n as i64),
-            Some(Val::F64(n)) => Ok(n.to_float() as i64),
-            Some(Val::F32(n)) => Ok(n.to_float() as i64),
-            None => Ok(0),
-            other => Err(format!("wasm call `{name}`: unexpected result {other:?}")),
-        }
+        let export = self.exports.resolve(&self.store, self.instance, name)?;
+        let mut params = std::mem::take(&mut self.params);
+        params.extend(args.iter().copied().map(Val::I64));
+        let result = export.call(&mut self.store, &mut self.results, name, &params);
+        params.clear();
+        self.params = params;
+        call_cache::result_as_i64(name, result?)
     }
 
-    /// Calls an export, marshaling host args (scalars / strings / int vecs)
-    /// to the export's declared param types and lifting the result.
+    /// Calls an export, marshaling host args to its Wasm parameter types and
+    /// lifting the result. Reusable buffers are returned even after a trap.
     pub fn call(&mut self, name: &str, args: &[WasmArg]) -> Result<WasmRet, String> {
         self.scratch_next = 64;
-        // Generated wrappers use a per-call bump arena. All returned bytes are
-        // copied to the host before the next call resets it.
-        if self.exports("__astra_reset") {
-            self.call_i64("__astra_reset", &[])?;
+        // The wrapped guest resets its bump arena before each call. No guest
+        // pointer or borrowed slice survives a call to that reset helper.
+        if let Some(reset) = &self.abi.reset {
+            let value = reset.call(&mut self.store, &mut self.results, "__astra_reset", &[])?;
+            call_cache::result_as_i64("__astra_reset", value)?;
         }
-        let func = self
-            .instance
-            .get_func(&self.store, name)
-            .ok_or_else(|| format!("wasm export `{name}` not found"))?;
-        let ty = func.ty(&self.store);
-        let params: Vec<ValType> = ty.params().to_vec();
+        let function = self.exports.resolve(&self.store, self.instance, name)?;
+        let mut params = std::mem::take(&mut self.params);
+        let result = self
+            .marshal(name, args, function.signature.params(), &mut params)
+            .and_then(|()| function.call(&mut self.store, &mut self.results, name, &params));
+        params.clear();
+        self.params = params;
+        self.lift(name, result?)
+    }
 
-        // Expand rich args (Str / VecI64 → ptr+len) before matching arity.
-        let mut vals = Vec::new();
-        for got in args {
-            match got {
-                WasmArg::Str(s) => {
-                    let (ptr, len) = self.write_bytes(s.as_bytes())?;
-                    vals.push(Val::I32(ptr));
-                    vals.push(Val::I32(len));
-                }
-                WasmArg::VecI64(v) => {
-                    let mut bytes = Vec::with_capacity(v.len() * 8);
-                    for n in v {
-                        bytes.extend_from_slice(&n.to_le_bytes());
-                    }
-                    let (ptr, len) = self.write_bytes(&bytes)?;
-                    vals.push(Val::I32(ptr));
-                    vals.push(Val::I32(len / 8)); // element count
-                }
-                WasmArg::VecFloat(v) => {
-                    let mut bytes = Vec::with_capacity(v.len() * 8);
-                    for n in v {
-                        bytes.extend_from_slice(&n.to_le_bytes());
-                    }
-                    let (ptr, len) = self.write_bytes(&bytes)?;
-                    vals.push(Val::I32(ptr));
-                    vals.push(Val::I32(len / 8));
-                }
-                WasmArg::VecBool(v) => {
-                    let mut bytes = Vec::with_capacity(v.len() * 8);
-                    for n in v {
-                        bytes.extend_from_slice(&(i64::from(*n)).to_le_bytes());
-                    }
-                    let (ptr, len) = self.write_bytes(&bytes)?;
-                    vals.push(Val::I32(ptr));
-                    vals.push(Val::I32(len / 8));
-                }
-                WasmArg::VecString(v) => {
-                    let bytes = encode_strings(v)?;
-                    let (ptr, len) = self.write_bytes(&bytes)?;
-                    vals.push(Val::I32(ptr));
-                    vals.push(Val::I32(len)); // encoded byte count
-                }
+    fn marshal(
+        &mut self,
+        name: &str,
+        args: &[WasmArg],
+        signature: &[ValType],
+        values: &mut Vec<Val>,
+    ) -> Result<(), String> {
+        for arg in args {
+            let (ptr, len) = match arg {
+                WasmArg::Str(s) => self.write_bytes(s.as_bytes())?,
+                WasmArg::VecI64(v) => self.write_array(v, |x| x.to_le_bytes())?,
+                WasmArg::VecFloat(v) => self.write_array(v, |x| x.to_le_bytes())?,
+                WasmArg::VecBool(v) => self.write_array(v, |x| i64::from(*x).to_le_bytes())?,
+                WasmArg::VecString(v) => self.write_strings(v)?,
                 WasmArg::OptionI64(value) => {
-                    vals.push(Val::I32(i32::from(value.is_some())));
-                    vals.push(Val::I64(value.unwrap_or(0)));
+                    values.push(Val::I32(i32::from(value.is_some())));
+                    values.push(Val::I64(value.unwrap_or(0)));
+                    continue;
                 }
-                WasmArg::ResultI64String(value) => match value {
-                    Ok(n) => {
-                        vals.extend([Val::I32(0), Val::I64(*n), Val::I32(0), Val::I32(0)]);
+                WasmArg::ResultI64String(value) => {
+                    match value {
+                        Ok(n) => {
+                            values.extend([Val::I32(0), Val::I64(*n), Val::I32(0), Val::I32(0)])
+                        }
+                        Err(s) => {
+                            let (ptr, len) = self.write_bytes(s.as_bytes())?;
+                            values.extend([Val::I32(1), Val::I64(0), Val::I32(ptr), Val::I32(len)]);
+                        }
                     }
-                    Err(s) => {
-                        let (ptr, len) = self.write_bytes(s.as_bytes())?;
-                        vals.extend([Val::I32(1), Val::I64(0), Val::I32(ptr), Val::I32(len)]);
-                    }
-                },
+                    continue;
+                }
                 other => {
-                    // Scalar — one wasm value. Type taken from next expected param.
-                    let want = params.get(vals.len()).copied().unwrap_or(ValType::I64);
-                    vals.push(
+                    let want = signature.get(values.len()).copied().unwrap_or(ValType::I64);
+                    values.push(
                         marshal_arg(want, other)
                             .map_err(|e| format!("wasm call `{name}` arg: {e}"))?,
                     );
+                    continue;
                 }
-            }
+            };
+            values.extend([Val::I32(ptr), Val::I32(len)]);
         }
-        if vals.len() != params.len() {
+        if values.len() != signature.len() {
             return Err(format!(
                 "wasm call `{name}`: expects {} wasm params, got {} after marshaling",
-                params.len(),
-                vals.len()
+                signature.len(),
+                values.len()
             ));
         }
-        let raw = self.call_raw(name, &vals)?;
+        Ok(())
+    }
 
-        // String / vec returns: wrapper stores ptr+len in `__astra_ret_*`.
-        if self.exports("__astra_ret_ptr") && self.exports("__astra_ret_len") {
-            let kind = self.call_i64("__astra_ret_kind", &[]).unwrap_or(0);
+    fn lift(&mut self, name: &str, raw: Option<Val>) -> Result<WasmRet, String> {
+        if let Some(ret) = &self.abi.return_helpers {
+            let kind = ret
+                .kind
+                .as_ref()
+                .and_then(|f| {
+                    let value = f
+                        .call(&mut self.store, &mut self.results, "__astra_ret_kind", &[])
+                        .ok()?;
+                    call_cache::result_as_i64("__astra_ret_kind", value).ok()
+                })
+                .unwrap_or(0);
             if kind == 3 {
-                return Err("wasm return value exceeds the wrapper arena".to_string());
+                return Err("wasm return value exceeds the wrapper arena".into());
             }
-            if kind == 1 {
-                let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
-                let len = self.call_i64("__astra_ret_len", &[])? as i32;
-                let bytes = self.read_bytes(ptr, len)?;
-                let s = String::from_utf8(bytes)
-                    .map_err(|e| format!("wasm string ret not utf-8: {e}"))?;
-                // Reset kind so a later scalar call isn't mistaken for a string.
-                let _ = self.call_i64("__astra_ret_clear", &[]);
-                return Ok(WasmRet::Str(s));
-            }
-            if kind == 2 {
-                let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
-                let len = self.call_i64("__astra_ret_len", &[])? as i32; // element count
-                let bytes = self.read_bytes(ptr, len.saturating_mul(8))?;
-                let mut out = Vec::with_capacity(len as usize);
-                for chunk in bytes.as_chunks::<8>().0 {
-                    out.push(i64::from_le_bytes(*chunk));
+            let value = match kind {
+                1 | 2 | 7 | 8 | 9 | 10 => {
+                    let ptr =
+                        ret.ptr
+                            .call(&mut self.store, &mut self.results, "__astra_ret_ptr", &[])?;
+                    let len =
+                        ret.len
+                            .call(&mut self.store, &mut self.results, "__astra_ret_len", &[])?;
+                    let ptr = i32::try_from(call_cache::result_as_i64("__astra_ret_ptr", ptr)?)
+                        .map_err(|_| "wasm return pointer exceeds i32")?;
+                    let len = i32::try_from(call_cache::result_as_i64("__astra_ret_len", len)?)
+                        .map_err(|_| "wasm return length exceeds i32")?;
+                    let byte_len = if matches!(kind, 2 | 9 | 10) {
+                        len.checked_mul(8).ok_or("wasm vector length overflow")?
+                    } else {
+                        len
+                    };
+                    let bytes = self.read_slice(ptr, byte_len)?;
+                    Some(match kind {
+                        1 => WasmRet::Str(
+                            std::str::from_utf8(bytes)
+                                .map_err(|e| format!("wasm string ret not utf-8: {e}"))?
+                                .to_owned(),
+                        ),
+                        2 => WasmRet::VecI64(
+                            bytes
+                                .as_chunks::<8>()
+                                .0
+                                .iter()
+                                .copied()
+                                .map(i64::from_le_bytes)
+                                .collect(),
+                        ),
+                        7 => WasmRet::ResultI64String(Err(std::str::from_utf8(bytes)
+                            .map_err(|e| format!("wasm error ret not utf-8: {e}"))?
+                            .to_owned())),
+                        8 => WasmRet::VecString(decode_strings(bytes)?),
+                        9 => WasmRet::VecFloat(
+                            bytes
+                                .as_chunks::<8>()
+                                .0
+                                .iter()
+                                .copied()
+                                .map(f64::from_le_bytes)
+                                .collect(),
+                        ),
+                        10 => WasmRet::VecBool(
+                            bytes
+                                .as_chunks::<8>()
+                                .0
+                                .iter()
+                                .copied()
+                                .map(|x| i64::from_le_bytes(x) != 0)
+                                .collect(),
+                        ),
+                        _ => unreachable!("matched rich byte returns"),
+                    })
                 }
-                let _ = self.call_i64("__astra_ret_clear", &[]);
-                return Ok(WasmRet::VecI64(out));
-            }
-            if kind == 8 {
-                let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
-                let len = self.call_i64("__astra_ret_len", &[])? as i32;
-                let values = decode_strings(&self.read_bytes(ptr, len)?)?;
-                let _ = self.call_i64("__astra_ret_clear", &[]);
-                return Ok(WasmRet::VecString(values));
-            }
-            if kind == 9 || kind == 10 {
-                let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
-                let len = self.call_i64("__astra_ret_len", &[])? as i32;
-                let byte_len = len.checked_mul(8).ok_or("wasm vector length overflow")?;
-                let bytes = self.read_bytes(ptr, byte_len)?;
-                let result = if kind == 9 {
-                    WasmRet::VecFloat(
-                        bytes
-                            .chunks_exact(8)
-                            .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
-                            .collect(),
-                    )
-                } else {
-                    WasmRet::VecBool(
-                        bytes
-                            .chunks_exact(8)
-                            .map(|chunk| i64::from_le_bytes(chunk.try_into().unwrap()) != 0)
-                            .collect(),
-                    )
-                };
-                let _ = self.call_i64("__astra_ret_clear", &[]);
-                return Ok(result);
-            }
-            if kind == 4 || kind == 5 {
-                let value = if kind == 5 {
-                    Some(self.call_i64("__astra_ret_num", &[])?)
-                } else {
-                    None
-                };
-                let _ = self.call_i64("__astra_ret_clear", &[]);
-                return Ok(WasmRet::OptionI64(value));
-            }
-            if kind == 6 || kind == 7 {
-                let value = if kind == 6 {
-                    Ok(self.call_i64("__astra_ret_num", &[])?)
-                } else {
-                    let ptr = self.call_i64("__astra_ret_ptr", &[])? as i32;
-                    let len = self.call_i64("__astra_ret_len", &[])? as i32;
-                    let bytes = self.read_bytes(ptr, len)?;
-                    Err(String::from_utf8(bytes)
-                        .map_err(|e| format!("wasm error ret not utf-8: {e}"))?)
-                };
-                let _ = self.call_i64("__astra_ret_clear", &[]);
-                return Ok(WasmRet::ResultI64String(value));
+                4 => Some(WasmRet::OptionI64(None)),
+                5 | 6 => {
+                    let num = ret
+                        .num
+                        .as_ref()
+                        .ok_or("wasm export `__astra_ret_num` not found")?
+                        .call(&mut self.store, &mut self.results, "__astra_ret_num", &[])?;
+                    let num = call_cache::result_as_i64("__astra_ret_num", num)?;
+                    Some(if kind == 5 {
+                        WasmRet::OptionI64(Some(num))
+                    } else {
+                        WasmRet::ResultI64String(Ok(num))
+                    })
+                }
+                _ => None,
+            };
+            if let Some(value) = value {
+                // Legacy return markers are optional; tolerate a missing or
+                // trapping clear just as the existing ABI did.
+                if let Some(clear) = &ret.clear {
+                    let _ =
+                        clear.call(&mut self.store, &mut self.results, "__astra_ret_clear", &[]);
+                }
+                return Ok(value);
             }
         }
 
@@ -332,28 +390,6 @@ impl WasmRuntime {
             Some(Val::F32(n)) => WasmRet::Float(n.to_float() as f64),
             Some(other) => return Err(format!("wasm call `{name}`: unsupported result {other:?}")),
         })
-    }
-
-    fn call_raw(&mut self, name: &str, params: &[Val]) -> Result<Option<Val>, String> {
-        let func = self
-            .instance
-            .get_func(&self.store, name)
-            .ok_or_else(|| format!("wasm export `{name}` not found"))?;
-        let ty = func.ty(&self.store);
-        let mut results: Vec<Val> = ty
-            .results()
-            .iter()
-            .map(|t| match t {
-                ValType::I64 => Val::I64(0),
-                ValType::I32 => Val::I32(0),
-                ValType::F64 => Val::F64(F64::from_float(0.0)),
-                ValType::F32 => Val::F32(F32::from_float(0.0)),
-                _ => Val::I64(0),
-            })
-            .collect();
-        func.call(&mut self.store, params, &mut results)
-            .map_err(|e| format!("wasm call `{name}` failed: {e}"))?;
-        Ok(results.into_iter().next())
     }
 }
 
@@ -403,6 +439,7 @@ fn marshal_arg(want: ValType, got: &WasmArg) -> Result<Val, String> {
     }
 }
 
+#[cfg(test)]
 fn encode_strings(values: &[String]) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     for value in values {

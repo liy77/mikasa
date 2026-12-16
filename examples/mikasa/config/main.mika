@@ -1,0 +1,13 @@
+// Each target only opens its own implementation.
+#[config(windows)]
+import { config_platform } from platform_win
+
+#[config(unix)]
+import { config_platform } from platform_unix
+
+#[config(not(any(windows, unix)))]
+import { config_platform } from platform_other
+
+func main() {
+    println(config_platform())
+}

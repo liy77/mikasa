@@ -1,0 +1,44 @@
+import("harness.mika")
+import { grep } from grep
+import { grep, grep_select } from grep
+import * from awk
+import { jq, jq_raw } from jq
+
+// Library temporaries with the same names must remain local.
+mut grep_line = "outside"
+mut jq_rows = "outside"
+mut scope_count = 0
+
+func main() {
+    check_eq_str("grep literal", grep("a.b\naxb\nxxa.b\n", ".").join("|"), "a.b|xxa.b")
+    check_eq_str("grep lower", grep_select("CAFÉ\r\nan\r\ncafé", "café", true, false).join("|"), "CAFÉ|café")
+    check_eq_str("grep invert", grep_select("yes\nno\n", "yes", false, true)[0], "no")
+    check_eq("grep blanks", grep("a\n\nb\n", "").len(), 3)
+    check_eq("grep empty", grep("", "").len(), 0)
+    check_eq_str("grep scope", grep_line, "outside")
+
+    check_eq_str("awk spaces", awk("  a  b\nc\td\n", 2, " ").join("|"), "b|d")
+    check_eq_str("awk missing", awk("a::b\nx\n", 2, "::").join("|"), "b|")
+    check_eq_str("awk 0", awk_field(" a : b ", 0, ":"), " a : b ")
+    check_eq_str("awk empty field", awk_field("a,,b", 2, ","), "")
+
+    mut doc = "{\"items\":[{\"title\":\"Olá\",\"ids\":[1,2]},{\"title\":\"B\",\"ids\":[]}]}"
+    check_eq_str("jq strings", jq(doc, ".items[0].title")[0], "\"Olá\"")
+    check_eq_str("jq raw", jq_raw(doc, ".items[].title").join("|"), "Olá|B")
+    check_eq_str("jq nested", jq(doc, ".items[].ids[]").join("|"), "1|2")
+    check_eq_str("jq missing", jq(doc, ".items[8].title")[0], "null")
+    check_eq_str("jq index", jq("[false,null]", ".[0]")[0], "false")
+    check_eq_str("jq identity", jq(" [ 1, 2 ] ", ".")[0], "[1,2]")
+    check_eq_str("jq big integer", jq("[18446744073709551615]", ".[]")[0], "18446744073709551615")
+    check_eq("jq empty stream", jq("[]", ".[]").len(), 0)
+    check_eq_str("jq scope", jq_rows, "outside")
+
+    scope_count = 1
+    if true {
+        mut scope_count = 10
+        scope_count += 1
+        check_eq("mut declaration is local", scope_count, 11)
+    }
+    check_eq("bare assignment updated global", scope_count, 1)
+    summary()
+}

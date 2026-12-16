@@ -1,0 +1,4 @@
+#[needs()]
+func int next(x: int) {
+    return x + 1
+}

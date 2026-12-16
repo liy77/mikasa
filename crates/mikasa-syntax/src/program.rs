@@ -146,8 +146,24 @@ pub enum Item {
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
 pub fn parse_program(source: &str) -> Program {
-    let toks: Vec<Token> = Tokenizer::new(source.to_string())
-        .tokenize()
+    parse_tokenized(source, Tokenizer::new(source.to_owned()).into_tokens())
+}
+
+/// Parse a complete, unfiltered lexer stream for this exact source. The
+/// normal trivia rules and body parser are identical to [`parse_program`].
+/// Effect verification still uses its separate byte-accurate token stream.
+pub fn parse_tokenized(source: &str, tokens: Vec<Token>) -> Program {
+    parse_tokens(source, tokens, false)
+}
+
+/// Effect checking uses exactly the same grammar, but byte-accurate source
+/// ranges to validate agreement between the annotation and the AST node.
+pub(crate) fn parse_effect_tokens(source: &str, tokens: Vec<Token>) -> Program {
+    parse_tokens(source, tokens, true)
+}
+
+fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool) -> Program {
+    let toks: Vec<Token> = raw
         .into_iter()
         .filter(|t| {
             let trivia = matches!(
@@ -162,6 +178,7 @@ pub fn parse_program(source: &str) -> Program {
         toks,
         pos: 0,
         errors: Vec::new(),
+        check_effects,
     };
     let items = p.parse_items(usize::MAX);
     Program {
@@ -175,6 +192,7 @@ struct ItemParser {
     toks: Vec<Token>,
     pos: usize,
     errors: Vec<ProgramError>,
+    check_effects: bool,
 }
 
 impl ItemParser {
@@ -263,6 +281,24 @@ impl ItemParser {
     }
 
     fn parse_item_into(&mut self, out: &mut Vec<Item>) {
+        let mut opaque_attr = false;
+        if self.check_effects {
+            while matches!(
+                self.peek_kind(),
+                Some(TokenKind::DocComment | TokenKind::Attribute)
+            ) {
+                opaque_attr |= self.peek_kind() == Some(TokenKind::Attribute);
+                self.bump();
+                while self.peek_kind() == Some(TokenKind::Newline) {
+                    self.bump();
+                }
+            }
+            if matches!(self.peek_val(), Some("pub" | "public"))
+                && self.at(self.pos + 1).is_some_and(|t| t.value == "func")
+            {
+                self.bump();
+            }
+        }
         let item = match self.peek_val() {
             Some("import") | Some("use") => self.parse_import(),
             Some("func") => self.parse_function(false),
@@ -283,7 +319,13 @@ impl ItemParser {
                 return;
             }
         };
-        if let Some(item) = item {
+        if let Some(mut item) = item {
+            if opaque_attr {
+                if let Item::Function { body, span, .. } = &mut item {
+                    *body =
+                        opaque_effect_body(*span, "function attribute may transform its behavior");
+                }
+            }
             out.push(item);
         }
     }
@@ -354,6 +396,7 @@ impl ItemParser {
     // --- function ---------------------------------------------------------
     fn parse_function(&mut self, is_unsafe: bool) -> Option<Item> {
         let start = self.cur_span();
+        let token_start = self.pos;
         self.bump(); // func
                      // Return type: the tokenizer tags it `ReturnType` (possibly followed by
                      // `<...>` generics). `func name(...)` with no return type is allowed.
@@ -375,7 +418,19 @@ impl ItemParser {
             self.bump(); // >
             return_type = Some(self.parse_type_until(&["{", "="]));
         }
-        let body = if self.peek_val() == Some("=")
+        // A brace on the next line still belongs to the function. Only
+        // consume intervening newlines if there is a braced body to attach.
+        let mut after_newlines = self.pos;
+        while self
+            .at(after_newlines)
+            .is_some_and(|t| t.kind == TokenKind::Newline)
+        {
+            after_newlines += 1;
+        }
+        if self.at(after_newlines).is_some_and(|t| t.value == "{") {
+            self.pos = after_newlines;
+        }
+        let mut body = if self.peek_val() == Some("=")
             && self.at(self.pos + 1).map(|t| t.value.as_str()) == Some(">")
         {
             let arrow_span = self.cur_span();
@@ -384,7 +439,7 @@ impl ItemParser {
             let end = self.find_expr_stmt_end();
             let slice = &self.toks[self.pos..end];
             let (mut stmts, tail, errs) = {
-                let (b, e) = expr::parse_stmts_tokens(slice);
+                let (b, e) = self.parse_body_tokens(slice);
                 (b.stmts, b.tail.map(|t| *t), e)
             };
             for e in errs {
@@ -417,6 +472,13 @@ impl ItemParser {
             self.parse_braced_block()
         };
         let span = Span::merge(start, self.prev_end_span());
+        if self.check_effects {
+            if let Some(reason) = crate::capabilities::opaque_function_tokens(
+                &self.toks[token_start..self.pos.min(self.toks.len())],
+            ) {
+                body = opaque_effect_body(span, reason);
+            }
+        }
         Some(Item::Function {
             name,
             params,
@@ -786,11 +848,19 @@ impl ItemParser {
             return empty_block(open);
         }
         let close = self.matching_brace(self.pos + 1);
-        let (mut block, errs) = expr::parse_stmts_tokens(&self.toks[self.pos + 1..close]);
+        let (mut block, errs) = self.parse_body_tokens(&self.toks[self.pos + 1..close]);
         self.record_expr_errors(errs);
         block.span = Span::merge(open, self.at(close).map(span_of).unwrap_or(open));
         self.pos = close + 1; // past the `}`
         block
+    }
+
+    fn parse_body_tokens(&self, tokens: &[Token]) -> (Block, Vec<expr::ParseError>) {
+        if self.check_effects {
+            expr::parse_effect_stmts(tokens)
+        } else {
+            expr::parse_stmts_tokens(tokens)
+        }
     }
 
     /// Surface expr-layer parse errors (missing `)`, etc.) into the program's
@@ -906,6 +976,17 @@ fn is_ident_tok(t: &Token) -> bool {
     )
 }
 
+fn opaque_effect_body(span: Span, reason: &str) -> Block {
+    Block {
+        stmts: vec![expr::Stmt::Expr(expr::Expr::new(
+            expr::ExprKind::Raw(reason.into()),
+            span,
+        ))],
+        tail: None,
+        span,
+    }
+}
+
 fn empty_block(span: Span) -> Block {
     Block {
         stmts: Vec::new(),
@@ -956,6 +1037,25 @@ mod tests {
             "body stmts: {:?}",
             body.stmts
         );
+    }
+
+    #[test]
+    fn function_body_can_start_on_next_line() {
+        for header in ["func int answer()", "func answer() -> int"] {
+            let p = parse_program(&format!("{header}\r\n\r\n{{\r\n  return 42\r\n}}"));
+            assert!(p.errors.is_empty(), "{:?}", p.errors);
+            let [Item::Function {
+                body, return_type, ..
+            }] = p.items.as_slice()
+            else {
+                panic!("expected exactly one function, got {:?}", p.items);
+            };
+            assert_eq!(return_type.as_ref(), Some(&Type::Int));
+            assert!(matches!(
+                body.stmts.as_slice(),
+                [Stmt::Return { value: Some(_), .. }]
+            ));
+        }
     }
 
     #[test]

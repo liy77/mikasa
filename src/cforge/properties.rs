@@ -96,7 +96,12 @@ fn normalize_dep_path_in_dir(raw_path: &str, base_dir: &Path) -> String {
     // If target is a pure Mikasa package (has `properties.kson` and no `Cargo.toml`),
     // ensure it is transpiled and point Cargo to its `dist/rust` directory.
     let target = if canon.join("properties.kson").exists() && !canon.join("Cargo.toml").exists() {
-        crate::cforge::ensure_mikasa_dep_built(&canon);
+        if let Err(e) = crate::cforge::ensure_mikasa_dep_built(&canon) {
+            // Never let Cargo silently reuse a stale dependency generated
+            // earlier for another OS after its current source failed.
+            crate::cforge::pretty::fail(&e);
+            std::process::exit(1);
+        }
         canon.join("dist").join("rust")
     } else {
         canon
@@ -475,11 +480,17 @@ impl<'a> Properties<'a> {
     }
 
     /// Register a local path dependency: `name = { path = "<path>" }`.
-    pub fn add_path_dependency(&mut self, name: &str, path: &str) {
-        if self.dependencies.iter().any(|d| d.name == name) {
-            return;
-        }
+    pub fn try_add_path_dependency(&mut self, name: &str, path: &str) -> Result<(), String> {
         let norm = normalize_dep_path(path);
+        if let Some(existing) = self.dependencies.iter().find(|d| d.name == name) {
+            return if existing.path.as_deref() == Some(&norm) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "local Cargo import {name:?} conflicts with a declared dependency"
+                ))
+            };
+        }
         self.dependencies.push(Dependency {
             name: name.to_string(),
             version: "0.1.0".to_string(),
@@ -491,6 +502,7 @@ impl<'a> Properties<'a> {
             path: Some(norm.clone()),
         });
         println!("📦 {} {} {}", name.green(), "=>".yellow(), norm.black());
+        Ok(())
     }
 
     pub fn to_toml(&self) -> String {
@@ -498,11 +510,12 @@ impl<'a> Properties<'a> {
 
         for dep in &self.dependencies {
             if let Some(p) = &dep.path {
+                let p = toml::Value::String(p.clone());
                 if dep.features.is_empty() {
-                    deps_str.push_str(&format!("{} = {{ path = \"{}\" }}\n", dep.name, p));
+                    deps_str.push_str(&format!("{} = {{ path = {} }}\n", dep.name, p));
                 } else {
                     deps_str.push_str(&format!(
-                        "{} = {{ path = \"{}\", features = [{}] }}\n",
+                        "{} = {{ path = {}, features = [{}] }}\n",
                         dep.name,
                         p,
                         dep.features

@@ -14,12 +14,18 @@
 //!   call to a known function — cstd or user-defined in the file)
 
 use mikasa_syntax::ast::{AstNode, ClassMember, Param};
+use mikasa_syntax::capabilities::strip_declarations;
+use mikasa_syntax::config::{filter_source, ConfigTarget};
+use mikasa_syntax::tokenizer::tokenizer::Tokenizer;
 use once_cell::sync::Lazy;
+use std::borrow::Cow;
+use std::{path::Path, sync::Arc};
+use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
-use crate::docs::{Document, DocumentMap};
+use crate::docs::{position_to_char, Document, DocumentMap};
 use crate::imports;
 use crate::rust_prelude;
 use crate::stdlib_methods;
@@ -27,6 +33,8 @@ use crate::stdlib_methods;
 pub struct Backend {
     client: Client,
     docs: DocumentMap,
+    analysis_slots: Arc<Semaphore>,
+    document_events: Arc<AsyncMutex<()>>,
 }
 
 impl Backend {
@@ -34,83 +42,195 @@ impl Backend {
         Self {
             client,
             docs: DocumentMap::default(),
+            analysis_slots: Arc::new(Semaphore::new(
+                std::thread::available_parallelism()
+                    .map_or(1, usize::from)
+                    .clamp(1, 4),
+            )),
+            document_events: Arc::new(AsyncMutex::new(())),
         }
     }
 
-    async fn refresh_diagnostics(&self, uri: &Url) {
-        let Some(doc) = self.docs.get(uri) else {
+    fn schedule_diagnostics(&self, uri: Url, doc: &Arc<Document>, editing: bool) {
+        let mut running = doc.diagnostic_worker.lock().unwrap();
+        if *running {
             return;
-        };
-        let mut diagnostics: Vec<Diagnostic> = doc
-            .parsed
-            .errors
-            .iter()
-            .map(|e| Diagnostic {
-                range: doc.span_to_range(e.span),
+        }
+        *running = true;
+        drop(running);
+        let worker = doc.diagnostic_worker.clone();
+        let docs = self.docs.clone();
+        let client = self.client.clone();
+        let slots = self.analysis_slots.clone();
+        let document_events = self.document_events.clone();
+        tokio::spawn(async move {
+            // Let already-ready edits update the Rope before starting. No
+            // timer is added to a single edit: superseded work is discarded
+            // while analysis runs off the JSON-RPC executor.
+            if editing {
+                tokio::task::yield_now().await;
+            }
+            let dir = imports::dir_of_uri(&uri);
+            loop {
+                let Ok(permit) = slots.acquire().await else {
+                    break;
+                };
+                let Some(snapshot) = docs
+                    .get(&uri)
+                    .filter(|d| Arc::ptr_eq(&d.diagnostic_worker, &worker))
+                else {
+                    break;
+                };
+                let work = snapshot.clone();
+                let dir = dir.clone();
+                let result =
+                    tokio::task::spawn_blocking(move || source_diagnostics(&work, dir.as_deref()))
+                        .await;
+                drop(permit);
+                if let Ok(diagnostics) = result {
+                    // Mutations and the check+publish step share a gate.
+                    // The source analysis above never holds this gate.
+                    let _serial = document_events.lock().await;
+                    if docs.current(&uri, &snapshot) {
+                        client
+                            .publish_diagnostics(uri.clone(), diagnostics, Some(snapshot.version))
+                            .await;
+                    }
+                }
+                // Update and release are serialized with scheduling: a change
+                // racing this handoff either keeps us running or starts anew.
+                let mut running = worker.lock().unwrap();
+                if docs.current(&uri, &snapshot)
+                    || !docs
+                        .get(&uri)
+                        .is_some_and(|d| Arc::ptr_eq(&d.diagnostic_worker, &worker))
+                {
+                    *running = false;
+                    return;
+                }
+                drop(running);
+            }
+            *worker.lock().unwrap() = false;
+        });
+    }
+}
+
+fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
+    let selected = match filter_source(doc.source(), ConfigTarget::host("rust")) {
+        Ok(selected) => selected,
+        Err(error) => {
+            return vec![Diagnostic {
+                range: doc.span_to_range(error.span),
                 severity: Some(DiagnosticSeverity::ERROR),
                 source: Some("mikasa".to_string()),
-                message: e.message.clone(),
+                message: error.message,
                 ..Default::default()
-            })
-            .collect();
-
-        // Lightweight unused / undefined locals (analyze.rs).
-        let prog = mikasa_syntax::program::parse_program(&doc.text.to_string());
-        for d in mikasa_syntax::analyze::analyze_program(&prog) {
-            let severity = match d.severity {
-                mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
-                mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
-            };
-            diagnostics.push(Diagnostic {
-                range: doc.span_to_range(d.span),
-                severity: Some(severity),
+            }];
+        }
+    };
+    let without_needs = match strip_declarations(&selected) {
+        Ok((source, _)) => source,
+        Err(error) => {
+            return vec![Diagnostic {
+                range: doc.span_to_range(error.span),
+                severity: Some(DiagnosticSeverity::ERROR),
                 source: Some("mikasa".to_string()),
-                message: d.message,
-                tags: if severity == DiagnosticSeverity::HINT {
-                    Some(vec![DiagnosticTag::UNNECESSARY])
-                } else {
-                    None
-                },
+                message: error.message,
+                ..Default::default()
+            }];
+        }
+    };
+    let has_identity_source =
+        matches!(&selected, Cow::Borrowed(_)) && matches!(&without_needs, Cow::Borrowed(_));
+    let tokens = Tokenizer::new(without_needs.to_string()).into_tokens();
+    let selected_parse;
+    let ast = if has_identity_source {
+        doc.parsed_from(&tokens)
+    } else {
+        selected_parse = mikasa_syntax::ast::parse_tokenized(&without_needs, tokens.clone());
+        &selected_parse
+    };
+    let mut diagnostics: Vec<Diagnostic> = ast
+        .errors
+        .iter()
+        .map(|e| Diagnostic {
+            range: doc.span_to_range(e.span),
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("mikasa".to_string()),
+            message: e.message.clone(),
+            ..Default::default()
+        })
+        .collect();
+
+    // Lightweight unused / undefined locals (analyze.rs).
+    let prog = mikasa_syntax::program::parse_tokenized(&without_needs, tokens);
+    for d in mikasa_syntax::analyze::analyze_program(&prog) {
+        let severity = match d.severity {
+            mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
+            mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
+        };
+        diagnostics.push(Diagnostic {
+            range: doc.span_to_range(d.span),
+            severity: Some(severity),
+            source: Some("mikasa".to_string()),
+            message: d.message,
+            tags: if severity == DiagnosticSeverity::HINT {
+                Some(vec![DiagnosticTag::UNNECESSARY])
+            } else {
+                None
+            },
+            ..Default::default()
+        });
+    }
+
+    // Unresolved-import warnings: flag any `import … from <module>` whose
+    // module isn't std/cstd, a sibling file, or a declared dependency.
+    let selected_imports;
+    let imports = if has_identity_source {
+        doc.imports()
+    } else {
+        selected_imports = imports::parse_imports(&without_needs);
+        &selected_imports
+    };
+    let mut resolver = imports::Resolver::new(dir);
+    for imp in imports {
+        // A deprecated module still resolves, so say so without calling it
+        // an error. `cstd` is the one today; `mika` is the name.
+        if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation(&imp.module) {
+            diagnostics.push(Diagnostic {
+                range: doc.span_to_range(imp.module_span),
+                severity: Some(DiagnosticSeverity::WARNING),
+                source: Some("mikasa".to_string()),
+                message: warning,
+                tags: Some(vec![DiagnosticTag::DEPRECATED]),
                 ..Default::default()
             });
         }
-
-        // Unresolved-import warnings: flag any `import … from <module>` whose
-        // module isn't std/cstd, a sibling file, or a declared dependency.
-        let dir = imports::dir_of_uri(uri);
-        for imp in imports::parse_imports(&doc.text.to_string()) {
-            // A deprecated module still resolves, so say so without calling it
-            // an error. `cstd` is the one today; `mika` is the name.
-            if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation(&imp.module) {
-                diagnostics.push(Diagnostic {
-                    range: doc.span_to_range(imp.module_span),
-                    severity: Some(DiagnosticSeverity::WARNING),
-                    source: Some("mikasa".to_string()),
-                    message: warning,
-                    tags: Some(vec![DiagnosticTag::DEPRECATED]),
-                    ..Default::default()
-                });
-            }
-            if !imports::resolve(&imp.module, dir.as_deref()).is_found() {
-                diagnostics.push(Diagnostic {
-                    range: doc.span_to_range(imp.module_span),
-                    severity: Some(DiagnosticSeverity::WARNING),
-                    source: Some("mikasa".to_string()),
-                    message: format!(
-                        "import `{}` not found — not std/cstd, no sibling file, and not in \
+        if !resolver.lookup(&imp.module).is_found() {
+            diagnostics.push(Diagnostic {
+                range: doc.span_to_range(imp.module_span),
+                severity: Some(DiagnosticSeverity::WARNING),
+                source: Some("mikasa".to_string()),
+                message: format!(
+                    "import `{}` not found — not std/cstd, no sibling file, and not in \
                          properties.kson. Run `cforge install {}` to add it.",
-                        imp.module, imp.module
-                    ),
-                    ..Default::default()
-                });
-            }
+                    imp.module, imp.module
+                ),
+                ..Default::default()
+            });
         }
-
-        drop(doc);
-        self.client
-            .publish_diagnostics(uri.clone(), diagnostics, None)
-            .await;
     }
+
+    diagnostics
+}
+
+async fn blocking_cache<T: Send + 'static>(
+    doc: Arc<Document>,
+    analyze: impl FnOnce(&Document) -> T + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(move || analyze(&doc))
+        .await
+        .map_err(|_| tower_lsp::jsonrpc::Error::internal_error())
 }
 
 #[tower_lsp::async_trait]
@@ -122,6 +242,7 @@ impl LanguageServer for Backend {
                 version: Some(env!("CARGO_PKG_VERSION").to_string()),
             }),
             capabilities: ServerCapabilities {
+                position_encoding: Some(PositionEncodingKind::UTF16),
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::INCREMENTAL,
                 )),
@@ -188,21 +309,38 @@ impl LanguageServer for Backend {
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        let uri = params.text_document.uri.clone();
-        self.docs.open(uri.clone(), params.text_document.text);
-        self.refresh_diagnostics(&uri).await;
+        let _serial = self.document_events.lock().await;
+        let uri = params.text_document.uri;
+        let doc = self.docs.open(
+            uri.clone(),
+            params.text_document.text,
+            params.text_document.version,
+        );
+        self.schedule_diagnostics(uri, &doc, false);
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
-        let uri = params.text_document.uri.clone();
-        self.docs.change(&uri, params.content_changes);
-        self.refresh_diagnostics(&uri).await;
+        let _serial = self.document_events.lock().await;
+        let uri = params.text_document.uri;
+        if let Some(doc) =
+            self.docs
+                .change(&uri, params.text_document.version, params.content_changes)
+        {
+            self.schedule_diagnostics(uri, &doc, true);
+        }
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
+        let _serial = self.document_events.lock().await;
         let uri = params.text_document.uri;
-        self.docs.close(&uri);
-        self.client.publish_diagnostics(uri, Vec::new(), None).await;
+        if let Some(closed) = self.docs.close(&uri) {
+            // Close of an old session must not clear a reopened document.
+            if self.docs.get(&uri).is_none() {
+                self.client
+                    .publish_diagnostics(uri, Vec::new(), Some(closed.version))
+                    .await;
+            }
+        }
     }
 
     async fn document_symbol(
@@ -216,7 +354,7 @@ impl LanguageServer for Backend {
 
         #[allow(deprecated)]
         let symbols: Vec<DocumentSymbol> = doc
-            .parsed
+            .parsed()
             .nodes
             .iter()
             .map(|n| {
@@ -266,19 +404,21 @@ impl LanguageServer for Backend {
         let Some(doc) = self.docs.get(&params.text_document.uri) else {
             return Ok(None);
         };
-        let text = doc.text.to_string();
-        drop(doc);
-        Ok(Some(folding_ranges(&text)))
+        let ranges = if let Some(ranges) = doc.folding.get() {
+            ranges.clone()
+        } else {
+            blocking_cache(doc, |d| d.folding.get_or_init(|| folding_ranges(d)).clone()).await?
+        };
+        Ok(Some(ranges))
     }
 
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
         let Some(doc) = self.docs.get(&params.text_document.uri) else {
             return Ok(None);
         };
-        let text = doc.text.to_string();
+        let text = doc.source();
         let end = doc.byte_to_position_pub(text.len());
-        drop(doc);
-        let formatted = format_source(&text);
+        let formatted = format_source(text);
         if formatted == text {
             return Ok(Some(vec![]));
         }
@@ -301,11 +441,17 @@ impl LanguageServer for Backend {
         let Some(doc) = self.docs.get(&params.text_document.uri) else {
             return Ok(None);
         };
-        let text = doc.text.to_string();
-        drop(doc);
+        let data = if let Some(data) = doc.semantic.get() {
+            data.clone()
+        } else {
+            blocking_cache(doc, |d| {
+                d.semantic.get_or_init(|| semantic_tokens(d)).clone()
+            })
+            .await?
+        };
         Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
             result_id: None,
-            data: semantic_tokens(&text),
+            data,
         })))
     }
 
@@ -329,7 +475,7 @@ impl LanguageServer for Backend {
         //    not found); hovering an imported name says where it came from.
         {
             let dir = imports::dir_of_uri(&uri);
-            for imp in imports::parse_imports(&doc.text.to_string()) {
+            for imp in doc.imports() {
                 if imp.module == word {
                     let res = imports::resolve(&imp.module, dir.as_deref());
                     let mut value = res.describe(&imp.module);
@@ -411,7 +557,7 @@ impl LanguageServer for Backend {
             return_type,
             ..
         }) = doc
-            .parsed
+            .parsed()
             .nodes
             .iter()
             .find(|n| matches!(n, AstNode::Function { name, .. } if name == &word))
@@ -421,7 +567,7 @@ impl LanguageServer for Backend {
                 format_signature(name, params, return_type.as_deref())
             );
             // Append the `///` doc comment above the definition, like Rust.
-            if let Some(d) = doc_comment_for(&doc.text.to_string(), &word) {
+            if let Some(d) = doc_comment_for(doc.source(), &word) {
                 value.push_str("\n\n");
                 value.push_str(&d);
             }
@@ -440,7 +586,7 @@ impl LanguageServer for Backend {
         //    both tables.
         if let Some(receiver_type) = member_receiver_type(&doc, pos, &word) {
             // 5a) Class in this file.
-            if let Some(members) = doc.parsed.nodes.iter().find_map(|n| match n {
+            if let Some(members) = doc.parsed().nodes.iter().find_map(|n| match n {
                 AstNode::Class { name, members, .. } if name == &receiver_type => Some(members),
                 _ => None,
             }) {
@@ -487,7 +633,7 @@ impl LanguageServer for Backend {
         // 6. Best-effort fallback: a method name unique across all classes
         //    in the file, hovered without a clear receiver. Common case:
         //    the user hovers a method declaration line.
-        for n in &doc.parsed.nodes {
+        for n in &doc.parsed().nodes {
             if let AstNode::Class {
                 name: cname,
                 members,
@@ -561,7 +707,7 @@ impl LanguageServer for Backend {
             .collect();
 
         // User-defined symbols from this file (with signature for funcs).
-        for n in &doc.parsed.nodes {
+        for n in &doc.parsed().nodes {
             match n {
                 AstNode::Function {
                     name,
@@ -668,7 +814,7 @@ impl LanguageServer for Backend {
                 )
             })
             .or_else(|| {
-                doc.parsed.nodes.iter().find_map(|n| match n {
+                doc.parsed().nodes.iter().find_map(|n| match n {
                     AstNode::Function {
                         name,
                         params,
@@ -738,7 +884,7 @@ impl LanguageServer for Backend {
 
         // Walk parsed nodes looking for a definition matching the hovered word.
         // Functions > Classes > Structs > Let bindings, first match wins.
-        for node in &doc.parsed.nodes {
+        for node in &doc.parsed().nodes {
             let matches = match node {
                 AstNode::Function { name, .. } => name == &word,
                 AstNode::Class { name, .. } => name == &word,
@@ -793,28 +939,23 @@ fn doc_comment_for(text: &str, name: &str) -> Option<String> {
 }
 
 fn word_at(rope: &ropey::Rope, pos: Position) -> Option<String> {
-    let line = rope.get_line(pos.line as usize)?;
-    let line_str = line.to_string();
-    let chars: Vec<char> = line_str.chars().collect();
-    let col = (pos.character as usize).min(chars.len());
-
+    let col = position_to_char(rope, pos)?;
+    let line_start = rope.line_to_char(pos.line as usize);
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
-
-    if col >= chars.len() && !chars.last().map(|c| is_word(*c)).unwrap_or(false) {
-        return None;
-    }
     let mut start = col;
-    while start > 0 && is_word(chars[start - 1]) {
+    let mut before = rope.chars_at(col);
+    while start > line_start && before.prev().is_some_and(is_word) {
         start -= 1;
     }
     let mut end = col;
-    while end < chars.len() && is_word(chars[end]) {
+    let mut after = rope.chars_at(col);
+    while after.next().is_some_and(is_word) {
         end += 1;
     }
     if start == end {
         return None;
     }
-    Some(chars[start..end].iter().collect())
+    Some(rope.slice(start..end).to_string())
 }
 
 /// Walk backwards from `pos` looking for the unmatched `(` of the enclosing
@@ -822,34 +963,18 @@ fn word_at(rope: &ropey::Rope, pos: Position) -> Option<String> {
 /// where `comma_count` is the active parameter index (commas at our paren
 /// depth between `(` and the cursor).
 fn call_context_at(rope: &ropey::Rope, pos: Position) -> Option<(String, u32)> {
-    // Linearize the rope up to the cursor.
-    let line_idx = pos.line as usize;
-    let mut text = String::new();
-    for (i, line) in rope.lines().enumerate() {
-        if i < line_idx {
-            text.push_str(&line.to_string());
-        } else if i == line_idx {
-            let line_str = line.to_string();
-            let chars: Vec<char> = line_str.chars().collect();
-            let col = (pos.character as usize).min(chars.len());
-            text.extend(chars[..col].iter());
-            break;
-        }
-    }
-
-    let bytes: Vec<char> = text.chars().collect();
+    let mut chars = rope
+        .chars_at(position_to_char(rope, pos)?)
+        .reversed()
+        .peekable();
     let mut depth: i32 = 0;
     let mut commas: u32 = 0;
-    let mut i = bytes.len();
-    let mut paren_pos: Option<usize> = None;
-    while i > 0 {
-        i -= 1;
-        let c = bytes[i];
+    loop {
+        let c = chars.next()?;
         match c {
             ')' | ']' | '}' => depth += 1,
             '(' => {
                 if depth == 0 {
-                    paren_pos = Some(i);
                     break;
                 }
                 depth -= 1;
@@ -865,31 +990,24 @@ fn call_context_at(rope: &ropey::Rope, pos: Position) -> Option<(String, u32)> {
         }
     }
 
-    let paren_pos = paren_pos?;
     // Read the callee identifier immediately before `(`. Macros like
     // `println!(` carry a trailing `!` we need to skip — the lookup in
     // signature_help tries both `name` and `name!` so the bare ident is
     // enough.
-    let mut j = paren_pos;
-    while j > 0 && (bytes[j - 1].is_whitespace()) {
-        j -= 1;
+    while chars.peek().is_some_and(|c| c.is_whitespace()) {
+        chars.next();
     }
-    if j > 0 && bytes[j - 1] == '!' {
-        j -= 1;
+    if chars.peek() == Some(&'!') {
+        chars.next();
     }
-    let mut k = j;
-    while k > 0 {
-        let ch = bytes[k - 1];
-        if ch.is_alphanumeric() || ch == '_' {
-            k -= 1;
-        } else {
-            break;
-        }
-    }
-    if k == j {
+    let mut word: Vec<_> = chars
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    if word.is_empty() {
         return None;
     }
-    Some((bytes[k..j].iter().collect(), commas))
+    word.reverse();
+    Some((word.into_iter().collect(), commas))
 }
 
 fn builtin_info(word: &str) -> Option<String> {
@@ -976,7 +1094,7 @@ fn receiver_before_dot(rope: &ropey::Rope, pos: Position) -> Option<Receiver> {
     let line = rope.get_line(pos.line as usize)?;
     let line_str = line.to_string();
     let chars: Vec<char> = line_str.chars().collect();
-    let col = (pos.character as usize).min(chars.len());
+    let col = position_to_char(rope, pos)? - rope.line_to_char(pos.line as usize);
 
     // Walk back over an in-progress identifier (the user may have typed a
     // few chars after the dot already).
@@ -1055,7 +1173,7 @@ fn receiver_before_colons(rope: &ropey::Rope, pos: Position) -> Option<String> {
     let line = rope.get_line(pos.line as usize)?;
     let line_str = line.to_string();
     let chars: Vec<char> = line_str.chars().collect();
-    let col = (pos.character as usize).min(chars.len());
+    let col = position_to_char(rope, pos)? - rope.line_to_char(pos.line as usize);
 
     // Walk back over an in-progress identifier (the user may have started
     // typing `Greeting::ne`).
@@ -1093,7 +1211,7 @@ fn receiver_before_colons(rope: &ropey::Rope, pos: Position) -> Option<String> {
 /// constructor) plus methods that don't take `self` as their first param.
 /// Returns `None` when no class with that name exists in the file.
 fn static_members_of(doc: &Document, class_name: &str) -> Option<Vec<CompletionItem>> {
-    let members = doc.parsed.nodes.iter().find_map(|n| match n {
+    let members = doc.parsed().nodes.iter().find_map(|n| match n {
         AstNode::Class { name, members, .. } if name == class_name => Some(members),
         _ => None,
     })?;
@@ -1187,7 +1305,7 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
                 // Static method call: look up its return type from the
                 // class definition. Fall back to the type itself when
                 // the return is `Self` / `void` / unknown.
-                doc.parsed
+                doc.parsed()
                     .nodes
                     .iter()
                     .find_map(|n| match n {
@@ -1218,7 +1336,7 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
 
     // 1) Class defined in this file → its fields + methods.
     if let Some(ref tn) = resolved_type {
-        if let Some(class_members) = doc.parsed.nodes.iter().find_map(|n| match n {
+        if let Some(class_members) = doc.parsed().nodes.iter().find_map(|n| match n {
             AstNode::Class { name, members, .. } if name == tn => Some(members),
             _ => None,
         }) {
@@ -1274,7 +1392,7 @@ fn local_binding_hover(doc: &Document, pos: Position, word: &str) -> Option<Hove
     // Distinguish `mut x` from `let x` (purely cosmetic in the hover
     // header) by walking the parsed Let nodes for the latest matching
     // binding.
-    let let_meta = doc.parsed.nodes.iter().rev().find_map(|n| match n {
+    let let_meta = doc.parsed().nodes.iter().rev().find_map(|n| match n {
         AstNode::Let { name, mutable, .. } if name == word => Some(*mutable),
         _ => None,
     });
@@ -1282,7 +1400,7 @@ fn local_binding_hover(doc: &Document, pos: Position, word: &str) -> Option<Hove
     // Also detect "this is a function param" so we can label it as such
     // instead of pretending it's a let binding.
     let byte = position_to_byte(&doc.text, pos)? as u32;
-    let param_label = doc.parsed.nodes.iter().find_map(|n| match n {
+    let param_label = doc.parsed().nodes.iter().find_map(|n| match n {
         AstNode::Function {
             params,
             body: Some(b),
@@ -1302,15 +1420,13 @@ fn local_binding_hover(doc: &Document, pos: Position, word: &str) -> Option<Hove
             format!("(parameter) {}", name),
             ty.unwrap_or_else(|| "?".to_string()),
         )
-    } else if let Some(mutable) = let_meta {
+    } else {
+        let mutable = let_meta?;
         let kw = if mutable { "mut" } else { "let" };
         (
             format!("{} {}", kw, word),
             inferred.clone().unwrap_or_else(|| "?".to_string()),
         )
-    } else {
-        // Nothing matched — neither param nor let.
-        return None;
     };
 
     Some(Hover {
@@ -1369,7 +1485,7 @@ fn member_receiver_type(doc: &Document, pos: Position, _word: &str) -> Option<St
     let line = doc.text.get_line(pos.line as usize)?;
     let line_str = line.to_string();
     let chars: Vec<char> = line_str.chars().collect();
-    let col = (pos.character as usize).min(chars.len());
+    let col = position_to_char(&doc.text, pos)? - doc.text.line_to_char(pos.line as usize);
 
     // Walk back over the word itself so the receiver detectors can run
     // from the boundary just before it.
@@ -1379,7 +1495,7 @@ fn member_receiver_type(doc: &Document, pos: Position, _word: &str) -> Option<St
     }
     let probe = Position {
         line: pos.line,
-        character: start as u32,
+        character: chars[..start].iter().map(|c| c.len_utf16()).sum::<usize>() as u32,
     };
 
     if let Some(ty) = receiver_before_colons(&doc.text, probe) {
@@ -1458,7 +1574,7 @@ fn format_method_signature(name: &str, params: &[Param], return_type: Option<&st
 /// resolve `self` member access inside a method body.
 fn enclosing_class(doc: &Document, pos: Position) -> Option<String> {
     let byte = position_to_byte(&doc.text, pos)?;
-    doc.parsed.nodes.iter().find_map(|n| match n {
+    doc.parsed().nodes.iter().find_map(|n| match n {
         AstNode::Class {
             name,
             body: Some(b),
@@ -1479,7 +1595,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     // Step 1: enclosing function param.
     if let Some(byte) = position_to_byte(&doc.text, pos) {
         let byte = byte as u32;
-        if let Some(ty) = doc.parsed.nodes.iter().find_map(|n| match n {
+        if let Some(ty) = doc.parsed().nodes.iter().find_map(|n| match n {
             AstNode::Function {
                 params,
                 body: Some(b),
@@ -1496,7 +1612,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
             return Some(ty);
         }
         // Step 2: enclosing class field.
-        if let Some(ty) = doc.parsed.nodes.iter().find_map(|n| match n {
+        if let Some(ty) = doc.parsed().nodes.iter().find_map(|n| match n {
             AstNode::Class {
                 members,
                 body: Some(b),
@@ -1524,13 +1640,13 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     }
 
     // Step 3: latest `let`/`mut` binding for this name.
-    let span = doc.parsed.nodes.iter().rev().find_map(|n| match n {
+    let span = doc.parsed().nodes.iter().rev().find_map(|n| match n {
         AstNode::Let { name: n2, span, .. } if n2 == name => Some(*span),
         _ => None,
     })?;
     // Read source from just past the binding span and look for an `=`.
     let from = span.end as usize;
-    let src = doc.text.slice(..).to_string();
+    let src = doc.source();
     let tail = src.get(from..)?;
 
     // Skip whitespace, optional `: Type` annotation, then `=`.
@@ -1617,7 +1733,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     // if `ident` matches a class declared in this file, the receiver type
     // is that class.
     if doc
-        .parsed
+        .parsed()
         .nodes
         .iter()
         .any(|n| matches!(n, AstNode::Class { name, .. } if name == ident))
@@ -1626,7 +1742,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     }
 
     // cstd / file-local function call: lift its return type.
-    let return_ty = doc.parsed.nodes.iter().find_map(|n| match n {
+    let return_ty = doc.parsed().nodes.iter().find_map(|n| match n {
         AstNode::Function {
             name, return_type, ..
         } if name == ident => return_type.clone(),
@@ -1670,16 +1786,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
 }
 
 fn position_to_byte(rope: &ropey::Rope, pos: Position) -> Option<usize> {
-    let line = pos.line as usize;
-    if line >= rope.len_lines() {
-        return None;
-    }
-    let line_start = rope.line_to_byte(line);
-    let line_str = rope.get_line(line)?.to_string();
-    let chars: Vec<char> = line_str.chars().collect();
-    let col = (pos.character as usize).min(chars.len());
-    let prefix_bytes = chars[..col].iter().collect::<String>().len();
-    Some(line_start + prefix_bytes)
+    Some(rope.char_to_byte(position_to_char(rope, pos)?))
 }
 
 /// Cached cstd function table — name + params + pretty signature. Built
@@ -1695,19 +1802,16 @@ const CSTD_SOURCE: &str = include_str!("../../../std/cstd.mika");
 /// Brace-delimited ranges the editor can fold. A `defer` or `guard` block
 /// folds like any other block — the tokenizer already knows where each brace
 /// opens and closes.
-fn folding_ranges(text: &str) -> Vec<FoldingRange> {
-    let mut tokenizer = mikasa_syntax::tokenizer::tokenizer::Tokenizer::new(text.to_string());
-    let tokens = tokenizer.tokenize();
+fn folding_ranges(doc: &Document) -> Vec<FoldingRange> {
     let mut stack: Vec<u32> = Vec::new();
     let mut ranges = Vec::new();
-    for token in &tokens {
-        let Some(loc) = &token.location_data else {
-            continue;
-        };
-        let line = loc.first_line.max(0) as u32;
+    for (token, range) in doc.lexemes() {
         match token.kind {
-            mikasa_syntax::tokenizer::kind::TokenKind::BraceStart => stack.push(line),
+            mikasa_syntax::tokenizer::kind::TokenKind::BraceStart => {
+                stack.push(doc.text.byte_to_line(range.start.min(doc.text.len_bytes())) as u32);
+            }
             mikasa_syntax::tokenizer::kind::TokenKind::BraceEnd => {
+                let line = doc.text.byte_to_line(range.start.min(doc.text.len_bytes())) as u32;
                 if let Some(start) = stack.pop() {
                     if line > start {
                         ranges.push(FoldingRange {
@@ -1786,39 +1890,62 @@ fn token_type(kind: &mikasa_syntax::tokenizer::kind::TokenKind, value: &str) -> 
 }
 
 /// Encode the token stream as LSP semantic tokens (delta-encoded).
-fn semantic_tokens(text: &str) -> Vec<SemanticToken> {
-    let mut tokenizer = mikasa_syntax::tokenizer::tokenizer::Tokenizer::new(text.to_string());
-    let tokens = tokenizer.tokenize();
-    let rope = ropey::Rope::from_str(text);
-    let position = |byte: usize| -> (u32, u32) {
-        let char_idx = rope.byte_to_char(byte.min(rope.len_bytes()));
-        let line = rope.char_to_line(char_idx);
-        let start = rope.line_to_char(line);
-        let col: usize = rope
-            .slice(start..char_idx)
-            .chars()
-            .map(char::len_utf16)
-            .sum();
-        (line as u32, col as u32)
-    };
+fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
+    let tokens = doc.lexemes();
     let mut out = Vec::new();
     let mut prev_line: u32 = 0;
     let mut prev_col: u32 = 0;
-    let mut cursor = 0usize;
-    for (i, token) in tokens.iter().enumerate() {
+    let mut bytes = 0;
+    let mut pos = Position::new(0, 0);
+    let source = doc.source();
+    let mut skip_lf = false;
+    let mut advance = |stop: usize| {
+        // Lexeme offsets are in original source. Walk each UTF-8 byte once,
+        // including whitespace, rather than looking up every prefix in Rope.
+        let segment = source.get(bytes..stop)?;
+        if segment.is_ascii()
+            && !segment.as_bytes().contains(&b'\n')
+            && !segment.as_bytes().contains(&b'\r')
+        {
+            pos.character += segment.len() as u32;
+            if !segment.is_empty() {
+                skip_lf = false;
+            }
+        } else {
+            for c in segment.chars() {
+                if c == '\r' {
+                    pos.line += 1;
+                    pos.character = 0;
+                    skip_lf = true;
+                } else if c == '\n' {
+                    if !skip_lf {
+                        pos.line += 1;
+                    }
+                    pos.character = 0;
+                    skip_lf = false;
+                } else {
+                    pos.character += c.len_utf16() as u32;
+                    skip_lf = false;
+                }
+            }
+        }
+        bytes = stop;
+        Some(pos)
+    };
+    for (i, (token, range)) in tokens.iter().enumerate() {
         let Some(mut ty) = token_type(&token.kind, &token.value) else {
             continue;
         };
-        // Tokenizer locations describe offsets inside rewritten chunks, not
-        // stable offsets in the original document. Locate each source lexeme
-        // monotonically; generated tokens with no source match are skipped.
-        let Some(relative) = text[cursor..].find(&token.value) else {
+        if range.is_empty() {
+            continue;
+        }
+        let Some(start) = advance(range.start) else {
             continue;
         };
-        let start = cursor + relative;
-        cursor = start + token.value.len();
-        let (line, col) = position(start);
-        let (end_line, end_col) = position(cursor);
+        let Some(end) = advance(range.end) else {
+            continue;
+        };
+        let (line, col, end_line, end_col) = (start.line, start.character, end.line, end.character);
         if line != end_line || end_col <= col {
             continue;
         }
@@ -1827,8 +1954,10 @@ fn semantic_tokens(text: &str) -> Vec<SemanticToken> {
             && tokens
                 .iter()
                 .skip(i + 1)
-                .find(|next| next.kind != mikasa_syntax::tokenizer::kind::TokenKind::Whitespace)
-                .is_some_and(|next| {
+                .find(|(next, _)| {
+                    next.kind != mikasa_syntax::tokenizer::kind::TokenKind::Whitespace
+                })
+                .is_some_and(|(next, _)| {
                     matches!(
                         next.kind,
                         mikasa_syntax::tokenizer::kind::TokenKind::ParenthesesStart
@@ -1883,7 +2012,13 @@ mod tests {
 
     #[test]
     fn semantic_tokens_use_utf16_and_mark_calls() {
-        let tokens = semantic_tokens("println(\"😀\")");
+        let docs = DocumentMap::default();
+        let doc = docs.open(
+            Url::parse("file:///x.mika").unwrap(),
+            "println(\"😀\")".into(),
+            1,
+        );
+        let tokens = semantic_tokens(&doc);
         assert!(tokens.iter().any(|t| t.token_type == ST_FUNCTION));
         assert!(
             tokens
@@ -1891,5 +2026,108 @@ mod tests {
                 .any(|t| t.token_type == ST_STRING && t.length == 4),
             "{tokens:?}"
         );
+    }
+
+    #[test]
+    fn semantic_ranges_use_exact_spans_with_bom_comments_crlf_and_interpolation() {
+        let docs = DocumentMap::default();
+        let doc = docs.open(
+            Url::parse("file:///ranges.mika").unwrap(),
+            "\u{feff}/* 😀 fake */ func main() {\r\n    println(\"😀 ${1}\")\r\n}\r\n".into(),
+            1,
+        );
+        let mut line = 0;
+        let mut col = 0;
+        let mut found_func = false;
+        let mut found_interpolated = false;
+        for token in semantic_tokens(&doc) {
+            line += token.delta_line;
+            col = if token.delta_line == 0 {
+                col + token.delta_start
+            } else {
+                token.delta_start
+            };
+            if token.token_type == ST_KEYWORD && token.length == 4 && line == 0 {
+                assert_eq!(col, "\u{feff}/* 😀 fake */ ".encode_utf16().count() as u32);
+                found_func = true;
+            }
+            if token.token_type == ST_STRING && line == 1 {
+                assert_eq!(col, 12);
+                assert_eq!(token.length, "\"😀 ${1}\"".encode_utf16().count() as u32);
+                found_interpolated = true;
+            }
+        }
+        assert!(found_func && found_interpolated);
+    }
+
+    #[test]
+    fn lookup_uses_utf16_after_astral_characters() {
+        let rope = ropey::Rope::from_str("println!(\"😀\", target)\r\n");
+        assert_eq!(
+            word_at(&rope, Position::new(0, 16)).as_deref(),
+            Some("target")
+        );
+        assert_eq!(
+            call_context_at(&rope, Position::new(0, 16)),
+            Some(("println".into(), 1))
+        );
+        assert_eq!(
+            position_to_byte(&rope, Position::new(0, 14)),
+            Some("println!(\"😀\",".len())
+        );
+    }
+}
+
+#[cfg(test)]
+mod config_diagnostics_tests {
+    use super::*;
+
+    fn diagnostics(text: &str) -> Vec<Diagnostic> {
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///a.mika").unwrap();
+        docs.open(uri.clone(), text.to_string(), 1);
+        let doc = docs.get(&uri).unwrap();
+        source_diagnostics(&doc, None)
+    }
+
+    #[test]
+    fn editor_skips_dormant_imports_but_reports_active_missing_import() {
+        let ds = diagnostics(concat!(
+            "#[config(backend = \"vm\")]\n",
+            "import { inactive } from absent_vm_lib\n",
+            "#[config(backend = \"rust\")]\n",
+            "import { active } from absent_rust_lib\n",
+            "func main() {}\n",
+        ));
+        assert!(!ds.iter().any(|d| d.message.contains("absent_vm_lib")));
+        let active = ds
+            .iter()
+            .find(|d| d.message.contains("absent_rust_lib"))
+            .unwrap();
+        assert_eq!(active.range.start.line, 3);
+    }
+
+    #[test]
+    fn malformed_config_reports_at_attribute_without_opening_import() {
+        let ds = diagnostics(concat!(
+            "// 😀\r\n",
+            "#[config(not(windows, unix))]\r\n",
+            "import { unused } from missing\r\n",
+        ));
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].range.start, Position::new(1, 0));
+        assert_eq!(ds[0].severity, Some(DiagnosticSeverity::ERROR));
+    }
+
+    #[test]
+    fn malformed_capability_reports_at_its_attribute() {
+        let ds = diagnostics(concat!(
+            "// annotated function\n",
+            "#[needs(unrecognized_capability)]\n",
+            "func quiet() {}\n",
+        ));
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].range.start.line, 1);
+        assert!(ds[0].message.contains("unrecognized_capability"));
     }
 }

@@ -1,0 +1,3 @@
+func string config_platform() {
+    return "windows"
+}

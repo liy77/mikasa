@@ -411,7 +411,8 @@ pub struct ParseError {
 /// Parse a single expression. Returns the expression (when one could be
 /// formed) plus any errors. Never panics.
 pub fn parse_expr(source: &str) -> (Option<Expr>, Vec<ParseError>) {
-    let mut p = Parser::from_source(source);
+    let raw = Tokenizer::new(source.to_owned()).into_tokens();
+    let mut p = Parser::from_tokens(&raw);
     let e = p.parse_expr_bp(0);
     (e, p.errors)
 }
@@ -419,7 +420,8 @@ pub fn parse_expr(source: &str) -> (Option<Expr>, Vec<ParseError>) {
 /// Parse a statement block body (`stmt; stmt; tail`) without surrounding
 /// braces. Useful for handler bodies and view-function bodies.
 pub fn parse_stmts(source: &str) -> (Block, Vec<ParseError>) {
-    let mut p = Parser::from_source(source);
+    let raw = Tokenizer::new(source.to_owned()).into_tokens();
+    let mut p = Parser::from_tokens(&raw);
     let to = p.toks.len();
     let block = p.parse_block_inner(0, to);
     (block, p.errors)
@@ -437,6 +439,14 @@ pub fn parse_stmts_tokens(tokens: &[Token]) -> (Block, Vec<ParseError>) {
     (block, p.errors)
 }
 
+pub(crate) fn parse_effect_stmts(tokens: &[Token]) -> (Block, Vec<ParseError>) {
+    let mut p = Parser::from_tokens(tokens);
+    p.check_effects = true;
+    let to = p.toks.len();
+    let block = p.parse_block_inner(0, to);
+    (block, p.errors)
+}
+
 /// Resolve a type spelling (e.g. `int`, `Vec<i32>`, `string?`) into a [`Type`],
 /// honouring the shared Mikasa alias table. Public so the program-level parser
 /// ([`crate::program`]) resolves return types / field types the same way.
@@ -448,26 +458,22 @@ pub fn type_from_source(s: &str) -> Type {
 // Parser
 // ===========================================================================
 
-struct Parser {
-    toks: Vec<Token>,
+struct Parser<'a> {
+    // A body only needs a trivia-free view; keep ownership of token text,
+    // interpolation and origin metadata in the caller's single stream.
+    toks: Vec<&'a Token>,
     pos: usize,
     errors: Vec<ParseError>,
     /// While true, an `Ident {` is NOT a struct literal. Set when parsing a
     /// control-flow head (`if`/`match`/`for` condition/scrutinee), where the
     /// `{` opens the block body, not a struct. Mirrors Rust's restriction.
     no_struct: bool,
+    check_effects: bool,
 }
 
-impl Parser {
-    fn from_source(source: &str) -> Self {
-        let raw = Tokenizer::new(source.to_string()).tokenize();
-        Self::from_tokens(&raw)
-    }
-
-    /// Build a parser from an existing token list, filtering trivia. Shared by
-    /// [`from_source`](Self::from_source) and [`parse_stmts_tokens`].
-    fn from_tokens(raw: &[Token]) -> Self {
-        let toks: Vec<Token> = raw
+impl<'a> Parser<'a> {
+    fn from_tokens(raw: &'a [Token]) -> Self {
+        let toks = raw
             .iter()
             .filter(|t| {
                 let trivia = matches!(
@@ -480,25 +486,25 @@ impl Parser {
                 // Also drop any stray whitespace-only token regardless of kind.
                 !(trivia || t.value.trim().is_empty())
             })
-            .cloned()
             .collect();
         Self {
             toks,
             pos: 0,
             errors: Vec::new(),
             no_struct: false,
+            check_effects: false,
         }
     }
 
     // --- cursor helpers ---------------------------------------------------
-    fn peek(&self) -> Option<&Token> {
-        self.toks.get(self.pos)
+    fn peek(&self) -> Option<&'a Token> {
+        self.toks.get(self.pos).copied()
     }
-    fn peek_val(&self) -> Option<&str> {
+    fn peek_val(&self) -> Option<&'a str> {
         self.toks.get(self.pos).map(|t| t.value.as_str())
     }
-    fn bump(&mut self) -> Option<Token> {
-        let t = self.toks.get(self.pos).cloned();
+    fn bump(&mut self) -> Option<&'a Token> {
+        let t = self.peek();
         if t.is_some() {
             self.pos += 1;
         }
@@ -527,13 +533,12 @@ impl Parser {
         false
     }
     fn span_at(&self, idx: usize) -> Span {
-        self.toks.get(idx).map(span_of).unwrap_or_default()
+        self.toks.get(idx).copied().map(span_of).unwrap_or_default()
     }
     fn cur_span(&self) -> Span {
-        self.toks
-            .get(self.pos)
+        self.peek()
+            .or_else(|| self.toks.last().copied())
             .map(span_of)
-            .or_else(|| self.toks.last().map(span_of))
             .unwrap_or_default()
     }
     fn err(&mut self, span: Span, message: impl Into<String>) {
@@ -548,10 +553,9 @@ impl Parser {
         let mut lhs = self.parse_prefix()?;
 
         loop {
-            let Some(op) = self.peek_val().map(|s| s.to_string()) else {
+            let Some(op) = self.peek_val() else {
                 break;
             };
-            let op = op.as_str();
 
             // Postfix: call, index, member, path/turbofish.
             match op {
@@ -570,7 +574,7 @@ impl Parser {
                     // Acesso a tupla por índice: `.0`, `.1` (e encadeado `.0.0`,
                     // que o tokenizer pode emitir como o número `0.0`).
                     let field = if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Number)) {
-                        self.bump().map(|t| t.value).unwrap_or_default()
+                        self.bump().map(|t| t.value.clone()).unwrap_or_default()
                     } else {
                         self.expect_ident("field name after `.`")
                     };
@@ -594,6 +598,9 @@ impl Parser {
                     // only when the `!` is immediately followed by a bracket.
                     let after = self.toks.get(self.pos + 1).map(|t| t.value.as_str());
                     if matches!(after, Some("(") | Some("[") | Some("{")) {
+                        let opaque_macro = self.check_effects
+                            && !matches!(&lhs.kind, ExprKind::Ident(n) if crate::capabilities::tracked_macro(n));
+                        let start = lhs.span;
                         self.bump(); // !
                         let opener = self.peek_val().unwrap_or("(").to_string();
                         if opener == "(" {
@@ -614,6 +621,12 @@ impl Parser {
                                     turbofish: None,
                                 },
                                 span,
+                            );
+                        }
+                        if opaque_macro {
+                            lhs = Expr::new(
+                                ExprKind::Raw("unverified macro expansion".into()),
+                                Span::merge(start, lhs.span),
                             );
                         }
                         continue;
@@ -810,17 +823,27 @@ impl Parser {
     }
 
     fn parse_prefix(&mut self) -> Option<Expr> {
-        let t = self.peek()?.clone();
-        let span = span_of(&t);
+        let t = self.peek()?;
+        let span = span_of(t);
         match t.kind {
             TokenKind::Number => {
                 self.bump();
-                Some(Expr::new(ExprKind::Literal(number_literal(&t.value)), span))
+                let kind = match number_literal(&t.value) {
+                    Some(literal) => ExprKind::Literal(literal),
+                    None => {
+                        // Never turn an invalid literal into a proof that the
+                        // expression is zero. Keep recovery explicit even when
+                        // an embedding discards diagnostics (e.g. templates).
+                        self.err(span, format!("invalid or out-of-range number: {}", t.value));
+                        ExprKind::Raw(t.value.clone())
+                    }
+                };
+                Some(Expr::new(kind, span))
             }
             TokenKind::String | TokenKind::InterpolatedString => {
                 self.bump();
                 Some(Expr::new(
-                    ExprKind::Literal(Literal::Str(str_template(&t))),
+                    ExprKind::Literal(Literal::Str(str_template(t, self.check_effects))),
                     span,
                 ))
             }
@@ -916,6 +939,18 @@ impl Parser {
                 "|" => Some(self.parse_closure(span)),
                 "-" => {
                     self.bump();
+                    // The magnitude of i64::MIN doesn't fit in a positive i64.
+                    if let Some(token) = self.peek().filter(|t| {
+                        t.kind == TokenKind::Number
+                            && t.value.parse::<u64>().ok() == Some(i64::MIN.unsigned_abs())
+                    }) {
+                        let end = span_of(token);
+                        self.bump();
+                        return Some(Expr::new(
+                            ExprKind::Literal(Literal::Int(i64::MIN)),
+                            Span::merge(span, end),
+                        ));
+                    }
                     let e = self.parse_expr_bp(bp_unary())?;
                     let s = Span::merge(span, e.span);
                     Some(Expr::new(
@@ -932,7 +967,7 @@ impl Parser {
                     // already parsed; a bare statement (`println!("x")`) lands
                     // here with the name still unconsumed. Treat it as a call.
                     if self.pos > 0 {
-                        let prev = &self.toks[self.pos - 1];
+                        let prev = self.toks[self.pos - 1];
                         if matches!(
                             prev.kind,
                             TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type
@@ -1228,7 +1263,7 @@ impl Parser {
                 Some(TokenKind::Identifier) | Some(TokenKind::Param)
             ) {
                 if let Some(tok) = self.bump() {
-                    params.push(tok.value);
+                    params.push(tok.value.clone());
                 }
             } else if self.peek_val() == Some("|") {
                 break;
@@ -1540,7 +1575,9 @@ impl Parser {
         let end_idx = self.matching_brace(self.pos);
         let block = self.parse_block_inner(self.pos, end_idx);
         self.pos = end_idx;
-        self.eat("}");
+        if !self.eat("}") && self.check_effects {
+            self.err(open, "unterminated block in capability check");
+        }
         let span = Span::merge(open, block.span);
         Expr::new(ExprKind::Block(block), span)
     }
@@ -1624,7 +1661,7 @@ impl Parser {
                         )
                         && matches!(next_is, Some("(") | Some("[") | Some("{")) =>
                 {
-                    let prev = &self.toks[self.pos - 1];
+                    let prev = self.toks[self.pos - 1];
                     let callee = Expr::new(ExprKind::Ident(prev.value.clone()), span_of(prev));
                     self.bump(); // !
                     stmts.push(Stmt::Expr(self.parse_call(callee, None)));
@@ -1648,6 +1685,9 @@ impl Parser {
                 }
                 _ => {
                     let Some(e) = self.parse_expr_bp(0) else {
+                        if self.check_effects {
+                            self.err(self.cur_span(), "unsupported statement in capability check");
+                        }
                         break;
                     };
                     // Postfix `++` / `--` (tokenized as two `+`/`-`).
@@ -2069,16 +2109,15 @@ fn span_of(t: &Token) -> Span {
 
 /// Decide int vs float from the literal text (Mikasa's tokenizer keeps the
 /// numeric value as the token's string).
-fn number_literal(s: &str) -> Literal {
+fn number_literal(s: &str) -> Option<Literal> {
     let is_float = s.contains('.') || s.contains('e') || s.contains('E');
     if is_float {
         s.parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
             .map(Literal::Float)
-            .unwrap_or(Literal::Float(0.0))
     } else {
-        s.parse::<i64>()
-            .map(Literal::Int)
-            .unwrap_or(Literal::Int(0))
+        s.parse::<i64>().ok().map(Literal::Int)
     }
 }
 
@@ -2086,7 +2125,7 @@ fn number_literal(s: &str) -> Literal {
 /// `Data::Interpolation { placeholder, args }` (the tokenizer already split
 /// out `$ident` / `${expr}`); we parse each arg with this same subset parser.
 /// Plain strings become a single literal part.
-fn str_template(t: &Token) -> StrTemplate {
+fn str_template(t: &Token, check_effects: bool) -> StrTemplate {
     if let Data::Interpolation { placeholder, args } = &t.data {
         let inner = unquote(placeholder);
         let mut parts = Vec::new();
@@ -2098,7 +2137,22 @@ fn str_template(t: &Token) -> StrTemplate {
             }
             if i + 1 < segments.len() {
                 if let Some(arg) = args.get(ai) {
-                    if let (Some(e), _) = parse_expr(arg) {
+                    if check_effects {
+                        let raw = Tokenizer::new(arg.to_owned()).into_tokens();
+                        let mut nested = Parser::from_tokens(&raw);
+                        nested.check_effects = true;
+                        let expr = nested.parse_expr_bp(0);
+                        if let Some(e) = expr
+                            .filter(|_| nested.pos == nested.toks.len() && nested.errors.is_empty())
+                        {
+                            parts.push(StrPart::Expr(Box::new(e)));
+                        } else {
+                            parts.push(StrPart::Expr(Box::new(Expr::new(
+                                ExprKind::Raw("unverified interpolation expression".into()),
+                                span_of(t),
+                            ))));
+                        }
+                    } else if let (Some(e), _) = parse_expr(arg) {
                         parts.push(StrPart::Expr(Box::new(e)));
                     }
                 }
@@ -2407,6 +2461,29 @@ mod tests {
         assert!(matches!(e.unwrap().kind, ExprKind::Try { .. }));
         // `cond ? a : b` is still a ternary.
         assert!(matches!(expr("c ? 1 : 0").kind, ExprKind::Ternary { .. }));
+    }
+
+    #[test]
+    fn integer_limits_never_silently_become_zero() {
+        assert_eq!(
+            expr("-9223372036854775808").kind,
+            ExprKind::Literal(Literal::Int(i64::MIN))
+        );
+        assert_eq!(
+            expr("9223372036854775807").kind,
+            ExprKind::Literal(Literal::Int(i64::MAX))
+        );
+        for invalid in [
+            "9223372036854775808",
+            "-9223372036854775809",
+            "18446744073709551616",
+        ] {
+            let (_, errors) = parse_expr(invalid);
+            assert!(
+                errors.iter().any(|e| e.message.contains("out-of-range")),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

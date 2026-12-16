@@ -1,0 +1,33 @@
+// Shared iterative traversal. fs_entry returns (kind, basename, byte length).
+// Never descend into links or special files. Any I/O failure is reported:
+// a partial list or partial byte count must not look like a successful walk.
+import { fs_entry, fs_children } from fs
+
+impl AstraWalk {
+    func scan(root: string, pattern: string, hidden: bool, count_bytes: bool) {
+        mut walk_queue = [root]
+        mut walk_i = 0
+        mut walk_paths = Vec::new()
+        mut walk_total = 0
+        while walk_i < walk_queue.len() {
+            mut walk_path = walk_queue[walk_i]
+            walk_i += 1
+            mut walk_info = fs_entry(walk_path)
+            if !hidden && walk_i != 1 && walk_info.1.starts_with(".") { continue }
+            if walk_info.0 == "directory" {
+                mut walk_children = fs_children(walk_path)
+                for j in 0..walk_children.len() {
+                    walk_queue.push(walk_children[j])
+                }
+            }
+            if walk_info.0 == "file" {
+                if count_bytes {
+                    walk_total += walk_info.2
+                } else if walk_info.1.contains(pattern) {
+                    walk_paths.push(walk_path)
+                }
+            }
+        }
+        return (walk_paths, walk_total)
+    }
+}

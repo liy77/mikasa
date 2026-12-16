@@ -195,8 +195,15 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .about("Interpret a .mika file with Astra")
                 .arg(Arg::new("input").value_name("FILE").required(true).index(1)))
             .subcommand(ClapCommand::new("build")
-                .about("Parse + validate a .mika through Astra without running it")
-                .arg(Arg::new("input").value_name("FILE").required(true).index(1)))
+                .about("Build Astra bytecode or a native executable")
+                .arg(Arg::new("input").value_name("FILE").required(true).index(1))
+                .arg(Arg::new("native").long("native")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Emit a standalone native executable instead of .ast bytecode"))
+                .arg(Arg::new("target").long("target").requires("native")
+                    .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS)))
+                .arg(Arg::new("output").short('o').long("output").requires("native")
+                    .value_parser(clap::value_parser!(std::path::PathBuf))))
         )
         .subcommand(ClapCommand::new("update")
             .visible_alias("upgrade")
@@ -260,7 +267,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
         // Compile each imported `.rs` to wasm and embed it in the `.loy`.
         let mut modules = resolved.wasm_modules.clone();
         for imp in &resolved.rs_imports {
-            match astra_vm::wasm::compile_rs_to_wasm_named(&imp.rs_path, &imp.names) {
+            match imp.compile_wasm() {
                 Ok(bytes) => modules.push(astra_vm::bytecode::WasmModule {
                     names: imp.names.clone(),
                     bytes,
@@ -268,7 +275,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
                 Err(e) => {
                     eprintln!(
                         "mikasa vm build: could not compile {} to wasm: {e}",
-                        imp.rs_path.display()
+                        imp.path().display()
                     );
                     return 1;
                 }
@@ -313,13 +320,13 @@ fn run_vm(sub: &str, file: &str) -> i32 {
             }
         }
         for imp in &resolved.rs_imports {
-            let rt = match astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names) {
+            let rt = match imp.load_wasm() {
                 Ok(rt) => rt,
                 Err(e) => {
                     eprintln!(
                         "mikasa vm: could not run {} via wasm ({e}). \
                              Use the native transpile: mikasa run {file}",
-                        imp.rs_path.display()
+                        imp.path().display()
                     );
                     return 1;
                 }
@@ -328,7 +335,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
                 eprintln!(
                     "mikasa vm: `{missing}` from {} isn't exported after wrap. \
                      Use: mikasa run {file}",
-                    imp.rs_path.display()
+                    imp.path().display()
                 );
                 return 1;
             }
@@ -365,9 +372,18 @@ fn is_command_available(command: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn parse_commands() -> ParsedCommands {
-    let matches = BASE_CMD.clone().get_matches();
+fn collect_directory_input(path: &path::Path, files: &mut Vec<String>) {
+    for entry in walkdir::WalkDir::new(path)
+        .follow_links(true)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+    {
+        files.push(entry.path().to_string_lossy().into_owned());
+    }
+}
 
+fn parse_commands(matches: &clap::ArgMatches) -> ParsedCommands {
     let mut parsed_args = ParsedCommands::new();
 
     // Handle flags (boolean arguments)
@@ -398,14 +414,9 @@ fn parse_commands() -> ParsedCommands {
             // Add directory as first item to identify input as directory
             files.push(file_path.to_string());
 
-            // Recursively collect all files in directory
-            for entry in walkdir::WalkDir::new(path)
-                .follow_links(true)
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|e| e.path().is_file())
-            {
-                files.push(entry.path().to_string_lossy().into_owned());
+            if !matches.get_flag("compile") || !cforge::module_transpile::is_mikasa_package(path) {
+                // Package builds have their own src/ walker.
+                collect_directory_input(path, &mut files);
             }
         } else if is_file {
             files.push(file_path.to_string());
@@ -467,14 +478,7 @@ fn parse_commands() -> ParsedCommands {
 
             if is_dir {
                 files.push(file_path.to_string());
-                for entry in walkdir::WalkDir::new(path)
-                    .follow_links(true)
-                    .into_iter()
-                    .filter_map(Result::ok)
-                    .filter(|e| e.path().is_file())
-                {
-                    files.push(entry.path().to_string_lossy().into_owned());
-                }
+                collect_directory_input(path, &mut files);
             } else if is_file {
                 files.push(file_path.to_string());
             }
@@ -555,13 +559,8 @@ fn parse_commands() -> ParsedCommands {
             let mut files = Vec::new();
             if is_dir {
                 files.push(file_path.to_string());
-                for entry in walkdir::WalkDir::new(path)
-                    .follow_links(true)
-                    .into_iter()
-                    .filter_map(Result::ok)
-                    .filter(|e| e.path().is_file())
-                {
-                    files.push(entry.path().to_string_lossy().into_owned());
+                if !cforge::module_transpile::is_mikasa_package(path) {
+                    collect_directory_input(path, &mut files);
                 }
             } else if is_file {
                 files.push(file_path.to_string());
@@ -629,6 +628,9 @@ async fn main() {
         return;
     }
 
+    let run_cargo_available =
+        (matches.subcommand_name() == Some("run")).then(|| is_command_available("cargo"));
+
     // Cargo-free commands — project mgmt, self-update, format, Astra VM.
     // These must work with only the mikasa binary on PATH (no rustc/cargo).
     match matches.subcommand() {
@@ -678,6 +680,9 @@ async fn main() {
                 .get_many::<String>("input")
                 .map(|vals| vals.cloned().collect())
                 .unwrap_or_else(|| vec![".".to_string()]);
+            if let Some(target) = matches.get_one::<String>("target") {
+                env::set_var("CFORGE_TARGET", cforge::resolve_target(target));
+            }
             let deny = cm.get_flag("deny-warnings");
             std::process::exit(cforge::check::run_fast_check(&paths, deny));
         }
@@ -693,10 +698,28 @@ async fn main() {
                 .get_one::<String>("input")
                 .map(String::as_str)
                 .unwrap_or("");
+            if sub == "build" && sm.get_flag("native") {
+                let result = astra_vm::native_cli::build(
+                    path::Path::new(file),
+                    sm.get_one::<std::path::PathBuf>("output")
+                        .map(|p| p.as_path()),
+                    sm.get_one::<String>("target").map(String::as_str),
+                );
+                match result {
+                    Ok(out) => {
+                        println!("compiled: {}", out.display());
+                        return;
+                    }
+                    Err(err) => {
+                        eprintln!("mikasa vm native: {err}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             std::process::exit(run_vm(sub, file));
         }
         // `mikasa run <file>` without cargo → Astra interpreter (same as `vm run`).
-        Some(("run", run_matches)) if !is_command_available("cargo") => {
+        Some(("run", run_matches)) if run_cargo_available == Some(false) => {
             let file = run_matches
                 .get_one::<String>("input")
                 .map(String::as_str)
@@ -710,7 +733,7 @@ async fn main() {
         _ => {}
     }
 
-    if !is_command_available("cargo") {
+    if !run_cargo_available.unwrap_or_else(|| is_command_available("cargo")) {
         println!("🦀 Cargo is not installed — needed for transpile/build/check.");
         println!(
             "   Cargo-free commands: mikasa init | install | upgrade | vm run | format | check"
@@ -753,13 +776,16 @@ async fn main() {
                 eprintln!("usage: mikasa check --miri <file.mika> [--no-miri]");
                 std::process::exit(1);
             }
+            if let Some(target) = matches.get_one::<String>("target") {
+                env::set_var("CFORGE_TARGET", cforge::resolve_target(target));
+            }
             let deps = cforge::compile(vec![file], None, Some("./dist".to_string()));
-            cforge::generate_toml(deps).await;
+            cforge::generate_toml(deps, path::Path::new("./dist")).await;
             std::process::exit(cforge::check::run_miri_check(borrow_only));
         }
     }
 
-    let commands = parse_commands();
+    let commands = parse_commands(&matches);
 
     if commands.get_command("version").unwrap().is_valid {
         println!(
@@ -849,6 +875,7 @@ async fn main() {
     if let Some(triple) = target_triple {
         env::set_var("CFORGE_TARGET", triple);
     }
+    let output = path::PathBuf::from(output_dir.as_deref().unwrap_or("./dist"));
     if is_release {
         env::set_var("CFORGE_RELEASE", "1");
     }
@@ -861,7 +888,10 @@ async fn main() {
         // `--release` additionally `cargo build`s the generated crate; `--bundle`
         // embeds the app.bundle (assets + config) into the binary.
         // `--web` / `--target web` also (or only) emits `<stem>_web/` for browsers.
-        if input_dir.is_none() && files.len() == 1 && cforge::mui::is_mui_file(&files[0]) {
+        if input_dir.is_none()
+            && files.len() == 1
+            && cforge::mui::is_mui_file_at(&files[0], &output.join("rust"))
+        {
             // `--web` / `--target web` → emit `<stem>_web/` (browser package).
             // `--web` alone → web only. `--web --release` → web + native release.
             // `--target web` → web only (never native). Plain build keeps native path.
@@ -886,6 +916,7 @@ async fn main() {
         if let Some(ref dir) = input_dir {
             let p = path::Path::new(dir);
             if cforge::module_transpile::is_mikasa_package(p) {
+                cforge::config::set_build_root(&p.join("dist/rust"));
                 match cforge::module_transpile::transpile_crs_project(p) {
                     Ok(rust_dir) => {
                         cforge::pretty::ok(&format!(
@@ -904,12 +935,14 @@ async fn main() {
 
         let detected_dependencies =
             cforge::compile(files.clone(), input_dir.clone(), output_dir.clone());
-        cforge::generate_toml(detected_dependencies).await;
+        cforge::generate_toml(detected_dependencies, &output).await;
 
         // When --target is set, also cargo-build for that target and copy the
         // binary to dist/. Without --target, -c stops at the Rust source.
         if let Some(triple) = target_triple {
-            cforge::build_for_target(triple, is_release);
+            if cforge::build_for_target(triple, is_release, &output).is_none() {
+                std::process::exit(1);
+            }
         }
     }
 
@@ -917,7 +950,10 @@ async fn main() {
     if commands.get_command("run").is_some() && commands.get_command("run").unwrap().is_valid {
         // A single MocidaUI file (`.mui`, or a `.mika` with a `view`/`App()`)
         // renders live via the mui-dev host instead of the transpile pipeline.
-        if input_dir.is_none() && files.len() == 1 && cforge::mui::is_mui_file(&files[0]) {
+        if input_dir.is_none()
+            && files.len() == 1
+            && cforge::mui::is_mui_file_at(&files[0], &output.join("rust"))
+        {
             let listen_port = commands
                 .get_command("listen")
                 .filter(|c| c.is_valid)
@@ -933,8 +969,8 @@ async fn main() {
         }
 
         let detected_dependencies = cforge::compile(files, input_dir, output_dir.clone());
-        cforge::generate_toml(detected_dependencies).await;
-        cforge::run();
+        cforge::generate_toml(detected_dependencies, &output).await;
+        std::process::exit(cforge::run(&output));
     }
 
     println!();

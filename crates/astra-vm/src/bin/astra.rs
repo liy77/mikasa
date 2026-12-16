@@ -14,11 +14,14 @@ use std::process::{Command, ExitCode};
 use std::rc::Rc;
 
 use astra_vm::interp::Interpreter;
-use astra_vm::loader;
+use astra_vm::{loader, native_cli};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "astra", about = "Astra interpreter for Mikasa")]
+#[command(
+    name = "astra",
+    about = "Astra interpreter and native compiler for Mikasa"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -36,20 +39,32 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Compiles a `.crs` to a portable `.loy` artifact.
+    /// Builds portable .ast bytecode or, with --native, an executable.
     Build {
         file: PathBuf,
         /// Output path (default: same name with the `.ast` extension).
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Emit a native executable instead of .ast bytecode.
+        #[arg(long)]
+        native: bool,
+        /// Native target (defaults to host).
+        #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
+        target: Option<String>,
     },
     /// Checks a `.crs` with real Rust (borrow checker + Miri) — delegates to cforge,
     /// which provisions the toolchain automatically.
     Check {
         file: PathBuf,
         /// Type + borrow check only (cargo check), without running Miri.
-        #[arg(long = "no-miri")]
+        #[arg(long = "no-miri", conflicts_with = "native")]
         no_miri: bool,
+        /// Check the native subset without calling Mikasa, Cargo, or rustc.
+        #[arg(long)]
+        native: bool,
+        /// Native target (defaults to host).
+        #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
+        target: Option<String>,
     },
 }
 
@@ -59,8 +74,43 @@ fn main() -> ExitCode {
             astra_vm::script_args::set(args);
             run(&file)
         }
-        Cmd::Build { file, output } => build(&file, output.as_deref()),
-        Cmd::Check { file, no_miri } => check(&file, no_miri),
+        Cmd::Build {
+            file,
+            output,
+            native: false,
+            ..
+        } => build(&file, output.as_deref()),
+        Cmd::Build {
+            file,
+            output,
+            native: true,
+            target,
+        } => report_native(
+            native_cli::build(&file, output.as_deref(), target.as_deref())
+                .map(|out| println!("compiled: {}", out.display())),
+        ),
+        Cmd::Check {
+            file,
+            no_miri,
+            native: false,
+            ..
+        } => check(&file, no_miri),
+        Cmd::Check {
+            file,
+            native: true,
+            target,
+            ..
+        } => report_native(native_cli::check(&file, target.as_deref())),
+    }
+}
+
+fn report_native(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("astra native: {err}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -91,27 +141,21 @@ fn run(file: &Path) -> ExitCode {
             eprintln!("note: {note}");
         }
     }
-    if let Ok(src) = std::fs::read_to_string(file) {
-        if src.contains("from cstd") {
-            if let Some(warning) = astra_vm::source_ext::stdlib_deprecation("cstd") {
-                eprintln!("warning: {warning}");
-            }
-        }
-        // MocidaUI documents (`view` / `App()`) need the GUI host, not the
-        // tree-walker. Prefer handing off to a mocida-linked `astra`/`astra-gui`.
-        if astra_vm::source_ext::source_is_mui(&src) {
-            return run_mui(file);
-        }
-    }
-    // Resolve the program + Rust to run via wasm (`.rs` to compile, or modules
-    // already embedded in an `.ast` / `.loy`).
-    let resolved = match loader::resolve_runnable_wasm(file) {
-        Ok(x) => x,
+    // The loader filters config branches before either choosing the GUI host
+    // or resolving imports. Binary artifacts retain their build-time choices.
+    let resolved = match loader::resolve_run_input(file) {
+        Ok(loader::RunInput::Program(program)) => program,
+        Ok(loader::RunInput::MocidaUi) => return run_mui(file),
         Err(e) => {
             eprintln!("astra: {e}");
             return ExitCode::FAILURE;
         }
     };
+    if resolved.program.source.contains("from cstd") {
+        if let Some(warning) = astra_vm::source_ext::stdlib_deprecation("cstd") {
+            eprintln!("warning: {warning}");
+        }
+    }
 
     let mut interp = Interpreter::new();
 
@@ -138,26 +182,35 @@ fn run(file: &Path) -> ExitCode {
         }
     }
 
-    // `.rs` imports — compile to wasm (cached; plain `pub fn` auto-wrapped)
-    // and instantiate.
+    // Compile Rust imports to Wasm and instantiate. A Cargo bridge is an
+    // explicit, locked build; never bypass a bridge error through cforge
+    // (including when a different import before it fails).
+    let allow_fallback = !resolved.rs_imports.iter().any(|imp| imp.is_cargo());
     for imp in &resolved.rs_imports {
-        let rt = match astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names) {
+        let rt = match imp.load_wasm() {
             Ok(rt) => rt,
             Err(e) => {
-                // Couldn't compile/run the Rust as wasm → fall back to cforge.
                 eprintln!(
-                    "astra: could not run {} via wasm ({e}); delegating to cforge…",
-                    imp.rs_path.display()
+                    "astra: could not run {} via wasm: {e}",
+                    imp.path().display()
                 );
-                return delegate_to_cforge(file);
+                return if allow_fallback {
+                    delegate_to_cforge(file)
+                } else {
+                    ExitCode::FAILURE
+                };
             }
         };
         if let Some(missing) = imp.names.iter().find(|n| !rt.exports(n)) {
             eprintln!(
-                "astra: `{missing}` from {} isn't exported after wrap; delegating to cforge…",
-                imp.rs_path.display()
+                "astra: `{missing}` from {} isn't exported",
+                imp.path().display()
             );
-            return delegate_to_cforge(file);
+            return if allow_fallback {
+                delegate_to_cforge(file)
+            } else {
+                ExitCode::FAILURE
+            };
         }
         interp.register_wasm(&imp.names, Rc::new(RefCell::new(rt)));
     }
@@ -265,11 +318,11 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
         }
     };
 
-    // Compile each imported `.rs` to wasm and embed it in the `.loy` so the
-    // artifact is self-contained (runs on any `astra` without rustc).
+    // Embed the Rust libraries as Wasm so the artifact needs neither Cargo
+    // nor rustc to run.
     let mut modules = resolved.wasm_modules.clone();
     for imp in &resolved.rs_imports {
-        match astra_vm::wasm::compile_rs_to_wasm_named(&imp.rs_path, &imp.names) {
+        match imp.compile_wasm() {
             Ok(bytes) => modules.push(astra_vm::bytecode::WasmModule {
                 names: imp.names.clone(),
                 bytes,
@@ -277,7 +330,7 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
             Err(e) => {
                 eprintln!(
                     "astra build: could not compile {} to wasm: {e}",
-                    imp.rs_path.display()
+                    imp.path().display()
                 );
                 return ExitCode::FAILURE;
             }

@@ -214,6 +214,37 @@ fn json(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
         .map_err(|e| RuntimeError::new(format!("invalid json: {e}"), span))?;
     let path = |i| arg_str(args, i, span);
     match name {
+        // Keep JSON fragments encoded (including strings and u64 numbers).
+        // Selection, indexing and stream expansion live in std/jq.mika.
+        "json_members" => {
+            use serde_json::Value as Json;
+            let pair =
+                |key, v: &Json| Value::Tuple(vec![Value::Str(key), Value::Str(v.to_string())]);
+            let (kind, members) = match &root {
+                Json::Object(obj) => (
+                    "object",
+                    obj.iter().map(|(k, v)| pair(k.clone(), v)).collect(),
+                ),
+                Json::Array(arr) => (
+                    "array",
+                    arr.iter()
+                        .enumerate()
+                        .map(|(i, v)| pair(i.to_string(), v))
+                        .collect(),
+                ),
+                Json::Null => ("null", Vec::new()),
+                _ => ("scalar", Vec::new()),
+            };
+            Ok(Value::Tuple(vec![
+                Value::Str(kind.into()),
+                Value::Vec(Rc::new(RefCell::new(members))),
+            ]))
+        }
+        "json_compact" => Ok(Value::Str(root.to_string())),
+        "json_raw" => Ok(Value::Str(match root {
+            serde_json::Value::String(s) => s,
+            v => v.to_string(),
+        })),
         "get" => Ok(Value::Str(match json_path(&root, &path(1)?) {
             Some(serde_json::Value::String(s)) => s.clone(),
             Some(v) => v.to_string(),

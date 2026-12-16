@@ -1,0 +1,228 @@
+//! Tiny x86-64 assembler for the instructions used by the scalar backend.
+//! User data only goes into fixed-width operands and the constant pool. A
+//! label is an index into a private table, never a user-supplied address.
+use std::collections::HashMap;
+
+#[derive(Clone, Copy)]
+pub(super) struct Label(usize);
+
+/// Shared encoding of the low nibble of Jcc and SETcc.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(super) enum Cond {
+    Overflow = 0,
+    Below = 2,
+    Equal = 4,
+    NotEqual = 5,
+    NonNegative = 9,
+    Less = 12,
+    GreaterEqual = 13,
+    LessEqual = 14,
+    Greater = 15,
+}
+
+/// Group-1 integer instructions operating on RAX and a sign-extended immediate.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(super) enum Accumulate {
+    Add = 0,
+    Or = 1,
+    And = 4,
+    Sub = 5,
+    Xor = 6,
+    Compare = 7,
+}
+
+/// A positive 1-based slot number in the current fixed-size RBP frame.
+#[derive(Clone, Copy)]
+pub(super) struct Slot(pub u32);
+
+#[derive(Default)]
+pub(super) struct Code {
+    bytes: Vec<u8>,
+    labels: Vec<Option<usize>>,
+    fixups: Vec<(usize, Label)>,
+    // Each distinct string has a single identity, so equality can compare
+    // addresses. The vec (not hash iteration) controls output order.
+    literals: Vec<(Label, String)>,
+    interned: HashMap<String, Label>,
+}
+
+impl Code {
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    pub fn emit(&mut self, bytes: &[u8]) {
+        self.bytes.extend_from_slice(bytes);
+    }
+
+    pub fn label(&mut self) -> Label {
+        let index = self.labels.len();
+        self.labels.push(None);
+        Label(index)
+    }
+
+    pub fn bind(&mut self, label: Label) {
+        self.bind_at(label, self.len());
+    }
+
+    pub fn bind_at(&mut self, label: Label, position: usize) {
+        debug_assert!(self.labels[label.0].is_none());
+        self.labels[label.0] = Some(position);
+    }
+
+    fn relative(&mut self, label: Label) {
+        self.fixups.push((self.len(), label));
+        self.emit(&[0; 4]);
+    }
+
+    pub fn jump(&mut self, label: Label) {
+        self.emit(&[0xe9]);
+        self.relative(label);
+    }
+
+    pub fn branch(&mut self, cond: Cond, label: Label) {
+        self.emit(&[0x0f, 0x80 + cond as u8]);
+        self.relative(label);
+    }
+
+    pub fn boolean(&mut self, cond: Cond) {
+        self.emit(&[0x0f, 0x90 + cond as u8, 0xc0, 0x0f, 0xb6, 0xc0]); // setcc al; movzx eax,al
+    }
+
+    pub fn call(&mut self, label: Label) {
+        self.emit(&[0xe8]);
+        self.relative(label);
+    }
+
+    pub fn call_import(&mut self, label: Label) {
+        self.emit(&[0xff, 0x15]); // call qword [rip + disp32]
+        self.relative(label);
+    }
+
+    pub fn constant(&mut self, value: i64) {
+        self.register_constant(0, value); // RAX
+    }
+
+    pub fn rhs_constant(&mut self, value: i64) {
+        self.register_constant(1, value); // RCX
+    }
+
+    fn register_constant(&mut self, reg: u8, value: i64) {
+        if let Ok(n) = u32::try_from(value) {
+            self.emit(&[0xb8 + reg]); // mov reg32, imm32 (zero extends)
+            self.emit(&n.to_le_bytes());
+        } else if let Ok(n) = i32::try_from(value) {
+            self.emit(&[0x48, 0xc7, 0xc0 + reg]); // mov reg64, sign-extended imm32
+            self.emit(&n.to_le_bytes());
+        } else {
+            self.emit(&[0x48, 0xb8 + reg]); // movabs reg64, imm64
+            self.emit(&value.to_le_bytes());
+        }
+    }
+
+    pub fn accumulate(&mut self, operation: Accumulate, rhs: i32) {
+        let operation = operation as u8;
+        if let Ok(short) = i8::try_from(rhs) {
+            self.emit(&[0x48, 0x83, 0xc0 | (operation << 3), short as u8]);
+        } else {
+            // Accumulator opcode saves a ModR/M byte over 81 /operation.
+            self.emit(&[0x48, 0x05 | (operation << 3)]);
+            self.emit(&rhs.to_le_bytes());
+        }
+    }
+
+    pub fn multiply_immediate(&mut self, rhs: i32) {
+        if let Ok(short) = i8::try_from(rhs) {
+            self.emit(&[0x48, 0x6b, 0xc0, short as u8]); // imul rax, rax, imm8
+        } else {
+            self.emit(&[0x48, 0x69, 0xc0]); // imul rax, rax, imm32
+            self.emit(&rhs.to_le_bytes());
+        }
+    }
+
+    pub fn string(&mut self, value: &str) {
+        let label = match self.interned.get(value) {
+            Some(label) => *label,
+            None => {
+                let label = self.label();
+                self.literals.push((label, value.to_owned()));
+                self.interned.insert(value.to_owned(), label);
+                label
+            }
+        };
+        self.emit(&[0x48, 0x8d, 0x05]); // lea rax,[rip+constant]
+        self.relative(label);
+    }
+
+    pub fn finish_pool(&mut self) -> Result<(), String> {
+        for (label, value) in std::mem::take(&mut self.literals) {
+            self.bind(label);
+            let len = u32::try_from(value.len()).map_err(|_| "string literal too large")?;
+            self.emit(&len.to_le_bytes());
+            self.emit(value.as_bytes());
+        }
+        Ok(())
+    }
+
+    pub fn link(mut self) -> Result<Vec<u8>, String> {
+        if self.len() > i32::MAX as usize {
+            return Err("native image exceeds signed 32-bit address range".into());
+        }
+        for (at, label) in self.fixups {
+            let target = self.labels[label.0].ok_or("internal: unbound native label")?;
+            let disp = i32::try_from(target as i64 - (at + 4) as i64)
+                .map_err(|_| "relative branch out of range")?;
+            self.bytes[at..at + 4].copy_from_slice(&disp.to_le_bytes());
+        }
+        Ok(self.bytes)
+    }
+
+    // Prefer the compact form for the first 16 locals. Use disp32 beyond it.
+    fn frame_op(&mut self, rex: u8, opcode: u8, slot: Slot) {
+        let disp = -8 * slot.0 as i32;
+        if let Ok(short) = i8::try_from(disp) {
+            self.emit(&[rex, opcode, 0x45, short as u8]);
+        } else {
+            self.emit(&[rex, opcode, 0x85]);
+            self.emit(&disp.to_le_bytes());
+        }
+    }
+
+    pub fn load(&mut self, slot: Slot) {
+        self.frame_op(0x48, 0x8b, slot);
+    } // rax <- [rbp-offset]
+    pub fn store(&mut self, slot: Slot) {
+        self.frame_op(0x48, 0x89, slot);
+    } // [rbp-offset] <- rax
+    pub fn compare(&mut self, slot: Slot) {
+        self.frame_op(0x48, 0x3b, slot);
+    } // cmp rax,[rbp-offset]
+    pub fn arguments(&mut self, slot: Slot) {
+        self.frame_op(0x4c, 0x8d, slot);
+    } // lea r8,[rbp-offset]
+
+    pub fn parameter(&mut self, n: u32) {
+        self.emit(&[0x49, 0x8b, 0x80]); // mov rax, [r8 - 8*n]
+        self.emit(&(-8 * n as i32).to_le_bytes());
+    }
+
+    pub fn prologue(&mut self, stack_error: Label) -> usize {
+        self.emit(&[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec]); // push rbp; mov rbp,rsp; sub rsp, ...
+        let patch = self.len();
+        self.emit(&[0; 4]);
+        self.emit(&[0x4c, 0x39, 0xfc]); // cmp rsp,r15
+        self.branch(Cond::Below, stack_error);
+        patch
+    }
+
+    pub fn frame_size(&mut self, patch: usize, slots: u32) {
+        let bytes = (8 * slots).next_multiple_of(16);
+        self.bytes[patch..patch + 4].copy_from_slice(&bytes.to_le_bytes());
+    }
+
+    pub fn ret(&mut self) {
+        self.emit(&[0xc9, 0xc3]); // leave; ret
+    }
+}

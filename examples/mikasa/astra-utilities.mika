@@ -1,0 +1,15 @@
+// Run from the checkout root: astra run examples/mikasa/astra-utilities.mika
+import { grep_select } from grep
+import { awk } from awk
+import { jq_raw } from jq
+import { fd } from fd
+import { du } from du
+
+func main() {
+    mut log = "INFO normal\nERROR offline\nerror timeout"
+    mut failures = grep_select(log, "error", true, false)
+    println(awk(failures.join("\n"), 2, " ").join(", "))
+    println(jq_raw("{\"items\":[{\"name\":\"Mikasa\"},{\"name\":\"Astra\"}]}", ".items[].name").join(", "))
+    println(fd("std", ".mika").join("\n"))
+    println(du("std"))
+}

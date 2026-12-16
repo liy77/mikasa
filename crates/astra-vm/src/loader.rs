@@ -7,11 +7,215 @@
 //!   [`RsImport`] for the wasm bridge (plain `pub fn` or `extern "C"`). The
 //!   legacy [`LoadOutcome::NeedsCforge`] path remains for callers that don't
 //!   collect Rust imports.
+//! - `import { f } from "./crate"` selects a local Cargo library with explicit
+//!   Wasm exports, without generating Rust wrappers.
 
 use crate::bytecode;
+use mikasa_syntax::capabilities::{
+    check_program, parse_for_check, strip_declarations, CapabilityDecl,
+};
+use mikasa_syntax::config::{filter_source, ConfigTarget};
 use mikasa_syntax::program::{parse_program, ImportKind, Item, Program};
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
+
+struct Visited<'target> {
+    root: Option<&'target Path>,
+    files: HashSet<PathBuf>,
+    bundled: HashMap<&'static str, BundledModule>,
+    bundled_walk: bool,
+    cstd: Option<Vec<Option<Item>>>,
+    target: ConfigTarget<'target>,
+    declarations: Vec<CapabilityDecl>,
+    declaration_paths: Vec<PathBuf>,
+    imported_sources: Vec<(PathBuf, String)>,
+}
+
+impl<'target> Visited<'target> {
+    fn new(root: &'target Path, target: ConfigTarget<'target>) -> Self {
+        Self {
+            root: Some(root),
+            files: HashSet::new(),
+            bundled: HashMap::new(),
+            bundled_walk: false,
+            cstd: None,
+            target,
+            declarations: Vec::new(),
+            declaration_paths: Vec::new(),
+            imported_sources: Vec::new(),
+        }
+    }
+
+    fn visit_file(&mut self, path: &Path) -> bool {
+        // Don't canonicalize the root unless an actual source import reaches
+        // the file resolver. If an import leads back to the root, skip it.
+        if let Some(root) = self.root.take() {
+            self.files
+                .insert(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
+        }
+        self.files
+            .insert(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+    }
+
+    fn parse_user_source(&mut self, source: &str, path: &Path) -> Result<Program, String> {
+        let (source, declarations) =
+            strip_declarations(source).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !declarations.is_empty() {
+            self.declaration_paths
+                .extend(std::iter::repeat_n(path.to_path_buf(), declarations.len()));
+            self.declarations.extend(declarations);
+        }
+        parse_checked(&source, path.display())
+    }
+
+    fn check_capabilities(&self, program: &Program, root: &Path) -> Result<(), String> {
+        if self.declarations.is_empty() {
+            return Ok(());
+        }
+        // Reuse the same parser in verification mode, after cfg selection and
+        // import resolution. The execution AST keeps its legacy semantics.
+        // Ordinary programs pay no second parse or graph verification.
+        let mut strict = parse_for_check(&program.source);
+        for (path, source) in &self.imported_sources {
+            let imported = parse_for_check(source);
+            if let Some(error) = imported.errors.first() {
+                return Err(format!(
+                    "{}: capability verification @ {}..{}: {}",
+                    path.display(),
+                    error.span.start,
+                    error.span.end,
+                    error.message
+                ));
+            }
+            strict.items.extend(imported.items);
+        }
+        check_program(&strict, &self.declarations).map_err(|error| {
+            let source = error
+                .function
+                .as_ref()
+                .and_then(|name| {
+                    self.declarations
+                        .iter()
+                        .position(|decl| decl.function == *name)
+                })
+                .and_then(|index| self.declaration_paths.get(index))
+                .map(PathBuf::as_path)
+                .unwrap_or(root);
+            format!("{}: {error}", source.display())
+        })
+    }
+}
+
+fn configured<'src>(
+    source: &'src str,
+    name: impl Display,
+    target: ConfigTarget<'_>,
+) -> Result<Cow<'src, str>, String> {
+    filter_source(source, target).map_err(|e| format!("{name}: {e}"))
+}
+
+fn parse_checked(source: &str, name: impl Display) -> Result<Program, String> {
+    let prog = parse_program(source);
+    if prog.errors.is_empty() {
+        Ok(prog)
+    } else {
+        Err(prog
+            .errors
+            .iter()
+            .map(|e| {
+                format!(
+                    "{name}: sintaxe @ {}..{}: {}",
+                    e.span.start, e.span.end, e.message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+}
+
+/// Resolution is per program and per selected target. An import graph may
+/// mention the same bundled module many times, but its source has one parse.
+/// Each selected item is moved into the merged AST at most once.
+struct BundledModule {
+    remaining: Vec<Option<Item>>,
+    exports: HashSet<String>,
+}
+
+// These libraries are real Mikasa, not host commands. Resolve only bare names
+// after sibling files, so an existing project with its own fd.mika still wins.
+// Merge the selected functions plus their implementation blocks into the
+// program before serialization; .ast artifacts do not need the source tree.
+fn merge_utility(
+    module: &str,
+    kind: &ImportKind,
+    out: &mut Vec<Item>,
+    visited: &mut Visited<'_>,
+) -> Result<bool, String> {
+    let (module, src) = match module {
+        "grep" => ("grep", include_str!("../../../std/grep.mika")),
+        "awk" => ("awk", include_str!("../../../std/awk.mika")),
+        "fd" => ("fd", include_str!("../../../std/fd.mika")),
+        "du" => ("du", include_str!("../../../std/du.mika")),
+        "jq" => ("jq", include_str!("../../../std/jq.mika")),
+        _ => return Ok(false),
+    };
+    if matches!(kind, ImportKind::Alias(_)) {
+        return Err(format!(
+            "import named functions or * from {module}, not an alias"
+        ));
+    }
+    if matches!(module, "fd" | "du") && !visited.bundled_walk {
+        let label = "bundled std/walk.mika";
+        let src = configured(
+            include_str!("../../../std/walk.mika"),
+            label,
+            visited.target,
+        )?;
+        let walk = parse_checked(&src, label)?;
+        out.extend(walk.items);
+        visited.bundled_walk = true;
+    }
+    let parsed = match visited.bundled.entry(module) {
+        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            let label = format!("bundled std/{module}.mika");
+            let src = configured(src, &label, visited.target)?;
+            let program = parse_checked(&src, &label)?;
+            let mut exports = HashSet::new();
+            let remaining = program
+                .items
+                .into_iter()
+                .filter_map(|item| match &item {
+                    Item::Function { name, .. } if exports.insert(name.clone()) => Some(Some(item)),
+                    Item::Import { .. } | Item::Impl { .. } => Some(Some(item)),
+                    _ => None,
+                })
+                .collect();
+            entry.insert(BundledModule { remaining, exports })
+        }
+    };
+    let wanted = match kind {
+        ImportKind::Items(names) => {
+            for n in names {
+                if !parsed.exports.contains(n) {
+                    return Err(format!("{module} does not export `{n}`"));
+                }
+            }
+            Some(names)
+        }
+        _ => None,
+    };
+    parsed.remaining.retain_mut(|slot| {
+        if matches!(slot, Some(Item::Function { name, .. }) if wanted.is_some_and(|names| !names.contains(name))) {
+            return true;
+        }
+        out.extend(slot.take());
+        false
+    });
+    Ok(true)
+}
 
 /// The `cstd` module source — the single source of truth, shared with cforge.
 /// Bundled so Astra interprets the *same* code instead of duplicating it.
@@ -42,19 +246,51 @@ const CSTD_NATIVE: &[&str] = &[
 pub enum LoadOutcome {
     /// Program ready to interpret (local imports merged; native stdlib).
     Program(Program),
-    /// There is a `.rs` import (module `name`, file `path`): use cforge.
+    /// There is a Rust import (a `.rs` file or Cargo manifest): use cforge.
     NeedsCforge { module: String, rs_path: PathBuf },
 }
 
-/// An `import { a, b } from foo` resolved to a sibling `foo.rs` — to be run via
-/// embedded wasm (see [`crate::wasm`]) instead of delegating to cforge.
+/// A Rust library imported as Wasm instead of delegating to cforge.
 pub struct RsImport {
     pub names: Vec<String>,
-    pub rs_path: PathBuf,
+    source: RsSource,
+}
+
+enum RsSource {
+    Standalone(PathBuf),
+    Cargo(PathBuf),
+}
+
+impl RsImport {
+    pub fn path(&self) -> &Path {
+        match &self.source {
+            RsSource::Standalone(path) | RsSource::Cargo(path) => path,
+        }
+    }
+
+    pub fn is_cargo(&self) -> bool {
+        matches!(self.source, RsSource::Cargo(_))
+    }
+
+    pub fn compile_wasm(&self) -> Result<Vec<u8>, String> {
+        match &self.source {
+            RsSource::Standalone(path) => crate::wasm::compile_rs_to_wasm_named(path, &self.names),
+            RsSource::Cargo(path) => crate::wasm::compile_cargo_to_wasm(path, &self.names),
+        }
+    }
+
+    pub fn load_wasm(&self) -> Result<crate::wasm::WasmRuntime, String> {
+        match &self.source {
+            RsSource::Standalone(path) => {
+                crate::wasm::WasmRuntime::from_rs_named(path, &self.names)
+            }
+            RsSource::Cargo(path) => crate::wasm::load_cargo_wasm(path, &self.names),
+        }
+    }
 }
 
 /// The fully-resolved input to run: the (Mikasa) program, plus the Rust to run
-/// via wasm — either as `.rs` files still to compile ([`RsImport`]) or as
+/// via wasm — either as Rust libraries still to compile ([`RsImport`]) or as
 /// already-compiled modules embedded in a `.loy` ([`bytecode::WasmModule`]).
 pub struct Resolved {
     pub program: Program,
@@ -62,48 +298,105 @@ pub struct Resolved {
     pub wasm_modules: Vec<bytecode::WasmModule>,
 }
 
+/// A single-read interpreter input classification. Config filtering precedes
+/// MUI detection, so a dormant view cannot cause an external GUI hand-off.
+pub enum RunInput {
+    Program(Resolved),
+    MocidaUi,
+}
+
+pub fn resolve_run_input(path: &Path) -> Result<RunInput, String> {
+    resolve_input(path, ConfigTarget::host("vm"), true)
+}
+
 /// Like [`resolve_source`], but instead of bailing to `NeedsCforge` at the first
 /// `.rs` import, it **collects** the Rust imports so the caller can run them via
 /// embedded wasm. For a `.loy`, surfaces the embedded wasm modules directly.
 pub fn resolve_runnable_wasm(path: &Path) -> Result<Resolved, String> {
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    match resolve_input(path, ConfigTarget::host("vm"), false)? {
+        RunInput::Program(program) => Ok(program),
+        RunInput::MocidaUi => unreachable!("MUI probe disabled"),
+    }
+}
+
+/// Native compilation always checks current source, never a serialized AST
+/// renamed to .mika. This shares import resolution with the existing VM.
+pub(crate) fn resolve_native_source(
+    path: &Path,
+    target: ConfigTarget<'_>,
+) -> Result<Resolved, String> {
+    let bytes = read(path)?;
+    if bytecode::is_bytecode(&bytes) {
+        return Err("native compilation needs source, not an Astra bytecode artifact".into());
+    }
+    let source = source_utf8(path, bytes)?;
+    let src = configured(&source, path.display(), target)?;
+    resolve_configured(path, &src, target)
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))
+}
+
+fn source_utf8(path: &Path, bytes: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(bytes).map_err(|_| format!("{}: source file is not UTF-8", path.display()))
+}
+
+fn resolve_input(
+    path: &Path,
+    target: ConfigTarget<'_>,
+    probe_mui: bool,
+) -> Result<RunInput, String> {
+    let bytes = read(path)?;
     if bytecode::is_bytecode(&bytes) {
         let (program, wasm_modules) = bytecode::load(&bytes)?;
-        return Ok(Resolved {
+        return Ok(RunInput::Program(Resolved {
             program,
             rs_imports: Vec::new(),
             wasm_modules,
-        });
+        }));
     }
-    let src = String::from_utf8(bytes).map_err(|_| "file is not UTF-8 or .loy".to_string())?;
-    let prog = parse_program(&src);
-    if !prog.errors.is_empty() {
-        let msg = prog
-            .errors
-            .iter()
-            .map(|e| format!("sintaxe @ {}..{}: {}", e.span.start, e.span.end, e.message))
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(msg);
+    let source = source_utf8(path, bytes)?;
+    let src = configured(&source, path.display(), target)?;
+    if probe_mui && mikasa_syntax::ext::source_is_mui(&src) {
+        let (_, declarations) =
+            strip_declarations(&src).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !declarations.is_empty() {
+            return Err(format!(
+                "{}: #[needs] is not supported by the external MocidaUI host",
+                path.display()
+            ));
+        }
+        return Ok(RunInput::MocidaUi);
     }
+    resolve_configured(path, &src, target).map(RunInput::Program)
+}
+
+fn resolve_configured(
+    path: &Path,
+    src: &str,
+    target: ConfigTarget<'_>,
+) -> Result<Resolved, String> {
+    let mut visited = Visited::new(path, target);
+    let Program { items, source, .. } = visited.parse_user_source(src, path)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
-    let mut visited = HashSet::new();
     let mut rs_imports: Vec<RsImport> = Vec::new();
     collect(
-        prog.items,
+        items,
         base,
         &mut merged,
         &mut visited,
         Some(&mut rs_imports),
     )?;
+    let program = Program {
+        items: merged,
+        errors: Vec::new(),
+        source,
+    };
+    visited.check_capabilities(&program, path)?;
     Ok(Resolved {
-        program: Program {
-            items: merged,
-            errors: Vec::new(),
-            source: src,
-        },
+        program,
         rs_imports,
         wasm_modules: Vec::new(),
     })
@@ -117,40 +410,34 @@ fn is_stdlib(module: &str) -> bool {
 /// Loads a file for execution: `.loy` bytecode (already self-contained) or
 /// `.crs` source with local imports resolved.
 pub fn load_runnable(path: &Path) -> Result<LoadOutcome, String> {
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    let bytes = read(path)?;
     if bytecode::is_bytecode(&bytes) {
         let (prog, _wasm) = bytecode::load(&bytes)?;
         return Ok(LoadOutcome::Program(prog));
     }
-    let src = String::from_utf8(bytes).map_err(|_| "file is not UTF-8 or .loy".to_string())?;
+    let src = source_utf8(path, bytes)?;
     resolve_source(&src, path)
 }
 
 /// Parses `src` (from `path`) and recursively merges local `.crs` imports.
 /// Stops at the first `.rs` import found.
 pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
-    let prog = parse_program(src);
-    if !prog.errors.is_empty() {
-        let msg = prog
-            .errors
-            .iter()
-            .map(|e| format!("sintaxe @ {}..{}: {}", e.span.start, e.span.end, e.message))
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(msg);
-    }
+    let target = ConfigTarget::host("vm");
+    let src = configured(src, path.display(), target)?;
+    let mut visited = Visited::new(path, target);
+    let Program { items, source, .. } = visited.parse_user_source(&src, path)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
-    let mut visited = HashSet::new();
-    if let Some(rs) = collect(prog.items, base, &mut merged, &mut visited, None)? {
+    if let Some(rs) = collect(items, base, &mut merged, &mut visited, None)? {
         return Ok(rs);
     }
-    Ok(LoadOutcome::Program(Program {
+    let program = Program {
         items: merged,
         errors: Vec::new(),
-        source: src.to_string(),
-    }))
+        source,
+    };
+    visited.check_capabilities(&program, path)?;
+    Ok(LoadOutcome::Program(program))
 }
 
 /// Appends `items` to `out`, resolving local imports. Returns
@@ -159,7 +446,7 @@ fn collect(
     items: Vec<Item>,
     base: &Path,
     out: &mut Vec<Item>,
-    visited: &mut HashSet<PathBuf>,
+    visited: &mut Visited<'_>,
     mut rs_imports: Option<&mut Vec<RsImport>>,
 ) -> Result<Option<LoadOutcome>, String> {
     for item in items {
@@ -173,29 +460,8 @@ fn collect(
             // `import("file.mika")` — merge that source file (dynamic file import).
             if matches!(kind, ImportKind::File) {
                 let path = mikasa_syntax::file_import::resolve_import_path(base, module)?;
-                let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
-                if visited.insert(canon) {
-                    let sub_src = std::fs::read_to_string(&path).map_err(|e| {
-                        format!("import({module:?}): could not read {}: {e}", path.display())
-                    })?;
-                    let sub = parse_program(&sub_src);
-                    if !sub.errors.is_empty() {
-                        return Err(format!(
-                            "errors in {}: {} syntax error(s)",
-                            path.display(),
-                            sub.errors.len()
-                        ));
-                    }
-                    let sub_base = path.parent().unwrap_or(base).to_path_buf();
-                    if let Some(rs) = collect(
-                        sub.items,
-                        &sub_base,
-                        out,
-                        visited,
-                        rs_imports.as_deref_mut(),
-                    )? {
-                        return Ok(Some(rs));
-                    }
+                if let Some(rs) = collect_file(&path, out, visited, rs_imports.as_deref_mut())? {
+                    return Ok(Some(rs));
                 }
                 // Don't keep the `import("…")` item — contents are already merged.
                 continue;
@@ -208,7 +474,51 @@ fn collect(
                 // the stdlib dispatch instead and are skipped here.
                 if mikasa_syntax::ext::is_stdlib(module) {
                     if let Item::Import { kind, .. } = &item {
-                        merge_cstd(kind, out);
+                        merge_cstd(kind, out, visited)?;
+                    }
+                }
+                out.push(item);
+                continue;
+            }
+            // An explicit crate directory wins over a same-stem standalone
+            // file. A bare module or `./foo.rs` never selects a Cargo package.
+            if let Some(manifest) = cargo_manifest(base, module) {
+                let Some(acc) = rs_imports.as_deref_mut() else {
+                    return Ok(Some(LoadOutcome::NeedsCforge {
+                        module: module.to_string(),
+                        rs_path: manifest,
+                    }));
+                };
+                let ImportKind::Items(names) = kind else {
+                    return Err(format!(
+                        "Cargo import {module:?} requires named functions: import {{ name }} from {module:?}"
+                    ));
+                };
+                if names.is_empty() {
+                    return Err(format!("Cargo import {module:?} requires named functions"));
+                }
+                let manifest = manifest
+                    .canonicalize()
+                    .map_err(|e| format!("could not access {}: {e}", manifest.display()))?;
+                let i = acc
+                    .iter()
+                    .position(
+                        |imp| matches!(&imp.source, RsSource::Cargo(path) if *path == manifest),
+                    )
+                    .unwrap_or_else(|| {
+                        let i = acc.len();
+                        acc.push(RsImport {
+                            names: Vec::new(),
+                            source: RsSource::Cargo(manifest),
+                        });
+                        i
+                    });
+                // A package imported from several files is built/loaded
+                // once, with the union of names in source order.
+                let requested = &mut acc[i].names;
+                for name in names {
+                    if !requested.contains(name) {
+                        requested.push(name.clone());
                     }
                 }
                 out.push(item);
@@ -224,7 +534,7 @@ fn collect(
                         (Some(acc), ImportKind::Items(names)) => {
                             acc.push(RsImport {
                                 names: names.clone(),
-                                rs_path: rs.clone(),
+                                source: RsSource::Standalone(rs.clone()),
                             });
                             out.push(item);
                             continue;
@@ -241,7 +551,7 @@ fn collect(
                             }
                             acc.push(RsImport {
                                 names,
-                                rs_path: rs.clone(),
+                                source: RsSource::Standalone(rs.clone()),
                             });
                             out.push(item);
                             continue;
@@ -258,36 +568,17 @@ fn collect(
             // `.mika` first (recommended), then the legacy `.crs`.
             let crs_candidate = mikasa_syntax::ext::SOURCE_EXTS
                 .iter()
-                .find_map(|ext| sibling(base, module, ext));
+                .find_map(|ext| sibling(base, module, ext).filter(|path| path.is_file()));
             if let Some(crs) = crs_candidate {
-                if crs.is_file() {
-                    let canon = crs.canonicalize().unwrap_or(crs.clone());
-                    if visited.insert(canon) {
-                        let sub_src = std::fs::read_to_string(&crs)
-                            .map_err(|e| format!("could not read {}: {e}", crs.display()))?;
-                        let sub = parse_program(&sub_src);
-                        if !sub.errors.is_empty() {
-                            return Err(format!(
-                                "errors in {}: {} syntax error(s)",
-                                crs.display(),
-                                sub.errors.len()
-                            ));
-                        }
-                        let sub_base = crs.parent().unwrap_or(base).to_path_buf();
-                        if let Some(rs) = collect(
-                            sub.items,
-                            &sub_base,
-                            out,
-                            visited,
-                            rs_imports.as_deref_mut(),
-                        )? {
-                            return Ok(Some(rs));
-                        }
-                    }
-                    // keep the import (harmless; the items were already merged)
-                    out.push(item);
-                    continue;
+                if let Some(rs) = collect_file(&crs, out, visited, rs_imports.as_deref_mut())? {
+                    return Ok(Some(rs));
                 }
+                // keep the import (harmless; the items were already merged)
+                out.push(item);
+                continue;
+            }
+            if merge_utility(module, kind, out, visited)? {
+                continue;
             }
             // unknown module (e.g. Rust path in a signature) — preserve it.
             out.push(item);
@@ -298,6 +589,40 @@ fn collect(
     Ok(None)
 }
 
+fn cargo_manifest(base: &Path, module: &str) -> Option<PathBuf> {
+    if !(module.starts_with("./") || module.starts_with("../")) {
+        return None;
+    }
+    let dir = Path::new(module);
+    if matches!(
+        dir.extension().and_then(|s| s.to_str()),
+        Some("rs" | "mika" | "crs")
+    ) {
+        return None;
+    }
+    let manifest = base.join(dir).join("Cargo.toml");
+    manifest.is_file().then_some(manifest)
+}
+
+fn collect_file(
+    path: &Path,
+    out: &mut Vec<Item>,
+    visited: &mut Visited<'_>,
+    rs_imports: Option<&mut Vec<RsImport>>,
+) -> Result<Option<LoadOutcome>, String> {
+    if !visited.visit_file(path) {
+        return Ok(None);
+    }
+    let source = source_utf8(path, read(path)?)?;
+    let src = configured(&source, path.display(), visited.target)?;
+    let prog = visited.parse_user_source(&src, path)?;
+    visited
+        .imported_sources
+        .push((path.to_path_buf(), prog.source));
+    let base = path.parent().unwrap_or_else(|| Path::new("."));
+    collect(prog.items, base, out, visited, rs_imports)
+}
+
 /// Merges the requested `cstd` functions (from the bundled [`CSTD_SRC`]) into
 /// `out`. Honours the import list (`import { a, b } from cstd` brings only `a`,
 /// `b`; `import * from cstd` brings all), skips the natively-handled functions
@@ -305,32 +630,42 @@ fn collect(
 /// and repeat imports don't duplicate). The source's own parse errors (the
 /// native-only functions use constructs the AST parser can't lower) are ignored
 /// — those items simply aren't merged.
-fn merge_cstd(kind: &ImportKind, out: &mut Vec<Item>) {
+fn merge_cstd(
+    kind: &ImportKind,
+    out: &mut Vec<Item>,
+    visited: &mut Visited<'_>,
+) -> Result<(), String> {
     let wanted: Option<&[String]> = match kind {
         ImportKind::Items(names) => Some(names),
         ImportKind::Glob | ImportKind::Alias(_) | ImportKind::File => None, // None = take all eligible
     };
-    let prog = parse_program(CSTD_SRC);
-    for it in prog.items {
-        let Item::Function { name, .. } = &it else {
-            continue;
-        };
-        if CSTD_NATIVE.contains(&name.as_str()) {
-            continue;
-        }
-        if let Some(names) = wanted {
-            if !names.iter().any(|n| n == name) {
-                continue;
-            }
-        }
-        let already = out
-            .iter()
-            .any(|o| matches!(o, Item::Function { name: n, .. } if n == name));
-        if already {
-            continue;
-        }
-        out.push(it);
+    if visited.cstd.is_none() {
+        let src = configured(CSTD_SRC, "bundled std/cstd.mika", visited.target)?;
+        visited.cstd = Some(parse_program(&src)
+            .items
+            .into_iter()
+            .filter(|item| matches!(item, Item::Function {name,..} if !CSTD_NATIVE.contains(&name.as_str())))
+            .map(Some)
+            .collect());
     }
+    if let Some(remaining) = &mut visited.cstd {
+        remaining.retain_mut(|slot| {
+            let Some(Item::Function { name, .. }) = slot else {
+                return false;
+            };
+            if wanted.is_some_and(|names| !names.contains(name)) {
+                return true;
+            }
+            if !out
+                .iter()
+                .any(|o| matches!(o, Item::Function { name: n, .. } if n == name))
+            {
+                out.extend(slot.take());
+            }
+            false
+        });
+    }
+    Ok(())
 }
 
 /// Resolves `<base>/<module>.<ext>`. Accepts `module` as a simple name or a

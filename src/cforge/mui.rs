@@ -27,6 +27,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// transpile: a `.mui`, the retired `.crm`, or a `.mika` that declares a
 /// `view` or an `App()`.
 pub fn is_mui_file(file: &str) -> bool {
+    is_mui_file_at(file, Path::new("./dist/rust"))
+}
+
+pub(crate) fn is_mui_file_at(file: &str, build_dir: &Path) -> bool {
     let ext = Path::new(file)
         .extension()
         .and_then(|e| e.to_str())
@@ -37,7 +41,11 @@ pub fn is_mui_file(file: &str) -> bool {
     }
     if mikasa_syntax::ext::is_source(&ext) {
         if let Ok(src) = std::fs::read_to_string(file) {
-            return mikasa_syntax::ext::source_is_mui(&src);
+            return super::config::with_target(build_dir, |target| {
+                target
+                    .filter(Path::new(file), &src)
+                    .is_ok_and(|src| mikasa_syntax::ext::source_is_mui(&src))
+            });
         }
     }
     false
@@ -57,6 +65,7 @@ pub fn is_mui_file(file: &str) -> bool {
 pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool) -> i32 {
     println!("🛠️  Generating Rust from {} (mui-codegen)...", file.bold());
 
+    let out_root = PathBuf::from(output_dir.unwrap_or("./dist")).join("mui");
     let source = match std::fs::read_to_string(file) {
         Ok(s) => s,
         Err(e) => {
@@ -67,6 +76,15 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
 
     // Parse → component AST, resolving `import { … } from "…"` relative to the
     // source file so imported components are inlined into the generated code.
+    let selected =
+        super::config::with_target(&out_root, |target| target.filter(Path::new(file), &source));
+    let source = match selected {
+        Ok(selected) => selected,
+        Err(e) => {
+            eprintln!("❌ {e}");
+            return 1;
+        }
+    };
     let loaded = mui_syntax::loader::load_from(&source, Path::new(file));
     for w in &loaded.warnings {
         eprintln!("⚠️  import: {w}");
@@ -115,7 +133,6 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
 
     // Lay out a tiny cargo project under <output>/mui/ first, so the bundle can
     // be staged into it before codegen (the embed table include_bytes!'s it).
-    let out_root = PathBuf::from(output_dir.unwrap_or("./dist")).join("mui");
     let src_dir = out_root.join("src");
     if let Err(e) = std::fs::create_dir_all(&src_dir) {
         eprintln!("❌ cannot create {}: {e}", src_dir.display());
@@ -159,7 +176,13 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     // Materialize Mikasa (`.crs`) and Rust (`.rs`) imports as sibling modules of
     // main.rs, so the `mod`/`use` lines mui-codegen emitted resolve and the
     // imported functions/types are linked into the build.
-    materialize_foreign_imports(file, doc, &src_dir);
+    let mut cargo_imports = super::interop::CargoImports::default();
+    if let Err(e) = super::config::with_target(&out_root, |target| {
+        materialize_foreign_imports(file, doc, &src_dir, target, &mut cargo_imports)
+    }) {
+        eprintln!("❌ {e}");
+        return 1;
+    }
 
     // The generated crate needs `mocida` (the safe wrapper). Point at the
     // workspace member by path so it builds without publishing anything.
@@ -174,7 +197,17 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
             return 1;
         }
     };
-    let cargo_toml = render_cargo_toml(title, &mocida_path);
+    let mut cargo_toml = render_cargo_toml(title, &mocida_path);
+    for (name, path) in cargo_imports.paths() {
+        if name == "mocida" {
+            eprintln!("❌ local Cargo import {name:?} conflicts with the MUI runtime dependency");
+            return 1;
+        }
+        cargo_toml.push_str(&format!(
+            "{name} = {{ path = {} }}\n",
+            toml::Value::String(path)
+        ));
+    }
     if let Err(e) = std::fs::write(out_root.join("Cargo.toml"), cargo_toml) {
         eprintln!("❌ cannot write Cargo.toml: {e}");
         return 1;
@@ -221,6 +254,11 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     crate::cforge::pretty::head("Building the generated crate (release)");
     let mut cmd = Command::new("cargo");
     cmd.arg("build").arg("--release").current_dir(&out_root);
+    let mut target_dir = out_root.join("target");
+    if let Ok(target) = std::env::var("CFORGE_TARGET") {
+        cmd.args(["--target", &target]);
+        target_dir.push(target);
+    }
     // Point mocida-sys at the C source headers + built lib so it doesn't bind
     // against a stale installed copy (the cause of "cannot find function in sys").
     if let Some(ws) = find_mocida_rs() {
@@ -229,14 +267,14 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     let (ok, _out) = crate::cforge::cargo_with_spinner(
         cmd,
         "compiling (release)",
-        &format!("Built {}/target/release/", out_root.display()),
+        &format!("Built {}/release/", target_dir.display()),
     );
     if ok {
         // Without --bundle, the assets live alongside the crate root but the
         // binary is two levels deeper (target/release/). Copy every staged
         // file there so SDL_GetBasePath() finds them at runtime.
         if !embed {
-            let bin_dir = out_root.join("target").join("release");
+            let bin_dir = target_dir.join("release");
             for rel in &staged {
                 let src = out_root.join(rel);
                 let dst = bin_dir.join(rel);
@@ -292,8 +330,13 @@ fn compile_host(
     // `-c -r`: build the host crate in release. If the host is a Mikasa package
     // (`properties.kson` without `Cargo.toml`), transpile it into `dist/rust` first.
     let cargo_dir = if !dir.join("Cargo.toml").is_file() && dir.join("properties.kson").is_file() {
-        crate::cforge::ensure_mikasa_dep_built(dir);
-        dir.join("dist").join("rust")
+        let build_dir = dir.join("dist/rust");
+        super::config::set_build_root(&build_dir);
+        if let Err(e) = crate::cforge::ensure_mikasa_dep_built(dir) {
+            eprintln!("❌ {e}");
+            return 1;
+        }
+        build_dir
     } else {
         dir.to_path_buf()
     };
@@ -389,7 +432,13 @@ fn compile_host(
 /// cforge pipeline (and their top-level items made `pub` so the `use module::*`
 /// in main.rs can see them); Rust sources are copied verbatim. The module name
 /// matches `Import::module_name`, which mui-codegen used for the `mod` lines.
-fn materialize_foreign_imports(file: &str, doc: &mui_syntax::ast::Document, src_dir: &Path) {
+fn materialize_foreign_imports(
+    file: &str,
+    doc: &mui_syntax::ast::Document,
+    src_dir: &Path,
+    target: &super::config::RustTarget,
+    cargo_imports: &mut super::interop::CargoImports,
+) -> Result<(), String> {
     use mui_syntax::ast::ImportKind;
     let base = Path::new(file)
         .parent()
@@ -409,16 +458,21 @@ fn materialize_foreign_imports(file: &str, doc: &mui_syntax::ast::Document, src_
         } else {
             base.join(&imp.path)
         };
-        let content = match std::fs::read_to_string(&resolved) {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("⚠️  import {}: {e}", imp.path);
-                continue;
-            }
-        };
         let (rust, lang) = match imp.kind {
-            ImportKind::Mikasa => (transpile_mikasa_module(&content), "Mikasa"),
-            ImportKind::Rust => (content, "Rust"),
+            ImportKind::Mikasa => {
+                let content = super::config::source_file(target, &resolved, cargo_imports)?;
+                let rust = mikasa_parser::transpile_source_with_paths(
+                    &content,
+                    Some(resolved),
+                    Some(base.clone()),
+                );
+                (mikasa_parser::promote_top_level_pub(&rust), "Mikasa")
+            }
+            ImportKind::Rust => (
+                std::fs::read_to_string(&resolved)
+                    .map_err(|e| format!("{}: {e}", resolved.display()))?,
+                "Rust",
+            ),
             ImportKind::Mui => unreachable!(),
         };
         let header = format!(
@@ -434,15 +488,7 @@ fn materialize_foreign_imports(file: &str, doc: &mui_syntax::ast::Document, src_
             written.push(module);
         }
     }
-}
-
-/// Transpile a Mikasa (`.crs`) library file to Rust for use as a module, reusing
-/// the cforge pipeline. Top-level `fn`/`struct`/`enum`/`trait` are promoted to
-/// `pub` so a `use module::*;` re-exports them (mirrors how `cstd` is injected);
-/// the unconditional `fn main()` the parser emits is left private so it isn't
-/// re-exported.
-fn transpile_mikasa_module(source: &str) -> String {
-    mikasa_parser::promote_top_level_pub(&mikasa_parser::transpile_source(source))
+    Ok(())
 }
 
 /// Copy a sibling `app.bundle` and every asset it references into `out_root`,
@@ -1757,8 +1803,13 @@ fn spawn_host(bin: &str, file: &str) -> i32 {
 /// so cargo's verbose output is hidden; only the actual app gets inherited stdio.
 fn cargo_run_host(dir: &Path, file: &str) -> i32 {
     let cargo_dir = if !dir.join("Cargo.toml").is_file() && dir.join("properties.kson").is_file() {
-        crate::cforge::ensure_mikasa_dep_built(dir);
-        dir.join("dist").join("rust")
+        let build_dir = dir.join("dist/rust");
+        super::config::set_build_root(&build_dir);
+        if let Err(e) = crate::cforge::ensure_mikasa_dep_built(dir) {
+            eprintln!("❌ {e}");
+            return 1;
+        }
+        build_dir
     } else {
         dir.to_path_buf()
     };

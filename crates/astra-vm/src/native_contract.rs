@@ -1,0 +1,649 @@
+//! Native-only checks on the existing Mikasa AST. This pass never reparses a
+//! source file, changes the serialized AST, or emits machine addresses.
+//!
+//! * `IntRange<lo, hi>` is inclusive. Unknown facts cannot satisfy a proper
+//!   subrange; a mutable slot retains only the invariant checked on *every*
+//!   write. Immutable arguments can be narrowed by an integer comparison.
+//! * `Pure<T>` forbids IO, `IO<T>` declares it. Other functions infer effects.
+//!   Check the whole call graph, including forward calls and recursive cycles.
+//! * `r = &x` and `r = &mut x` are lexical loans of existing local slots.
+//!   Only `*r` may consume a loan; erase the alias after checking every access.
+//!
+//! Scalar types, arity, control flow and target support are checked by the
+//! backend after this pass. This is not a heap, lifetime or Rust ABI model.
+
+#![forbid(unsafe_code)]
+
+use mikasa_syntax::{
+    ast::Span,
+    expr::{
+        type_from_source, AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart,
+        Type, UnOp,
+    },
+    program::{Item, Program},
+};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+type Check<T> = Result<T, String>;
+
+fn error(at: Span, message: impl std::fmt::Display) -> String {
+    format!("native contract @ {}..{}: {message}", at.start, at.end)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Bounds(i64, i64);
+
+impl Bounds {
+    const ANY: Self = Self(i64::MIN, i64::MAX);
+
+    fn require(self, actual: Self, at: Span, context: &str) -> Check<()> {
+        if actual.0 < self.0 || actual.1 > self.1 {
+            return Err(error(
+                at,
+                format!(
+                    "cannot prove {context} is in IntRange<{}, {}> (possible {}..={})",
+                    self.0, self.1, actual.0, actual.1
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn join(self, rhs: Self) -> Self {
+        Self(self.0.min(rhs.0), self.1.max(rhs.1))
+    }
+
+    // All intermediate endpoint products/sums of two i64s fit in i128.
+    // Never wrap or saturate a result to claim a narrower proof.
+    fn binary(self, op: BinOp, rhs: Self) -> Self {
+        let (a, b, c, d) = (self.0 as i128, self.1 as i128, rhs.0 as i128, rhs.1 as i128);
+        let (lo, hi) = match op {
+            BinOp::Add => (a + c, b + d),
+            BinOp::Sub => (a - d, b - c),
+            BinOp::Mul => (
+                (a * c).min(a * d).min(b * c).min(b * d),
+                (a * c).max(a * d).max(b * c).max(b * d),
+            ),
+            _ => return Self::ANY,
+        };
+        match (i64::try_from(lo), i64::try_from(hi)) {
+            (Ok(lo), Ok(hi)) => Self(lo, hi),
+            _ => Self::ANY,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    Pure,
+    Io,
+}
+
+// Unrecognized types are not erased: the backend must reject them. The
+// shared parser keeps generic named applications as normalized spellings.
+fn bounds(ty: &mut Option<Type>, at: Span) -> Check<Bounds> {
+    let Some(Type::Named(name, args)) = ty else {
+        return Ok(Bounds::ANY);
+    };
+    if !args.is_empty() {
+        return Ok(Bounds::ANY);
+    }
+    let interval = match name.as_str() {
+        "Positive" => Bounds(1, i64::MAX),
+        "NonNegative" => Bounds(0, i64::MAX),
+        s if s.starts_with("IntRange<") => {
+            let invalid = || error(at, "expected IntRange<lo, hi> with ordered i64 bounds");
+            let (lo, hi) = s
+                .strip_prefix("IntRange<")
+                .and_then(|s| s.strip_suffix('>'))
+                .and_then(|s| s.split_once(','))
+                .ok_or_else(invalid)?;
+            let low = lo.trim().parse::<i64>().map_err(|_| invalid())?;
+            let high = hi.trim().parse::<i64>().map_err(|_| invalid())?;
+            if low > high {
+                return Err(invalid());
+            }
+            Bounds(low, high)
+        }
+        _ => return Ok(Bounds::ANY),
+    };
+    *ty = Some(Type::Int);
+    Ok(interval)
+}
+
+fn effect(ty: &mut Option<Type>) -> Option<Effect> {
+    let Some(Type::Named(name, args)) = ty else {
+        return None;
+    };
+    if !args.is_empty() {
+        return None;
+    }
+    for (prefix, effect) in [("Pure<", Effect::Pure), ("IO<", Effect::Io)] {
+        if let Some(inner) = name.strip_prefix(prefix).and_then(|s| s.strip_suffix('>')) {
+            *ty = Some(type_from_source(inner));
+            return Some(effect);
+        }
+    }
+    None
+}
+
+struct Signature {
+    params: Vec<Bounds>,
+    result: Bounds,
+    effect: Option<Effect>,
+    span: Span,
+}
+
+fn is_output(name: &str) -> bool {
+    matches!(name, "print" | "println" | "eprint" | "eprintln")
+}
+
+/// Check contracts and lower them to ordinary typed scalar operations. A
+/// rejected program is never partially rewritten in the caller's AST.
+pub fn prepare(input: &Program) -> Check<Program> {
+    prepare_owned(input.clone())
+}
+
+pub(crate) fn prepare_owned(mut program: Program) -> Check<Program> {
+    if let Some(e) = program.errors.first() {
+        return Err(error(e.span, &e.message));
+    }
+    let mut functions = HashMap::new();
+    for item in &mut program.items {
+        if let Item::Function {
+            name,
+            params,
+            return_type,
+            is_unsafe,
+            span,
+            ..
+        } = item
+        {
+            if *is_unsafe {
+                return Err(error(
+                    *span,
+                    "unsafe functions are forbidden in native mode",
+                ));
+            }
+            if is_output(name) || functions.contains_key(name) {
+                return Err(error(
+                    *span,
+                    format!("reserved or duplicate function `{name}`"),
+                ));
+            }
+            let effect = effect(return_type);
+            let result = bounds(return_type, *span)?;
+            let params = params
+                .iter_mut()
+                .map(|p| bounds(&mut p.ty, p.span))
+                .collect::<Check<_>>()?;
+            functions.insert(
+                name.clone(),
+                Signature {
+                    params,
+                    result,
+                    effect,
+                    span: *span,
+                },
+            );
+        }
+    }
+
+    let mut callers: HashMap<String, Vec<String>> = HashMap::new();
+    let mut work = VecDeque::new();
+    let mut top = Checker::new(&functions, Bounds::ANY);
+    for item in &mut program.items {
+        match item {
+            Item::Function {
+                name, params, body, ..
+            } => {
+                let sig = &functions[name];
+                let mut check = Checker::new(&functions, sig.result);
+                for (param, &bound) in params.iter().zip(&sig.params) {
+                    if check.local(&param.name).is_some() {
+                        return Err(error(
+                            param.span,
+                            format!("duplicate parameter `{}`", param.name),
+                        ));
+                    }
+                    check.bind(&param.name, false, bound);
+                }
+                let (tail, exits) = check.block(body)?;
+                if !exits {
+                    sig.result.require(tail, body.span, "function result")?;
+                }
+                if check.output || sig.effect == Some(Effect::Io) {
+                    work.push_back(name.clone());
+                }
+                for called in check.calls {
+                    callers.entry(called).or_default().push(name.clone());
+                }
+            }
+            Item::Stmt(stmt) => {
+                top.stmt(stmt)?;
+            }
+            _ => {} // Target-specific item checks remain in the backend.
+        }
+    }
+    let mut seen = HashSet::new();
+    while let Some(name) = work.pop_front() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let sig = &functions[&name];
+        if sig.effect == Some(Effect::Pure) {
+            return Err(error(
+                sig.span,
+                format!("Pure function `{name}` can perform IO"),
+            ));
+        }
+        if let Some(parents) = callers.remove(&name) {
+            work.extend(parents);
+        }
+    }
+    Ok(program)
+}
+
+#[derive(Clone, Copy)]
+struct Local {
+    mutable: bool,
+    bound: Bounds,
+}
+
+struct Loan {
+    name: String,
+    owner: String,
+    exclusive: bool,
+}
+
+struct Checker<'a> {
+    functions: &'a HashMap<String, Signature>,
+    result: Bounds,
+    scopes: Vec<HashMap<String, Local>>,
+    loans: Vec<Loan>,
+    output: bool,
+    calls: HashSet<String>,
+}
+
+impl<'a> Checker<'a> {
+    fn new(functions: &'a HashMap<String, Signature>, result: Bounds) -> Self {
+        Self {
+            functions,
+            result,
+            scopes: vec![HashMap::new()],
+            loans: vec![],
+            output: false,
+            calls: HashSet::new(),
+        }
+    }
+
+    fn bind(&mut self, name: &str, mutable: bool, bound: Bounds) {
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .insert(name.to_owned(), Local { mutable, bound });
+    }
+
+    fn local(&self, name: &str) -> Option<Local> {
+        self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+    }
+
+    fn borrow(&mut self, name: &str, owner: &str, exclusive: bool, at: Span) -> Check<()> {
+        if self.local(name).is_some() || self.loans.iter().any(|l| l.name == name) {
+            return Err(error(at, "a loan needs a fresh binding"));
+        }
+        let slot = self.local(owner).ok_or_else(|| {
+            error(
+                at,
+                format!("cannot borrow `{owner}`: expected an existing local"),
+            )
+        })?;
+        if exclusive && !slot.mutable {
+            return Err(error(
+                at,
+                format!("cannot mutably borrow immutable `{owner}`"),
+            ));
+        }
+        if self
+            .loans
+            .iter()
+            .any(|l| l.owner == owner && (l.exclusive || exclusive))
+        {
+            return Err(error(at, format!("conflicting loan of `{owner}`")));
+        }
+        self.loans.push(Loan {
+            name: name.into(),
+            owner: owner.into(),
+            exclusive,
+        });
+        Ok(())
+    }
+
+    fn access(&self, name: &str, write: bool, at: Span) -> Check<Local> {
+        for loan in &self.loans {
+            if loan.name == name {
+                return Err(error(
+                    at,
+                    format!("loan `{name}` cannot escape; use *{name}"),
+                ));
+            }
+            if loan.owner == name && (write || loan.exclusive) {
+                return Err(error(
+                    at,
+                    format!("cannot access `{name}` while borrowed by `{}`", loan.name),
+                ));
+            }
+        }
+        let slot = self
+            .local(name)
+            .ok_or_else(|| error(at, format!("unknown local `{name}`")))?;
+        if write && !slot.mutable {
+            return Err(error(at, format!("cannot assign to immutable `{name}`")));
+        }
+        Ok(slot)
+    }
+
+    fn place(&self, expr: &mut Expr, write: bool) -> Check<Bounds> {
+        match &expr.kind {
+            ExprKind::Ident(name) => Ok(self.access(name, write, expr.span)?.bound),
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                expr: alias,
+            } => {
+                let ExprKind::Ident(name) = &alias.kind else {
+                    return Err(error(expr.span, "dereference requires a named local loan"));
+                };
+                let loan = self
+                    .loans
+                    .iter()
+                    .find(|l| l.name == *name)
+                    .ok_or_else(|| error(expr.span, format!("`{name}` is not a local loan")))?;
+                if write && !loan.exclusive {
+                    return Err(error(
+                        expr.span,
+                        format!("cannot write through shared loan `{name}`"),
+                    ));
+                }
+                let owner = self
+                    .local(&loan.owner)
+                    .ok_or_else(|| error(expr.span, "loan outlives its owner"))?;
+                expr.kind = ExprKind::Ident(loan.owner.clone());
+                Ok(owner.bound)
+            }
+            _ => Err(error(
+                expr.span,
+                "expected a local or a dereferenced local loan",
+            )),
+        }
+    }
+
+    // On an immutable slot, an integer comparison establishes a path-local
+    // fact. The fact is not carried past the branch or across mutations.
+    fn branch<T>(
+        &mut self,
+        cond: &Expr,
+        truth: bool,
+        body: impl FnOnce(&mut Self) -> Check<T>,
+    ) -> Check<T> {
+        let ExprKind::Binary { op, lhs, rhs } = &cond.kind else {
+            return body(self);
+        };
+        let (ExprKind::Ident(name), ExprKind::Literal(Literal::Int(n))) = (&lhs.kind, &rhs.kind)
+        else {
+            return body(self);
+        };
+        let Some(local) = self.local(name).filter(|v| !v.mutable) else {
+            return body(self);
+        };
+        let Bounds(lo, hi) = local.bound;
+        let narrowed = match (*op, truth) {
+            (BinOp::Gt, true) | (BinOp::Le, false) => Bounds(lo.max(n.saturating_add(1)), hi),
+            (BinOp::Ge, true) | (BinOp::Lt, false) => Bounds(lo.max(*n), hi),
+            (BinOp::Lt, true) | (BinOp::Ge, false) => Bounds(lo, hi.min(n.saturating_sub(1))),
+            (BinOp::Le, true) | (BinOp::Gt, false) => Bounds(lo, hi.min(*n)),
+            (BinOp::Eq, true) | (BinOp::Ne, false) => Bounds(*n, *n),
+            _ => return body(self),
+        };
+        self.scopes.push(HashMap::new());
+        self.bind(name, false, narrowed);
+        let result = body(self);
+        self.scopes.pop();
+        result
+    }
+
+    fn block(&mut self, block: &mut Block) -> Check<(Bounds, bool)> {
+        let prior = self.loans.len();
+        self.scopes.push(HashMap::new());
+        let mut exits = false;
+        for stmt in &mut block.stmts {
+            exits |= self.stmt(stmt)?;
+        }
+        let tail = self.optional(block.tail.as_deref_mut())?;
+        self.scopes.pop();
+        self.loans.truncate(prior);
+        Ok((tail, exits))
+    }
+
+    fn optional(&mut self, expr: Option<&mut Expr>) -> Check<Bounds> {
+        expr.map(|e| self.expr(e))
+            .transpose()
+            .map(|v| v.unwrap_or(Bounds::ANY))
+    }
+
+    fn stmt(&mut self, stmt: &mut Stmt) -> Check<bool> {
+        let at = stmt.span();
+        match stmt {
+            Stmt::Let {
+                name,
+                mutable,
+                ty,
+                value,
+                ..
+            } => {
+                if let Some(Expr {
+                    kind:
+                        ExprKind::Unary {
+                            op: op @ (UnOp::Ref | UnOp::RefMut),
+                            expr,
+                        },
+                    ..
+                }) = value
+                {
+                    if *mutable || ty.is_some() {
+                        return Err(error(at, "a loan must be an unannotated immutable binding"));
+                    }
+                    let ExprKind::Ident(owner) = &expr.kind else {
+                        return Err(error(at, "only named local slots can be borrowed"));
+                    };
+                    self.borrow(name, owner, *op == UnOp::RefMut, at)?;
+                    // This statement established a static alias. No address or
+                    // snapshot needs to survive into code generation.
+                    *stmt = Stmt::BlockStmt(Block {
+                        stmts: vec![],
+                        tail: None,
+                        span: at,
+                    });
+                    return Ok(false);
+                }
+                let annotated = bounds(ty, at)?;
+                let actual = self.optional(value.as_mut())?;
+                annotated.require(actual, at, name)?;
+                if self.local(name).is_some() || self.loans.iter().any(|l| l.name == *name) {
+                    self.access(name, true, at)?
+                        .bound
+                        .require(actual, at, name)?;
+                } else {
+                    self.bind(name, *mutable, if *mutable { annotated } else { actual });
+                }
+            }
+            Stmt::Return { value, .. } => {
+                let actual = self.optional(value.as_mut())?;
+                self.result.require(actual, at, "return value")?;
+                return Ok(true);
+            }
+            Stmt::IncDec { target, inc, .. } => {
+                let required = self.place(target, true)?;
+                let op = if *inc { BinOp::Add } else { BinOp::Sub };
+                required.require(required.binary(op, Bounds(1, 1)), at, "updated value")?;
+            }
+            Stmt::If {
+                cond,
+                let_pattern: None,
+                then,
+                els,
+                ..
+            } => {
+                self.expr(cond)?;
+                let (_, yes) = self.branch(cond, true, |s| s.block(then))?;
+                let no = if let Some(other) = els {
+                    self.branch(cond, false, |s| s.stmt(other))?
+                } else {
+                    false
+                };
+                return Ok(yes && no);
+            }
+            Stmt::While {
+                cond,
+                let_pattern: None,
+                body,
+                ..
+            } => {
+                self.expr(cond)?;
+                self.branch(cond, true, |s| s.block(body))?;
+            }
+            Stmt::Loop { body, .. } => {
+                self.block(body)?;
+            }
+            Stmt::For {
+                pattern,
+                iter,
+                body,
+                ..
+            } => {
+                self.expr(iter)?;
+                self.scopes.push(HashMap::new());
+                if let Pattern::Ident(name) = pattern {
+                    if self
+                        .loans
+                        .iter()
+                        .any(|l| l.name == *name || l.owner == *name)
+                    {
+                        return Err(error(
+                            at,
+                            "loop variable cannot shadow a live loan or its owner",
+                        ));
+                    }
+                    self.bind(name, false, Bounds::ANY);
+                }
+                self.block(body)?;
+                self.scopes.pop();
+            }
+            Stmt::Unsafe { .. } => {
+                return Err(error(at, "unsafe blocks are forbidden in native mode"))
+            }
+            Stmt::BlockStmt(block) => return Ok(self.block(block)?.1),
+            Stmt::Expr(expr) => {
+                self.expr(expr)?;
+            }
+            Stmt::Break { .. } | Stmt::Continue { .. } => {}
+            _ => return Err(error(at, "unsupported native statement")),
+        }
+        Ok(false)
+    }
+
+    fn expr(&mut self, expr: &mut Expr) -> Check<Bounds> {
+        let at = expr.span;
+        match &mut expr.kind {
+            ExprKind::Literal(Literal::Int(n)) => return Ok(Bounds(*n, *n)),
+            ExprKind::Literal(Literal::Str(t)) => {
+                for p in &mut t.parts {
+                    if let StrPart::Expr(e) = p {
+                        self.expr(e)?;
+                    }
+                }
+            }
+            ExprKind::Literal(_) => {}
+            ExprKind::Ident(_)
+            | ExprKind::Unary {
+                op: UnOp::Deref, ..
+            } => return self.place(expr, false),
+            ExprKind::Unary { op, expr: inner } => match op {
+                UnOp::Neg => return Ok(Bounds(0, 0).binary(BinOp::Sub, self.expr(inner)?)),
+                UnOp::Not => {
+                    self.expr(inner)?;
+                }
+                _ => return Err(error(at, "a borrow must initialize a local loan")),
+            },
+            ExprKind::Binary { op, lhs, rhs } => {
+                return Ok(self.expr(lhs)?.binary(*op, self.expr(rhs)?))
+            }
+            ExprKind::Range { start, end, .. } => {
+                self.expr(start)?;
+                self.expr(end)?;
+            }
+            ExprKind::Call {
+                callee,
+                args,
+                turbofish: None,
+            } => {
+                let ExprKind::Ident(name) = &callee.kind else {
+                    return Err(error(at, "indirect calls are not supported in native mode"));
+                };
+                if is_output(name) {
+                    self.output = true;
+                    for arg in args {
+                        self.expr(arg)?;
+                    }
+                } else {
+                    let sig = self
+                        .functions
+                        .get(name)
+                        .ok_or_else(|| error(at, format!("unknown native function `{name}`")))?;
+                    if sig.params.len() != args.len() {
+                        return Err(error(
+                            at,
+                            format!(
+                                "`{name}` expects {} arguments, got {}",
+                                sig.params.len(),
+                                args.len()
+                            ),
+                        ));
+                    }
+                    self.calls.insert(name.clone());
+                    for (arg, &bound) in args.iter_mut().zip(&sig.params) {
+                        let actual = self.expr(arg)?;
+                        bound.require(actual, arg.span, "argument")?;
+                    }
+                    return Ok(sig.result);
+                }
+            }
+            ExprKind::Assign { target, op, value } => {
+                let required = self.place(target, true)?;
+                let rhs = self.expr(value)?;
+                let actual = match op {
+                    AssignOp::Plain => rhs,
+                    AssignOp::Add => required.binary(BinOp::Add, rhs),
+                    AssignOp::Sub => required.binary(BinOp::Sub, rhs),
+                    AssignOp::Mul => required.binary(BinOp::Mul, rhs),
+                    _ => Bounds::ANY,
+                };
+                required.require(actual, at, "assigned value")?;
+            }
+            ExprKind::Ternary { cond, then, els } => {
+                self.expr(cond)?;
+                let yes = self.branch(cond, true, |s| s.expr(then))?;
+                let no = self.branch(cond, false, |s| s.expr(els))?;
+                return Ok(yes.join(no));
+            }
+            ExprKind::If { cond, then, els } => {
+                self.expr(cond)?;
+                let yes = self.branch(cond, true, |s| s.expr(then))?;
+                let no = self.branch(cond, false, |s| s.optional(els.as_deref_mut()))?;
+                return Ok(yes.join(no));
+            }
+            ExprKind::Block(b) => return Ok(self.block(b)?.0),
+            _ => return Err(error(at, "unsupported native expression")),
+        }
+        Ok(Bounds::ANY)
+    }
+}
