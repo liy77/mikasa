@@ -101,7 +101,7 @@ jobs:
       # version. Keeps `build.rs` date-stamping honest (the date should
       # match the current UTC day on the runner). Use `cargo run` so the
       # binary is built deterministically — `cargo test` alone may not
-      # leave a usable artifact at `target/debug/cforge` depending on
+      # leave a usable artifact at `target/debug/mikasa` depending on
       # the runner's incremental cache.
       - name: Version smoke test
         run: cargo run --quiet -- --version
@@ -115,16 +115,16 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact_name: cforge
-            asset_name: cforge-linux-dev
+            artifact_name: mikasa
+            asset_name: mikasa-linux-dev
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact_name: cforge.exe
-            asset_name: cforge-windows-dev.exe
+            artifact_name: mikasa.exe
+            asset_name: mikasa-windows-dev.exe
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact_name: cforge
-            asset_name: cforge-macos-dev
+            artifact_name: mikasa
+            asset_name: mikasa-macos-dev
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,10 +140,11 @@ jobs:
             target
           key: ${{ runner.os }}-build-${{ hashFiles('**/Cargo.lock') }}
       - name: Build release
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --locked --release -p mikasa --bin mikasa --target ${{ matrix.target }}
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset_name }}
           path: target/${{ matrix.target }}/release/${{ matrix.artifact_name }}
+          if-no-files-found: error
           retention-days: 30
