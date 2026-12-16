@@ -11,6 +11,9 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - Development artifacts and the installer use the `mikasa` binary name. Historical release aliases remain supported.
 - Removed checked-in generated Rust output. Rebuild it locally when needed.
 
+### Fixed
+- MocidaUI text interpolation keeps live signal updates, and toolbar tests no longer depend on a sibling checkout.
+
 
 ### Added
 - **`mikasa update`** — downloads the newest `nightly*` release of

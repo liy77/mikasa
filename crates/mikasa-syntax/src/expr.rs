@@ -1678,7 +1678,8 @@ impl<'a> Parser<'a> {
                 // parser reads a leading `!` as negation, so `println!("x")`
                 // has to be recognised here, before it falls through.
                 Some("!")
-                    if self.allow_macros && self.pos > 0
+                    if self.allow_macros
+                        && self.pos > 0
                         && matches!(
                             self.toks[self.pos - 1].kind,
                             TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type
@@ -2148,19 +2149,29 @@ fn number_literal(s: &str) -> Option<Literal> {
 /// Build a [`StrTemplate`] from a string token. Interpolated strings carry a
 /// `Data::Interpolation { placeholder, args }` (the tokenizer already split
 /// out `$ident` / `${expr}`); we parse each arg with this same subset parser.
-/// Plain strings become a single literal part.
+/// The shared lexer escapes literal braces for Rust's format strings. Consume
+/// each escaped pair before looking for substitution slots; blindly splitting
+/// on `{}` would consume the middle of an escaped literal `{{}}`. Plain
+/// strings become a single literal part.
 fn str_template(t: &Token, check_effects: bool) -> StrTemplate {
     if let Data::Interpolation { placeholder, args } = &t.data {
-        let inner = unquote(placeholder);
         let mut parts = Vec::new();
-        let segments: Vec<&str> = inner.split("{}").collect();
-        let mut ai = 0usize;
-        for (i, seg) in segments.iter().enumerate() {
-            if !seg.is_empty() {
-                parts.push(StrPart::Lit(unescape(seg)));
-            }
-            if i + 1 < segments.len() {
-                if let Some(arg) = args.get(ai) {
+        let mut chars = placeholder.chars().peekable();
+        let mut args = args.iter();
+        let mut literal = String::new();
+        while let Some(ch) = chars.next() {
+            match (ch, chars.peek()) {
+                ('{', Some('{')) | ('}', Some('}')) => {
+                    chars.next();
+                    literal.push(ch);
+                }
+                ('{', Some('}')) => {
+                    chars.next();
+                    if !literal.is_empty() {
+                        parts.push(StrPart::Lit(unescape(&literal)));
+                        literal.clear();
+                    }
+                    let Some(arg) = args.next() else { continue };
                     if check_effects {
                         let raw = Tokenizer::new(arg.to_owned()).into_tokens();
                         let mut nested = Parser::from_tokens(&raw);
@@ -2180,8 +2191,11 @@ fn str_template(t: &Token, check_effects: bool) -> StrTemplate {
                         parts.push(StrPart::Expr(Box::new(e)));
                     }
                 }
-                ai += 1;
+                _ => literal.push(ch),
             }
+        }
+        if !literal.is_empty() {
+            parts.push(StrPart::Lit(unescape(&literal)));
         }
         return StrTemplate { parts };
     }
@@ -2447,6 +2461,27 @@ mod tests {
             };
             assert_eq!(op, want, "for {src:?}");
         }
+    }
+
+    #[test]
+    fn interpolation_keeps_escaped_braces_and_adjacent_slots() {
+        let ExprKind::Literal(Literal::Str(template)) =
+            expr(r#""\u{1f600} {{}}{ ${x} }{} ${y}${z}""#).kind
+        else {
+            panic!("interpolated literal should be a template");
+        };
+        let described = template
+            .parts
+            .iter()
+            .map(|part| match part {
+                StrPart::Lit(s) => s.clone(),
+                StrPart::Expr(e) => match &e.kind {
+                    ExprKind::Ident(n) => format!("<{n}>"),
+                    other => panic!("unexpected interpolation expression: {other:?}"),
+                },
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(described, ["😀 {{}}{ ", "<x>", " }{} ", "<y>", "<z>"]);
     }
 
     #[test]

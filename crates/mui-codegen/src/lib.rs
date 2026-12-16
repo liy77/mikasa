@@ -1327,15 +1327,33 @@ fn emit_text(e: &mut Emitter, el: &Element, env: &Env, sigs: &SignalScope, sink:
         .unwrap_or_default();
     let (w, h) = text_extent(&label, size);
 
-    // A label referencing an in-scope loop var must be computed at runtime from
-    // the Rust loop local, not baked as a literal. `loop_label` is the runtime
-    // `format!(...)` expression (a `String`); when present it overrides the
-    // literal first arg to `Text::new`.
-    let loop_label = el.positional.as_ref().and_then(|x| loop_var_format(x, env));
+    // An in-scope loop variable or an already-seeded non-integer signal must
+    // be read at build time, not baked as a literal.
+    // Non-integer signals cannot use the synchronous integer pointer getter.
+    // Reuse structural rebuilds for them, reading state outside the callback.
+    let structural = reads
+        .iter()
+        .any(|r| sigs.kind(r) != Some(crate::eval::SigKind::Int));
+    let live_label = el.positional.as_ref().and_then(|x| {
+        if structural {
+            format_label(x, env, |n| {
+                sigs.var(n)
+                    .map(|v| match sigs.kind(n) {
+                        Some(crate::eval::SigKind::List) => {
+                            format!("format!(\"{{:?}}\", {v}.borrow())")
+                        }
+                        _ => format!("{v}.borrow().get()"),
+                    })
+                    .or_else(|| env.loop_vars.get(n).cloned())
+            })
+        } else {
+            loop_var_format(x, env)
+        }
+    });
 
     e.line("{");
     e.indent();
-    let label_arg = match &loop_label {
+    let label_arg = match &live_label {
         Some(fmt) => format!("&{fmt}"),
         None => format!("{label:?}"),
     };
@@ -1381,6 +1399,11 @@ fn emit_text(e: &mut Emitter, el: &Element, env: &Env, sigs: &SignalScope, sink:
 
     if reads.is_empty() {
         add_widget(e);
+    } else if structural {
+        add_widget(e);
+        for r in &reads {
+            emit_structural_subscribe(e, sigs, r);
+        }
     } else {
         // Reactive label: keep the UIText pointer, subscribe to each read
         // signal, recompute + set the text on change.
@@ -1404,6 +1427,8 @@ fn emit_text(e: &mut Emitter, el: &Element, env: &Env, sigs: &SignalScope, sink:
         e.line("let _ = unsafe { by_ptr::set_text(__tp, &__s) };");
         e.dedent();
         e.line("};");
+        // Rebuilds can seed a value different from the literal default.
+        e.line("__update();");
         // Subscribe each dependency.
         for r in &reads {
             let v = sigs.var(r).unwrap();
@@ -2666,47 +2691,65 @@ fn reactive_format(
     sigs: &SignalScope,
     reads: &[String],
 ) -> String {
-    let Some(e) = positional else {
-        return "String::new()".to_string();
-    };
-    // Pull the template + the ordered arg names from the format-call shape.
-    let (tmpl, args) = match &e.kind {
-        ExprKind::Call { callee, args, .. } if is_format_call(callee) => {
-            let tmpl = match args.first().map(|a| &a.kind) {
-                Some(ExprKind::Literal(Literal::Str(t))) => render_template_raw(t),
-                _ => String::new(),
-            };
-            let names: Vec<String> = args[1..]
-                .iter()
-                .map(|a| match &a.kind {
-                    ExprKind::Ident(n) => n.clone(),
-                    _ => String::new(),
-                })
-                .collect();
-            (tmpl, names)
-        }
-        // A bare `${count}` (single ident) lowered without format.
-        ExprKind::Ident(n) => ("{}".to_string(), vec![n.clone()]),
-        _ => (render_text_expr(e, env, sigs), vec![]),
-    };
+    positional.map_or_else(
+        || "String::new()".to_owned(),
+        |e| {
+            format_label(e, env, |n| {
+                if let Some(v) = env.loop_vars.get(n) {
+                    return Some(v.clone());
+                }
+                reads
+                    .iter()
+                    .any(|r| r == n)
+                    .then(|| format!("unsafe {{ mocida::sys::UISignal_GetInt(__u_{n}) }}"))
+            })
+            .unwrap_or_else(|| format!("{:?}.to_string()", render_text_expr(e, env, sigs)))
+        },
+    )
+}
 
-    if args.is_empty() {
-        return format!("{tmpl:?}.to_string()");
-    }
-    // Each arg: a live signal → its current value; else the static env value.
-    let arg_exprs: Vec<String> = args
-        .iter()
-        .map(|n| {
-            if reads.contains(n) {
-                format!("unsafe {{ mocida::sys::UISignal_GetInt(__u_{n}) }}")
-            } else if let Some(v) = env.get(n) {
-                format!("{v:?}")
-            } else {
-                format!("{:?}", format!("{{{n}}}"))
+/// Use the same template for live label reads and for rebuilding non-integer
+/// signals. Escape literal braces in typed interpolation (explicit Rust-style
+/// format calls already provide a format string).
+fn format_label(e: &Expr, env: &Env, runtime: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let (template, args) = match &e.kind {
+        ExprKind::Literal(Literal::Str(t)) => {
+            let mut template = String::new();
+            let mut args = Vec::new();
+            for part in &t.parts {
+                match part {
+                    StrPart::Lit(s) => template.push_str(&s.replace('{', "{{").replace('}', "}}")),
+                    StrPart::Expr(e) => {
+                        template.push_str("{}");
+                        args.push(e.as_ref());
+                    }
+                }
             }
+            (template, args)
+        }
+        ExprKind::Ident(_) => ("{}".into(), vec![e]),
+        ExprKind::Call { callee, args, .. } if is_format_call(callee) => {
+            let (first, args) = args.split_first()?;
+            let ExprKind::Literal(Literal::Str(t)) = &first.kind else {
+                return None;
+            };
+            (render_template_raw(t), args.iter().collect())
+        }
+        _ => return None,
+    };
+    if args.is_empty() {
+        return None;
+    }
+    let args = args
+        .into_iter()
+        .map(|e| match &e.kind {
+            ExprKind::Ident(n) => {
+                runtime(n).unwrap_or_else(|| format!("{:?}", resolve_name(n, env)))
+            }
+            _ => format!("{:?}", literal_display(e).unwrap_or_else(|| "{...}".into())),
         })
-        .collect();
-    format!("format!({:?}, {})", tmpl, arg_exprs.join(", "))
+        .collect::<Vec<_>>();
+    Some(format!("format!({template:?}, {})", args.join(", ")))
 }
 
 /// The Rust expression computing the next value for a handler action, given
@@ -3140,7 +3183,7 @@ fn render_template(t: &StrTemplate, env: &Env) -> String {
             StrPart::Lit(s) => out.push_str(s),
             StrPart::Expr(e) => match &e.kind {
                 ExprKind::Ident(n) => out.push_str(&resolve_name(n, env)),
-                _ => out.push_str("{...}"),
+                _ => out.push_str(&literal_display(e).unwrap_or_else(|| "{...}".into())),
             },
         }
     }
@@ -3252,6 +3295,13 @@ fn collect_idents(e: &Expr, out: &mut Vec<String>) {
         ExprKind::Binary { lhs, rhs, .. } => {
             collect_idents(lhs, out);
             collect_idents(rhs, out);
+        }
+        ExprKind::Literal(Literal::Str(t)) => {
+            for part in &t.parts {
+                if let StrPart::Expr(e) = part {
+                    collect_idents(e, out);
+                }
+            }
         }
         _ => {}
     }
@@ -3608,6 +3658,46 @@ view V() {
         assert!(
             !code.contains("{count}"),
             "no unresolved placeholder:\n{code}"
+        );
+        assert!(
+            code.contains(
+                "format!(\"Count: {}\", unsafe { mocida::sys::UISignal_GetInt(__u_count) })"
+            ),
+            "reactive formatting must read the signal rather than its initial value:\n{code}"
+        );
+        assert!(
+            code.contains("__update();"),
+            "seed is drawn before a change:\n{code}"
+        );
+    }
+
+    #[test]
+    fn text_label_reads_the_seeded_string_signal_during_rebuild() {
+        let code =
+            gen("view V() {\n  mut status = signal(\"on\")\n  Text(\"Status: ${status}\")\n}");
+        assert!(
+            code.contains("format!(\"Status: {}\", __sig_status.borrow().get())"),
+            "{code}"
+        );
+        assert!(
+            code.contains("__sig_status.borrow_mut().subscribe(move |_| __d.set(true))"),
+            "{code}"
+        );
+        assert!(
+            !code.contains("UISignal_GetInt"),
+            "a string cannot use an integer getter:\n{code}"
+        );
+    }
+
+    #[test]
+    fn literal_braces_do_not_consume_a_reactive_label_value() {
+        let code = gen("view V() {\n  mut count = signal(2)\n  Text(\"{}{${count}}\")\n}");
+        assert!(code.contains("Text::new(\"{}{2}\""), "{code}");
+        assert!(
+            code.contains(
+                "format!(\"{{}}{{{}}}\", unsafe { mocida::sys::UISignal_GetInt(__u_count) })"
+            ),
+            "{code}"
         );
     }
 

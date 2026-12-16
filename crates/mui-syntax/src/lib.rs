@@ -652,6 +652,7 @@ impl Parser {
         }
         // Collect the raw token run for this argument (balanced, stops at a
         // top-level `,` or `)`), then classify it.
+        let from = self.pos;
         let (raw, exprs_span) = self.collect_arg_tokens();
         // Color literal: rewritten to `__mui_color_RRGGBBAA` before lexing.
         if let Some(color) = decode_color_tag(&raw) {
@@ -674,6 +675,21 @@ impl Parser {
         if let Some(inner) = strip_reactive_slot(&raw) {
             if let Some(e) = mikasa_syntax::expr::parse_expr(&inner).0 {
                 return PropValue::Expr(e);
+            }
+        }
+        // An interpolated token's value is already Rust-emission text.
+        // Preserve its original interpolation data for MUI instead of
+        // re-lexing that text and mistaking __mika_show! for a MUI call.
+        let tokens = &self.toks[from..self.pos];
+        if tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::InterpolatedString)
+        {
+            let (block, errors) = mikasa_syntax::expr::parse_stmts_tokens(tokens);
+            if errors.is_empty() && block.stmts.is_empty() {
+                if let Some(expr) = block.tail {
+                    return PropValue::Expr(*expr);
+                }
             }
         }
         // Fall back to a lowered Mikasa expression.
@@ -1456,6 +1472,18 @@ view Hello(name: string = "world") {
         assert!(
             text.positional.is_some(),
             "Text should have a positional arg"
+        );
+        assert!(
+            matches!(text.positional.as_ref().map(|e| &e.kind),
+                Some(mikasa_syntax::expr::ExprKind::Literal(mikasa_syntax::expr::Literal::Str(t)))
+                if matches!(&t.parts[..], [
+                    mikasa_syntax::expr::StrPart::Lit(prefix),
+                    mikasa_syntax::expr::StrPart::Expr(e),
+                    mikasa_syntax::expr::StrPart::Lit(suffix)
+                ] if prefix == "Hello, " && suffix == "!" &&
+                     matches!(&e.kind, mikasa_syntax::expr::ExprKind::Ident(n) if n == "name"))),
+            "expected typed Mikasa interpolation, got {:?}",
+            text.positional
         );
         let color = text.props.iter().find(|p| p.name == "color").unwrap();
         let PropValue::Mui(cv) = &color.value else {

@@ -1,38 +1,7 @@
-// Smoke test: verify the actual ui/toolbar.mui (after the macOS topbar fix)
-// produces the expected paddingLeft for both macOS and non-macOS environments.
-//
-// This is the closest we can get to a "render test" without a working
-// mocida-sys build env: it loads the real .mui file, parses it via the
-// mui-syntax loader (which now recognizes the ${...} slot thanks to the
-// T2 parser fix), and evaluates the paddingLeft through the same
-// box_spacing_reactive → f32_prop_reactive → eval_dim_reactive chain the
-// runtime uses at frame time. If this test passes, the toolbar's
-// paddingLeft is guaranteed to be 80.0 on macOS and 14.0 elsewhere —
-// which is exactly the spec's section 5.3 acceptance criterion #1.
+// Smoke test for the toolbar layout contract using a checked-in fixture.
+// Runs the same reactive style evaluation as the frame renderer.
 
 use mui_syntax::style::{box_spacing_reactive, ReactiveEnv};
-use std::path::PathBuf;
-
-fn toolbar_path() -> PathBuf {
-    // The .mui lives in the Mocidad engine repo, sibling to mikasa
-    // (cloned as `mocidad-engine`; older checkouts are named `OndaEngine`).
-    // Walk up from CARGO_MANIFEST_DIR (mikasa/crates/mui-syntax).
-    let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.pop(); // .../mui-syntax
-    p.pop(); // .../crates
-    p.pop(); // .../mikasa
-    let repo = ["mocidad-engine", "MocidadEngine", "OndaEngine"]
-        .into_iter()
-        .find(|name| p.join(name).is_dir())
-        .unwrap_or("mocidad-engine");
-    p.push(repo);
-    p.push(".claude");
-    p.push("worktrees");
-    p.push("macos-topbar-traffic-lights-design");
-    p.push("ui");
-    p.push("toolbar.mui");
-    p
-}
 
 fn find_stack<'a>(nodes: &'a [mui_syntax::ast::Node]) -> Option<&'a mui_syntax::ast::Element> {
     for n in nodes {
@@ -49,10 +18,8 @@ fn find_stack<'a>(nodes: &'a [mui_syntax::ast::Node]) -> Option<&'a mui_syntax::
 }
 
 fn padding_left_for(toolbar_macos: bool) -> f32 {
-    let path = toolbar_path();
-    let src = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("read toolbar.mui at {:?}: {}", path, e));
-    let doc = mui_syntax::parse(&src);
+    let doc = mui_syntax::parse(include_str!("fixtures/toolbar.mui"));
+    assert!(doc.errors.is_empty(), "{:?}", doc.errors);
     assert!(!doc.views.is_empty(), "toolbar.mui must contain a view");
 
     // Walk the parsed document for the first Stack inside the view body.

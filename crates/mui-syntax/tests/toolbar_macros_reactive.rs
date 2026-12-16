@@ -6,27 +6,7 @@
 use mui_syntax::style;
 use mui_syntax::style::{box_spacing_reactive, ReactiveEnv};
 
-const TOOLBAR_STACK: &str = r#"view EditorToolbar() {
-  Stack(
-    orientation: horizontal,
-    gap: 0,
-    align: center,
-    justify: center,
-    background: #2b2d30,
-    height: 40,
-    paddingTop:  ${is_macos == "1" ? 28 : 0},
-    paddingLeft: ${is_macos == "1" ? 80 : 14},
-    paddingRight: 14,
-    width: Window.width
-  ) {
-    Image("mocida://mocidad-logo.png", width: 22, height: 22, fillMode: fit, marginRight: 10)
-    if is_macos == "0" {
-      Button("File", width: 46, height: 26, onClick: { file_menu_open = "1" })
-      Button("Edit", width: 46, height: 26, onClick: { edit_menu_open = "1" })
-    }
-    Button("Save", width: 50, height: 26, onClick: { save_proj_clicked += 1 })
-  }
-}"#;
+const TOOLBAR_STACK: &str = include_str!("fixtures/toolbar.mui");
 
 fn render_with_is_macos(is_macos: &str) -> (f32, f32, f32, f32) {
     let doc = mui_syntax::parse(TOOLBAR_STACK);
