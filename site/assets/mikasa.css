@@ -162,11 +162,6 @@ pre { max-inline-size: 100%; overflow: auto; tab-size: 4; }
   line-height: 1;
 }
 
-/* Render the untouched PNG; the SVG mask only clips its white backdrop. */
-.brand img, .sample-mast img {
-  -webkit-mask: url("./mikasa-bird-mask.svg") center / contain no-repeat;
-  mask: url("./mikasa-bird-mask.svg") center / contain no-repeat;
-}
 
 .main-nav {
   display: flex;

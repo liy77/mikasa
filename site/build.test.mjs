@@ -75,3 +75,28 @@ test('reports the source path for missing and unsupported code languages', async
     assert.match(result.stderr, diagnostic);
   }
 });
+
+test('stages a cache-versioned transparent web logo from an untouched original', async t => {
+  const dir = await fixture(t);
+  const page = join(dir, 'index.html');
+  const assets = join(dir, 'assets');
+  const source = '<link rel="stylesheet" href="./assets/mikasa.css"><img src="./assets/mikasa-bird.png" alt="">';
+  await writeFile(page, source);
+  await writeFile(join(assets, 'mikasa.css'), 'body { color: white }');
+  for (const name of ['mikasa-bird.png', 'mikasa-bird-mask.svg']) {
+    await cp(new URL(`./assets/${name}`, import.meta.url), join(assets, name));
+  }
+  const out = join(dir, 'branded');
+  const result = run(dir, '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  const artifact = await readFile(join(out, 'index.html'), 'utf8');
+  assert.match(artifact, /mikasa\.css\?v=[a-f0-9]{10}/);
+  const logo = artifact.match(/(mikasa-bird-web-[a-f0-9]{10}\.svg)/)?.[1];
+  assert.ok(logo);
+  const svg = await readFile(join(out, 'assets', logo), 'utf8');
+  assert.match(svg, /<clipPath id="bird">/);
+  assert.match(svg, /<rect x="773" y="457"/);
+  const embedded = svg.match(/data:image\/png;base64,([^"]+)/)?.[1];
+  assert.deepEqual(Buffer.from(embedded, 'base64'), await readFile(join(assets, 'mikasa-bird.png')));
+  assert.equal(await readFile(page, 'utf8'), source);
+});

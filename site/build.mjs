@@ -1,5 +1,6 @@
 // Copy only the public site into an isolated GitHub Pages artifact.
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +83,42 @@ async function highlightDocs(stage) {
   }));
 }
 
+async function renderWebBrand(stage) {
+  const files = (await list(stage)).filter(file => extname(file) === '.html');
+  const pages = await Promise.all(files.map(async file => ({ file, html: await readFile(file, 'utf8') })));
+  const original = /(<img\b[^>]*\bsrc=["'])([^"']*\/)?mikasa-bird\.png(?=["'])/g;
+  if (!pages.some(({ html }) => html.includes('mikasa-bird.png'))) return;
+  const assets = join(stage, 'assets');
+  const png = await readFile(join(assets, 'mikasa-bird.png'));
+  const outline = await readFile(join(assets, 'mikasa-bird-mask.svg'), 'utf8');
+  const path = /\sd="([MLZ0-9 .-]+)"/.exec(outline)?.[1];
+  if (!path) throw new Error('Cannot read the Mikasa logo outline.');
+  // Keep the original pixels in the web logo. Clip the paper backdrop and
+  // cover only the X under the eye, leaving the eye and scarf untouched.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="bird"><path d="${path}"/></clipPath>
+    <linearGradient id="cheek" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fefdfd"/><stop offset="1" stop-color="#fbfbfb"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#bird)">
+    <image width="1024" height="1024" xlink:href="data:image/png;base64,${png.toString('base64')}"/>
+    <rect x="773" y="457" width="42" height="38" rx="5" fill="url(#cheek)"/>
+  </g>
+</svg>
+`;
+  const digest = value => createHash('sha256').update(value).digest('hex').slice(0, 10);
+  const logo = `mikasa-bird-web-${digest(svg)}.svg`;
+  const cssVersion = digest(await readFile(join(assets, 'mikasa.css')));
+  await writeFile(join(assets, logo), svg, { flag: 'wx' });
+  await Promise.all(pages.map(async ({ file, html }) => {
+    const rendered = html.replace(original, (_, start, prefix = '') => start + prefix + logo)
+      .replace(/(href=["'][^"']*\/mikasa\.css)(?:\?[^"']*)?(?=["'])/g, `$1?v=${cssVersion}`);
+    if (rendered !== html) await writeFile(file, rendered);
+  }));
+}
+
 const stage = await mkdtemp(join(tmpdir(), 'mikasa-pages-'));
 try {
   for (const item of ['index.html', '404.html', 'docs', 'assets']) {
@@ -92,6 +129,7 @@ try {
     await cp(from, join(stage, item), { recursive: true, errorOnExist: true, force: false });
   }
   await highlightDocs(stage);
+  await renderWebBrand(stage);
   await writeFile(join(stage, '.nojekyll'), '');
   const { pages, checked, paths } = await htmlLinks(stage);
   const urls = paths.filter(path => path !== "404.html").map(path =>
