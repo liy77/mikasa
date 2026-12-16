@@ -555,6 +555,7 @@ impl LanguageServer for Backend {
             name,
             params,
             return_type,
+            span,
             ..
         }) = doc
             .parsed()
@@ -567,7 +568,7 @@ impl LanguageServer for Backend {
                 format_signature(name, params, return_type.as_deref())
             );
             // Append the `///` doc comment above the definition, like Rust.
-            if let Some(d) = doc_comment_for(doc.source(), &word) {
+            if let Some(d) = doc.preceding_doc_comment(*span) {
                 value.push_str("\n\n");
                 value.push_str(&d);
             }
@@ -902,40 +903,6 @@ impl LanguageServer for Backend {
         }
         Ok(None)
     }
-}
-
-/// Collect the `///` doc comment immediately above the definition of `name`
-/// (a `func`/`fn` whose signature contains `name(`). Returns the joined doc text
-/// (markdown), or `None` when there's no doc. Mirrors Rust's hover docs.
-fn doc_comment_for(text: &str, name: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let needle = format!("{name}(");
-    let def = lines.iter().position(|l| {
-        let t = l.trim_start();
-        (t.starts_with("func ")
-            || t.starts_with("fn ")
-            || t.contains(" func ")
-            || t.contains(" fn "))
-            && l.contains(&needle)
-    })?;
-
-    // Walk up over contiguous `///` lines directly above the definition.
-    let mut docs: Vec<String> = Vec::new();
-    let mut i = def;
-    while i > 0 {
-        i -= 1;
-        let t = lines[i].trim_start();
-        if let Some(rest) = t.strip_prefix("///") {
-            docs.push(rest.trim().to_string());
-        } else {
-            break;
-        }
-    }
-    if docs.is_empty() {
-        return None;
-    }
-    docs.reverse();
-    Some(docs.join("\n"))
 }
 
 fn word_at(rope: &ropey::Rope, pos: Position) -> Option<String> {

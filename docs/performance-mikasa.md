@@ -81,3 +81,45 @@ Novos benchmarks incluídos:
 e `cargo run --release --locked -p astra-vm --example wasm_bridge_bench -- crates/astra-vm/examples/fixtures/wasm_bridge_rich.rs 60000`.
 Neste último, prepare o alvo Rust `wasm32-unknown-unknown` para compilar a
 fixture fora da janela de medição.
+
+## Astra VM: chamadas sem copiar a árvore da função
+
+A VM passou a compartilhar definições imutáveis em vez de copiar o corpo a
+cada chamada. Escopos, parâmetros e valores locais continuam separados por
+chamada. O microbenchmark abaixo mede apenas a execução na VM: parsing e
+carga são feitos antes do cronômetro.
+
+```sh
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked -p astra-vm --example vm_calls_bench
+```
+
+Linux x86-64, AMD EPYC 9V74, preso a um núcleo, perfil Cargo dev sem
+otimizações, 20.000 chamadas por amostra e 21 amostras aquecidas:
+
+| Corpo da função | Antes (mediana) | Depois (mediana) | Queda |
+| --- | ---: | ---: | ---: |
+| Uma instrução | 99,86 ms | 85,23 ms | 14,7% |
+| 24 instruções | 710,13 ms | 579,66 ms | 18,4% |
+
+O p95 foi de 117,14 para 115,86 ms no primeiro caso, e de 801,42 para
+630,93 ms no segundo. Não é uma medida do compilador nativo nem do tempo
+total de inicialização ou compilação.
+
+## LSP: documentação no hover sem percorrer o arquivo
+
+O servidor lê os comentários adjacentes à declaração diretamente da estrutura
+do documento, em vez de varrer novamente as linhas anteriores a cada hover.
+As posições em UTF-16 e as edições incrementais continuam validadas nos
+testes do protocolo.
+
+```sh
+cargo build --locked --release -p mikasa-lsp
+node crates/mikasa-lsp/benches/stdio.cjs target/release/mikasa-lsp 2400 24
+```
+
+No benchmark local pelo protocolo real de stdio (build release), o hover
+documentado no fim de um arquivo de 166 KB com 2.400 funções passou de
+0,662 para 0,090 ms na mediana aquecida. O primeiro hover medido foi de
+1,034 para 0,348 ms. Em 900 funções, a mediana aquecida foi de aproximadamente
+0,338 para 0,125 ms. Os números se referem a esse hover, não à compilação
+ou a todos os pedidos do servidor.

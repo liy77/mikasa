@@ -20,7 +20,6 @@ enum Outcome {
     Continue,
 }
 
-#[derive(Clone)]
 struct FuncDef {
     params: Vec<String>,
     body: Block,
@@ -39,10 +38,12 @@ enum Sink {
 
 #[derive(Default)]
 pub struct Interpreter {
-    funcs: HashMap<String, FuncDef>,
+    // Keep definitions immutable and shared so dispatch retains a stable body
+    // while mutating interpreter state, without cloning the syntax tree.
+    funcs: HashMap<String, Rc<FuncDef>>,
     /// type -> (method/associated-function name -> def). Methods have `self`
     /// as the first parameter; associated functions (e.g. `Rect::new`) do not.
-    methods: HashMap<String, HashMap<String, FuncDef>>,
+    methods: HashMap<String, HashMap<String, Rc<FuncDef>>>,
     /// imported symbol -> source module (e.g. "input" -> "cstd").
     imports: HashMap<String, String>,
     /// classes that have a constructor (`Class::new` creates the instance and runs the body).
@@ -277,12 +278,12 @@ impl Interpreter {
                 } => {
                     self.funcs.insert(
                         name.clone(),
-                        FuncDef {
+                        Rc::new(FuncDef {
                             params: params.iter().map(|p| p.name.clone()).collect(),
                             body: body.clone(),
                             return_type: return_type.clone(),
                             name: name.clone(),
-                        },
+                        }),
                     );
                 }
                 Item::Impl { target, items, .. } => {
@@ -298,12 +299,12 @@ impl Interpreter {
                         {
                             table.insert(
                                 name.clone(),
-                                FuncDef {
+                                Rc::new(FuncDef {
                                     params: params.iter().map(|p| p.name.clone()).collect(),
                                     body: body.clone(),
                                     return_type: return_type.clone(),
                                     name: name.clone(),
-                                },
+                                }),
                             );
                         }
                     }
@@ -321,12 +322,12 @@ impl Interpreter {
                             } => {
                                 table.insert(
                                     mname.clone(),
-                                    FuncDef {
+                                    Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
                                         body: body.clone(),
                                         return_type: return_type.clone(),
                                         name: mname.clone(),
-                                    },
+                                    }),
                                 );
                             }
                             ClassMember::Constructor { params, body, .. } => {
@@ -334,12 +335,12 @@ impl Interpreter {
                                 self.constructors.insert(name.clone());
                                 table.insert(
                                     "new".into(),
-                                    FuncDef {
+                                    Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
                                         body: body.clone(),
                                         return_type: None,
                                         name: format!("{name}::new"),
-                                    },
+                                    }),
                                 );
                             }
                             ClassMember::Field(_) => {}
@@ -2549,6 +2550,25 @@ mod tests {
     fn user_function_with_return() {
         let v = run_prog("func int add(a: int, b: int) { return a + b }\nmut r = add(2, 3)\nr");
         assert_eq!(v, Value::Int(5));
+    }
+
+    #[test]
+    fn repeated_calls_keep_distinct_locals_and_observe_reload() {
+        let mut vm = Interpreter::new();
+        for (source, addition) in [
+            ("func int step(x: int) { mut y = x; y += 1; return y }", 1),
+            ("func int step(x: int) { mut y = x; y += 2; return y }", 2),
+        ] {
+            let program = parse_program(source);
+            assert!(program.errors.is_empty());
+            vm.load_program(&program);
+            for x in [42, 3, 42] {
+                assert_eq!(
+                    vm.call_fn("step", vec![Value::Int(x)]).unwrap(),
+                    Value::Int(x + addition)
+                );
+            }
+        }
     }
 
     #[test]

@@ -241,3 +241,154 @@ fn utf16_edit_invalidates_semantic_and_folding_results() {
         .iter()
         .any(|t| t[2] == 3 && t[3] == 5));
 }
+
+#[test]
+fn named_requests_use_exact_doc_comment_and_refresh_after_edit() {
+    let mut lsp = Lsp::start();
+    let original = concat!(
+        "/// This belongs to prefix_answer.\r\n",
+        "func int prefix_answer(x: int) { return x }\r\n",
+        "/// Answer docs: olá 🚀\r\n",
+        "/// Second line.\r\n",
+        "func int answer(n: int) { return n }\r\n",
+        "func main() { println(answer(42)) }\r\n",
+    );
+    lsp.open(original, 1);
+    lsp.diagnostics(1);
+
+    let query = |source: &str, argument: bool| {
+        let (line, text) = source
+            .lines()
+            .enumerate()
+            .find(|(_, text)| text.contains("println(answer("))
+            .unwrap();
+        let name = text.find("answer(").unwrap();
+        let column = name + if argument { "answer(".len() } else { 2 };
+        json!({"textDocument":{"uri":URI},"position":{"line":line,"character":column}})
+    };
+
+    let hover = lsp.request("textDocument/hover", query(original, false));
+    let docs = hover["contents"]["value"].as_str().unwrap();
+    assert!(docs.contains("Answer docs: olá 🚀\nSecond line."), "{docs}");
+    assert!(!docs.contains("prefix_answer"));
+    let definition = lsp.request("textDocument/definition", query(original, false));
+    assert_eq!(definition["range"]["start"]["line"], 4);
+    let signature = lsp.request("textDocument/signatureHelp", query(original, true));
+    assert!(signature["signatures"][0]["label"]
+        .as_str()
+        .unwrap()
+        .contains("n: int"));
+
+    let changed = original
+        .replace(
+            "/// Answer docs: olá 🚀\r\n/// Second line.",
+            "/// Updated docs.",
+        )
+        .replace(
+            "answer(n: int) { return n }",
+            "answer(value: int) { return value }",
+        );
+    lsp.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument":{"uri":URI,"version":2},
+            "contentChanges":[{"text":changed}]
+        }),
+    );
+    lsp.diagnostics(2);
+
+    let hover = lsp.request("textDocument/hover", query(&changed, false));
+    let docs = hover["contents"]["value"].as_str().unwrap();
+    assert!(docs.contains("Updated docs."), "{docs}");
+    assert!(!docs.contains("Second line."));
+    let definition = lsp.request("textDocument/definition", query(&changed, false));
+    assert_eq!(definition["range"]["start"]["line"], 3);
+    let signature = lsp.request("textDocument/signatureHelp", query(&changed, true));
+    assert!(signature["signatures"][0]["label"]
+        .as_str()
+        .unwrap()
+        .contains("value: int"));
+}
+
+#[test]
+fn editor_requests_continue_to_read_manifest_changes() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tower_lsp::lsp_types::Url;
+
+    static TEMP_INDEX: AtomicUsize = AtomicUsize::new(0);
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let fixture = Fixture(std::env::temp_dir().join(format!(
+        "mikasa-lsp-revision-{}-{}",
+        std::process::id(),
+        TEMP_INDEX.fetch_add(1, Ordering::Relaxed)
+    )));
+    std::fs::create_dir(&fixture.0).unwrap();
+    let uri = Url::from_file_path(fixture.0.join("main.mika")).unwrap();
+    let src = "import { target } from pkg_for_revision;\nfunc int named() { return 42 }\n";
+    let mut lsp = Lsp::start();
+    lsp.notify(
+        "textDocument/didOpen",
+        json!({
+            "textDocument":{"uri":uri,"version":1,"text":src,"languageId":"mikasa"}
+        }),
+    );
+    let diagnostics_at = |lsp: &Lsp, version: i32| {
+        lsp.until(|m| {
+            m["method"] == "textDocument/publishDiagnostics"
+                && m["params"]["uri"] == uri.as_str()
+                && m["params"]["version"] == version
+        })["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let has_missing = |diagnostics: Vec<Value>| {
+        diagnostics.iter().any(|d| {
+            d["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("pkg_for_revision") && m.contains("not found"))
+        })
+    };
+    assert!(has_missing(diagnostics_at(&lsp, 1)));
+    let hover_params = json!({"textDocument":{"uri":uri},"position":{"line":0,"character":27}});
+    let definition = lsp.request(
+        "textDocument/definition",
+        json!({"textDocument":{"uri":uri},"position":{"line":1,"character":11}}),
+    );
+    assert_eq!(definition["range"]["start"]["line"], 1);
+    assert!(
+        lsp.request("textDocument/hover", hover_params.clone())["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("not found")
+    );
+
+    let manifest = fixture.0.join("properties.kson");
+    std::fs::write(&manifest, "$dependencies\n    pkg_for_revision = \"9.0\"\n").unwrap();
+    assert!(
+        lsp.request("textDocument/hover", hover_params.clone())["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("9.0")
+    );
+    lsp.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":src}]
+        }),
+    );
+    assert!(!has_missing(diagnostics_at(&lsp, 2)));
+    std::fs::remove_file(&manifest).unwrap();
+    assert!(
+        lsp.request("textDocument/hover", hover_params)["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("not found")
+    );
+}

@@ -45,8 +45,11 @@ node crates/mikasa-lsp/benches/stdio.cjs target/release/mikasa-lsp 900 24
 ```
 
 The stdio benchmark reports milliseconds for the first diagnostics, isolated
-edits, warm semantic/folding/signature requests, and a burst of 51 changes.
-Give it two release executables on the same machine to compare versions.
+edits, warm semantic/folding/signature requests, late-document hover and
+symbol requests, and a burst of 51 changes. Run it with each release
+executable on the same machine to compare versions. Late-document hover
+finds adjacent doc comments from the declaration's location without scanning
+the earlier source; the benchmark verifies the returned comment.
 The server still reparses the latest revision for diagnostics; this is not
 incremental parsing across edits. Filesystem resolution is reused only within
 each diagnostic pass so subsequent requests can see filesystem changes.

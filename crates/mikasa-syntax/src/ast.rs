@@ -214,21 +214,38 @@ fn fix_spans(tokens: &mut [Token], source: &str) {
             }
             i += 1;
         }
-        if let Some(s) = found {
+        if let Some(mut s) = found {
+            let mut end = s + needle.len();
+            if matches!(t.kind, TokenKind::ModulePath) {
+                if s > 0 && bytes[s - 1] == b'"' && bytes.get(end) == Some(&b'"') {
+                    // The lexer strips quotes from a named import path.
+                    s -= 1;
+                    end += 1;
+                } else if needle.starts_with(b"//") {
+                    // The lexer can retag the last token on an import line,
+                    // including a trailing comment or space, as ModulePath.
+                    t.kind = TokenKind::Comment;
+                } else if needle.iter().all(u8::is_ascii_whitespace) {
+                    t.kind = TokenKind::Whitespace;
+                }
+            }
             t.location_data = Some(LocationData {
                 first_line: 0,
                 first_column: 0,
                 last_line: 0,
                 last_column: 0,
-                range: (s, s + needle.len()),
+                range: (s, end),
             });
-            cursor = s + needle.len();
+            cursor = end;
         }
     }
 }
 
 struct Builder {
     tokens: Vec<Token>,
+    // Newlines are trivia to declaration lookahead, but end import paths.
+    // Each entry is the index of the first retained token after a newline.
+    line_breaks: Vec<usize>,
     source_len: usize,
     cursor: usize,
     out: ParsedFile,
@@ -236,17 +253,27 @@ struct Builder {
 
 impl Builder {
     fn new(tokens: Vec<Token>, source_len: usize) -> Self {
+        let mut line_breaks = Vec::new();
+        let mut retained = 0;
         let filtered: Vec<Token> = tokens
             .into_iter()
-            .filter(|t| {
-                !matches!(
-                    t.kind,
-                    TokenKind::Whitespace | TokenKind::Newline | TokenKind::Comment
-                )
+            .filter(|t| match t.kind {
+                TokenKind::Newline => {
+                    if line_breaks.last() != Some(&retained) {
+                        line_breaks.push(retained);
+                    }
+                    false
+                }
+                TokenKind::Whitespace | TokenKind::Comment => false,
+                _ => {
+                    retained += 1;
+                    true
+                }
             })
             .collect();
         Self {
             tokens: filtered,
+            line_breaks,
             source_len,
             cursor: 0,
             out: ParsedFile::default(),
@@ -812,13 +839,20 @@ impl Builder {
                     self.cursor += 1;
                     break;
                 }
-                if matches!(t.kind, TokenKind::Identifier) {
+                if matches!(
+                    t.kind,
+                    TokenKind::Identifier | TokenKind::ModuleVar | TokenKind::ModulePath
+                ) {
                     items.push(t.value.clone());
                 }
                 self.cursor += 1;
             }
         } else if let Some(t) = self.tokens.get(self.cursor) {
-            if matches!(t.kind, TokenKind::Identifier) {
+            if t.value == "*" {
+                self.cursor += 1;
+            } else if matches!(t.kind, TokenKind::Identifier | TokenKind::ModuleVar)
+                && t.value != "from"
+            {
                 alias = Some(t.value.clone());
                 self.cursor += 1;
             }
@@ -830,12 +864,28 @@ impl Builder {
             Some("from")
         ) {
             self.cursor += 1;
-            while let Some(t) = self.tokens.get(self.cursor) {
+            let line = self.line_breaks.partition_point(|&pos| pos < self.cursor);
+            let end = self
+                .line_breaks
+                .get(line)
+                .copied()
+                .unwrap_or(self.tokens.len());
+            while self.cursor < end {
+                let t = &self.tokens[self.cursor];
+                if t.kind == TokenKind::Eof {
+                    break;
+                }
                 if t.value == ";" {
                     self.cursor += 1;
                     break;
                 }
-                path.push_str(&t.value);
+                // Some tokens already carry an unquoted ModulePath. A
+                // multiline import list can instead leave a String here.
+                path.push_str(if t.kind == TokenKind::String {
+                    t.value.trim_matches('"')
+                } else {
+                    &t.value
+                });
                 self.cursor += 1;
             }
         }
@@ -1391,6 +1441,87 @@ mod tests {
         } else {
             panic!("expected struct");
         }
+    }
+
+    fn source_span(source: &str, span: Span) -> &str {
+        &source[span.start as usize..span.end as usize]
+    }
+
+    #[test]
+    fn named_import_without_semicolon_leaves_next_function_visible() {
+        let src = "// módulo 😀\r\nimport { name } from dependency   // note\r\nfunc void visible() {}\r\n";
+        let parsed = parse(src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let [AstNode::Use {
+            path,
+            items,
+            alias,
+            span,
+        }, AstNode::Function {
+            name,
+            span: function,
+            ..
+        }] = parsed.nodes.as_slice()
+        else {
+            panic!("expected import and function: {:?}", parsed.nodes);
+        };
+        assert_eq!(path, "dependency");
+        assert_eq!(items, &["name"]);
+        assert_eq!(alias, &None);
+        assert_eq!(source_span(src, *span), "import { name } from dependency");
+        assert_eq!(name, "visible");
+        assert_eq!(source_span(src, *function), "func void visible() {}");
+    }
+
+    #[test]
+    fn parses_multiline_named_alias_and_glob_imports_with_module_paths() {
+        let src = "import {\n a, b\n} from \"./relative/pkg\"\n\
+                   import tools from dependency\n\
+                   import * from std.io\n\
+                   use legacy from app::library;\n\
+                   let visible = 1\n";
+        let parsed = parse(src);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let [AstNode::Use {
+            path, items, span, ..
+        }, AstNode::Use {
+            path: aliased,
+            alias,
+            ..
+        }, AstNode::Use { path: glob, .. }, AstNode::Use {
+            path: legacy,
+            span: legacy_span,
+            ..
+        }, AstNode::Let { name, .. }] = parsed.nodes.as_slice()
+        else {
+            panic!("expected four imports and a binding: {:?}", parsed.nodes);
+        };
+        assert_eq!(path, "./relative/pkg");
+        assert_eq!(items, &["a", "b"]);
+        assert_eq!(
+            source_span(src, *span),
+            "import {\n a, b\n} from \"./relative/pkg\""
+        );
+        assert_eq!(aliased, "dependency");
+        assert_eq!(alias.as_deref(), Some("tools"));
+        assert_eq!(glob, "std.io");
+        assert_eq!(legacy, "app::library");
+        assert_eq!(
+            source_span(src, *legacy_span),
+            "use legacy from app::library;"
+        );
+        assert_eq!(name, "visible");
+    }
+
+    #[test]
+    fn terminal_import_excludes_synthetic_eof_from_path_and_span() {
+        let src = "import { x } from dependency";
+        let parsed = parse(src);
+        let [AstNode::Use { path, span, .. }] = parsed.nodes.as_slice() else {
+            panic!("expected import: {:?}", parsed.nodes);
+        };
+        assert_eq!(path, "dependency");
+        assert_eq!(source_span(src, *span), src);
     }
 
     #[test]

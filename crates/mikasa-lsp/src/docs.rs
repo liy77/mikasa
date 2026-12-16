@@ -10,6 +10,7 @@ use mikasa_syntax::{
 };
 use ropey::Rope;
 use std::{
+    borrow::Cow,
     ops::Range as ByteRange,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -72,6 +73,33 @@ impl Document {
     pub fn parsed_from(&self, tokens: &[Token]) -> &ParsedFile {
         self.parsed
             .get_or_init(|| mikasa_syntax::ast::parse_tokenized(self.source(), tokens.to_vec()))
+    }
+
+    /// Use the matched declaration span and walk only contiguous doc lines.
+    /// This avoids allocating a line table on every hover and cannot attach
+    /// a comment to a different function with a similar spelling.
+    pub fn preceding_doc_comment(&self, declaration: Span) -> Option<String> {
+        let line = self
+            .text
+            .try_byte_to_line(declaration.start as usize)
+            .ok()?;
+        let mut lines = self.text.lines_at(line);
+        let mut comments = Vec::new();
+        while let Some(previous) = lines.prev() {
+            let text = previous
+                .as_str()
+                .map_or_else(|| Cow::Owned(previous.to_string()), Cow::Borrowed);
+            let Some(comment) = text.trim_start().strip_prefix("///") else {
+                break;
+            };
+            comments.push(comment.trim().to_owned());
+        }
+        if comments.is_empty() {
+            None
+        } else {
+            comments.reverse();
+            Some(comments.join("\n"))
+        }
     }
 
     pub fn imports(&self) -> &[ImportRef] {
