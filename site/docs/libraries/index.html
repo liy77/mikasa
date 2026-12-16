@@ -56,7 +56,7 @@
       <p class="eyebrow">Libraries</p>
       <h1 id="libraries">Mikasa libraries</h1>
       <p class="lead">Import what you use. The available modules depend on the execution backend.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#imports">Imports</a> <a href="#vm-utilities">VM utilities</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#imports">Imports</a> <a href="#text">Text helpers</a> <a href="#vm-utilities">VM utilities</a></nav>
       <h2 id="imports">Import built-in or local modules</h2>
       <pre><code data-lang="mikasa">import { read_file } from mika
 
@@ -64,6 +64,8 @@ func main() {
     println(read_file("notes.txt"))
 }</code></pre>
       <p><code>mika</code> is the standard module name; you may see the older <code>cstd</code> name in existing code. Local imports can also include a source file with <code>import("other.mika")</code>. See the <a href="https://github.com/liy77/mikasa/tree/main/std">library source directory</a> for exact functions, or <a href="../interop/">the Rust guide</a> for external libraries. Filesystem and network functions are not available in Astra’s direct native subset.</p>
+      <h2 id="text">Split and trim text without guessing</h2>
+      <p>Import <code>split_once</code>, <code>split_words</code>, <code>strip_prefix</code>, and <code>strip_suffix</code> from <code>mika</code>. These helpers work in the Rust transpiler and the Astra VM. <code>split_once</code> returns an optional pair and splits at the first literal separator. <code>split_words</code> uses Unicode whitespace. The two <code>strip_*</code> helpers return <code>None</code> when the requested prefix or suffix is absent.</p>
       <h2 id="vm-utilities">Astra VM utilities</h2>
       <p>These are small Mikasa APIs, not full command-line reimplementations. They do not shell out or require the corresponding Unix tools. Use them with <code>astra run</code> or a VM artifact, not <code>--native</code>.</p>
       <div class="table-scroll"><table>

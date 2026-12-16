@@ -267,6 +267,12 @@ const CSTD_NATIVE: &[&str] = &[
     "args",
     // `std::env::var(...).unwrap_or_default()` — Result methods aren't walked yet.
     "env",
+    // Rust lifetime/iterator adapters; the VM implements the same string
+    // semantics directly without trying to interpret those adapter chains.
+    "split_once",
+    "split_words",
+    "strip_prefix",
+    "strip_suffix",
 ];
 
 pub enum LoadOutcome {

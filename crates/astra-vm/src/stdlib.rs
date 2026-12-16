@@ -293,6 +293,9 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
     // iterator chains the interpreter can't walk live here. Everything else is
     // `None` → resolved from the merged Mikasa source (single source of truth).
     let r = match name {
+        "split_once" | "split_words" | "strip_prefix" | "strip_suffix" => {
+            return Some(cstd_text(name, args, span));
+        }
         // `std::process::Command::new("sh").args(["-c", cmd]).output()`
         "run" => {
             let cmd = match arg_str(args, 0, span) {
@@ -551,6 +554,50 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
         _ => return None,
     };
     Some(Ok(r))
+}
+
+// Pure, literal text operations corresponding to std/cstd.mika. Do not
+// stringify non-text arguments; the Rust backend requires &str here too.
+fn cstd_text(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
+    let optional_string = |text: Option<&str>| {
+        text.map(|s| Value::some(Value::Str(s.to_owned())))
+            .unwrap_or_else(Value::none)
+    };
+    Ok(match (name, args) {
+        ("split_words", [Value::Str(text)]) => {
+            let words = text
+                .split_whitespace()
+                .map(|word| Value::Str(word.to_owned()))
+                .collect();
+            Value::Vec(std::rc::Rc::new(std::cell::RefCell::new(words)))
+        }
+        ("split_once", [Value::Str(text), Value::Str(sep)]) => text
+            .split_once(sep.as_str())
+            .map(|(first, rest)| {
+                Value::some(Value::Tuple(vec![
+                    Value::Str(first.to_owned()),
+                    Value::Str(rest.to_owned()),
+                ]))
+            })
+            .unwrap_or_else(Value::none),
+        ("strip_prefix", [Value::Str(text), Value::Str(prefix)]) => {
+            optional_string(text.strip_prefix(prefix.as_str()))
+        }
+        ("strip_suffix", [Value::Str(text), Value::Str(suffix)]) => {
+            optional_string(text.strip_suffix(suffix.as_str()))
+        }
+        _ => {
+            let expected = if name == "split_words" {
+                "one string"
+            } else {
+                "two strings"
+            };
+            return Err(RuntimeError::new(
+                format!("{name} expects {expected}"),
+                span,
+            ));
+        }
+    })
 }
 
 // ===========================================================================

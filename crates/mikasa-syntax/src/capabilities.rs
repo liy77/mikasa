@@ -514,7 +514,11 @@ fn imported(module: &str, name: &str) -> Option<u8> {
                 .into_iter()
                 .fold(0, |mask, cap| mask | cap as u8),
         ),
-        ("mika" | "cstd", "trim" | "split" | "join" | "to_int" | "to_float")
+        (
+            "mika" | "cstd",
+            "trim" | "split" | "join" | "split_once" | "split_words" | "strip_prefix"
+            | "strip_suffix" | "to_int" | "to_float",
+        )
         | (
             "json",
             "parse" | "stringify" | "pretty" | "minify" | "get" | "get_int" | "get_float"

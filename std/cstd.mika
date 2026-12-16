@@ -192,6 +192,27 @@ func String join(parts: Vec<String>, sep: &str) {
     return parts.join(sep)
 }
 
+// Split on the first literal separator, preserving empty fields. An empty
+// separator splits at the beginning. None means the separator was absent.
+func Option<(String, String)> split_once(s: &str, sep: &str) {
+    return s.split_once(sep).map(|parts| (parts.0.to_string(), parts.1.to_string()))
+}
+
+// Split on Unicode whitespace. Consecutive whitespace never yields empty
+// words. This is not shell tokenization and does not interpret quotes.
+func Vec<String> split_words(s: &str) {
+    return s.split_whitespace().map(|word| word.to_string()).collect()
+}
+
+// Remove exactly one literal prefix or suffix. Return None for no match.
+func Option<String> strip_prefix(s: &str, prefix: &str) {
+    return s.strip_prefix(prefix).map(|rest| rest.to_string())
+}
+
+func Option<String> strip_suffix(s: &str, suffix: &str) {
+    return s.strip_suffix(suffix).map(|rest| rest.to_string())
+}
+
 func Option<i64> to_int(s: &str) {
     return s.trim().parse::<i64>().ok()
 }
