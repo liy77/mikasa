@@ -14,7 +14,8 @@
   --primary-hover: #591528;
   --backend-rust: #75462e;
   --backend-vm: #425f3a;
-  --brand-image: normal;
+  --brand-frame-radius: 0;
+  --brand-hero-bottom: -0.65rem;
   --brand-blend: multiply;
   --console-shadow: 0 0.5rem 1.5rem rgba(33, 29, 28, 0.12);
   --dark: #1d1719;
@@ -57,7 +58,8 @@
   --primary-hover: #ffd5dd;
   --backend-rust: #eac4a5;
   --backend-vm: #c5daa9;
-  --brand-image: url('./mikasa-mark.svg');
+  --brand-frame-radius: 50%;
+  --brand-hero-bottom: 0.45rem;
   --brand-blend: normal;
   --console-shadow: none;
 }
@@ -79,7 +81,8 @@
     --primary-hover: #ffd5dd;
     --backend-rust: #eac4a5;
     --backend-vm: #c5daa9;
-    --brand-image: url('./mikasa-mark.svg');
+    --brand-frame-radius: 50%;
+    --brand-hero-bottom: 0.45rem;
     --brand-blend: normal;
     --console-shadow: none;
   }
@@ -165,8 +168,9 @@ pre { max-inline-size: 100%; overflow: auto; tab-size: 4; }
   line-height: 1;
 }
 
+/* Keep the original bird art in every theme; the dark theme only frames it. */
 .brand img, .sample-mast img {
-  content: var(--brand-image);
+  border-radius: var(--brand-frame-radius);
   mix-blend-mode: var(--brand-blend);
 }
 
@@ -336,11 +340,10 @@ pre { max-inline-size: 100%; overflow: auto; tab-size: 4; }
 .sample-mast img {
   position: absolute;
   inset-inline-end: -0.35rem;
-  inset-block-end: -0.65rem;
+  inset-block-end: var(--brand-hero-bottom);
   z-index: 1;
   inline-size: clamp(5.4rem, 11vw, 8rem);
   pointer-events: none;
-  transform: rotate(-6deg);
 }
 
 .console {
