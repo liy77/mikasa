@@ -52,3 +52,6 @@ astra-gui/mocida_crash_*.log
 # Local sibling checkouts (not part of mikasa)
 mocida
 mocida-rs
+
+# Staged GitHub Pages artifact
+/site/dist/

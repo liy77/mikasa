@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Write declarative user interfaces and preview them with a Mocida host.">
+  <title>MocidaUI | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/mocidaui/">
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <link rel="stylesheet" href="../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="../../docs/">Docs</a>
+        <a href="../../#examples">Examples</a>
+        <a href="../../docs/agents/">AI agents</a>
+      </nav>
+      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentation</p>
+      <nav aria-label="Documentation">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Install &amp; quickstart</a>
+          <a href="../../docs/language/">Language</a>
+          <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/" aria-current="page">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../../">Home</a></li>
+          <li><a href="../../docs/">Docs</a></li>
+          <li aria-current="page">MocidaUI</li>
+        </ol>
+      </nav>
+      <p class="eyebrow">User interfaces</p>
+      <h1 id="mocidaui">MocidaUI</h1>
+      <p class="lead">Build declarative views with Mikasa expressions. MocidaUI is the UI format; it needs a compatible host for rendering.</p>
+      <nav class="docs-toc" aria-label="On this page"><a href="#counter">Counter example</a> <a href="#host">Preview and build</a> <a href="#editor">MUI editor support</a></nav>
+      <h2 id="counter">Define a reactive view</h2>
+      <p>Use <code>.mui</code> for a standalone UI document. A <code>.mika</code> file containing a <code>view</code> or <code>App()</code> can also be recognized as MocidaUI by the CLI. If supplied, <code>App()</code> configures the window; a <code>view</code> declares the widget tree.</p>
+      <pre><code>view Counter(start: int = 0) {
+    mut count = signal(start)
+    Stack(orientation: vertical, gap: 8, padding: 16) {
+        Text("Count: ${count}")
+        Button("+", onClick: { count = count + 1 })
+    }
+}</code></pre>
+      <p>A <code>signal</code> holds reactive state. A handler updates that state, and text that reads it can update. The <a href="https://github.com/liy77/mikasa/blob/main/examples/mui/counter/counter.mui">complete counter example</a> also uses a conditional child and a second button.</p>
+      <h2 id="host">Preview or build with a Mocida host</h2>
+      <pre><code>mikasa check examples/mui/counter/counter.mui
+mikasa run examples/mui/counter/counter.mui
+mikasa build --release examples/mui/counter/counter.mui</code></pre>
+      <p><code>check</code> verifies the source without rendering. For a preview, <code>mikasa run</code> looks for a suitable <code>mui-dev</code> host; set <code>MUI_DEV_BIN</code> to an executable if discovery does not find one. The release build generates Rust code and requires the Mocida/Rust build dependencies. The SDK command alone does not supply a renderer or a graphics runtime.</p>
+      <p>Separately, when running a UI document, <code>astra run</code> can hand it off to an installed Astra GUI host. Set <code>ASTRA_GUI_BIN</code> to the host path when needed. The experimental <code>astra build --native</code> path is not a MocidaUI compiler.</p>
+      <h2 id="editor">Edit MocidaUI in VS Code</h2>
+      <p>The <a href="https://github.com/liy77/mikasa/tree/main/editors/vscode-mui">MUI extension</a> provides syntax highlighting, widget and prop completion, hover, diagnostics, and color swatches. Try it with <code>hello.mui</code>, <code>counter.mui</code>, or one of the <a href="https://github.com/liy77/mikasa/tree/main/examples/mui">included UI examples</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

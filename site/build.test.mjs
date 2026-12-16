@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'mikasa-site-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'assets'));
+  await mkdir(join(dir, 'docs'));
+  await mkdir(join(dir, 'out'));
+  await cp(new URL('./build.mjs', import.meta.url), join(dir, 'build.mjs'));
+  await writeFile(join(dir, 'assets', 'site.css'), 'main { display: block; }');
+  await writeFile(join(dir, 'index.html'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
+  await writeFile(join(dir, '404.html'), '<a href="/mikasa/">Home</a>');
+  await writeFile(join(dir, 'docs', 'index.html'), '<main id="start"><a href="../">Home</a></main>');
+  await writeFile(join(dir, 'out', 'legacy.html'), 'Do not publish legacy output');
+  return dir;
+}
+
+const run = (dir, ...args) => spawnSync(process.execPath, [join(dir, 'build.mjs'), ...args], { encoding: 'utf8' });
+
+test('stages a project-subpath website without old generated files', async t => {
+  const dir = await fixture(t);
+  const out = join(dir, 'dist test');
+  const result = run(dir, '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Validated 3 HTML pages and 4 internal links/);
+  assert.equal(await readFile(join(out, '.nojekyll'), 'utf8'), '');
+  assert.match(await readFile(join(out, 'sitemap.xml'), 'utf8'), /https:\/\/liy77\.github\.io\/mikasa\/docs\//);
+  await assert.rejects(readFile(join(out, 'out', 'legacy.html')), { code: 'ENOENT' });
+  const second = run(dir, '--out', out);
+  assert.notEqual(second.status, 0);
+  assert.equal(await readFile(join(out, 'index.html'), 'utf8'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
+});
+
+test('fails on links outside the Pages project and on missing fragments', async t => {
+  const dir = await fixture(t);
+  await writeFile(join(dir, 'index.html'), '<a href="/docs/">Outside</a><a href="docs/#gone">Missing</a>');
+  const result = run(dir, '--check');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /escapes the \/mikasa\/ project path/);
+  assert.match(result.stderr, /missing page anchor/);
+});

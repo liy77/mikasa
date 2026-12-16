@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Call supported Rust and Cargo libraries from Mikasa or Astra.">
+  <title>Rust &amp; Cargo | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/interop/">
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <link rel="stylesheet" href="../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="../../docs/">Docs</a>
+        <a href="../../#examples">Examples</a>
+        <a href="../../docs/agents/">AI agents</a>
+      </nav>
+      <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentation</p>
+      <nav aria-label="Documentation">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Install &amp; quickstart</a>
+          <a href="../../docs/language/">Language</a>
+          <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/" aria-current="page">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../../">Home</a></li>
+          <li><a href="../../docs/">Docs</a></li>
+          <li aria-current="page">Rust &amp; Cargo</li>
+        </ol>
+      </nav>
+      <p class="eyebrow">Interoperability</p>
+      <h1 id="interop">Call Rust from Mikasa</h1>
+      <p class="lead">The Rust backend links Rust code natively. The Astra VM uses a WebAssembly bridge. Astra’s direct native emitter supports neither bridge.</p>
+      <nav class="docs-toc" aria-label="On this page"><a href="#rust-file">Rust files</a> <a href="#cargo-package">Cargo packages</a> <a href="#artifacts">Packaged Wasm</a></nav>
+      <h2 id="rust-file">Import a Rust source file</h2>
+      <pre><code>import { add, fib } from mathwasm
+
+func main() {
+    println(add(20, 22))
+    println(fib(10))
+}</code></pre>
+      <p>The <a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/rust-interop-wasm">standalone Rust example</a> imports a neighboring <code>mathwasm.rs</code>. Astra compiles supported exports for <code>wasm32-unknown-unknown</code>. Install Rust, then add that target with <code>rustup target add wasm32-unknown-unknown</code>.</p>
+      <pre><code>astra run examples/mikasa/rust-interop-wasm/main.mika</code></pre>
+      <p>The example prints <code>42</code> and <code>55</code> with labels. This standalone import example is for Astra VM; use the local Cargo package form below for a shared Rust-backend and VM path. The standalone bridge can automatically wrap supported <code>pub fn</code> types, including fixed-width scalar types and some strings, vectors, and option/result combinations. It does not bridge arbitrary structs, traits, or Rust types.</p>
+      <h2 id="cargo-package">Import a local Cargo package</h2>
+      <pre><code>import { score, total } from "./bridge"
+
+println(score(6))
+println(total(6, 7))</code></pre>
+      <p>The path is relative to the importing source file. A package needs a real <code>Cargo.toml</code> with a library target, not just a virtual workspace. For both Rust linking and the VM bridge, set the library’s crate types to <code>["rlib", "cdylib"]</code>. For Astra, export matching Wasm symbols with a supported scalar ABI. This Cargo bridge does not auto-wrap strings, references, collections, or structs.</p>
+      <p>Use a valid <code>Cargo.lock</code>, install the Wasm Rust target, and make all dependencies available locally. Astra builds the selected library with <code>--offline --locked</code>; it neither downloads dependencies nor updates the lockfile. A library needing WASI or other host imports is not supported in Astra.</p>
+      <p class="callout">Cargo may run build scripts and procedural macros on your machine even offline. Only compile packages and dependencies you trust.</p>
+      <p>From the Mikasa checkout, the <a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/rust-interop-cargo">Cargo package example</a> prints <code>42</code> and <code>91</code>:</p>
+      <pre><code>astra run examples/mikasa/rust-interop-cargo/main.mika
+astra build examples/mikasa/rust-interop-cargo/main.mika -o score.ast
+astra run score.ast</code></pre>
+      <p>To use the Rust backend, place the same <code>main.mika</code> and <code>bridge/</code> next to a project’s <code>properties.kson</code> (created with <code>mikasa init</code> for a new project), then run <code>mikasa run main.mika</code> with Cargo on <code>PATH</code>. This links a native Rust library instead of running the Wasm bridge.</p>
+      <h2 id="artifacts">Run packaged Wasm without a Rust build</h2>
+      <p>An <code>.ast</code> with embedded Wasm contains the bridge built at packaging time. Running that artifact needs Astra, but not the original Rust source or a Rust toolchain. See the <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-cargo-bridge.md">Cargo bridge guide</a> for ABI details.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

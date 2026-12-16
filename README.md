@@ -6,6 +6,8 @@ Mikasa is a programming language with concise, Rust-inspired syntax. Use
 **`mikasa`** to transpile to Rust or **`astra`** to interpret a program,
 package it for the VM, or compile a supported subset directly to machine code.
 
+[Website and documentation](https://liy77.github.io/mikasa/) · [Agent skills](./skills/)
+
 ## Install
 
 Download the `mikasa` and `astra` binaries for your OS from
@@ -160,6 +162,17 @@ See the [architecture guide](./docs/architecture.md) for subsystem boundaries.
 | `crates/mikasa-lsp/`, `editors/` | Language server and editor integrations |
 | `crates/mui-*/`, `astra-gui/`, `installer-gui/` | MocidaUI tooling and GUI frontends |
 | `std/`, `examples/`, `docs/` | Bundled libraries, runnable samples, and guides |
+
+## Agent skills
+
+From a checkout, run the installer with Node.js 20 or later:
+
+```sh
+node scripts/install-skills.mjs --agent codex
+```
+
+Choose another agent, list the available skills, or install them for your user
+account using the options in the [skills guide](./skills/README.md).
 
 ## Contributing
 

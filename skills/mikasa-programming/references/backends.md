@@ -47,7 +47,9 @@ not load Rust, Cargo, Wasm, or the MocidaUI host.
 ## Rust interoperability
 
 - `mikasa` can lower supported Rust file imports and link a local Cargo library
-  as a Rust dependency. It is not the Astra Wasm bridge.
+  as a Rust dependency. Prefer the explicit Cargo directory form for projects
+  meant to work with both Mikasa and Astra; a standalone Rust import verified
+  in Astra is not a guarantee that the same form works in the Rust backend.
 - Astra VM can build an explicitly imported local `.rs` into Wasm. An explicit
   directory import such as `import { score } from "./bridge"` opts into the
   Cargo-package bridge if that folder declares a library package. In a shared
