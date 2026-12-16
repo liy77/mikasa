@@ -1,7 +1,7 @@
-//! Terminal styling for cforge — the Rust counterpart of `scripts/_pretty.py`,
-//! so the compiler's output shares the look of the Python tooling: a mikasa
-//! accent, box-drawn banner, `✔ / ✗ / ▸ / ·` status glyphs, and a spinner for
-//! long-running steps. Everything degrades to plain ASCII when stdout isn't a
+//! Terminal styling shared by the Mikasa CLI: a branded accent,
+//! box-drawn banner, status glyphs, and a spinner for long-running steps.
+//!
+//! Output degrades to plain ASCII when stdout is not a
 //! TTY or `NO_COLOR` is set.
 
 use std::collections::BTreeMap;
@@ -41,7 +41,7 @@ pub fn is_tty() -> bool {
 }
 
 fn unicode() -> bool {
-    // Best-effort: assume UTF-8 on a TTY; cforge already prints emoji elsewhere.
+    // Best-effort: assume UTF-8 on a TTY; mikasa already prints emoji elsewhere.
     std::io::stdout().is_terminal()
 }
 
@@ -328,7 +328,7 @@ impl Drop for Spinner {
 
 /// Shared state for [`BuildProgress`], updated by cargo stdout/stderr reader threads.
 #[derive(Default)]
-pub struct BuildProgressState {
+pub(crate) struct BuildProgressState {
     pub done: usize,
     pub total: Option<usize>,
     pub started: usize,
@@ -340,33 +340,32 @@ pub struct BuildProgressState {
 
 /// Animated cargo build progress bar + spinner + active crate list + elapsed timer.
 /// Falls back to concise discrete log lines when stdout is not a TTY.
-pub struct BuildProgress {
-    stop: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-    state: Arc<Mutex<BuildProgressState>>,
+pub(crate) struct BuildProgress {
+    animation: Option<BuildAnimation>,
     started_at: std::time::Instant,
-    animated: bool,
+}
+
+struct BuildAnimation {
+    stop: Arc<AtomicBool>,
+    handle: JoinHandle<()>,
+    state: Arc<Mutex<BuildProgressState>>,
 }
 
 impl BuildProgress {
-    pub fn start(initial_status: &str) -> Self {
-        let animated = color();
+    pub(crate) fn start(initial_status: &str, animated: bool) -> Self {
         let started_at = std::time::Instant::now();
-        let state = Arc::new(Mutex::new(BuildProgressState {
-            status: initial_status.to_string(),
-            ..Default::default()
-        }));
-
         if !animated {
             step(initial_status);
             return Self {
-                stop: Arc::new(AtomicBool::new(true)),
-                handle: None,
-                state,
+                animation: None,
                 started_at,
-                animated,
             };
         }
+
+        let state = Arc::new(Mutex::new(BuildProgressState {
+            status: initial_status.to_owned(),
+            ..Default::default()
+        }));
 
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = stop.clone();
@@ -389,28 +388,23 @@ impl BuildProgress {
         });
 
         Self {
-            stop,
-            handle: Some(handle),
-            state,
+            animation: Some(BuildAnimation {
+                stop,
+                handle,
+                state,
+            }),
             started_at,
-            animated,
         }
     }
 
-    pub fn state_handle(&self) -> Arc<Mutex<BuildProgressState>> {
-        self.state.clone()
-    }
-
-    pub fn is_animated(&self) -> bool {
-        self.animated
+    pub(crate) fn state_handle(&self) -> Option<Arc<Mutex<BuildProgressState>>> {
+        self.animation.as_ref().map(|a| a.state.clone())
     }
 
     fn stop_thread(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
-        if self.animated {
+        if let Some(animation) = self.animation.take() {
+            animation.stop.store(true, Ordering::Relaxed);
+            let _ = animation.handle.join();
             print!("\r\x1b[2K");
             let _ = std::io::stdout().flush();
         }
@@ -431,9 +425,7 @@ impl BuildProgress {
 
 impl Drop for BuildProgress {
     fn drop(&mut self) {
-        if self.handle.is_some() {
-            self.stop_thread();
-        }
+        self.stop_thread();
     }
 }
 

@@ -1,5 +1,5 @@
 //! Explicit local Cargo packages are ordinary Rust path dependencies in
-//! CForge. No Cargo process is started during import discovery.
+//! the Rust transpiler. No Cargo process is started during import discovery.
 #![forbid(unsafe_code)]
 
 use mikasa_syntax::tokenizer::{kind::TokenKind, tokenizer::Tokenizer};

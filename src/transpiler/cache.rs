@@ -1,6 +1,6 @@
-//! Multi-layer cache system for CForge:
+//! Transpiler and registry caches for Mikasa:
 //!   1. Global package registry cache (`~/.mikasa/cache/registry.json`) — caches
-//!      resolved crates.io versions so `cforge install` / `generate_toml` never
+//!      resolved crates.io versions so `mikasa install` / `generate_toml` never
 //!      re-queries the network for recently resolved packages.
 //!   2. Incremental `.crs` transpilation cache (`<dist>/.cforge_cache.json`) —
 //!      hashes `.crs` source + compiler version and skips tokenization, parsing,
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
-use crate::cforge::pretty;
+use crate::transpiler::diagnostics::pretty;
 
 /// TTL for cached crates.io version lookups (24 hours).
 const REGISTRY_TTL_SECS: u64 = 86_400;
@@ -193,7 +193,7 @@ impl RegistryCache {
     }
 }
 
-/// CLI handler for `cforge cache [status|clean]`.
+/// CLI handler for `mikasa cache [status|clean]`.
 pub fn handle_cache_command(action: Option<&str>, output_dir: Option<&str>) {
     let out = output_dir.unwrap_or("./dist");
     match action.unwrap_or("status") {
@@ -208,7 +208,7 @@ pub fn handle_cache_command(action: Option<&str>, output_dir: Option<&str>) {
                 removed += 1;
             }
             pretty::ok(&format!(
-                "Cleared CForge caches ({} cache file(s) removed)",
+                "Cleared Mikasa caches ({} cache file(s) removed)",
                 removed
             ));
         }
@@ -220,7 +220,7 @@ pub fn handle_cache_command(action: Option<&str>, output_dir: Option<&str>) {
                 .and_then(|s| serde_json::from_str::<TranspileCache>(&s).ok())
                 .map(|c| c.entries.len())
                 .unwrap_or(0);
-            pretty::head("CForge Cache Status");
+            pretty::head("Mikasa Cache Status");
             println!(
                 "  {} {} ({} cached packages)",
                 "Registry cache:".bold(),

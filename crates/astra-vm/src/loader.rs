@@ -435,13 +435,7 @@ fn collect_configured(
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
     let mut rs_imports: Vec<RsImport> = Vec::new();
-    collect(
-        items,
-        base,
-        &mut merged,
-        visited,
-        Some(&mut rs_imports),
-    )?;
+    collect(items, base, &mut merged, visited, Some(&mut rs_imports))?;
     let program = Program {
         items: merged,
         errors: Vec::new(),

@@ -1,15 +1,22 @@
 # Changelog
 
-All notable changes to Mikasa / cforge. Versions follow the project's
+All notable changes to Mikasa and Astra. Versions follow the project's
 CalVer scheme (`0.YY.M`, stamped from the build date).
 
 ## [Unreleased]
 
+### Changed
+- Moved the Rust backend to `src/transpiler/` and grouped its build, source, package, diagnostics and UI code by responsibility.
+- Non-interactive builds no longer track animation-only Cargo progress data.
+- Development artifacts and the installer use the `mikasa` binary name. Historical release aliases remain supported.
+- Removed checked-in generated Rust output. Rebuild it locally when needed.
+
+
 ### Added
-- **`cforge update`** — downloads the newest `nightly*` release of
+- **`mikasa update`** — downloads the newest `nightly*` release of
   `liy77/mikasa` whose asset matches this OS (`apple`/`darwin`,
-  `windows`, `linux`) and replaces the running `cforge` binary.
-- **`cforge format`** — a pretty-printer for MUI (`.mui` / `.crm`) files. Tokenizes
+  `windows`, `linux`) and replaces the running `mikasa` binary.
+- **`mikasa format`** — a pretty-printer for MUI (`.mui` / `.crm`) files. Tokenizes
   the source (keeping comments + strings verbatim), builds a shallow node tree and
   re-emits it with a **fit-or-break** rule: an element call `Name(prop: v, …)` that
   fits in 100 cols stays on one line, otherwise every argument breaks onto its own
@@ -19,11 +26,11 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
   string literals are reproduced byte-for-byte and the output is idempotent. Works
   on a file or a directory (recurses, skipping `dist`/`target`/`.git`); `--check`
   reports files that would change (exit 1) without writing, `--stdout` prints the
-  result. Implementation: `src/cforge/mui_fmt.rs`.
-- **`cforge build <file>`** — a friendly alias for `cforge -c -i <file>`. Accepts
+  result. Implementation: `src/transpiler/ui/format.rs`.
+- **`mikasa build <file>`** — a friendly alias for `mikasa -c -i <file>`. Accepts
   the same flags (`--release`, `--clean`, `--bundle`, `--output`, `--target`,
-  `--verbose`), so `cforge build app.mui --release --clean` behaves exactly like
-  `cforge -c -i app.mui -r --clean`. The original `-c -i` form is unchanged.
+  `--verbose`), so `mikasa build app.mui --release --clean` behaves exactly like
+  `mikasa -c -i app.mui -r --clean`. The original `-c -i` form is unchanged.
 - **Mikasa: optional return-type sugar** — `func Type? name(...)` lowers to
   `-> Option<Type>` (the tokenizer folds the trailing `?` into the return-type
   token, so `convert_type` resolves it).
@@ -104,9 +111,9 @@ top of the mocida toolkit.
 - **`cforge` compiler** with `run` (transpile + build + run) and `-c`/`--compile`
   (emit Rust), plus the bundled `cstd` standard library.
 - **MUI front-end** (`crates/mui-syntax`, `mui-codegen`, `mui-lsp`):
-  - `cforge run x.mui` / `.crm` renders a declarative UI live via the `mui-dev`
+  - `mikasa run x.mui` / `.crm` renders a declarative UI live via the `mui-dev`
     host (no transpile).
-  - `cforge -c [-r] x.mui` lowers the component AST to a self-contained Rust
+  - `mikasa -c [-r] x.mui` lowers the component AST to a self-contained Rust
     crate (`mui-codegen`), optionally building a native binary; `-b` embeds the
     `app.bundle` assets for a single-file executable.
 - **MUI components**: reactive `counter`, `onKeyInput` keyboard handling,

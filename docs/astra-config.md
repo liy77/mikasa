@@ -71,7 +71,7 @@ e à checagem do backend.
 
 ```sh
 cargo test --locked -p mikasa-syntax -p astra-vm -p mikasa-lsp
-cargo test --locked -p mikasa --test cforge_config
+cargo test --locked -p mikasa --test transpiler_config
 cargo run --release --locked -p astra-vm --example native_owned_bench
 ```
 

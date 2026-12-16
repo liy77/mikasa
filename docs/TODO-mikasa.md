@@ -1,6 +1,6 @@
 # Mikasa — TODO
 
-> Backlog do **transpilador** (`mikasa` / `cforge`), sintaxe, LSP e bridge Rust.
+> Backlog do **transpilador** (`mikasa`), sintaxe, LSP e bridge Rust.
 > Atualizado: 2026-11-23.
 >
 > Índice geral: [`TODO.md`](./TODO.md) · Astra: [`TODO-astra.md`](./TODO-astra.md)

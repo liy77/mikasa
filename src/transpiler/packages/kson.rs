@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::{exit, Command};
 use std::{env, fs};
 
-use crate::cforge::MIKASA_PATH;
+use crate::transpiler::MIKASA_PATH;
 
 /// Locate the lson binary, building it from lson-src/ if necessary.
 ///
@@ -90,7 +90,7 @@ fn find_lson_binary() -> PathBuf {
 ///
 /// Mikasa-specific shorthand inside strings (`"path:../foo"`,
 /// `"0.31 [derive]"`) is applied after the toolkit parse so `properties.kson`
-/// still lowers to the objects [`crate::cforge::properties`] expects.
+/// still lowers to the objects [`crate::transpiler::packages::properties`] expects.
 pub fn parse_native_kson(text: &str) -> Option<Value> {
     let doc = lson::parse_str(text).ok()?;
     let resolved = lson::resolve(&doc, |name| env::var(name).ok()).ok()?;

@@ -3,19 +3,7 @@ use once_cell::sync::Lazy;
 use serde_json::Value;
 use std::path::Path;
 
-use crate::{
-    cargo,
-    cforge::{fetch::check_version_exists, vprint},
-};
-
-#[derive(Clone)]
-pub enum PropertyKind {
-    String,
-    Number,
-    Boolean,
-    Array,
-    Object,
-}
+use crate::{cargo, transpiler::packages::registry::check_version_exists, vprint};
 
 macro_rules! validate {
     ($struct: expr, $field: ident, $to_validate: expr) => {
@@ -96,10 +84,10 @@ fn normalize_dep_path_in_dir(raw_path: &str, base_dir: &Path) -> String {
     // If target is a pure Mikasa package (has `properties.kson` and no `Cargo.toml`),
     // ensure it is transpiled and point Cargo to its `dist/rust` directory.
     let target = if canon.join("properties.kson").exists() && !canon.join("Cargo.toml").exists() {
-        if let Err(e) = crate::cforge::ensure_mikasa_dep_built(&canon) {
+        if let Err(e) = crate::transpiler::source::ensure_mikasa_dep_built(&canon) {
             // Never let Cargo silently reuse a stale dependency generated
             // earlier for another OS after its current source failed.
-            crate::cforge::pretty::fail(&e);
+            crate::transpiler::diagnostics::pretty::fail(&e);
             std::process::exit(1);
         }
         canon.join("dist").join("rust")
@@ -431,12 +419,7 @@ impl<'a> Properties<'a> {
         properties
     }
 
-    pub async fn add_dependency(&mut self, name: &str, version: &str) {
-        self.add_dependency_with_features(name, version, Vec::new())
-            .await;
-    }
-
-    /// Like [`add_dependency`], but with Cargo features (e.g. serde `derive`).
+    /// Add a dependency with Cargo features (e.g. serde `derive`).
     pub async fn add_dependency_with_features(
         &mut self,
         name: &str,

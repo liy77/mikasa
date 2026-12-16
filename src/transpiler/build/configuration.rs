@@ -281,7 +281,7 @@ fn probe_rustc(triple: Option<&str>, build_dir: &Path) -> Result<TargetFacts, St
 pub(crate) fn source_file(
     target: &RustTarget,
     path: &Path,
-    cargo_imports: &mut super::interop::CargoImports,
+    cargo_imports: &mut crate::transpiler::source::interop::CargoImports,
 ) -> Result<String, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     match source_text(target, path, &source, cargo_imports)? {
@@ -294,7 +294,7 @@ pub(crate) fn source_text<'a>(
     target: &RustTarget,
     path: &Path,
     source: &'a str,
-    cargo_imports: &mut super::interop::CargoImports,
+    cargo_imports: &mut crate::transpiler::source::interop::CargoImports,
 ) -> Result<Cow<'a, str>, String> {
     let selected = prepare_file(target, path, source, cargo_imports)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
@@ -321,7 +321,7 @@ fn prepare_file<'a>(
     target: &RustTarget,
     file: &Path,
     source: &'a str,
-    cargo_imports: &mut super::interop::CargoImports,
+    cargo_imports: &mut crate::transpiler::source::interop::CargoImports,
 ) -> Result<Cow<'a, str>, String> {
     match target.select_mikasa(file, source)? {
         Cow::Borrowed(source) => cargo_imports.rewrite(file, source),

@@ -25,7 +25,11 @@ pub fn prereqs_quick() -> QuickInfo {
 
     let (default_local_dir, default_global_dir) = default_install_dirs();
 
-    QuickInfo { detected_source, default_local_dir, default_global_dir }
+    QuickInfo {
+        detected_source,
+        default_local_dir,
+        default_global_dir,
+    }
 }
 
 /// Slower probe (~100–500 ms): checks `cargo` presence + admin rights.
@@ -42,13 +46,13 @@ pub fn prereqs_check() -> CheckInfo {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
     });
 
-    let admin_handle = thread::spawn(|| is_elevated());
+    let admin_handle = thread::spawn(is_elevated);
 
     let cargo_ver = cargo_handle.join().ok().flatten();
-    let is_admin  = admin_handle.join().unwrap_or(false);
+    let is_admin = admin_handle.join().unwrap_or(false);
 
     CheckInfo {
-        has_cargo:     cargo_ver.is_some(),
+        has_cargo: cargo_ver.is_some(),
         cargo_version: cargo_ver.unwrap_or_else(|| "not found".into()),
         is_admin,
     }
@@ -59,10 +63,11 @@ pub fn prereqs_check() -> CheckInfo {
 pub fn install_mikasa(
     source_dir: &str,
     install_dir: &str,
-    global: bool,
+    _global: bool,
     log: impl Fn(&str, &str),
 ) -> Result<(), String> {
-    let src  = Path::new(source_dir);
+    let src = std::fs::canonicalize(source_dir)
+        .map_err(|e| format!("Cannot open source directory {source_dir}: {e}"))?;
     let dest = Path::new(install_dir);
 
     // ── Validar fonte ─────────────────────────────────────────────────────
@@ -89,13 +94,35 @@ pub fn install_mikasa(
     log("ok", "Created install directories");
 
     // ── Build ─────────────────────────────────────────────────────────────
-    log("step", "Building cforge in release mode (this can take a while)…");
-    let exe_name = if cfg!(windows) { "cforge.exe" } else { "cforge" };
-    let _ = std::fs::remove_file(src.join("target/release").join(exe_name));
+    log(
+        "step",
+        "Building Mikasa in release mode (this can take a while)…",
+    );
+    let exe_name = if cfg!(windows) {
+        "mikasa.exe"
+    } else {
+        "mikasa"
+    };
+    let lson_name = if cfg!(windows) { "lson.exe" } else { "lson" };
+    let target_dir = src.join("target");
 
     let build = Command::new("cargo")
-        .args(["build", "--release"])
-        .current_dir(src)
+        .args([
+            "build",
+            "--locked",
+            "--release",
+            "-p",
+            "mikasa",
+            "-p",
+            "lson",
+            "--bin",
+            "mikasa",
+            "--bin",
+            "lson",
+            "--target-dir",
+        ])
+        .arg(&target_dir)
+        .current_dir(&src)
         .output()
         .map_err(|e| format!("Failed to run cargo build: {e}"))?;
 
@@ -106,7 +133,8 @@ pub fn install_mikasa(
     log("ok", "Build successful");
 
     // ── Copiar arquivos ───────────────────────────────────────────────────
-    let built_exe = src.join("target/release").join(exe_name);
+    let release_dir = target_dir.join("release");
+    let built_exe = release_dir.join(exe_name);
     std::fs::copy(&built_exe, bin_dir.join(exe_name))
         .map_err(|e| format!("Failed to copy {exe_name}: {e}"))?;
     log("ok", &format!("Installed {exe_name}"));
@@ -115,11 +143,16 @@ pub fn install_mikasa(
         .map_err(|e| format!("Failed to copy Cargo.toml: {e}"))?;
     log("ok", "Copied Cargo.toml");
 
-    for dir in ["std", "lson"] {
-        copy_dir_all(src.join(dir), dest.join(dir))
-            .map_err(|e| format!("Failed to copy {dir}/: {e}"))?;
-        log("ok", &format!("Copied {dir}/"));
-    }
+    copy_dir_all(src.join("std"), dest.join("std"))
+        .map_err(|e| format!("Failed to copy std/: {e}"))?;
+    log("ok", "Copied std/");
+
+    let lson_dir = dest.join("lson");
+    std::fs::create_dir_all(&lson_dir)
+        .map_err(|e| format!("Cannot create {}: {e}", lson_dir.display()))?;
+    std::fs::copy(release_dir.join(lson_name), lson_dir.join(lson_name))
+        .map_err(|e| format!("Failed to copy {lson_name}: {e}"))?;
+    log("ok", "Copied lson/");
 
     for file in ["uninstall.py", "uninstall.bat"] {
         let p = src.join("scripts").join(file);
@@ -132,10 +165,13 @@ pub fn install_mikasa(
 
     // ── PATH / Registro (Windows) ─────────────────────────────────────────
     #[cfg(windows)]
-    setup_windows_path(dest, global, &log)?;
+    setup_windows_path(dest, _global, &log)?;
 
     log("step", "Installation complete!");
-    log("info", "Restart your terminal so the new PATH/MIKASA_PATH take effect.");
+    log(
+        "info",
+        "Restart your terminal so the new PATH/MIKASA_PATH take effect.",
+    );
     Ok(())
 }
 
@@ -183,7 +219,10 @@ pub fn list_dirs(partial: &str) -> Vec<String> {
 fn detect_mikasa_source() -> Option<PathBuf> {
     let mut dir = std::env::current_dir().ok()?;
     for _ in 0..6 {
-        if dir.join("Cargo.toml").exists() && dir.join("src/cforge").exists() {
+        if dir.join("Cargo.toml").is_file()
+            && dir.join("src/main.rs").is_file()
+            && dir.join("crates/mikasa-parser/Cargo.toml").is_file()
+        {
             return Some(dir);
         }
         dir = dir.parent()?.to_owned();
@@ -261,10 +300,14 @@ fn setup_windows_path(dest: &Path, global: bool, log: &impl Fn(&str, &str)) -> R
     // MIKASA_PATH — a plain absolute path, so REG_SZ (matches scripts/install.py).
     Command::new("reg")
         .args([
-            "add", &env_key,
-            "/v", "MIKASA_PATH",
-            "/t", "REG_SZ",
-            "/d", &dest_str,
+            "add",
+            &env_key,
+            "/v",
+            "MIKASA_PATH",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &dest_str,
             "/f",
         ])
         .creation_flags(0x08000000)
@@ -304,17 +347,27 @@ fn setup_windows_path(dest: &Path, global: bool, log: &impl Fn(&str, &str)) -> R
     } else {
         Command::new("reg")
             .args([
-                "add", &env_key,
-                "/v", "Path",
-                "/t", "REG_EXPAND_SZ",
-                "/d", &new_path,
+                "add",
+                &env_key,
+                "/v",
+                "Path",
+                "/t",
+                "REG_EXPAND_SZ",
+                "/d",
+                &new_path,
                 "/f",
             ])
             .creation_flags(0x08000000)
             .output()
             .map_err(|e| format!("reg add Path failed: {e}"))?;
         if marker_count > 1 {
-            log("ok", &format!("Added {marker} to PATH (removed {} duplicate(s))", marker_count - 1));
+            log(
+                "ok",
+                &format!(
+                    "Added {marker} to PATH (removed {} duplicate(s))",
+                    marker_count - 1
+                ),
+            );
         } else {
             log("ok", &format!("Added {marker} to PATH"));
         }
@@ -381,7 +434,10 @@ fn broadcast_env_change() {
     const HWND_BROADCAST: isize = 0xFFFF;
     const WM_SETTINGCHANGE: u32 = 0x001A;
     const SMTO_ABORTIFHUNG: u32 = 0x0002;
-    let env: Vec<u16> = "Environment".encode_utf16().chain(std::iter::once(0)).collect();
+    let env: Vec<u16> = "Environment"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let mut result: usize = 0;
     unsafe {
         SendMessageTimeoutW(

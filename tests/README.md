@@ -1,28 +1,16 @@
 # Testes Mikasa / Astra
 
-## Rodar tudo
+## Rodar sem Python
 
 ```sh
-python tests/run_all.py
-# ou
-python scripts/test.py
+cargo test --locked --workspace --no-fail-fast
+cargo test --locked -p mikasa --test transpiler_config --test transpiler_interop --test transpiler_perf
+cargo test --locked -p astra-vm --test mikasa_suite
 ```
 
-Por padrão o runner **recompila** `astra` em `CARGO_TARGET_DIR` (default
-`/tmp/mikasa-target`) e usa esse binário — evita cair num `target/debug/astra`
-antigo sem `import("…")` / wrap de `pub fn`.
-
-Flags:
-
-| Flag | Efeito |
-| --- | --- |
-| `--quick` | só `cargo test` das crates |
-| `--lang-only` | só `tests/mikasa/*.mika` via `astra run` |
-| `--examples` | também `examples/mikasa/**/*.mika` (pula stdin/rede) |
-| `--no-build` | não recompila; escolhe o `astra` mais novo por mtime |
-
-`ASTRA_BIN=/path/to/astra` força o binário. Falhas no stderr (`runtime error`,
-`delegating to cforge`, …) contam mesmo se o exit code vier 0.
+O teste `mikasa_suite` usa o binário compilado pelo Cargo e executa os arquivos
+da suíte de linguagem. Os testes com interop Rust para Wasm usam o target
+`wasm32-unknown-unknown` (instale com `rustup target add wasm32-unknown-unknown`).
 
 ## Suite de linguagem (`tests/mikasa/`)
 

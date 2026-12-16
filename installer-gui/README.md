@@ -9,7 +9,7 @@ directory, hit Install. Windows-first.
 
 ```
 installer-gui/
-├── installer.mui       The entire UI/design (declarative MUI). cforge renders
+├── installer.mui       The entire UI/design (declarative MUI). Mikasa renders
 │                       this directly — edit it and re-run to see changes.
 ├── backend.rs          Install logic (prereq probes, cargo build, file copies,
 │                       PATH/registry writes). Imported by installer.mui and
@@ -35,14 +35,14 @@ identical tree.
 ```powershell
 # Dev: render + hot-reload the .mui through the native host (it links backend.rs,
 # so prereqs + the real install work in the loop too).
-cforge run installer-gui/installer.mui
+mikasa run installer-gui/installer.mui
 
 # Or run the host directly.
 cargo run --release --manifest-path installer-gui/mikasa-installer/Cargo.toml
 ```
 
 Because `installer.mui`'s `App() { … host: "mikasa-installer" }` names a native
-host, `cforge run` launches that crate instead of the generic `mui-dev`.
+host, `mikasa run` launches that crate instead of the generic `mui-dev`.
 
 ### Headless install (no window)
 
@@ -65,14 +65,14 @@ next to it (the mocida-rs build does this; re-copy after any C rebuild).
 ## How it works
 
 - **`prereqs_quick()` / `prereqs_check()`** (backend.rs) — detect the mikasa
-  source tree (a folder with both `Cargo.toml` and `src/cforge/`), the default
+  source tree (a folder with `Cargo.toml`, `src/main.rs`, and `crates/mikasa-parser/Cargo.toml`), the default
   install dirs, whether `cargo` is on PATH, and whether the process is elevated.
   The host seeds these into the view's signals so the form opens pre-filled.
 - The **Install button** only flips `phase = "installing"`. The host sees that,
   runs `install_mikasa()` on a background thread, and streams each log line into
   the `log_lines` signal (the installing screen shows it live, colour-coded).
-- **`install_mikasa()`** runs `cargo build --release` in the source tree, copies
-  `target/release/cforge.exe`, `Cargo.toml`, `std/`, `lson/`, and the uninstaller
+- **`install_mikasa()`** runs a locked release build of Mikasa and LSON in the source tree, copies
+  `target/release/mikasa.exe`, `Cargo.toml`, `std/`, `lson/`, and the uninstaller
   into the install dir, then sets `MIKASA_PATH` and appends `%MIKASA_PATH%\bin`
   to `PATH` (HKLM `…\Session Manager\Environment` if global, HKCU otherwise) and
   broadcasts `WM_SETTINGCHANGE` — the same layout `scripts/install.py` writes.

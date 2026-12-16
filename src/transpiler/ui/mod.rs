@@ -17,6 +17,9 @@
 //!   3. `cargo run -p mui-dev -- <file>` inside a discovered `mocida-rs`
 //!      workspace (needs the mocida C lib + clang; see `mocida-rs/EXAMPLES.md`).
 
+pub mod format;
+mod mocida_env;
+
 use colored::Colorize;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -41,7 +44,7 @@ pub(crate) fn is_mui_file_at(file: &str, build_dir: &Path) -> bool {
     }
     if mikasa_syntax::ext::is_source(&ext) {
         if let Ok(src) = std::fs::read_to_string(file) {
-            return super::config::with_target(build_dir, |target| {
+            return crate::transpiler::build::configuration::with_target(build_dir, |target| {
                 target
                     .filter(Path::new(file), &src)
                     .is_ok_and(|src| mikasa_syntax::ext::source_is_mui(&src))
@@ -76,8 +79,9 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
 
     // Parse → component AST, resolving `import { … } from "…"` relative to the
     // source file so imported components are inlined into the generated code.
-    let selected =
-        super::config::with_target(&out_root, |target| target.filter(Path::new(file), &source));
+    let selected = crate::transpiler::build::configuration::with_target(&out_root, |target| {
+        target.filter(Path::new(file), &source)
+    });
     let source = match selected {
         Ok(selected) => selected,
         Err(e) => {
@@ -176,8 +180,8 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     // Materialize Mikasa (`.crs`) and Rust (`.rs`) imports as sibling modules of
     // main.rs, so the `mod`/`use` lines mui-codegen emitted resolve and the
     // imported functions/types are linked into the build.
-    let mut cargo_imports = super::interop::CargoImports::default();
-    if let Err(e) = super::config::with_target(&out_root, |target| {
+    let mut cargo_imports = crate::transpiler::source::interop::CargoImports::default();
+    if let Err(e) = crate::transpiler::build::configuration::with_target(&out_root, |target| {
         materialize_foreign_imports(file, doc, &src_dir, target, &mut cargo_imports)
     }) {
         eprintln!("❌ {e}");
@@ -218,7 +222,7 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     // Report the generated file (the code itself stays on disk — printing the
     // whole thing to the terminal just buries the actual status). Use -V to
     // dump it for a quick look.
-    crate::cforge::pretty::ok(&format!("Generated {}", main_rs.display()));
+    crate::transpiler::diagnostics::pretty::ok(&format!("Generated {}", main_rs.display()));
     {
         // Show the generated crate as a tree (paths relative to dist/mui/).
         let mut files: Vec<String> = vec!["Cargo.toml".to_string(), "src/main.rs".to_string()];
@@ -230,7 +234,7 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
         files.extend(staged.iter().cloned());
         files.sort();
         files.dedup();
-        crate::cforge::pretty::tree("dist/mui", &files);
+        crate::transpiler::diagnostics::pretty::tree("dist/mui", &files);
     }
     if std::env::var("CFORGE_VERBOSE").as_deref() == Ok("1") {
         println!("{}", "─".repeat(60).dimmed());
@@ -251,7 +255,7 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
 
     // `-c -r`: build the generated crate into an optimized native binary.
     println!();
-    crate::cforge::pretty::head("Building the generated crate (release)");
+    crate::transpiler::diagnostics::pretty::head("Building the generated crate (release)");
     let mut cmd = Command::new("cargo");
     cmd.arg("build").arg("--release").current_dir(&out_root);
     let mut target_dir = out_root.join("target");
@@ -262,9 +266,9 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     // Point mocida-sys at the C source headers + built lib so it doesn't bind
     // against a stale installed copy (the cause of "cannot find function in sys").
     if let Some(ws) = find_mocida_rs() {
-        crate::cforge::apply_mocida_env(&mut cmd, &ws);
+        mocida_env::apply_mocida_env(&mut cmd, &ws);
     }
-    let (ok, _out) = crate::cforge::cargo_with_spinner(
+    let ok = crate::transpiler::build::cargo_with_spinner(
         cmd,
         "compiling (release)",
         &format!("Built {}/release/", target_dir.display()),
@@ -305,7 +309,7 @@ fn compile_host(
     output_dir: Option<&str>,
     do_build: bool,
 ) -> i32 {
-    crate::cforge::pretty::head("Embedded host build");
+    crate::transpiler::diagnostics::pretty::head("Embedded host build");
     println!(
         "📦 {} declares host {} — building that crate (it embeds the .mui + assets).",
         Path::new(file)
@@ -331,8 +335,8 @@ fn compile_host(
     // (`properties.kson` without `Cargo.toml`), transpile it into `dist/rust` first.
     let cargo_dir = if !dir.join("Cargo.toml").is_file() && dir.join("properties.kson").is_file() {
         let build_dir = dir.join("dist/rust");
-        super::config::set_build_root(&build_dir);
-        if let Err(e) = crate::cforge::ensure_mikasa_dep_built(dir) {
+        crate::transpiler::build::configuration::set_build_root(&build_dir);
+        if let Err(e) = crate::transpiler::source::ensure_mikasa_dep_built(dir) {
             eprintln!("❌ {e}");
             return 1;
         }
@@ -344,9 +348,9 @@ fn compile_host(
     let mut cmd = Command::new("cargo");
     cmd.arg("build").arg("--release").current_dir(&cargo_dir);
     if let Some(ws) = find_mocida_rs() {
-        crate::cforge::apply_mocida_env(&mut cmd, &ws);
+        mocida_env::apply_mocida_env(&mut cmd, &ws);
     }
-    let (ok, _) = crate::cforge::cargo_with_spinner(
+    let ok = crate::transpiler::build::cargo_with_spinner(
         cmd,
         &format!("building {host} (release)"),
         &format!("Built {host}"),
@@ -420,7 +424,7 @@ fn compile_host(
         }
     }
 
-    crate::cforge::pretty::ok(&format!(
+    crate::transpiler::diagnostics::pretty::ok(&format!(
         "Self-contained host binary: {}",
         delivered.display()
     ));
@@ -436,8 +440,8 @@ fn materialize_foreign_imports(
     file: &str,
     doc: &mui_syntax::ast::Document,
     src_dir: &Path,
-    target: &super::config::RustTarget,
-    cargo_imports: &mut super::interop::CargoImports,
+    target: &crate::transpiler::build::configuration::RustTarget,
+    cargo_imports: &mut crate::transpiler::source::interop::CargoImports,
 ) -> Result<(), String> {
     use mui_syntax::ast::ImportKind;
     let base = Path::new(file)
@@ -460,7 +464,11 @@ fn materialize_foreign_imports(
         };
         let (rust, lang) = match imp.kind {
             ImportKind::Mikasa => {
-                let content = super::config::source_file(target, &resolved, cargo_imports)?;
+                let content = crate::transpiler::build::configuration::source_file(
+                    target,
+                    &resolved,
+                    cargo_imports,
+                )?;
                 let rust = mikasa_parser::transpile_source_with_paths(
                     &content,
                     Some(resolved),
@@ -603,7 +611,7 @@ pub fn build_web(file: &str, output_dir: Option<&str>, release: bool) -> i32 {
     let pkg_name = format!("{stem}_web");
     let out = PathBuf::from(output_dir.unwrap_or("./dist")).join(&pkg_name);
 
-    crate::cforge::pretty::head(&format!(
+    crate::transpiler::diagnostics::pretty::head(&format!(
         "Web package ({})",
         if release { "release" } else { "debug" }
     ));
@@ -639,8 +647,8 @@ pub fn build_web(file: &str, output_dir: Option<&str>, release: bool) -> i32 {
             }
             // Tiny local preview helper (not required for deployment).
             write_web_serve_helper(&out, &pkg_name);
-            crate::cforge::pretty::ok(&format!("Web package: {}", out.display()));
-            crate::cforge::pretty::tree(
+            crate::transpiler::diagnostics::pretty::ok(&format!("Web package: {}", out.display()));
+            crate::transpiler::diagnostics::pretty::tree(
                 &pkg_name,
                 &[
                     "index.html".into(),
@@ -856,7 +864,7 @@ fn write_web_serve_helper(out: &Path, pkg_name: &str) {
          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler\n\
          os.chdir(os.path.dirname(os.path.abspath(__file__)) or '.')\n\
          print('Serving {pkg} at http://127.0.0.1:3000/ (Ctrl-C to stop)')\n\
-         print('Tip: day-to-day use `cforge run --listen your.mui` instead.')\n\
+         print('Tip: day-to-day use `mikasa run --listen your.mui` instead.')\n\
          ThreadingHTTPServer(('0.0.0.0', 3000), SimpleHTTPRequestHandler).serve_forever()\n",
         pkg = pkg_name
     );
@@ -990,10 +998,10 @@ fn stage_mui_import_graph(entry: &Path, stage: &Path) -> Result<StagedMui, Strin
 /// Canonical browser host — always regenerated by `run_listen` / `build --web`
 /// (never hand-edited). Placeholders: `__ASSET_VER__` / `__BUILD_ID__`,
 /// `__BUILT_AT__`, `__APP_TITLE__`, `__EARLY_FILES__`, `__FONT_FILES__`.
-const LISTEN_INDEX_HTML: &str = include_str!("listen_index.html");
-const LISTEN_BOOT_JS: &str = include_str!("listen_boot.js");
-const LISTEN_SW_JS: &str = include_str!("listen_sw.js");
-const LISTEN_BUILD_GATE_JS: &str = include_str!("listen_build_gate.js");
+const LISTEN_INDEX_HTML: &str = include_str!("assets/listen_index.html");
+const LISTEN_BOOT_JS: &str = include_str!("assets/listen_boot.js");
+const LISTEN_SW_JS: &str = include_str!("assets/listen_sw.js");
+const LISTEN_BUILD_GATE_JS: &str = include_str!("assets/listen_build_gate.js");
 
 fn push_unique(list: &mut Vec<String>, value: String) {
     if !list.iter().any(|v| v == &value) {
@@ -1804,8 +1812,8 @@ fn spawn_host(bin: &str, file: &str) -> i32 {
 fn cargo_run_host(dir: &Path, file: &str) -> i32 {
     let cargo_dir = if !dir.join("Cargo.toml").is_file() && dir.join("properties.kson").is_file() {
         let build_dir = dir.join("dist/rust");
-        super::config::set_build_root(&build_dir);
-        if let Err(e) = crate::cforge::ensure_mikasa_dep_built(dir) {
+        crate::transpiler::build::configuration::set_build_root(&build_dir);
+        if let Err(e) = crate::transpiler::source::ensure_mikasa_dep_built(dir) {
             eprintln!("❌ {e}");
             return 1;
         }
@@ -1826,9 +1834,9 @@ fn cargo_run_host(dir: &Path, file: &str) -> i32 {
         .arg("--release")
         .current_dir(&cargo_dir);
     if let Some(ws) = find_mocida_rs() {
-        crate::cforge::apply_mocida_env(&mut build_cmd, &ws);
+        mocida_env::apply_mocida_env(&mut build_cmd, &ws);
     }
-    let (ok, _) = crate::cforge::cargo_with_spinner(
+    let ok = crate::transpiler::build::cargo_with_spinner(
         build_cmd,
         &format!("building {host_name}"),
         &format!("Built {host_name}"),
@@ -1905,7 +1913,7 @@ fn cargo_run_mui_dev(workspace: &Path, file: &str) -> i32 {
         .stderr(std::process::Stdio::inherit());
     // Point mocida-sys at the C source headers + built lib (cross-platform), so
     // a first-time mui-dev build doesn't bind against a stale installed mocida.
-    crate::cforge::apply_mocida_env(&mut cmd, workspace);
+    mocida_env::apply_mocida_env(&mut cmd, workspace);
     // On macOS/Linux the mui-dev binary links the *dynamic* libmocida via
     // `@rpath`/soname but has no rpath baked in, so put the mocida lib dir on
     // the OS loader path for the run (Windows stages DLLs beside the exe).

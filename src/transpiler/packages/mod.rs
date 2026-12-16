@@ -1,0 +1,8 @@
+//! Dependency commands, registry resolution, and project properties.
+
+mod commands;
+pub(crate) mod kson;
+pub(crate) mod properties;
+pub(crate) mod registry;
+
+pub use commands::{init, install, install_all, list, remove};

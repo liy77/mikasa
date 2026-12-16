@@ -17,16 +17,16 @@
     clippy::while_let_loop
 )]
 
-pub mod cforge;
+pub mod transpiler;
 pub mod utils;
 
 // Re-export the tokenizer module from mikasa-syntax so existing paths
-// (`crate::tokenizer::tokens::Token`, etc.) keep resolving. cforge drives
+// (`crate::tokenizer::tokens::Token`, etc.) keep resolving. The transpiler drives
 // the same tokenizer the parser and LSP consume.
 pub use mikasa_syntax::tokenizer;
 
 // The parser now lives in its own crate (`mikasa-parser`). Re-export it at
-// the crate root so `crate::parser::Parser` keeps resolving in cforge.
+// the crate root so `crate::parser::Parser` keeps resolving in the transpiler.
 pub use mikasa_parser::parser;
 
 use clap::{Arg, Command as ClapCommand};
@@ -133,16 +133,16 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .about("List dependencies declared in properties.kson")
         )
         .subcommand(ClapCommand::new("cache")
-            .about("Inspect or clean CForge transpilation and registry caches")
+            .about("Inspect or clean Mikasa transpilation and registry caches")
             .arg(Arg::new("action")
                 .help("status (default) or clean")
                 .value_name("ACTION")
                 .required(false)
                 .index(1))
         )
-        // `cforge build <file>` — a friendly alias for `cforge -c -i <file>`.
-        // Accepts the same flags so `cforge build app.mui --release --clean` works
-        // exactly like `cforge -c -i app.mui --release --clean`.
+        // `mikasa build <file>` — a friendly alias for `mikasa -c -i <file>`.
+        // Accepts the same flags so `mikasa build app.mui --release --clean` works
+        // exactly like `mikasa -c -i app.mui --release --clean`.
         .subcommand(ClapCommand::new("build")
             .about("Compile a file or directory (alias for `-c -i`). Accepts --release, --clean, --bundle, --web, --output, --target.")
             .arg(Arg::new("input")
@@ -184,7 +184,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .action(clap::ArgAction::SetTrue)
                 .help("Write the formatted result to stdout instead of editing files"))
         )
-        // `cforge vm run/build <file>` (alias `virtual`) — execute a .crs through
+        // `mikasa vm run/build <file>` (alias `virtual`) — execute a .crs through
         // the Astra tree-walking interpreter instead of transpiling to Rust. No
         // cargo/rustc needed.
         .subcommand(ClapCommand::new("vm")
@@ -260,7 +260,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
         let resolved = match loader::resolve_runnable_wasm(p) {
             Ok(x) => x,
             Err(e) => {
-                eprintln!("cforge vm: {e}");
+                eprintln!("mikasa vm: {e}");
                 return 1;
             }
         };
@@ -297,7 +297,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
                 0
             }
             Err(e) => {
-                eprintln!("cforge vm: could not write {}: {e}", out.display());
+                eprintln!("mikasa vm: could not write {}: {e}", out.display());
                 1
             }
         }
@@ -306,7 +306,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
         let resolved = match loader::resolve_runnable_wasm(p) {
             Ok(x) => x,
             Err(e) => {
-                eprintln!("cforge vm: {e}");
+                eprintln!("mikasa vm: {e}");
                 return 1;
             }
         };
@@ -315,7 +315,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
         // Wasm already embedded in a `.loy` — no rustc needed.
         for m in &resolved.wasm_modules {
             if let Err(e) = interp.register_wasm_bytes(&m.names, &m.bytes) {
-                eprintln!("cforge vm: embedded wasm failed to load: {e}");
+                eprintln!("mikasa vm: embedded wasm failed to load: {e}");
                 return 1;
             }
         }
@@ -346,7 +346,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
             Ok(_) => 0,
             Err(e) => {
                 eprintln!(
-                    "cforge vm: runtime error @ {}..{}: {}",
+                    "mikasa vm: runtime error @ {}..{}: {}",
                     e.span.start, e.span.end, e.message
                 );
                 1
@@ -358,7 +358,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
 /// Build date stamped in by `build.rs` at compile time (UTC, `YYYY-MM-DD`).
 const BUILD_DATE: &str = env!("MIKASA_BUILD_DATE");
 
-/// CalVer `0.YY.M` derived from the build date by `build.rs` — shared by cforge and mikasa.
+/// CalVer `0.YY.M` derived from the build date by `build.rs` — also used by the legacy alias.
 const CFORGE_VERSION: &str = env!("CFORGE_VERSION");
 const MIKASA_VERSION: &str = env!("MIKASA_VERSION");
 /// Short git commit hash stamped in by `build.rs`.
@@ -414,7 +414,7 @@ fn parse_commands(matches: &clap::ArgMatches) -> ParsedCommands {
             // Add directory as first item to identify input as directory
             files.push(file_path.to_string());
 
-            if !matches.get_flag("compile") || !cforge::module_transpile::is_mikasa_package(path) {
+            if !matches.get_flag("compile") || !transpiler::source::is_mikasa_package(path) {
                 // Package builds have their own src/ walker.
                 collect_directory_input(path, &mut files);
             }
@@ -559,7 +559,7 @@ fn parse_commands(matches: &clap::ArgMatches) -> ParsedCommands {
             let mut files = Vec::new();
             if is_dir {
                 files.push(file_path.to_string());
-                if !cforge::module_transpile::is_mikasa_package(path) {
+                if !transpiler::source::is_mikasa_package(path) {
                     collect_directory_input(path, &mut files);
                 }
             } else if is_file {
@@ -591,8 +591,8 @@ fn parse_commands(matches: &clap::ArgMatches) -> ParsedCommands {
         }
     }
 
-    // Cross-compile target can come from the top-level flag (`cforge -c -i x
-    // --target …`) or from the `build` subcommand (`cforge build x --target …`).
+    // Cross-compile target can come from the top-level flag (`mikasa -c -i x
+    // --target …`) or from the `build` subcommand (`mikasa build x --target …`).
     // Record it as a command so main() resolves it the same way for both.
     let target_raw =
         matches
@@ -635,34 +635,34 @@ async fn main() {
     // These must work with only the mikasa binary on PATH (no rustc/cargo).
     match matches.subcommand() {
         Some(("init", _)) => {
-            cforge::commands::init();
+            transpiler::packages::init();
             return;
         }
         Some(("install", install_matches)) => {
             match install_matches.get_one::<String>("package") {
-                Some(package) => cforge::commands::install(package).await,
-                None => cforge::commands::install_all().await,
+                Some(package) => transpiler::packages::install(package).await,
+                None => transpiler::packages::install_all().await,
             }
             return;
         }
         Some(("remove", rm_matches)) => {
             if let Some(pkg) = rm_matches.get_one::<String>("package") {
-                cforge::commands::remove(pkg);
+                transpiler::packages::remove(pkg);
             }
             return;
         }
         Some(("list", _)) => {
-            cforge::commands::list();
+            transpiler::packages::list();
             return;
         }
         Some(("update", _)) => {
-            std::process::exit(cforge::update::run());
+            std::process::exit(transpiler::update::run());
         }
         Some(("cache", cache_matches)) => {
             let action = cache_matches
                 .get_one::<String>("action")
                 .map(String::as_str);
-            cforge::cache::handle_cache_command(action, Some("./dist"));
+            transpiler::cache::handle_cache_command(action, Some("./dist"));
             return;
         }
         Some(("format", fmt_matches)) => {
@@ -673,7 +673,9 @@ async fn main() {
                 .unwrap_or_else(|| vec![".".to_string()]);
             let check = fmt_matches.get_flag("check");
             let to_stdout = fmt_matches.get_flag("stdout");
-            std::process::exit(cforge::fmt::format_command(&paths, check, to_stdout));
+            std::process::exit(transpiler::diagnostics::format::format_command(
+                &paths, check, to_stdout,
+            ));
         }
         Some(("check", cm)) if !cm.get_flag("miri") && !cm.get_flag("no-miri") => {
             let paths: Vec<String> = cm
@@ -681,10 +683,10 @@ async fn main() {
                 .map(|vals| vals.cloned().collect())
                 .unwrap_or_else(|| vec![".".to_string()]);
             if let Some(target) = matches.get_one::<String>("target") {
-                env::set_var("CFORGE_TARGET", cforge::resolve_target(target));
+                env::set_var("CFORGE_TARGET", transpiler::build::resolve_target(target));
             }
             let deny = cm.get_flag("deny-warnings");
-            std::process::exit(cforge::check::run_fast_check(&paths, deny));
+            std::process::exit(transpiler::diagnostics::check::run_fast_check(&paths, deny));
         }
         Some(("vm", vm_matches)) => {
             let (sub, sm) = match vm_matches.subcommand() {
@@ -777,11 +779,11 @@ async fn main() {
                 std::process::exit(1);
             }
             if let Some(target) = matches.get_one::<String>("target") {
-                env::set_var("CFORGE_TARGET", cforge::resolve_target(target));
+                env::set_var("CFORGE_TARGET", transpiler::build::resolve_target(target));
             }
-            let deps = cforge::compile(vec![file], None, Some("./dist".to_string()));
-            cforge::generate_toml(deps, path::Path::new("./dist")).await;
-            std::process::exit(cforge::check::run_miri_check(borrow_only));
+            let deps = transpiler::source::compile(vec![file], None, Some("./dist".to_string()));
+            transpiler::build::generate_toml(deps, path::Path::new("./dist")).await;
+            std::process::exit(transpiler::diagnostics::check::run_miri_check(borrow_only));
         }
     }
 
@@ -833,7 +835,7 @@ async fn main() {
         files
     };
 
-    cforge::print();
+    transpiler::diagnostics::verbose::print_toolchain();
 
     if commands.get_command("clean").unwrap().is_valid {
         let output_dir = output_dir.clone().unwrap_or_else(|| "./dist/".to_string());
@@ -867,10 +869,10 @@ async fn main() {
         .as_deref()
         .map(|t| matches!(t, "web" | "wasm-web" | "emscripten"))
         .unwrap_or(false);
-    let target_triple: Option<&'static str> = target_raw
+    let target_triple: Option<&str> = target_raw
         .as_deref()
         .filter(|_| !target_is_web)
-        .map(|t| cforge::resolve_target(t));
+        .map(transpiler::build::resolve_target);
 
     if let Some(triple) = target_triple {
         env::set_var("CFORGE_TARGET", triple);
@@ -890,7 +892,7 @@ async fn main() {
         // `--web` / `--target web` also (or only) emits `<stem>_web/` for browsers.
         if input_dir.is_none()
             && files.len() == 1
-            && cforge::mui::is_mui_file_at(&files[0], &output.join("rust"))
+            && transpiler::ui::is_mui_file_at(&files[0], &output.join("rust"))
         {
             // `--web` / `--target web` → emit `<stem>_web/` (browser package).
             // `--web` alone → web only. `--web --release` → web + native release.
@@ -899,10 +901,10 @@ async fn main() {
             let do_native = !target_is_web && (!want_web || is_release || embed_bundle);
             let mut code = 0;
             if do_web {
-                code = cforge::mui::build_web(&files[0], output_dir.as_deref(), is_release);
+                code = transpiler::ui::build_web(&files[0], output_dir.as_deref(), is_release);
             }
             if code == 0 && do_native {
-                code = cforge::mui::compile(
+                code = transpiler::ui::compile(
                     &files[0],
                     output_dir.as_deref(),
                     is_release,
@@ -915,17 +917,17 @@ async fn main() {
 
         if let Some(ref dir) = input_dir {
             let p = path::Path::new(dir);
-            if cforge::module_transpile::is_mikasa_package(p) {
-                cforge::config::set_build_root(&p.join("dist/rust"));
-                match cforge::module_transpile::transpile_crs_project(p) {
+            if transpiler::source::is_mikasa_package(p) {
+                transpiler::build::configuration::set_build_root(&p.join("dist/rust"));
+                match transpiler::source::transpile_crs_project(p) {
                     Ok(rust_dir) => {
-                        cforge::pretty::ok(&format!(
+                        transpiler::diagnostics::pretty::ok(&format!(
                             "Transpiled Mikasa project → {}",
                             rust_dir.display()
                         ));
                     }
                     Err(e) => {
-                        cforge::pretty::fail(&e);
+                        transpiler::diagnostics::pretty::fail(&e);
                         std::process::exit(1);
                     }
                 }
@@ -934,13 +936,13 @@ async fn main() {
         }
 
         let detected_dependencies =
-            cforge::compile(files.clone(), input_dir.clone(), output_dir.clone());
-        cforge::generate_toml(detected_dependencies, &output).await;
+            transpiler::source::compile(files.clone(), input_dir.clone(), output_dir.clone());
+        transpiler::build::generate_toml(detected_dependencies, &output).await;
 
         // When --target is set, also cargo-build for that target and copy the
         // binary to dist/. Without --target, -c stops at the Rust source.
         if let Some(triple) = target_triple {
-            if cforge::build_for_target(triple, is_release, &output).is_none() {
+            if transpiler::build::build_for_target(triple, is_release, &output).is_none() {
                 std::process::exit(1);
             }
         }
@@ -952,7 +954,7 @@ async fn main() {
         // renders live via the mui-dev host instead of the transpile pipeline.
         if input_dir.is_none()
             && files.len() == 1
-            && cforge::mui::is_mui_file_at(&files[0], &output.join("rust"))
+            && transpiler::ui::is_mui_file_at(&files[0], &output.join("rust"))
         {
             let listen_port = commands
                 .get_command("listen")
@@ -960,17 +962,18 @@ async fn main() {
                 .and_then(|c| c.args.first())
                 .and_then(|s| s.parse::<u16>().ok());
             let code = if let Some(port) = listen_port {
-                cforge::mui::run_listen(&files[0], port)
+                transpiler::ui::run_listen(&files[0], port)
             } else {
-                cforge::mui::run(&files[0])
+                transpiler::ui::run(&files[0])
             };
             println!();
             std::process::exit(code);
         }
 
-        let detected_dependencies = cforge::compile(files, input_dir, output_dir.clone());
-        cforge::generate_toml(detected_dependencies, &output).await;
-        std::process::exit(cforge::run(&output));
+        let detected_dependencies =
+            transpiler::source::compile(files, input_dir, output_dir.clone());
+        transpiler::build::generate_toml(detected_dependencies, &output).await;
+        std::process::exit(transpiler::build::run(&output));
     }
 
     println!();

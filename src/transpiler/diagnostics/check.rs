@@ -15,7 +15,7 @@ use std::process::Command;
 use mikasa_syntax::ast::Span;
 use mikasa_syntax::program::{self, Item};
 
-use crate::cforge::pretty;
+use crate::transpiler::diagnostics::pretty;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Severity {
@@ -33,7 +33,7 @@ struct Diag {
 
 /// Fast check: parse + lints, no compile. `deny_warnings` → warnings also fail.
 pub fn run_fast_check(paths: &[String], deny_warnings: bool) -> i32 {
-    super::config::set_build_root(Path::new("./dist/rust"));
+    crate::transpiler::build::configuration::set_build_root(Path::new("./dist/rust"));
     let mut files: Vec<String> = Vec::new();
     for p in paths {
         collect(Path::new(p), &mut files);
@@ -123,19 +123,20 @@ fn check_file(path: &str, diags: &mut Vec<Diag>) {
     }
 
     let file = Path::new(path);
-    let selected =
-        super::config::with_target(Path::new("./dist/rust"), |target| -> Result<_, String> {
+    let selected = crate::transpiler::build::configuration::with_target(
+        Path::new("./dist/rust"),
+        |target| -> Result<_, String> {
             let selected = target.select_mikasa(file, &src)?;
             // Check opted-in contracts on the same selected textual call graph
             // as build. Keep offsets from the entry file for ordinary linting.
             if (selected.contains('#') && selected.contains("needs"))
                 || selected.contains("import(")
             {
-                super::config::source_text(
+                crate::transpiler::build::configuration::source_text(
                     target,
                     file,
                     &selected,
-                    &mut super::interop::CargoImports::default(),
+                    &mut crate::transpiler::source::interop::CargoImports::default(),
                 )?;
             }
             match mikasa_syntax::capabilities::strip_declarations(&selected)
@@ -145,7 +146,8 @@ fn check_file(path: &str, diags: &mut Vec<Diag>) {
                 std::borrow::Cow::Owned(checked) => Ok(std::borrow::Cow::Owned(checked)),
                 std::borrow::Cow::Borrowed(_) => Ok(selected),
             }
-        });
+        },
+    );
     match selected {
         Ok(src) if mikasa_syntax::ext::source_is_mui(&src) => check_mui(path, &src, diags),
         Ok(src) => check_mika(path, &src, diags),

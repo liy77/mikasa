@@ -50,8 +50,8 @@ posições UTF-16, não só testes unitários de parsing.
 | Codegen nativo com AST pronta | ~1.800 funções simples | 1,10 → 0,67 ms |
 | Parser de programa, isolado | ~128 KB | 29,08 → 10,71 ms |
 | Lexer, linha longa | fixture de estresse | 25,31 → 4,00 ms |
-| CForge `mikasa check` | 1.800 funções, CLI completa | 645 → 159 ms |
-| CForge `mikasa run` | programa pequeno, dependências já compiladas | 42,8 → 25,9 ms |
+| Transpilador `mikasa check` | 1.800 funções, CLI completa | 645 → 159 ms |
+| Transpilador `mikasa run` | programa pequeno, dependências já compiladas | 42,8 → 25,9 ms |
 | LSP, diagnóstico de uma edição isolada | 900 funções, JSON-RPC por stdio | 21,59 → 9,07 ms |
 | LSP, tokens semânticos sem edição | mesmo documento, cache já populado | 18,69 → 1,34 ms |
 | LSP, rajada de 51 edições | mesmo documento, até diagnóstico final | 1.342 → 26,7 ms (51 → 1 publicação) |
@@ -65,7 +65,7 @@ intermediárias obsoletas. O benchmark Wasm mede a fronteira do runtime,
 não tempo do compilador Cargo nem ganho de JIT. A variação para strings
 não mostrou uma melhora consistente neste teste.
 
-O CForge agora faz uma contagem linear para o lint, limita a
+O transpilador agora faz uma contagem linear para o lint, limita a
 paralelização de módulos independentes e usa um único `cargo run` no modo
 normal, sem chamar `cargo build` antes. O resultado do check não mede o
 tempo do Cargo. O ganho nem sempre aparece em um build de arquivo único;

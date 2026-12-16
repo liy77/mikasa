@@ -1,8 +1,8 @@
 [workspace]
 members = [".", "crates/mikasa-syntax", "crates/mikasa-parser", "crates/mikasa-lsp", "crates/mui-syntax", "crates/mui-codegen", "crates/mui-lsp", "crates/astra-vm", "crates/mika-import"]
-# `dist/rust` is the output dir for cforge-transpiled programs; it has its
-# own Cargo.toml that must NOT be a workspace member. The installer-gui
-# is its own self-contained Tauri app — also kept out.
+# `dist/rust` is the output dir for Mikasa-transpiled programs; it has its
+# own Cargo.toml that must NOT be a workspace member. The GUI apps
+# have separate manifests and update cycles.
 exclude = ["dist", "installer-gui", "alloy-gui", "astra-gui", "examples/mika-import-rs", "mocida-rs", "mocida"]
 resolver = "2"
 

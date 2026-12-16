@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::error::Error;
 use std::time::Duration;
 
-use crate::cforge::cache::RegistryCache;
+use crate::transpiler::cache::RegistryCache;
 
 const CRATES_IO_URL: &str = "https://crates.io";
 
