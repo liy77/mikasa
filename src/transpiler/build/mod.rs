@@ -16,6 +16,10 @@ use crate::transpiler::diagnostics::{pretty, verbose};
 use manifest::{get_toml_package_name, get_toml_package_version};
 
 pub fn run(output: &path::Path) -> i32 {
+    run_with_args(output, &[])
+}
+
+pub fn run_with_args(output: &path::Path, args: &[String]) -> i32 {
     pretty::head("Building and running project");
     let build_dir = output.join("rust");
 
@@ -58,6 +62,9 @@ pub fn run(output: &path::Path) -> i32 {
     run_cmd.arg("run").arg("--quiet");
     if release {
         run_cmd.arg("--release");
+    }
+    if !args.is_empty() {
+        run_cmd.arg("--").args(args);
     }
     run_cmd.current_dir(&build_dir);
     run_cmd.stdin(std::process::Stdio::inherit());

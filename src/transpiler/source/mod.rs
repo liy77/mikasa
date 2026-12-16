@@ -5,7 +5,7 @@ pub(crate) mod interop;
 mod project;
 
 pub use files::compile;
-pub use project::{is_mikasa_package, transpile_crs_project};
+pub use project::{is_mikasa_package, transpile_crs_project, transpile_crs_project_to};
 
 use std::{path, process::Command};
 

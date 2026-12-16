@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use astra_vm::interp::Interpreter;
+use astra_vm::project_config::{discover, ProjectConfig};
 use astra_vm::test_services::TestServices;
 use astra_vm::{loader, native_cli};
 use clap::{Parser, Subcommand};
@@ -34,28 +35,31 @@ enum Cmd {
     /// Interprets a `.crs` / `.mika` (instantly) or executes a `.loy` / `.ast`.
     ///
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
-    /// Example: `astra run main.mika -- detect --verbose`
+    /// Use 'astra run -- ARGS' to pass arguments when omitting FILE.
     Run {
-        file: PathBuf,
+        /// Source or .ast artifact (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
         /// Arguments for the Mikasa program (after `--` or trailing).
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
     /// Recheck native Mikasa on source changes, reusing verified contracts.
     Watch {
-        file: PathBuf,
+        /// Source file (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
-        /// Milliseconds between source checks.
-        #[arg(long, default_value_t = 250, value_parser = clap::value_parser!(u64).range(25..=60000))]
-        interval_ms: u64,
+        /// Milliseconds between source checks (default: configuration or 250).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(25..=60000))]
+        interval_ms: Option<u64>,
         /// Perform one check and exit (useful in CI).
         #[arg(long)]
         once: bool,
     },
     /// Run a test program in the VM with in-memory files and a deterministic clock.
     Test {
-        file: PathBuf,
+        /// Source or .ast artifact (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
         /// Initial Unix epoch in milliseconds.
         #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
         time_ms: i64,
@@ -65,92 +69,300 @@ enum Cmd {
     },
     /// Builds portable .ast bytecode or, with --native, an executable.
     Build {
-        file: PathBuf,
-        /// Output path (default: same name with the `.ast` extension).
+        /// Source file (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
+        /// Output file (default: same name with the matching extension).
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Emit a native executable instead of .ast bytecode.
         #[arg(long)]
         native: bool,
-        /// Native target (defaults to host).
+        /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
     },
-    /// Checks a `.crs` with real Rust (borrow checker + Miri) — delegates to cforge,
-    /// which provisions the toolchain automatically.
+    /// Build a standalone executable. Short for 'astra build --native'.
+    Native {
+        /// Source file (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
+        /// Output executable path.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Native target (defaults to configuration or host).
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
+        target: Option<String>,
+    },
+    /// List the native targets and the host default.
+    Targets,
+    /// Check source with Mikasa, or use --native to check the native subset.
     Check {
-        file: PathBuf,
+        /// Source file (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
         /// Type + borrow check only (cargo check), without running Miri.
         #[arg(long = "no-miri", conflicts_with = "native")]
         no_miri: bool,
         /// Check the native subset without calling Mikasa, Cargo, or rustc.
         #[arg(long)]
         native: bool,
-        /// Native target (defaults to host).
+        /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
     },
 }
 
-fn main() -> ExitCode {
-    match Cli::parse().cmd {
-        Cmd::Run { file, args } => {
-            astra_vm::script_args::set(args);
-            run(&file, None)
+struct ProjectInput {
+    file: PathBuf,
+    config: Option<ProjectConfig>,
+}
+
+impl ProjectInput {
+    fn resolve(file: Option<PathBuf>) -> Result<Self, String> {
+        // Explicit files use the project that contains them, not a possibly
+        // unrelated configuration in the caller's working directory.
+        let start = file
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let config = discover(start)?;
+        let file = match file {
+            Some(explicit) => explicit,
+            None => match config.as_ref().and_then(|p| p.entry.as_ref()) {
+                Some(entry) if entry.is_file() => entry.clone(),
+                Some(entry) => {
+                    return Err(format!(
+                        "configured entry {} is not a file; set a valid entry or pass FILE",
+                        entry.display()
+                    ));
+                }
+                None => {
+                    let local = PathBuf::from("main.mika");
+                    if local.is_file() {
+                        local
+                    } else if let Some(entry) = config
+                        .as_ref()
+                        .map(|p| p.root.join("main.mika"))
+                        .filter(|p| p.is_file())
+                    {
+                        entry
+                    } else {
+                        return Err(
+                            "no entry file; pass FILE, set a project entry, or add main.mika"
+                                .into(),
+                        );
+                    }
+                }
+            },
+        };
+        Ok(Self { file, config })
+    }
+
+    fn native_target<'a>(&'a self, explicit: Option<&'a str>) -> Option<&'a str> {
+        explicit.or_else(|| {
+            self.config
+                .as_ref()
+                .and_then(|p| p.native_target.as_deref())
+        })
+    }
+
+    fn output(
+        &self,
+        explicit: Option<PathBuf>,
+        extension: &str,
+    ) -> Result<Option<PathBuf>, String> {
+        if let Some(output) = explicit {
+            return Ok(Some(output));
         }
+        let Some(dir) = self.config.as_ref().and_then(|p| p.output_dir.as_ref()) else {
+            return Ok(None);
+        };
+        let name = self.file.with_extension(extension);
+        let name = name
+            .file_name()
+            .ok_or("could not derive output file name")?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("could not create output directory {}: {e}", dir.display()))?;
+        Ok(Some(dir.join(name)))
+    }
+
+    fn watch_interval(&self, explicit: Option<u64>) -> Duration {
+        Duration::from_millis(
+            explicit
+                .or_else(|| self.config.as_ref().and_then(|p| p.watch_interval_ms))
+                .unwrap_or(250),
+        )
+    }
+}
+
+fn with_project(file: Option<PathBuf>, action: impl FnOnce(ProjectInput) -> ExitCode) -> ExitCode {
+    match ProjectInput::resolve(file) {
+        Ok(project) => action(project),
+        Err(error) => {
+            eprintln!("astra: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn with_entry(file: Option<PathBuf>, action: impl FnOnce(&Path) -> ExitCode) -> ExitCode {
+    // With FILE supplied, run/test need no project defaults. This keeps a
+    // portable artifact runnable independently from surrounding config.
+    match file {
+        Some(file) => action(&file),
+        None => with_project(None, |project| action(&project.file)),
+    }
+}
+
+fn parse_cli() -> Cli {
+    // Clap cannot express both an optional first positional and a trailing
+    // args vector without treating the last explicit FILE as an argument
+    // when allow_missing_positional is enabled. Only intercept the deliberate
+    // no-FILE spelling; let Clap handle all ordinary positional invocations.
+    let mut raw = std::env::args_os();
+    let executable = raw.next();
+    let command = raw.next();
+    let first = raw.next();
+    if command.as_deref().is_some_and(|arg| arg == "run")
+        && first.as_deref().is_some_and(|arg| arg == "--")
+    {
+        let args = raw
+            .map(|arg| {
+                arg.into_string().unwrap_or_else(|_| {
+                    clap::Error::raw(
+                        clap::error::ErrorKind::InvalidUtf8,
+                        "Mikasa program arguments must be valid UTF-8",
+                    )
+                    .exit()
+                })
+            })
+            .collect();
+        Cli {
+            cmd: Cmd::Run { file: None, args },
+        }
+    } else {
+        Cli::parse_from(
+            executable
+                .into_iter()
+                .chain(command)
+                .chain(first)
+                .chain(raw),
+        )
+    }
+}
+
+fn main() -> ExitCode {
+    match parse_cli().cmd {
+        Cmd::Run { file, args } => with_entry(file, |file| {
+            astra_vm::script_args::set(args);
+            run(file, None)
+        }),
         Cmd::Watch {
             file,
             target,
             interval_ms,
             once,
-        } => report_native(astra_vm::watch::run(
-            &file,
-            target.as_deref(),
-            Duration::from_millis(interval_ms),
-            once,
-        )),
+        } => with_project(file, |p| {
+            report_native(astra_vm::watch::run(
+                &p.file,
+                p.native_target(target.as_deref()),
+                p.watch_interval(interval_ms),
+                once,
+            ))
+        }),
         Cmd::Test {
             file,
             time_ms,
             fixtures,
-        } => match test_services(time_ms, &fixtures) {
+        } => with_entry(file, |file| match test_services(time_ms, &fixtures) {
             Ok(services) => {
                 astra_vm::script_args::set(Vec::new());
-                run(&file, Some(services))
+                run(file, Some(services))
             }
             Err(error) => {
                 eprintln!("astra test: {error}");
                 ExitCode::FAILURE
             }
-        },
+        }),
         Cmd::Build {
             file,
             output,
             native: false,
             ..
-        } => build(&file, output.as_deref()),
+        } => with_project(file, |p| {
+            match p.output(output, astra_vm::source_ext::ARTIFACT) {
+                Ok(output) => build(&p.file, output.as_deref()),
+                Err(error) => {
+                    eprintln!("astra build: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }),
         Cmd::Build {
             file,
             output,
             native: true,
             target,
-        } => report_native(
-            native_cli::build(&file, output.as_deref(), target.as_deref())
-                .map(|out| println!("compiled: {}", out.display())),
-        ),
+        }
+        | Cmd::Native {
+            file,
+            output,
+            target,
+        } => with_project(file, |p| {
+            let target = p.native_target(target.as_deref());
+            let extension = match target {
+                Some("windows-x86_64") => "exe",
+                None if cfg!(windows) => "exe",
+                _ => "native",
+            };
+            report_native(p.output(output, extension).and_then(|output| {
+                native_cli::build(&p.file, output.as_deref(), target)
+                    .map(|out| println!("compiled: {}", out.display()))
+            }))
+        }),
         Cmd::Check {
             file,
             no_miri,
             native: false,
             ..
-        } => check(&file, no_miri),
+        } => with_project(file, |p| check(&p.file, no_miri)),
         Cmd::Check {
             file,
             native: true,
             target,
             ..
-        } => report_native(native_cli::check(&file, target.as_deref())),
+        } => with_project(file, |p| {
+            report_native(native_cli::check(
+                &p.file,
+                p.native_target(target.as_deref()),
+            ))
+        }),
+        Cmd::Targets => {
+            print_targets();
+            ExitCode::SUCCESS
+        }
     }
+}
+
+fn print_targets() {
+    let host = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    println!("Native executable targets (use --target NAME):");
+    for target in native_cli::TARGETS {
+        let format = match target {
+            "linux-x86_64" => "Linux ELF (.native)",
+            "windows-x86_64" => "Windows PE (.exe)",
+            _ => "native executable",
+        };
+        let default = if target == host {
+            " [host default]"
+        } else {
+            ""
+        };
+        println!("  {target:<16} {format}{default}");
+    }
+    if !native_cli::TARGETS.contains(&host.as_str()) {
+        println!("This host requires an explicit native target.");
+    }
+    println!("Plain 'astra build' emits portable .ast bytecode instead.");
 }
 
 fn report_native(result: Result<(), String>) -> ExitCode {

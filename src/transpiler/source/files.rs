@@ -309,7 +309,7 @@ pub fn compile(
                 p.strip_prefix(&base).map(str::to_string).unwrap_or(p)
             })
             .collect();
-        pretty::tree("dist/rust", &rel);
+        pretty::tree(&build_dir.display().to_string(), &rel);
     }
     all_dependencies
 }

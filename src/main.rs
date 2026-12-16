@@ -17,6 +17,7 @@
     clippy::while_let_loop
 )]
 
+mod cli_project;
 pub mod transpiler;
 pub mod utils;
 
@@ -33,13 +34,13 @@ use clap::{Arg, Command as ClapCommand};
 use std::process::Command as ProcessCommand;
 use std::{env, fs, path};
 
-use utils::parsed_command::{ParsedCommand, ParsedCommands};
 pub use utils::*;
 
 use once_cell::sync::Lazy;
 
 static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
     ClapCommand::new("mikasa")
+        .about("Mikasa language toolchain. Start with mikasa init, then mikasa run.")
         .arg(Arg::new("input")
             .short('i')
             .long("input")
@@ -61,8 +62,10 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         .arg(Arg::new("release")
             .short('r')
             .long("release")
+            .conflicts_with("debug")
             .action(clap::ArgAction::SetTrue)
             .help("Compile in release mode"))
+        .arg(debug_flag())
         .arg(Arg::new("bundle")
             .short('b')
             .long("bundle")
@@ -89,10 +92,10 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .action(clap::ArgAction::SetTrue)
             .help("Enable verbose output"))
         .subcommand(ClapCommand::new("run")
-            .about("Compile and run the project")
+            .about("Run a program (default: project entry or main.mika)")
             .args([
                 Arg::new("input")
-                    .help("Input files to compile")
+                    .help("Program to run")
                     .value_name("FILE")
                     .required(false)
                     .index(1),
@@ -100,14 +103,24 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .short('o')
                     .long("output")
                     .help("Output directory for compiled files"),
+                release_flag(),
+                debug_flag(),
+                target_flag("Rust target (builds without running)"),
                 Arg::new("listen")
                     .long("listen")
                     .num_args(0..=1)
                     .default_missing_value("3000")
                     .value_name("PORT")
                     .help("Serve a MocidaUI file as a WASM site on PORT (default 3000). Example: mikasa run --listen=3000 app.mui"),
+                program_args_flag(),
             ])
         )
+        .subcommand(ClapCommand::new("config")
+            .about("Show the current project settings")
+            .subcommand(ClapCommand::new("init")
+                .about("Create a sample mikasa.toml without overwriting a file")))
+        .subcommand(ClapCommand::new("doctor")
+            .about("Check the project, Cargo and rustc without changing files"))
         .subcommand(ClapCommand::new("init")
             .about("Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed")
         )
@@ -144,17 +157,16 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         // Accepts the same flags so `mikasa build app.mui --release --clean` works
         // exactly like `mikasa -c -i app.mui --release --clean`.
         .subcommand(ClapCommand::new("build")
-            .about("Compile a file or directory (alias for `-c -i`). Accepts --release, --clean, --bundle, --web, --output, --target.")
+            .about("Build a file, directory, or configured project entry")
             .arg(Arg::new("input")
                 .help("File (.mika/.mui, or a legacy .crs/.crm) or directory to compile")
                 .value_name("FILE")
                 .required(false)
-                .default_value(".")
                 .index(1))
             .arg(Arg::new("output").short('o').long("output")
                 .help("Output directory for compiled files"))
-            .arg(Arg::new("release").short('r').long("release")
-                .action(clap::ArgAction::SetTrue).help("Compile in release mode"))
+            .arg(release_flag())
+            .arg(debug_flag())
             .arg(Arg::new("clean").long("clean")
                 .action(clap::ArgAction::SetTrue).help("Clean the output directory before compiling"))
             .arg(Arg::new("bundle").short('b').long("bundle")
@@ -162,8 +174,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("web").long("web")
                 .action(clap::ArgAction::SetTrue)
                 .help("Build browser package <name>_web/ for a MocidaUI file"))
-            .arg(Arg::new("target").long("target").num_args(1).value_name("TARGET")
-                .help("Cross-compile target (windows, mac, linux, web or a full rust triple)"))
+            .arg(target_flag("Cross-compile target (windows, mac, linux, web or a Rust triple)"))
             .arg(Arg::new("verbose").short('V').long("verbose")
                 .action(clap::ArgAction::SetTrue).help("Enable verbose output"))
         )
@@ -193,16 +204,17 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .subcommand_required(true)
             .subcommand(ClapCommand::new("run")
                 .about("Interpret a .mika file with Astra")
-                .arg(Arg::new("input").value_name("FILE").required(true).index(1)))
+                .arg(Arg::new("input").value_name("FILE").index(1))
+                .arg(program_args_flag()))
             .subcommand(ClapCommand::new("build")
                 .about("Build Astra bytecode or a native executable")
-                .arg(Arg::new("input").value_name("FILE").required(true).index(1))
+                .arg(Arg::new("input").value_name("FILE").index(1))
                 .arg(Arg::new("native").long("native")
                     .action(clap::ArgAction::SetTrue)
                     .help("Emit a standalone native executable instead of .ast bytecode"))
                 .arg(Arg::new("target").long("target").requires("native")
                     .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS)))
-                .arg(Arg::new("output").short('o').long("output").requires("native")
+                .arg(Arg::new("output").short('o').long("output").value_name("FILE")
                     .value_parser(clap::value_parser!(std::path::PathBuf))))
         )
         .subcommand(ClapCommand::new("update")
@@ -211,9 +223,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         )
         // Fast static check by default (no cargo). Heavy Rust/Miri via --miri.
         .subcommand(ClapCommand::new("check")
-            .about("Static check: parse errors + lints (unused fns, bad imports, deprecations) without compiling. Pass --miri for real Rust borrow/UB checks.")
+            .about("Check source syntax, imports, and warnings without compiling")
             .arg(Arg::new("input")
-                .help("Files or directories to check (default: .)")
+                .help("Files or directories to check (default: project entry or .)")
                 .value_name("PATH")
                 .required(false)
                 .num_args(1..)
@@ -227,14 +239,47 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("no-miri").long("no-miri")
                 .action(clap::ArgAction::SetTrue)
                 .help("Heavy path without Miri: transpile + cargo check (type/borrow only)"))
+            .arg(target_flag("Evaluate source configuration for this Rust target"))
         )
 });
 
+fn release_flag() -> Arg {
+    Arg::new("release")
+        .short('r')
+        .long("release")
+        .conflicts_with("debug")
+        .action(clap::ArgAction::SetTrue)
+        .help("Compile in release mode")
+}
+
+fn debug_flag() -> Arg {
+    Arg::new("debug")
+        .long("debug")
+        .action(clap::ArgAction::SetTrue)
+        .help("Use debug mode even if the project defaults to release")
+}
+
+fn target_flag(help: &'static str) -> Arg {
+    Arg::new("target")
+        .long("target")
+        .value_name("TARGET")
+        .help(help)
+}
+
+fn program_args_flag() -> Arg {
+    Arg::new("program-args")
+        .value_name("ARGS")
+        .index(2)
+        .last(true)
+        .num_args(0..)
+        .allow_hyphen_values(true)
+        .help("Arguments passed to the program after --")
+}
+
 /// Print the deprecation warning for a legacy extension. `mikasa build` and
 /// `mikasa run` call this; the file still works, the spelling is what aged.
-fn warn_deprecated_extension(file: Option<&String>) {
-    let Some(file) = file else { return };
-    if let Some(ext) = path::Path::new(file).extension().and_then(|e| e.to_str()) {
+fn warn_deprecated_extension(file: &path::Path) {
+    if let Some(ext) = file.extension().and_then(|e| e.to_str()) {
         if let Some(warning) = mikasa_syntax::ext::deprecation_warning(ext) {
             eprintln!("warning: {warning}");
         }
@@ -251,10 +296,9 @@ fn warn_deprecated_extension(file: Option<&String>) {
 
 /// `mikasa vm run/build <file>` — drive the Astra interpreter. Returns the
 /// process exit code.
-fn run_vm(sub: &str, file: &str) -> i32 {
+fn run_vm(sub: &str, p: &path::Path, output: Option<&path::Path>, args: Vec<String>) -> i32 {
     use astra_vm::loader;
-    use std::path::Path;
-    let p = Path::new(file);
+    let file = p.display();
 
     if sub == "build" {
         let resolved = match loader::resolve_runnable_wasm(p) {
@@ -281,8 +325,14 @@ fn run_vm(sub: &str, file: &str) -> i32 {
                 }
             }
         }
-        let out = p.with_extension(mikasa_syntax::ext::ARTIFACT);
+        let out = output
+            .map(path::Path::to_owned)
+            .unwrap_or_else(|| p.with_extension(mikasa_syntax::ext::ARTIFACT));
         let bytes = astra_vm::bytecode::compile(&resolved.program.items, &modules);
+        if out == p || (out.exists() && out.canonicalize().ok() == p.canonicalize().ok()) {
+            eprintln!("mikasa vm: refusing to overwrite the input source");
+            return 1;
+        }
         match std::fs::write(&out, bytes) {
             Ok(()) => {
                 if modules.is_empty() {
@@ -302,6 +352,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
             }
         }
     } else {
+        astra_vm::script_args::set(args);
         // Resolve the Mikasa program + Rust to run via wasm.
         let resolved = match loader::resolve_runnable_wasm(p) {
             Ok(x) => x,
@@ -372,10 +423,20 @@ fn is_command_available(command: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn collect_directory_input(path: &path::Path, files: &mut Vec<String>) {
+fn collect_directory_input(path: &path::Path, output: &path::Path, files: &mut Vec<String>) {
+    let excluded = path.canonicalize().ok().and_then(|root| {
+        let output = output.canonicalize().ok()?;
+        let relative = output.strip_prefix(root).ok()?;
+        Some(if relative.as_os_str().is_empty() {
+            path.join("rust")
+        } else {
+            path.join(relative)
+        })
+    });
     for entry in walkdir::WalkDir::new(path)
         .follow_links(true)
         .into_iter()
+        .filter_entry(|entry| excluded.as_deref() != Some(entry.path()))
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
     {
@@ -383,270 +444,328 @@ fn collect_directory_input(path: &path::Path, files: &mut Vec<String>) {
     }
 }
 
-fn parse_commands(matches: &clap::ArgMatches) -> ParsedCommands {
-    let mut parsed_args = ParsedCommands::new();
+fn fail(message: impl std::fmt::Display) -> ! {
+    eprintln!("mikasa: {message}");
+    std::process::exit(1);
+}
 
-    // Handle flags (boolean arguments)
-    for flag in [
-        "version", "verbose", "clean", "compile", "release", "bundle", "web",
-    ] {
-        if let Some(value) = matches.get_one::<bool>(flag) {
-            let mut cmd = ParsedCommand::new(flag.to_string(), vec![]);
-            cmd.set_valid(*value);
-            parsed_args.add_command(cmd);
+fn project(input: Option<&path::Path>) -> cli_project::Project {
+    cli_project::Project::locate(input).unwrap_or_else(|error| fail(error))
+}
+
+fn input_string(file: &path::Path) -> String {
+    let text = file
+        .to_str()
+        .unwrap_or_else(|| fail(format!("path is not UTF-8: {}", file.display())));
+    // canonicalize returns verbatim Windows paths. The existing transpiler
+    // converts their backslashes to forward slashes, which is only valid on
+    // their ordinary drive/UNC spelling.
+    #[cfg(windows)]
+    if let Some(text) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{text}");
+    } else if let Some(text) = text.strip_prefix(r"\\?\") {
+        if text.as_bytes().get(1) == Some(&b':') {
+            return text.to_owned();
         }
     }
+    text.to_owned()
+}
 
-    // Process input files
-    if let Some(file_path) = matches.get_one::<String>("input") {
-        let path = path::Path::new(file_path);
+fn option<'a>(
+    root: &'a clap::ArgMatches,
+    sub: Option<&'a clap::ArgMatches>,
+    key: &str,
+) -> Option<&'a str> {
+    sub.and_then(|matches| matches.try_get_one::<String>(key).ok().flatten())
+        .or_else(|| root.try_get_one::<String>(key).ok().flatten())
+        .map(String::as_str)
+}
 
-        if !path.exists() {
-            eprintln!("Error: '{}' does not exist", file_path);
-            std::process::exit(1);
-        }
+fn flag(matches: &clap::ArgMatches, key: &str) -> bool {
+    matches
+        .try_get_one::<bool>(key)
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false)
+}
 
-        let is_dir = path.is_dir();
-        let is_file = path.is_file();
-        let mut files = Vec::new();
+fn program_args(matches: &clap::ArgMatches) -> Vec<String> {
+    matches
+        .get_many::<String>("program-args")
+        .map(|args| args.cloned().collect())
+        .unwrap_or_default()
+}
 
-        if is_dir {
-            // Add directory as first item to identify input as directory
-            files.push(file_path.to_string());
-
-            if !matches.get_flag("compile") || !transpiler::source::is_mikasa_package(path) {
-                // Package builds have their own src/ walker.
-                collect_directory_input(path, &mut files);
-            }
-        } else if is_file {
-            files.push(file_path.to_string());
-        } else {
-            eprintln!("Error: '{}' is neither a file nor directory", file_path);
-            std::process::exit(1);
-        }
-
-        let mut cmd = ParsedCommand::new("input".to_string(), files);
-        cmd.set_file(is_file);
-        cmd.set_dir(is_dir);
-        cmd.set_valid(true);
-        parsed_args.add_command(cmd);
+fn profile(matches: &clap::ArgMatches) -> Option<bool> {
+    if flag(matches, "debug") {
+        Some(false)
+    } else if flag(matches, "release") {
+        Some(true)
+    } else {
+        None
     }
+}
 
-    // Process output directory
-    let output_dir = matches
-        .get_one::<String>("output")
-        .map(String::from)
-        .unwrap_or_else(|| "./dist/".to_string());
-
-    // Create output directory if it doesn't exist
-    if !path::Path::new(&output_dir).exists() {
-        match fs::create_dir_all(&output_dir) {
-            Ok(_) => {}
-            Err(e) => {
-                eprintln!("Error creating output directory '{}': {}", output_dir, e);
-                std::process::exit(1);
-            }
-        }
-    } else if !path::Path::new(&output_dir).is_dir() {
-        eprintln!("Error: '{}' exists but is not a directory", output_dir);
-        std::process::exit(1);
+fn set_target(target: Option<&str>) {
+    if let Some(target) = target {
+        env::set_var("CFORGE_TARGET", transpiler::build::resolve_target(target));
     }
+}
 
-    let mut cmd = ParsedCommand::new("output".to_string(), vec![output_dir]);
-    cmd.set_valid(true);
-    parsed_args.add_command(cmd);
+fn require_rust(cargo_available: bool) {
+    if !cargo_available {
+        fail("Cargo is required for this command. Install Rust from https://rustup.rs/ or use `mikasa vm`.");
+    }
+    if !is_command_available("rustc") {
+        fail("rustc is required for this command. Install Rust from https://rustup.rs/.");
+    }
+}
 
-    // Handle subcommands
-    if let Some(("run", run_matches)) = matches.subcommand() {
-        // Process run subcommand
-        let mut cmd = ParsedCommand::new("run".to_string(), vec![]);
-        cmd.set_valid(true);
-        parsed_args.add_command(cmd);
-
-        // Override input if provided in run subcommand
-        if let Some(file_path) = run_matches.get_one::<String>("input") {
-            let path = path::Path::new(file_path);
-
-            if !path.exists() {
-                eprintln!("Error: '{}' does not exist", file_path);
-                std::process::exit(1);
+fn setup_transpiler() {
+    env::set_var("CFORGE_VERSION", CFORGE_VERSION);
+    env::set_var("MIKASA_VERSION", MIKASA_VERSION);
+    if env::var_os("MIKASA_PATH").is_none() {
+        if let Ok(exe) = env::current_exe() {
+            if let Some(parent) = exe.parent() {
+                env::set_var("MIKASA_PATH", parent);
             }
-
-            let is_dir = path.is_dir();
-            let is_file = path.is_file();
-            let mut files = Vec::new();
-
-            if is_dir {
-                files.push(file_path.to_string());
-                collect_directory_input(path, &mut files);
-            } else if is_file {
-                files.push(file_path.to_string());
-            }
-
-            // Replace the existing input command with run-specific input
-            let mut cmd = ParsedCommand::new("input".to_string(), files);
-            cmd.set_file(is_file);
-            cmd.set_dir(is_dir);
-            cmd.set_valid(true);
-            parsed_args.update_or_add_command(cmd);
-        } else {
-            // If no file specified for run, try using main.mika as default.
-            let default_file = "main.mika";
-            if path::Path::new(default_file).exists() {
-                let mut cmd =
-                    ParsedCommand::new("input".to_string(), vec![default_file.to_string()]);
-                cmd.set_file(true);
-                cmd.set_dir(false);
-                cmd.set_valid(true);
-                parsed_args.update_or_add_command(cmd);
-            } else {
-                eprintln!(
-                    "Error: No input file specified and '{}' does not exist",
-                    default_file
-                );
-                std::process::exit(1);
-            }
-        }
-
-        // Override output if provided in run subcommand
-        if let Some(output_path) = run_matches.get_one::<String>("output") {
-            let output_dir = output_path.to_string();
-
-            if !path::Path::new(&output_dir).exists() {
-                match fs::create_dir_all(&output_dir) {
-                    Ok(_) => {}
-                    Err(e) => {
-                        eprintln!("Error creating output directory '{}': {}", output_dir, e);
-                        std::process::exit(1);
-                    }
-                }
-            }
-
-            let mut cmd = ParsedCommand::new("output".to_string(), vec![output_dir]);
-            cmd.set_valid(true);
-            parsed_args.update_or_add_command(cmd);
-        }
-
-        // A legacy extension still runs, but `mikasa run` says so.
-        warn_deprecated_extension(run_matches.get_one::<String>("input"));
-
-        // `mikasa run --listen[=PORT] file.mui` — serve the MUI as a WASM site.
-        if let Some(port) = run_matches.get_one::<String>("listen") {
-            let mut cmd = ParsedCommand::new("listen".to_string(), vec![port.clone()]);
-            cmd.set_valid(true);
-            parsed_args.update_or_add_command(cmd);
         }
     }
+}
 
-    // `mikasa build <file>` — alias for `-c -i <file>`. Translate the subcommand
-    // into the same parsed commands `-c -i` produces, so the compile path in
-    // main() runs unchanged. Accepts the same flags (--release/--clean/--bundle/
-    // --output/--target/--verbose).
-    if let Some(("build", bm)) = matches.subcommand() {
-        let mut compile = ParsedCommand::new("compile".to_string(), vec![]);
-        compile.set_valid(true);
-        parsed_args.update_or_add_command(compile);
+fn check_paths(
+    root: &clap::ArgMatches,
+    matches: &clap::ArgMatches,
+) -> (cli_project::Project, Vec<String>) {
+    let requested: Vec<&path::Path> = matches
+        .get_many::<String>("input")
+        .into_iter()
+        .flatten()
+        .map(path::Path::new)
+        .collect();
+    let project = project(match requested.as_slice() {
+        [single] => Some(*single),
+        _ => None,
+    });
+    let paths = if requested.is_empty() {
+        vec![input_string(&project.input(None, "."))]
+    } else {
+        requested
+            .into_iter()
+            .map(|file| input_string(&project.invocation_path(file)))
+            .collect()
+    };
+    set_target(option(root, Some(matches), "target").or_else(|| project.rust_target()));
+    (project, paths)
+}
 
-        if let Some(file_path) = bm.get_one::<String>("input") {
-            warn_deprecated_extension(Some(file_path));
-            let path = path::Path::new(file_path);
-            if !path.exists() {
-                eprintln!("Error: '{}' does not exist", file_path);
-                std::process::exit(1);
-            }
-            let is_dir = path.is_dir();
-            let is_file = path.is_file();
-            let mut files = Vec::new();
-            if is_dir {
-                files.push(file_path.to_string());
-                if !transpiler::source::is_mikasa_package(path) {
-                    collect_directory_input(path, &mut files);
-                }
-            } else if is_file {
-                files.push(file_path.to_string());
-            }
-            let mut cmd = ParsedCommand::new("input".to_string(), files);
-            cmd.set_file(is_file);
-            cmd.set_dir(is_dir);
-            cmd.set_valid(true);
-            parsed_args.update_or_add_command(cmd);
-        }
-
-        for flag in ["release", "clean", "bundle", "web", "verbose"] {
-            if bm.get_flag(flag) {
-                let mut cmd = ParsedCommand::new(flag.to_string(), vec![]);
-                cmd.set_valid(true);
-                parsed_args.update_or_add_command(cmd);
-            }
-        }
-
-        if let Some(output_path) = bm.get_one::<String>("output") {
-            let output_dir = output_path.to_string();
-            if !path::Path::new(&output_dir).exists() {
-                let _ = fs::create_dir_all(&output_dir);
-            }
-            let mut cmd = ParsedCommand::new("output".to_string(), vec![output_dir]);
-            cmd.set_valid(true);
-            parsed_args.update_or_add_command(cmd);
-        }
+fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
+    let (sub, args) = matches.subcommand().expect("clap requires a vm subcommand");
+    let explicit = args.get_one::<String>("input").map(path::Path::new);
+    let project = project(explicit);
+    let input = project.input(explicit, "main.mika");
+    warn_deprecated_extension(&input);
+    if sub == "run" {
+        return run_vm(sub, &input, None, program_args(args));
     }
 
-    // Cross-compile target can come from the top-level flag (`mikasa -c -i x
-    // --target …`) or from the `build` subcommand (`mikasa build x --target …`).
-    // Record it as a command so main() resolves it the same way for both.
-    let target_raw =
-        matches
-            .get_one::<String>("target")
-            .cloned()
-            .or_else(|| match matches.subcommand() {
-                Some(("build", bm)) => bm.get_one::<String>("target").cloned(),
-                _ => None,
+    let native = args.get_flag("native");
+    let configured = project.config.as_ref();
+    let target = args
+        .get_one::<String>("target")
+        .map(String::as_str)
+        .or_else(|| configured.and_then(|cfg| cfg.native_target.as_deref()));
+    let output = args
+        .get_one::<path::PathBuf>("output")
+        .map(|out| project.invocation_path(out))
+        .or_else(|| {
+            let dir = configured?.output_dir.as_ref()?;
+            let name = input.file_name()?;
+            fs::create_dir_all(dir).unwrap_or_else(|e| {
+                fail(format!(
+                    "cannot create output directory {}: {e}",
+                    dir.display()
+                ))
             });
-    if let Some(t) = target_raw {
-        let mut cmd = ParsedCommand::new("target".to_string(), vec![t]);
-        cmd.set_valid(true);
-        parsed_args.update_or_add_command(cmd);
+            let ext = if !native {
+                mikasa_syntax::ext::ARTIFACT
+            } else if target == Some("windows-x86_64") || (target.is_none() && cfg!(windows)) {
+                "exe"
+            } else {
+                "native"
+            };
+            Some(dir.join(name).with_extension(ext))
+        });
+    if native {
+        match astra_vm::native_cli::build(&input, output.as_deref(), target) {
+            Ok(out) => {
+                println!("compiled: {}", out.display());
+                0
+            }
+            Err(err) => {
+                eprintln!("mikasa vm native: {err}");
+                1
+            }
+        }
+    } else {
+        run_vm(sub, &input, output.as_deref(), Vec::new())
     }
+}
 
-    parsed_args
+fn is_ancestor(output: &path::Path, protected: &path::Path) -> bool {
+    protected
+        .canonicalize()
+        .unwrap_or_else(|_| protected.to_owned())
+        .starts_with(output)
+}
+
+// A configured path is not authorization to remove an arbitrary directory.
+// Only clean a custom config-derived output if this tool found it empty when
+// first used and it still resolves strictly inside this project.
+const CLEAN_MARKER: &str = ".mikasa-build-output";
+
+fn prepare_output(
+    project: &cli_project::Project,
+    input: &path::Path,
+    output: &path::Path,
+    configured: bool,
+    clean: bool,
+) {
+    let info = fs::symlink_metadata(output);
+    if let Err(ref error) = info {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            fail(format!(
+                "cannot inspect output {}: {error}",
+                output.display()
+            ));
+        }
+    }
+    if clean && info.is_ok() {
+        if info.is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            fail(format!("refusing to clean a symlink: {}", output.display()));
+        }
+        let resolved = output
+            .canonicalize()
+            .unwrap_or_else(|e| fail(format!("cannot resolve {}: {e}", output.display())));
+        if is_ancestor(&resolved, input)
+            || is_ancestor(&resolved, &project.cwd)
+            || project
+                .root()
+                .is_some_and(|root| is_ancestor(&resolved, root))
+        {
+            fail(format!(
+                "refusing to clean {}: it contains the input or project directory",
+                output.display()
+            ));
+        }
+        if configured
+            && (!project
+                .root()
+                .is_some_and(|root| resolved.starts_with(root))
+                || !fs::symlink_metadata(resolved.join(CLEAN_MARKER))
+                    .is_ok_and(|info| info.is_file()))
+        {
+            fail(format!(
+                "refusing to clean unowned configured output {}; set a new build.output_dir",
+                output.display()
+            ));
+        }
+        fs::remove_dir_all(&resolved)
+            .unwrap_or_else(|e| fail(format!("cannot clean {}: {e}", output.display())));
+        println!("Cleaned output directory: {}", output.display());
+    }
+    fs::create_dir_all(output).unwrap_or_else(|e| {
+        fail(format!(
+            "cannot create output directory {}: {e}",
+            output.display()
+        ))
+    });
+    if configured
+        && project.root().is_some_and(|root| {
+            output
+                .canonicalize()
+                .is_ok_and(|dir| dir != root && dir.starts_with(root))
+        })
+        && fs::read_dir(output).is_ok_and(|mut children| children.next().is_none())
+    {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output.join(CLEAN_MARKER))
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => fail(format!(
+                "cannot mark output directory {}: {e}",
+                output.display()
+            )),
+        }
+    }
+}
+
+fn doctor() -> i32 {
+    println!("Mikasa v{MIKASA_VERSION} ({BUILD_DATE}, {GIT_HASH})");
+    let result = cli_project::Project::locate(None);
+    match &result {
+        Ok(project) => cli_project::show(project),
+        Err(error) => eprintln!("Config error: {error}"),
+    }
+    for tool in ["cargo", "rustc"] {
+        let version = ProcessCommand::new(tool)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok());
+        if let Some(version) = version {
+            println!("{tool}: {}", version.lines().next().unwrap_or("available"));
+        } else {
+            println!("{tool}: not available (only needed for the Rust backend and Rust imports)");
+        }
+    }
+    println!("Astra VM: built in");
+    println!(
+        "Astra native targets: {}",
+        astra_vm::native_cli::TARGETS.join(", ")
+    );
+    i32::from(result.is_err())
 }
 
 #[tokio::main]
 async fn main() {
     let matches = BASE_CMD.clone().get_matches();
-
-    // `-v` / `--version` never needs cargo.
     if matches.get_flag("version") {
-        println!(
-            "mikasa v{} (build {}, commit {})",
-            CFORGE_VERSION, BUILD_DATE, GIT_HASH
-        );
-        println!(
-            "Mikasa v{} (build {}, commit {})",
-            MIKASA_VERSION, BUILD_DATE, GIT_HASH
-        );
+        println!("mikasa v{CFORGE_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
+        println!("Mikasa v{MIKASA_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
         return;
     }
 
-    let run_cargo_available =
-        (matches.subcommand_name() == Some("run")).then(|| is_command_available("cargo"));
-
-    // Cargo-free commands — project mgmt, self-update, format, Astra VM.
-    // These must work with only the mikasa binary on PATH (no rustc/cargo).
+    // Project management, static checks, and the Astra VM work without Rust.
     match matches.subcommand() {
+        Some(("config", args)) => {
+            let project = project(None);
+            if args.subcommand_name() == Some("init") {
+                cli_project::init(&project).unwrap_or_else(|error| fail(error));
+            } else {
+                cli_project::show(&project);
+            }
+            return;
+        }
+        Some(("doctor", _)) => std::process::exit(doctor()),
         Some(("init", _)) => {
             transpiler::packages::init();
             return;
         }
-        Some(("install", install_matches)) => {
-            match install_matches.get_one::<String>("package") {
+        Some(("install", args)) => {
+            match args.get_one::<String>("package") {
                 Some(package) => transpiler::packages::install(package).await,
                 None => transpiler::packages::install_all().await,
             }
             return;
         }
-        Some(("remove", rm_matches)) => {
-            if let Some(pkg) = rm_matches.get_one::<String>("package") {
+        Some(("remove", args)) => {
+            if let Some(pkg) = args.get_one::<String>("package") {
                 transpiler::packages::remove(pkg);
             }
             return;
@@ -655,326 +774,216 @@ async fn main() {
             transpiler::packages::list();
             return;
         }
-        Some(("update", _)) => {
-            std::process::exit(transpiler::update::run());
-        }
-        Some(("cache", cache_matches)) => {
-            let action = cache_matches
-                .get_one::<String>("action")
-                .map(String::as_str);
+        Some(("update", _)) => std::process::exit(transpiler::update::run()),
+        Some(("cache", args)) => {
+            let action = args.get_one::<String>("action").map(String::as_str);
             transpiler::cache::handle_cache_command(action, Some("./dist"));
             return;
         }
-        Some(("format", fmt_matches)) => {
-            // clap maps alias `fmt` → primary name `format` here.
-            let paths: Vec<String> = fmt_matches
+        Some(("format", args)) => {
+            let paths = args
                 .get_many::<String>("input")
-                .map(|vals| vals.cloned().collect())
-                .unwrap_or_else(|| vec![".".to_string()]);
-            let check = fmt_matches.get_flag("check");
-            let to_stdout = fmt_matches.get_flag("stdout");
+                .map(|paths| paths.cloned().collect::<Vec<_>>())
+                .unwrap_or_else(|| vec![".".to_owned()]);
             std::process::exit(transpiler::diagnostics::format::format_command(
-                &paths, check, to_stdout,
+                &paths,
+                args.get_flag("check"),
+                args.get_flag("stdout"),
             ));
         }
-        Some(("check", cm)) if !cm.get_flag("miri") && !cm.get_flag("no-miri") => {
-            let paths: Vec<String> = cm
-                .get_many::<String>("input")
-                .map(|vals| vals.cloned().collect())
-                .unwrap_or_else(|| vec![".".to_string()]);
-            if let Some(target) = matches.get_one::<String>("target") {
-                env::set_var("CFORGE_TARGET", transpiler::build::resolve_target(target));
-            }
-            let deny = cm.get_flag("deny-warnings");
-            std::process::exit(transpiler::diagnostics::check::run_fast_check(&paths, deny));
-        }
-        Some(("vm", vm_matches)) => {
-            let (sub, sm) = match vm_matches.subcommand() {
-                Some(pair) => pair,
-                None => {
-                    eprintln!("usage: mikasa vm <run|build> <file.mika>");
-                    std::process::exit(1);
+        Some(("check", args)) => {
+            let (project, paths) = check_paths(&matches, args);
+            let output = project.output(option(&matches, None, "output").map(path::Path::new));
+            let build_dir = output.join("rust");
+            project.enter_root().unwrap_or_else(|error| fail(error));
+            if !args.get_flag("miri") && !args.get_flag("no-miri") {
+                if let Some(path) = paths.iter().find(|path| !path::Path::new(path).exists()) {
+                    fail(format!("check input does not exist: {path}"));
                 }
-            };
-            let file = sm
-                .get_one::<String>("input")
-                .map(String::as_str)
-                .unwrap_or("");
-            if sub == "build" && sm.get_flag("native") {
-                let result = astra_vm::native_cli::build(
-                    path::Path::new(file),
-                    sm.get_one::<std::path::PathBuf>("output")
-                        .map(|p| p.as_path()),
-                    sm.get_one::<String>("target").map(String::as_str),
-                );
-                match result {
-                    Ok(out) => {
-                        println!("compiled: {}", out.display());
-                        return;
-                    }
-                    Err(err) => {
-                        eprintln!("mikasa vm native: {err}");
-                        std::process::exit(1);
-                    }
-                }
+                std::process::exit(transpiler::diagnostics::check::run_fast_check_at(
+                    &paths,
+                    args.get_flag("deny-warnings"),
+                    &build_dir,
+                ));
             }
-            std::process::exit(run_vm(sub, file));
+
+            require_rust(is_command_available("cargo"));
+            setup_transpiler();
+            if paths.len() != 1 || !path::Path::new(&paths[0]).is_file() {
+                fail("the Rust verifier needs one source file: mikasa check --no-miri FILE");
+            }
+            let deps = transpiler::source::compile(paths, None, Some(input_string(&output)));
+            transpiler::build::generate_toml(deps, &output).await;
+            std::process::exit(transpiler::diagnostics::check::run_miri_check_at(
+                args.get_flag("no-miri"),
+                &build_dir,
+            ));
         }
-        // `mikasa run <file>` without cargo → Astra interpreter (same as `vm run`).
-        Some(("run", run_matches)) if run_cargo_available == Some(false) => {
-            let file = run_matches
-                .get_one::<String>("input")
-                .map(String::as_str)
-                .unwrap_or("main.mika");
-            eprintln!(
-                "ℹ️  cargo not on PATH — running via Astra (`mikasa vm run`). \
-                 Install Rust only if you need a native transpile."
-            );
-            std::process::exit(run_vm("run", file));
-        }
+        Some(("vm", args)) => std::process::exit(run_vm_command(args)),
         _ => {}
     }
 
-    if !run_cargo_available.unwrap_or_else(|| is_command_available("cargo")) {
-        println!("🦀 Cargo is not installed — needed for transpile/build/check.");
-        println!(
-            "   Cargo-free commands: mikasa init | install | upgrade | vm run | format | check"
-        );
-        println!("   Install Rust from https://rustup.rs/ when you want native builds.");
+    let run = matches.subcommand_name() == Some("run");
+    let compile = matches.get_flag("compile") || matches.subcommand_name() == Some("build");
+    if !compile && !run {
+        print!("{}", BASE_CMD.clone().render_help());
         return;
     }
 
-    if !is_command_available("rustc") {
-        println!("🦀 rustc is not installed — needed for transpile/build/check.");
-        println!("   Install Rust from https://rustup.rs/");
-        return;
-    }
-
-    env::set_var("CFORGE_VERSION", CFORGE_VERSION);
-    env::set_var("MIKASA_VERSION", MIKASA_VERSION);
-    if env::var("MIKASA_PATH").is_err() {
-        env::set_var(
-            "MIKASA_PATH",
-            env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .to_str()
-                .unwrap(),
-        );
-    }
-
-    // `mikasa check --miri|--no-miri <file.mika>` — transpile + Rust verifier.
-    if let Some(("check", cm)) = matches.subcommand() {
-        if cm.get_flag("miri") || cm.get_flag("no-miri") {
-            let file = cm
-                .get_many::<String>("input")
-                .and_then(|mut v| v.next().cloned())
-                .unwrap_or_default();
-            // `--no-miri` → cargo check only; `--miri` (without --no-miri) → Miri.
-            let borrow_only = cm.get_flag("no-miri");
-            if !path::Path::new(&file).is_file() {
-                eprintln!("mikasa check --miri: file not found: {file}");
-                eprintln!("usage: mikasa check --miri <file.mika> [--no-miri]");
-                std::process::exit(1);
-            }
-            if let Some(target) = matches.get_one::<String>("target") {
-                env::set_var("CFORGE_TARGET", transpiler::build::resolve_target(target));
-            }
-            let deps = transpiler::source::compile(vec![file], None, Some("./dist".to_string()));
-            transpiler::build::generate_toml(deps, path::Path::new("./dist")).await;
-            std::process::exit(transpiler::diagnostics::check::run_miri_check(borrow_only));
-        }
-    }
-
-    let commands = parse_commands(&matches);
-
-    if commands.get_command("version").unwrap().is_valid {
-        println!(
-            "mikasa v{} (build {}, commit {})",
-            CFORGE_VERSION, BUILD_DATE, GIT_HASH
-        );
-        println!(
-            "Mikasa v{} (build {}, commit {})",
-            MIKASA_VERSION, BUILD_DATE, GIT_HASH
-        );
-        return;
-    }
-
-    if commands.get_command("verbose").unwrap().is_valid {
-        env::set_var("CFORGE_VERBOSE", "1");
+    let sub = matches.subcommand().map(|(_, sub)| sub);
+    let explicit_input = option(&matches, sub, "input").map(path::Path::new);
+    let explicit_output = option(&matches, sub, "output").map(path::Path::new);
+    let project = project(explicit_input);
+    let input = project.input(explicit_input, if run { "main.mika" } else { "." });
+    let package = compile && input.is_dir() && transpiler::source::is_mikasa_package(&input);
+    let output = if package && explicit_output.is_none() && project.config.is_none() {
+        input.join("dist")
     } else {
-        env::set_var("CFORGE_VERBOSE", "0");
-    }
-
-    let files_cmd = commands.get_command("input");
-    if files_cmd.is_none() {
-        println!("{}", BASE_CMD.clone().render_help());
-        return;
-    }
-
-    // Input exists, continue
-    let files_cmd = files_cmd.unwrap();
-    let files = files_cmd.args.clone();
-    let input_dir = if files_cmd.is_dir {
-        Some(files[0].clone())
-    } else {
-        None
+        project.output(explicit_output)
     };
-
-    let output_dir = commands.get_command("output").unwrap().args.clone();
-    let output_dir = if !output_dir.is_empty() {
-        Some(output_dir[0].clone())
+    let configured_output = explicit_output.is_none()
+        && project
+            .config
+            .as_ref()
+            .is_some_and(|config| config.output_dir.is_some());
+    let args = if run {
+        program_args(sub.unwrap())
     } else {
-        None
+        Vec::new()
     };
-
-    let files = if input_dir.is_some() {
-        files[1..].to_vec() // Skip the first file which is the directory itself
-    } else {
-        files
-    };
-
-    transpiler::diagnostics::verbose::print_toolchain();
-
-    if commands.get_command("clean").unwrap().is_valid {
-        let output_dir = output_dir.clone().unwrap_or_else(|| "./dist/".to_string());
-        if path::Path::new(&output_dir).exists() {
-            fs::remove_dir_all(&output_dir).unwrap();
-            fs::create_dir_all(&output_dir).unwrap();
-            println!("🧹 Cleaned output directory: {}", output_dir);
-        } else {
-            println!("🧹 Output directory does not exist: {}", output_dir);
-        }
-    }
-
-    let is_release = commands.get_command("release").unwrap().is_valid;
-    let embed_bundle = commands
-        .get_command("bundle")
-        .map(|c| c.is_valid)
-        .unwrap_or(false);
-    let want_web = commands
-        .get_command("web")
-        .map(|c| c.is_valid)
-        .unwrap_or(false);
-
-    // Resolve --target early so both the compile and run paths can see it.
-    // parse_commands records it from either the top-level flag or `build --target`.
-    let target_raw = commands
-        .get_command("target")
-        .filter(|c| c.is_valid)
-        .and_then(|c| c.args.first())
-        .cloned();
-    let target_is_web = target_raw
-        .as_deref()
-        .map(|t| matches!(t, "web" | "wasm-web" | "emscripten"))
-        .unwrap_or(false);
-    let target_triple: Option<&str> = target_raw
-        .as_deref()
+    let listen = sub.and_then(|m| m.try_get_one::<String>("listen").ok().flatten());
+    let target = option(&matches, sub, "target").or_else(|| project.rust_target());
+    let target_is_web = target.is_some_and(|t| matches!(t, "web" | "wasm-web" | "emscripten"));
+    let target_triple = target
         .filter(|_| !target_is_web)
         .map(transpiler::build::resolve_target);
+    let is_artifact = input
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(mikasa_syntax::ext::is_artifact);
 
+    if !input.is_file() && !input.is_dir() {
+        fail(format!(
+            "input does not exist: {} (pass FILE or set project.entry in mikasa.toml)",
+            input.display()
+        ));
+    }
+    warn_deprecated_extension(&input);
+
+    if run && is_artifact {
+        std::process::exit(run_vm("run", &input, None, args));
+    }
+    let cargo_available = is_command_available("cargo");
+    if run && !cargo_available {
+        if option(&matches, sub, "target").is_some() || listen.is_some() {
+            fail("the requested target or UI server requires Cargo; use mikasa vm for interpreter-only mode");
+        }
+        eprintln!("Cargo not on PATH; running with the Astra VM.");
+        std::process::exit(run_vm("run", &input, None, args));
+    }
+    require_rust(cargo_available);
+    if run && !args.is_empty() && (target.is_some() || env::var_os("CFORGE_TARGET").is_some()) {
+        fail("target builds do not run the program; remove the Rust target to pass program arguments");
+    }
+
+    // Never create or clean an output directory until inputs and tools have
+    // been validated. Explicit relative arguments still refer to invocation cwd.
+    prepare_output(
+        &project,
+        &input,
+        &output,
+        configured_output,
+        matches.get_flag("clean") || sub.is_some_and(|m| flag(m, "clean")),
+    );
+    project.enter_root().unwrap_or_else(|error| fail(error));
+    setup_transpiler();
+    let verbose = matches.get_flag("verbose") || sub.is_some_and(|m| flag(m, "verbose"));
+    env::set_var("CFORGE_VERBOSE", if verbose { "1" } else { "0" });
+    transpiler::diagnostics::verbose::print_toolchain();
+
+    let profile = sub
+        .and_then(profile)
+        .or_else(|| profile(&matches))
+        .or_else(|| project.config.as_ref().and_then(|config| config.release));
+    let is_release = profile.unwrap_or_else(|| env::var("CFORGE_RELEASE").as_deref() == Ok("1"));
+    if let Some(release) = profile {
+        env::set_var("CFORGE_RELEASE", if release { "1" } else { "0" });
+    }
     if let Some(triple) = target_triple {
         env::set_var("CFORGE_TARGET", triple);
     }
-    let output = path::PathBuf::from(output_dir.as_deref().unwrap_or("./dist"));
-    if is_release {
-        env::set_var("CFORGE_RELEASE", "1");
+
+    let input_file = input_string(&input);
+    let output_dir = Some(input_string(&output));
+    let single = input.is_file();
+    let input_dir = (!single).then(|| input_file.clone());
+    let embed_bundle = matches.get_flag("bundle") || sub.is_some_and(|m| flag(m, "bundle"));
+    let want_web = matches.get_flag("web") || sub.is_some_and(|m| flag(m, "web"));
+    let ui = single && transpiler::ui::is_mui_file_at(&input_file, &output.join("rust"));
+
+    if compile && ui {
+        let do_web = want_web || target_is_web;
+        let do_native = !target_is_web && (!want_web || is_release || embed_bundle);
+        let mut code = 0;
+        if do_web {
+            code = transpiler::ui::build_web(&input_file, output_dir.as_deref(), is_release);
+        }
+        if code == 0 && do_native {
+            code = transpiler::ui::compile(
+                &input_file,
+                output_dir.as_deref(),
+                is_release,
+                embed_bundle,
+            );
+        }
+        println!();
+        std::process::exit(code);
+    }
+    if run && ui {
+        if !args.is_empty() {
+            fail("MocidaUI preview does not accept program arguments");
+        }
+        let code = match listen {
+            Some(port) => transpiler::ui::run_listen(
+                &input_file,
+                port.parse::<u16>()
+                    .unwrap_or_else(|_| fail("--listen needs a port from 0 to 65535")),
+            ),
+            None => transpiler::ui::run(&input_file),
+        };
+        println!();
+        std::process::exit(code);
+    }
+    if listen.is_some() {
+        fail("--listen requires a MocidaUI input");
     }
 
-    if commands.get_command("compile").unwrap().is_valid {
-        // A single MocidaUI file (`.mui`, or a `.mika` with a `view`/`App()`) is
-        // a mocida UI: "compiling" it means lowering
-        // the component AST to Rust (mui-codegen) rather than the Mikasa→Rust
-        // transpile. Same `-c` entry point, file extension picks the backend.
-        // `--release` additionally `cargo build`s the generated crate; `--bundle`
-        // embeds the app.bundle (assets + config) into the binary.
-        // `--web` / `--target web` also (or only) emits `<stem>_web/` for browsers.
-        if input_dir.is_none()
-            && files.len() == 1
-            && transpiler::ui::is_mui_file_at(&files[0], &output.join("rust"))
-        {
-            // `--web` / `--target web` → emit `<stem>_web/` (browser package).
-            // `--web` alone → web only. `--web --release` → web + native release.
-            // `--target web` → web only (never native). Plain build keeps native path.
-            let do_web = want_web || target_is_web;
-            let do_native = !target_is_web && (!want_web || is_release || embed_bundle);
-            let mut code = 0;
-            if do_web {
-                code = transpiler::ui::build_web(&files[0], output_dir.as_deref(), is_release);
-            }
-            if code == 0 && do_native {
-                code = transpiler::ui::compile(
-                    &files[0],
-                    output_dir.as_deref(),
-                    is_release,
-                    embed_bundle,
-                );
-            }
-            println!();
-            std::process::exit(code);
+    if package {
+        transpiler::build::configuration::set_build_root(&output.join("rust"));
+        match transpiler::source::transpile_crs_project_to(&input, &output) {
+            Ok(dir) => transpiler::diagnostics::pretty::ok(&format!(
+                "Transpiled Mikasa project → {}",
+                dir.display()
+            )),
+            Err(e) => fail(e),
         }
-
-        if let Some(ref dir) = input_dir {
-            let p = path::Path::new(dir);
-            if transpiler::source::is_mikasa_package(p) {
-                transpiler::build::configuration::set_build_root(&p.join("dist/rust"));
-                match transpiler::source::transpile_crs_project(p) {
-                    Ok(rust_dir) => {
-                        transpiler::diagnostics::pretty::ok(&format!(
-                            "Transpiled Mikasa project → {}",
-                            rust_dir.display()
-                        ));
-                    }
-                    Err(e) => {
-                        transpiler::diagnostics::pretty::fail(&e);
-                        std::process::exit(1);
-                    }
-                }
-                return;
-            }
+    } else {
+        let mut files = Vec::new();
+        if single {
+            files.push(input_file);
+        } else {
+            collect_directory_input(&input, &output, &mut files);
         }
-
-        let detected_dependencies =
-            transpiler::source::compile(files.clone(), input_dir.clone(), output_dir.clone());
-        transpiler::build::generate_toml(detected_dependencies, &output).await;
-
-        // When --target is set, also cargo-build for that target and copy the
-        // binary to dist/. Without --target, -c stops at the Rust source.
-        if let Some(triple) = target_triple {
-            if transpiler::build::build_for_target(triple, is_release, &output).is_none() {
-                std::process::exit(1);
-            }
+        let dependencies = transpiler::source::compile(files, input_dir, output_dir);
+        transpiler::build::generate_toml(dependencies, &output).await;
+    }
+    if run {
+        std::process::exit(transpiler::build::run_with_args(&output, &args));
+    }
+    if let Some(triple) = target_triple {
+        if transpiler::build::build_for_target(triple, is_release, &output).is_none() {
+            std::process::exit(1);
         }
     }
-
-    // Handle run subcommand
-    if commands.get_command("run").is_some() && commands.get_command("run").unwrap().is_valid {
-        // A single MocidaUI file (`.mui`, or a `.mika` with a `view`/`App()`)
-        // renders live via the mui-dev host instead of the transpile pipeline.
-        if input_dir.is_none()
-            && files.len() == 1
-            && transpiler::ui::is_mui_file_at(&files[0], &output.join("rust"))
-        {
-            let listen_port = commands
-                .get_command("listen")
-                .filter(|c| c.is_valid)
-                .and_then(|c| c.args.first())
-                .and_then(|s| s.parse::<u16>().ok());
-            let code = if let Some(port) = listen_port {
-                transpiler::ui::run_listen(&files[0], port)
-            } else {
-                transpiler::ui::run(&files[0])
-            };
-            println!();
-            std::process::exit(code);
-        }
-
-        let detected_dependencies =
-            transpiler::source::compile(files, input_dir, output_dir.clone());
-        transpiler::build::generate_toml(detected_dependencies, &output).await;
-        std::process::exit(transpiler::build::run(&output));
-    }
-
     println!();
 }

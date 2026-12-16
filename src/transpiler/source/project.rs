@@ -35,14 +35,19 @@ pub fn is_mikasa_package(project_dir: &Path) -> bool {
 /// into `<project_dir>/dist/rust/src/`, and generate `<project_dir>/dist/rust/Cargo.toml`
 /// from `<project_dir>/properties.kson`.
 pub fn transpile_crs_project(project_dir: &Path) -> Result<PathBuf, String> {
-    let build_dir = project_dir.join("dist/rust");
+    transpile_crs_project_to(project_dir, &project_dir.join("dist"))
+}
+
+pub fn transpile_crs_project_to(project_dir: &Path, dist_dir: &Path) -> Result<PathBuf, String> {
+    let build_dir = dist_dir.join("rust");
     crate::transpiler::build::configuration::with_target(&build_dir, |target| {
-        transpile_selected(project_dir, target)
+        transpile_selected(project_dir, dist_dir, target)
     })
 }
 
 fn transpile_selected(
     project_dir: &Path,
+    dist_dir: &Path,
     target: &crate::transpiler::build::configuration::RustTarget,
 ) -> Result<PathBuf, String> {
     let project_dir = project_dir
@@ -53,7 +58,8 @@ fn transpile_selected(
     let crs_dir = mikasa_source_dir(&project_dir)
         .ok_or_else(|| format!("No src/ or crs/ directory in {}", project_dir.display()))?;
 
-    let dist_dir = project_dir.join("dist");
+    let dist_dir = std::path::absolute(dist_dir)
+        .map_err(|e| format!("resolve {}: {e}", dist_dir.display()))?;
     let rust_dir = dist_dir.join("rust");
     let src_dir = rust_dir.join("src");
     std::fs::create_dir_all(&src_dir).map_err(|e| e.to_string())?;

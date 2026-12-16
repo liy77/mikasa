@@ -33,7 +33,11 @@ struct Diag {
 
 /// Fast check: parse + lints, no compile. `deny_warnings` → warnings also fail.
 pub fn run_fast_check(paths: &[String], deny_warnings: bool) -> i32 {
-    crate::transpiler::build::configuration::set_build_root(Path::new("./dist/rust"));
+    run_fast_check_at(paths, deny_warnings, Path::new("./dist/rust"))
+}
+
+pub fn run_fast_check_at(paths: &[String], deny_warnings: bool, build_dir: &Path) -> i32 {
+    crate::transpiler::build::configuration::set_build_root(build_dir);
     let mut files: Vec<String> = Vec::new();
     for p in paths {
         collect(Path::new(p), &mut files);
@@ -584,6 +588,10 @@ pub fn ensure_miri() -> Result<String, String> {
 /// Runs verification on the already-transpiled crate in `dist/rust/`.
 /// `no_miri = true` runs only `cargo +nightly check` (type + borrow), without Miri.
 pub fn run_miri_check(no_miri: bool) -> i32 {
+    run_miri_check_at(no_miri, Path::new("./dist/rust"))
+}
+
+pub fn run_miri_check_at(no_miri: bool, build_dir: &Path) -> i32 {
     let toolchain = match ensure_miri() {
         Ok(t) => t,
         Err(e) => {
@@ -602,7 +610,7 @@ pub fn run_miri_check(no_miri: bool) -> i32 {
     if let Ok(target) = std::env::var("CFORGE_TARGET") {
         cmd.args(["--target", &target]);
     }
-    cmd.current_dir("./dist/rust")
+    cmd.current_dir(build_dir)
         .env("RUSTUP_HOME", &home)
         .stdin(std::process::Stdio::inherit())
         .stdout(std::process::Stdio::inherit())

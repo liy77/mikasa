@@ -11,6 +11,7 @@ pub mod loader;
 pub mod native;
 pub mod native_cli;
 pub mod native_contract;
+pub mod project_config;
 pub mod reflect;
 pub mod script_args;
 pub mod stdlib;

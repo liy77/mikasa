@@ -24,6 +24,9 @@ change what another backend supports.
 - `diagnostics/`: source checks, formatting, terminal output and progress display.
 - `ui/`: MocidaUI build and preview adapters, including preview web assets.
 
+Project discovery and optional CLI defaults are shared by the front ends; see
+[the project configuration guide](project-cli.md).
+
 ## Where changes belong
 
 - Make shared language changes in the front end when the semantics are common.

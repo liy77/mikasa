@@ -78,6 +78,11 @@ To cross-compile, select the target and run the output on a matching
 system. Choose a fresh output path: native builds do not overwrite
 existing files.
 
+## Project defaults
+
+Keep the entry point, output directory and target in an optional `mikasa.toml`
+instead of repeating flags. See the [project CLI and configuration guide](./docs/project-cli.md).
+
 ## Choose a backend
 
 | Path | What it does | Use it for |

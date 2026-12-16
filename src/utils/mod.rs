@@ -1,7 +1,6 @@
 mod crate_extractor;
 pub mod data_formats;
 mod null;
-pub(crate) mod parsed_command;
 
 pub mod cargo {
     // Internal use only

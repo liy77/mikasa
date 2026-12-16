@@ -23,11 +23,11 @@ const LOCK_FILE: &str = "properties.lock";
 /// `mikasa init` — scaffold `properties.kson`, `main.mika` and `.gitignore`
 /// in the current directory. Existing files are never overwritten.
 pub fn init() {
-    let project_name = env::current_dir()
+    let directory_name = env::current_dir()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "mikasa-app".to_string());
+        .unwrap_or_default();
+    let project_name = default_project_name(&directory_name);
 
     // properties.kson — the heart of the project. Refuse to clobber it.
     if Path::new(PROPERTIES_FILE).exists() {
@@ -55,7 +55,8 @@ pub fn init() {
             "main.mika".yellow()
         );
     } else {
-        let main_src = "// Welcome to Mikasa! Run this with: mikasa run main.mika\nprintln!(\"Hello, Mikasa!\")\n";
+        let main_src =
+            "// Welcome to Mikasa! Run this with: astra run\nprintln!(\"Hello, Mikasa!\")\n";
         if let Err(e) = fs::write("main.mika", main_src) {
             eprintln!("❌ Failed to write main.mika: {}", e);
             std::process::exit(1);
@@ -67,11 +68,46 @@ pub fn init() {
     ensure_gitignore();
 
     println!(
-        "\n🎉 Project {} ready. Try {} (Astra, no cargo) or {} (native).",
+        "\n🎉 Project {} ready. Try {} (VM) or {} (Rust when Cargo is available).",
         project_name.bold(),
-        "mikasa run main.mika".cyan(),
-        "mikasa build main.mika".cyan()
+        "astra run".cyan(),
+        "mikasa run".cyan()
     );
+    println!(
+        "Save project defaults with {}.",
+        "mikasa config init".cyan()
+    );
+}
+
+// Directory names can contain spaces, dots, or quotes. Don't put those
+// directly into KSON or generate a package that Cargo can't load.
+fn default_project_name(directory_name: &str) -> String {
+    let mut name = String::new();
+    for ch in directory_name.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            name.push(ch);
+        } else if !name.is_empty() && !name.ends_with('-') {
+            name.push('-');
+        }
+    }
+    let name = name.trim_matches('-');
+    if name.is_empty() || !name.bytes().any(|byte| byte.is_ascii_alphanumeric()) {
+        "mikasa-app".to_owned()
+    } else if name.as_bytes()[0].is_ascii_digit() {
+        format!("mikasa-{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn scaffold_name_is_safe_for_kson_and_cargo() {
+    assert_eq!(default_project_name("hello-world"), "hello-world");
+    assert_eq!(default_project_name("My Project.v2"), "My-Project-v2");
+    assert_eq!(default_project_name("42 examples"), "mikasa-42-examples");
+    assert_eq!(default_project_name("example\"\nname"), "example-name");
+    assert_eq!(default_project_name("..."), "mikasa-app");
 }
 
 /// Append `dist/` and `target/` to `.gitignore`, creating it if needed and

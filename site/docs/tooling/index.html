@@ -56,7 +56,26 @@
       <p class="eyebrow">Developer tools</p>
       <h1 id="tooling">Edit, check, and test</h1>
       <p class="lead">Use source diagnostics early, then verify the backend you plan to ship. Not every command runs the same checks.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#checks">Checks</a> <a href="#virtual-tests">Virtual test services</a> <a href="#editor">Editor setup</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#project-defaults">Project defaults</a> <a href="#checks">Checks</a> <a href="#watch">Watch</a> <a href="#virtual-tests">Virtual test services</a> <a href="#editor">Editor setup</a></nav>
+      <h2 id="project-defaults">Set project defaults once</h2>
+      <p>With the tools built from the current checkout, run <code>mikasa config init</code> to create an optional <code>mikasa.toml</code>. This is separate from <code>properties.kson</code>, which remains the Rust transpiler’s project and dependency manifest.</p>
+      <pre><code data-lang="toml">[project]
+entry = "main.mika"
+
+[build]
+output_dir = "dist"
+
+[astra]
+watch_interval_ms = 250</code></pre>
+      <pre><code data-lang="shell">mikasa config
+mikasa doctor
+mikasa run
+mikasa check
+astra run
+astra build
+astra native
+astra targets</code></pre>
+      <p>Both tools use the nearest configuration file. Explicit arguments override it, and paths in the file are relative to that file. <code>astra build</code> produces a VM artifact; <code>astra native</code> explicitly selects the direct native compiler. For all keys and examples, see the <a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project CLI guide</a>.</p>
       <h2 id="checks">Format and check</h2>
       <pre><code data-lang="shell">mikasa format --check main.mika
 mikasa format --stdout main.mika
