@@ -11,6 +11,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+mod owned_vector;
+
 /// Internal result of executing a sequence of statements.
 enum Outcome {
     /// Continued normally, with the accumulated block value.
@@ -52,6 +54,7 @@ pub struct Interpreter {
     /// imported `.rs` symbol -> embedded wasm runtime (shared if several names
     /// come from the same module). See [`crate::wasm`].
     wasm: HashMap<String, Rc<RefCell<crate::wasm::WasmRuntime>>>,
+    owned_vectors: Option<crate::native_ir::vector::host::Heap>,
     globals: Option<Rc<RefCell<Env>>>,
     out: Sink,
     /// Overrides only the test-covered services, for this interpreter.
@@ -367,6 +370,17 @@ impl Interpreter {
                 _ => {}
             }
         }
+    }
+
+    /// Run checked source without turning ordinary dynamic VM values into
+    /// owners. The private heap is cleared even when execution fails.
+    pub fn run_owned_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        let checked = crate::native_contract::prepare(prog)
+            .map_err(|e| RuntimeError::new(e, mikasa_syntax::ast::Span::default()))?;
+        self.owned_vectors = Some(crate::native_ir::vector::host::Heap::default());
+        let result = self.run_program(&checked);
+        self.owned_vectors = None;
+        result
     }
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
@@ -970,6 +984,13 @@ impl Interpreter {
                     )),
                     ExprKind::Ident(name) => {
                         let name = name.clone();
+                        if let Some(op) = crate::native_ir::vector::VecOp::named(&name) {
+                            let heap = self.owned_vectors.as_mut().ok_or_else(|| {
+                                RuntimeError::new("reserved compiler vector operation", expr.span)
+                            })?;
+                            return owned_vector::call(heap, op, &arg_vals)
+                                .map_err(|error| RuntimeError::new(error, expr.span));
+                        }
                         // Imported stdlib function?
                         if let Some(module) = self.imports.get(&name).cloned() {
                             if let Some(services) = &mut self.test_services {
@@ -1635,7 +1656,14 @@ impl Interpreter {
                     RuntimeError::new(format!("variable `{name}` not defined"), *span)
                 })?;
                 let next = match cur {
-                    Value::Int(n) => Value::Int(if *inc { n + 1 } else { n - 1 }),
+                    Value::Int(n) => Value::Int(
+                        if *inc {
+                            n.checked_add(1)
+                        } else {
+                            n.checked_sub(1)
+                        }
+                        .ok_or_else(|| RuntimeError::new("integer overflow", *span))?,
+                    ),
                     other => {
                         return Err(RuntimeError::new(
                             format!("++/-- requires int, got {}", other.type_name()),

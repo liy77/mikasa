@@ -457,6 +457,15 @@ pub fn resolve_run_input(path: &Path) -> Result<RunInput, String> {
     resolve_input(path, ConfigTarget::host("vm"), true)
 }
 
+/// Checked ownership is tied to current source, not serialized VM artifacts.
+pub fn resolve_owned_source(path: &Path) -> Result<Resolved, String> {
+    let result = resolve_native_source(path, ConfigTarget::host("vm"))?;
+    if !result.rs_imports.is_empty() || !result.wasm_modules.is_empty() {
+        return Err("checked ownership does not accept foreign Rust or Wasm imports".into());
+    }
+    Ok(result)
+}
+
 /// Like [`resolve_source`], but instead of bailing to `NeedsCforge` at the first
 /// `.rs` import, it **collects** the Rust imports so the caller can run them via
 /// embedded wasm. For a `.loy`, surfaces the embedded wasm modules directly.

@@ -35,7 +35,8 @@ impl Strings {
     }
 }
 
-/// Import 0 is output. Real functions follow, then one exported wrapper that
+/// Import 0 is output; import 1 is the vector runtime when needed. Functions
+/// follow, then one exported wrapper that
 /// runs top-level statements and main, in that order, on every invocation.
 pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     use ValType::{I32, I64};
@@ -43,9 +44,14 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     types.ty().function([I32, I32, I64], []);
     let mut imports = ImportSection::new();
     imports.import("astra", "emit", EntityType::Function(0));
+    if program.has_vectors {
+        types.ty().function([I32, I64, I64, I64], [I64]);
+        imports.import("astra", "vector", EntityType::Function(1));
+    }
+    let first_function = types.len();
     let mut functions = FunctionSection::new();
     // Leave room for both the output import and the entry wrapper.
-    if program.functions.len() > u32::MAX as usize - 2 {
+    if program.functions.len() > u32::MAX as usize - first_function as usize - 1 {
         return Err("too many JIT functions".into());
     }
     for function in &program.functions {
@@ -64,16 +70,16 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     let mut strings = Strings::default();
     let mut code = CodeSection::new();
     for function in &program.functions {
-        let mut lower = Lower::new(&mut strings, function)?;
+        let mut lower = Lower::new(&mut strings, function, first_function)?;
         lower.block(&function.body)?;
         code.function(&lower.finish());
     }
-    let mut entry = Lower::new(&mut strings, &program.top)?;
+    let mut entry = Lower::new(&mut strings, &program.top, first_function)?;
     for stmt in &program.top.body.stmts {
         entry.stmt(stmt)?;
     }
     match program.main {
-        Some(main) => entry.emit(I::Call(function_index(main))),
+        Some(main) => entry.emit(I::Call(function_index(main, first_function))),
         None => entry.emit(I::I64Const(0)),
     }
     code.function(&entry.finish());
@@ -87,9 +93,9 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     Ok((module.finish(), strings.values))
 }
 
-fn function_index(id: FunctionId) -> u32 {
+fn function_index(id: FunctionId, first_function: u32) -> u32 {
     // IDs are dense and module() checked the function count.
-    id.0 as u32 + 1
+    id.0 as u32 + first_function
 }
 
 struct Labels {
@@ -103,6 +109,7 @@ struct Lower<'a> {
     depth: u32,
     loops: Vec<Labels>,
     params: u32,
+    first_function: u32,
     scratch: u32,
     next_local: u32,
     peak_local: u32,
@@ -110,7 +117,11 @@ struct Lower<'a> {
 }
 
 impl<'a> Lower<'a> {
-    fn new(strings: &'a mut Strings, function: &CheckedFunction<'_>) -> Check<Self> {
+    fn new(
+        strings: &'a mut Strings,
+        function: &CheckedFunction<'_>,
+        first_function: u32,
+    ) -> Check<Self> {
         let next_local = function
             .locals
             .checked_add(3)
@@ -120,6 +131,7 @@ impl<'a> Lower<'a> {
             depth: 0,
             loops: Vec::new(),
             params: function.params,
+            first_function,
             // Checked arithmetic touches these three scratch slots only
             // after both operands have been evaluated.
             scratch: function.locals,
@@ -365,7 +377,28 @@ impl<'a> Lower<'a> {
                 for arg in args {
                     self.expr(arg)?;
                 }
-                self.emit(I::Call(function_index(*id)));
+                self.emit(I::Call(function_index(*id, self.first_function)));
+            }
+            N::Vector(op, owner, args) => {
+                // The owner place has no evaluation side effects. Read its
+                // current handle only after evaluating the explicit operands.
+                let mark = self.next_local;
+                for arg in args {
+                    self.expr(arg)?;
+                    let slot = self.temp()?;
+                    self.emit(I::LocalSet(slot));
+                }
+                self.emit(I::I32Const(*op as i32));
+                self.emit(I::LocalGet(owner.0));
+                for i in 0..2 {
+                    if i < args.len() {
+                        self.emit(I::LocalGet(mark + i as u32));
+                    } else {
+                        self.emit(I::I64Const(0));
+                    }
+                }
+                self.emit(I::Call(1));
+                self.next_local = mark;
             }
             N::Output(emission) => {
                 self.output(emission)?;
@@ -537,6 +570,9 @@ impl<'a> Lower<'a> {
                         Scalar::Bool => 1,
                         Scalar::Str => 2,
                         Scalar::Unit => 3,
+                        Scalar::VecInt | Scalar::VecBool => {
+                            return Err("cannot print vector handle".into())
+                        }
                     };
                     self.emit(I::I32Const(fd));
                     self.emit(I::I32Const(kind));

@@ -1,0 +1,96 @@
+use std::{env, fs, path::PathBuf, process::Command};
+
+struct Project(PathBuf);
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn owned_vector_example_builds_and_executes_as_real_rust() {
+    let path = env::temp_dir().join(format!("mikasa-vec-rust-{}", std::process::id()));
+    fs::create_dir(&path).unwrap();
+    let project = Project(path);
+    fs::write(
+        project.0.join("properties.kson"),
+        "name = 'mikasa_owned_vec'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    fs::write(
+        project.0.join("main.mika"),
+        include_str!("../examples/mikasa/owned-vec.mika"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .args(["build", "main.mika"])
+        .current_dir(&project.0)
+        .env_remove("CARGO_BUILD_TARGET")
+        .env_remove("CFORGE_TARGET")
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = Command::new("cargo")
+        .args(["run", "--offline", "--quiet"])
+        .current_dir(project.0.join("dist/rust"))
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", project.0.join("cargo"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{stderr}\n{}",
+        fs::read_to_string(project.0.join("dist/rust/src/main.rs")).unwrap_or_default()
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "10\n20\n10 30\n2\ntrue\n"
+    );
+    let checked = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .args(["vm", "run", "--owned", "main.mika"])
+        .current_dir(&project.0)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(
+        checked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&checked.stdout).replace("\r\n", "\n"),
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+    );
+
+    fs::write(
+        project.0.join("main.mika"),
+        "func main() { v: Vec<int> = [1]; a = v; println(a[0], v[0]) }",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .args(["build", "main.mika"])
+        .current_dir(&project.0)
+        .env_remove("CARGO_BUILD_TARGET")
+        .env_remove("CFORGE_TARGET")
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let result = Command::new("cargo")
+        .args(["check", "--offline", "--quiet"])
+        .current_dir(project.0.join("dist/rust"))
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", project.0.join("cargo"))
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8_lossy(&result.stderr);
+    assert!(diagnostic.contains("E0382"), "{diagnostic}");
+}

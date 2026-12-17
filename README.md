@@ -93,7 +93,7 @@ instead of repeating flags. See the [project CLI and configuration guide](./docs
 | **Rust transpiler** (`mikasa`) | Generates a Rust project. For command-line programs, `mikasa build main.mika` normally emits that project under `dist/rust`; `mikasa run` with Cargo builds and runs it. | Broad language coverage, Rust/Cargo library integration, and Rust toolchain checks. |
 | **Astra VM** (`astra run`) | Interprets Mikasa directly. `astra build` without `--native` packages the selected program as an `.ast`, which still requires Astra to run. | Quick editing and scripting, VM utilities, deterministic tests, and supported Rust/Wasm bridges. |
 | **Astra native AOT** (`astra build --native`) | Writes an x86-64 Linux ELF or Windows PE executable directly. It uses no Rust/Cargo subprocess, system linker, or embedded VM. | Standalone executables for the supported subset. |
-| **Astra JIT** (`astra jit` or `mikasa jit`, with the optional `jit` feature) | Compiles verified Mikasa to machine code in process using WebAssembly and Wasmtime/Cranelift. | Explicit JIT execution of the supported scalar subset; repeat runs can reuse the compiled module. |
+| **Astra JIT** (`astra jit` or `mikasa jit`, with the optional `jit` feature) | Compiles verified Mikasa to machine code in process using WebAssembly and Wasmtime/Cranelift. | Explicit JIT execution of the supported subset; repeat runs can reuse the compiled module. |
 
 The native backend handles checked `int` arithmetic, booleans, UTF-8
 string literals, direct calls, common control flow, and text output. On
@@ -132,6 +132,13 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
   folds a bounded pure expression over `i64`, booleans, or plain UTF-8
   strings. It cannot call user functions or perform I/O. It works in the
   transpiler, VM, and native path.
+- **Generics and ownership.** [Generic functions](./docs/mikasa-generics.md)
+  support explicit scalar type arguments across the transpiler, VM, AOT
+  and JIT. [Local dynamic vectors](./docs/astra-collections.md) support
+  checked borrows, moves and scope cleanup on the Linux AOT and JIT paths,
+  and in the source-only checked VM (`astra run --owned`). The transpiler
+  emits Rust vectors and uses Rust's ownership checks. Windows AOT vector
+  support and generic aggregates are not part of this subset.
 - **Standard library.** The [`std/` sources](./std) include the `mika`
   module. Astra VM also provides
   [`grep`, `awk`, `fd`, `du`, and `jq`](./docs/astra-utilities.md) modules.

@@ -105,3 +105,47 @@ A análise rejeita referências que escapam, sem criar ponteiros para esses
 empréstimos. Ainda não há parâmetros de referência a objetos de heap,
 mais de um parâmetro exclusivo, retorno por referência ou lifetimes
 expressos em assinaturas.
+
+## Vetores locais com ownership
+
+Uma anotação `Vec<int>` ou `Vec<bool>` cria um dono no heap. O vetor cresce
+com `push`, verifica os limites de índices e é descartado quando o escopo
+termina, inclusive em saídas por `return`, `break` e `continue`.
+
+```mika
+func main() {
+    mut dados: Vec<int> = [5, 8]
+    vista = &mut dados;
+    vista.push(13)
+    println(vista[2])
+    outro = dados
+    println(outro.len())
+    drop(outro)
+}
+```
+
+A última utilização de `vista` libera `dados`. A atribuição
+`outro = dados` transfere o ownership; usar `dados` depois é erro até
+reinicializar o local mutável. Um empréstimo compartilhado permite ler,
+mas não escrever nem mover o dono enquanto ainda houver usos da
+referência. Uma referência não substitui um vetor dono em atribuições,
+retornos ou argumentos.
+
+```sh
+astra run --owned examples/mikasa/owned-vec.mika
+mikasa vm run --owned examples/mikasa/owned-vec.mika
+astra native examples/mikasa/owned-vec.mika
+astra jit examples/mikasa/owned-vec.mika
+```
+
+O modo `run --owned` executa na VM com o mesmo verificador da compilação.
+Ele aceita fontes, não artefatos `.ast`, inclusive quando estes são
+renomeados. O interpretador comum continua com a semântica dinâmica
+anterior. O caminho para Rust usa o borrow checker do próprio Rust.
+
+O nativo com heap está disponível no Linux x86-64. Este primeiro modelo
+cobre vetores locais homogêneos, empréstimos que não escapam e descartes
+automáticos. Nos pontos de retorno de laços, o estado dos donos externos
+precisa permanecer igual; sombreamento de um dono visível também é
+rejeitado. Não há vetores no ABI de funções, elementos com destrutor,
+endereços expostos, ou equivalência geral com ownership do Rust.

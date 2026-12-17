@@ -14,13 +14,25 @@ fn u64_at(buf: &mut [u8], off: usize, n: u64) {
     buf[off..off + 8].copy_from_slice(&n.to_le_bytes());
 }
 
-/// Static PIE: RX load, optional zeroed RW stream state, NX stack, no linker.
-pub(super) fn elf(mut code: Code, stream: Option<(Label, u32)>) -> Result<Vec<u8>, String> {
-    let headers = if stream.is_some() { 3 } else { 2 };
+/// Static PIE: RX load, optional zeroed RW runtime state, NX stack, no linker.
+pub(super) fn elf(
+    mut code: Code,
+    stream: Option<(Label, u32)>,
+    vector_budget: Option<Label>,
+) -> Result<Vec<u8>, String> {
+    let has_data = stream.is_some() || vector_budget.is_some();
+    let headers = if has_data { 3 } else { 2 };
     let entry = 64 + headers * 56;
     let data_at = (entry + code.len()).next_multiple_of(PAGE);
-    if let Some((label, _)) = stream {
+    let mut data_size = 0;
+    if let Some((label, size)) = stream {
         code.bind_at(label, data_at - entry);
+        data_size = size;
+    }
+    if let Some(label) = vector_budget {
+        data_size = data_size.next_multiple_of(8);
+        code.bind_at(label, data_at - entry + data_size as usize);
+        data_size += 8;
     }
     let text = code.link()?;
     let size = (entry + text.len()) as u64;
@@ -40,7 +52,7 @@ pub(super) fn elf(mut code: Code, stream: Option<(Label, u32)>) -> Result<Vec<u8
     u64_at(&mut out, 104, size);
     u64_at(&mut out, 112, 4096);
     let mut stack = 120;
-    if let Some((_, data_size)) = stream {
+    if has_data {
         // The kernel zero-fills this segment and grants it no execute access.
         u32_at(&mut out, 120, 1); // PT_LOAD
         u32_at(&mut out, 124, 6); // read + write
@@ -54,7 +66,7 @@ pub(super) fn elf(mut code: Code, stream: Option<(Label, u32)>) -> Result<Vec<u8
     u32_at(&mut out, stack + 4, 6); // read + write
     u64_at(&mut out, stack + 48, 16);
     out.extend_from_slice(&text);
-    if stream.is_some() {
+    if has_data {
         out.resize(data_at, 0);
     }
     Ok(out)

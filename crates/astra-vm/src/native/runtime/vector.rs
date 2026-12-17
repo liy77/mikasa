@@ -1,0 +1,333 @@
+//! Checked, process-private Linux x86-64 vector storage. An opaque value is
+//! either null (never allocated) or the base of one RW/NX anonymous mapping.
+//! The verified lexical owner holds the only live copy of a mapping address.
+//! Growth may move the mapping; push returns the replacement to that owner.
+//! The internal header lives outside the indexable element interval.
+
+use super::{Code, Cond, Label, Runtime};
+use crate::{
+    native::x64::Accumulate,
+    native_ir::vector::{
+        VecOp, ELEMENT_BYTES, HEADER_BYTES, MAX_HEAP_BYTES, MAX_VECTOR_BYTES, PAGE_BYTES,
+    },
+};
+
+const _: () = assert!(ELEMENT_BYTES == 8 && HEADER_BYTES == 16 && PAGE_BYTES == 4096);
+const MAP_BYTES: u8 = 8;
+const DATA: u8 = HEADER_BYTES as u8;
+
+pub(super) struct Heap {
+    entries: [Option<Label>; VecOp::ALL.len()],
+    budget: Label,
+    bound: Label,
+    empty: Label,
+    limit: Label,
+    alloc: Label,
+}
+
+impl Heap {
+    pub(super) fn new(c: &mut Code) -> Self {
+        Self {
+            entries: [None; VecOp::ALL.len()],
+            budget: c.label(),
+            bound: c.label(),
+            empty: c.label(),
+            limit: c.label(),
+            alloc: c.label(),
+        }
+    }
+
+    pub(super) fn op(&mut self, c: &mut Code, op: VecOp) -> Label {
+        *self.entries[op as usize].get_or_insert_with(|| c.label())
+    }
+
+    pub(super) fn data(&self) -> Option<Label> {
+        (self.entries[VecOp::Push as usize].is_some()
+            || self.entries[VecOp::Drop as usize].is_some())
+        .then_some(self.budget)
+    }
+
+    pub(super) fn emit(&self, c: &mut Code, rt: &Runtime) {
+        for op in VecOp::ALL {
+            let Some(entry) = self.entries[op as usize] else {
+                continue;
+            };
+            c.bind(entry);
+            match op {
+                VecOp::NewInt | VecOp::NewBool => unreachable!("constructors inline zero"),
+                VecOp::Len => {
+                    let done = c.label();
+                    test_address(c);
+                    c.branch(Cond::Equal, done);
+                    c.emit(&[0x48, 0x8b, 0x00]); // rax = len
+                    c.bind(done);
+                }
+                VecOp::IsEmpty => {
+                    let flag = c.label();
+                    test_address(c);
+                    c.branch(Cond::Equal, flag);
+                    c.emit(&[0x48, 0x83, 0x38, 0]); // cmp qword [rax],0
+                    c.bind(flag);
+                    c.boolean(Cond::Equal);
+                }
+                VecOp::Push => self.emit_push(c),
+                VecOp::Get => {
+                    self.check_index(c);
+                    c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]); // mov rax,[rax+rcx*8+DATA]
+                }
+                VecOp::Set => {
+                    // The three-argument ABI passes a descending stack pack.
+                    c.emit(&[
+                        0x49, 0x8b, 0x00, 0x49, 0x8b, 0x48, 0xf8, 0x49, 0x8b, 0x50, 0xf0,
+                    ]);
+                    self.check_index(c);
+                    c.emit(&[0x48, 0x89, 0x54, 0xc8, DATA]); // mov [rax+rcx*8+DATA],rdx
+                    c.emit(&[0x31, 0xc0]); // Unit
+                }
+                VecOp::Pop => self.emit_pop(c, false),
+                VecOp::PopUnwrap => self.emit_pop(c, true),
+                VecOp::Drop => self.emit_drop(c),
+            }
+            c.emit(&[0xc3]);
+        }
+        for (label, message) in [
+            (self.bound, "astra: vector index out of bounds\n"),
+            (
+                self.empty,
+                "astra: cannot unwrap pop from an empty vector\n",
+            ),
+            (self.limit, "astra: vector allocation limit exceeded\n"),
+            (self.alloc, "astra: vector allocation failed\n"),
+        ] {
+            c.bind(label);
+            c.emit(&[0x48, 0x83, 0xe4, 0xf0]); // Aborting paths may have a saved Rcx.
+            c.string(message);
+            c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
+            rt.string(c);
+            rt.exit(c, 1);
+        }
+    }
+
+    fn check_index(&self, c: &mut Code) {
+        test_address(c);
+        c.branch(Cond::Equal, self.bound);
+        c.emit(&[0x48, 0x3b, 0x08]); // cmp rcx,[rax+LEN]
+                                     // Unsigned rejects negative i64 indices as well as indices >= len.
+        c.branch(Cond::AboveEqual, self.bound);
+    }
+
+    fn budget_register(&self, c: &mut Code) {
+        c.emit(&[0x4c, 0x8d, 0x05]); // lea r8,[rip+budget]
+        c.relative(self.budget);
+    }
+
+    fn emit_push(&self, c: &mut Code) {
+        let first = c.label();
+        let grow = c.label();
+        let update = c.label();
+        let store = c.label();
+        test_address(c);
+        c.branch(Cond::Equal, first);
+        c.emit(&[0x48, 0x8b, 0x10]); // mov rdx,[rax+LEN]
+        c.emit(&[0x4c, 0x8d, 0x04, 0xd5, DATA + 8, 0, 0, 0]); // r8 = len*8+header+8
+        c.emit(&[0x4c, 0x3b, 0x40, MAP_BYTES]); // cmp r8,[rax+MAP_BYTES]
+        c.branch(Cond::Above, grow);
+        c.bind(store);
+        c.emit(&[0x48, 0x89, 0x4c, 0xd0, DATA]); // mov [rax+rdx*8+DATA],rcx
+        c.emit(&[0x48, 0xff, 0x00]); // inc qword [rax+LEN]
+        c.emit(&[0xc3]);
+
+        c.bind(grow);
+        c.emit(&[0x51]); // push rcx (new element)
+        c.emit(&[0x48, 0x89, 0xc7, 0x48, 0x8b, 0x70, MAP_BYTES]); // rdi=old map; rsi=old size
+        c.emit(&[0x48, 0x8d, 0x14, 0x36]); // rdx = rsi*2
+        c.emit(&[0x48, 0x81, 0xfa]); // cmp rdx,MAX_VECTOR_BYTES
+        c.emit(&MAX_VECTOR_BYTES.to_le_bytes());
+        c.branch(Cond::Above, self.limit);
+        self.budget_register(c);
+        c.emit(&[0x49, 0x8b, 0x00, 0x48, 0x01, 0xf0]); // rax = live+additional pages (rsi)
+        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
+        c.branch(Cond::Above, self.limit);
+        // mremap(old, old_bytes, new_bytes, MREMAP_MAYMOVE, 0)
+        c.emit(&[0x41, 0xba, 1, 0, 0, 0, 0x45, 0x31, 0xc0]);
+        c.emit(&[0xb8, 25, 0, 0, 0, 0x0f, 0x05]);
+        c.jump(update);
+
+        c.bind(first);
+        c.emit(&[0x51]); // push rcx (new element)
+        self.budget_register(c);
+        c.emit(&[0x49, 0x8b, 0x00]); // mov rax,[r8]
+        c.accumulate(Accumulate::Add, PAGE_BYTES as i32);
+        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
+        c.branch(Cond::Above, self.limit);
+        // mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)
+        c.emit(&[0x31, 0xff, 0xbe]);
+        c.emit(&PAGE_BYTES.to_le_bytes());
+        c.emit(&[0xba, 3, 0, 0, 0, 0x41, 0xba, 0x22, 0, 0, 0]);
+        c.emit(&[0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff, 0x45, 0x31, 0xc9]);
+        c.emit(&[0xb8, 9, 0, 0, 0, 0x0f, 0x05]);
+        c.emit(&[0x48, 0x89, 0xf2]); // rdx = total new mapping size (rsi = added bytes)
+
+        c.bind(update);
+        test_address(c);
+        c.branch(Cond::LessEqual, self.alloc);
+        self.budget_register(c);
+        c.emit(&[0x49, 0x01, 0x30]); // add [r8],rsi (fresh size or growth delta)
+        c.emit(&[0x48, 0x89, 0x50, MAP_BYTES, 0x48, 0x8b, 0x10]); // store size, load len
+        c.emit(&[0x59]); // pop rcx
+        c.jump(store);
+    }
+
+    fn emit_pop(&self, c: &mut Code, unwrap: bool) {
+        let result = if unwrap { self.empty } else { c.label() };
+        test_address(c);
+        c.branch(Cond::Equal, result);
+        c.emit(&[0x48, 0x8b, 0x10, 0x48, 0x85, 0xd2]); // mov rdx,[rax]; test rdx,rdx
+        c.branch(Cond::Equal, result);
+        c.emit(&[0x48, 0xff, 0xca, 0x48, 0x89, 0x10]); // len--
+        if unwrap {
+            c.emit(&[0x48, 0x8b, 0x44, 0xd0, DATA]); // removed element
+        } else {
+            c.bind(result);
+            c.emit(&[0x31, 0xc0]); // Unit
+        }
+    }
+
+    fn emit_drop(&self, c: &mut Code) {
+        let done = c.label();
+        test_address(c);
+        c.branch(Cond::Equal, done);
+        c.emit(&[0x48, 0x89, 0xc7, 0x48, 0x8b, 0x70, MAP_BYTES]); // rdi=map; rsi=size
+        c.emit(&[0xb8, 11, 0, 0, 0, 0x0f, 0x05]); // munmap(map,size)
+        test_address(c);
+        c.branch(Cond::Negative, self.alloc);
+        self.budget_register(c);
+        c.emit(&[0x49, 0x29, 0x30]); // sub [r8],rsi
+        c.bind(done);
+    }
+}
+
+fn test_address(c: &mut Code) {
+    c.emit(&[0x48, 0x85, 0xc0]); // test rax,rax
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use crate::native::{compile_checked, Target};
+    use mikasa_syntax::program::parse_program;
+    use std::fs::{self, OpenOptions};
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::process::{Command, Output};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    // This is the private checked-AST boundary, not source the CLI accepts.
+    // Test the runtime in isolation, independent of the ownership normalizer.
+    fn run(source: &str) -> Output {
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        let program = parse_program(source);
+        assert!(program.errors.is_empty(), "{:?}", program.errors);
+        let code = compile_checked(&program, Target::LinuxX64).unwrap();
+        let file = std::env::temp_dir().join(format!(
+            "astra-vec-runtime-{}-{}",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
+        {
+            let mut handle = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o700)
+                .open(&file)
+                .unwrap();
+            handle.write_all(&code).unwrap();
+        }
+        let output = Command::new(&file).env_clear().output();
+        fs::remove_file(file).unwrap();
+        output.unwrap()
+    }
+
+    #[test]
+    fn mapping_grows_moves_and_stays_private_through_recursion_and_stream_io() {
+        let out = run(r#"
+func echo(depth: int) -> int {
+    mut v: Vec<int> = __astra_vec_int_new()
+    for i in 0..5000 { v = __astra_vec_push(v, i * 3) }
+    mut nested = 0
+    if depth > 0 { nested = echo(depth - 1) }
+    __astra_vec_set(v, 0, -61)
+    mut result = __astra_vec_get(v, 0) + __astra_vec_pop_unwrap(v) + nested
+    __astra_vec_drop(v)
+    return result
+}
+func main() {
+    mut flags: Vec<bool> = __astra_vec_bool_new()
+    flags = __astra_vec_push(flags, true)
+    println(__astra_vec_is_empty(flags), __astra_vec_pop_unwrap(flags), __astra_vec_len(flags))
+    __astra_vec_pop(flags)
+    __astra_vec_drop(flags)
+    println(echo(4), native_argc())
+}
+"#);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"false true 0\n74680 0\n");
+    }
+
+    #[test]
+    fn index_and_empty_pop_are_checked_after_real_allocation() {
+        for (call, diagnostic) in [
+            ("__astra_vec_set(v, -1, 22)", "vector index out of bounds"),
+            ("__astra_vec_get(v, 1)", "vector index out of bounds"),
+            (
+                "__astra_vec_pop(v); __astra_vec_pop_unwrap(v)",
+                "cannot unwrap pop",
+            ),
+        ] {
+            let out = run(&format!(
+                "func main() {{\n                    mut v: Vec<int> = __astra_vec_int_new()\n                    v = __astra_vec_push(v, 42)\n                    {call};\n                 }}"
+            ));
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(String::from_utf8_lossy(&out.stderr).contains(diagnostic));
+        }
+    }
+
+    #[test]
+    fn releases_budget_and_rejects_growth_past_the_per_vec_limit() {
+        let reclaimed = run(r#"
+func main() {
+    repeat 400 {
+        mut xs = __astra_vec_int_new()
+        repeat 40000 { xs = __astra_vec_push(xs, 1) }
+        __astra_vec_drop(xs)
+    }
+    println("reclaimed")
+}
+"#);
+        assert!(
+            reclaimed.status.success(),
+            "{}",
+            String::from_utf8_lossy(&reclaimed.stderr)
+        );
+        assert_eq!(reclaimed.stdout, b"reclaimed\n");
+
+        let excessive = run(r#"
+func main() {
+    mut xs = __astra_vec_int_new()
+    repeat 1048575 { xs = __astra_vec_push(xs, 1) }
+}
+"#);
+        assert_eq!(excessive.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&excessive.stderr).contains("vector allocation limit exceeded")
+        );
+    }
+}

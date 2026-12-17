@@ -14,7 +14,7 @@ mod output;
 mod runtime;
 mod x64;
 
-use crate::native_ir::{compound, fold_integers, Layout, Output, Scalar as Ty};
+use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use mikasa_syntax::program::{Param, Program};
 use runtime::Runtime;
@@ -178,7 +178,7 @@ impl<'ast> Compiler<'ast> {
             .stream_entry(&mut self.code, entry, start, start_pos);
         self.code.finish_pool()?;
         match target {
-            Target::LinuxX64 => image::elf(self.code, stream),
+            Target::LinuxX64 => image::elf(self.code, stream, self.rt.vector_data()),
             Target::WindowsX64 => image::pe(self.code, self.rt.imports),
         }
     }
@@ -613,6 +613,9 @@ impl<'ast> Compiler<'ast> {
                     return self
                         .call_fn(name, entry, op.arity(), op.result(), args, |_, _| Ty::Int);
                 }
+                if let Some(op) = VecOp::named(name) {
+                    return self.call_vector(op, args);
+                }
                 self.call(name, args)
             }
             ExprKind::Ternary { cond, then, els } => self.choice(cond, then, Some(els)),
@@ -668,6 +671,52 @@ impl<'ast> Compiler<'ast> {
             args,
             |compiler, i| compiler.layout.arg_types[arg_start + i],
         )
+    }
+
+    fn call_vector(&mut self, op: VecOp, args: &'ast [Expr]) -> NativeResult<Ty> {
+        self.rt.check_vector_target()?;
+        if args.len() != op.arity() {
+            return Err("invalid internal vector call arity".into());
+        }
+        let Some(receiver) = args.first() else {
+            self.code.constant(0); // Empty vectors have no allocated header.
+            return Ok(op.signature(None)?.0);
+        };
+        let ExprKind::Ident(receiver) = &receiver.kind else {
+            return Err("vector receiver must have a local owner".into());
+        };
+        let owner = self.frame.local(receiver)?;
+        let (result, second, third) = op.signature(Some(owner.ty))?;
+        let entry = self.rt.vector_op(&mut self.code, op);
+        // Do not retain a raw address across evaluation of arbitrary source
+        // expressions. The owner is a plain lexical place; only read its
+        // current address once all explicit arguments have been evaluated.
+        if let [_, a, b] = args {
+            let scope = self.frame.mark();
+            let base = self.frame.slot()?;
+            let a_slot = self.frame.slot()?;
+            self.expr(a)?
+                .expect(second.ok_or("invalid vector type")?, "vector index")?;
+            self.code.store_argument(a_slot);
+            let b_slot = self.frame.slot()?;
+            self.expr(b)?
+                .expect(third.ok_or("invalid vector type")?, "vector element")?;
+            self.code.store_argument(b_slot);
+            self.code.load(owner.slot);
+            self.code.store_argument(base);
+            self.code.arguments(base);
+            self.code.call(entry);
+            self.frame.restore(scope);
+        } else {
+            if let [_, a] = args {
+                self.expr(a)?
+                    .expect(second.ok_or("invalid vector type")?, "vector operand")?;
+                self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
+            }
+            self.code.load(owner.slot);
+            self.code.call(entry);
+        }
+        Ok(result)
     }
 
     fn call_fn(
@@ -807,6 +856,9 @@ impl<'ast> Compiler<'ast> {
         }
         if left == Ty::Unit {
             return Err("cannot compare unit values in native mode".into());
+        }
+        if left.is_vec() {
+            return Err("cannot compare vector storage handles".into());
         }
         // Only interned literals can produce a string, so address equality is
         // sound. Integer ordering is always signed, including memory operands.

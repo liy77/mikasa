@@ -1,0 +1,19 @@
+// Runs the same checked ownership example in the VM, AOT, JIT and Rust.
+func int observed(n: int) {
+    println(n)
+    return n
+}
+
+func main() {
+    mut values: Vec<int> = [observed(10), observed(20)]
+    loan = &mut values;
+    loan.push(30)
+    println(loan[0], loan.pop().unwrap())
+    successor = values
+    println(successor.len())
+    drop(successor)
+    mut flags: Vec<bool> = Vec::new()
+    flags.push(false)
+    flags[0] = true
+    println(flags[0])
+}

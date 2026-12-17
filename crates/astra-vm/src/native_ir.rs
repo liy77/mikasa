@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 #[cfg(feature = "jit")]
 pub(crate) mod typed;
+pub(crate) mod vector;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Scalar {
@@ -22,6 +23,8 @@ pub(crate) enum Scalar {
     Bool,
     Str,
     Unit,
+    VecInt,
+    VecBool,
 }
 
 impl Scalar {
@@ -31,8 +34,14 @@ impl Scalar {
             Type::Bool => Ok(Self::Bool),
             Type::Str => Ok(Self::Str),
             Type::Unit => Ok(Self::Unit),
+            Type::Vec(t) if **t == Type::Int => Ok(Self::VecInt),
+            Type::Vec(t) if **t == Type::Bool => Ok(Self::VecBool),
             _ => Err(format!("type {ty:?} is unsupported by the native backend")),
         }
+    }
+
+    pub(crate) fn is_vec(self) -> bool {
+        matches!(self, Self::VecInt | Self::VecBool)
     }
 
     pub(crate) fn expect(self, required: Self, context: &str) -> Result<(), String> {
@@ -89,6 +98,7 @@ impl<'ast> Layout<'ast> {
                     }
                     if Output::named(name).is_some()
                         || crate::native::StreamOp::named(name).is_some()
+                        || vector::VecOp::named(name).is_some()
                     {
                         return Err(format!("cannot shadow built-in `{name}`"));
                     }
@@ -102,13 +112,24 @@ impl<'ast> Layout<'ast> {
                             .ty
                             .as_ref()
                             .ok_or_else(|| format!("parameter `{}` needs a type", param.name))?;
-                        layout.arg_types.push(Scalar::from_ast(ty)?);
+                        let ty = Scalar::from_ast(ty)?;
+                        if ty.is_vec() {
+                            return Err(
+                                "vector parameters are not supported by the native backend".into(),
+                            );
+                        }
+                        layout.arg_types.push(ty);
                     }
                     let result = return_type
                         .as_ref()
                         .map(Scalar::from_ast)
                         .transpose()?
                         .unwrap_or(Scalar::Unit);
+                    if result.is_vec() {
+                        return Err(
+                            "returning vectors is not supported by the native backend".into()
+                        );
+                    }
                     layout.functions.push(Definition {
                         name,
                         params,

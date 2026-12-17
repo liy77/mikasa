@@ -3,6 +3,7 @@
 //! fully resolved before a backend sees the program.
 #![forbid(unsafe_code)]
 
+use super::vector::VecOp;
 use super::{compound, fold_integers, Definition, FunctionId, Layout, Output, Scalar};
 use mikasa_syntax::expr::{self as ast, BinOp, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use std::borrow::Cow;
@@ -13,6 +14,7 @@ pub(crate) struct Program<'ast> {
     pub(crate) functions: Vec<Function<'ast>>,
     pub(crate) top: Function<'ast>,
     pub(crate) main: Option<FunctionId>,
+    pub(crate) has_vectors: bool,
 }
 
 pub(crate) struct Function<'ast> {
@@ -72,6 +74,7 @@ pub(crate) enum ExprNode<'ast> {
     Binary(BinOp, Box<Expr<'ast>>, Box<Expr<'ast>>),
     Assign(LocalId, Option<BinOp>, Box<Expr<'ast>>),
     Call(FunctionId, Vec<Expr<'ast>>),
+    Vector(VecOp, LocalId, Vec<Expr<'ast>>),
     Output(Emission<'ast>),
     Choice(Box<Expr<'ast>>, Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
     Block(Block<'ast>),
@@ -104,6 +107,7 @@ struct Lower<'layout, 'ast> {
     loops: usize,
     value_depth: usize,
     result: Option<Scalar>,
+    has_vectors: bool,
 }
 
 impl<'ast> Program<'ast> {
@@ -135,6 +139,7 @@ impl<'ast> Program<'ast> {
             functions,
             top,
             main: layout.main,
+            has_vectors: lower.has_vectors,
         })
     }
 }
@@ -148,6 +153,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             loops: 0,
             value_depth: 0,
             result: None,
+            has_vectors: false,
         }
     }
 
@@ -427,6 +433,9 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         if lhs.ty == T::Unit {
                             return Err("cannot compare unit values in native mode".into());
                         }
+                        if lhs.ty.is_vec() {
+                            return Err("cannot compare vector storage handles".into());
+                        }
                         T::Bool
                     }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
@@ -479,6 +488,8 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 };
                 if let Some(output) = Output::named(name) {
                     (T::Unit, N::Output(self.output(output, args)?))
+                } else if let Some(op) = VecOp::named(name) {
+                    return self.vector(op, args);
                 } else {
                     if crate::native::StreamOp::named(name).is_some() {
                         return Err(format!(
@@ -532,6 +543,33 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
         Ok(Expr { ty, kind })
     }
 
+    fn vector(&mut self, op: VecOp, args: &'ast [ast::Expr]) -> Check<Expr<'ast>> {
+        if args.len() != op.arity() {
+            return Err("invalid internal vector call arity".into());
+        }
+        let Some((receiver, operands)) = args.split_first() else {
+            return Ok(Expr {
+                ty: op.signature(None)?.0,
+                kind: ExprNode::Int(0),
+            });
+        };
+        let ExprKind::Ident(owner) = &receiver.kind else {
+            return Err("vector receiver must have a local owner".into());
+        };
+        let owner = self.local(owner)?;
+        let (ty, second, third) = op.signature(Some(owner.ty))?;
+        let operands = operands
+            .iter()
+            .zip([second, third])
+            .map(|(expr, ty)| self.expect(expr, ty.ok_or("invalid vector type")?, "vector operand"))
+            .collect::<Check<_>>()?;
+        self.has_vectors = true;
+        Ok(Expr {
+            ty,
+            kind: ExprNode::Vector(op, owner.id, operands),
+        })
+    }
+
     fn choice(
         &mut self,
         cond: &'ast ast::Expr,
@@ -564,8 +602,14 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 }
             }
         } else {
+            let checked = self.expr(expr)?;
+            if checked.ty.is_vec() {
+                return Err(
+                    "printing a vector directly is not supported; print its elements".into(),
+                );
+            }
             out.push(Piece::Value(values.len()));
-            values.push(self.expr(expr)?);
+            values.push(checked);
         }
         Ok(())
     }

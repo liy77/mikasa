@@ -228,6 +228,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .subcommand(ClapCommand::new("run")
                 .about("Interpret a .mika file with Astra")
                 .arg(Arg::new("input").value_name("FILE").index(1))
+                .arg(Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue)
+                    .help("Verify local heap ownership and run source only"))
                 .arg(program_args_flag()))
             .subcommand(ClapCommand::new("build")
                 .about("Build Astra bytecode or a native executable")
@@ -608,6 +610,21 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     let input = project.input(explicit, "main.mika");
     warn_deprecated_extension(&input);
     if sub == "run" {
+        if args.get_flag("owned") {
+            astra_vm::script_args::set(program_args(args));
+            let result = astra_vm::loader::resolve_owned_source(&input).and_then(|source| {
+                astra_vm::interp::Interpreter::new()
+                    .run_owned_program(&source.program)
+                    .map_err(|error| error.message)
+            });
+            return match result {
+                Ok(_) => 0,
+                Err(error) => {
+                    eprintln!("mikasa vm: {error}");
+                    1
+                }
+            };
+        }
         return run_vm(sub, &input, None, program_args(args));
     }
 

@@ -4,8 +4,8 @@ pub mod bytecode;
 /// File extensions shared with the rest of the toolchain.
 pub use mikasa_syntax::ext as source_ext;
 pub mod env;
-mod generics;
 pub mod error;
+mod generics;
 pub mod interp;
 pub mod intrinsics;
 #[cfg(feature = "jit")]

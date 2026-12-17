@@ -100,7 +100,7 @@ jobs:
       - name: Test optional JIT entry points
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: |
-          cargo test --locked -p astra-vm --features jit --test jit_cli
+          cargo test --locked -p astra-vm --features jit --lib --test jit_cli --test generics_cli --test native_heap_cli --test heap_ownership
           cargo test --locked -p mikasa --features jit --test mikasa_jit_cli
 
       - name: Run a real JSON-to-native-grep pipeline

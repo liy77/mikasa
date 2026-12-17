@@ -1,6 +1,6 @@
 //! Checked Mikasa source -> in-memory Wasm -> native Cranelift machine code.
 //!
-//! The only host import is scalar output. No WASI, dynamic host symbols,
+//! Host imports are scalar output and checked vector storage. No WASI, dynamic host symbols,
 //! serialized native code, guest memory, threads or interpreter fallback.
 //! Wasmtime owns the executable mappings. Project code calls only its safe API.
 
@@ -8,15 +8,21 @@
 
 mod lower;
 
+use crate::native_ir::vector::host::Heap;
 use crate::{loader, native_cli, native_contract, native_ir};
 use std::{io::Write, path::Path, time::Instant};
 use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Strategy, Trap, TypedFunc};
 
-/// A machine-code module, instantiated once. Its only persistent guest data
-/// are the immutable string literals held by the host; every local is fresh.
+/// A machine-code module, instantiated once. The host vector heap is scoped
+/// to an invocation; only immutable string literals persist across runs.
 pub struct JitProgram {
-    store: Store<Vec<String>>,
+    store: Store<Host>,
     entry: TypedFunc<(), i64>,
+}
+
+struct Host {
+    strings: Vec<String>,
+    vectors: Heap,
 }
 
 impl JitProgram {
@@ -29,7 +35,11 @@ impl JitProgram {
             return Err("foreign Rust/Wasm imports are not supported by the JIT".into());
         }
         let checked = native_contract::prepare_owned(resolved.program)?;
-        let layout = native_ir::Layout::new(&checked)?;
+        Self::compile_checked(&checked)
+    }
+
+    fn compile_checked(checked: &mikasa_syntax::program::Program) -> Result<Self, String> {
+        let layout = native_ir::Layout::new(checked)?;
         let ir = native_ir::typed::Program::check(&layout)?;
         let (bytes, strings) = lower::module(&ir)?;
 
@@ -45,11 +55,22 @@ impl JitProgram {
         }
         let module = Module::from_binary(&engine, &bytes)
             .map_err(|e| format!("JIT validation or compilation: {e:#}"))?;
-        let mut store = Store::new(&engine, strings);
+        let mut store = Store::new(
+            &engine,
+            Host {
+                strings,
+                vectors: Heap::default(),
+            },
+        );
         let mut linker = Linker::new(&engine);
         linker
             .func_wrap("astra", "emit", emit)
             .map_err(|e| format!("JIT output binding: {e:#}"))?;
+        if ir.has_vectors {
+            linker
+                .func_wrap("astra", "vector", vector_call)
+                .map_err(|e| format!("JIT vector binding: {e:#}"))?;
+        }
         let instance = linker
             .instantiate(&mut store, &module)
             .map_err(|e| format!("JIT instantiation: {e:#}"))?;
@@ -65,7 +86,11 @@ impl JitProgram {
             return Err("fuel must be positive".into());
         }
         self.store.set_fuel(fuel).map_err(|e| e.to_string())?;
-        self.entry.call(&mut self.store, ()).map_err(|e| {
+        let output = self.entry.call(&mut self.store, ());
+        // This also handles unwinding from guest traps or a depleted fuel
+        // budget. Subsequent executions cannot observe a failed run's heap.
+        self.store.data_mut().vectors = Heap::default();
+        output.map_err(|e| {
             match e.downcast_ref::<Trap>() {
                 Some(Trap::OutOfFuel) => "execution fuel exhausted".into(),
                 Some(Trap::StackOverflow) => "call stack exhausted".into(),
@@ -104,12 +129,7 @@ pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), Str
     Ok(())
 }
 
-fn emit(
-    caller: Caller<'_, Vec<String>>,
-    stream: i32,
-    kind: i32,
-    value: i64,
-) -> wasmtime::Result<()> {
+fn emit(caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> wasmtime::Result<()> {
     let out: &mut dyn Write = match stream {
         1 => &mut std::io::stdout(),
         2 => &mut std::io::stderr(),
@@ -121,7 +141,7 @@ fn emit(
         2 => {
             let text = usize::try_from(value)
                 .ok()
-                .and_then(|index| caller.data().get(index))
+                .and_then(|index| caller.data().strings.get(index))
                 .ok_or_else(|| wasmtime::format_err!("invalid JIT string literal"))?;
             out.write_all(text.as_bytes())
         }
@@ -130,4 +150,71 @@ fn emit(
     }
     .map_err(|e| wasmtime::format_err!("JIT output: {e}"))?;
     Ok(())
+}
+
+fn vector_call(
+    mut caller: Caller<'_, Host>,
+    op: i32,
+    handle: i64,
+    a: i64,
+    b: i64,
+) -> wasmtime::Result<i64> {
+    caller
+        .data_mut()
+        .vectors
+        .run(op, handle, a, b)
+        .map_err(|e| wasmtime::format_err!("{e}"))
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+mod tests {
+    use super::*;
+    use mikasa_syntax::program::parse_program;
+
+    fn program(source: &str) -> JitProgram {
+        let program = parse_program(source);
+        assert!(program.errors.is_empty(), "{:?}", program.errors);
+        JitProgram::compile_checked(&program).unwrap()
+    }
+
+    #[test]
+    fn vector_jit_keeps_calls_dense_and_releases_after_fuel_traps() {
+        let mut program = program(
+            r#"
+func echo(value: int) -> int { return value }
+func main() {
+    mut xs = __astra_vec_int_new()
+    for i in 0..10000 { xs = __astra_vec_push(xs, echo(i)) }
+    __astra_vec_set(xs, 3000, -42)
+    mut last = __astra_vec_pop_unwrap(xs)
+    mut count = __astra_vec_len(xs)
+    if count != 9999 || last != 9999 || __astra_vec_get(xs, 3000) != -42 {
+        println(1 / 0)
+    }
+    __astra_vec_drop(xs)
+}
+"#,
+        );
+        assert!(program
+            .execute(1000)
+            .unwrap_err()
+            .contains("fuel exhausted"));
+        program.execute(10_000_000).unwrap();
+        program.execute(10_000_000).unwrap();
+    }
+
+    #[test]
+    fn vector_jit_reports_the_original_bounds_failure() {
+        let mut program = program(
+            r#"
+func main() {
+    mut xs = __astra_vec_bool_new()
+    xs = __astra_vec_push(xs, true)
+    println(__astra_vec_get(xs, -1))
+}
+"#,
+        );
+        let error = program.execute(10_000).unwrap_err();
+        assert!(error.contains("vector index out of bounds"), "{error}");
+    }
 }

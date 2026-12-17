@@ -68,6 +68,9 @@ enum Cmd {
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
     /// Use 'astra run -- ARGS' to pass arguments when omitting FILE.
     Run {
+        /// Check and run local heap ownership from source (never from .ast).
+        #[arg(long)]
+        owned: bool,
         /// Source or .ast artifact (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
         /// Arguments for the Mikasa program (after `--` or trailing).
@@ -302,7 +305,11 @@ fn parse_cli() -> Cli {
             })
             .collect();
         Cli {
-            cmd: Cmd::Run { file: None, args },
+            cmd: Cmd::Run {
+                file: None,
+                args,
+                owned: false,
+            },
         }
     } else {
         Cli::parse_from(
@@ -320,9 +327,9 @@ fn main() -> ExitCode {
         Cmd::Fd(args) => args.run(),
         Cmd::Du(args) => args.run(),
         Cmd::Jq(args) => args.run(),
-        Cmd::Run { file, args } => with_entry(file, |file| {
+        Cmd::Run { file, args, owned } => with_entry(file, |file| {
             astra_vm::script_args::set(args);
-            run(file, None)
+            run(file, None, owned)
         }),
         #[cfg(feature = "jit")]
         Cmd::Jit {
@@ -364,7 +371,7 @@ fn main() -> ExitCode {
         } => with_entry(file, |file| match test_services(time_ms, &fixtures) {
             Ok(services) => {
                 astra_vm::script_args::set(Vec::new());
-                run(file, Some(services))
+                run(file, Some(services), false)
             }
             Err(error) => {
                 eprintln!("astra test: {error}");
@@ -527,7 +534,7 @@ fn test_services(time_ms: i64, fixtures: &[String]) -> Result<TestServices, Stri
     Ok(services)
 }
 
-fn run(file: &Path, services: Option<TestServices>) -> ExitCode {
+fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
     let testing = services.is_some();
     // `.crs` and `.loy` still run; tell the user the recommended names once.
     if let Some(ext) = file.extension().and_then(|e| e.to_str()) {
@@ -537,7 +544,11 @@ fn run(file: &Path, services: Option<TestServices>) -> ExitCode {
     }
     // The loader filters config branches before either choosing the GUI host
     // or resolving imports. Binary artifacts retain their build-time choices.
-    let resolved = match loader::resolve_run_input(file) {
+    let resolved = match if owned {
+        loader::resolve_owned_source(file).map(loader::RunInput::Program)
+    } else {
+        loader::resolve_run_input(file)
+    } {
         Ok(loader::RunInput::Program(program)) => program,
         Ok(loader::RunInput::MocidaUi) if !testing => return run_mui(file),
         Ok(loader::RunInput::MocidaUi) => {
@@ -625,7 +636,11 @@ fn run(file: &Path, services: Option<TestServices>) -> ExitCode {
         interp.register_wasm(&imp.names, Rc::new(RefCell::new(rt)));
     }
 
-    match interp.run_program(&resolved.program) {
+    match if owned {
+        interp.run_owned_program(&resolved.program)
+    } else {
+        interp.run_program(&resolved.program)
+    } {
         Ok(_) => ExitCode::SUCCESS,
         Err(e) => {
             let source = &resolved.program.source;

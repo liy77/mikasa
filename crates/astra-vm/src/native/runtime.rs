@@ -7,8 +7,11 @@ use super::x64::{Code, Cond, Label};
 use super::Target;
 
 mod stream;
+mod vector;
+use crate::native_ir::vector::VecOp;
 use stream::Stream;
 pub(crate) use stream::StreamOp;
+use vector::Heap;
 
 pub(super) struct Runtime {
     target: Target,
@@ -19,6 +22,7 @@ pub(super) struct Runtime {
     write: Label,
     io_error: Label,
     stream: Option<Stream>,
+    vectors: Option<Heap>,
 }
 
 impl Runtime {
@@ -32,7 +36,24 @@ impl Runtime {
             write: c.label(),
             io_error: c.label(),
             stream: None,
+            vectors: None,
         }
+    }
+
+    pub fn check_vector_target(&self) -> Result<(), String> {
+        if self.target == Target::LinuxX64 {
+            Ok(())
+        } else {
+            Err("native Vec currently requires Linux x86-64".into())
+        }
+    }
+
+    pub fn vector_op(&mut self, c: &mut Code, op: VecOp) -> Label {
+        self.vectors.get_or_insert_with(|| Heap::new(c)).op(c, op)
+    }
+
+    pub fn vector_data(&self) -> Option<Label> {
+        self.vectors.as_ref().and_then(Heap::data)
     }
 
     pub fn stream_op(&mut self, c: &mut Code, op: StreamOp) -> Result<Label, String> {
@@ -129,6 +150,9 @@ impl Runtime {
         c.emit(&[0xc3]);
         if let Some(stream) = &self.stream {
             stream.emit(c, self);
+        }
+        if let Some(vectors) = &self.vectors {
+            vectors.emit(c, self);
         }
     }
 

@@ -22,6 +22,11 @@ impl<'ast> Compiler<'ast> {
             Ok(parts)
         } else {
             let ty = self.expr(arg)?;
+            if ty.is_vec() {
+                return Err(
+                    "printing a vector directly is not supported; print its elements".into(),
+                );
+            }
             let slot = self.frame.slot()?;
             self.code.store(slot);
             Ok(vec![Piece::Value(ty, slot)])

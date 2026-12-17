@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod liveness;
+pub(crate) mod owned_heap;
 mod reference_calls;
 use liveness::{Liveness, Point};
 
@@ -182,6 +183,7 @@ struct Proof {
     key: Contract,
     deps: Vec<(String, Contract)>,
     output: bool,
+    heap: bool,
 }
 
 impl Proof {
@@ -191,8 +193,10 @@ impl Proof {
         body: &Block,
         sig: &Signature,
         functions: &HashMap<String, Signature>,
+        heap: bool,
     ) -> bool {
-        self.params == params
+        self.heap == heap
+            && self.params == params
             && self.original == *body
             && sig.matches(&self.key)
             && self.deps.iter().all(|(name, contract)| {
@@ -227,6 +231,7 @@ pub(crate) fn prepare_with_cache(
         return Err(error(e.span, &e.message));
     }
     crate::generics::expand(&mut program)?;
+    let heap = owned_heap::lower(&mut program)?;
     reference_calls::lower(&mut program)?;
     let mut functions = HashMap::new();
     for item in &mut program.items {
@@ -245,7 +250,11 @@ pub(crate) fn prepare_with_cache(
                     "unsafe functions are forbidden in native mode",
                 ));
             }
-            if is_output(name) || StreamOp::named(name).is_some() || functions.contains_key(name) {
+            if is_output(name)
+                || StreamOp::named(name).is_some()
+                || name.starts_with(owned_heap::PREFIX)
+                || functions.contains_key(name)
+            {
                 return Err(error(
                     *span,
                     format!("reserved or duplicate function `{name}`"),
@@ -275,6 +284,7 @@ pub(crate) fn prepare_with_cache(
     let mut callers: HashMap<String, Vec<String>> = HashMap::new();
     let mut work = VecDeque::new();
     let mut top = Checker::new(&functions, Bounds::ANY);
+    top.heap = heap;
     top.flow = Liveness::at_top(&program.items);
     for item in &mut program.items {
         match item {
@@ -285,7 +295,7 @@ pub(crate) fn prepare_with_cache(
                 if let Some(proof) = cache
                     .as_ref()
                     .and_then(|cache| cache.entries.get(name))
-                    .filter(|proof| proof.valid(params, body, sig, &functions))
+                    .filter(|proof| proof.valid(params, body, sig, &functions, heap))
                 {
                     stats.reused += 1;
                     if let Some((_, lowered)) = &proof.lowered {
@@ -305,6 +315,7 @@ pub(crate) fn prepare_with_cache(
                 stats.checked += 1;
                 let original = cache.is_some().then(|| body.clone());
                 let mut check = Checker::new(&functions, sig.result);
+                check.heap = heap;
                 for (param, &bound) in params.iter().zip(&sig.params) {
                     if check.local(&param.name).is_some() {
                         return Err(error(
@@ -344,6 +355,7 @@ pub(crate) fn prepare_with_cache(
                                 key: sig.contract(),
                                 deps,
                                 output: check.output,
+                                heap,
                             },
                         );
                     }
@@ -398,6 +410,7 @@ struct Checker<'a> {
     scopes: Vec<HashMap<String, Local>>,
     loans: Vec<Loan>,
     flow: Option<Liveness>,
+    heap: bool,
     output: bool,
     calls: HashSet<String>,
 }
@@ -410,6 +423,7 @@ impl<'a> Checker<'a> {
             scopes: vec![HashMap::new()],
             loans: vec![],
             flow: None,
+            heap: false,
             output: false,
             calls: HashSet::new(),
         }
@@ -827,6 +841,21 @@ impl<'a> Checker<'a> {
                     for arg in args {
                         self.expr(arg)?;
                     }
+                } else if let Some(op) = owned_heap::Op::named(name).filter(|_| self.heap) {
+                    if op.arity() != args.len() {
+                        return Err(error(at, "invalid lowered vector operation arity"));
+                    }
+                    for (i, arg) in args.iter_mut().enumerate() {
+                        if i == 0 && op.writes() {
+                            self.place(arg, true)?;
+                        } else {
+                            self.expr(arg)?;
+                        }
+                    }
+                    return Ok(match op {
+                        owned_heap::Op::Len => Bounds(0, i64::MAX),
+                        _ => Bounds::ANY,
+                    });
                 } else if let Some(op) = StreamOp::named(name) {
                     if op.arity() != args.len() {
                         return Err(error(
