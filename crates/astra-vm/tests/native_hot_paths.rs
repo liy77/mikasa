@@ -84,12 +84,14 @@ mod run {
             i64::MIN,
             -i64::MAX,
             i64::MIN + 17,
+            -(1 << 50) - 1,
             -(1 << 50),
             -2_147_483_649,
             -1_000_033,
             -129,
             -128,
             -31,
+            -17,
             -7,
             -4,
             -3,
@@ -97,7 +99,10 @@ mod run {
             2,
             3,
             4,
+            5,
             7,
+            9,
+            17,
             31,
             127,
             128,
@@ -107,6 +112,7 @@ mod run {
             2_147_483_648,
             (1 << 50) - 1,
             1 << 50,
+            (1 << 50) + 1,
             i64::MAX,
         ]
         .into_iter()
@@ -208,6 +214,108 @@ func main() {
             result.stdout,
             b"23\n-2 8 15 0 3 6 7 1 true\n12: 1 2\n102\n3: 3 5\n4: 4 7\n: 305 407\n30907\n: 8 9\n810\n"
         );
+    }
+
+    #[test]
+    fn in_place_register_immediates_keep_signed_width_and_traps() {
+        let source = r#"
+func main() {
+    mut a = 100
+    mut b = 100
+    mut c = 100
+    mut d = 100
+    for i in 0..2 {
+        a += -128
+        b -= -129
+        c ^= 4294967296
+        d |= 256
+        if c >= 128 { d &= -2 }
+        if b < -42 { d += 1 }
+        println(a, b, c, d, a <= -28, b > 255)
+    }
+}
+"#;
+        let result = run_native(source);
+        assert!(result.status.success(), "{:?}", result.stderr);
+        assert_eq!(
+            result.stdout,
+            b"-28 229 4294967396 356 true false\n-156 358 100 356 true true\n"
+        );
+        for (start, operation) in [
+            (i64::MAX, "+= 1"),
+            (i64::MIN, "-= 1"),
+            (i64::MAX, "-= -128"),
+            (i64::MIN, "+= -129"),
+        ] {
+            let result = run_native(&format!(
+                "func main() {{ mut n = {start}; for _ in 0..1 {{ n {operation} }}; println(n) }}"
+            ));
+            assert_eq!(result.status.code(), Some(1));
+            assert!(result.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&result.stderr).contains("overflow"));
+        }
+    }
+
+    #[test]
+    fn loop_locals_survive_registers_spills_recursion_and_runtime_calls() {
+        let result = run_native(
+            r#"
+func int many(a: int, b: int, c: int, d: int, e: int) {
+    mut total = 0
+    for i in 0..2 { total += a * b + c * d - e }
+    return total
+}
+func int rec(n: int) {
+    mut value = n
+    for i in 0..1 {
+        if n == 0 { return 0 }
+        value += rec(n - 1)
+    }
+    return value
+}
+func main() {
+    println(many(2, 3, many(1, 2, 3, 4, 5), 4, 7))
+    mut a = 3
+    mut b = 5
+    mut c = 7
+    mut d = 11
+    for i in 0..3 {
+        a += rec(i + 1)
+        b += a
+        c += b
+        d += c
+        println(a, b, c, d, i)
+    }
+    println(a * b, c - d, d / b, c % a, a <= d)
+}
+"#,
+        );
+        assert!(result.status.success(), "{:?}", result.stderr);
+        assert_eq!(
+            result.stdout,
+            b"142\n4 9 16 27 0\n7 16 32 59 1\n13 29 61 120 2\n377 -59 4 9 true\n"
+        );
+    }
+
+    #[test]
+    fn promoted_counters_preserve_overflow_checks_and_stack_budget() {
+        for prefix in ["", "a = 0;", "a = 0; b = 1;", "a = 0; b = 1; c = 2;"] {
+            let source = format!(
+                "func main() {{ {prefix} for i in 9223372036854775806..=9223372036854775807 {{ println(i) }} }}"
+            );
+            let result = run_native(&source);
+            assert!(result.status.success(), "{:?}", result.stderr);
+            assert_eq!(result.stdout, b"9223372036854775806\n9223372036854775807\n");
+        }
+        let overflow =
+            run_native("func main() { mut x = 9223372036854775807; for i in 1..2 { x += i } }");
+        assert_eq!(overflow.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&overflow.stderr).contains("overflow"));
+        let recursion = run_native(
+            "func int recurse(x: int) { for i in 0..1 { return recurse(x + i) }; return 0 }\nprintln(recurse(0))",
+        );
+        assert_eq!(recursion.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&recursion.stderr).contains("stack budget"));
     }
 
     #[test]

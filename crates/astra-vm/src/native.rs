@@ -242,7 +242,9 @@ impl<'ast> Compiler<'ast> {
         let start = self.code.label();
         self.rt.entry(&mut self.code, start);
         self.code.bind(start);
-        let patch = self.code.prologue(self.rt.stack_error);
+        let patch = self
+            .code
+            .prologue(self.rt.stack_error, top.iter().any(|stmt| is_loop(stmt)));
         for stmt in top {
             self.statement(stmt)?;
         }
@@ -304,7 +306,9 @@ impl<'ast> Compiler<'ast> {
             .ok_or("internal: missing function")?;
         self.frame.reset(f.result);
         self.code.bind(f.entry);
-        let patch = self.code.prologue(self.rt.stack_error);
+        let patch = self
+            .code
+            .prologue(self.rt.stack_error, body.stmts.iter().any(is_loop));
         // Up to two arguments come in RAX/RCX. Larger calls use contiguous
         // caller-owned slots, copied before user code runs.
         for (i, p) in params.iter().enumerate() {
@@ -590,15 +594,10 @@ impl<'ast> Compiler<'ast> {
         self.block(body)?;
         self.frame.loops.pop();
         self.code.bind(next);
-        self.code.load(counter);
-        self.code.emit(&[0x48, 0xff, 0xc0]); // inc rax
-                                             // For an inclusive range, MAX can only be visited as the last value;
-                                             // stop on overflow before storing the wrapped counter or comparing it.
-        if *inclusive {
-            self.code.branch(Cond::Overflow, done);
-        }
-        self.code.store(counter);
-        self.code.compare(limit);
+        // Inclusive MAX is always the last value. Stop on overflow before
+        // comparing the incremented counter or exposing it to the body.
+        self.code
+            .step_counter(counter, limit, inclusive.then_some(done));
         self.code.branch(
             if *inclusive {
                 Cond::LessEqual
@@ -682,6 +681,15 @@ impl<'ast> Compiler<'ast> {
                 };
                 if let (Some(op), Some(rhs)) = (bin, int_literal(value)) {
                     Ty::Int.expect(local.ty, "assignment")?;
+                    if let (Some(operation), Ok(immediate)) = (accumulator(op), i32::try_from(rhs))
+                    {
+                        if self.code.slot_immediate(local.slot, operation, immediate) {
+                            if matches!(op, BinOp::Add | BinOp::Sub) {
+                                self.overflow();
+                            }
+                            return Ok(Ty::Unit);
+                        }
+                    }
                     self.code.load(local.slot);
                     self.integer_literal(op, rhs)?;
                 } else {
@@ -804,7 +812,7 @@ impl<'ast> Compiler<'ast> {
             self.expr(arg)?.expect(ty, "function argument")?;
             let slot = self.frame.slot()?;
             first.get_or_insert(slot);
-            self.code.store(slot);
+            self.code.store_argument(slot);
         }
         if let Some(slot) = first {
             self.code.arguments(slot);
@@ -879,6 +887,19 @@ impl<'ast> Compiler<'ast> {
     }
 
     fn compare_values(&mut self, op: BinOp, lhs: &'ast Expr, rhs: &'ast Expr) -> NativeResult<()> {
+        if let (ExprKind::Ident(name), Some(immediate)) = (
+            &lhs.kind,
+            int_literal(rhs).and_then(|n| i32::try_from(n).ok()),
+        ) {
+            let local = self.frame.local(name)?;
+            if local.ty == Ty::Int
+                && self
+                    .code
+                    .slot_immediate(local.slot, Accumulate::Compare, immediate)
+            {
+                return Ok(());
+            }
+        }
         let left = self.expr(lhs)?;
         if !matches!(op, BinOp::Eq | BinOp::Ne) {
             left.expect(Ty::Int, "ordered comparison")?;
@@ -1030,16 +1051,34 @@ impl<'ast> Compiler<'ast> {
             // The selected unsigned multiplier exceeded i64::MAX.
             self.code.emit(&[0x4c, 0x01, 0xca]); // add rdx,r9
         }
-        self.code.emit(&[
-            0x48, 0x89, 0xd0, // mov rax,rdx
-            0x48, 0xc1, 0xe8, 63, // shr rax,63 (negative quotients rounded down)
-        ]);
+        // For negative inputs the signed high product rounded down. Its
+        // correction bit is simply the sign of the original dividend; read
+        // that independent input when available rather than waiting for IMUL.
+        if op == BinOp::Rem || magic < 0 {
+            self.code.emit(&[0x4c, 0x89, 0xc8]); // mov rax,r9
+        } else {
+            self.code.emit(&[0x48, 0x89, 0xd0]); // mov rax,rdx
+        }
+        self.code.emit(&[0x48, 0xc1, 0xe8, 63]); // shr rax,63
         if shift != 0 {
             self.code.emit(&[0x48, 0xc1, 0xfa, shift]); // sar rdx,shift
         }
         self.code.emit(&[0x48, 0x01, 0xc2]); // add rdx,rax (round toward zero)
         if op == BinOp::Rem {
-            if let Ok(short) = i32::try_from(d) {
+            if (d + 1).is_power_of_two() || (d - 1).is_power_of_two() {
+                // For d = 2^k ± 1, r = (n ∓ q) - (q << k). The temporary
+                // machine ops are modulo 2^64; the signed result equals n%d
+                // and is representable, even for n=MIN. This is a lowering of
+                // one checked remainder, not a rewrite of source additions.
+                let below = (d + 1).is_power_of_two();
+                let power = if below { d + 1 } else { d - 1 };
+                self.code.emit(&[0x4c, 0x89, 0xc8]); // mov rax,r9
+                self.code
+                    .emit(&[0x48, if below { 0x01 } else { 0x29 }, 0xd0]); // add/sub rax,rdx
+                self.code.emit(&[0x48, 0xc1, 0xe2, power.ilog2() as u8]); // shl rdx,k
+                self.code.emit(&[0x48, 0x29, 0xd0]); // sub rax,rdx
+                return Ok(());
+            } else if let Ok(short) = i32::try_from(d) {
                 if let Ok(tiny) = i8::try_from(short) {
                     self.code.emit(&[0x48, 0x6b, 0xd2, tiny as u8]); // imul rdx,rdx,imm8
                 } else {
@@ -1109,6 +1148,16 @@ fn division_magic(d: u64) -> Option<(i64, u8)> {
         }
     }
     None
+}
+
+// Only pay the cost of saving registers for a frame with a direct loop.
+// Loops nested in its blocks share the same mapping. Missing a loop hidden
+// behind a conditional is harmless: it still uses the stack implementation.
+fn is_loop(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. }
+    )
 }
 
 fn comparison(op: BinOp) -> Option<Cond> {

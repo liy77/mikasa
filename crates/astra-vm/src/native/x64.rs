@@ -60,6 +60,9 @@ pub(super) struct Code {
     // addresses. The vec (not hash iteration) controls output order.
     literals: Vec<(Label, String)>,
     interned: HashMap<String, Label>,
+    // A fixed mapping for the entire frame, including every control-flow
+    // join. We do not assume that a register still contains a prior RAX.
+    register_slots: bool,
 }
 
 impl Code {
@@ -147,6 +150,23 @@ impl Code {
         }
     }
 
+    /// Update a promoted binding, or compare it in place. Checked arithmetic
+    /// must test OF immediately, just as for the RAX form.
+    pub fn slot_immediate(&mut self, slot: Slot, operation: Accumulate, rhs: i32) -> bool {
+        let Some(reg) = self.register(slot) else {
+            return false;
+        };
+        let rex = 0x48 | (reg >> 3);
+        let operand = 0xc0 | ((operation as u8) << 3) | (reg & 7);
+        if let Ok(short) = i8::try_from(rhs) {
+            self.emit(&[rex, 0x83, operand, short as u8]);
+        } else {
+            self.emit(&[rex, 0x81, operand]);
+            self.emit(&rhs.to_le_bytes());
+        }
+        true
+    }
+
     pub fn multiply_immediate(&mut self, rhs: i32) {
         if let Ok(short) = i8::try_from(rhs) {
             self.emit(&[0x48, 0x6b, 0xc0, short as u8]); // imul rax, rax, imm8
@@ -193,8 +213,36 @@ impl Code {
         Ok(self.bytes)
     }
 
-    // Prefer the compact form for the first 16 locals. Use disp32 beyond it.
+    fn register(&self, slot: Slot) -> Option<u8> {
+        // These are nonvolatile across our runtime and the Windows x64 ABI.
+        // Never allocate R15, which holds the stack budget.
+        if self.register_slots {
+            match slot.0 {
+                1 => Some(3),  // RBX
+                2 => Some(12), // R12
+                3 => Some(13), // R13
+                4 => Some(14), // R14
+                _ => None,
+            }
+        } else {
+            None
+        }
+    }
+
     fn frame_op(&mut self, opcode: &[u8], reg: u8, slot: Slot) {
+        if let Some(location) = self.register(slot) {
+            // Register form of the same instruction. Only the r/m field
+            // changes: REX.B selects R12..R14 instead of a memory operand.
+            self.bytes.push(opcode[0] | (location >> 3));
+            self.emit(&opcode[1..]);
+            self.bytes.push(0xc0 | (reg << 3) | (location & 7));
+        } else {
+            self.stack_op(opcode, reg, slot);
+        }
+    }
+
+    // Prefer the compact form for the first 16 locals. Use disp32 beyond it.
+    fn stack_op(&mut self, opcode: &[u8], reg: u8, slot: Slot) {
         let disp = -8 * slot.0 as i32;
         self.emit(opcode);
         if let Ok(short) = i8::try_from(disp) {
@@ -231,9 +279,33 @@ impl Code {
     pub fn multiply_slot(&mut self, slot: Slot) {
         self.frame_op(&[0x48, 0x0f, 0xaf], 0, slot);
     } // imul rax,[rbp-offset]
+    pub fn store_argument(&mut self, slot: Slot) {
+        // Calls with 3+ arguments need an addressable contiguous array, even
+        // when their temporary slot numbers lie in the promoted range.
+        self.stack_op(&[0x48, 0x89], 0, slot);
+    }
     pub fn arguments(&mut self, slot: Slot) {
-        self.frame_op(&[0x4c, 0x8d], 0, slot);
+        self.stack_op(&[0x4c, 0x8d], 0, slot);
     } // lea r8,[rbp-offset]
+
+    pub fn step_counter(&mut self, counter: Slot, limit: Slot, overflow: Option<Label>) {
+        if let Some(reg) = self.register(counter) {
+            self.emit(&[0x48 | (reg >> 3), 0xff, 0xc0 | (reg & 7)]); // inc counter
+            if let Some(done) = overflow {
+                self.branch(Cond::Overflow, done);
+            }
+            let rex = 0x48 | ((reg >> 3) << 2);
+            self.frame_op(&[rex, 0x3b], reg & 7, limit); // cmp counter,limit
+        } else {
+            self.load(counter);
+            self.emit(&[0x48, 0xff, 0xc0]); // inc rax
+            if let Some(done) = overflow {
+                self.branch(Cond::Overflow, done);
+            }
+            self.store(counter);
+            self.compare(limit);
+        }
+    }
 
     pub fn parameter(&mut self, n: u32) {
         let disp = -8 * n as i32;
@@ -247,7 +319,14 @@ impl Code {
         }
     }
 
-    pub fn prologue(&mut self, stack_error: Label) -> usize {
+    pub fn prologue(&mut self, stack_error: Label, register_slots: bool) -> usize {
+        self.register_slots = register_slots;
+        if self.register_slots {
+            // Preserve the caller's four registers before establishing RBP.
+            // Four pushes preserve alignment; the budget test below includes
+            // their 32 bytes. Single-pass lowering may use any of the four.
+            self.emit(&[0x53, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56]);
+        }
         self.emit(&[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec]); // push rbp; mov rbp,rsp; sub rsp, ...
         let patch = self.len();
         self.emit(&[0; 4]);
@@ -262,6 +341,10 @@ impl Code {
     }
 
     pub fn ret(&mut self) {
-        self.emit(&[0xc9, 0xc3]); // leave; ret
+        self.bytes.push(0xc9); // leave
+        if self.register_slots {
+            self.emit(&[0x41, 0x5e, 0x41, 0x5d, 0x41, 0x5c, 0x5b]);
+        }
+        self.bytes.push(0xc3);
     }
 }

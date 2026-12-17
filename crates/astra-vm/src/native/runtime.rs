@@ -1,6 +1,7 @@
 //! Freestanding, position-independent x86-64 runtime for emitted programs.
 //! Private ABI: every call site has RSP aligned to 16 bytes, RBP points at
-//! the current fixed frame, R15 is the lower stack budget. All other registers
+//! the current fixed frame, R15 is the lower stack budget. RBX and R12..R14
+//! are reserved for scalar slots and preserved across calls. Other registers
 //! may be clobbered. The entry never returns to the OS loader.
 use super::x64::{Code, Cond, Label};
 use super::Target;
