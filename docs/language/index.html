@@ -36,6 +36,7 @@
           <a href="../../docs/">Overview</a>
           <a href="../../docs/install/">Install &amp; quickstart</a>
           <a href="../../docs/language/" aria-current="page">Language</a>
+          <a href="../../docs/advanced/">Advanced features</a>
           <a href="../../docs/backends/">Backends</a>
           <a href="../../docs/benchmarks/">Benchmarks</a>
           <a href="../../docs/tooling/">Developer tools</a>
@@ -57,7 +58,7 @@
       <p class="eyebrow">Language</p>
       <h1 id="language">Mikasa language guide</h1>
       <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
       <h2 id="functions">Functions, bindings, and ranges</h2>
       <pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">sum_to</span>(n: <span class="tok-constant">int</span>) {
     <span class="tok-keyword">mut</span> total <span class="tok-operator">=</span> <span class="tok-number">0</span>
@@ -73,6 +74,26 @@
 }</code></pre>
       <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>, or <code>func name(parameters) -&gt; result_type</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
       <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build.</p>
+      <h2 id="bindings">Bindings and types</h2>
+      <p>Keep the <code>sum_to</code> function above and replace the body of <code>main</code> with these lines. The compiler infers an integer for <code>limit</code> from the literal. A colon lets you write the type explicitly; <code>mut</code> allows later reassignment.</p>
+      <pre><code data-lang="mikasa">limit <span class="tok-operator">=</span> <span class="tok-number">5</span>
+<span class="tok-keyword">mut</span> result: <span class="tok-constant">int</span> <span class="tok-operator">=</span> <span class="tok-number">0</span>
+result <span class="tok-operator">=</span> <span class="tok-function">sum_to</span>(limit)
+result <span class="tok-operator">+=</span> <span class="tok-number">1</span>
+<span class="tok-function">println</span>(result)</code></pre>
+      <p>This prints <code>11</code>: <code>sum_to</code> takes one integer argument and returns 10, then <code>+=</code> adds one. Other common types include <code>bool</code> for <code>true</code> or <code>false</code> and <code>string</code> for text in double quotes.</p>
+      <h2 id="collections">Choose and sum values in a vector</h2>
+      <p>Try this as the next body of <code>main</code>. A vector stores a sequence of values. Here <code>Vec&lt;int&gt;</code> says its elements are integers and <code>values[i]</code> reads the element at position <code>i</code>, counting from zero.</p>
+      <pre><code data-lang="mikasa">values: <span class="tok-constant">Vec</span><span class="tok-operator">&lt;</span><span class="tok-constant">int</span><span class="tok-operator">&gt;</span> <span class="tok-operator">=</span> [<span class="tok-number">2</span>, <span class="tok-number">5</span>, <span class="tok-number">8</span>]
+<span class="tok-keyword">mut</span> total <span class="tok-operator">=</span> <span class="tok-number">0</span>
+<span class="tok-keyword">for</span> i <span class="tok-keyword">in</span> <span class="tok-number">0</span><span class="tok-operator">..</span><span class="tok-number">3</span> {
+    <span class="tok-keyword">if</span> values[i] <span class="tok-operator">&gt;</span> <span class="tok-number">3</span> {
+        total <span class="tok-operator">+=</span> values[i]
+    }
+}
+<span class="tok-function">println</span>(total)</code></pre>
+      <p>This prints <code>13</code>: the loop visits positions 0, 1 and 2, but only 5 and 8 pass the condition. Add an <code>else</code> block when the other branch should do something. Use <code>while condition</code> when the number of iterations depends on a condition, or <code>loop</code> with <code>break</code> to exit from inside. <code>continue</code> skips to the next iteration. To repeat a fixed number of times without an index, write <code>repeat 3 { println("again") }</code>, with a space after <code>repeat</code>.</p>
+      <p>Next: see the <a href="../advanced/">advanced language guide</a> for <code>defer</code> and other features.</p>
       <h2 id="config">Select source with <code>#[config(...)]</code></h2>
       <pre><code data-lang="mikasa"><span class="tok-keyword">#[config</span>(windows)]
 <span class="tok-keyword">func</span> <span class="tok-constant">string</span> <span class="tok-function">platform</span>() { <span class="tok-keyword">return</span> <span class="tok-string">&quot;Windows&quot;</span> }

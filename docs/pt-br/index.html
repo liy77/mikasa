@@ -36,6 +36,7 @@
           <a href="../../docs/">Overview</a>
           <a href="../../docs/install/">Install &amp; quickstart</a>
           <a href="../../docs/language/">Language</a>
+          <a href="../../docs/advanced/">Advanced features</a>
           <a href="../../docs/backends/">Backends</a>
           <a href="../../docs/benchmarks/">Benchmarks</a>
           <a href="../../docs/tooling/">Developer tools</a>
@@ -57,7 +58,7 @@
       <p class="eyebrow">Primeiros passos</p>
       <h1 id="inicio">Comece com Mikasa</h1>
       <p class="lead">Mikasa é a linguagem. Astra é o interpretador e o compilador nativo experimental. Você consegue testar seu primeiro programa sem chamar Rust nem Cargo, depois de instalar o Astra.</p>
-      <nav class="docs-toc" aria-label="Nesta página"><a href="#instalar">Instalar</a> <a href="#programa">Primeiro programa</a> <a href="#executar">Executar e compilar</a></nav>
+      <nav class="docs-toc" aria-label="Nesta página"><a href="#instalar">Instalar</a> <a href="#programa">Primeiro programa</a> <a href="#executar">Executar e compilar</a> <a href="#sintaxe">Funções e variáveis</a> <a href="#defer">Defer e guard</a> <a href="#recursos">Recursos avançados</a></nav>
       <h2 id="instalar">Instale as ferramentas</h2>
       <p>Na página de <a href="https://github.com/liy77/mikasa/releases">releases do GitHub</a>, baixe <code>mikasa</code> e <code>astra</code> para seu sistema, quando disponíveis. Renomeie os arquivos para o nome do comando e coloque-os no <code>PATH</code>. No Windows, mantenha a extensão <code>.exe</code> e abra um novo terminal. No Linux ou macOS, dê permissão de execução com <code>chmod +x mikasa astra</code>.</p>
       <pre><code data-lang="shell"><span class="tok-function">mikasa</span> <span class="tok-property">--version</span>
@@ -87,7 +88,52 @@
       <pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">build</span> <span class="tok-property">--native</span> <span class="tok-property">--target</span> linux-x86_64 <span class="tok-string">main.mika</span> <span class="tok-property">-o</span> ola
 <span class="tok-function">./ola</span></code></pre>
       <p>Use um novo caminho de saída: a compilação nativa não sobrescreve arquivos. O modo nativo aceita um subconjunto da linguagem. Para gerar Rust e compilar com Cargo, use <code>mikasa run main.mika</code> com Cargo no <code>PATH</code>.</p>
-      <p>Continue pela <a href="../language/">linguagem</a>, pelos <a href="../backends/">backends</a> ou pelas <a href="../tooling/">ferramentas de edição e teste</a> (guias em inglês).</p>
+      <h2 id="sintaxe">Declare funções e variáveis</h2>
+      <p>Em <code>func int dobro(valor: int)</code>, o primeiro <code>int</code> é o tipo de retorno e <code>valor: int</code> declara um parâmetro. Use <code>return</code> para devolver o resultado. Para uma função sem resultado, como <code>main</code>, omita o tipo de retorno.</p>
+      <p><code>limite = 4</code> cria uma variável imutável, com tipo inferido. Escreva <code>mut total: int = 0</code> quando quiser indicar o tipo e permitir reatribuição. O intervalo <code>1..=limite</code> inclui o limite; <code>1..limite</code> não inclui. Para repetir sem índice, use <code>repeat 3 { ... }</code>.</p>
+      <pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">dobro</span>(valor: <span class="tok-constant">int</span>) {
+    <span class="tok-keyword">return</span> valor <span class="tok-operator">*</span> <span class="tok-number">2</span>
+}
+
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    limite <span class="tok-operator">=</span> <span class="tok-number">4</span>
+    <span class="tok-keyword">mut</span> total: <span class="tok-constant">int</span> <span class="tok-operator">=</span> <span class="tok-number">0</span>
+    <span class="tok-keyword">for</span> n <span class="tok-keyword">in</span> <span class="tok-number">1</span><span class="tok-operator">..=</span>limite {
+        total <span class="tok-operator">=</span> total <span class="tok-operator">+</span> <span class="tok-function">dobro</span>(n)
+    }
+    <span class="tok-function">println</span>(total)
+}</code></pre>
+      <p>Salve em <code>main.mika</code> e rode <code>astra run main.mika</code>. O resultado é <code>20</code>. Use <code>bool</code> para <code>true</code> e <code>false</code>, <code>string</code> para texto e <code>Vec&lt;int&gt;</code> para uma sequência de inteiros. Consulte <a href="../language/">o guia de sintaxe</a> para tipos, ramificações e coleções.</p>
+      <h2 id="defer">Programe a limpeza com <code>defer</code></h2>
+      <p><code>defer { ... }</code> registra um bloco para rodar quando o escopo termina. Se dois blocos forem registrados no mesmo escopo, o último roda primeiro. Um <code>defer</code> depois de um <code>return</code> não é registrado. Use <code>guard condição else { return ... }</code> quando quiser tratar uma entrada inválida logo no início.</p>
+      <pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">processar</span>(valor: <span class="tok-constant">int</span>) {
+    defer { <span class="tok-function">println</span>(<span class="tok-string">&quot;primeira limpeza&quot;</span>) }
+    guard valor <span class="tok-operator">&gt;</span> <span class="tok-number">0</span> <span class="tok-keyword">else</span> {
+        <span class="tok-keyword">return</span> <span class="tok-operator">-</span><span class="tok-number">1</span>
+    }
+    defer { <span class="tok-function">println</span>(<span class="tok-string">&quot;segunda limpeza&quot;</span>) }
+    <span class="tok-keyword">return</span> valor
+}
+
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    <span class="tok-function">println</span>(<span class="tok-function">processar</span>(<span class="tok-number">3</span>))
+    <span class="tok-function">println</span>(<span class="tok-function">processar</span>(<span class="tok-number">0</span>))
+}</code></pre>
+      <pre><code data-lang="text">segunda limpeza
+primeira limpeza
+3
+primeira limpeza
+-1</code></pre>
+      <p>Este exemplo roda com <code>astra run main.mika</code> ou pelo caminho Rust do Mikasa. Não use <code>defer</code> no subconjunto do AOT ou do JIT. Não confie em limpeza depois de encerrar à força um processo. Se a limpeza pertence ao próprio tipo, veja <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-resource-drop.md"><code>impl Drop</code> e seus limites</a>.</p>
+      <h2 id="recursos">O que torna o Mikasa diferente</h2>
+      <ul>
+        <li><strong>Código durante a compilação:</strong> <code>comptime(6 * 7)</code> resolve uma expressão pura e limitada antes da execução. Veja <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-dev-tools.md">expressões computadas no build</a>.</li>
+        <li><strong>Capacidades explícitas:</strong> <code>#[needs()]</code> não permite efeitos rastreados; <code>#[needs(io)]</code> permite operações de I/O rastreadas. A checagem inclui chamadas que a função faz. Não é isolamento do sistema.</li>
+        <li><strong>Configuração por alvo:</strong> <code>#[config(target_os = "windows")]</code> ativa o próximo item apenas para Windows. Imports inativos não são resolvidos. Veja <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-config.md">configuração por plataforma e backend</a>.</li>
+        <li><strong>Ownership e erros:</strong> mova um vetor, empreste com <code>&amp;</code> ou <code>&amp;mut</code> e propague erros com <code>?</code> em <code>Result</code>. As regras variam por backend. Consulte <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-ownership.md">ownership</a>, <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-lifetimes.md">lifetimes</a> e <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-result.md">Result</a>.</li>
+        <li><strong>Vários caminhos de execução:</strong> comece na VM, escolha <code>--owned</code> para o subconjunto verificado ou use JIT, compilação nativa e integração Rust/Cargo conforme a necessidade. Veja <a href="../backends/">os backends</a> e <a href="../libraries/">as bibliotecas</a>.</li>
+      </ul>
+      <p>Continue pelo <a href="../advanced/">guia de recursos avançados</a> ou pelas <a href="../tooling/">ferramentas de edição e teste</a> (guias em inglês).</p>
     </article>
   </main>
   <footer class="site-footer">
