@@ -13,7 +13,28 @@ fn optional_jit_reports_how_to_enable_it() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--features jit"));
 }
 
-#[cfg(feature = "jit")]
+#[cfg(all(
+    feature = "jit",
+    not(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))
+))]
+#[test]
+fn optional_jit_rejects_an_unsupported_host() {
+    let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .args(["jit", "unused.mika"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no native backend for this host"));
+}
+
+#[cfg(all(
+    feature = "jit",
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
 #[test]
 fn mikasa_jit_uses_project_defaults_without_another_program_on_path() {
     use std::{env, fs, path::PathBuf};
