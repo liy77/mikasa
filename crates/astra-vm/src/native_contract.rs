@@ -6,13 +6,17 @@
 //!   write. Immutable arguments can be narrowed by an integer comparison.
 //! * `Pure<T>` forbids IO, `IO<T>` declares it. Other functions infer effects.
 //!   Check the whole call graph, including forward calls and recursive cycles.
-//! * `r = &x` and `r = &mut x` are lexical loans of existing local slots.
-//!   Only `*r` may consume a loan; erase the alias after checking every access.
+//! * `r = &x` and `r = &mut x` borrow existing local slots until the last
+//!   reachable use, including loop backedges. Reborrows (`s = &mut *r`)
+//!   cannot acquire stronger permissions than their source. No loan escapes.
 //!
 //! Scalar types, arity, control flow and target support are checked by the
-//! backend after this pass. This is not a heap, lifetime or Rust ABI model.
+//! backend after this pass. This is not a heap or interprocedural lifetime model.
 
 #![forbid(unsafe_code)]
+
+mod liveness;
+use liveness::{Liveness, Point};
 
 use mikasa_syntax::{
     ast::Span,
@@ -169,7 +173,7 @@ pub(crate) struct ProofStats {
 struct Proof {
     params: Vec<mikasa_syntax::program::Param>,
     original: Block,
-    // When lowering changed bindings (e.g. a lexical loan), replay the
+    // When lowering changed bindings (e.g. a local loan), replay the
     // checked body only for a byte-identical AST key. For unchanged bodies
     // don't copy the body back at all.
     lowered: Option<(Vec<u8>, Block)>,
@@ -267,6 +271,7 @@ pub(crate) fn prepare_with_cache(
     let mut callers: HashMap<String, Vec<String>> = HashMap::new();
     let mut work = VecDeque::new();
     let mut top = Checker::new(&functions, Bounds::ANY);
+    top.flow = Liveness::at_top(&program.items);
     for item in &mut program.items {
         match item {
             Item::Function {
@@ -378,6 +383,9 @@ struct Loan {
     name: String,
     owner: String,
     exclusive: bool,
+    // Index of the parent reborrow. Prefix truncation on scope exit
+    // preserves the indices of all enclosing loans.
+    parent: Option<usize>,
 }
 
 struct Checker<'a> {
@@ -385,6 +393,7 @@ struct Checker<'a> {
     result: Bounds,
     scopes: Vec<HashMap<String, Local>>,
     loans: Vec<Loan>,
+    flow: Option<Liveness>,
     output: bool,
     calls: HashSet<String>,
 }
@@ -396,6 +405,7 @@ impl<'a> Checker<'a> {
             result,
             scopes: vec![HashMap::new()],
             loans: vec![],
+            flow: None,
             output: false,
             calls: HashSet::new(),
         }
@@ -412,10 +422,86 @@ impl<'a> Checker<'a> {
         self.scopes.iter().rev().find_map(|s| s.get(name).copied())
     }
 
-    fn borrow(&mut self, name: &str, owner: &str, exclusive: bool, at: Span) -> Check<()> {
+    fn live(&self, point: Point, loan: &Loan) -> bool {
+        self.flow
+            .as_ref()
+            .is_none_or(|flow| flow.contains(point, &loan.name))
+    }
+
+    fn conflict(
+        &self,
+        owner: &str,
+        via: Option<usize>,
+        write: bool,
+        point: Point,
+    ) -> Option<&Loan> {
+        self.loans.iter().enumerate().find_map(|(index, loan)| {
+            if loan.owner != owner || !self.live(point, loan) {
+                return None;
+            }
+            // Walk the live loan's ancestry up to its common ancestor with
+            // the access path. A shared reborrow of a mutable parent still
+            // keeps the parent's exclusive permission against the root,
+            // even if the parent is never used directly again. Two shared
+            // children of that parent can read side by side, though.
+            let mut through = via;
+            let mut current = Some(index);
+            while let Some(id) = current {
+                // Parents always have smaller indices than their children.
+                while let Some(child) = through.filter(|via| *via > id) {
+                    through = self.loans[child].parent;
+                }
+                if through == Some(id) {
+                    break;
+                }
+                let permission = &self.loans[id];
+                if permission.exclusive || write {
+                    return Some(permission);
+                }
+                current = permission.parent;
+            }
+            None
+        })
+    }
+
+    fn borrow(
+        &mut self,
+        name: &str,
+        source: &Expr,
+        exclusive: bool,
+        at: Span,
+        point: Point,
+    ) -> Check<()> {
         if self.local(name).is_some() || self.loans.iter().any(|l| l.name == name) {
             return Err(error(at, "a loan needs a fresh binding"));
         }
+        let (owner, parent) = match &source.kind {
+            ExprKind::Ident(owner) => (owner.as_str(), None),
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                expr: alias,
+            } => {
+                let ExprKind::Ident(parent) = &alias.kind else {
+                    return Err(error(at, "a reborrow requires a named local loan"));
+                };
+                let Some(id) = self.loans.iter().position(|l| l.name == *parent) else {
+                    return Err(error(at, format!("`{parent}` is not a local loan")));
+                };
+                if exclusive && !self.loans[id].exclusive {
+                    return Err(error(
+                        at,
+                        format!("cannot mutably reborrow shared loan `{parent}`"),
+                    ));
+                }
+                (self.loans[id].owner.as_str(), Some(id))
+            }
+            _ => {
+                return Err(error(
+                    at,
+                    "only named local slots or their loans can be borrowed",
+                ))
+            }
+        };
         let slot = self.local(owner).ok_or_else(|| {
             error(
                 at,
@@ -428,35 +514,36 @@ impl<'a> Checker<'a> {
                 format!("cannot mutably borrow immutable `{owner}`"),
             ));
         }
-        if self
-            .loans
-            .iter()
-            .any(|l| l.owner == owner && (l.exclusive || exclusive))
-        {
-            return Err(error(at, format!("conflicting loan of `{owner}`")));
+        if let Some(loan) = self.conflict(owner, parent, exclusive, point) {
+            return Err(error(
+                at,
+                format!(
+                    "conflicting loan of `{owner}` while `{}` is live",
+                    loan.name
+                ),
+            ));
         }
         self.loans.push(Loan {
             name: name.into(),
             owner: owner.into(),
             exclusive,
+            parent,
         });
         Ok(())
     }
 
-    fn access(&self, name: &str, write: bool, at: Span) -> Check<Local> {
-        for loan in &self.loans {
-            if loan.name == name {
-                return Err(error(
-                    at,
-                    format!("loan `{name}` cannot escape; use *{name}"),
-                ));
-            }
-            if loan.owner == name && (write || loan.exclusive) {
-                return Err(error(
-                    at,
-                    format!("cannot access `{name}` while borrowed by `{}`", loan.name),
-                ));
-            }
+    fn access(&self, name: &str, write: bool, at: Span, point: Point) -> Check<Local> {
+        if self.loans.iter().any(|l| l.name == name) {
+            return Err(error(
+                at,
+                format!("loan `{name}` cannot escape; use *{name}"),
+            ));
+        }
+        if let Some(loan) = self.conflict(name, None, write, point) {
+            return Err(error(
+                at,
+                format!("cannot access `{name}` while borrowed by `{}`", loan.name),
+            ));
         }
         let slot = self
             .local(name)
@@ -468,8 +555,9 @@ impl<'a> Checker<'a> {
     }
 
     fn place(&self, expr: &mut Expr, write: bool) -> Check<Bounds> {
+        let point = Point::Place(expr);
         match &expr.kind {
-            ExprKind::Ident(name) => Ok(self.access(name, write, expr.span)?.bound),
+            ExprKind::Ident(name) => Ok(self.access(name, write, expr.span, point)?.bound),
             ExprKind::Unary {
                 op: UnOp::Deref,
                 expr: alias,
@@ -477,15 +565,25 @@ impl<'a> Checker<'a> {
                 let ExprKind::Ident(name) = &alias.kind else {
                     return Err(error(expr.span, "dereference requires a named local loan"));
                 };
-                let loan = self
+                let id = self
                     .loans
                     .iter()
-                    .find(|l| l.name == *name)
+                    .position(|l| l.name == *name)
                     .ok_or_else(|| error(expr.span, format!("`{name}` is not a local loan")))?;
+                let loan = &self.loans[id];
                 if write && !loan.exclusive {
                     return Err(error(
                         expr.span,
                         format!("cannot write through shared loan `{name}`"),
+                    ));
+                }
+                if let Some(child) = self.conflict(&loan.owner, Some(id), write, point) {
+                    return Err(error(
+                        expr.span,
+                        format!(
+                            "cannot access `{name}` while reborrowed by `{}`",
+                            child.name
+                        ),
                     ));
                 }
                 let owner = self
@@ -536,6 +634,12 @@ impl<'a> Checker<'a> {
     }
 
     fn block(&mut self, block: &mut Block) -> Check<(Bounds, bool)> {
+        // Pay for the flow graph only in the first block with local loans.
+        // Inner blocks are already part of its control-flow graph.
+        let new_flow = self.flow.is_none() && {
+            self.flow = Liveness::in_block(block);
+            self.flow.is_some()
+        };
         let prior = self.loans.len();
         self.scopes.push(HashMap::new());
         let mut exits = false;
@@ -545,6 +649,9 @@ impl<'a> Checker<'a> {
         let tail = self.optional(block.tail.as_deref_mut())?;
         self.scopes.pop();
         self.loans.truncate(prior);
+        if new_flow {
+            self.flow = None;
+        }
         Ok((tail, exits))
     }
 
@@ -556,6 +663,7 @@ impl<'a> Checker<'a> {
 
     fn stmt(&mut self, stmt: &mut Stmt) -> Check<bool> {
         let at = stmt.span();
+        let point = Point::Binding(stmt);
         match stmt {
             Stmt::Let {
                 name,
@@ -576,10 +684,7 @@ impl<'a> Checker<'a> {
                     if *mutable || ty.is_some() {
                         return Err(error(at, "a loan must be an unannotated immutable binding"));
                     }
-                    let ExprKind::Ident(owner) = &expr.kind else {
-                        return Err(error(at, "only named local slots can be borrowed"));
-                    };
-                    self.borrow(name, owner, *op == UnOp::RefMut, at)?;
+                    self.borrow(name, expr, *op == UnOp::RefMut, at, point)?;
                     // This statement established a static alias. No address or
                     // snapshot needs to survive into code generation.
                     *stmt = Stmt::BlockStmt(Block {
@@ -593,7 +698,7 @@ impl<'a> Checker<'a> {
                 let actual = self.optional(value.as_mut())?;
                 annotated.require(actual, at, name)?;
                 if self.local(name).is_some() || self.loans.iter().any(|l| l.name == *name) {
-                    self.access(name, true, at)?
+                    self.access(name, true, at, point)?
                         .bound
                         .require(actual, at, name)?;
                 } else {
@@ -650,7 +755,7 @@ impl<'a> Checker<'a> {
                     if self
                         .loans
                         .iter()
-                        .any(|l| l.name == *name || l.owner == *name)
+                        .any(|l| l.name == *name || (l.owner == *name && self.live(point, l)))
                     {
                         return Err(error(
                             at,

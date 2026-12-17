@@ -145,7 +145,7 @@ fn pure_blocks_transitive_io_including_cycles_and_string_interpolation() {
 }
 
 #[test]
-fn lexical_loans_enforce_exclusivity_and_expire_at_the_end_of_the_block() {
+fn overlapping_loans_enforce_exclusivity_and_never_escape_the_block() {
     check("func main() { mut x = 3; { a = &x; b = &x; println(*a + *b) }; { r = &mut x; *r += 2; println(*r) }; x = 6 }").unwrap();
     for bad in [
         "a = &x; b = &mut x",
@@ -153,7 +153,7 @@ fn lexical_loans_enforce_exclusivity_and_expire_at_the_end_of_the_block() {
         "a = &mut x; b = &mut x",
     ] {
         reject(
-            &format!("func main() {{ mut x = 3; {bad} }}"),
+            &format!("func main() {{ mut x = 3; {bad}; println(*a) }}"),
             "conflicting loan",
         );
     }
@@ -164,7 +164,7 @@ fn lexical_loans_enforce_exclusivity_and_expire_at_the_end_of_the_block() {
         "a = &mut x; println(x)",
     ] {
         reject(
-            &format!("func main() {{ mut x = 3; {bad} }}"),
+            &format!("func main() {{ mut x = 3; {bad}; println(*a) }}"),
             "while borrowed",
         );
     }
@@ -191,4 +191,127 @@ fn unsafe_indirect_calls_and_raw_dereferences_are_not_a_back_door() {
         "initialize a local loan",
     );
     reject("func main() { x = 3; x.read() }", "indirect calls");
+}
+
+#[test]
+fn last_use_releases_local_loans_without_an_extra_block() {
+    for src in [
+        "mut x = 3; r = &mut x; *r += 2; x += 1; println(x)",
+        "func main() { mut x = 3; r = &x; x = *r + 2; println(x) }",
+        "func main() { mut x = 3; a = &x; b = &mut x; *b = 4; c = &x; println(*c) }",
+        "func main() { mut x = 3; r = &mut x; println(*r, x) }",
+        "func main() { mut x = 3; r = &mut x; println(*r + x) }",
+        "func main() { mut x = 3; r = &mut x; println(\"read: ${*r}\"); x++ }",
+        "func main() { mut x = 3; r = &mut x; if *r > 0 { x = 7 } else { x = 1 } }",
+    ] {
+        check(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+    }
+    for src in [
+        "mut x = 3; a = &mut x; x++; println(*a)",
+        "func main() { mut x = 3; a = &mut x; println(x, *a) }",
+        "func main() { mut x = 3; a = &mut x; println(x + *a) }",
+        "func main() { mut x = 3; a = &x; x = 2; println(\"read: ${*a}\") }",
+        "func int f() { mut x = 3; a = &mut x; x = 1; *a }",
+    ] {
+        reject(src, "while borrowed");
+    }
+}
+
+#[test]
+fn each_branch_tracks_its_own_continuation_and_return_edge() {
+    check("func int f(flag: bool) { mut x = 3; r = &mut x; if flag { return *r } else { x = 7 }; return x }").unwrap();
+    check("func int f(flag: bool) { mut x = 3; r = &x; if flag { x = 1; return x }; return *r }")
+        .unwrap();
+    check(
+        "func main() { mut x = 3; a = &mut x; if true { println(*a); x++ } else { x = 7 }; x++ }",
+    )
+    .unwrap();
+    check("func main() { mut x = 3; a = &mut x; y = true ? *a : x; x = y }").unwrap();
+    reject(
+        "func main() { mut x = 3; a = &x; if true { x++ } else { println(*a) }; println(*a) }",
+        "while borrowed",
+    );
+    reject(
+        "func main() { mut x = 3; a = &mut x; x++; if true { println(*a) } }",
+        "while borrowed",
+    );
+    reject(
+        "func main() { mut x = 3; a = &mut x; x++; y = true ? *a : 0 }",
+        "while borrowed",
+    );
+}
+
+#[test]
+fn loop_backedges_keep_outer_loans_but_new_iterations_rebind_inner_ones() {
+    for src in [
+        "func main() { mut x = 3; a = &x; for i in 0..3 { println(*a); x++ } }",
+        "func main() { mut x = 3; a = &x; while *a > 0 { x--; continue } }",
+        "func main() { mut x = 3; a = &x; loop { println(*a); x++; continue } }",
+        "func main() { mut x = 3; a = &x; loop { x++; break }; println(*a) }",
+        "func main() { mut x = 3; a = &x; for i in 0..3 { loop { x++; break }; println(*a) } }",
+    ] {
+        reject(src, "while borrowed");
+    }
+    for src in [
+        "func main() { mut x = 3; a = &x; for i in 0..3 { println(*a) }; x++ }",
+        "func main() { mut x = 3; a = &x; for i in 0..*a { x++ } }",
+        "func main() { mut x = 3; a = &x; while *a > 0 { x--; break } }",
+        "func main() { mut x = 3; a = &x; loop { println(*a); x++; break } }",
+        "func main() { mut x = 3; for i in 0..3 { a = &x; println(*a); x++; continue } }",
+        "func main() { mut x = 3; for i in 0..3 { a = &mut x; *a += 1; println(x) } }",
+    ] {
+        check(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+    }
+}
+
+#[test]
+fn reborrowing_preserves_permissions_and_the_original_refinement() {
+    check("func main() { mut x = 1; a = &mut x; b = &mut *a; c = &mut *b; *c += 2; *b += 3; *a += 4; println(x) }").unwrap();
+    check("func main() { mut x = 1; a = &mut x; b = &*a; c = &*a; println(*b, *c); *a += 1; println(x) }").unwrap();
+    check("func main() { mut x = 1; a = &mut x; b = &*a; println(*a, *b); x++ }").unwrap();
+    reject(
+        "func main() { mut x = 1; a = &mut x; b = &*a; c = &x; println(*b, *c) }",
+        "conflicting loan",
+    );
+    reject(
+        "func main() { mut x = 1; a = &mut x; b = &mut *a; c = &*b; println(x); println(*c) }",
+        "while borrowed",
+    );
+    reject(
+        "func main() { mut x = 1; a = &mut x; b = &mut *a; c = &*b; println(*a); println(*c) }",
+        "while reborrowed",
+    );
+    for (src, expected) in [
+        ("a = &x; b = &mut *a", "mutably reborrow shared"),
+        ("a = &mut x; b = &*a; *b = 3", "shared loan"),
+        (
+            "a = &mut x; b = &*a; *a = 3; println(*b)",
+            "while reborrowed",
+        ),
+        (
+            "a = &mut x; b = &mut *a; println(*a); *b = 3",
+            "while reborrowed",
+        ),
+        (
+            "a = &mut x; b = &mut *a; c = &mut *a; println(*b)",
+            "conflicting loan",
+        ),
+        (
+            "a = &mut x; b = &mut *a; x++; println(*b)",
+            "while borrowed",
+        ),
+        ("a = &mut x; x++; b = &mut *a; *b += 1", "while borrowed"),
+        (
+            "a = &mut x; b = &mut *a; c = &mut *b; *a += 1; println(*c)",
+            "while reborrowed",
+        ),
+        ("a = &*x", "not a local loan"),
+        ("a = &mut x; b = &mut *a; println(b)", "cannot escape"),
+    ] {
+        reject(&format!("func main() {{ mut x = 1; {src} }}"), expected);
+    }
+    reject(
+        "func main() { mut x: Positive = 1; a = &mut x; b = &mut *a; *b = 0 }",
+        "cannot prove",
+    );
 }
