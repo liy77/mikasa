@@ -23,6 +23,7 @@ const NET_SOURCE: &str = include_str!("../../../../std/net.mika");
 const HTTP_SOURCE: &str = include_str!("../../../../std/http.mika");
 const URL_SOURCE: &str = include_str!("../../../../std/url.mika");
 const JSON_SOURCE: &str = include_str!("../../../../std/json.mika");
+const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
 const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
 const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
@@ -5118,7 +5119,7 @@ impl Parser {
     fn is_native_std_module(name: &str) -> bool {
         matches!(
             name,
-            "net" | "http" | "url" | "json" | "crypto" | "time" | "fs" | "ws" | "reflect"
+            "net" | "http" | "url" | "json" | "crypto" | "time" | "fs" | "ws" | "reflect" | "kv"
         )
     }
 
@@ -5129,6 +5130,7 @@ impl Parser {
             "http" => Some((HTTP_SOURCE, "")),
             "url" => Some((URL_SOURCE, "")),
             "json" => Some((JSON_SOURCE, "")),
+            "kv" => Some(("", KV_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),
             "time" => Some((TIME_SOURCE, "")),
             "fs" => Some((FS_SOURCE, "")),

@@ -24,6 +24,7 @@ use std::thread;
 
 #[path = "../../../std/path_lookup.rs"]
 mod path_lookup;
+mod kv;
 
 /// Resolves `module::name(args)`. Returns `None` if the module/function is
 /// not known to this layer (the caller then tries other paths / errors).
@@ -49,6 +50,7 @@ pub fn dispatch(
     }
     let r = match module {
         "fs" => fs(name, args, span),
+        "kv" => kv::dispatch(name, args, span),
         "time" => time(name, args, span),
         "url" => url(name, args, span),
         "net" => net(name, args, span),
@@ -78,6 +80,7 @@ pub(crate) fn dispatch_scoped(
     };
     let result = match module {
         "fs" => scoped_fs(services, name, args, span),
+        "kv" => Err(blocked()),
         "time" => (|| {
             let clock = |result: Result<i64, String>| result.map(Value::Int).map_err(fail);
             match name {
@@ -192,7 +195,7 @@ fn scoped_fs(
 /// Set of modules handled by this layer (for import registration).
 pub fn handles(module: &str) -> bool {
     mikasa_syntax::ext::is_stdlib(module)
-        || matches!(module, "fs" | "time" | "url" | "net" | "ws" | "reflect")
+        || matches!(module, "fs" | "time" | "url" | "net" | "ws" | "reflect" | "kv")
 }
 
 // --- helpers de extração de argumentos ------------------------------------

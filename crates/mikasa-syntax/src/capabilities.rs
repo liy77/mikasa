@@ -476,6 +476,7 @@ fn imported(module: &str, name: &str) -> Option<u8> {
             | "remove_dir" | "copy" | "rename" | "size" | "list" | "read_lines" | "fs_entry"
             | "fs_children",
         ) => Some(Fs as u8),
+        ("kv", "get" | "put" | "put_many" | "delete" | "compare_exchange") => Some(Fs as u8),
         ("http", "download") => Some(Net as u8 | Fs as u8),
         (
             "http",
