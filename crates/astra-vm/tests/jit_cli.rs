@@ -1,0 +1,294 @@
+//! Exercise the installed CLI surface, not a simulated JIT or a host compiler.
+#![forbid(unsafe_code)]
+
+#[cfg(not(feature = "jit"))]
+#[test]
+fn disabled_jit_has_an_actionable_error_and_never_interprets() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["jit", "not-required.mika"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--features jit"));
+}
+
+#[cfg(all(
+    feature = "jit",
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
+mod enabled {
+    use std::{
+        fs,
+        path::PathBuf,
+        process::{Command, Output},
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Project(PathBuf);
+
+    impl Project {
+        fn new(src: &str) -> Self {
+            static ID: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "astra-jit-{}-{}",
+                std::process::id(),
+                ID.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("main.mika"), src).unwrap();
+            Self(dir)
+        }
+
+        fn run(&self, args: &[&str]) -> Output {
+            Command::new(env!("CARGO_BIN_EXE_astra"))
+                .current_dir(&self.0)
+                .env("PATH", "")
+                .arg("jit")
+                .args(args)
+                .output()
+                .unwrap()
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn stdout(src: &str) -> String {
+        let out = Project::new(src).run(&[]);
+        assert!(out.status.success(), "{src}: {out:?}");
+        assert!(out.stderr.is_empty(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[test]
+    fn reuses_code_but_restarts_locals_with_no_tools_on_path() {
+        let project = Project::new(
+            "func int fac(x: int) { if x <= 1 { return 1 }; return x * fac(x - 1) }\nfunc main() { mut total = 0; for i in 1..5 { total += fac(i) }; println(total) }",
+        );
+        let out = project.run(&["--repeat", "3", "--timings"]);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"33\n33\n33\n");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(stderr.lines().count(), 1);
+        assert!(stderr.starts_with("astra jit: compile_us="));
+        assert!(stderr.contains(" run_us="));
+        assert!(stderr.trim_end().ends_with(" repeats=3"));
+        assert_eq!(fs::read_dir(&project.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn preserves_output_order_strings_interpolation_and_stderr() {
+        let project = Project::new(
+            r#"
+            func int side(n: int) { print(n); return n * 2 }
+            func string greeting() { return "olá" }
+            func main() {
+                println("a={} b={}",side(2),side(7))
+                msg = greeting()
+                println("msg: $msg")
+                println(msg == "olá", msg != "olá")
+                eprintln("erro")
+            }
+        "#,
+        );
+        let out = project.run(&[]);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, "27a=4 b=14\nmsg: olá\ntrue false\n".as_bytes());
+        assert_eq!(out.stderr, b"erro\n");
+    }
+
+    #[test]
+    fn short_circuit_ranges_loops_and_inclusive_max_match_native() {
+        assert_eq!(
+            stdout(
+                r#"
+            func main() {
+                mut total = 0
+                for i in 1..6 {
+                    if i == 3 { continue }
+                    mut j = 0
+                    while j < i {
+                        j += 1
+                        if j == 3 { break }
+                        total += 1
+                    }
+                }
+                for k in 9223372036854775807..=9223372036854775807 { total += 1; continue }
+                println(total)
+                println(false && (1 / 0 == 0), true || (1 / 0 == 0))
+                println(-17 / 5, -17 % 5, 17 / -5, 0)
+                println(-9223372036854775808 * 1, 9223372036854775807 * -1)
+            }
+            "#
+            ),
+            "8\nfalse true\n-3 -2 -3 0\n-9223372036854775808 -9223372036854775807\n"
+        );
+    }
+
+    #[test]
+    fn native_contract_and_loan_lowering_are_shared() {
+        assert_eq!(
+            stdout(
+                r#"
+                func Pure<IntRange<1,11>> next(x: IntRange<0,10>) { return x + 1 }
+                func IO<void> main() {
+                    mut x = 3
+                    { r = &mut x; *r = next(4); println(*r) }
+                    println(x)
+                }
+            "#
+            ),
+            "5\n5\n"
+        );
+    }
+
+    #[test]
+    fn invalid_programs_fail_before_execution_not_fallback() {
+        for src in [
+            "func main() { println(1); a = true; a = false }",
+            "func main() { println(1); println(1 + true) }",
+            "func main() { println(1); println([2,3]) }",
+            "func main() { println(1); unsafe { println(2) } }",
+            "func Pure<int> bad() { println(1); return 2 }\nprintln(bad())",
+            "func main() { x: IntRange<1,3> = 4; println(x) }",
+            "func main() { mut x = 1; r = &mut x; println(x); println(*r) }",
+            "import { env } from mika\nfunc main() { println(env(\"HOME\")) }",
+        ] {
+            let out = Project::new(src).run(&[]);
+            assert_eq!(out.status.code(), Some(1), "{src}: {out:?}");
+            assert!(out.stdout.is_empty(), "{src}: {out:?}");
+            assert!(!out.stderr.is_empty());
+            assert!(!String::from_utf8_lossy(&out.stderr).contains("panicked"));
+        }
+    }
+
+    #[test]
+    fn traps_checked_arithmetic_without_aborting_the_host() {
+        for input in [
+            "1/0",
+            "1%0",
+            "9223372036854775807 + 1",
+            "(-9223372036854775807 - 1) - 1",
+            "9223372036854775807 * 2",
+            "-(-9223372036854775807 - 1)",
+            "(-9223372036854775807 - 1) / -1",
+            "(-9223372036854775807 - 1) % -1",
+        ] {
+            let out = Project::new(&format!("println({input})")).run(&[]);
+            assert_eq!(out.status.code(), Some(1), "{input}: {out:?}");
+            assert!(out.stdout.is_empty(), "{input}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("overflow"),
+                "{input}: {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fuel_stack_and_cli_limits_fail_closed() {
+        let out = Project::new("func main() { loop {} }").run(&["--fuel", "100"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("fuel exhausted"),
+            "{out:?}"
+        );
+        let out =
+            Project::new("func int recurse() { return recurse() }\nprintln(recurse())").run(&[]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("stack exhausted"),
+            "{out:?}"
+        );
+        for args in [["--repeat", "0"], ["--repeat", "10001"], ["--fuel", "0"]] {
+            let out = Project::new("println(1)").run(&args);
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty());
+        }
+    }
+
+    #[test]
+    fn can_reexecute_same_compilation_after_fuel_trap() {
+        let project = Project::new("func main() { mut x = 1; for i in 0..64 { x += i } }");
+        let mut program = astra_vm::jit::JitProgram::compile(&project.0.join("main.mika")).unwrap();
+        assert!(program.execute(1).unwrap_err().contains("fuel"));
+        program.execute(50_000).unwrap();
+        program.execute(50_000).unwrap();
+    }
+
+    #[test]
+    fn resolves_project_entry_and_local_native_imports_but_never_rust() {
+        let project = Project::new("println(0)");
+        fs::write(
+            project.0.join("mikasa.toml"),
+            "[project]\nentry = \"entry.mika\"\n",
+        )
+        .unwrap();
+        fs::write(
+            project.0.join("entry.mika"),
+            r#"#[config(backend = "native")]
+               import { twice } from helper
+               #[config(backend = "vm")]
+               import { other } from missing
+               func main() { repeat 2 { println(twice(21)) } }"#,
+        )
+        .unwrap();
+        let helper = project.0.join("helper.mika");
+        fs::write(&helper, "func int twice(n: int) { return n + n }").unwrap();
+        let out = project.run(&[]);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"42\n42\n");
+        fs::remove_file(helper).unwrap();
+        fs::write(
+            project.0.join("helper.rs"),
+            "pub fn twice(n: i64) -> i64 { n + n }",
+        )
+        .unwrap();
+        let out = project.run(&[]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("foreign Rust/Wasm"),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn differential_signed_arithmetic_matches_checked_rust() {
+        use std::fmt::Write;
+        let mut source = String::from(
+            "func pair(a: int, b: int) { println(a + b, a - b, a * b, a / b, a % b, a & b, a | b, a ^ b) }\nfunc main() {\n"
+        );
+        let mut expected = String::new();
+        let mut bits = 0x6bb3_14b2_7507_871e_u64;
+        let mut sample = || {
+            bits ^= bits << 13;
+            bits ^= bits >> 7;
+            bits ^= bits << 17;
+            i64::from(bits as i32)
+        };
+        for _ in 0..128 {
+            let (a, b) = (sample(), sample() | 1);
+            writeln!(source, "pair({a}, {b})").unwrap();
+            writeln!(
+                expected,
+                "{} {} {} {} {} {} {} {}",
+                a.checked_add(b).unwrap(),
+                a.checked_sub(b).unwrap(),
+                a.checked_mul(b).unwrap(),
+                a.checked_div(b).unwrap(),
+                a.checked_rem(b).unwrap(),
+                a & b,
+                a | b,
+                a ^ b,
+            )
+            .unwrap();
+        }
+        source.push('}');
+        assert_eq!(stdout(&source), expected);
+    }
+}

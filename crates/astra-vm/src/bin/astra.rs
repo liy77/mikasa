@@ -43,6 +43,20 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Compile and execute checked scalar Mikasa in process with Cranelift.
+    Jit {
+        /// Source file (default: configured entry or main.mika).
+        file: Option<PathBuf>,
+        /// Reuse compiled machine code for this many executions.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=10000))]
+        repeat: u32,
+        /// WebAssembly execution fuel, reset before each execution.
+        #[arg(long, default_value_t = 5_000_000_000, value_parser = clap::value_parser!(u64).range(1..))]
+        fuel: u64,
+        /// Report compilation and total execution time on stderr.
+        #[arg(long)]
+        timings: bool,
+    },
     /// Recheck native Mikasa on source changes, reusing verified contracts.
     Watch {
         /// Source file (defaults to the configured entry or main.mika).
@@ -256,6 +270,26 @@ fn main() -> ExitCode {
             astra_vm::script_args::set(args);
             run(file, None)
         }),
+        #[cfg(feature = "jit")]
+        Cmd::Jit {
+            file,
+            repeat,
+            fuel,
+            timings,
+        } => with_entry(file, |path| {
+            match astra_vm::jit::run(path, repeat, fuel, timings) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("astra jit: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }),
+        #[cfg(not(feature = "jit"))]
+        Cmd::Jit { .. } => {
+            eprintln!("astra jit: this binary was built without JIT support; rebuild with cargo build --release -p astra-vm --features jit");
+            ExitCode::FAILURE
+        }
         Cmd::Watch {
             file,
             target,

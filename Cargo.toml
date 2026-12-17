@@ -13,6 +13,9 @@ edition = "2021"
 build = "build.rs"
 authors = ["Liy", "Mikasa Authors"]
 
+[features]
+jit = ["astra-vm/jit"]
+
 [[bin]]
 name = "mikasa"
 path = "src/main.rs"

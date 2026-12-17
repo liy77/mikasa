@@ -7,6 +7,8 @@ pub mod env;
 pub mod error;
 pub mod interp;
 pub mod intrinsics;
+#[cfg(feature = "jit")]
+pub mod jit;
 pub mod loader;
 pub mod native;
 pub mod native_cli;

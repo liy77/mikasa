@@ -120,6 +120,17 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .about("Show the current project settings")
             .subcommand(ClapCommand::new("init")
                 .about("Create a sample mikasa.toml without overwriting a file")))
+        .subcommand(ClapCommand::new("jit")
+            .about("Run with the optional Astra JIT (default: project entry or main.mika)")
+            .arg(Arg::new("input").value_name("FILE").index(1))
+            .arg(Arg::new("repeat").long("repeat").value_name("COUNT")
+                .value_parser(clap::value_parser!(u32).range(1..=10000))
+                .help("Run again without compiling again (default: 1)"))
+            .arg(Arg::new("fuel").long("fuel").value_name("LIMIT")
+                .value_parser(clap::value_parser!(u64).range(1..))
+                .help("Maximum guest fuel per call"))
+            .arg(Arg::new("timings").long("timings")
+                .action(clap::ArgAction::SetTrue).help("Print preparation and execution time to stderr")))
         .subcommand(ClapCommand::new("doctor")
             .about("Check the project, Cargo and rustc without changing files"))
         .subcommand(ClapCommand::new("init")
@@ -776,6 +787,28 @@ async fn main() {
             return;
         }
         Some(("update", _)) => std::process::exit(transpiler::update::run()),
+        Some(("jit", args)) => {
+            #[cfg(feature = "jit")]
+            {
+                let explicit = args.get_one::<String>("input").map(path::Path::new);
+                let project = project(explicit);
+                let input = project.input(explicit, "main.mika");
+                warn_deprecated_extension(&input);
+                let repeat = args.get_one::<u32>("repeat").copied().unwrap_or(1);
+                let fuel = args
+                    .get_one::<u64>("fuel")
+                    .copied()
+                    .unwrap_or(5_000_000_000);
+                astra_vm::jit::run(&input, repeat, fuel, args.get_flag("timings"))
+                    .unwrap_or_else(|error| fail(error));
+                return;
+            }
+            #[cfg(not(feature = "jit"))]
+            {
+                let _ = args;
+                fail("JIT is not enabled; install Mikasa from source with --features jit");
+            }
+        }
         Some(("cache", args)) => {
             let action = args.get_one::<String>("action").map(String::as_str);
             transpiler::cache::handle_cache_command(action, Some("./dist"));
