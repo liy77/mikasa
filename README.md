@@ -176,6 +176,11 @@ astra watch main.mika          # Recheck the native subset on source changes
 astra watch main.mika --once   # Check once and exit
 ```
 
+In an interactive terminal, the CLIs highlight status and show source
+excerpts for diagnostics when available. Redirected output remains plain;
+set `NO_COLOR` or `TERM=dumb` to turn off color on a terminal. Program output
+and data commands such as `astra jq` are separate from CLI diagnostics.
+
 [`astra test`](./docs/astra-dev-tools.md#arquivos-e-relógio-de-teste)
 runs in the VM with a deterministic clock and virtual files. From the
 repository root, try:
