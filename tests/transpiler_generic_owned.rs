@@ -73,3 +73,16 @@ fn generated_rust_does_not_hide_the_generic_vector_move_with_a_clone() {
         "{result:?}"
     );
 }
+
+#[test]
+fn pair_vector_type_arguments_roundtrip_through_rust() {
+    let source = include_str!("../examples/mikasa/generic_pair_vectors.mika");
+    let (generated, result) = transpile_and_run(source, "pair-vector");
+    assert!(result.status.success(), "{generated}\n{result:?}");
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "42\ntrue\nfalse\n7\n12\ntrue\nfalse\n"
+    );
+}

@@ -6,34 +6,13 @@ use super::{
     error, AssignOp, BinOp, Block, Check, Expr, ExprKind, Item, Literal, Pattern, Program, Span,
     Stmt, StrPart, Type, UnOp,
 };
-use crate::native_ir::vector::{ELEMENT_BYTES, MAX_VECTOR_BYTES};
+use crate::native_ir::vector::{
+    pair::{Lane, Row},
+    ELEMENT_BYTES, MAX_VECTOR_BYTES,
+};
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lane {
-    Int,
-    Bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Row([Lane; 2]);
-
 impl Row {
-    fn parse(ty: &Type) -> Option<Self> {
-        let Type::Vec(ty) = ty else { return None };
-        let Type::Named(spelling, _) = ty.as_ref() else {
-            return None;
-        };
-        let body = spelling.strip_prefix('(')?.strip_suffix(')')?;
-        let (a, b) = body.split_once(',')?;
-        let lane = |name: &str| match name.trim() {
-            "i64" | "int" => Some(Lane::Int),
-            "bool" => Some(Lane::Bool),
-            _ => None,
-        };
-        Some(Self([lane(a)?, lane(b.trim_end_matches(','))?]))
-    }
-
     fn encode(self, at: Span, fields: [Expr; 2]) -> [Expr; 2] {
         let [a, b] = fields;
         [self.encode_lane(0, a, at), self.encode_lane(1, b, at)]

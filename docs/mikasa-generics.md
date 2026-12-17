@@ -61,11 +61,18 @@ das operações vem do tipo concreto: `Buffer<int>` tem as operações de
 backend verificado. Um alias não adiciona uma representação nova ao heap.
 Declarações cíclicas ou com aridade incorreta recebem um erro.
 
-Agora uma chamada genérica também pode usar `Vec<int>` ou `Vec<bool>` como
-argumento de tipo, inclusive sob um alias transparente. Quando a
-especialização recebe ou devolve um vetor no backend verificado, o vetor é
-movido pelo mesmo ABI de um vetor concreto. Uma variável movida não pode
-ser lida depois. A VM sem `--owned` mantém suas regras dinâmicas anteriores.
+Uma chamada genérica pode usar `Vec<int>`, `Vec<bool>` ou um vetor de
+pares de `int` e `bool` como `Vec<(int, bool)>`, inclusive sob um alias
+transparente. Cada combinação dos dois campos é um tipo distinto de
+especialização. Quando a especialização recebe ou devolve um vetor no
+backend verificado, o vetor é movido pelo mesmo ABI de um vetor concreto.
+Uma variável movida não pode ser lida depois. A VM sem `--owned` confere os
+elementos existentes na entrada e na saída de chamadas especializadas,
+mas mantém suas regras dinâmicas de ownership.
+
+Veja [generic_pair_vectors.mika](../examples/mikasa/generic_pair_vectors.mika)
+para um exemplo com as quatro combinações, inclusive `relay::<Table<T>>`
+dentro de outra função genérica.
 
 Veja o exemplo executável [generic_aliases.mika](../examples/mikasa/generic_aliases.mika).
 Inferência geral, traits e structs genéricas continuam fora do subconjunto

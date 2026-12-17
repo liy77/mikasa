@@ -4,7 +4,7 @@
 
 mod types;
 
-use crate::native::StreamOp;
+use crate::{native::StreamOp, native_ir::vector::pair::Row};
 use mikasa_syntax::{
     ast::Span,
     expr::{type_from_source, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, Type},
@@ -24,6 +24,7 @@ enum Ground {
     Unit,
     VecInt,
     VecBool,
+    VecPair(Row),
 }
 
 impl Ground {
@@ -45,6 +46,7 @@ impl Ground {
             Self::Unit => Type::Unit,
             Self::VecInt => Type::Vec(Box::new(Type::Int)),
             Self::VecBool => Type::Vec(Box::new(Type::Bool)),
+            Self::VecPair(row) => row.ty(),
         }
     }
 
@@ -56,6 +58,7 @@ impl Ground {
             Self::Unit => "void",
             Self::VecInt => "Vec<int>",
             Self::VecBool => "Vec<bool>",
+            Self::VecPair(row) => row.spelling(),
         }
     }
 }
@@ -451,13 +454,13 @@ impl State {
                     Type::Unit => Some(Ground::Unit),
                     Type::Vec(elem) if *elem == Type::Int => Some(Ground::VecInt),
                     Type::Vec(elem) if *elem == Type::Bool => Some(Ground::VecBool),
-                    _ => None,
+                    other => Row::parse(&other).map(Ground::VecPair),
                 };
                 if let Some(ground) = ground {
                     return Ok(ground);
                 }
             }
-            Err(error(span, format!("unsupported generic argument `{source}`; use int, bool, string, void, Vec<int> or Vec<bool>")))
+            Err(error(span, format!("unsupported generic argument `{source}`; use int, bool, string, void, Vec<int>, Vec<bool>, or a Vec of two int/bool fields")))
         }).collect::<Check<Vec<_>>>()?;
         if types.len() != def.variables.len() {
             return Err(error(

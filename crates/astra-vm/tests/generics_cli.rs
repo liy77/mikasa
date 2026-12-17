@@ -399,3 +399,99 @@ fn generic_owned_arguments_returns_and_tuple_aliases_compose() {
         );
     }
 }
+
+#[test]
+fn generic_pair_shapes_survive_all_astra_paths_and_frozen_bytecode() {
+    let source = include_str!("../../../examples/mikasa/generic_pair_vectors.mika");
+    let p = Project::new(source);
+    let expected = b"42\ntrue\nfalse\n7\n12\ntrue\nfalse\n";
+
+    for out in [
+        p.run(&["run", "main.mika"]),
+        p.run(&["run", "--owned", "main.mika"]),
+    ] {
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, expected);
+    }
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    {
+        let build = p.run(&["build", "--native", "main.mika", "-o", "program.exe"]);
+        assert!(build.status.success(), "{build:?}");
+        let native = Command::new(p.0.join("program.exe"))
+            .current_dir(&p.0)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(native.stdout, expected);
+        #[cfg(feature = "jit")]
+        {
+            let jit = p.run(&["jit", "main.mika"]);
+            assert!(jit.status.success(), "{jit:?}");
+            assert_eq!(jit.stdout, expected);
+        }
+    }
+
+    let build = p.run(&["build", "--owned", "main.mika", "-o", "frozen.ast"]);
+    assert!(build.status.success(), "{build:?}");
+    fs::remove_file(p.0.join("main.mika")).unwrap();
+    let package = p.run(&["run", "--owned", "frozen.ast"]);
+    assert!(package.status.success(), "{package:?}");
+    assert_eq!(package.stdout, expected);
+}
+
+#[test]
+fn a_generic_pair_boundary_never_accepts_another_logical_shape() {
+    for wrong in ["Vec<(bool,int)> = [(true, 7)]", "Vec<int> = [1, 7]"] {
+        let source = format!(
+            "type Table<T> = Vec<(T,bool)>\nfunc<T> T relay(value: T) {{ return value }}\nfunc main() {{\n rows: {wrong}\n bad = relay::<Table<int>>(rows)\n println(1)\n}}"
+        );
+        let p = Project::new(&source);
+        let plain = p.run(&["run", "main.mika"]);
+        assert!(!plain.status.success(), "{source}: {plain:?}");
+        assert!(plain.stdout.is_empty(), "{source}: {plain:?}");
+        assert!(
+            String::from_utf8_lossy(&plain.stderr).contains("requires Vec<(int,bool)>"),
+            "{plain:?}"
+        );
+        for out in [
+            p.run(&["run", "--owned", "main.mika"]),
+            p.run(&["check", "--native", "--target", "linux-x86_64", "main.mika"]),
+        ] {
+            assert!(!out.status.success(), "{source}: {out:?}");
+            assert!(out.stdout.is_empty(), "{source}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("row type")
+                    || String::from_utf8_lossy(&out.stderr).contains("initialize a tuple vector"),
+                "{source}: {out:?}"
+            );
+        }
+        #[cfg(all(
+            feature = "jit",
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "windows")
+        ))]
+        {
+            let out = p.run(&["jit", "main.mika"]);
+            assert!(!out.status.success(), "{source}: {out:?}");
+            assert!(out.stdout.is_empty(), "{source}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("row type")
+                    || String::from_utf8_lossy(&out.stderr).contains("initialize a tuple vector"),
+                "{source}: {out:?}"
+            );
+        }
+    }
+    let wrong_result =
+        Project::new("func<T> T bad() { return [(0, 1)] }\nprintln(bad::<Vec<(int,bool)>>())");
+    let out = wrong_result.run(&["run", "main.mika"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("declared to return"),
+        "{out:?}"
+    );
+}

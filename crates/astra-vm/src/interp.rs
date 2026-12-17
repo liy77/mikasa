@@ -2,6 +2,7 @@
 
 use crate::env::Env;
 use crate::error::RuntimeError;
+use crate::native_ir::vector::pair::{Lane, Row};
 use crate::value::Value;
 use mikasa_syntax::expr::{
     AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp,
@@ -625,7 +626,12 @@ impl Interpreter {
         if let Some(types) = &def.generic_params {
             for (i, (ty, value)) in types.iter().zip(&args).enumerate() {
                 if let Some(ty) = ty {
-                    if !checked_type_matches(ty, value, self.owned_vectors.is_some()) {
+                    if !checked_type_matches(
+                        ty,
+                        value,
+                        self.owned_vectors.is_some(),
+                        crate::generics::is_instance(name),
+                    ) {
                         return Err(RuntimeError::new(
                             format!(
                                 "{name} argument {} requires {}, got {}",
@@ -2304,7 +2310,12 @@ fn check_return_type(
     let Some(ty) = &def.return_type else {
         return Ok(());
     };
-    if checked_type_matches(ty, v, checked_owned) {
+    if checked_type_matches(
+        ty,
+        v,
+        checked_owned,
+        crate::generics::is_instance(&def.name),
+    ) {
         Ok(())
     } else {
         Err(RuntimeError::new(
@@ -2319,7 +2330,12 @@ fn check_return_type(
     }
 }
 
-fn checked_type_matches(ty: &mikasa_syntax::expr::Type, v: &Value, checked_owned: bool) -> bool {
+fn checked_type_matches(
+    ty: &mikasa_syntax::expr::Type,
+    v: &Value,
+    checked_owned: bool,
+    generic: bool,
+) -> bool {
     if checked_owned {
         if let mikasa_syntax::expr::Type::Vec(element) = ty {
             return owned_vector::matches_element(element, v);
@@ -2328,7 +2344,47 @@ fn checked_type_matches(ty: &mikasa_syntax::expr::Type, v: &Value, checked_owned
             return false;
         }
     }
+    if generic {
+        if let Some(matches) = generic_vector_matches(ty, v) {
+            return matches;
+        }
+    }
     type_matches(ty, v)
+}
+
+fn generic_vector_matches(ty: &mikasa_syntax::expr::Type, value: &Value) -> Option<bool> {
+    use mikasa_syntax::expr::Type;
+    let Type::Vec(element) = ty else { return None };
+    let row = Row::parse(ty);
+    if row.is_none() && !matches!(element.as_ref(), Type::Int | Type::Bool) {
+        return None;
+    }
+    let Value::Vec(values) = value else {
+        return Some(false);
+    };
+    // The legacy VM's vector is dynamically typed. Check the observed
+    // elements only at specialized call boundaries. The checked VM above
+    // instead validates an opaque tagged owner in constant time.
+    Some(values.try_borrow().is_ok_and(|elements| {
+        elements.iter().all(|value| {
+            if let Some(Row(lanes)) = row {
+                let Value::Tuple(fields) = value else {
+                    return false;
+                };
+                let [a, b] = fields.as_slice() else {
+                    return false;
+                };
+                [a, b].into_iter().zip(lanes).all(|(value, lane)| {
+                    matches!(
+                        (lane, value),
+                        (Lane::Int, Value::Int(_)) | (Lane::Bool, Value::Bool(_))
+                    )
+                })
+            } else {
+                type_matches(element, value)
+            }
+        })
+    }))
 }
 
 /// Does runtime value `v` satisfy declared type `ty`? Strict for scalars;
@@ -2380,7 +2436,7 @@ fn type_label(ty: &mikasa_syntax::expr::Type) -> String {
         T::Str => "str".into(),
         T::Unit => "void".into(),
         T::Option(_) => "Option".into(),
-        T::Vec(_) => "Vec".into(),
+        T::Vec(element) => format!("Vec<{}>", type_label(element)),
         T::Fn(_, _) => "closure".into(),
         T::Named(n, _) => n.clone(),
         T::Unknown => "?".into(),

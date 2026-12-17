@@ -5,6 +5,7 @@
 use super::Scalar;
 
 pub(crate) mod host;
+pub(crate) mod pair;
 
 pub(crate) const PAGE_BYTES: u32 = 4096;
 pub(crate) const MAX_VECTOR_BYTES: u32 = 8 * 1024 * 1024;

@@ -142,7 +142,19 @@ mod run {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let result = Command::new(&exe).env("PATH", "").output().unwrap();
+        // A fork from a neighboring test may briefly retain a writable fd
+        // to this executable. Retry that OS error, never a program failure.
+        let mut retries = 0;
+        let result = loop {
+            let output = Command::new(&exe).env("PATH", "").output();
+            if retries == 10
+                || !matches!(&output, Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy)
+            {
+                break output.unwrap();
+            }
+            retries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
         fs::remove_file(&exe).unwrap();
         fs::remove_dir(&dir).unwrap();
         result
