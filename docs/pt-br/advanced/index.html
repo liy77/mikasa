@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Recursos avançados na documentação do Mikasa.">
+  <title>Recursos avançados | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/advanced/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css?v=b22802bb76">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/advanced/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/advanced/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird-web-36cb1086b6.svg" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/advanced/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/" aria-current="page">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Recursos avançados</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#defer">Execute a limpeza com defer</a> <a href="#guard">Saia cedo com guard</a> <a href="#drop">Associe a limpeza ao tipo com Drop</a> <a href="#compile">Seleção, constantes e efeitos</a> <a href="#ownership">Empreste dados sem transferir a propriedade</a> <a href="#result">Propague erros com ?</a> <a href="#more">Para explorar</a></nav><h2 id="defer">Execute a limpeza com defer</h2><p>Ao atingir defer, o bloco registra uma ação para a saída do escopo. A última ação registrada é a primeira a executar, inclusive em retornos antecipados. Dentro de um laço, a limpeza ocorre a cada iteração. A VM comum e o transpilador Rust oferecem defer geral; VM verificada, nativo e JIT não.</p><pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">void</span> <span class="tok-function">demo</span>() {
+    defer { <span class="tok-function">println</span><span class="tok-operator">!</span>(<span class="tok-string">&quot;outer&quot;</span>) }
+    defer { <span class="tok-function">println</span><span class="tok-operator">!</span>(<span class="tok-string">&quot;inner&quot;</span>) }
+    <span class="tok-function">println</span><span class="tok-operator">!</span>(<span class="tok-string">&quot;working&quot;</span>)
+    <span class="tok-keyword">return</span>
+}
+
+<span class="tok-function">demo</span>()</code></pre>
+<h2 id="guard">Saia cedo com guard</h2><p>Use guard condição else { return ... } para tratar a entrada inválida antes do caminho principal. A limpeza já registrada continua valendo.</p>
+<h2 id="drop">Associe a limpeza ao tipo com Drop</h2><p>Os recursos locais com campos escalares podem ter destrutores no subconjunto verificado. A destruição segue a ordem inversa da criação. Após drop explícito, não use o proprietário novamente.</p><pre><code data-lang="mikasa"><span class="tok-keyword">struct</span> Resource { id: <span class="tok-constant">i64</span>, ready: <span class="tok-constant">bool</span> }
+<span class="tok-keyword">impl</span> Drop <span class="tok-keyword">for</span> Resource {
+    <span class="tok-keyword">func</span> <span class="tok-constant">void</span> <span class="tok-function">drop</span>(&amp;<span class="tok-keyword">mut</span> self) { <span class="tok-function">println</span>(<span class="tok-string">&quot;closing {}&quot;</span>, self.id) }
+}</code></pre>
+<h2 id="compile">Seleção, constantes e efeitos</h2><p>Primeiro #[config] seleciona o código ativo, depois comptime avalia constantes e por fim #[needs] verifica os efeitos permitidos.</p><pre><code data-lang="mikasa"><span class="tok-keyword">#[needs</span>()]
+<span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">answer</span>() { <span class="tok-keyword">return</span> <span class="tok-keyword">comptime</span>(<span class="tok-number">6</span> <span class="tok-operator">*</span> <span class="tok-number">7</span>) }</code></pre>
+<h2 id="ownership">Empreste dados sem transferir a propriedade</h2><p>Uma referência compartilhada não permite um empréstimo exclusivo simultâneo. Encerre o empréstimo de uma fatia antes de ampliar o vetor. O subconjunto verificado não aceita retornos arbitrários de referências.</p><pre><code data-lang="mikasa"><span class="tok-keyword">func</span><span class="tok-operator">&lt;</span><span class="tok-string">&#39;a&gt; int read(value: &amp;&#39;</span>a <span class="tok-constant">int</span>) { <span class="tok-keyword">return</span> <span class="tok-operator">*</span>value }</code></pre>
+<pre><code data-lang="mikasa"><span class="tok-keyword">mut</span> values: <span class="tok-constant">Vec</span><span class="tok-operator">&lt;</span><span class="tok-constant">int</span><span class="tok-operator">&gt;</span> <span class="tok-operator">=</span> [<span class="tok-number">7</span>, <span class="tok-number">11</span>]
+values.<span class="tok-function">push</span>(<span class="tok-number">42</span>)
+last <span class="tok-operator">=</span> values.<span class="tok-function">pop</span>().<span class="tok-function">unwrap</span>()</code></pre>
+<h2 id="result">Propague erros com ?</h2><p>Em caso de sucesso, o operador extrai o valor. Em caso de falha, retorna o erro original e preserva a limpeza do escopo. O subconjunto aceita cargas inteiras ou booleanas.</p><pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">Result</span><span class="tok-operator">&lt;</span><span class="tok-constant">int</span>, <span class="tok-constant">int</span><span class="tok-operator">&gt;</span> <span class="tok-function">positive</span>(n: <span class="tok-constant">int</span>) {
+    <span class="tok-keyword">if</span> n <span class="tok-operator">&gt;</span> <span class="tok-number">0</span> { <span class="tok-keyword">return</span> <span class="tok-constant">Ok</span>(n) }
+    <span class="tok-keyword">return</span> <span class="tok-constant">Err</span>(<span class="tok-operator">-</span><span class="tok-number">1</span>)
+}
+<span class="tok-keyword">func</span> <span class="tok-constant">Result</span><span class="tok-operator">&lt;</span><span class="tok-constant">int</span>, <span class="tok-constant">int</span><span class="tok-operator">&gt;</span> <span class="tok-function">twice</span>(n: <span class="tok-constant">int</span>) {
+    value <span class="tok-operator">=</span> <span class="tok-function">positive</span>(n)?;
+    <span class="tok-keyword">return</span> <span class="tok-constant">Ok</span>(value <span class="tok-operator">*</span> <span class="tok-number">2</span>)
+}</code></pre>
+<h2 id="more">Para explorar</h2><p>Consulte os exemplos de tipos genéricos, estruturas, vetores e interoperabilidade. Confira o suporte em cada backend antes de combinar recursos.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/defer.mika">defer.mika</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/crates/mikasa-parser/src/parser/sugar.rs">sugar.rs</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-resource-drop.md">astra resource drop.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-lifetimes.md">astra lifetimes.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-ownership.md">astra ownership.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-collections.md">astra collections.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-slices.md">astra slices.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-result.md">astra result.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/mikasa-generics.md">mikasa generics.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-named-adt.md">astra named adt.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-vec-mutations.md">astra vec mutations.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/portable-utf8-map.md">portable utf8 map.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/astra-jq.md">astra jq.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/mikasa-c-interop.md">mikasa c interop.md</a></li></ul></article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

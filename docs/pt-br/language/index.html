@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Guia da linguagem na documentação do Mikasa.">
+  <title>Guia da linguagem | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/language/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css?v=b22802bb76">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/language/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/language/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird-web-36cb1086b6.svg" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/language/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/" aria-current="page">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Guia da linguagem</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#functions">Funções, variáveis e intervalos</a> <a href="#bindings">Variáveis e tipos</a> <a href="#collections">Filtre e some valores de um vetor</a> <a href="#config">Selecione declarações com #[config]</a> <a href="#needs">Limite os efeitos com #[needs]</a> <a href="#comptime">Calcule constantes com comptime</a></nav><h2 id="functions">Funções, variáveis e intervalos</h2><p>Em arquivos .mika, func declara uma função e mut permite alterar uma variável. O intervalo 1..n exclui o limite superior; 1..=n inclui esse limite. O exemplo imprime Total: 10.</p><pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">sum_to</span>(n: <span class="tok-constant">int</span>) {
+    <span class="tok-keyword">mut</span> total <span class="tok-operator">=</span> <span class="tok-number">0</span>
+    <span class="tok-keyword">for</span> i <span class="tok-keyword">in</span> <span class="tok-number">1</span><span class="tok-operator">..</span>n {
+        total <span class="tok-operator">+=</span> i
+    }
+    <span class="tok-keyword">return</span> total
+}
+
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    n <span class="tok-operator">=</span> <span class="tok-number">5</span>
+    <span class="tok-function">println</span>(<span class="tok-string">&quot;Total: ${sum_to(n)}&quot;</span>)
+}</code></pre>
+<h2 id="bindings">Variáveis e tipos</h2><p>Mantenha sum_to e troque o corpo de main pelo trecho abaixo. O compilador infere o tipo de limit. Os dois-pontos indicam um tipo explícito. A saída é 11.</p><pre><code data-lang="mikasa">limit <span class="tok-operator">=</span> <span class="tok-number">5</span>
+<span class="tok-keyword">mut</span> result: <span class="tok-constant">int</span> <span class="tok-operator">=</span> <span class="tok-number">0</span>
+result <span class="tok-operator">=</span> <span class="tok-function">sum_to</span>(limit)
+result <span class="tok-operator">+=</span> <span class="tok-number">1</span>
+<span class="tok-function">println</span>(result)</code></pre>
+<h2 id="collections">Filtre e some valores de um vetor</h2><p>O índice começa em zero. Neste exemplo, somente 5 e 8 passam pela condição, e a soma é 13.</p><pre><code data-lang="mikasa">values: <span class="tok-constant">Vec</span><span class="tok-operator">&lt;</span><span class="tok-constant">int</span><span class="tok-operator">&gt;</span> <span class="tok-operator">=</span> [<span class="tok-number">2</span>, <span class="tok-number">5</span>, <span class="tok-number">8</span>]
+<span class="tok-keyword">mut</span> total <span class="tok-operator">=</span> <span class="tok-number">0</span>
+<span class="tok-keyword">for</span> i <span class="tok-keyword">in</span> <span class="tok-number">0</span><span class="tok-operator">..</span><span class="tok-number">3</span> {
+    <span class="tok-keyword">if</span> values[i] <span class="tok-operator">&gt;</span> <span class="tok-number">3</span> {
+        total <span class="tok-operator">+=</span> values[i]
+    }
+}
+<span class="tok-function">println</span>(total)</code></pre>
+<h2 id="config">Selecione declarações com #[config]</h2><p>A condição se aplica à próxima declaração ou importação. A VM usa a plataforma atual; a compilação usa o alvo solicitado. Um .ast preserva a seleção feita ao compilar.</p><p>Use target_os, target_arch, target_family ou backend ("vm", "native", "rust"), ou os atalhos unix e windows. Combine condições com all(...), any(...) e not(...). Várias anotações no mesmo item precisam ser verdadeiras ao mesmo tempo. Imports inativos nem chegam à resolução de nomes.</p><pre><code data-lang="mikasa"><span class="tok-keyword">#[config</span>(windows)]
+<span class="tok-keyword">func</span> <span class="tok-constant">string</span> <span class="tok-function">platform</span>() { <span class="tok-keyword">return</span> <span class="tok-string">&quot;Windows&quot;</span> }
+
+<span class="tok-keyword">#[config</span>(<span class="tok-keyword">not</span>(windows))]
+<span class="tok-keyword">func</span> <span class="tok-constant">string</span> <span class="tok-function">platform</span>() { <span class="tok-keyword">return</span> <span class="tok-string">&quot;Other&quot;</span> }
+
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() { <span class="tok-function">println</span>(<span class="tok-function">platform</span>()) }</code></pre>
+<h2 id="needs">Limite os efeitos com #[needs]</h2><p>Uma lista vazia não autoriza efeitos reconhecidos. Os contratos podem listar io, fs, net, process, time e env. O verificador acompanha chamadas diretas suportadas. Isso não é um isolamento imposto pelo sistema operacional.</p><p>Uma chamada que o verificador não consegue examinar também é rejeitada, por exemplo uma função Rust importada. Declarar um efeito não implementa a operação no backend.</p><pre><code data-lang="mikasa"><span class="tok-keyword">#[needs</span>()]
+<span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">next</span>(n: <span class="tok-constant">int</span>) { <span class="tok-keyword">return</span> n <span class="tok-operator">+</span> <span class="tok-number">1</span> }
+
+<span class="tok-keyword">#[needs</span>(io)]
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() { <span class="tok-function">println</span>(<span class="tok-function">next</span>(<span class="tok-number">41</span>)) }</code></pre>
+<h2 id="comptime">Calcule constantes com comptime</h2><p>Após selecionar a configuração, o avaliador calcula expressões escalares com inteiros, booleanos e texto UTF-8. Ele não lê arquivos nem executa funções do usuário.</p><p>Os três backends usam o mesmo avaliador. Overflow, operação inválida ou expressão não suportada interrompe a compilação antes da execução.</p><pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">answer</span>() {
+    <span class="tok-keyword">return</span> <span class="tok-keyword">comptime</span>(<span class="tok-number">6</span> <span class="tok-operator">*</span> <span class="tok-number">7</span>)
+}</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/config">config</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">mikasa</a></li></ul></article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

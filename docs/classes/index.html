@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Mikasa class syntax, constructors, instance methods, static methods, and generic classes.">
+  <title>Classes in Mikasa | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/classes/">
+
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../assets/mikasa.css?v=b22802bb76">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+
+  <link rel="alternate" hreflang="en" href="../../docs/classes/">
+  <link rel="alternate" hreflang="pt-BR" href="../../docs/pt-br/classes/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird-web-36cb1086b6.svg" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="../../docs/">Docs</a>
+        <a href="../../#examples">Examples</a>
+        <a href="../../docs/agents/">AI agents</a>
+      </nav>
+      <div class="header-tools"><a lang="pt-BR" hreflang="pt-BR" href="../../docs/pt-br/classes/">Português</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentation</p>
+      <nav aria-label="Documentation">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Installation</a>
+          <a href="../../docs/language/">Language</a>
+          <a href="../../docs/advanced/">Advanced features</a>
+          <a href="../../docs/classes/" aria-current="page">Classes</a>
+          <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/benchmarks/">Benchmarks</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="../../docs/">Documentation</a></li><li aria-current="page">Classes</li></ol></nav>
+      <p class="eyebrow">Language guide · <a href="../pt-br/classes/" lang="pt-BR" hreflang="pt-BR">Português (Brasil)</a></p>
+      <h1>Classes in Mikasa</h1>
+      <p>Use a class to group named fields, construction and methods. Mikasa emits a Rust <code>struct</code> and inherent <code>impl</code> blocks; it does not introduce inheritance, virtual dispatch, or a garbage collector. Run class programs through the Rust transpiler with Cargo. Astra's dynamic VM, checked VM, JIT and standalone native compiler do not offer equivalent class support; use supported <code>struct</code> declarations and plain functions for shared code.</p>
+      <h2 id="members">Fields, constructor and methods</h2>
+      <pre><code data-lang="mikasa"><span class="tok-keyword">class</span> Counter {
+    value: <span class="tok-constant">i32</span>
+
+    <span class="tok-function">Counter</span>(initial: <span class="tok-constant">i32</span>) {
+        self.value <span class="tok-operator">=</span> initial
+    }
+
+    <span class="tok-constant">i32</span> <span class="tok-function">get</span>() {
+        <span class="tok-keyword">return</span> self.value
+    }
+
+    <span class="tok-constant">void</span> <span class="tok-function">add</span>(<span class="tok-keyword">mut</span> self, amount: <span class="tok-constant">i32</span>) {
+        self.value <span class="tok-operator">=</span> self.value <span class="tok-operator">+</span> amount
+    }
+
+    static Counter <span class="tok-function">zero</span>() {
+        <span class="tok-keyword">return</span> Counter { value: <span class="tok-number">0</span> }
+    }
+}
+
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    <span class="tok-keyword">mut</span> counter <span class="tok-operator">=</span> Counter<span class="tok-operator">::</span><span class="tok-function">new</span>(<span class="tok-number">40</span>)
+    counter.<span class="tok-function">add</span>(<span class="tok-number">2</span>)
+    <span class="tok-function">println</span>(counter.<span class="tok-function">get</span>())
+    <span class="tok-function">println</span>(Counter<span class="tok-operator">::</span><span class="tok-function">zero</span>().<span class="tok-function">get</span>())
+}</code></pre>
+      <ul><li>A constructor has the class's name inside its declaration; call it with <code>Counter::new(...)</code>. Initialize each field in the constructor.</li><li><code>get()</code> receives a shared borrow by default. Writing <code>mut self</code> gives <code>add()</code> an exclusive borrow, so the caller's binding must be mutable.</li><li>A <code>static</code> method has no receiver. Call it using the class name, as in <code>Counter::zero()</code>.</li><li>Classes follow Rust's ownership rules after transpilation. A class containing a non-copyable value cannot be copied just because it is declared as a class.</li></ul>
+      <p>To run, create a project with <code>mikasa init</code>, save this example as <code>main.mika</code>, and use <code>mikasa run main.mika</code> with Cargo on your PATH. It prints <code>42</code> and then <code>0</code>. The <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/classes.mika">complete example</a> is also in the repository.</p>
+      <p>For observed properties, see the <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/observers.mika">separate <code>willSet</code>/<code>didSet</code> example</a>. For Rust source and dependency integration, see <a href="../../docs/interop/">the Cargo bridge</a>.</p>
+      <h2 id="generics">Generic classes</h2>
+      <p>Declare plain type parameters, as in <code>class Pair&lt;A, B&gt;</code>. The constructor infers the types from its arguments. The <code>replace</code> method accepts only the second field’s type without requiring the fields to implement <code>Copy</code> or <code>Clone</code>.</p>
+      <pre><code data-lang="mikasa"><span class="tok-keyword">class</span> Pair<span class="tok-operator">&lt;</span>A, B<span class="tok-operator">&gt;</span> {
+    first: A
+    second: B
+
+    <span class="tok-function">Pair</span>(first: A, second: B) {
+        self.first <span class="tok-operator">=</span> first
+        self.second <span class="tok-operator">=</span> second
+    }
+
+    <span class="tok-constant">void</span> <span class="tok-function">replace</span>(<span class="tok-keyword">mut</span> self, value: B) {
+        self.second <span class="tok-operator">=</span> value
+    }
+}
+
+<span class="tok-keyword">func</span> <span class="tok-function">main</span>() {
+    <span class="tok-keyword">mut</span> pair <span class="tok-operator">=</span> Pair<span class="tok-operator">::</span><span class="tok-function">new</span>(<span class="tok-number">7</span>, <span class="tok-string">&quot;before&quot;</span>.<span class="tok-function">to_string</span>())
+    pair.<span class="tok-function">replace</span>(<span class="tok-string">&quot;after&quot;</span>.<span class="tok-function">to_string</span>())
+    <span class="tok-function">println</span>(pair.second)
+}</code></pre>
+      <p>The output is <code>after</code>. Replacing the string with <code>false</code> is a type error. Trait bounds (such as <code>A: Clone</code>), const parameters and lifetimes are not supported in the header of a class with inline constructors and methods. See the <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/generic-class.mika">generic example</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Agentes de IA na documentação do Mikasa.">
+  <title>Agentes de IA | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/agents/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css?v=b22802bb76">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/agents/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/agents/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird-web-36cb1086b6.svg" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/agents/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/" aria-current="page">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Agentes de IA</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#install-skills">Instale em um projeto</a> <a href="#skills">Orientações disponíveis</a> <a href="#use">Use no seu editor</a></nav><h2 id="install-skills">Instale em um projeto</h2><p>Com Node.js 20 ou superior, rode o instalador a partir do repositório. Não é necessário instalar dependências npm. O diretório de trabalho determina o projeto; --global instala para o usuário.</p><p>Para outro projeto, abra a pasta desse projeto e execute o instalador pelo caminho completo. --dest PATH permite definir explicitamente o destino.</p><pre id="agents-command"><code data-lang="shell"><span class="tok-function">git</span> <span class="tok-keyword">clone</span> <span class="tok-string">https://github.com/liy77/mikasa.git</span>
+<span class="tok-function">cd</span> mikasa
+<span class="tok-function">node</span> <span class="tok-string">scripts/install-skills.mjs</span> <span class="tok-property">--agent</span> codex</code></pre>
+<pre><code data-lang="shell"><span class="tok-function">node</span> <span class="tok-string">scripts/install-skills.mjs</span> <span class="tok-property">--list</span>
+<span class="tok-function">node</span> <span class="tok-string">scripts/install-skills.mjs</span> <span class="tok-property">--help</span></code></pre>
+<div class="table-scroll"><table>
+      <thead><tr><th scope="col">Agente</th><th scope="col">Opção</th><th scope="col">Diretório no projeto</th></tr></thead>
+      <tbody>
+      <tr><th scope="row">Codex</th><td><code>--agent codex</code></td><td><code>.agents/skills/</code></td></tr>
+      <tr><th scope="row">Claude Code</th><td><code>--agent claude</code></td><td><code>.claude/skills/</code></td></tr>
+      <tr><th scope="row">Cursor / Agents Window</th><td><code>--agent cursor</code></td><td><code>.cursor/skills/</code></td></tr>
+      <tr><th scope="row">Grok Build Terminal UI</th><td><code>--agent grok</code></td><td><code>.grok/skills/</code></td></tr>
+      <tr><th scope="row">OpenCode</th><td><code>--agent opencode</code></td><td><code>.opencode/skills/</code></td></tr>
+      </tbody>
+      </table></div><h2 id="skills">Orientações disponíveis</h2><p>mikasa-programming cobre a linguagem; astra-native explica VM e compilação nativa; mikasa-toolchain cobre ferramentas e testes; mocidaui-programming orienta o uso da interface declarativa.</p>
+<h2 id="use">Use no seu editor</h2><p>Peça ao agente a orientação pelo nome. Por exemplo: “Verifique main.mika para Linux x86-64 e explique quais recursos exigem a VM.” O instalador copia instruções, não instala o SDK nem o renderizador.</p></article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

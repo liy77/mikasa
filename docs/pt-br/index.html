@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="../../assets/mikasa.css?v=b22802bb76">
   <link rel="stylesheet" href="../../docs/docs.css">
   <script defer src="../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../docs/"><link rel="alternate" hreflang="pt-BR" href="../../docs/pt-br/">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
@@ -19,11 +20,11 @@
     <div class="shell header-inner">
       <a class="brand" href="../../"><img src="../../assets/mikasa-bird-web-36cb1086b6.svg" width="38" height="38" alt="">Mikasa</a>
       <nav class="main-nav" aria-label="Navegação principal">
-        <a href="../../docs/">Documentação</a>
+        <a href="../../docs/pt-br/">Documentação</a>
         <a href="../../#examples">Exemplos</a>
-        <a href="../../docs/agents/">Agentes de IA</a>
+        <a href="../../docs/pt-br/agents/">Agentes de IA</a>
       </nav>
-      <div class="header-tools">
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../docs/">English</a>
         <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
         <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
       </div>
@@ -33,25 +34,24 @@
     <aside class="docs-sidebar">
       <p class="docs-nav-label">Documentação</p>
       <nav aria-label="Guias">
-          <a href="../../docs/">Overview</a>
-          <a href="../../docs/install/">Install &amp; quickstart</a>
-          <a href="../../docs/language/">Language</a>
-          <a href="../../docs/advanced/">Advanced features</a>
-          <a href="../../docs/backends/">Backends</a>
-          <a href="../../docs/benchmarks/">Benchmarks</a>
-          <a href="../../docs/tooling/">Developer tools</a>
-          <a href="../../docs/libraries/">Libraries</a>
-          <a href="../../docs/interop/">Rust &amp; Cargo</a>
-          <a href="../../docs/mocidaui/">MocidaUI</a>
-          <a href="../../docs/agents/">AI agents</a>
-          <a href="../../docs/pt-br/" aria-current="page" lang="pt-BR">Início rápido (PT-BR)</a>
-      </nav>
+<a href="../../docs/pt-br/" aria-current="page">Visão geral</a>
+          <a href="../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../docs/pt-br/classes/">Classes</a></nav>
     </aside>
     <article class="prose">
       <nav class="breadcrumbs" aria-label="Localização">
         <ol>
           <li><a href="../../">Início</a></li>
-          <li><a href="../../docs/">Documentação</a></li>
+          <li><a href="../../docs/pt-br/">Documentação</a></li>
           <li aria-current="page">Início rápido (PT-BR)</li>
         </ol>
       </nav>
@@ -63,7 +63,7 @@
       <p>Na página de <a href="https://github.com/liy77/mikasa/releases">releases do GitHub</a>, baixe <code>mikasa</code> e <code>astra</code> para seu sistema, quando disponíveis. Renomeie os arquivos para o nome do comando e coloque-os no <code>PATH</code>. No Windows, mantenha a extensão <code>.exe</code> e abra um novo terminal. No Linux ou macOS, dê permissão de execução com <code>chmod +x mikasa astra</code>.</p>
       <pre><code data-lang="shell"><span class="tok-function">mikasa</span> <span class="tok-property">--version</span>
 <span class="tok-function">astra</span> <span class="tok-property">--help</span></code></pre>
-      <p>Se preferir montar a ferramenta pelo código-fonte, siga <a href="../install/#source">os comandos de instalação com Cargo</a> (em inglês).</p>
+      <p>Se preferir montar a ferramenta pelo código-fonte, siga <a href="./install/#source">os comandos de instalação com Cargo</a>.</p>
       <h2 id="programa">Escreva o primeiro programa</h2>
       <pre><code data-lang="shell"><span class="tok-function">mkdir</span> ola-mikasa
 <span class="tok-function">cd</span> ola-mikasa
@@ -103,7 +103,7 @@
     }
     <span class="tok-function">println</span>(total)
 }</code></pre>
-      <p>Salve em <code>main.mika</code> e rode <code>astra run main.mika</code>. O resultado é <code>20</code>. Use <code>bool</code> para <code>true</code> e <code>false</code>, <code>string</code> para texto e <code>Vec&lt;int&gt;</code> para uma sequência de inteiros. Consulte <a href="../language/">o guia de sintaxe</a> para tipos, ramificações e coleções.</p>
+      <p>Salve em <code>main.mika</code> e rode <code>astra run main.mika</code>. O resultado é <code>20</code>. Use <code>bool</code> para <code>true</code> e <code>false</code>, <code>string</code> para texto e <code>Vec&lt;int&gt;</code> para uma sequência de inteiros. Consulte <a href="./language/">o guia de sintaxe</a> para tipos, ramificações e coleções.</p>
       <h2 id="defer">Programe a limpeza com <code>defer</code></h2>
       <p><code>defer { ... }</code> registra um bloco para rodar quando o escopo termina. Se dois blocos forem registrados no mesmo escopo, o último roda primeiro. Um <code>defer</code> depois de um <code>return</code> não é registrado. Use <code>guard condição else { return ... }</code> quando quiser tratar uma entrada inválida logo no início.</p>
       <pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">processar</span>(valor: <span class="tok-constant">int</span>) {
@@ -131,15 +131,15 @@ primeira limpeza
         <li><strong>Capacidades explícitas:</strong> <code>#[needs()]</code> não permite efeitos rastreados; <code>#[needs(io)]</code> permite operações de I/O rastreadas. A checagem inclui chamadas que a função faz. Não é isolamento do sistema.</li>
         <li><strong>Configuração por alvo:</strong> <code>#[config(target_os = "windows")]</code> ativa o próximo item apenas para Windows. Imports inativos não são resolvidos. Veja <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-config.md">configuração por plataforma e backend</a>.</li>
         <li><strong>Ownership e erros:</strong> mova um vetor, empreste com <code>&amp;</code> ou <code>&amp;mut</code> e propague erros com <code>?</code> em <code>Result</code>. As regras variam por backend. Consulte <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-ownership.md">ownership</a>, <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-lifetimes.md">lifetimes</a> e <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-result.md">Result</a>.</li>
-        <li><strong>Vários caminhos de execução:</strong> comece na VM, escolha <code>--owned</code> para o subconjunto verificado ou use JIT, compilação nativa e integração Rust/Cargo conforme a necessidade. Veja <a href="../backends/">os backends</a> e <a href="../libraries/">as bibliotecas</a>.</li>
+        <li><strong>Vários caminhos de execução:</strong> comece na VM, escolha <code>--owned</code> para o subconjunto verificado ou use JIT, compilação nativa e integração Rust/Cargo conforme a necessidade. Veja <a href="./backends/">os backends</a> e <a href="./libraries/">as bibliotecas</a>.</li>
       </ul>
-      <p>Continue pelo <a href="../advanced/">guia de recursos avançados</a> ou pelas <a href="../tooling/">ferramentas de edição e teste</a> (guias em inglês).</p>
+      <p>Continue pelo <a href="./advanced/">guia de recursos avançados</a> ou pelas <a href="./tooling/">ferramentas de edição e teste</a>.</p>
     </article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">
       <a class="brand" href="../../">Mikasa</a>
-      <nav aria-label="Rodapé"><a href="../../docs/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+      <nav aria-label="Rodapé"><a href="../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
     </div>
   </footer>
 </body>
