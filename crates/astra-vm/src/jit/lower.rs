@@ -48,6 +48,9 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
         types.ty().function([I32, I64, I64, I64], [I64]);
         imports.import("astra", "vector", EntityType::Function(1));
     }
+    let utf8 = types.len();
+    types.ty().function([I64, I32, I64], [I64]);
+    imports.import("astra", "utf8", EntityType::Function(utf8));
     let first_function = types.len();
     let mut functions = FunctionSection::new();
     // Leave room for both the output import and the entry wrapper.
@@ -321,6 +324,16 @@ impl<'a> Lower<'a> {
             N::Str(text) => {
                 let id = self.strings.intern(text);
                 self.emit(I::I64Const(id));
+            }
+            N::Utf8(text, index) => {
+                self.expr(text)?;
+                self.emit(I::I32Const(i32::from(index.is_some())));
+                if let Some(i) = index {
+                    self.expr(i)?;
+                } else {
+                    self.emit(I::I64Const(0));
+                }
+                self.emit(I::Call(self.first_function - 1));
             }
             N::Get(id) => self.emit(I::LocalGet(id.0)),
             N::Neg(expr) => {

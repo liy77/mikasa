@@ -407,3 +407,63 @@ func main() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("vector index out of bounds"));
     }
 }
+
+#[test]
+fn utf8_and_typed_maps_match_in_vm_owned_aot_and_jit() {
+    let d = Scratch::new();
+    let src = d.program(
+        "portable.mika",
+        include_str!("../../../examples/mikasa/utf8-map.mika"),
+    );
+    let expected = b"6 0 240 -1\n12 9 240\n-1 -1 -1\ntrue true\ntrue 1 false\nfalse true\n-41\n";
+    for args in [&["run"][..], &["run", "--owned"][..]] {
+        let out = d.astra(args, &src, None);
+        success(&out);
+        assert_eq!(out.stdout, expected);
+    }
+    #[cfg(feature = "jit")]
+    {
+        let out = d.astra(&["jit"], &src, None);
+        success(&out);
+        assert_eq!(out.stdout, expected);
+    }
+    let exe = d.native(&src);
+    let out = Command::new(exe).output().unwrap();
+    success(&out);
+    assert_eq!(out.stdout, expected);
+}
+
+#[test]
+fn map_full_respects_overwrite_and_scalar_types() {
+    let d = Scratch::new();
+    let src = d.program(
+        "limit.mika",
+        r#"
+type Map<K,V> = Vec<(K,V)>
+func main() {
+    mut m: Map<int,int> = []
+    for i in 0..4096 { m.push((i,0)) }
+    println(m.map_put(4096,7),m.map_put(4095,9),m.map_get_or(4095,0),m.len())
+}
+"#,
+    );
+    let exe = d.native(&src);
+    let out = Command::new(exe).output().unwrap();
+    success(&out);
+    assert_eq!(out.stdout, b"false true 9 4096\n");
+    for (i, line) in [
+        "m.map_put(false,true)",
+        "m.map_get_or(1,42)",
+        "m.map_has()",
+        "42.byte_len()",
+        r#""x".byte_at(false)"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let s = d.program(&format!("reject{i}.mika"), &format!("type Map<K,V> = Vec<(K,V)>\nfunc main() {{ mut m: Map<int,bool> = []; println({line}); }}"));
+        assert!(!d.astra(&["native"], &s, None).status.success(), "{line}");
+        #[cfg(feature = "jit")]
+        assert!(!d.astra(&["jit"], &s, None).status.success(), "{line}");
+    }
+}

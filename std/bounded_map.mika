@@ -1,0 +1,3 @@
+// Portable association list. Use map_put/map_has/map_get_or for dictionary
+// semantics. Map operations preserve insertion order and compare keys exactly.
+type Map<K, V> = Vec<(K, V)>

@@ -66,6 +66,30 @@ impl JitProgram {
         linker
             .func_wrap("astra", "emit", emit)
             .map_err(|e| format!("JIT output binding: {e:#}"))?;
+        linker
+            .func_wrap(
+                "astra",
+                "utf8",
+                |caller: Caller<'_, Host>,
+                 id: i64,
+                 indexed: i32,
+                 i: i64|
+                 -> wasmtime::Result<i64> {
+                    let text = usize::try_from(id)
+                        .ok()
+                        .and_then(|n| caller.data().strings.get(n))
+                        .ok_or_else(|| wasmtime::format_err!("invalid UTF-8 string id"))?;
+                    Ok(if indexed == 0 {
+                        text.len() as i64
+                    } else {
+                        usize::try_from(i)
+                            .ok()
+                            .and_then(|n| text.as_bytes().get(n))
+                            .map_or(-1, |b| i64::from(*b))
+                    })
+                },
+            )
+            .map_err(|e| format!("JIT UTF-8 binding: {e:#}"))?;
         if ir.has_vectors {
             linker
                 .func_wrap("astra", "vector", vector_call)

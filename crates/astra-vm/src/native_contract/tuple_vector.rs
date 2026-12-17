@@ -2,6 +2,8 @@
 //! i64 slots, not a truncated bit-packed integer or a pair of unrelated owners.
 //! This source pass never exposes the storage type. The existing vector
 //! ownership pass verifies all translated moves, references, and cleanup.
+mod map;
+
 use super::{
     error, AssignOp, BinOp, Block, Check, Expr, ExprKind, Item, Literal, Pattern, Program, Span,
     Stmt, StrPart, Type, UnOp,
@@ -622,6 +624,9 @@ impl Lower<'_> {
                     if let Some(place) = self.place(base) {
                         let base = (**base).clone();
                         match (field.as_str(), args.as_mut_slice()) {
+                            (name @ ("map_put" | "map_has" | "map_get_or"), args) => {
+                                *e = self.map_operation(place, base, name, args, at)?;
+                            }
                             ("len", []) => {
                                 e.kind = binary(
                                     BinOp::Div,

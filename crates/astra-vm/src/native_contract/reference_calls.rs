@@ -60,7 +60,7 @@ impl Borrow {
                 ("bool", []) => Scalar::Bool,
                 _ => return Err(error(
                     at,
-                    "native reference parameters support only &int, &mut int, &bool, or &mut bool",
+                    format!("native reference parameters support only &int, &mut int, &bool, or &mut bool; got {name:?}"),
                 )),
             };
         Ok(Some(Self { scalar, exclusive }))
@@ -80,6 +80,18 @@ struct Helper {
 }
 
 pub(super) fn lower(program: &mut Program) -> Check<()> {
+    // An immutable string slice is already represented by a literal-pool
+    // handle. This is not a borrow of a mutable local scalar.
+    for item in &mut program.items {
+        if let Item::Function { params, .. } = item {
+            for p in params {
+                if matches!(&p.ty, Some(Type::Named(name,args)) if matches!(name.as_str(),"&str"|"&string"|"&String") && args.is_empty())
+                {
+                    p.ty = Some(Type::Str);
+                }
+            }
+        }
+    }
     let mut helpers = HashMap::new();
     for item in &program.items {
         if let Item::Function {

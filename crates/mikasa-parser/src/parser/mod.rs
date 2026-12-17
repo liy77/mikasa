@@ -5551,6 +5551,47 @@ impl Parser {
             return;
         }
         let haystack = format!("{}{}", self.result.value, self.result.main_function_code);
+        if (haystack.contains(".byte_len(") || haystack.contains(".byte_at("))
+            && !haystack.contains("trait __MikasaUtf8")
+        {
+            self.result.prepend_value(
+                r#"#[allow(dead_code)]
+trait __MikasaUtf8 {
+    fn byte_len(&self) -> i64;
+    fn byte_at(&self, index:i64) -> i64;
+}
+impl __MikasaUtf8 for str {
+    fn byte_len(&self) -> i64 { self.len() as i64 }
+    fn byte_at(&self,index:i64) -> i64 {
+        usize::try_from(index).ok().and_then(|i|self.as_bytes().get(i)).map_or(-1,|b|i64::from(*b))
+    }
+}
+"#,
+            );
+        }
+        if [".map_put(", ".map_has(", ".map_get_or("]
+            .iter()
+            .any(|m| haystack.contains(m))
+            && !haystack.contains("trait __MikasaMap")
+        {
+            self.result.prepend_value(
+                r#"#[allow(dead_code)]
+trait __MikasaMap<K,V> {
+    fn map_put(&mut self,key:K,value:V) -> bool;
+    fn map_get_or(&self,key:K,default:V) -> V;
+    fn map_has(&self,key:K) -> bool;
+}
+impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
+    fn map_put(&mut self,key:K,value:V) -> bool {
+        if let Some(row)=self.iter_mut().find(|r|r.0==key) {row.1=value; true}
+        else if self.len()>=4096 {false} else {self.push((key,value));true}
+    }
+    fn map_get_or(&self,key:K,default:V) -> V {self.iter().find(|r|r.0==key).map_or(default,|r|r.1)}
+    fn map_has(&self,key:K) -> bool { self.iter().any(|r|r.0==key) }
+}
+"#,
+            );
+        }
         let needed = [
             ".map(",
             ".filter(",

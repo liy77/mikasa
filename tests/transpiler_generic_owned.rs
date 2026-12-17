@@ -86,3 +86,16 @@ fn pair_vector_type_arguments_roundtrip_through_rust() {
         "42\ntrue\nfalse\n7\n12\ntrue\nfalse\n"
     );
 }
+
+#[test]
+fn utf8_and_typed_map_methods_roundtrip_through_rust() {
+    let (_, result) =
+        transpile_and_run(include_str!("../examples/mikasa/utf8-map.mika"), "utf8-map");
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "6 0 240 -1\n12 9 240\n-1 -1 -1\ntrue true\ntrue 1 false\nfalse true\n-41\n"
+    );
+}

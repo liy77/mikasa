@@ -19,6 +19,8 @@ use std::collections::HashMap;
 pub(crate) mod typed;
 pub(crate) mod vector;
 
+pub(crate) const MAP_MAX_ENTRIES: i64 = 4096;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Scalar {
     Int,

@@ -844,6 +844,28 @@ impl<'a> Checker<'a> {
                 args,
                 turbofish: None,
             } => {
+                if let ExprKind::Member {
+                    base,
+                    field,
+                    optional: false,
+                } = &mut callee.kind
+                {
+                    if matches!(field.as_str(), "byte_len" | "byte_at") {
+                        let indexed = field == "byte_at";
+                        if args.len() != usize::from(indexed) {
+                            return Err(error(at, format!("invalid {field} arity")));
+                        }
+                        self.expr(base)?;
+                        for arg in args {
+                            self.expr(arg)?;
+                        }
+                        return Ok(if indexed {
+                            Bounds(-1, 255)
+                        } else {
+                            Bounds(0, i64::MAX)
+                        });
+                    }
+                }
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err(error(at, "indirect calls are not supported in native mode"));
                 };

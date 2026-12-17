@@ -68,6 +68,7 @@ pub(crate) enum ExprNode<'ast> {
     Int(i64),
     Bool(bool),
     Str(Cow<'ast, str>),
+    Utf8(Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
     Get(LocalId),
     Neg(Box<Expr<'ast>>),
     Not(Box<Expr<'ast>>),
@@ -483,6 +484,27 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 args,
                 turbofish: None,
             } => {
+                if let ExprKind::Member {
+                    base,
+                    field,
+                    optional: false,
+                } = &callee.kind
+                {
+                    if matches!(field.as_str(), "byte_len" | "byte_at") {
+                        let text = self.expect(base, T::Str, "UTF-8 receiver")?;
+                        let index = match (field.as_str(), args.as_slice()) {
+                            ("byte_len", []) => None,
+                            ("byte_at", [i]) => {
+                                Some(Box::new(self.expect(i, T::Int, "UTF-8 byte index")?))
+                            }
+                            _ => return Err(format!("invalid {field} arity")),
+                        };
+                        return Ok(Expr {
+                            ty: T::Int,
+                            kind: N::Utf8(Box::new(text), index),
+                        });
+                    }
+                }
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err("only static function calls are supported".into());
                 };

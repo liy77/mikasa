@@ -1,0 +1,37 @@
+// Read-only UTF-8 parser helpers. Indices and search results are byte offsets.
+// A continuation byte is never a valid start. The end is a valid boundary.
+func bool utf8_boundary(s: &str, offset: int) {
+    if offset < 0 || offset > s.byte_len() { return false }
+    if offset == s.byte_len() { return true }
+    byte = s.byte_at(offset)
+    return byte < 128 || byte >= 192
+}
+
+// Decode one Unicode scalar; return -1 for a non-boundary or end-of-input.
+// Mikasa string values are valid UTF-8, so a leading byte fixes the width.
+func int utf8_scalar_at(s: &str, offset: int) {
+    first = s.byte_at(offset)
+    if first < 128 { return first }
+    if first < 192 { return -1 }
+    second = s.byte_at(offset + 1) % 64
+    if first < 224 { return (first % 32) * 64 + second }
+    third = s.byte_at(offset + 2) % 64
+    if first < 240 { return (first % 16) * 4096 + second * 64 + third }
+    return (first % 8) * 262144 + second * 4096 + third * 64 + s.byte_at(offset + 3) % 64
+}
+
+// Exact search beginning at a UTF-8 boundary. Empty needle matches start.
+// Check the remaining length before adding offsets. No substring allocations.
+func int utf8_find_from(s: &str, needle: &str, start: int) {
+    if !utf8_boundary(s, start) { return -1 }
+    count = needle.byte_len()
+    limit = s.byte_len() - count
+    mut cursor = start
+    while cursor <= limit {
+        mut i = 0
+        while i < count && s.byte_at(cursor + i) == needle.byte_at(i) { i += 1 }
+        if i == count { return cursor }
+        cursor += 1
+    }
+    return -1
+}

@@ -596,6 +596,33 @@ impl<'ast> Compiler<'ast> {
                 args,
                 turbofish: None,
             } => {
+                if let ExprKind::Member {
+                    base,
+                    field,
+                    optional: false,
+                } = &callee.kind
+                {
+                    if matches!(field.as_str(), "byte_len" | "byte_at") {
+                        self.expr(base)?.expect(Ty::Str, "UTF-8 receiver")?;
+                        match (field.as_str(), args.as_slice()) {
+                            ("byte_len", []) => self.code.emit(&[0x8b, 0x00]), // mov eax,[rax]
+                            ("byte_at", [index]) => {
+                                self.load_rhs(Ty::Int, index, "UTF-8 byte index")?;
+                                self.code.emit(&[0x8b, 0x10, 0x48, 0x39, 0xd1]); // mov edx,[rax]; cmp rcx,rdx
+                                let missing = self.code.label();
+                                let done = self.code.label();
+                                self.code.branch(Cond::AboveEqual, missing); // unsigned also rejects negatives
+                                self.code.emit(&[0x0f, 0xb6, 0x44, 0x08, 0x04]); // movzx eax,byte [rax+rcx+4]
+                                self.code.jump(done);
+                                self.code.bind(missing);
+                                self.code.constant(-1);
+                                self.code.bind(done);
+                            }
+                            _ => return Err(format!("invalid {field} arity")),
+                        }
+                        return Ok(Ty::Int);
+                    }
+                }
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err("only static function calls are supported".into());
                 };

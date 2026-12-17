@@ -256,10 +256,17 @@ impl Graph {
                 let store = self.expr(target, next, jump);
                 self.expr(value, store, jump)
             }
-            ExprKind::Call { args, .. } => args
-                .iter()
-                .rev()
-                .fold(next, |cont, arg| self.expr(arg, cont, jump)),
+            ExprKind::Call { callee, args, .. } => {
+                let cont = args
+                    .iter()
+                    .rev()
+                    .fold(next, |c, arg| self.expr(arg, c, jump));
+                if let ExprKind::Member { base, .. } = &callee.kind {
+                    self.expr(base, cont, jump)
+                } else {
+                    cont
+                }
+            }
             ExprKind::Literal(Literal::Str(template)) => {
                 template
                     .parts

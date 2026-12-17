@@ -967,6 +967,26 @@ impl Interpreter {
                 }
             }
             ExprKind::Call { callee, args, .. } => {
+                // Evaluate these receivers before their operands, as the checked
+                // backends and generated Rust do, even when both call functions.
+                if let ExprKind::Member {
+                    base,
+                    field,
+                    optional: false,
+                } = &callee.kind
+                {
+                    if matches!(
+                        field.as_str(),
+                        "byte_len" | "byte_at" | "map_put" | "map_has" | "map_get_or"
+                    ) {
+                        let recv = self.eval_expr(base, env)?;
+                        let values = args
+                            .iter()
+                            .map(|e| self.eval_expr(e, env))
+                            .collect::<Result<_, _>>()?;
+                        return self.call_method(recv, field, values, expr.span);
+                    }
+                }
                 let arg_vals: Vec<Value> = args
                     .iter()
                     .map(|a| self.eval_expr(a, env))
@@ -2053,6 +2073,22 @@ fn builtin_method(
     }
     match recv {
         Value::Str(s) => match name {
+            "byte_len" if args.is_empty() => Some(Ok(Value::Int(s.len() as i64))),
+            "byte_at" if matches!(args, [Value::Int(_)]) => {
+                let [Value::Int(i)] = args else {
+                    unreachable!()
+                };
+                Some(Ok(Value::Int(
+                    usize::try_from(*i)
+                        .ok()
+                        .and_then(|n| s.as_bytes().get(n))
+                        .map_or(-1, |b| i64::from(*b)),
+                )))
+            }
+            "byte_len" | "byte_at" => Some(Err(RuntimeError::new(
+                format!("invalid {name} arguments"),
+                span,
+            ))),
             "len" => Some(Ok(Value::Int(s.chars().count() as i64))),
             "is_empty" => Some(Ok(Value::Bool(s.is_empty()))),
             "to_uppercase" => Some(Ok(Value::Str(s.to_uppercase()))),
@@ -2143,6 +2179,53 @@ fn builtin_method(
             _ => None,
         },
         Value::Vec(items) => match name {
+            "map_put" | "map_get_or" | "map_has" => Some((|| {
+                let mut entries = items.borrow_mut();
+                let has = name == "map_has";
+                if args.len() != if has { 1 } else { 2 } {
+                    return Err(RuntimeError::new(format!("invalid {name} arity"), span));
+                }
+                let key = &args[0];
+                if !args
+                    .iter()
+                    .all(|v| matches!(v, Value::Int(_) | Value::Bool(_)))
+                {
+                    return Err(RuntimeError::new("map lanes require int or bool", span));
+                }
+                for row in entries.iter_mut() {
+                    let Value::Tuple(pair) = row else {
+                        return Err(RuntimeError::new("expected map row", span));
+                    };
+                    if pair.len() != 2
+                        || std::mem::discriminant(&pair[0]) != std::mem::discriminant(key)
+                        || (!has
+                            && std::mem::discriminant(&pair[1]) != std::mem::discriminant(&args[1]))
+                    {
+                        return Err(RuntimeError::new("unexpected map row type", span));
+                    }
+                    if &pair[0] == key {
+                        return Ok(if has {
+                            Value::Bool(true)
+                        } else if name == "map_put" {
+                            pair[1] = args[1].clone();
+                            Value::Bool(true)
+                        } else {
+                            pair[1].clone()
+                        });
+                    }
+                }
+                if has {
+                    return Ok(Value::Bool(false));
+                }
+                if name == "map_get_or" {
+                    return Ok(args[1].clone());
+                }
+                if entries.len() >= crate::native_ir::MAP_MAX_ENTRIES as usize {
+                    return Ok(Value::Bool(false));
+                }
+                entries.push(Value::Tuple(args.to_vec()));
+                Ok(Value::Bool(true))
+            })()),
             "len" | "count" => Some(Ok(Value::Int(items.borrow().len() as i64))),
             "is_empty" => Some(Ok(Value::Bool(items.borrow().is_empty()))),
             // `into_iter` returns an independent cursor (clone) so that

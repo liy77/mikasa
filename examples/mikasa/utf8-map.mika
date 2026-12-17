@@ -1,0 +1,24 @@
+// UTF-8 byte access is explicit, including for non-ASCII text.
+type Map<K, V> = Vec<(K, V)>
+
+func int scan(s: &str, needle: int) {
+    for i in 0..s.byte_len() {
+        if s.byte_at(i) == needle { return i }
+    }
+    return -1
+}
+
+func main() {
+    text = "café🦜:ok"
+    nul = "a\0💡"
+    println(nul.byte_len(), nul.byte_at(1), nul.byte_at(2), nul.byte_at(6))
+    println(text.byte_len(), scan(text, 58), text.byte_at(5))
+    println(text.byte_at(-1), text.byte_at(12), "".byte_at(0))
+    mut props: Map<int,bool> = []
+    println(props.map_put(17,true), props.map_has(17))
+    println(props.map_put(17,false), props.len(), props.map_get_or(17,true))
+    println(props.map_has(9), props.map_get_or(9,true))
+    mut index: Map<bool,int> = []
+    index.map_put(false,-41)
+    println(index.map_get_or(false,0))
+}
