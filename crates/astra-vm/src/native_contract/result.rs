@@ -204,7 +204,7 @@ impl Lower<'_> {
         let p = *self.sigs.get(n)?;
         let name = hidden(n);
         if let E::Call { callee, .. } = &mut e.kind {
-            *callee = Box::new(ident(&name, callee.span))
+            **callee = ident(&name, callee.span)
         }
         Some(p)
     }

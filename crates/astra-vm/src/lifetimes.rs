@@ -323,10 +323,10 @@ fn verify_projection(
             "slice return requires a named shared vector input",
         ));
     };
-    let same = match (elem, vector.trim()) {
-        ("int", "Vec<int>" | "Vec<i64>") | ("bool", "Vec<bool>") => true,
-        _ => false,
-    };
+    let same = matches!(
+        (elem, vector.trim()),
+        ("int", "Vec<int>" | "Vec<i64>") | ("bool", "Vec<bool>")
+    );
     if !same
         || life != source_life
         || binders.len() != 1
