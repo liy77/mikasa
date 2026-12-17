@@ -22,6 +22,7 @@ enum Outcome {
 
 struct FuncDef {
     params: Vec<String>,
+    generic_params: Option<Vec<Option<mikasa_syntax::expr::Type>>>,
     body: Block,
     /// Declared return type (`func <ret> name(...)`), for return-type checking.
     return_type: Option<mikasa_syntax::expr::Type>,
@@ -280,6 +281,8 @@ impl Interpreter {
                         name.clone(),
                         Rc::new(FuncDef {
                             params: params.iter().map(|p| p.name.clone()).collect(),
+                            generic_params: crate::generics::is_instance(name)
+                                .then(|| params.iter().map(|p| p.ty.clone()).collect()),
                             body: body.clone(),
                             return_type: return_type.clone(),
                             name: name.clone(),
@@ -301,6 +304,7 @@ impl Interpreter {
                                 name.clone(),
                                 Rc::new(FuncDef {
                                     params: params.iter().map(|p| p.name.clone()).collect(),
+                                    generic_params: None,
                                     body: body.clone(),
                                     return_type: return_type.clone(),
                                     name: name.clone(),
@@ -324,6 +328,7 @@ impl Interpreter {
                                     mname.clone(),
                                     Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
+                                        generic_params: None,
                                         body: body.clone(),
                                         return_type: return_type.clone(),
                                         name: mname.clone(),
@@ -337,6 +342,7 @@ impl Interpreter {
                                     "new".into(),
                                     Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
+                                        generic_params: None,
                                         body: body.clone(),
                                         return_type: None,
                                         name: format!("{name}::new"),
@@ -597,6 +603,23 @@ impl Interpreter {
                 ),
                 span,
             ));
+        }
+        if let Some(types) = &def.generic_params {
+            for (i, (ty, value)) in types.iter().zip(&args).enumerate() {
+                if let Some(ty) = ty {
+                    if !type_matches(ty, value) {
+                        return Err(RuntimeError::new(
+                            format!(
+                                "{name} argument {} requires {}, got {}",
+                                i + 1,
+                                type_label(ty),
+                                value.type_name()
+                            ),
+                            span,
+                        ));
+                    }
+                }
+            }
         }
         let base = self.globals.clone().unwrap_or_default();
         let scope = Env::child(&base);

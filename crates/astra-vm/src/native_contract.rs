@@ -226,6 +226,7 @@ pub(crate) fn prepare_with_cache(
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
     }
+    crate::generics::expand(&mut program)?;
     reference_calls::lower(&mut program)?;
     let mut functions = HashMap::new();
     for item in &mut program.items {

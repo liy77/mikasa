@@ -142,6 +142,17 @@ pub enum Item {
     /// A top-level statement (Mikasa allows free-standing statements, which the
     /// transpiler wraps into `fn main`). Carries the expr-layer statement.
     Stmt(expr::Stmt),
+    /// Kept last so existing serialized Item discriminants are unchanged.
+    /// Native/JIT/VM source loaders specialize this before emission.
+    GenericFunction {
+        name: String,
+        type_params: String,
+        params: Vec<Param>,
+        return_type: Option<Type>,
+        is_unsafe: bool,
+        body: Block,
+        span: Span,
+    },
 }
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
@@ -321,7 +332,9 @@ impl ItemParser {
         };
         if let Some(mut item) = item {
             if opaque_attr {
-                if let Item::Function { body, span, .. } = &mut item {
+                if let Item::Function { body, span, .. }
+                | Item::GenericFunction { body, span, .. } = &mut item
+                {
                     *body =
                         opaque_effect_body(*span, "function attribute may transform its behavior");
                 }
@@ -398,17 +411,37 @@ impl ItemParser {
         let start = self.cur_span();
         let token_start = self.pos;
         self.bump(); // func
-                     // Return type: the tokenizer tags it `ReturnType` (possibly followed by
-                     // `<...>` generics). `func name(...)` with no return type is allowed.
+                     // The established Mikasa spelling is func<T> T name(...).
+                     // Also recognize a declaration-side Rust-style name<T>.
+        let mut type_params =
+            (self.peek_val() == Some("<")).then(|| self.collect_balanced_angles());
         let mut return_type = None;
-        if self.peek_kind() == Some(TokenKind::ReturnType) {
-            let mut buf = self.bump().unwrap().value;
-            if self.peek_val() == Some("<") {
-                buf.push_str(&self.collect_balanced_angles());
+        let name = if self.peek_kind() == Some(TokenKind::ReturnType) {
+            let candidate = self.bump().unwrap().value;
+            let angles = (self.peek_val() == Some("<")).then(|| self.collect_balanced_angles());
+            if angles.is_some() && self.peek_val() == Some("(") {
+                if type_params.is_some() {
+                    self.err("generic parameters declared twice");
+                }
+                type_params = angles;
+                candidate
+            } else {
+                let mut spelling = candidate;
+                if let Some(angles) = angles {
+                    spelling.push_str(&angles);
+                }
+                return_type = Some(expr::type_from_source(&spelling));
+                self.expect_ident("function name")
             }
-            return_type = Some(expr::type_from_source(&buf));
+        } else {
+            self.expect_ident("function name")
+        };
+        if self.peek_val() == Some("<") {
+            if type_params.is_some() {
+                self.err("generic parameters declared twice");
+            }
+            type_params = Some(self.collect_balanced_angles());
         }
-        let name = self.expect_ident("function name");
         let params = self.parse_params();
         if return_type.is_none()
             && self.peek_val() == Some("-")
@@ -479,13 +512,25 @@ impl ItemParser {
                 body = opaque_effect_body(span, reason);
             }
         }
-        Some(Item::Function {
-            name,
-            params,
-            return_type,
-            is_unsafe,
-            body,
-            span,
+        Some(if let Some(type_params) = type_params {
+            Item::GenericFunction {
+                name,
+                type_params,
+                params,
+                return_type,
+                is_unsafe,
+                body,
+                span,
+            }
+        } else {
+            Item::Function {
+                name,
+                params,
+                return_type,
+                is_unsafe,
+                body,
+                span,
+            }
         })
     }
 

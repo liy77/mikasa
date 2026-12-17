@@ -1,0 +1,14 @@
+// This same program works in the Astra VM, native backend, JIT and transpiler.
+func<T> T identity(value: T) {
+    return value
+}
+
+func<T, U> T first(value: T, _ignored: U) {
+    return value
+}
+
+func main() {
+    println(identity::<int>(42))
+    println(first::<bool, int>(true, 7))
+    println(identity::<&str>("Mikasa"))
+}

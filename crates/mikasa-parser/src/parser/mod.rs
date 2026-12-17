@@ -38,6 +38,7 @@ pub mod scope;
 pub mod scope_manager;
 mod sugar;
 mod ternary;
+mod type_args;
 pub mod utils;
 
 use mikasa_syntax::utils::Consumed;
@@ -477,7 +478,7 @@ fn strip_expr_block_tail_semicolons(mut tokens: Vec<Token>) -> Vec<Token> {
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        let filtered: Vec<Token> = tokens
+        let mut filtered: Vec<Token> = tokens
             .into_iter()
             .filter(|t| t.kind != TokenKind::Whitespace && t.kind != TokenKind::Comment)
             .collect();
@@ -487,6 +488,7 @@ impl Parser {
         // so the chain lowers as one expression instead of three broken
         // statements. The tokenizer only suppresses the `;` when a line
         // *ends* with `.`/operator; this catches the leading-dot form.
+        type_args::lower(&mut filtered);
         let joined = join_chain_continuations(filtered);
         let stripped = strip_expr_block_tail_semicolons(joined);
         // Lower high-level Mikasa sugar (`func -> Ret`, `=>` lambdas/bodies,
@@ -1934,6 +1936,12 @@ impl Parser {
         let mut i = paren_idx + 1;
         while i < self.tokens.len() {
             let tok = &self.tokens[i];
+            if tok.value == "::" && self.tokens.get(i + 1).is_some_and(|t| t.value == "<") {
+                if let Some(end) = type_args::end(&self.tokens, i + 2) {
+                    i = end + 1;
+                    continue;
+                }
+            }
             match tok.kind {
                 TokenKind::ParenthesesStart
                 | TokenKind::ParametersStart

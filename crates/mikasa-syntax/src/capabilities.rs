@@ -582,6 +582,14 @@ impl<'a> Graph<'a> {
                     is_unsafe,
                     body,
                     ..
+                }
+                | Item::GenericFunction {
+                    name,
+                    params,
+                    return_type,
+                    is_unsafe,
+                    body,
+                    ..
                 } => {
                     this.defs.entry(name).or_default().push(Definition {
                         params,

@@ -31,7 +31,7 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
 
     for item in &prog.items {
         match item {
-            Item::Function { params, body, .. } => {
+            Item::Function { params, body, .. } | Item::GenericFunction { params, body, .. } => {
                 analyze_fn(params, body, &globals, &mut out);
             }
             Item::Class { members, .. } => {
@@ -85,6 +85,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
     for item in &prog.items {
         match item {
             Item::Function { name, .. }
+            | Item::GenericFunction { name, .. }
             | Item::Struct { name, .. }
             | Item::Class { name, .. }
             | Item::Enum { name, .. }

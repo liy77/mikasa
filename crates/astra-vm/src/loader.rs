@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 struct Visited<'target> {
     root: Option<&'target Path>,
     files: HashSet<PathBuf>,
+    generic_exports: HashMap<PathBuf, Vec<String>>,
+    root_generics: Vec<String>,
     bundled: HashMap<&'static str, BundledModule>,
     bundled_native: Vec<&'static str>,
     bundled_walk: bool,
@@ -41,6 +43,8 @@ impl<'target> Visited<'target> {
         Self {
             root: Some(root),
             files: HashSet::new(),
+            generic_exports: HashMap::new(),
+            root_generics: Vec::new(),
             bundled: HashMap::new(),
             bundled_native: Vec::new(),
             bundled_walk: false,
@@ -79,15 +83,20 @@ impl<'target> Visited<'target> {
         Ok(bytes)
     }
 
-    fn visit_file(&mut self, path: &Path) -> bool {
+    fn visit_file(&mut self, path: &Path) -> (PathBuf, bool) {
         // Don't canonicalize the root unless an actual source import reaches
         // the file resolver. If an import leads back to the root, skip it.
         if let Some(root) = self.root.take() {
             let canonical = self.canonical(root).unwrap_or_else(|| root.to_path_buf());
+            if !self.root_generics.is_empty() {
+                self.generic_exports
+                    .insert(canonical.clone(), std::mem::take(&mut self.root_generics));
+            }
             self.files.insert(canonical);
         }
         let canonical = self.canonical(path).unwrap_or_else(|| path.to_path_buf());
-        self.files.insert(canonical)
+        let is_new = self.files.insert(canonical.clone());
+        (canonical, is_new)
     }
 
     fn parse_user_source(&mut self, source: &str, path: &Path) -> Result<Program, String> {
@@ -561,16 +570,20 @@ fn collect_configured(
     visited: &mut Visited<'_>,
 ) -> Result<Resolved, String> {
     let Program { items, source, .. } = visited.parse_user_source(src, path)?;
+    visited.root_generics = generic_exports(&items);
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
     let mut rs_imports: Vec<RsImport> = Vec::new();
     collect(items, base, &mut merged, visited, Some(&mut rs_imports))?;
-    let program = Program {
+    let mut program = Program {
         items: merged,
         errors: Vec::new(),
         source,
     };
     visited.check_capabilities(&program, path)?;
+    if visited.target.backend != "native" {
+        crate::generics::expand(&mut program)?;
+    }
     Ok(Resolved {
         program,
         rs_imports,
@@ -602,17 +615,21 @@ pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
     let src = configured(src, path.display(), target)?;
     let mut visited = Visited::new(path, target);
     let Program { items, source, .. } = visited.parse_user_source(&src, path)?;
+    visited.root_generics = generic_exports(&items);
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
     if let Some(rs) = collect(items, base, &mut merged, &mut visited, None)? {
         return Ok(rs);
     }
-    let program = Program {
+    let mut program = Program {
         items: merged,
         errors: Vec::new(),
         source,
     };
     visited.check_capabilities(&program, path)?;
+    if visited.target.backend != "native" {
+        crate::generics::expand(&mut program)?;
+    }
     Ok(LoadOutcome::Program(program))
 }
 
@@ -625,7 +642,7 @@ fn collect(
     visited: &mut Visited<'_>,
     mut rs_imports: Option<&mut Vec<RsImport>>,
 ) -> Result<Option<LoadOutcome>, String> {
-    for item in items {
+    for mut item in items {
         if let Item::Import {
             path: module, kind, ..
         } = &item
@@ -655,7 +672,8 @@ fn collect(
                     module,
                     |path| visited.is_file(path),
                 )?;
-                if let Some(rs) = collect_file(&path, out, visited, rs_imports.as_deref_mut())? {
+                if let (Some(rs), _) = collect_file(&path, out, visited, rs_imports.as_deref_mut())?
+                {
                     return Ok(Some(rs));
                 }
                 // Don't keep the `import("…")` item — contents are already merged.
@@ -777,10 +795,27 @@ fn collect(
                 .iter()
                 .find_map(|ext| sibling(base, module, ext).filter(|path| visited.is_file(path)));
             if let Some(crs) = crs_candidate {
-                if let Some(rs) = collect_file(&crs, out, visited, rs_imports.as_deref_mut())? {
+                let (outcome, generic_exports) =
+                    collect_file(&crs, out, visited, rs_imports.as_deref_mut())?;
+                if let Some(rs) = outcome {
                     return Ok(Some(rs));
                 }
-                // keep the import (harmless; the items were already merged)
+                if !generic_exports.is_empty() {
+                    if let Item::Import {
+                        kind: ImportKind::Items(names),
+                        ..
+                    } = &mut item
+                    {
+                        // Remove only template names exported by this confirmed
+                        // source file. The concrete calls are specialized after
+                        // the whole local graph is available.
+                        let old_len = names.len();
+                        names.retain(|name| !generic_exports.contains(name));
+                        if names.is_empty() && old_len != 0 {
+                            continue;
+                        }
+                    }
+                }
                 out.push(item);
                 continue;
             }
@@ -818,9 +853,15 @@ fn collect_file(
     out: &mut Vec<Item>,
     visited: &mut Visited<'_>,
     rs_imports: Option<&mut Vec<RsImport>>,
-) -> Result<Option<LoadOutcome>, String> {
-    if !visited.visit_file(path) {
-        return Ok(None);
+) -> Result<(Option<LoadOutcome>, Vec<String>), String> {
+    let (canonical, is_new) = visited.visit_file(path);
+    if !is_new {
+        let exports = visited
+            .generic_exports
+            .get(&canonical)
+            .cloned()
+            .unwrap_or_default();
+        return Ok((None, exports));
     }
     let source = source_utf8(path, visited.read_file(path)?)?;
     let src = configured(&source, path.display(), visited.target)?;
@@ -829,7 +870,24 @@ fn collect_file(
         .imported_sources
         .push((path.to_path_buf(), prog.source));
     let base = path.parent().unwrap_or_else(|| Path::new("."));
-    collect(prog.items, base, out, visited, rs_imports)
+    let exports = generic_exports(&prog.items);
+    if !exports.is_empty() {
+        visited.generic_exports.insert(canonical, exports.clone());
+    }
+    collect(prog.items, base, out, visited, rs_imports).map(|outcome| (outcome, exports))
+}
+
+fn generic_exports(items: &[Item]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| {
+            if let Item::GenericFunction { name, .. } = item {
+                Some(name.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Merges the requested `cstd` functions (from the bundled [`CSTD_SRC`]) into

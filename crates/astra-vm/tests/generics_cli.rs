@@ -1,0 +1,244 @@
+//! Real source → Astra backends with no interpreter fallback for native/JIT.
+#![forbid(unsafe_code)]
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Project(PathBuf);
+
+impl Project {
+    fn new(source: &str) -> Self {
+        static ID: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "astra-generic-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("main.mika"), source).unwrap();
+        Self(path)
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&self.0)
+            .env("PATH", "")
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const SOURCE: &str = r#"
+import { first } from lib
+func<U> U bounce(x: U, n: int) {
+    local: U = x
+    if n <= 0 { return first::<U,U>(local, local) }
+    return bounce::<U>(local, n - 1)
+}
+func bool passthrough<T>(x: T, known: bool) { return known }
+func main() {
+    println(bounce::<int>(42, 3))
+    println(bounce::<string>("Mikasa", 2))
+    println(first::<bool,int>(true, 0))
+    println(passthrough::<int>(17, false))
+}
+"#;
+
+fn fixture() -> Project {
+    let p = Project::new(SOURCE);
+    fs::write(
+        p.0.join("lib.mika"),
+        "func<A,B> A first(value: A, other: B) { return value }",
+    )
+    .unwrap();
+    p
+}
+
+#[test]
+fn runs_generic_instances_from_source_and_portable_ast_without_the_source() {
+    let p = fixture();
+    let expected = b"42\nMikasa\ntrue\nfalse\n";
+    let vm = p.run(&["run", "main.mika"]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, expected);
+    let build = p.run(&["build", "main.mika", "-o", "program.ast"]);
+    assert!(build.status.success(), "{build:?}");
+    fs::remove_file(p.0.join("main.mika")).unwrap();
+    fs::remove_file(p.0.join("lib.mika")).unwrap();
+    let artifact = p.run(&["run", "program.ast"]);
+    assert!(artifact.status.success(), "{artifact:?}");
+    assert_eq!(artifact.stdout, expected);
+}
+
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
+#[test]
+fn native_and_jit_check_the_same_recursive_imported_specializations() {
+    let p = fixture();
+    let build = p.run(&["build", "main.mika", "--native", "-o", "program.exe"]);
+    assert!(build.status.success(), "{build:?}");
+    let native = Command::new(p.0.join("program.exe"))
+        .current_dir(&p.0)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(native.status.success(), "{native:?}");
+    assert_eq!(native.stdout, b"42\nMikasa\ntrue\nfalse\n");
+    #[cfg(feature = "jit")]
+    {
+        let jit = p.run(&["jit", "main.mika"]);
+        assert!(jit.status.success(), "{jit:?}");
+        assert_eq!(jit.stdout, native.stdout);
+    }
+}
+
+#[test]
+fn rejects_unsound_specializations_and_unused_unsafe_templates() {
+    for (source, diagnostic) in [
+        (
+            "func<T> T id(x: T) { return x }\nprintln(id(1))",
+            "explicit type arguments",
+        ),
+        (
+            "func<T> T id(x: T) { return x }\nprintln(id::<Vec<int>>(1))",
+            "unsupported generic argument",
+        ),
+        (
+            "func<T,U> T id(x: T) { return x }\nprintln(id::<int>(1))",
+            "expects 2 type arguments",
+        ),
+        (
+            "func<T> T id(x: T) { return x }\nprintln(id::<int>())",
+            "expects 1 arguments",
+        ),
+        (
+            "func<T> T id(x: T) { return x }\nprintln(id::<bool>(1))",
+            "function argument",
+        ),
+        (
+            "func<T> T id(x: T) { return false }\nprintln(id::<int>(1))",
+            "return value",
+        ),
+        (
+            "func<T,T> T id(x: T) { return x }\nprintln(0)",
+            "duplicate type parameter",
+        ),
+        (
+            "func<T> T id(x: T) { unsafe { println(x) }; return x }\nprintln(0)",
+            "unsafe blocks",
+        ),
+        (
+            "func<T> Pure<T> id(x: T) { println(x); return x }\nprintln(id::<int>(1))",
+            "Pure function",
+        ),
+    ] {
+        let p = Project::new(source);
+        let native = p.run(&["check", "main.mika", "--native", "--target", "linux-x86_64"]);
+        assert!(!native.status.success(), "{source}: {native:?}");
+        assert!(native.stdout.is_empty(), "{source}: {native:?}");
+        assert!(
+            String::from_utf8_lossy(&native.stderr).contains(diagnostic),
+            "{source}: {diagnostic}: {native:?}"
+        );
+        #[cfg(all(
+            feature = "jit",
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "windows")
+        ))]
+        {
+            let jit = p.run(&["jit", "main.mika"]);
+            assert!(!jit.status.success(), "{source}: {jit:?}");
+            assert!(jit.stdout.is_empty(), "{source}: {jit:?}");
+            assert!(
+                String::from_utf8_lossy(&jit.stderr).contains(diagnostic),
+                "{source}: {diagnostic}: {jit:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn vm_checks_explicit_instance_arguments_and_capabilities_fail_closed() {
+    let p = Project::new("func<T> T id(x: T) { return x }\nprintln(id::<bool>(1))");
+    let bad = p.run(&["run", "main.mika"]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty(), "{bad:?}");
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("requires bool"),
+        "{bad:?}"
+    );
+
+    let p = Project::new(
+        r#"
+func<T> T hidden(x: T) { println(x); return x }
+#[needs()]
+func int called() { return hidden::<int>(1) }
+println(called())
+"#,
+    );
+    let bad = p.run(&["check", "main.mika", "--native", "--target", "linux-x86_64"]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(bad.stdout.is_empty(), "{bad:?}");
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("opaque generic"),
+        "{bad:?}"
+    );
+}
+
+#[test]
+fn a_same_named_foreign_or_unresolved_import_is_never_removed() {
+    for module in ["foreign", "missing"] {
+        let source = format!(
+            "import {{ id }} from {module}\nfunc<T> T id(x: T) {{ return x }}\nprintln(id::<int>(1))"
+        );
+        let p = Project::new(&source);
+        fs::write(p.0.join("foreign.rs"), "pub fn id(x: i64) -> i64 { x }").unwrap();
+        let native = p.run(&["check", "main.mika", "--native", "--target", "linux-x86_64"]);
+        assert!(!native.status.success(), "{module}: {native:?}");
+        assert!(native.stdout.is_empty(), "{module}: {native:?}");
+        let err = String::from_utf8_lossy(&native.stderr);
+        assert!(
+            err.contains("imports are not supported")
+                || err.contains("conflicts with generic function"),
+            "{module}: {native:?}"
+        );
+
+        let vm = p.run(&["run", "main.mika"]);
+        assert!(!vm.status.success(), "{module}: {vm:?}");
+        assert!(vm.stdout.is_empty(), "{module}: {vm:?}");
+        assert!(
+            String::from_utf8_lossy(&vm.stderr).contains("conflicts with generic function"),
+            "{module}: {vm:?}"
+        );
+    }
+}
+
+#[test]
+fn bounds_the_number_of_generated_instances() {
+    use std::fmt::Write;
+    let mut source = String::new();
+    for i in 0..257 {
+        writeln!(source, "func<T> T id{i}(x: T) {{ return x }}").unwrap();
+        writeln!(source, "println(id{i}::<int>(1))").unwrap();
+    }
+    let p = Project::new(&source);
+    let out = p.run(&["check", "main.mika", "--native", "--target", "linux-x86_64"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("specialization limit"),
+        "{out:?}"
+    );
+}
