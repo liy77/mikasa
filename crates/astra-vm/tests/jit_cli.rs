@@ -445,6 +445,54 @@ mod enabled {
     }
 
     #[test]
+    fn bounded_remainders_match_rust_and_native() {
+        use std::fmt::Write;
+        let mut source = String::from("func main() {\n");
+        let mut expected = String::new();
+        for d in [3i64, 7, 15, 16, 17, 31, 127, 1023, 2147483647] {
+            // Every possible folded numerator here is below d*d (including
+            // exact multiples and both sides of a multiple for the small d).
+            writeln!(
+                source,
+                "mut x{d} = 0; for i in 0..100 {{ x{d} = (x{d} * 2 + 1) % {d}; println(x{d}) }}"
+            )
+            .unwrap();
+            let mut x = 0i64;
+            for _ in 0..100 {
+                x = (x.checked_mul(2).unwrap().checked_add(1).unwrap()) % d;
+                writeln!(expected, "{x}").unwrap();
+            }
+        }
+        for d in [3i64, 7, 15] {
+            let square = d * d;
+            writeln!(source, "mut n{d} = 0; for i in 0..{square} {{ println(n{d} % {d}); n{d} = (n{d} + 1) % {square} }}").unwrap();
+            for n in 0..square {
+                writeln!(expected, "{}", n % d).unwrap();
+            }
+        }
+        source.push('}');
+        let project = Project::new(&source);
+        let jit = project.run(&[]);
+        assert!(jit.status.success(), "{jit:?}");
+        assert_eq!(jit.stdout, expected.as_bytes());
+        let aot = project.native();
+        assert!(aot.status.success(), "{aot:?}");
+        assert_eq!(aot.stdout, jit.stdout);
+    }
+
+    #[test]
+    fn conditional_writes_keep_signed_results_and_overflow_checks() {
+        let src = "func f(b: bool) { mut x = 9; if b { x = -17 }; println((x * 3 + 1) % 7) }; f(false); f(true)";
+        assert_eq!(stdout(src), "0\n-1\n");
+        // A bound inferred at initialization alone would unsafely delete this trap.
+        let project = Project::new("func f(b: bool) { mut x = 1; if b { x = 9223372036854775807 }; println((x * 2 + 1) % 7) }; f(true)");
+        let result = project.run(&[]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("overflow"));
+        assert!(result.stdout.is_empty());
+    }
+
+    #[test]
     fn differential_signed_arithmetic_matches_checked_rust() {
         use std::fmt::Write;
         let mut source = String::from(

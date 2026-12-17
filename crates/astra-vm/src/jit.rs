@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bounds;
 mod lower;
 
 use crate::native_ir::vector::host::Heap;

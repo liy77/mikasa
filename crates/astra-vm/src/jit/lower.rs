@@ -2,6 +2,7 @@
 //! i64; strings are host literal-pool indices. No target-machine emitter,
 //! symbol lookup, source-lifetime rule or format parsing runs here.
 
+use super::bounds;
 use crate::native_ir::{
     typed::{
         Block, Emission, Expr, ExprNode, Function as CheckedFunction, Piece, Program, Statement,
@@ -117,6 +118,7 @@ struct Lower<'a> {
     next_local: u32,
     peak_local: u32,
     bytes: Vec<u8>,
+    bounds: Vec<bounds::Bounds>,
 }
 
 impl<'a> Lower<'a> {
@@ -141,6 +143,7 @@ impl<'a> Lower<'a> {
             next_local,
             peak_local: next_local,
             bytes: Vec::new(),
+            bounds: bounds::infer(function),
         })
     }
 
@@ -362,7 +365,20 @@ impl<'a> Lower<'a> {
                     }
                     self.end();
                 } else if let N::Int(rhs) = rhs.kind {
-                    self.numeric_literal(*op, rhs);
+                    let range = bounds::value(lhs, &self.bounds, 6);
+                    if range.fits(bounds::Bounds(rhs, rhs), *op) {
+                        self.emit(I::I64Const(rhs));
+                        self.emit(match op {
+                            BinOp::Add => I::I64Add,
+                            BinOp::Sub => I::I64Sub,
+                            BinOp::Mul => I::I64Mul,
+                            _ => unreachable!(),
+                        });
+                    } else if *op == BinOp::Rem && range.0 >= 0 && rhs > 1 {
+                        self.nonnegative_rem(range.1, rhs);
+                    } else {
+                        self.numeric_literal(*op, rhs);
+                    }
                 } else {
                     self.expr(rhs)?;
                     self.numeric(*op);
@@ -429,6 +445,35 @@ impl<'a> Lower<'a> {
             N::Block(body) => self.block(body)?,
         }
         Ok(())
+    }
+
+    fn nonnegative_rem(&mut self, max: i64, d: i64) {
+        if max < d {
+            return;
+        }
+        let power = d as u64 + 1;
+        if power.is_power_of_two() && (max as i128) < (d as i128) * (d as i128) {
+            // With d=2^k-1, the high and low k-bit pieces add modulo d.
+            // Below d*d their sum is strictly below 2*d, so correct once.
+            self.emit(I::LocalTee(self.scratch));
+            self.emit(I::I64Const(d));
+            self.emit(I::I64And);
+            self.emit(I::LocalGet(self.scratch));
+            self.emit(I::I64Const(power.ilog2() as i64));
+            self.emit(I::I64ShrU);
+            self.emit(I::I64Add);
+            self.emit(I::LocalTee(self.scratch));
+            self.emit(I::I64Const(d));
+            self.emit(I::I64Sub);
+            self.emit(I::LocalGet(self.scratch));
+            self.emit(I::LocalGet(self.scratch));
+            self.emit(I::I64Const(d));
+            self.emit(I::I64GeU);
+            self.emit(I::Select);
+        } else {
+            self.emit(I::I64Const(d));
+            self.emit(I::I64RemU);
+        }
     }
 
     fn trap_if(&mut self) {
