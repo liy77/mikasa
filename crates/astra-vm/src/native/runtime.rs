@@ -13,9 +13,13 @@ use stream::Stream;
 pub(crate) use stream::StreamOp;
 use vector::Heap;
 
+const WIN_ALLOC: usize = 3;
+const WIN_FREE: usize = 4;
+pub(super) const WIN_IMPORT_COUNT: usize = 5;
+
 pub(super) struct Runtime {
     target: Target,
-    pub imports: [Label; 3],
+    pub imports: [Label; WIN_IMPORT_COUNT],
     pub arithmetic_error: Label,
     pub stack_error: Label,
     pub number: Label,
@@ -29,7 +33,7 @@ impl Runtime {
     pub fn new(c: &mut Code, target: Target) -> Self {
         Self {
             target,
-            imports: [c.label(), c.label(), c.label()],
+            imports: [c.label(), c.label(), c.label(), c.label(), c.label()],
             arithmetic_error: c.label(),
             stack_error: c.label(),
             number: c.label(),
@@ -37,14 +41,6 @@ impl Runtime {
             io_error: c.label(),
             stream: None,
             vectors: None,
-        }
-    }
-
-    pub fn check_vector_target(&self) -> Result<(), String> {
-        if self.target == Target::LinuxX64 {
-            Ok(())
-        } else {
-            Err("native Vec currently requires Linux x86-64".into())
         }
     }
 

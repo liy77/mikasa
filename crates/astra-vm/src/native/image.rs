@@ -1,5 +1,6 @@
 //! Executable containers. There are no absolute addresses in the code: branches,
 //! constants and the Windows import-address table all use RIP-relative fixups.
+use super::runtime::WIN_IMPORT_COUNT;
 use super::x64::{Code, Label};
 
 fn u16_at(buf: &mut [u8], off: usize, n: u16) {
@@ -74,11 +75,14 @@ pub(super) fn elf(
 
 const PAGE: usize = 4096;
 const FILE_ALIGN: usize = 512;
-const IAT_OFFSET: usize = 72;
 
 /// PE32+ for Windows x64, subsystem CONSOLE. The image only depends on
 /// KERNEL32; the loader can write its thunk table without making code writable.
-pub(super) fn pe(mut code: Code, imports: [Label; 3]) -> Result<Vec<u8>, String> {
+pub(super) fn pe(
+    mut code: Code,
+    imports: [Label; WIN_IMPORT_COUNT],
+    vector_budget: Option<Label>,
+) -> Result<Vec<u8>, String> {
     if code.len() > i32::MAX as usize - 2 * PAGE {
         return Err("native image exceeds 2 GiB".into());
     }
@@ -87,22 +91,33 @@ pub(super) fn pe(mut code: Code, imports: [Label; 3]) -> Result<Vec<u8>, String>
     let data_rva = (PAGE + text_size).next_multiple_of(PAGE);
     let raw_data = FILE_ALIGN + raw_text;
     // Import directory (two 20-byte descriptors), INT and IAT (both terminated).
-    let mut data = vec![0; IAT_OFFSET + 4 * 8];
+    let import_names = [
+        "ExitProcess",
+        "GetStdHandle",
+        "WriteFile",
+        "VirtualAlloc",
+        "VirtualFree",
+    ];
+    let count = if vector_budget.is_some() {
+        WIN_IMPORT_COUNT
+    } else {
+        3
+    };
+    let thunk_bytes = (count + 1) * 8;
+    let iat_offset = 40 + thunk_bytes;
+    let mut data = vec![0; iat_offset + thunk_bytes];
     u32_at(&mut data, 0, (data_rva + 40) as u32);
     let dll_rva = data_rva + data.len();
     u32_at(&mut data, 12, dll_rva as u32);
-    u32_at(&mut data, 16, (data_rva + IAT_OFFSET) as u32);
+    u32_at(&mut data, 16, (data_rva + iat_offset) as u32);
     data.extend_from_slice(b"KERNEL32.dll\0");
-    for (idx, name) in ["ExitProcess", "GetStdHandle", "WriteFile"]
-        .iter()
-        .enumerate()
-    {
+    for (idx, name) in import_names[..count].iter().enumerate() {
         data.resize(data.len().next_multiple_of(2), 0);
         let name_rva = (data_rva + data.len()) as u64;
         data.extend_from_slice(&[0, 0]); // import hint
         data.extend_from_slice(name.as_bytes());
         data.push(0);
-        let slot = IAT_OFFSET + idx * 8;
+        let slot = iat_offset + idx * 8;
         u64_at(&mut data, 40 + idx * 8, name_rva);
         u64_at(&mut data, slot, name_rva);
         code.bind_at(imports[idx], data_rva - PAGE + slot);
@@ -114,6 +129,11 @@ pub(super) fn pe(mut code: Code, imports: [Label; 3]) -> Result<Vec<u8>, String>
     data.extend_from_slice(&(PAGE as u32).to_le_bytes());
     data.extend_from_slice(&12u32.to_le_bytes());
     data.extend_from_slice(&[0; 4]); // two IMAGE_REL_BASED_ABSOLUTE entries
+    if let Some(label) = vector_budget {
+        let budget = data.len().next_multiple_of(8);
+        data.resize(budget + 8, 0);
+        code.bind_at(label, data_rva - PAGE + budget);
+    }
 
     let mut out = vec![0; FILE_ALIGN];
     out[..2].copy_from_slice(b"MZ");
@@ -147,8 +167,8 @@ pub(super) fn pe(mut code: Code, imports: [Label; 3]) -> Result<Vec<u8>, String>
     u32_at(opt, 124, 40);
     u32_at(opt, 152, reloc_rva as u32);
     u32_at(opt, 156, 12);
-    u32_at(opt, 208, (data_rva + IAT_OFFSET) as u32);
-    u32_at(opt, 212, 32);
+    u32_at(opt, 208, (data_rva + iat_offset) as u32);
+    u32_at(opt, 212, thunk_bytes as u32);
 
     let text = &mut out[0x188..0x188 + 40];
     text[..5].copy_from_slice(b".text");

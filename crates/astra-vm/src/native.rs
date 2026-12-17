@@ -179,7 +179,7 @@ impl<'ast> Compiler<'ast> {
         self.code.finish_pool()?;
         match target {
             Target::LinuxX64 => image::elf(self.code, stream, self.rt.vector_data()),
-            Target::WindowsX64 => image::pe(self.code, self.rt.imports),
+            Target::WindowsX64 => image::pe(self.code, self.rt.imports, self.rt.vector_data()),
         }
     }
 
@@ -674,7 +674,6 @@ impl<'ast> Compiler<'ast> {
     }
 
     fn call_vector(&mut self, op: VecOp, args: &'ast [Expr]) -> NativeResult<Ty> {
-        self.rt.check_vector_target()?;
         if args.len() != op.arity() {
             return Err("invalid internal vector call arity".into());
         }

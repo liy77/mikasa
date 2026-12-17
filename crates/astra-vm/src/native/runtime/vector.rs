@@ -1,10 +1,10 @@
-//! Checked, process-private Linux x86-64 vector storage. An opaque value is
-//! either null (never allocated) or the base of one RW/NX anonymous mapping.
+//! Checked, process-private x86-64 vector storage. An opaque value is
+//! either null (never allocated) or the base of one RW/NX allocation.
 //! The verified lexical owner holds the only live copy of a mapping address.
 //! Growth may move the mapping; push returns the replacement to that owner.
 //! The internal header lives outside the indexable element interval.
 
-use super::{Code, Cond, Label, Runtime};
+use super::{Code, Cond, Label, Runtime, Target, WIN_ALLOC, WIN_FREE};
 use crate::{
     native::x64::Accumulate,
     native_ir::vector::{
@@ -70,7 +70,7 @@ impl Heap {
                     c.bind(flag);
                     c.boolean(Cond::Equal);
                 }
-                VecOp::Push => self.emit_push(c),
+                VecOp::Push => self.emit_push(c, rt),
                 VecOp::Get => {
                     self.check_index(c);
                     c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]); // mov rax,[rax+rcx*8+DATA]
@@ -86,7 +86,7 @@ impl Heap {
                 }
                 VecOp::Pop => self.emit_pop(c, false),
                 VecOp::PopUnwrap => self.emit_pop(c, true),
-                VecOp::Drop => self.emit_drop(c),
+                VecOp::Drop => self.emit_drop(c, rt),
             }
             c.emit(&[0xc3]);
         }
@@ -121,7 +121,7 @@ impl Heap {
         c.relative(self.budget);
     }
 
-    fn emit_push(&self, c: &mut Code) {
+    fn emit_push(&self, c: &mut Code, rt: &Runtime) {
         let first = c.label();
         let grow = c.label();
         let update = c.label();
@@ -136,6 +136,11 @@ impl Heap {
         c.emit(&[0x48, 0x89, 0x4c, 0xd0, DATA]); // mov [rax+rdx*8+DATA],rcx
         c.emit(&[0x48, 0xff, 0x00]); // inc qword [rax+LEN]
         c.emit(&[0xc3]);
+
+        if rt.target == Target::WindowsX64 {
+            self.emit_windows_push(c, rt, grow, first, update, store);
+            return;
+        }
 
         c.bind(grow);
         c.emit(&[0x51]); // push rcx (new element)
@@ -178,6 +183,65 @@ impl Heap {
         c.jump(store);
     }
 
+    // Win64 reserves a sparse 8 MiB region per active vector, and commits
+    // only the pages charged to the existing process-wide heap budget. The
+    // virtual address stays stable during growth; no element copy is needed.
+    fn emit_windows_push(
+        &self,
+        c: &mut Code,
+        rt: &Runtime,
+        grow: Label,
+        first: Label,
+        update: Label,
+        store: Label,
+    ) {
+        c.bind(grow);
+        enter_windows_push(c);
+        c.emit(&[0x48, 0x89, 0xc7, 0x48, 0x8b, 0x70, MAP_BYTES]); // rdi=base; rsi=old/delta
+        c.emit(&[0x48, 0x8d, 0x14, 0x36, 0x48, 0x81, 0xfa]); // rdx=old*2; cmp rdx,cap
+        c.emit(&MAX_VECTOR_BYTES.to_le_bytes());
+        c.branch(Cond::Above, self.limit);
+        self.budget_register(c);
+        c.emit(&[0x49, 0x8b, 0x00, 0x48, 0x01, 0xf0]); // rax=budget+delta
+        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
+        c.branch(Cond::Above, self.limit);
+        c.emit(&[0x48, 0x8d, 0x0c, 0x37, 0x48, 0x89, 0xf2]); // rcx=base+old; rdx=delta
+        windows_alloc(c, rt, 0x1000); // MEM_COMMIT
+        c.emit(&[0x48, 0x8d, 0x0c, 0x37, 0x48, 0x39, 0xc8]); // require exact commit address
+        c.branch(Cond::NotEqual, self.alloc);
+        c.emit(&[0x48, 0x89, 0xf8, 0x48, 0x8d, 0x14, 0x36]); // rax=base; rdx=new size
+        c.jump(update);
+
+        c.bind(first);
+        enter_windows_push(c);
+        self.budget_register(c);
+        c.emit(&[0x49, 0x8b, 0x00]);
+        c.accumulate(Accumulate::Add, PAGE_BYTES as i32);
+        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
+        c.branch(Cond::Above, self.limit);
+        c.emit(&[0x31, 0xc9, 0xba]); // rcx=null; edx=reservation size
+        c.emit(&MAX_VECTOR_BYTES.to_le_bytes());
+        windows_alloc(c, rt, 0x2000); // MEM_RESERVE
+        test_address(c);
+        c.branch(Cond::Equal, self.alloc);
+        c.emit(&[0x48, 0x89, 0xc7, 0xbe]); // rdi=base; esi=initial committed bytes
+        c.emit(&PAGE_BYTES.to_le_bytes());
+        c.emit(&[0x48, 0x89, 0xf9, 0x48, 0x89, 0xf2]); // rcx=base; rdx=initial size
+        windows_alloc(c, rt, 0x1000);
+        c.emit(&[0x48, 0x39, 0xf8]); // require exact base returned
+        c.branch(Cond::NotEqual, self.alloc);
+        c.emit(&[0x48, 0x89, 0xf2]); // rdx=new size
+
+        c.bind(update);
+        self.budget_register(c);
+        // RDI and RSI survive the Win64 calls (private-ABI scratch, public-ABI
+        // nonvolatile). Use RSI for the commit delta on both paths.
+        c.emit(&[0x49, 0x01, 0x30]); // budget+=delta
+        c.emit(&[0x48, 0x89, 0x50, MAP_BYTES, 0x48, 0x8b, 0x10]); // size, len
+        c.emit(&[0x48, 0x83, 0xc4, 0x20, 0x59]); // discard home space; restore element
+        c.jump(store);
+    }
+
     fn emit_pop(&self, c: &mut Code, unwrap: bool) {
         let result = if unwrap { self.empty } else { c.label() };
         test_address(c);
@@ -193,18 +257,41 @@ impl Heap {
         }
     }
 
-    fn emit_drop(&self, c: &mut Code) {
+    fn emit_drop(&self, c: &mut Code, rt: &Runtime) {
         let done = c.label();
         test_address(c);
         c.branch(Cond::Equal, done);
-        c.emit(&[0x48, 0x89, 0xc7, 0x48, 0x8b, 0x70, MAP_BYTES]); // rdi=map; rsi=size
-        c.emit(&[0xb8, 11, 0, 0, 0, 0x0f, 0x05]); // munmap(map,size)
-        test_address(c);
-        c.branch(Cond::Negative, self.alloc);
+        if rt.target == Target::WindowsX64 {
+            c.emit(&[0x48, 0x8b, 0x70, MAP_BYTES]); // rsi=committed bytes (public ABI preserves)
+            c.emit(&[0x48, 0x89, 0xc1, 0x31, 0xd2]); // rcx=base; rdx=0 required for MEM_RELEASE
+            c.emit(&[0x41, 0xb8, 0, 0x80, 0, 0]); // r8d=MEM_RELEASE
+            c.emit(&[0x48, 0x83, 0xec, 0x28]); // 32 bytes of home space plus alignment
+            c.call_import(rt.imports[WIN_FREE]);
+            c.emit(&[0x48, 0x83, 0xc4, 0x28, 0x85, 0xc0]); // test Win64 BOOL in eax
+            c.branch(Cond::Equal, self.alloc);
+        } else {
+            c.emit(&[0x48, 0x89, 0xc7, 0x48, 0x8b, 0x70, MAP_BYTES]); // rdi=map; rsi=size
+            c.emit(&[0xb8, 11, 0, 0, 0, 0x0f, 0x05]); // munmap(map,size)
+            test_address(c);
+            c.branch(Cond::Negative, self.alloc);
+        }
         self.budget_register(c);
         c.emit(&[0x49, 0x29, 0x30]); // sub [r8],rsi
         c.bind(done);
     }
+}
+
+fn enter_windows_push(c: &mut Code) {
+    // Runtime entry has rsp % 16 == 8. Saving the element aligns the stack;
+    // the new 32-byte home area is wholly below the saved word.
+    c.emit(&[0x51, 0x48, 0x83, 0xec, 0x20]);
+}
+
+fn windows_alloc(c: &mut Code, rt: &Runtime, flags: u32) {
+    c.emit(&[0x41, 0xb8]); // r8d=allocation type
+    c.emit(&flags.to_le_bytes());
+    c.emit(&[0x41, 0xb9, 4, 0, 0, 0]); // r9d=PAGE_READWRITE, never executable
+    c.call_import(rt.imports[WIN_ALLOC]);
 }
 
 fn test_address(c: &mut Code) {

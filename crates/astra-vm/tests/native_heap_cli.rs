@@ -1,5 +1,5 @@
 //! End-to-end collection tests: checked source -> real CLI -> machine code.
-#![cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#![cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,14 +32,17 @@ impl Scratch {
     }
 
     fn native(&self, file: &Path) -> PathBuf {
-        let exe = file.with_extension("native");
+        let exe = file.with_extension(if cfg!(windows) { "exe" } else { "native" });
         success(&self.astra(&["native"], file, Some(&exe)));
         exe
     }
 
     fn astra(&self, args: &[&str], file: &Path, output: Option<&Path>) -> Output {
         let mut astra = Command::new(env!("CARGO_BIN_EXE_astra"));
-        astra.args(args).arg(file).env_clear();
+        astra
+            .args(args)
+            .arg(file)
+            .env("PATH", self.0.join("no-external-tools"));
         if let Some(output) = output {
             astra.arg("-o").arg(output);
         }
@@ -93,13 +96,16 @@ fn vectors_run_without_source_vm_or_toolchain_in_aot() {
     let source = dir.program("collections.mika", COLLECTIONS);
     let exe = dir.native(&source);
     fs::remove_file(source).unwrap();
-    let result = Command::new(exe).env_clear().output().unwrap();
+    let result = Command::new(exe)
+        .env("PATH", dir.0.join("no-external-tools"))
+        .output()
+        .unwrap();
     success(&result);
     assert_eq!(result.stdout, EXPECTED);
 }
 
 #[test]
-fn vectors_fail_closed_on_oob_empty_pop_limit_and_unavailable_target() {
+fn vectors_fail_closed_on_oob_empty_pop_and_limit() {
     let dir = Scratch::new();
     for (i, (source, error)) in [
         (
@@ -120,7 +126,10 @@ fn vectors_fail_closed_on_oob_empty_pop_limit_and_unavailable_target() {
     {
         let source = dir.program(&format!("reject{i}.mika"), source);
         let exe = dir.native(&source);
-        let result = Command::new(exe).env_clear().output().unwrap();
+        let result = Command::new(exe)
+            .env("PATH", dir.0.join("no-external-tools"))
+            .output()
+            .unwrap();
         assert_eq!(result.status.code(), Some(1));
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(error),
@@ -138,16 +147,6 @@ fn vectors_fail_closed_on_oob_empty_pop_limit_and_unavailable_target() {
             );
         }
     }
-
-    let source = dir.program("win.mika", COLLECTIONS);
-    let result = dir.astra(
-        &["check", "--native", "--target", "windows-x86_64"],
-        &source,
-        None,
-    );
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr)
-        .contains("native Vec currently requires Linux x86-64"));
 }
 
 #[cfg(feature = "jit")]
@@ -158,4 +157,115 @@ fn jit_collections_are_fresh_when_reusing_the_same_machine_code() {
     let jit = dir.astra(&["jit", "--repeat", "3"], &source, None);
     success(&jit);
     assert_eq!(jit.stdout, EXPECTED.repeat(3));
+}
+
+fn n32(data: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(data[at..at + 4].try_into().unwrap())
+}
+
+fn n64(data: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(data[at..at + 8].try_into().unwrap())
+}
+
+#[test]
+fn windows_pe_vectors_have_bounded_rw_state_and_optional_kernel_thunks() {
+    let dir = Scratch::new();
+    let source = dir.program("win.mika", COLLECTIONS);
+    let args = ["native", "--target", "windows-x86_64"];
+    let pe = dir.0.join("vectors.exe");
+    success(&dir.astra(&args, &source, Some(&pe)));
+    let image = fs::read(pe).unwrap();
+    let pe = n32(&image, 0x3c) as usize;
+    assert_eq!(&image[pe..pe + 4], b"PE\0\0");
+    let opt = pe + 24;
+    let text = opt + 240;
+    let idata = text + 40;
+    assert_eq!(n32(&image, text + 36), 0x60000020); // RX, not writable
+    assert_eq!(n32(&image, idata + 36), 0xc0000040); // RW, never executable
+    let data_rva = n32(&image, idata + 12) as usize;
+    let raw_data = n32(&image, idata + 20) as usize;
+    let raw = |rva: usize| rva - data_rva + raw_data;
+    let imports = raw(n32(&image, opt + 120) as usize);
+    let iat_rva = n32(&image, imports + 16) as usize;
+    assert_eq!(n32(&image, opt + 208) as usize, iat_rva);
+    assert_eq!(n32(&image, opt + 212), 48); // five imports + terminator
+    let iat = raw(iat_rva);
+    let int = raw(n32(&image, imports) as usize);
+    for (i, name) in [
+        "ExitProcess",
+        "GetStdHandle",
+        "WriteFile",
+        "VirtualAlloc",
+        "VirtualFree",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let thunk = n64(&image, iat + i * 8);
+        assert_eq!(thunk, n64(&image, int + i * 8));
+        let offset = raw(thunk as usize) + 2; // skip import hint
+        assert_eq!(&image[offset..offset + name.len()], name.as_bytes());
+        assert_eq!(image[offset + name.len()], 0);
+    }
+    assert_eq!(n64(&image, iat + 40), 0);
+    assert_eq!(n64(&image, int + 40), 0);
+
+    let pos = n32(&image, text + 20) as usize;
+    let address = n32(&image, text + 12) as usize;
+    let len = n32(&image, text + 8) as usize;
+    let code = &image[pos..pos + len];
+    let ip_relative = |index: usize, instr_len: usize, disp: &[u8]| {
+        (address + index + instr_len)
+            .checked_add_signed(i32::from_le_bytes(disp.try_into().unwrap()) as isize)
+    };
+    let calls_to = |slot: usize| {
+        code.windows(6)
+            .enumerate()
+            .filter(|(i, w)| {
+                w[..2] == [0xff, 0x15] && ip_relative(*i, 6, &w[2..]) == Some(iat_rva + slot * 8)
+            })
+            .count()
+    };
+    assert_eq!(calls_to(3), 3); // grow commit, initial reserve, initial commit
+    assert_eq!(calls_to(4), 1); // release of full reservation
+    let budget_rva = data_rva + n32(&image, idata + 8) as usize - 8;
+    assert_eq!(budget_rva % 8, 0);
+    assert_eq!(n64(&image, raw(budget_rva)), 0);
+    assert!(
+        code.windows(7)
+            .enumerate()
+            .filter(|(i, w)| {
+                w[..3] == [0x4c, 0x8d, 0x05] && ip_relative(*i, 7, &w[3..]) == Some(budget_rva)
+            })
+            .count()
+            >= 4
+    );
+}
+
+#[test]
+fn releasing_vectors_restores_the_live_heap_budget() {
+    let dir = Scratch::new();
+    let source = dir.program(
+        "reuse.mika",
+        r#"
+func use_pages() -> int {
+    mut values: Vec<int> = Vec::new()
+    repeat 525000 { values.push(9) }
+    return values.len()
+}
+func main() {
+    mut total = 0
+    repeat 9 { total += use_pages() }
+    println(total)
+}
+"#,
+    );
+    let exe = dir.native(&source);
+    fs::remove_file(source).unwrap();
+    let result = Command::new(exe)
+        .env("PATH", dir.0.join("no-external-tools"))
+        .output()
+        .unwrap();
+    success(&result);
+    assert_eq!(result.stdout, b"4725000\n");
 }

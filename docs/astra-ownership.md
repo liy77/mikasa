@@ -143,7 +143,15 @@ Ele aceita fontes, não artefatos `.ast`, inclusive quando estes são
 renomeados. O interpretador comum continua com a semântica dinâmica
 anterior. O caminho para Rust usa o borrow checker do próprio Rust.
 
-O nativo com heap está disponível no Linux x86-64. Este primeiro modelo
+O nativo com heap emite Linux x86-64 (ELF) e Windows x86-64 (PE). No PE,
+a primeira inserção reserva espaço virtual, confirma apenas as páginas em
+uso e libera a reserva inteira no descarte. As páginas são de leitura e
+escrita, nunca executáveis. Os limites continuam em 8 MiB por vetor e 64 MiB
+de páginas vivas no processo. Falhas de alocação encerram a execução sem
+publicar um novo tamanho. A emissão PE foi validada por compilação e
+inspeção; os testes de execução no Windows são habilitados no CI do alvo.
+
+Este primeiro modelo
 cobre vetores locais homogêneos, empréstimos que não escapam e descartes
 automáticos. Nos pontos de retorno de laços, o estado dos donos externos
 precisa permanecer igual; sombreamento de um dono visível também é
