@@ -1,15 +1,19 @@
 # Vetores tipados do Astra
 
-O backend nativo Linux x86-64 e o JIT do Astra suportam vetores dinâmicos
-locais de `int` e `bool`. Os vetores crescem conforme os elementos são
-inseridos. Não é necessário prever um comprimento na compilação.
+O backend nativo Linux x86-64, o JIT e o modo verificado da VM do Astra
+suportam vetores dinâmicos locais de `int` e `bool`. Os vetores crescem
+conforme os elementos são inseridos, sem comprimento fixo na compilação.
+O mesmo código pode ser transpilado para Rust, que usa seu próprio `Vec`
+e aplica suas regras de empréstimo e movimento.
 
 ```mikasa
 func main() {
     mut valores: Vec<int> = [7, 11]
     valores.push(42)
     valores[0] = 8
-    println(valores[0], valores.pop().unwrap(), valores.len())
+    first = valores[0]
+    last = valores.pop().unwrap()
+    println(first, last, valores.len())
 }
 ```
 
@@ -17,6 +21,8 @@ func main() {
 astra native main.mika -o ./demo
 ./demo                     # 8 42 2
 astra jit main.mika        # requer Astra instalado com o recurso JIT
+astra run --owned main.mika
+mikasa vm run --owned main.mika
 ```
 
 - Use `[]` ou `Vec::new()` para um vetor vazio com tipo anotado.
@@ -44,6 +50,8 @@ O executável AOT usa memória não executável concedida pelo kernel Linux
 e libera a alocação do dono quando ela sai de escopo. Não precisa de Cargo,
 rustc, VM ou bibliotecas externas na execução. O JIT usa uma tabela de
 identificadores validados pelo runtime; nenhum endereço do host pode ser
-feito a partir de um inteiro do programa. O heap do JIT é limpo entre
-execuções, inclusive quando termina por erro. O AOT Windows ainda não
-implementa estes vetores.
+feito a partir de um inteiro do programa. A VM verificada usa a mesma
+tabela; esses dois modos limpam o heap entre execuções, inclusive quando
+uma execução termina por erro. A VM normal continua com suas regras
+anteriores; `--owned` requer o fonte e não aceita `.ast` ou imports
+externos. O AOT Windows ainda não implementa estes vetores.

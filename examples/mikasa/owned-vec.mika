@@ -8,7 +8,9 @@ func main() {
     mut values: Vec<int> = [observed(10), observed(20)]
     loan = &mut values;
     loan.push(30)
-    println(loan[0], loan.pop().unwrap())
+    first = loan[0]
+    last = loan.pop().unwrap()
+    println(first, last)
     successor = values
     println(successor.len())
     drop(successor)

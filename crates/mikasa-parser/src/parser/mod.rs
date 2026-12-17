@@ -29,6 +29,7 @@ const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
 const WS_SOURCE: &str = include_str!("../../../../std/ws.mika");
 const REFLECT_SOURCE: &str = include_str!("../../../../std/reflect.mika");
+const ZLIB_BYTES_NATIVE: &str = include_str!("../../../../std/zlib_bytes.rs");
 mod async_sugar;
 mod autoborrow;
 mod mika_sugar;
@@ -5177,7 +5178,17 @@ impl Parser {
     fn is_native_std_module(name: &str) -> bool {
         matches!(
             name,
-            "net" | "http" | "url" | "json" | "crypto" | "time" | "fs" | "ws" | "reflect" | "kv"
+            "net"
+                | "http"
+                | "url"
+                | "json"
+                | "crypto"
+                | "time"
+                | "fs"
+                | "ws"
+                | "reflect"
+                | "kv"
+                | "zlib_bytes"
         )
     }
 
@@ -5189,6 +5200,7 @@ impl Parser {
             "url" => Some((URL_SOURCE, "")),
             "json" => Some((JSON_SOURCE, "")),
             "kv" => Some(("", KV_NATIVE)),
+            "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),
             "time" => Some((TIME_SOURCE, "")),
             "fs" => Some((FS_SOURCE, "")),
@@ -5301,6 +5313,7 @@ impl Parser {
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
             "crypto" => &["sha2@0.10", "hmac@0.12"],
+            "zlib_bytes" => &["miniz_oxide@=0.8.9"],
             _ => &[],
         }
     }

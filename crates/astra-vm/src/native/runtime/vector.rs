@@ -242,7 +242,19 @@ mod tests {
                 .unwrap();
             handle.write_all(&code).unwrap();
         }
-        let output = Command::new(&file).env_clear().output();
+        // Parallel subprocess creation can briefly keep a just-written
+        // executable busy before the other process closes inherited fds.
+        let mut retries = 0;
+        let output = loop {
+            let output = Command::new(&file).env_clear().output();
+            if retries == 10
+                || !matches!(&output, Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy)
+            {
+                break output;
+            }
+            retries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
         fs::remove_file(file).unwrap();
         output.unwrap()
     }

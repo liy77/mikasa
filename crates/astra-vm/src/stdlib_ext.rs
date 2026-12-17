@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub fn handles(module: &str) -> bool {
-    matches!(module, "crypto" | "json" | "http")
+    matches!(module, "crypto" | "json" | "http" | "zlib_bytes")
 }
 
 pub fn dispatch(
@@ -23,6 +23,7 @@ pub fn dispatch(
         "crypto" => crypto(name, args, span),
         "json" => json(name, args, span),
         "http" => http(name, args, span),
+        "zlib_bytes" => zlib_bytes(name, args, span),
         _ => return None,
     };
     Some(r)
@@ -32,6 +33,58 @@ fn arg_str(args: &[Value], i: usize, span: Span) -> Result<String, RuntimeError>
     args.get(i)
         .map(|v| v.to_string())
         .ok_or_else(|| RuntimeError::new(format!("argument {i} missing"), span))
+}
+
+fn zlib_bytes(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
+    use crate::zlib_bytes::{zlib_compress_bytes, zlib_decompress_bytes, ENCODED_LIMIT, RAW_LIMIT};
+    let result =
+        (|| -> Result<Vec<u8>, String> {
+            let (bytes, output_limit, input_limit) = match (name, args) {
+                ("zlib_compress_bytes", [Value::Vec(bytes)]) => (bytes, None, RAW_LIMIT),
+                ("zlib_decompress_bytes", [Value::Vec(bytes), Value::Int(limit)]) => {
+                    (bytes, Some(*limit), ENCODED_LIMIT)
+                }
+                _ => return Err(
+                    "zlib_bytes: expected a byte vector and, for decoding, an integer output limit"
+                        .into(),
+                ),
+            };
+            let input = {
+                let bytes = bytes
+                    .try_borrow()
+                    .map_err(|_| "zlib_bytes: byte vector is in use")?;
+                if bytes.len() > input_limit {
+                    return Err(format!("zlib_bytes: input exceeds {input_limit} bytes"));
+                }
+                bytes
+                    .iter()
+                    .map(|value| match value {
+                        Value::Int(byte) => u8::try_from(*byte)
+                            .map_err(|_| "zlib_bytes: each byte must be in 0..=255"),
+                        _ => Err("zlib_bytes: each byte must be an integer"),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            match output_limit {
+                Some(limit) => zlib_decompress_bytes(input, limit),
+                None => zlib_compress_bytes(input),
+            }
+        })();
+    match name {
+        "zlib_compress_bytes" | "zlib_decompress_bytes" => Ok(match result {
+            Ok(output) => Value::ok(Value::Vec(Rc::new(RefCell::new(
+                output
+                    .into_iter()
+                    .map(|byte| Value::Int(i64::from(byte)))
+                    .collect(),
+            )))),
+            Err(error) => Value::err(Value::Str(error)),
+        }),
+        _ => Err(RuntimeError::new(
+            format!("zlib_bytes::{name} not implemented"),
+            span,
+        )),
+    }
 }
 
 // ===========================================================================

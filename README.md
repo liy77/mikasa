@@ -148,7 +148,9 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
   persistent key/value database shared by the VM and generated Rust.
   [CSV](./docs/astra-csv.md), [zlib](./docs/astra-native-zlib.md), and
   [binary Base64](./docs/mikasa-native-base64.md) are written in Mikasa and
-  compile into standalone Linux x86-64 executables. The guides specify
+  compile into standalone Linux x86-64 executables. The separate
+  [`zlib_bytes`](./docs/astra-portable-zlib.md) module exposes an in-memory
+  codec in the VM and generated Rust. The guides specify
   their APIs, limits, and reproducible tests.
 - **C and C++ interop.** [`mikasa c-lib`](./docs/mikasa-c-interop.md)
   builds a static library and header for explicit scalar exports. It

@@ -25,3 +25,5 @@ pub mod test_services;
 pub mod value;
 pub mod wasm;
 pub mod watch;
+#[path = "../../../std/zlib_bytes.rs"]
+mod zlib_bytes;

@@ -124,6 +124,7 @@ dependencies = [
  "clap",
  "hmac",
  "mikasa-syntax",
+ "miniz_oxide",
  "serde",
  "serde_json",
  "sha2",
