@@ -1,5 +1,35 @@
 # Bibliotecas de utilitários do Astra
 
+## Comandos do executável
+
+Além das bibliotecas abaixo, `astra jq`, `astra fd` e `astra du` são
+comandos compilados no executável do Astra. Não executam a VM, um shell
+ou as ferramentas externas de mesmo nome. Para o subconjunto de filtros,
+limites e códigos de retorno, veja [`astra jq`](astra-jq.md).
+
+```sh
+astra jq -r '.items[] | .name' events.json
+astra fd -i --max-depth 2 log ./dados
+astra fd --type dir --hidden cache .
+astra du ./dados
+```
+
+- **`fd`** procura uma substring literal no nome. Selecione arquivos,
+  diretórios ou ambos com `--type`. Use `--hidden` para incluir entradas
+  iniciadas por ponto e `-0` para separar caminhos com NUL. No Unix, os
+  bytes originais do nome são preservados. A ordem é a do sistema de arquivos.
+- **`du`** imprime os bytes lógicos de arquivos regulares por raiz (não soma
+  o tamanho do diretório em si). No Unix, reduz duplicatas de *hard links*
+  dentro de cada raiz por padrão; `--count-links` conta cada caminho,
+  e `--allocated` mede os blocos de arquivos regulares. No Windows os
+  caminhos são contados separadamente. `-0` separa os registros com NUL.
+
+Ambos caminham árvore por árvore, sem carregar toda a lista de caminhos.
+Não seguem links simbólicos encontrados na caminhada e relatam falhas
+de leitura. Não isolam a operação de alterações concorrentes na árvore.
+
+## Módulos embutidos na VM
+
 Estes módulos em Mikasa são incorporados ao Astra. Não abrem shell nem
 invocam os programas de mesmo nome. Use importações nomeadas ou `import *`.
 Um módulo local homônimo tem precedência. O carregador inclui o código na

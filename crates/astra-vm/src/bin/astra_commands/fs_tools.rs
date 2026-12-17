@@ -1,0 +1,256 @@
+//! Native host tools. These commands walk the filesystem directly; they
+//! neither interpret Mikasa nor dispatch to another executable.
+#![forbid(unsafe_code)]
+
+use clap::{Args, ValueEnum};
+use std::{
+    ffi::OsStr,
+    fs::{self, Metadata, ReadDir},
+    io::{self, BufWriter, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Selection {
+    File,
+    Dir,
+    Both,
+}
+
+#[derive(Args)]
+pub(super) struct Fd {
+    /// Literal name substring (default: all names).
+    #[arg(default_value = "")]
+    pattern: String,
+    /// Files or directories to search (default: current directory).
+    #[arg(value_name = "PATH", default_value = ".")]
+    paths: Vec<PathBuf>,
+    /// Include dot-prefixed entries.
+    #[arg(short = 'H', long)]
+    hidden: bool,
+    /// Compare names using Unicode lowercase (ASCII folding for non-UTF-8 names).
+    #[arg(short = 'i', long)]
+    ignore_case: bool,
+    /// Select regular files, directories, or both.
+    #[arg(short = 't', long = "type", value_enum, default_value = "file")]
+    selection: Selection,
+    /// Limit descent; zero visits only the explicit starting path.
+    #[arg(long)]
+    max_depth: Option<usize>,
+    /// Terminate paths with NUL instead of LF.
+    #[arg(short = '0', long)]
+    print0: bool,
+}
+
+#[derive(Args)]
+pub(super) struct Du {
+    /// Files or directories to measure (default: current directory).
+    #[arg(value_name = "PATH", default_value = ".")]
+    paths: Vec<PathBuf>,
+    /// Count actual blocks for regular files instead of logical bytes (Unix).
+    #[arg(long)]
+    allocated: bool,
+    /// Count each hard-link path instead of deduplicating inodes (Unix).
+    #[arg(short = 'l', long)]
+    count_links: bool,
+    /// Terminate records with NUL instead of LF.
+    #[arg(short = '0', long)]
+    print0: bool,
+}
+
+struct TreeWalk {
+    start: Option<PathBuf>,
+    // A DFS retains one iterator per ancestor, not a list of all entries.
+    parents: Vec<ReadDir>,
+    pending_child: Option<PathBuf>,
+    hidden: bool,
+    max_depth: usize,
+}
+
+impl TreeWalk {
+    fn new(root: PathBuf, hidden: bool, max_depth: usize) -> Self {
+        Self {
+            start: Some(root),
+            parents: Vec::new(),
+            pending_child: None,
+            hidden,
+            max_depth,
+        }
+    }
+
+    fn visit(&mut self, path: PathBuf, depth: usize) -> io::Result<(PathBuf, Metadata, usize)> {
+        let metadata = fs::symlink_metadata(&path).map_err(|e| annotate(e, &path))?;
+        if metadata.is_dir() && depth < self.max_depth {
+            self.pending_child = Some(path.clone());
+        }
+        Ok((path, metadata, depth))
+    }
+}
+
+impl Iterator for TreeWalk {
+    type Item = io::Result<(PathBuf, Metadata, usize)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(root) = self.start.take() {
+            return Some(self.visit(root, 0));
+        }
+        if let Some(dir) = self.pending_child.take() {
+            match fs::read_dir(&dir) {
+                Ok(children) => self.parents.push(children),
+                Err(e) => return Some(Err(annotate(e, &dir))),
+            }
+        }
+        loop {
+            let depth = self.parents.len();
+            if let Some(entry) = self.parents.last_mut()?.next() {
+                match entry {
+                    Ok(entry) => {
+                        if !self.hidden && entry.file_name().as_encoded_bytes().starts_with(b".") {
+                            continue;
+                        }
+                        return Some(self.visit(entry.path(), depth));
+                    }
+                    Err(e) => return Some(Err(e)),
+                }
+            }
+            self.parents.pop();
+        }
+    }
+}
+
+fn annotate(error: io::Error, path: &Path) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+fn matches(name: &OsStr, needle: &str, folded: Option<&str>) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if let Some(folded) = folded {
+        if let Some(name) = name.to_str() {
+            return name.to_lowercase().contains(folded);
+        }
+        return name
+            .as_encoded_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()));
+    }
+    name.as_encoded_bytes()
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+
+fn write_path(out: &mut impl Write, path: &Path, print0: bool) -> io::Result<()> {
+    #[cfg(unix)]
+    let bytes = {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes()
+    };
+    #[cfg(not(unix))]
+    let bytes = path
+        .to_str()
+        .ok_or_else(|| {
+            annotate(
+                io::Error::other("path cannot be represented as UTF-8"),
+                path,
+            )
+        })?
+        .as_bytes();
+    out.write_all(bytes)?;
+    out.write_all(if print0 { b"\0" } else { b"\n" })
+}
+
+fn report(name: &str, result: io::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("astra {name}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+impl Fd {
+    pub(super) fn run(self) -> ExitCode {
+        let mut out = BufWriter::new(io::stdout().lock());
+        report("fd", self.write(&mut out).and_then(|()| out.flush()))
+    }
+
+    fn write(self, out: &mut impl Write) -> io::Result<()> {
+        let folded = self.ignore_case.then(|| self.pattern.to_lowercase());
+        for root in self.paths {
+            for entry in TreeWalk::new(root, self.hidden, self.max_depth.unwrap_or(usize::MAX)) {
+                let (path, metadata, depth) = entry?;
+                let selected = match self.selection {
+                    Selection::File => metadata.is_file(),
+                    Selection::Dir => metadata.is_dir(),
+                    Selection::Both => metadata.is_dir() || metadata.is_file(),
+                };
+                // The root directory is just the search scope, not a result.
+                if selected
+                    && !(depth == 0 && metadata.is_dir())
+                    && path
+                        .file_name()
+                        .is_some_and(|name| matches(name, &self.pattern, folded.as_deref()))
+                {
+                    write_path(out, &path, self.print0)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Du {
+    pub(super) fn run(self) -> ExitCode {
+        let mut out = BufWriter::new(io::stdout().lock());
+        report("du", self.write(&mut out).and_then(|()| out.flush()))
+    }
+
+    fn write(self, out: &mut impl Write) -> io::Result<()> {
+        #[cfg(not(unix))]
+        if self.allocated || self.count_links {
+            return Err(io::Error::other(
+                "--allocated and --count-links are only supported on Unix",
+            ));
+        }
+
+        for root in self.paths {
+            #[cfg(unix)]
+            let mut links = std::collections::HashSet::new();
+            let mut sum = 0_u128;
+            for entry in TreeWalk::new(root.clone(), true, usize::MAX) {
+                let (_, metadata, _) = entry?;
+                if !metadata.is_file() {
+                    continue;
+                }
+                #[cfg(unix)]
+                let bytes = {
+                    use std::os::unix::fs::MetadataExt;
+                    if !self.count_links
+                        && metadata.nlink() > 1
+                        && !links.insert((metadata.dev(), metadata.ino()))
+                    {
+                        continue;
+                    }
+                    if self.allocated {
+                        u128::from(metadata.blocks()) * 512
+                    } else {
+                        u128::from(metadata.len())
+                    }
+                };
+                #[cfg(not(unix))]
+                let bytes = u128::from(metadata.len());
+
+                sum = sum
+                    .checked_add(bytes)
+                    .ok_or_else(|| io::Error::other("size exceeds u128"))?;
+            }
+            write!(out, "{sum}\t")?;
+            write_path(out, &root, self.print0)?;
+        }
+        Ok(())
+    }
+}

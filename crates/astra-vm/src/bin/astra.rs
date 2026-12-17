@@ -19,6 +19,9 @@ use astra_vm::project_config::{discover, ProjectConfig};
 use astra_vm::test_services::TestServices;
 use astra_vm::{loader, native_cli};
 use clap::{Parser, Subcommand};
+#[path = "astra_commands/fs_tools.rs"]
+mod fs_tools;
+mod astra_tools;
 
 #[derive(Parser)]
 #[command(
@@ -32,6 +35,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Find regular files by literal name in a directory tree.
+    Fd(fs_tools::Fd),
+    /// Measure the size of regular files in a directory tree.
+    Du(fs_tools::Du),
+    /// Select values from JSON files or stdin without an external jq.
+    Jq(astra_tools::Jq),
     /// Interprets a `.crs` / `.mika` (instantly) or executes a `.loy` / `.ast`.
     ///
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
@@ -266,6 +275,9 @@ fn parse_cli() -> Cli {
 
 fn main() -> ExitCode {
     match parse_cli().cmd {
+        Cmd::Fd(args) => args.run(),
+        Cmd::Du(args) => args.run(),
+        Cmd::Jq(args) => args.run(),
         Cmd::Run { file, args } => with_entry(file, |file| {
             astra_vm::script_args::set(args);
             run(file, None)

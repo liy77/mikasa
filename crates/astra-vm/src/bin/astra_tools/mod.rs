@@ -1,0 +1,311 @@
+//! Host-native utilities, independent of the compiler and VM.
+use std::cell::Cell;
+use std::fs::File;
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Args;
+use serde_json::Value;
+
+#[derive(Args)]
+pub struct Jq {
+    /// Filter: ., .field, .["field"], .[index], .[], length, or | pipelines.
+    filter: String,
+    /// Read these files in order. Use - for stdin (the default).
+    files: Vec<PathBuf>,
+    /// Output strings without JSON quotes.
+    #[arg(short = 'r', long)]
+    raw_output: bool,
+    /// Emit one compact JSON result per line.
+    #[arg(short = 'c', long)]
+    compact_output: bool,
+    /// Exit 1 for a last output of false/null and 4 for no output.
+    #[arg(short = 'e', long)]
+    exit_status: bool,
+    /// Invoke the filter once with null, without reading input.
+    #[arg(short = 'n', long, conflicts_with = "files")]
+    null_input: bool,
+    /// Flush after each JSON result for long-running streams.
+    #[arg(long)]
+    unbuffered: bool,
+    /// Maximum bytes consumed per input value, including leading whitespace.
+    #[arg(long, default_value_t = 16_777_216, value_parser = clap::value_parser!(u64).range(1..=67_108_864))]
+    max_value_bytes: u64,
+}
+
+enum Op {
+    Key(String),
+    Index(i64),
+    Each,
+    Length,
+}
+
+fn filter(query: &str) -> Result<Vec<Op>, &'static str> {
+    if query.len() > 4096 {
+        return Err("filter exceeds 4096 bytes");
+    }
+    let mut rest = query.trim();
+    let mut ops = Vec::new();
+    loop {
+        if let Some(next) = rest.strip_prefix("length") {
+            ops.push(Op::Length);
+            rest = next.trim_start();
+        } else {
+            rest = rest.strip_prefix('.').ok_or("expected . or length")?;
+            // An initial dot is identity before a bracket or a complete stage.
+            let mut field = !rest.is_empty()
+                && !rest.starts_with(['[', '|'])
+                && !rest.starts_with(char::is_whitespace);
+            loop {
+                if field {
+                    let mut len = 0;
+                    for b in rest.bytes() {
+                        if b.is_ascii_alphabetic() || b == b'_' || (len > 0 && b.is_ascii_digit()) {
+                            len += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if len == 0 {
+                        return Err("expected field name");
+                    }
+                    ops.push(Op::Key(rest[..len].into()));
+                    rest = &rest[len..];
+                } else if let Some(next) = rest.strip_prefix('[') {
+                    rest = next.trim_start();
+                    if let Some(next) = rest.strip_prefix(']') {
+                        ops.push(Op::Each);
+                        rest = next;
+                    } else if rest.starts_with('"') {
+                        let mut strings =
+                            serde_json::Deserializer::from_str(rest).into_iter::<String>();
+                        let key = strings
+                            .next()
+                            .and_then(Result::ok)
+                            .ok_or("invalid quoted field")?;
+                        rest = rest[strings.byte_offset()..].trim_start();
+                        rest = rest.strip_prefix(']').ok_or("expected closing ]")?;
+                        ops.push(Op::Key(key));
+                    } else {
+                        let end = rest.find(']').ok_or("expected closing ]")?;
+                        let index = rest[..end]
+                            .trim()
+                            .parse()
+                            .map_err(|_| "expected integer index")?;
+                        ops.push(Op::Index(index));
+                        rest = &rest[end + 1..];
+                    }
+                }
+                rest = rest.trim_start();
+                if let Some(next) = rest.strip_prefix('.') {
+                    rest = next;
+                    field = true;
+                } else if rest.starts_with('[') {
+                    field = false;
+                } else {
+                    break;
+                }
+            }
+        }
+        if ops.len() > 64 {
+            return Err("filter exceeds 64 operations");
+        }
+        if rest.is_empty() {
+            return Ok(ops);
+        }
+        rest = rest
+            .strip_prefix('|')
+            .ok_or("expected | between filters")?
+            .trim_start();
+    }
+}
+
+enum Failure {
+    Input(String),
+    Filter(&'static str),
+    Io(io::Error),
+}
+type ResultRow = Result<(), Failure>;
+
+fn select(value: &Value, ops: &[Op], sink: &mut impl FnMut(&Value) -> ResultRow) -> ResultRow {
+    let Some((op, tail)) = ops.split_first() else {
+        return sink(value);
+    };
+    let null = Value::Null;
+    match op {
+        Op::Key(key) => match value {
+            Value::Object(obj) => select(obj.get(key).unwrap_or(&null), tail, sink),
+            Value::Null => select(value, tail, sink),
+            _ => Err(Failure::Filter("field selection expects an object")),
+        },
+        Op::Index(index) => match value {
+            Value::Array(items) => {
+                let offset = usize::try_from(index.unsigned_abs()).ok();
+                let offset = if *index < 0 {
+                    offset.and_then(|i| items.len().checked_sub(i))
+                } else {
+                    offset
+                };
+                select(
+                    offset.and_then(|i| items.get(i)).unwrap_or(&null),
+                    tail,
+                    sink,
+                )
+            }
+            Value::Null => select(value, tail, sink),
+            _ => Err(Failure::Filter("index selection expects an array")),
+        },
+        Op::Each => match value {
+            Value::Object(obj) => obj.values().try_for_each(|v| select(v, tail, sink)),
+            Value::Array(items) => items.iter().try_for_each(|v| select(v, tail, sink)),
+            _ => Err(Failure::Filter("iteration expects an array or object")),
+        },
+        Op::Length => {
+            let count = match value {
+                Value::Null => 0,
+                Value::String(s) => s.chars().count(),
+                Value::Array(items) => items.len(),
+                Value::Object(obj) => obj.len(),
+                _ => {
+                    return Err(Failure::Filter(
+                        "length expects null, a string, array or object",
+                    ))
+                }
+            };
+            select(&Value::from(count), tail, sink)
+        }
+    }
+}
+
+// serde streams one document at a time. Keep its parser/lookahead alive but
+// replenish the byte budget only when a complete value has been consumed.
+struct BudgetRead<'a, R> {
+    reader: R,
+    remaining: &'a Cell<u64>,
+}
+impl<R: Read> Read for BudgetRead<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let left = self.remaining.get();
+        if left == 0 {
+            return Err(io::Error::other("input value exceeds --max-value-bytes"));
+        }
+        let limit = (left as usize).min(buf.len());
+        let count = self.reader.read(&mut buf[..limit])?;
+        self.remaining.set(left - count as u64);
+        Ok(count)
+    }
+}
+
+fn stream(
+    r: impl Read,
+    limit: u64,
+    ops: &[Op],
+    sink: &mut impl FnMut(&Value) -> ResultRow,
+) -> ResultRow {
+    let remaining = Cell::new(limit + 1);
+    let mut stream = serde_json::Deserializer::from_reader(BudgetRead {
+        reader: r,
+        remaining: &remaining,
+    })
+    .into_iter::<Value>();
+    let mut offset = 0;
+    while let Some(row) = stream.next() {
+        let value = row.map_err(|e| {
+            if e.is_io() && remaining.get() > 0 {
+                Failure::Io(e.into())
+            } else {
+                Failure::Input(e.to_string())
+            }
+        })?;
+        let end = stream.byte_offset();
+        if end.saturating_sub(offset) as u64 > limit {
+            return Err(Failure::Input(
+                "input value exceeds --max-value-bytes".into(),
+            ));
+        }
+        offset = end;
+        remaining.set(limit + 1);
+        select(&value, ops, sink)?;
+    }
+    Ok(())
+}
+
+impl Jq {
+    pub fn run(self) -> ExitCode {
+        let ops = match filter(&self.filter) {
+            Ok(ops) => ops,
+            Err(e) => {
+                eprintln!("astra jq: invalid filter: {e}");
+                return ExitCode::from(3);
+            }
+        };
+        let stdin = io::stdin();
+        let mut out = BufWriter::new(io::stdout().lock());
+        let mut status = 4;
+        let mut sink = |value: &Value| {
+            if let Some(s) = value.as_str().filter(|_| self.raw_output) {
+                out.write_all(s.as_bytes()).map_err(Failure::Io)?;
+            } else {
+                let written = if self.compact_output {
+                    serde_json::to_writer(&mut out, value)
+                } else {
+                    serde_json::to_writer_pretty(&mut out, value)
+                };
+                written.map_err(|e| Failure::Io(e.into()))?;
+            }
+            out.write_all(b"\n").map_err(Failure::Io)?;
+            if self.unbuffered {
+                out.flush().map_err(Failure::Io)?;
+            }
+            status = u8::from(matches!(value, Value::Null | Value::Bool(false)));
+            Ok(())
+        };
+        let result = if self.null_input {
+            select(&Value::Null, &ops, &mut sink).map_err(|e| (PathBuf::from("-"), e))
+        } else {
+            let files = if self.files.is_empty() {
+                vec![PathBuf::from("-")]
+            } else {
+                self.files
+            };
+            files.into_iter().try_for_each(|path| {
+                let result = if path == Path::new("-") {
+                    stream(stdin.lock(), self.max_value_bytes, &ops, &mut sink)
+                } else {
+                    File::open(&path).map_err(Failure::Io).and_then(|file| {
+                        stream(BufReader::new(file), self.max_value_bytes, &ops, &mut sink)
+                    })
+                };
+                result.map_err(|e| (path, e))
+            })
+        };
+        match result {
+            Err((path, Failure::Input(err))) => {
+                eprintln!("astra jq: {}: {err}", path.display());
+                ExitCode::from(4)
+            }
+            Err((path, Failure::Filter(err))) => {
+                eprintln!("astra jq: {}: {err}", path.display());
+                ExitCode::from(5)
+            }
+            Err((path, Failure::Io(err))) if err.kind() != io::ErrorKind::BrokenPipe => {
+                eprintln!("astra jq: {}: {err}", path.display());
+                ExitCode::from(2)
+            }
+            Err(_) => ExitCode::SUCCESS,
+            Ok(()) => match out.flush() {
+                Ok(()) if self.exit_status => ExitCode::from(status),
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) if err.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("astra jq: stdout: {err}");
+                    ExitCode::from(2)
+                }
+            },
+        }
+    }
+}
