@@ -37,6 +37,7 @@
           <a href="../../docs/install/">Install &amp; quickstart</a>
           <a href="../../docs/language/">Language</a>
           <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/benchmarks/">Benchmarks</a>
           <a href="../../docs/tooling/" aria-current="page">Developer tools</a>
           <a href="../../docs/libraries/">Libraries</a>
           <a href="../../docs/interop/">Rust &amp; Cargo</a>
@@ -56,7 +57,26 @@
       <p class="eyebrow">Developer tools</p>
       <h1 id="tooling">Edit, check, and test</h1>
       <p class="lead">Use source diagnostics early, then verify the backend you plan to ship. Not every command runs the same checks.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#checks">Checks</a> <a href="#virtual-tests">Virtual test services</a> <a href="#editor">Editor setup</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#project-defaults">Project defaults</a> <a href="#checks">Checks</a> <a href="#watch">Watch</a> <a href="#virtual-tests">Virtual test services</a> <a href="#editor">Editor setup</a></nav>
+      <h2 id="project-defaults">Set project defaults once</h2>
+      <p>With the tools built from the current checkout, run <code>mikasa config init</code> to create an optional <code>mikasa.toml</code>. This is separate from <code>properties.kson</code>, which remains the Rust transpiler’s project and dependency manifest.</p>
+      <pre><code data-lang="toml">[<span class="tok-property">project</span>]
+<span class="tok-property">entry</span> = <span class="tok-string">&quot;main.mika&quot;</span>
+
+[<span class="tok-property">build</span>]
+<span class="tok-property">output_dir</span> = <span class="tok-string">&quot;dist&quot;</span>
+
+[<span class="tok-property">astra</span>]
+<span class="tok-property">watch_interval_ms</span> = <span class="tok-number">250</span></code></pre>
+      <pre><code data-lang="shell"><span class="tok-function">mikasa</span> config
+<span class="tok-function">mikasa</span> doctor
+<span class="tok-function">mikasa</span> <span class="tok-keyword">run</span>
+<span class="tok-function">mikasa</span> <span class="tok-keyword">check</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">run</span>
+<span class="tok-function">astra</span> <span class="tok-keyword">build</span>
+<span class="tok-function">astra</span> native
+<span class="tok-function">astra</span> targets</code></pre>
+      <p>Both tools use the nearest configuration file. Explicit arguments override it, and paths in the file are relative to that file. <code>astra build</code> produces a VM artifact; <code>astra native</code> explicitly selects the direct native compiler. For all keys and examples, see the <a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project CLI guide</a>.</p>
       <h2 id="checks">Format and check</h2>
       <pre><code data-lang="shell"><span class="tok-function">mikasa</span> format <span class="tok-property">--check</span> <span class="tok-string">main.mika</span>
 <span class="tok-function">mikasa</span> format <span class="tok-property">--stdout</span> <span class="tok-string">main.mika</span>
