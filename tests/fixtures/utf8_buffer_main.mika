@@ -15,4 +15,61 @@ func main() {
     utf8_push_scalar(&mut full, 8364)
     utf8_push_scalar(&mut full, 233)
     println(full.len(), full[65534], full[65535], utf8_can_push_scalar(&full,1))
+    mut owned: Vec<int> = []
+    incoming = utf8_copy_span("#A\0é中🦜!",1,12)
+    utf8_append_bytes(&mut owned,&incoming)
+    println(owned.len(),utf8_bytes_scalar_count(&owned))
+    println(utf8_bytes_scalar_at(&owned,0),utf8_bytes_scalar_at(&owned,1),utf8_bytes_scalar_at(&owned,2),utf8_bytes_scalar_at(&owned,4),utf8_bytes_scalar_at(&owned,7))
+    println(utf8_bytes_scalar_at(&owned,3),utf8_bytes_scalar_at(&owned,owned.len()))
+    no_bytes: Vec<int> = []
+    utf8_append_bytes(&mut full,&incoming)
+    println(utf8_can_append_bytes(&full,&incoming),utf8_can_append_bytes(&full,&no_bytes),full.len(),full[65535])
+    mut malformed: Vec<int> = [65, 224, 159, 191]
+    println(utf8_bytes_scalar_count(&malformed),utf8_bytes_scalar_at(&malformed,0))
+    malformed[2] = 160
+    println(utf8_bytes_scalar_at(&malformed,1))
+    malformed[1] = 237
+    println(utf8_bytes_scalar_at(&malformed,1))
+    mut four: Vec<int> = [244, 143, 191, 191]
+    println(utf8_bytes_scalar_at(&four,0))
+    four[1] = 144
+    println(utf8_bytes_scalar_at(&four,0))
+    four[0] = 240
+    four[1] = 143
+    println(utf8_bytes_scalar_at(&four,0))
+    four[1] = 144
+    println(utf8_bytes_scalar_at(&four,0))
+    four[3] = 256
+    println(utf8_bytes_scalar_at(&four,0))
+    trunc: Vec<int> = [240, 144, 128]
+    overlong: Vec<int> = [193, 191]
+    nonbyte: Vec<int> = [-1]
+    println(utf8_bytes_scalar_count(&trunc),utf8_bytes_scalar_count(&overlong),utf8_bytes_scalar_count(&nonbyte),utf8_bytes_scalar_count(&no_bytes))
+    utf8_append_bytes(&mut owned,&malformed)
+    println(utf8_can_append_bytes(&owned,&malformed),owned.len(),owned[10])
+    mut near: Vec<int> = []
+    for _i in 0..65534 { near.push(0) }
+    two = utf8_copy_span("é",0,2)
+    fits = utf8_can_append_bytes(&near,&two)
+    utf8_append_bytes(&mut near,&two)
+    println(fits,near.len(),near[65534],near[65535])
+    near.push(0)
+    utf8_append_bytes(&mut near,&no_bytes)
+    println(utf8_can_append_bytes(&near,&no_bytes),near.len())
+
+    // UTF-8 width transitions, both sides of the surrogate hole, and legal
+    // noncharacters. A scalar iterator must land exactly at the end.
+    points: Vec<int> = [0,127,128,2047,2048,55295,57344,65534,65535,65536,1114111]
+    mut encoded: Vec<int> = []
+    for i in 0..points.len() { utf8_push_scalar(&mut encoded,points[i]) }
+    mut at = 0
+    mut matches = 0
+    for i in 0..points.len() {
+        point = utf8_bytes_scalar_at(&encoded,at)
+        if point == points[i] { matches += 1 }
+        at += utf8_scalar_width(point)
+    }
+    println(matches,at,encoded.len(),utf8_bytes_scalar_count(&encoded))
+    decomposed = utf8_copy_span("é",0,3)
+    println(utf8_bytes_scalar_count(&decomposed),utf8_scalar_width(57343))
 }

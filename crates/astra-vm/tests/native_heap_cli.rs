@@ -471,11 +471,11 @@ func main() {
 #[test]
 fn utf8_buffer_is_atomic_at_the_byte_limit() {
     let d = Scratch::new();
+    let module = d.program("utf8.mika", include_str!("../../../std/utf8.mika"));
     let src = d.program(
         "buffer.mika",
         concat!(
-            include_str!("../../../std/utf8.mika"),
-            "\n",
+            "import(\"utf8.mika\")\n",
             include_str!("../../../tests/fixtures/utf8_buffer_main.mika")
         ),
     );
@@ -495,4 +495,11 @@ fn utf8_buffer_is_atomic_at_the_byte_limit() {
         success(&out);
         assert_eq!(out.stdout, expected);
     }
+    let artifact = d.0.join("buffer.ast");
+    success(&d.astra(&["build", "--owned"], &src, Some(&artifact)));
+    fs::remove_file(module).unwrap();
+    fs::remove_file(src).unwrap();
+    let out = d.astra(&["run", "--owned"], &artifact, None);
+    success(&out);
+    assert_eq!(out.stdout, expected);
 }

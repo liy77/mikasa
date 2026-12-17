@@ -46,13 +46,19 @@ func Vec<int> utf8_copy_span(s: &str, start: int, end: int) {
     return bytes
 }
 
+// Width of a Unicode scalar in UTF-8, or zero for a non-scalar.
+func usize utf8_scalar_width(scalar: int) {
+    if scalar < 0 || scalar > 1114111 { return 0 }
+    if scalar >= 55296 && scalar <= 57343 { return 0 }
+    if scalar < 128 { return 1 }
+    if scalar < 2048 { return 2 }
+    if scalar < 65536 { return 3 }
+    return 4
+}
+
 func bool utf8_can_push_scalar(bytes: &Vec<int>, scalar: int) {
-    if scalar < 0 || scalar > 1114111 { return false }
-    if scalar >= 55296 && scalar <= 57343 { return false }
-    if scalar < 128 { return bytes.len() < 65536 }
-    if scalar < 2048 { return bytes.len() <= 65534 }
-    if scalar < 65536 { return bytes.len() <= 65533 }
-    return bytes.len() <= 65532
+    width = utf8_scalar_width(scalar)
+    return width > 0 && bytes.len() <= 65536 - width
 }
 
 // Invalid scalars and capacity failures leave the buffer unchanged.
@@ -74,4 +80,61 @@ func utf8_push_scalar(bytes: &mut Vec<int>, scalar: int) {
         bytes.push(128 + scalar / 64 % 64)
     }
     bytes.push(128 + scalar % 64)
+}
+
+// Strict decoder for owned or externally populated byte buffers. Validate only
+// the sequence at offset; other bytes may be invalid. -1 means no scalar.
+func int utf8_bytes_scalar_at(bytes: &Vec<int>, offset: usize) {
+    if offset < 0 || offset >= bytes.len() { return -1 }
+    first = bytes[offset]
+    if first < 0 { return -1 }
+    if first < 128 { return first }
+    if first < 194 || first > 244 { return -1 }
+    mut width = 2
+    mut scalar = first % 32
+    if first >= 240 {
+        width = 4
+        scalar = first % 8
+    } else if first >= 224 {
+        width = 3
+        scalar = first % 16
+    }
+    if width > bytes.len() - offset { return -1 }
+    for i in 1..width {
+        next = bytes[offset + i]
+        if next < 128 || next > 191 { return -1 }
+        scalar = scalar * 64 + next - 128
+    }
+    if width == 3 && scalar < 2048 { return -1 }
+    if width == 4 && scalar < 65536 { return -1 }
+    if scalar >= 55296 && scalar <= 57343 { return -1 }
+    if scalar > 1114111 { return -1 }
+    return scalar
+}
+
+// Number of Unicode scalars (not grapheme clusters), or -1 for malformed
+// input. Read-only parsing does not impose the builder's 64 KiB size cap.
+func int utf8_bytes_scalar_count(bytes: &Vec<int>) {
+    mut offset = 0
+    mut count = 0
+    while offset < bytes.len() {
+        scalar = utf8_bytes_scalar_at(bytes,offset)
+        if scalar < 0 { return -1 }
+        offset += utf8_scalar_width(scalar)
+        count += 1
+    }
+    return count
+}
+
+// Validate the entire incoming buffer before modifying the destination.
+// A valid destination stays valid. Existing destination bytes are not rescanned.
+func bool utf8_can_append_bytes(bytes: &Vec<int>, incoming: &Vec<int>) {
+    if bytes.len() > 65536 { return false }
+    if incoming.len() > 65536 - bytes.len() { return false }
+    return utf8_bytes_scalar_count(incoming) >= 0
+}
+
+func utf8_append_bytes(bytes: &mut Vec<int>, incoming: &Vec<int>) {
+    if !utf8_can_append_bytes(&*bytes,incoming) { return }
+    for i in 0..incoming.len() { bytes.push(incoming[i]) }
 }

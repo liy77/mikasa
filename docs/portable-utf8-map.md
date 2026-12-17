@@ -17,6 +17,37 @@ or leaves the buffer unchanged on invalid scalar/insufficient capacity.
 The buffer is a Vec<int> with one integer per byte, not a String; modifying
 it through raw vector writes can invalidate the UTF-8 invariant.
 
+For owned data, `utf8_bytes_scalar_at(&bytes, i)` decodes the sequence
+starting at byte index `i` (a `usize`), or returns -1. This is a local
+check; it doesn't require that the preceding or following bytes are valid.
+`utf8_bytes_scalar_count(&bytes)` validates the entire vector, returning
+its Unicode scalar count, 0 for empty, or -1 on the first malformed
+sequence. Neither operation allocates or imposes a 64 KiB reading limit.
+Validation rejects non-byte integers, stray continuations, truncation,
+overlong encodings, surrogates and values above U+10FFFF. NUL is valid.
+
+`utf8_append_bytes(&mut dst,&src)` appends all of a distinct source
+buffer or does nothing if the source is malformed or the resulting
+destination would exceed 65,536 bytes. It validates the source before
+writing; it **doesn't** revalidate the existing destination. Start with a
+valid destination or validate it first. Use
+`utf8_can_append_bytes(&dst,&src)` when you need the success flag before
+mutation. To append part of an immutable string, first copy it with
+`utf8_copy_span`.
+
+For example, after importing the module:
+```text
+mut message = utf8_copy_span("Hi:",0,3)
+suffix = utf8_copy_span("🦜",0,4)
+utf8_append_bytes(&mut message,&suffix)
+println(message.len(), utf8_bytes_scalar_count(&message))  // 7 4
+println(utf8_bytes_scalar_at(&message,3))                   // 129436
+```
+To traverse valid data, advance the byte index by `utf8_scalar_width(cp)`
+after each decoded scalar. That helper returns 1–4 for Unicode scalars
+and 0 otherwise. Scalar counts are not counts of visible characters:
+combining marks are separate scalars.
+
 Copy/import `std/bounded_map.mika`, or declare
 `type Map<K,V> = Vec<(K,V)>`. Start with an empty typed vector.
 `map_put(key,value)` inserts or replaces, returning false only when a new
