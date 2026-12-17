@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Sintaxe de classes no Mikasa, construtores, métodos de instância, métodos estáticos e classes genéricas.">
+  <title>Classes no Mikasa | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/classes/">
+
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+
+  <link rel="alternate" hreflang="en" href="../../../docs/classes/">
+  <link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/classes/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Docs</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/classes/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Documentação">
+          <a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação</a>
+          <a href="../../../docs/pt-br/language/">Linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/classes/" aria-current="page">Classes</a>
+          <a href="../../../docs/pt-br/backends/">Backends</a>
+          <a href="../../../docs/pt-br/benchmarks/">Benchmarks</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Localização"><ol><li><a href="../../../docs/pt-br/">Documentação</a></li><li aria-current="page">Classes</li></ol></nav>
+      <p class="eyebrow">Guia da linguagem · <a href="../../classes/" lang="en" hreflang="en">English</a></p>
+      <h1>Classes no Mikasa</h1>
+      <p>Use uma classe para reunir campos, construtor e métodos. O Mikasa gera uma <code>struct</code> e blocos <code>impl</code> no Rust. Isso não adiciona herança, despacho virtual nem coleta de lixo. Rode programas com classes pelo transpiler com Cargo. A VM dinâmica, a VM verificada, o JIT e o compilador nativo do Astra não oferecem suporte equivalente; para compartilhar código entre backends, use as declarações <code>struct</code> e funções que eles aceitam.</p>
+      <h2 id="members">Campos, construtor e métodos</h2>
+      <pre><code data-lang="mikasa">class Counter {
+    value: i32
+
+    Counter(initial: i32) {
+        self.value = initial
+    }
+
+    i32 get() {
+        return self.value
+    }
+
+    void add(mut self, amount: i32) {
+        self.value = self.value + amount
+    }
+
+    static Counter zero() {
+        return Counter { value: 0 }
+    }
+}
+
+func main() {
+    mut counter = Counter::new(40)
+    counter.add(2)
+    println(counter.get())
+    println(Counter::zero().get())
+}</code></pre>
+      <ul><li>O construtor dentro da classe tem o nome dela. Chame-o com <code>Counter::new(...)</code> e inicialize cada campo no construtor.</li><li><code>get()</code> recebe um empréstimo compartilhado por padrão. Escrever <code>mut self</code> dá a <code>add()</code> um empréstimo exclusivo: quem chama precisa declarar a variável com <code>mut</code>.</li><li>Um método <code>static</code> não recebe <code>self</code>; chame-o pelo nome da classe, como <code>Counter::zero()</code>.</li><li>Classes seguem as regras de ownership do Rust gerado. Um campo não copiável não passa a ser copiável por estar numa classe.</li></ul>
+      <p>Para rodar, crie um projeto com <code>mikasa init</code>, salve o exemplo como <code>main.mika</code> e rode <code>mikasa run main.mika</code> com Cargo no PATH. A saída é <code>42</code> e depois <code>0</code>. O <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/classes.mika">exemplo completo</a> também está no repositório.</p>
+      <p>Para propriedades observáveis, veja o <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/observers.mika">exemplo de <code>willSet</code>/<code>didSet</code></a>. Para integração com código e dependências Rust, veja <a href="../../../docs/pt-br/interop/">a ponte Cargo</a>.</p>
+      <h2 id="generics">Classes genéricas</h2>
+      <p>Declare parâmetros de tipo simples, como <code>class Pair&lt;A, B&gt;</code>. O construtor infere os tipos a partir dos argumentos. O método <code>replace</code> só aceita o mesmo tipo do segundo campo, sem obrigar os campos a implementar <code>Copy</code> ou <code>Clone</code>.</p>
+      <pre><code data-lang="mikasa">class Pair&lt;A, B&gt; {
+    first: A
+    second: B
+
+    Pair(first: A, second: B) {
+        self.first = first
+        self.second = second
+    }
+
+    void replace(mut self, value: B) {
+        self.second = value
+    }
+}
+
+func main() {
+    mut pair = Pair::new(7, &quot;before&quot;.to_string())
+    pair.replace(&quot;after&quot;.to_string())
+    println(pair.second)
+}</code></pre>
+      <p>A saída é <code>after</code>. Trocar a string por <code>false</code> é um erro de tipo. Limites de traits (como <code>A: Clone</code>), parâmetros constantes e lifetimes não são aceitos no cabeçalho de classes com construtores e métodos inline. Veja o <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/generic-class.mika">exemplo genérico</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

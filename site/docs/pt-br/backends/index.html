@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Escolha um backend na documentação do Mikasa.">
+  <title>Escolha um backend | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/backends/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/backends/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/backends/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/backends/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/" aria-current="page">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Escolha um backend</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#comparison">Compare as opções</a> <a href="#run-and-build">Execute e compile</a> <a href="#limits">Limites do compilador nativo</a></nav><h2 id="comparison">Compare as opções</h2><p>O backend Rust gera código para Cargo e integração nativa com Rust. A VM Astra interpreta o programa ou executa um arquivo portátil .ast. O compilador Astra AOT gera executáveis independentes ELF ou PE para x86-64.</p><p>Para programas de terminal, mikasa build normalmente grava Rust em dist/rust/. mikasa run compila e executa com Cargo; mikasa build --target solicita um alvo específico. Um .ast precisa do Astra para rodar; um binário nativo roda diretamente no sistema de destino.</p>
+<h2 id="run-and-build">Execute e compile</h2><p>Para executar na VM, use astra run. Para um projeto com properties.kson e Cargo instalado, mikasa run usa o backend Rust. Na compilação nativa, escolha um arquivo de saída novo e execute-o em um sistema compatível.</p><pre><code data-lang="shell">astra run main.mika
+astra build main.mika -o hello.ast
+astra run hello.ast</code></pre>
+<pre><code data-lang="shell">astra check --native --target linux-x86_64 main.mika
+astra build --native --target linux-x86_64 main.mika -o hello
+./hello</code></pre>
+<pre><code data-lang="shell">astra build --native --target windows-x86_64 main.mika -o hello.exe
+.\hello.exe</code></pre>
+<h2 id="limits">Limites do compilador nativo</h2><p>O subconjunto aceita inteiros verificados, booleanos, literais UTF-8, chamadas diretas, controle de fluxo e saída textual. Não oferece as APIs de rede e arquivos da VM nem integração Rust/Cargo. Emitir o executável não requer linker externo.</p><p>O verificador nativo também trata refinamentos por intervalo inteiro, empréstimos locais simples e efeitos de E/S. Isso não equivale ao verificador completo de empréstimos do Rust, a propriedade geral de heap nem a uma sandbox.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/tree/main/crates/astra-vm#compilação-nativa-experimental">astra vm#compilação nativa experimental</a></li></ul></article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

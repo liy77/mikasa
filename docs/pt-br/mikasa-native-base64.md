@@ -1,0 +1,76 @@
+# Base64 nativo freestanding
+
+[English](../en/mikasa-native-base64.md)
+
+A biblioteca Mikasa em `std/native/base64.mika` codifica e decodifica bytes
+sem interpretar UTF-8. Em Linux x86-64, o Astra emite diretamente um ELF
+que não requer VM, Rust, Cargo, linker do sistema ou outro `base64` em
+tempo de execução. O próprio comando de compilação também não chama
+rustc ou Cargo:
+
+```sh
+astra build --native --target linux-x86_64 examples/native/base64.mika -o mika-base64
+./mika-base64 arquivo.bin > arquivo.b64
+./mika-base64 --decode arquivo.b64 > restaurado.bin
+cmp arquivo.bin restaurado.bin
+```
+
+Sem arquivo, ou com `-`, lê stdin. Aceita `-d`/`--decode`,
+`-e`/`--encode` e `--` para encerrar a leitura de opções. A saída
+codificada é Base64 canônico RFC 4648, com alfabeto padrão, padding
+quando exigido e sem quebra de linha. A decodificação rejeita espaços,
+quebras de linha, caracteres URL-safe, padding incorreto, bits finais
+diferentes de zero e bytes após padding. Status: 0 sucesso, 1 Base64
+inválido, 2 erro de uso ou I/O. Em um fluxo inválido, blocos válidos
+anteriores podem já ter chegado a stdout: descarte a saída se o status
+não for zero. Base64 não é criptografia.
+
+O módulo é incluído no Astra. Importe as funções de um programa nativo:
+
+```mika
+import { base64_encode_stream, base64_decode_stream } from native_base64
+```
+
+As funções `base64_encode_stream()` e `base64_decode_stream()` leem a
+entrada nativa atual e escrevem em stdout; só a segunda retorna
+`bool` (validade). O chamador escolhe stdin ou abre o arquivo antes.
+Durante a chamada, o módulo reserva os bytes `0..152920` e
+`160000..160256` do banco nativo. Processa blocos de até 64 KiB e
+preserva a parte incompleta de um grupo entre leituras curtas. Não
+carrega o arquivo inteiro na memória.
+
+## Verificação e tempo
+
+```sh
+cargo test --locked -p astra-vm --test native_base64
+taskset -c 8 bash examples/native/bench-base64.sh ./mika-base64
+```
+
+O teste usa o Astra real para gerar o ELF e roda o resultado sem `PATH`,
+incluindo vetores RFC 4648, entradas binárias, fronteiras de bloco,
+pipes com leituras curtas e rejeição de padding não canônico. O script
+de benchmark verifica a igualdade byte a byte com GNU coreutils e
+mede os executáveis já compilados, incluindo I/O e inicialização do
+processo. GNU `base64` só é usado como referência no teste externo.
+
+Linux x86-64, AMD EPYC 9V74, CPU lógica 8, GNU coreutils 9.7. Mediana
+(intervalo), sete amostras após aquecimento, entrada binária de 16 MiB:
+
+| Operação | Mikasa nativo | GNU coreutils |
+| --- | ---: | ---: |
+| Codificar | 50,24 ms (49,78–68,68) | 11,40 ms (11,33–12,52) |
+| Decodificar | 64,29 ms (62,09–75,56) | 25,91 ms (23,48–26,38) |
+
+Neste teste o GNU foi mais rápido nas duas operações. O ganho entregue
+aqui é independência de runtime, processamento em fluxo e validação
+canônica, não liderança de desempenho.
+
+### Caminho rápido do decodificador
+
+A checagem combinada de quatro sextetos aceita o grupo comum de uma vez;
+grupos com padding ou bytes inválidos seguem a validação estrita. Em uma
+rodada pareada com 32 MiB binários e 11 amostras alternadas após três
+aquecimentos no mesmo host, a mediana da decodificação caiu de
+**115,89 ms para 105,05 ms** (−9,4%). Intervalos: 113,86–162,27 ms antes,
+103,21–115,96 ms depois. A codificação não foi alterada. A saída das duas
+versões foi conferida contra o GNU coreutils antes da medição.

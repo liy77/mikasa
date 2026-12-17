@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Medições de desempenho na documentação do Mikasa.">
+  <title>Medições de desempenho | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/benchmarks/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/benchmarks/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/benchmarks/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/benchmarks/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/" aria-current="page">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Medições de desempenho</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#ordinary-c">Comparação com C comum</a> <a href="#checked">Compilação e execução com verificações</a> <a href="#jit">JIT: execução interna e processo completo</a> <a href="#reproduce">Reproduza as medições</a></nav><h2 id="ordinary-c">Comparação com C comum</h2><p>Em seis cargas inteiras, Astra AOT levou de 8,6% a 38,3% menos tempo em cinco. O percurso do vetor ficou praticamente empatado. Cada comparação usa a mediana de 12 execuções após três aquecimentos.</p><p>A economia de tempo é (tempo da referência − tempo do Mikasa) / tempo da referência × 100, calculada com medianas não arredondadas. Valores negativos indicam que Mikasa demorou mais. As barras usam a mesma escala de 90 ms e partem de zero. Os dois programas receberam entradas idênticas dentro de limites seguros para a aritmética do C. A medição inclui iniciar e executar o programa, mas não compilá-lo.</p>
+<div class="table-scroll"><table class="bar-table"><caption>Duração do processo · mediana, ms</caption><thead><tr><th scope="col">Carga</th><th scope="col">Mikasa AOT</th><th scope="col">C · GCC -O3</th></tr></thead><tbody>
+<tr><th scope="row">Recorrência</th><td>35.50<span aria-hidden="true" class="bar-track"><i class="bar-mikasa" style="width:39.44%"></i></span></td><td>38.83<span aria-hidden="true" class="bar-track"><i class="bar-c" style="width:43.14%"></i></span><span class="bench-delta">8.6%</span></td></tr>
+<tr><th scope="row">Adição e subtração</th><td>5.37<span aria-hidden="true" class="bar-track"><i class="bar-mikasa" style="width:5.97%"></i></span></td><td>8.70<span aria-hidden="true" class="bar-track"><i class="bar-c" style="width:9.67%"></i></span><span class="bench-delta">38.3%</span></td></tr>
+<tr><th scope="row">Desvios</th><td>66.61<span aria-hidden="true" class="bar-track"><i class="bar-mikasa" style="width:74.01%"></i></span></td><td>80.76<span aria-hidden="true" class="bar-track"><i class="bar-c" style="width:89.73%"></i></span><span class="bench-delta">17.5%</span></td></tr>
+<tr><th scope="row">Chamadas de função</th><td>63.19<span aria-hidden="true" class="bar-track"><i class="bar-mikasa" style="width:70.21%"></i></span></td><td>80.44<span aria-hidden="true" class="bar-track"><i class="bar-c" style="width:89.38%"></i></span><span class="bench-delta">21.4%</span></td></tr>
+<tr><th scope="row">Resto com sinal</th><td>34.25<span aria-hidden="true" class="bar-track"><i class="bar-mikasa" style="width:38.06%"></i></span></td><td>41.05<span aria-hidden="true" class="bar-track"><i class="bar-c" style="width:45.61%"></i></span><span class="bench-delta">16.6%</span></td></tr>
+<tr><th scope="row">Percurso de vetor</th><td>15.67<span aria-hidden="true" class="bar-track"><i class="bar-mikasa" style="width:17.41%"></i></span></td><td>15.87<span aria-hidden="true" class="bar-track"><i class="bar-c" style="width:17.63%"></i></span><span class="bench-delta">1.3%</span></td></tr>
+</tbody></table></div><h2 id="checked">Compilação e execução com verificações</h2><p>Nesta série, Rust e C23 também verificaram erros aritméticos. Para compilar 512 funções, Mikasa levou 4,18 ms, Rust 70,55 ms e C23 57,44 ms. Essa carga mede somente a compilação.</p><p>O teste conferiu as saídas e cinco casos de erro aritmético. A compilação vai do código-fonte ao executável pronto, não inclui a construção do compilador. No percurso do vetor, as três medianas de execução diferiram em no máximo 0,30 ms.</p>
+<div class="table-scroll"><table class="results"><caption>Compilação · mediana (p90), ms</caption><thead><tr><th scope="col">Carga</th><th scope="col">Mikasa</th><th scope="col">Rust</th><th scope="col">C23</th></tr></thead><tbody>
+<tr><th scope="row">Recorrência</th><td>1.26 <small>(1.38)</small></td><td>47.23 <small>(49.35)</small><span class="bench-delta">97.3%</span></td><td>26.76 <small>(28.24)</small><span class="bench-delta">95.3%</span></td></tr>
+<tr><th scope="row">Adição e subtração</th><td>1.30 <small>(2.81)</small></td><td>48.11 <small>(51.64)</small><span class="bench-delta">97.3%</span></td><td>26.72 <small>(28.78)</small><span class="bench-delta">95.1%</span></td></tr>
+<tr><th scope="row">Desvios</th><td>1.29 <small>(1.45)</small></td><td>50.71 <small>(56.54)</small><span class="bench-delta">97.5%</span></td><td>30.45 <small>(32.81)</small><span class="bench-delta">95.8%</span></td></tr>
+<tr><th scope="row">Chamadas de função</th><td>1.48 <small>(1.79)</small></td><td>56.90 <small>(65.36)</small><span class="bench-delta">97.4%</span></td><td>30.36 <small>(39.96)</small><span class="bench-delta">95.1%</span></td></tr>
+<tr><th scope="row">Resto com sinal</th><td>1.31 <small>(1.55)</small></td><td>59.63 <small>(126.80)</small><span class="bench-delta">97.8%</span></td><td>28.99 <small>(30.78)</small><span class="bench-delta">95.5%</span></td></tr>
+<tr><th scope="row">Percurso de vetor</th><td>1.36 <small>(1.51)</small></td><td>61.99 <small>(65.19)</small><span class="bench-delta">97.8%</span></td><td>34.26 <small>(35.48)</small><span class="bench-delta">96.0%</span></td></tr>
+<tr><th scope="row">512 funções</th><td>4.18 <small>(4.46)</small></td><td>70.55 <small>(75.62)</small><span class="bench-delta">94.1%</span></td><td>57.44 <small>(63.59)</small><span class="bench-delta">92.7%</span></td></tr>
+</tbody></table></div><div class="table-scroll"><table class="results"><caption>Execução · mediana (p90), ms</caption><thead><tr><th scope="col">Carga</th><th scope="col">Mikasa</th><th scope="col">Rust</th><th scope="col">C23</th></tr></thead><tbody>
+<tr><th scope="row">Recorrência</th><td>35.30 <small>(37.41)</small></td><td>38.50 <small>(40.38)</small><span class="bench-delta">8.3%</span></td><td>38.53 <small>(38.94)</small><span class="bench-delta">8.4%</span></td></tr>
+<tr><th scope="row">Adição e subtração</th><td>5.34 <small>(5.47)</small></td><td>8.99 <small>(9.09)</small><span class="bench-delta">40.6%</span></td><td>8.57 <small>(8.69)</small><span class="bench-delta">37.7%</span></td></tr>
+<tr><th scope="row">Desvios</th><td>67.31 <small>(76.03)</small></td><td>81.32 <small>(84.03)</small><span class="bench-delta">17.2%</span></td><td>81.43 <small>(93.94)</small><span class="bench-delta">17.3%</span></td></tr>
+<tr><th scope="row">Chamadas de função</th><td>60.90 <small>(64.76)</small></td><td>83.60 <small>(90.51)</small><span class="bench-delta">27.2%</span></td><td>77.27 <small>(82.38)</small><span class="bench-delta">21.2%</span></td></tr>
+<tr><th scope="row">Resto com sinal</th><td>32.74 <small>(33.70)</small></td><td>41.80 <small>(46.10)</small><span class="bench-delta">21.7%</span></td><td>41.50 <small>(44.15)</small><span class="bench-delta">21.1%</span></td></tr>
+<tr><th scope="row">Percurso de vetor</th><td>15.97 <small>(19.48)</small></td><td>15.92 <small>(19.96)</small><span class="bench-delta">−0.3%</span></td><td>16.21 <small>(20.21)</small><span class="bench-delta">1.5%</span></td></tr>
+</tbody></table></div><h2 id="jit">JIT: execução interna e processo completo</h2><p>Na recorrência, o tempo interno caiu de 46,90 para 21,71 ms. O resultado não vale para todas as cargas; incluir a preparação altera a comparação.</p><p>A recorrência melhorou nos 20 pares alternados (redução mediana de 53,63%), mas adição/subtração passou de 11,84 para 12,12 ms. Em 11 amostras independentes incluindo inicialização, o JIT levou 25,12 ms e o AOT já compilado 36,60 ms. Isso não demonstra vantagem geral do JIT.</p>
+<h2 id="reproduce">Reproduza as medições</h2><p>Ambiente: Linux x86-64, AMD EPYC 9V45, CPU lógica 2, Rust 1.100.1 e GCC 14.2.0. Use a revisão AOT 798b673 e JIT c79896d com o recurso jit. Pequenas diferenças em uma máquina compartilhada não estabelecem vantagem.</p><pre><code data-lang="shell">taskset -c 2 bash scripts/bench_astra_rust_c.sh /path/to/astra-aot
+taskset -c 2 bash scripts/bench_astra_rust_c.sh --compare-bounded /path/to/astra-aot
+taskset -c 2 bash scripts/bench_astra_jit.sh /path/to/astra-jit</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-bounded.txt">native speed follow bounded.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-checked.txt">native speed follow checked.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/jit-speed-follow-paired.txt">jit speed follow paired.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/jit-speed-follow-vs-aot.txt">jit speed follow vs aot.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/astra-benchmark-speed-follow.md">astra benchmark speed follow.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/scripts/bench_astra_rust_c.sh">bench astra rust c.sh</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-paired.txt">native speed follow paired.txt</a></li></ul></article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

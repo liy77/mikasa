@@ -1,0 +1,19 @@
+# Shared slices in Astra
+
+[Português (Brasil)](../pt-br/astra-slices.md)
+
+`parte = &valores[inicio..fim]` borrows a range from a local `Vec<int>` or `Vec<bool>` owner without allocating a vector or copying elements. The start is inclusive and the end exclusive: `[2..2]` is empty. The bounds are evaluated once and checked at creation, even if the slice is never read. An index must be within the **slice**, not just the vector. Astra accepts integer indices; index variables in generated Rust must be compatible with `usize`.
+
+Use `parte[i]`, `parte.len()`, or `parte.is_empty()`. The shared borrow prevents modifying, moving, or dropping the vector while the slice is still in use. After its last use, the vector can be modified again. Mutable slices, nested slices, and slices stored in fields or vectors are not supported.
+
+A projection can return a slice of **one borrowed vector** and take bounds as integer parameters:
+
+```mikasa
+func<'a> meio(v: &'a Vec<int>, inicio: usize, fim: usize) -> &'a [int] {
+    return &v[inicio..fim]
+}
+```
+
+In this subset the body must consist of that single return, with integer literals or integer parameter names as bounds. Arguments are evaluated exactly once, left to right, even if a parameter occurs twice in the range. The slice must retain the vector's lifetime and element type. Use the result directly in a local declaration, such as `parte = meio(&valores, 1, 3)`. Astra verifies the origin in the body and inserts the projection at the call site. Access still uses the same owner and ordinary borrow and bounds checks. There is no general ABI for returned references.
+
+Example: [borrowed_slices.mika](../../examples/mikasa/borrowed_slices.mika).

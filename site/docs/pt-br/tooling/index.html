@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Ferramentas de desenvolvimento na documentação do Mikasa.">
+  <title>Ferramentas de desenvolvimento | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/tooling/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/tooling/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/tooling/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/tooling/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/" aria-current="page">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Ferramentas de desenvolvimento</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#project-defaults">Configure o projeto</a> <a href="#checks">Formate e verifique</a> <a href="#watch">Acompanhe alterações</a> <a href="#virtual-tests">Teste com arquivos e relógio virtuais</a> <a href="#editor">Configure o editor</a></nav><h2 id="project-defaults">Configure o projeto</h2><p>mikasa config init cria um mikasa.toml opcional. Ele não substitui o manifesto properties.kson do transpilador Rust. Argumentos explícitos prevalecem; os caminhos são relativos ao arquivo de configuração.</p><pre><code data-lang="toml">[project]
+entry = "main.mika"
+
+[build]
+output_dir = "dist"
+
+[astra]
+watch_interval_ms = 250</code></pre>
+<pre><code data-lang="shell">mikasa config
+mikasa doctor
+mikasa run
+mikasa check
+astra run
+astra build
+astra native
+astra targets</code></pre>
+<h2 id="checks">Formate e verifique</h2><p>mikasa check relata diagnósticos sem compilar por padrão. Use --deny-warnings na integração contínua. Para verificar tipos e empréstimos via Cargo, use --no-miri.</p><pre><code data-lang="shell">mikasa format --check main.mika
+mikasa format --stdout main.mika
+mikasa check main.mika
+astra check --native main.mika</code></pre>
+<h2 id="watch">Acompanhe alterações</h2><p>astra watch verifica o subconjunto nativo e reaproveita resultados durante a sessão. Alterar uma assinatura ou importação pode invalidar outras funções. O comando não grava executáveis nem mantém cache entre sessões.</p><pre><code data-lang="shell">astra watch main.mika
+astra watch main.mika --once --target linux-x86_64</code></pre>
+<h2 id="virtual-tests">Teste com arquivos e relógio virtuais</h2><p>Execute o exemplo da raiz do repositório. As gravações ficam em memória; arquivos ausentes não são procurados no sistema real. sleep_ms avança o relógio virtual sem esperar.</p><p>Os arquivos indicados em --file alimentam caminhos virtuais. Alterações não atingem os arquivos de origem. Use --time-ms para fixar a hora inicial e repetir os cenários independentemente do relógio real.</p><pre><code data-lang="shell">astra test examples/mikasa/dev-tools/services.mika --time-ms 1700000000000 --file input.txt=examples/mikasa/dev-tools/input.txt</code></pre>
+<h2 id="editor">Configure o editor</h2><p>Coloque mikasa-lsp no PATH ou defina mikasa.serverPath no VS Code. O servidor oferece diagnósticos, navegação, sugestões, realce e formatação. Para marcação de interface, use a extensão MUI.</p><p>Para montar a extensão localmente, abra editors/vscode, execute npm install e npm run compile e pressione F5 no VS Code.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project cli.md</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/editors/vscode">vscode</a></li></ul></article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

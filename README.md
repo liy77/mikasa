@@ -8,6 +8,8 @@ package it for the VM, or compile a supported subset directly to machine code.
 
 [Language guide](https://liy77.github.io/mikasa/docs/language/) · [Guia em português](https://liy77.github.io/mikasa/docs/pt-br/) · [Benchmarks](#benchmarks) · [Agent skills](./skills/)
 
+Repository documentation: [English](./docs/en/) · [Português (Brasil)](./docs/pt-br/).
+
 ## Install
 
 Download the `mikasa` and `astra` binaries for your OS from
@@ -178,6 +180,11 @@ taskset -c 2 bash scripts/bench_astra_jit.sh /path/to/jit-after
 [Raw timings](./docs/benchmarks/)
 
 ## Language and tools
+
+- **Classes in Rust output.** [Classes](./docs/en/classes.md) group fields,
+  constructors, and methods, including inline methods on classes with plain
+  type parameters. Use the Rust transpiler with Cargo; this is not an Astra
+  native feature.
 
 - **Program syntax.** Use functions, local variables, interpolation,
   pattern matching, and optional chaining. When you only need to repeat a

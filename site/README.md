@@ -14,7 +14,7 @@ are relative to the project site, so the same pages also work in a preview.
 Requires Node.js 20+; no packages or accounts are needed.
 
 ```sh
-node --test site/build.test.mjs site/highlight.test.mjs site/theme.test.mjs
+node --test site/*.test.mjs
 node site/build.mjs --check
 node site/build.mjs --out site/dist
 ```

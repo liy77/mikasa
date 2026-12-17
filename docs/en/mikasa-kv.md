@@ -1,0 +1,43 @@
+# `kv`: local key/value storage
+
+[Português (Brasil)](../pt-br/mikasa-kv.md)
+
+The `kv` module is an embedded persistent database for UTF-8 keys and values. The Astra VM and transpiler-generated Rust use the same implementation, without external database libraries, subprocesses, a shell or custom `unsafe` code. It is not SQLite, does not implement SQL and is not a server. The freestanding native backend and the Mikasa JIT do not yet offer this disk API.
+
+```mika
+import { get, put, put_many, compare_exchange, delete } from kv
+
+func main() {
+    put("app.kv", "theme", "dark").unwrap()
+    println(get("app.kv", "theme").unwrap().unwrap())
+    println(compare_exchange("app.kv", "theme", "dark", "light").unwrap())
+    put_many("app.kv", [("lang".to_string(), "pt-BR".to_string()),
+                        ("region".to_string(), "BR".to_string())]).unwrap()
+    println(delete("app.kv", "region").unwrap().unwrap())
+}
+```
+
+| API | Return value |
+| --- | --- |
+| `get(path, key)` | `Result<Option<String>, String>`; `None` if absent |
+| `put(path, key, value)` | `Result<Option<String>, String>`; previous value |
+| `delete(path, key)` | `Result<Option<String>, String>`; removed value |
+| `compare_exchange(path, key, expected, value)` | `Result<bool, String>`; atomically changes the value if it exists and matches |
+| `put_many(path, entries)` | `Result<(), String>`; writes all `(String, String)` tuples in one snapshot; the last tuple for each key wins |
+
+The parent directory must exist. The first write creates the database file. Querying a missing database returns `None` but can create the lock file. In functions with `#[needs(...)]`, these operations require `fs`. In virtual-filesystem test mode, calls to `kv` are rejected rather than silently accessing the host disk.
+
+## Integrity, concurrency and limits
+
+- A persistent advisory lock next to the database (`app.kv.mikasa-kv.lock`) coordinates readers and writers using the library. The lock is released when the process exits or the descriptor closes. Do not remove or replace the lock file during use. Use a single path per database, without hard-link aliases, in a trusted directory on a local filesystem supporting locks and atomic replacement. Do not mix in external writers.
+- A write creates a snapshot in a new file in the same directory, calls `sync_all` and only then replaces the database file using `rename`. On Unix it also syncs the directory. Interruption before replacement leaves the previous version intact and may leave an orphaned temporary file, which is never read as a database. Directory sync failure can be reported after replacement, in which case the new version may already be visible. Durability after power loss depends on the filesystem and device.
+- The binary format is versioned and checksummed to detect accidental errors, not to authenticate data. A malformed file is neither treated as empty nor overwritten. There is no encryption, backup, incremental compaction or automatic format migration.
+- Limits: 16 MiB per snapshot, 100,000 keys, 4 KiB per nonempty key, 1 MiB per value and 16 MiB of data per batch. Each operation reads the snapshot; each change rewrites it. Use `put_many` for small multikey workloads. Generated Rust requires Rust 1.89 or later for standard-library file locks. This release was validated on Linux x86-64.
+
+## Local measurement
+
+```sh
+cargo run --locked --release -p astra-vm --example kv_bench
+```
+
+On Linux with overlay storage, 256 values of 256 bytes each and seven samples after warmup: median **244.92 ms** for 256 separate `put` calls (range 229.25–323.11 ms) versus **1.32 ms** for one `put_many` (range 1.05–3.02 ms). Separate calls perform 256 commits; the batch performs one. This test measures that difference in commit semantics, not general database throughput or production SSD performance.

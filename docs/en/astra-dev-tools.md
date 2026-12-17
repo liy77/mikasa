@@ -1,0 +1,36 @@
+# Editing, testing, and build-time evaluation in Astra
+
+[Português (Brasil)](../pt-br/astra-dev-tools.md)
+
+## Continuous checking
+
+```sh
+astra watch examples/mikasa/capabilities/main.mika
+astra watch examples/mikasa/capabilities/main.mika --once --target linux-x86_64
+```
+
+`watch` checks the native subset. It keeps the session in memory and reuses results for unchanged functions when relevant inputs stay the same. Signature or import-resolution changes can invalidate more functions. It writes no executable or cross-process cache. The backend may still revalidate or regenerate code internally; this is not incremental linking. Use --once for a single check with a success/error exit status and --interval-ms to adjust the polling interval.
+
+## Reproducible CI builds
+
+To verify source integrity and reproduce AOT executables in CI, use [astra lock and astra native --locked](astra-native-lock.md).
+
+## Test files and clock
+
+```sh
+astra test examples/mikasa/dev-tools/services.mika --time-ms 1700000000000 --file input.txt=examples/mikasa/dev-tools/input.txt
+```
+
+Each VM test run gets virtual files and a clock. --file explicitly reads the named local fixture and copies it to the virtual path. Missing virtual files do not fall back to real disk, and changes are discarded afterward. sleep_ms advances virtual time without pausing the host. This mode neither loads Rust/Cargo/Wasm nor delegates to MocidaUI. It is not a general sandbox: do not use astra test to isolate untrusted programs.
+
+## Build-time expressions
+
+```mika
+func int answer() {
+    return comptime(6 * 7)
+}
+```
+
+The compiler evaluates bounded, pure scalar expressions after selecting #[config] and before checking #[needs]. The VM, native emitter, and Rust transpiler share this evaluator. It does not execute user functions, read files, or invoke Cargo. Invalid or over-limit operations fail at build time rather than runtime. This initial implementation is neither full metaprogramming nor a general compiler-time interpreter.
+
+The subset includes i64, booleans, simple UTF-8 strings, checked arithmetic, comparisons, and conditionals. Each expression is limited to 4 KiB, 128 tokens, and 32 nesting levels. Substitution preserves line breaks and, when the value fits the available space, subsequent source byte offsets.
