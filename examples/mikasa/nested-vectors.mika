@@ -1,5 +1,5 @@
 // Each row is owned by exactly one binding or its parent vector.
-func wrap(row: Vec<int>) -> Vec<Vec<int>> {
+func Vec<Vec<int>> wrap(row: Vec<int>) {
     mut rows: Vec<Vec<int>> = []
     rows.push(row)
     return rows

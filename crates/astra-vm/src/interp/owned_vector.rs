@@ -70,16 +70,15 @@ pub(super) fn matches_element(element: &Type, value: &Value) -> bool {
     }
 }
 
-fn operand(value: &Value, ty: Scalar) -> Result<i64, &'static str> {
+fn operand(value: &Value, ty: Scalar, error: &'static str) -> Result<i64, &'static str> {
     match (ty, value) {
         (Scalar::Int, Value::Int(n)) => Ok(*n),
         (Scalar::Bool, Value::Bool(b)) => Ok(i64::from(*b)),
-        (Scalar::Int, _) => Err("vector index or integer operand must be an integer"),
         (ty, _) if ty.is_vec() => tagged(value)
             .filter(|(actual, _)| *actual == ty)
             .map(|(_, key)| key)
-            .ok_or("vector element has the wrong type"),
-        _ => Err("vector element has the wrong type"),
+            .ok_or(error),
+        _ => Err(error),
     }
 }
 
@@ -100,12 +99,24 @@ pub(super) fn call(heap: &mut Heap, op: VecOp, args: &[Value]) -> Result<Value, 
     let (result, a, b) = op
         .signature(Some(ty))
         .map_err(|_| "invalid checked vector operation")?;
+    const INDEX: &str = "vector index must be an integer";
+    const ELEMENT: &str = "vector element has the wrong type";
+    let a_error = if matches!(op, VecOp::Push | VecOp::NestedPush) {
+        ELEMENT
+    } else {
+        INDEX
+    };
+    let b_error = if op == VecOp::ChildGet {
+        INDEX
+    } else {
+        ELEMENT
+    };
     let a = a
         .zip(args.first())
-        .map_or(Ok(0), |(ty, value)| operand(value, ty))?;
+        .map_or(Ok(0), |(ty, value)| operand(value, ty, a_error))?;
     let b = b
         .zip(args.get(1))
-        .map_or(Ok(0), |(ty, value)| operand(value, ty))?;
+        .map_or(Ok(0), |(ty, value)| operand(value, ty, b_error))?;
     let word = heap.run(op as i32, id, a, b)?;
     Ok(match result {
         Scalar::Int => Value::Int(word),

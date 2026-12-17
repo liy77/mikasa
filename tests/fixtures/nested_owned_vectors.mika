@@ -1,0 +1,38 @@
+// Common source shared by the checked VM, direct native, JIT and Rust tests.
+func Vec<Vec<int>> attach(rows: Vec<Vec<int>>, row: Vec<int>) {
+    mut owned = rows
+    owned.push(row)
+    return owned
+}
+
+func main() {
+    mut grid: Vec<Vec<int>> = Vec::new()
+    first: Vec<int> = [1, 2]
+    second: Vec<int> = [3]
+    third: Vec<int> = [4, 5, 6]
+    grid.push(first)
+    grid.push(second)
+    grid = attach(grid, third)
+    println(grid[0][1])
+    println(grid[2].len())
+
+    replacement: Vec<int> = [8, 9]
+    grid[1] = replacement
+    recovered = grid.swap_remove(1)
+    println(recovered[0])
+    println(grid[1][2])
+    grid.truncate(1)
+    grid.pop()
+    println(grid.is_empty())
+
+    grid.push(recovered)
+    row = grid.pop().unwrap()
+    println(row[1])
+    println(grid.len())
+
+    mut switches: Vec<Vec<bool>> = Vec::new()
+    flags: Vec<bool> = [false, true]
+    switches.push(flags)
+    popped = switches.pop().unwrap()
+    println(popped[1])
+}
