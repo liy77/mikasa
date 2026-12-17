@@ -118,6 +118,10 @@ fn unix_paths_are_lossless_and_du_deduplicates_hard_links_without_following_syml
 
     let tree = Tree::new();
     let root = tree.file("report/original", 12345);
+    // macOS filesystems can reject invalid UTF-8; still exercise embedded newlines there.
+    #[cfg(target_os = "macos")]
+    let raw_name = std::ffi::OsStr::new("raw-valid\nfile");
+    #[cfg(not(target_os = "macos"))]
     let raw_name = std::ffi::OsStr::from_bytes(b"raw-\xff\nfile");
     tree.file(Path::new("report").join(raw_name), 17);
     fs::hard_link(&root, tree.0.join("report/hard-link")).unwrap();
@@ -126,7 +130,10 @@ fn unix_paths_are_lossless_and_du_deduplicates_hard_links_without_following_syml
 
     let out = tree.run(&["fd", "-0", "raw-", "report"]);
     assert!(out.status.success());
-    assert_eq!(out.stdout, b"report/raw-\xff\nfile\0");
+    assert_eq!(
+        out.stdout,
+        [b"report/".as_slice(), raw_name.as_bytes(), b"\0"].concat()
+    );
     assert_eq!(text(tree.run(&["fd", "symlink", "report"])), "");
     assert_eq!(text(tree.run(&["du", "report"])), "12362\treport\n");
     assert_eq!(

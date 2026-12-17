@@ -479,7 +479,8 @@ fn utf8_buffer_is_atomic_at_the_byte_limit() {
             include_str!("../../../tests/fixtures/utf8_buffer_main.mika")
         ),
     );
-    let expected = include_bytes!("../../../tests/fixtures/utf8_buffer.expected");
+    let golden = include_str!("../../../tests/fixtures/utf8_buffer.expected").replace("\r\n", "\n");
+    let expected = golden.as_bytes();
     let exe = d.native(&src);
     let out = Command::new(exe).output().unwrap();
     success(&out);

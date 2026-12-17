@@ -39,6 +39,13 @@ fn astra(args: &[&str], source: &Path) -> Output {
         .unwrap()
 }
 
+// Check both output targets even on hosts that cannot run either format.
+const OWNERSHIP_CHECKS: &[&[&str]] = &[
+    &["check", "--native", "--target", "linux-x86_64"],
+    &["check", "--native", "--target", "windows-x86_64"],
+    &["run", "--owned"],
+];
+
 fn ok(output: Output) -> Vec<u8> {
     assert!(
         output.status.success(),
@@ -138,8 +145,8 @@ func transfer2(a: Vec<int>, b: Vec<int>) { println(a[0], b[0]) }
     ];
     for (body, why) in cases {
         let input = Scratch::new(&format!("{helpers}\nfunc main() {{ {body} }}"));
-        for args in [["check", "--native"], ["run", "--owned"]] {
-            let out = astra(&args, &input.0);
+        for &args in OWNERSHIP_CHECKS {
+            let out = astra(args, &input.0);
             let error = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success(), "{body}");
             assert!(error.contains(why), "{body}: {error}");
@@ -247,8 +254,8 @@ func int together(a: &Vec<int>, b: &Vec<int>) { return a[0] + b[0] }
     ];
     for (body, why) in cases {
         let source = Scratch::new(&format!("{definitions}\n{body}"));
-        for args in [["check", "--native"], ["run", "--owned"]] {
-            let out = astra(&args, &source.0);
+        for &args in OWNERSHIP_CHECKS {
+            let out = astra(args, &source.0);
             let error = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success(), "{body}");
             assert!(error.contains(why), "{body}: {error}");
@@ -335,8 +342,8 @@ func taking(v: &mut Vec<int>, other: Vec<int>) { v.push(other[0]) }
     ];
     for (body, why) in cases {
         let source = Scratch::new(&format!("{helpers}\n{body}"));
-        for args in [["check", "--native"], ["run", "--owned"]] {
-            let out = astra(&args, &source.0);
+        for &args in OWNERSHIP_CHECKS {
+            let out = astra(args, &source.0);
             let error = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success(), "{body}");
             assert!(error.contains(why), "{body}: {error}");

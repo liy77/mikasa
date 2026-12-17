@@ -129,6 +129,7 @@ fn rejected(source: &str, diagnostic: &str) {
 
 #[test]
 fn nested_records_check_identity_types_and_paths() {
+    let fixture = NESTED.replace("\r\n", "\n");
     for (from, to, diagnostic) in [
         (
             "near: Point { x:",
@@ -162,9 +163,10 @@ fn nested_records_check_identity_types_and_paths() {
         ),
         ("far: Point\n", "far: Scene\n", "recursive checked record"),
     ] {
+        assert!(fixture.contains(from), "missing mutation target: {from:?}");
         let src = format!(
             "struct Other {{ x: int, y: int }}\nenum Event {{ Sleep }}\n{}",
-            NESTED.replace(from, to)
+            fixture.replace(from, to)
         );
         rejected(&src, diagnostic);
     }

@@ -115,6 +115,6 @@ fn owned_utf8_buffer_generated_rust_matches_checked_backends() {
         String::from_utf8(result.stdout)
             .unwrap()
             .replace("\r\n", "\n"),
-        include_str!("fixtures/utf8_buffer.expected")
+        include_str!("fixtures/utf8_buffer.expected").replace("\r\n", "\n")
     );
 }
