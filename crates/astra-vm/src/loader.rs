@@ -990,7 +990,7 @@ fn generic_exports(items: &[Item]) -> Vec<String> {
     items
         .iter()
         .filter_map(|item| {
-            if let Item::GenericFunction { name, .. } = item {
+            if let Item::GenericFunction { name, .. } | Item::TypeAlias { name, .. } = item {
                 Some(name.clone())
             } else {
                 None

@@ -86,6 +86,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
         match item {
             Item::Function { name, .. }
             | Item::GenericFunction { name, .. }
+            | Item::TypeAlias { name, .. }
             | Item::Struct { name, .. }
             | Item::Class { name, .. }
             | Item::Enum { name, .. }

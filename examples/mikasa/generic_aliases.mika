@@ -1,0 +1,18 @@
+// Shared across the Astra VM, checked heap, JIT, and Rust transpiler.
+type Buffer<T> = Vec<T>
+type Word<T> = T
+
+func<T> Word<T> id(value: T) {
+    return value
+}
+
+func<T> usize count(value: T) {
+    mut values: Buffer<T> = Vec::new()
+    values.push(value)
+    return values.len()
+}
+
+func main() {
+    println(id::<Word<int>>(42))
+    println(count::<bool>(true))
+}

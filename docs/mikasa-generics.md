@@ -43,3 +43,30 @@ astra build --native examples/mikasa/generics.mika -o ./generics
 astra jit examples/mikasa/generics.mika
 mikasa build examples/mikasa/generics.mika
 ```
+
+## Aliases genéricos e vetores
+
+Um alias cria outro nome para o mesmo tipo, sem cópia ou conversão:
+
+```mikasa
+type Buffer<T> = Vec<T>
+type Word<T> = T
+type Entry<T> = (T, bool)
+type Table<T> = Vec<Entry<T>>
+```
+
+O Astra resolve esses aliases antes de conferir ownership. A disponibilidade
+das operações vem do tipo concreto: `Buffer<int>` tem as operações de
+`Vec<int>`, e `Table<int>` corresponde ao vetor local de pares suportado pelo
+backend verificado. Um alias não adiciona uma representação nova ao heap.
+Declarações cíclicas ou com aridade incorreta recebem um erro.
+
+Agora uma chamada genérica também pode usar `Vec<int>` ou `Vec<bool>` como
+argumento de tipo, inclusive sob um alias transparente. Quando a
+especialização recebe ou devolve um vetor no backend verificado, o vetor é
+movido pelo mesmo ABI de um vetor concreto. Uma variável movida não pode
+ser lida depois. A VM sem `--owned` mantém suas regras dinâmicas anteriores.
+
+Veja o exemplo executável [generic_aliases.mika](../examples/mikasa/generic_aliases.mika).
+Inferência geral, traits e structs genéricas continuam fora do subconjunto
+compartilhado; um alias transparente não é um novo tipo nominal.

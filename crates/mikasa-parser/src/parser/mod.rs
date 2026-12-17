@@ -1233,6 +1233,81 @@ impl Parser {
         None
     }
 
+    fn parse_alias_item(&mut self) -> Consumed {
+        if self.value() != "type" || self.chain_delim_depth != 0 || self.result.is_function {
+            return Consumed::consume(0);
+        }
+        let start = self.current;
+        let Some(name) = self
+            .select(start + 1)
+            .filter(|t| {
+                let mut chars = t.value.chars();
+                chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                    && chars.all(|c| c.is_alphanumeric() || c == '_')
+            })
+            .map(|t| t.value.clone())
+        else {
+            return Consumed::consume(0);
+        };
+        let mut eq = start + 2;
+        let mut parameters = String::new();
+        if self.select(eq).is_some_and(|t| t.value == "<") {
+            let Some(close) = type_args::end(&self.tokens, eq + 1) else {
+                return Consumed::consume(0);
+            };
+            parameters.extend(self.tokens[eq..=close].iter().map(|t| t.value.as_str()));
+            eq = close + 1;
+        }
+        if !self.select(eq).is_some_and(|t| t.value == "=") {
+            return Consumed::consume(0);
+        }
+        let mut raw = String::new();
+        let mut end = eq + 1;
+        let mut depth = 0usize;
+        while let Some(token) = self.select(end) {
+            let value = token.value.as_str();
+            if depth == 0
+                && (matches!(value, ";" | "}")
+                    || matches!(token.kind, TokenKind::Newline | TokenKind::Eof))
+            {
+                break;
+            }
+            match value {
+                "<" | "(" | "[" | "{" => depth += 1,
+                ">" | ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                ">>" => depth = depth.saturating_sub(2),
+                _ => {}
+            }
+            raw.push_str(value);
+            if matches!(value, "mut" | "dyn" | "impl") || token.kind == TokenKind::Lifetime {
+                raw.push(' ');
+            }
+            end += 1;
+        }
+        if raw.is_empty() || depth != 0 {
+            return Consumed::consume(0);
+        }
+        if self
+            .select(end)
+            .is_some_and(|t| t.value == ";" || t.kind == TokenKind::Newline)
+        {
+            end += 1;
+        }
+        let visibility = if std::mem::take(&mut self.pending_pub) {
+            "pub "
+        } else {
+            ""
+        };
+        self.append(
+            &format!(
+                "{visibility}type {name}{parameters} = {};\n",
+                convert_type(raw.trim())
+            ),
+            AppendMode::ForceAppend,
+        );
+        Consumed::consume((end - start) as isize)
+    }
+
     pub fn parse_type_declaration(&mut self) -> Consumed {
         let mut consumed = 0;
         if self.kind() == TokenKind::Identifier && self.peek_value() == Some(":".to_string()) {
@@ -1312,6 +1387,8 @@ impl Parser {
                             }
                         }
                     }
+
+                    full_type = convert_type(&full_type);
 
                     // Distinguish a real typed declaration (`count: i32`) from a
                     // struct-literal field (`Vec2 { x: self.x }`), which must
@@ -1547,9 +1624,8 @@ impl Parser {
         // enum, const, …) fall through to the spaced-keyword emit below.
         if token_value == "pub" {
             let item_follows = match self.peek().map(|t| t.value.as_str()) {
-                Some("func") | Some("struct") | Some("class") | Some("actor") | Some("codable") => {
-                    true
-                }
+                Some("func") | Some("struct") | Some("class") | Some("actor") | Some("codable")
+                | Some("type") => true,
                 Some("unsafe") => self
                     .select(self.current + 2)
                     .map(|t| t.value == "func")
@@ -5614,6 +5690,7 @@ impl Parser {
                     | TokenKind::Continue => {
                         self.parse_mut()
                             .or(|| self.parse_var())
+                            .or(|| self.parse_alias_item())
                             .or(|| self.parse_type_declaration())
                             .or(|| self.parse_actor_definition())
                             .or(|| self.parse_class_definition())

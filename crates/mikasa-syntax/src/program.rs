@@ -153,6 +153,13 @@ pub enum Item {
         body: Block,
         span: Span,
     },
+    /// Transparent alias, erased before Astra execution and bytecode emission.
+    TypeAlias {
+        name: String,
+        type_params: Option<String>,
+        value: Type,
+        span: Span,
+    },
 }
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
@@ -310,6 +317,13 @@ impl ItemParser {
                 self.bump();
             }
         }
+        // Astra flattens resolved local imports, so visibility is handled
+        // by the loader; a Rust-compatible module may spell `pub type`.
+        if matches!(self.peek_val(), Some("pub" | "public"))
+            && self.at(self.pos + 1).is_some_and(|t| t.value == "type")
+        {
+            self.bump();
+        }
         let item = match self.peek_val() {
             Some("import") | Some("use") => self.parse_import(),
             Some("func") => self.parse_function(false),
@@ -317,6 +331,7 @@ impl ItemParser {
                 self.bump(); // unsafe
                 self.parse_function(true)
             }
+            Some("type") if self.at(self.pos + 1).is_some_and(is_ident_tok) => self.parse_alias(),
             Some("struct") => self.parse_struct(),
             Some("class") => self.parse_class(),
             Some("impl") => self.parse_impl(),
@@ -586,6 +601,29 @@ impl ItemParser {
         }
         self.eat(")");
         params
+    }
+
+    fn parse_alias(&mut self) -> Option<Item> {
+        let start = self.cur_span();
+        self.bump(); // type
+        let name = self.expect_ident("type alias name");
+        let type_params = (self.peek_val() == Some("<")).then(|| self.collect_balanced_angles());
+        if !self.eat("=") {
+            self.err("expected `=` in type alias");
+            return None;
+        }
+        let value = self.parse_type_until(&[";", "}"]);
+        if value == Type::Unknown {
+            self.err("expected a type on the right of `=`");
+            return None;
+        }
+        self.eat(";");
+        Some(Item::TypeAlias {
+            name,
+            type_params,
+            value,
+            span: Span::merge(start, self.prev_end_span()),
+        })
     }
 
     // --- struct -----------------------------------------------------------

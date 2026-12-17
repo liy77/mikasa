@@ -112,7 +112,7 @@ fn rejects_unsound_specializations_and_unused_unsafe_templates() {
             "explicit type arguments",
         ),
         (
-            "func<T> T id(x: T) { return x }\nprintln(id::<Vec<int>>(1))",
+            "func<T> T id(x: T) { return x }\nprintln(id::<Vec<string>>(1))",
             "unsupported generic argument",
         ),
         (
@@ -241,4 +241,115 @@ fn bounds_the_number_of_generated_instances() {
         String::from_utf8_lossy(&out.stderr).contains("specialization limit"),
         "{out:?}"
     );
+}
+
+#[test]
+fn transparent_aliases_expand_in_parameters_returns_and_owned_vector_locals() {
+    let p = Project::new(
+        r#"
+import { Buffer, Word } from aliases
+type Row<T> = Buffer<T>
+func<T> Word<T> first(value: T) {
+    mut row: Row<T> = Vec::new()
+    row.push(value)
+    return row[0]
+}
+func main() {
+    println(first::<Word<int>>(42))
+    println(first::<Word<bool>>(true))
+}
+"#,
+    );
+    fs::write(
+        p.0.join("aliases.mika"),
+        "type Buffer<T> = Vec<T>\ntype Word<T> = T\n",
+    )
+    .unwrap();
+    let result = p.run(&["run", "main.mika"]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"42\ntrue\n");
+
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    {
+        let owned = p.run(&["run", "--owned", "main.mika"]);
+        assert!(owned.status.success(), "{owned:?}");
+        assert_eq!(owned.stdout, result.stdout);
+        let build = p.run(&["build", "main.mika", "--native", "-o", "program.exe"]);
+        assert!(build.status.success(), "{build:?}");
+        let native = Command::new(p.0.join("program.exe"))
+            .current_dir(&p.0)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(native.stdout, result.stdout);
+    }
+    #[cfg(all(
+        feature = "jit",
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    {
+        let jit = p.run(&["jit", "main.mika"]);
+        assert!(jit.status.success(), "{jit:?}");
+        assert_eq!(jit.stdout, result.stdout);
+    }
+}
+
+#[test]
+fn invalid_type_aliases_fail_closed_before_evaluation() {
+    for (source, detail) in [
+        (
+            "type Left<T> = Right<T>\ntype Right<T> = Vec<Left<T>>\nprintln(1)",
+            "cyclic type alias",
+        ),
+        (
+            "type Row<T> = Vec<T>\nfunc main() { mut values: Row = [] }",
+            "expects 1 arguments",
+        ),
+        (
+            "type Row<T> = int\nprintln(1)",
+            "unused alias type parameter",
+        ),
+        (
+            "type Row<T> = Vec<T>\ntype Row<T> = T\nprintln(1)",
+            "duplicate type alias",
+        ),
+        (
+            "type Vec<T> = T\nprintln(1)",
+            "reserved or duplicate type alias",
+        ),
+    ] {
+        let p = Project::new(source);
+        for out in [
+            p.run(&["run", "main.mika"]),
+            p.run(&["check", "main.mika", "--native", "--target", "linux-x86_64"]),
+        ] {
+            assert!(!out.status.success(), "{source}: {out:?}");
+            assert!(out.stdout.is_empty(), "{source}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(detail),
+                "{source}: {out:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_vector_type_arguments_select_the_real_vm_instances() {
+    let p = Project::new(
+        r#"
+type Buffer<T> = Vec<T>
+func<T> T same(value: T) { return value }
+func main() {
+    ints = same::<Vec<int>>([10, 32])
+    flags = same::<Buffer<bool>>([true, false])
+    println(ints[0] + ints[1])
+    println(flags[0], flags[1])
+}
+"#,
+    );
+    let result = p.run(&["run", "main.mika"]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"42\ntrue false\n");
 }

@@ -1,6 +1,8 @@
-//! Bounded scalar monomorphization for the source loaders and native checker.
+//! Bounded monomorphization for the source loaders and native checker.
 //! No type erasure, host-language fallback or implicit trait dispatch.
 #![forbid(unsafe_code)]
+
+mod types;
 
 use crate::native::StreamOp;
 use mikasa_syntax::{
@@ -15,14 +17,16 @@ const MAX_INSTANCES: usize = 256;
 type Check<T> = Result<T, String>;
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
-enum Scalar {
+enum Ground {
     Int,
     Bool,
     Str,
     Unit,
+    VecInt,
+    VecBool,
 }
 
-impl Scalar {
+impl Ground {
     fn parse(spelling: &str) -> Option<Self> {
         Some(match spelling.trim() {
             "int" | "int64" | "i64" => Self::Int,
@@ -39,6 +43,8 @@ impl Scalar {
             Self::Bool => Type::Bool,
             Self::Str => Type::Str,
             Self::Unit => Type::Unit,
+            Self::VecInt => Type::Vec(Box::new(Type::Int)),
+            Self::VecBool => Type::Vec(Box::new(Type::Bool)),
         }
     }
 
@@ -48,6 +54,8 @@ impl Scalar {
             Self::Bool => "bool",
             Self::Str => "string",
             Self::Unit => "void",
+            Self::VecInt => "Vec<int>",
+            Self::VecBool => "Vec<bool>",
         }
     }
 }
@@ -56,16 +64,39 @@ fn error(span: Span, text: impl std::fmt::Display) -> String {
     format!("generics @ {}..{}: {text}", span.start, span.end)
 }
 
-fn type_list(raw: &str, span: Span) -> Check<impl Iterator<Item = &str>> {
+fn type_list(raw: &str, span: Span) -> Check<Vec<&str>> {
     let list = raw
+        .trim()
         .strip_prefix('<')
         .and_then(|s| s.strip_suffix('>'))
         .ok_or_else(|| error(span, "expected a balanced <...> type list"))?;
     let list = list.trim().strip_suffix(',').unwrap_or(list.trim());
-    if list.is_empty() || list.split(',').any(|s| s.trim().is_empty()) {
+    let mut stack = Vec::new();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (i, c) in list.char_indices() {
+        match c {
+            '<' => stack.push('>'),
+            '(' => stack.push(')'),
+            '[' => stack.push(']'),
+            '>' | ')' | ']' if stack.pop() != Some(c) => {
+                return Err(error(span, "unbalanced generic type argument"))
+            }
+            ',' if stack.is_empty() => {
+                parts.push(list[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if !stack.is_empty() {
+        return Err(error(span, "unbalanced generic type argument"));
+    }
+    parts.push(list[start..].trim());
+    if parts.iter().any(|item| item.is_empty()) {
         return Err(error(span, "empty generic type list or entry"));
     }
-    Ok(list.split(',').map(str::trim))
+    Ok(parts)
 }
 
 fn type_params(raw: &str, span: Span) -> Check<Vec<String>> {
@@ -85,7 +116,7 @@ fn type_params(raw: &str, span: Span) -> Check<Vec<String>> {
                     | "NonNegative"
                     | "IntRange"
             )
-            || Scalar::parse(s).is_some()
+            || Ground::parse(s).is_some()
         {
             return Err(error(
                 span,
@@ -125,11 +156,12 @@ struct Template {
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct Key {
     template: usize,
-    types: Vec<Scalar>,
+    types: Vec<Ground>,
 }
 
 struct State {
     templates: Vec<Template>,
+    aliases: types::Aliases,
     names: HashMap<String, usize>,
     pending: Vec<(Key, String)>,
     seen: HashMap<Key, String>,
@@ -141,11 +173,13 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
     if !program
         .items
         .iter()
-        .any(|item| matches!(item, Item::GenericFunction { .. }))
+        .any(|item| matches!(item, Item::GenericFunction { .. } | Item::TypeAlias { .. }))
     {
         // Generic methods are not silently dropped by the interpreter.
         if program.items.iter().any(nested_generic) {
-            return Err("generic methods are not supported by Astra".into());
+            return Err(
+                "generic methods and nested type aliases are not supported by Astra".into(),
+            );
         }
         return Ok(());
     }
@@ -160,8 +194,20 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
             }
         })
         .collect();
+    let type_names: HashSet<_> = program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Struct { name, .. }
+            | Item::Class { name, .. }
+            | Item::Enum { name, .. }
+            | Item::Trait { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
     let mut state = State {
         templates: Vec::new(),
+        aliases: HashMap::new(),
         names: HashMap::new(),
         pending: Vec::new(),
         seen: HashMap::new(),
@@ -209,13 +255,56 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
                     span,
                 });
             }
+            Item::TypeAlias {
+                name,
+                type_params: raw,
+                value,
+                span,
+            } => {
+                if Ground::parse(&name).is_some()
+                    || matches!(
+                        name.as_str(),
+                        "Vec"
+                            | "Option"
+                            | "Result"
+                            | "Pure"
+                            | "IO"
+                            | "IntRange"
+                            | "Positive"
+                            | "NonNegative"
+                    )
+                    || type_names.contains(&name)
+                    || state.aliases.contains_key(&name)
+                {
+                    return Err(error(
+                        span,
+                        format!("reserved or duplicate type alias {name}"),
+                    ));
+                }
+                let params = raw
+                    .as_deref()
+                    .map(|raw| type_params(raw, span))
+                    .transpose()?
+                    .unwrap_or_default();
+                state.aliases.insert(
+                    name,
+                    types::Alias {
+                        params,
+                        value,
+                        span,
+                    },
+                );
+            }
             _ if nested_generic(&item) => {
-                return Err("generic methods are not supported by Astra".into())
+                return Err(
+                    "generic methods and nested type aliases are not supported by Astra".into(),
+                )
             }
             _ => items.push(item),
         }
     }
 
+    types::validate(&state.aliases)?;
     let mut walk = Walk {
         state: &mut state,
         types: &[],
@@ -232,15 +321,21 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
         let Item::Import { kind, span, .. } = item else {
             continue;
         };
+        let declares =
+            |name: &str| state.names.contains_key(name) || state.aliases.contains_key(name);
         let conflict = match kind {
-            ImportKind::Items(names) => names.iter().find(|name| state.names.contains_key(*name)),
-            ImportKind::Alias(name) if state.names.contains_key(name) => Some(name),
+            ImportKind::Items(names) => names.iter().find(|name| declares(name)),
+            ImportKind::Alias(name) if declares(name) => Some(name),
             _ => None,
         };
         if let Some(name) = conflict {
             return Err(error(
                 *span,
-                format!("import conflicts with generic function {name}"),
+                if state.names.contains_key(name) {
+                    format!("import conflicts with generic function {name}")
+                } else {
+                    format!("import conflicts with type alias {name}")
+                },
             ));
         }
     }
@@ -278,7 +373,10 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
             span,
             ..
         } = state.templates[key.template].clone();
-        let types: Vec<_> = variables.into_iter().zip(key.types).collect();
+        let types: Vec<_> = variables
+            .into_iter()
+            .zip(key.types.into_iter().map(Ground::ty))
+            .collect();
         let mut walk = Walk {
             state: &mut state,
             types: &types,
@@ -288,11 +386,11 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
         for p in &mut params {
             walk.binding(&p.name, p.span)?;
             if let Some(ty) = &mut p.ty {
-                walk.substitute(ty);
+                walk.substitute(ty, p.span)?;
             }
         }
         if let Some(ty) = &mut result {
-            walk.substitute(ty);
+            walk.substitute(ty, span)?;
         }
         walk.block(&mut body)?;
         items.push(Item::Function {
@@ -310,9 +408,10 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
 
 fn nested_generic(item: &Item) -> bool {
     match item {
-        Item::Impl { items, .. } | Item::Trait { items, .. } => items
-            .iter()
-            .any(|item| matches!(item, Item::GenericFunction { .. }) || nested_generic(item)),
+        Item::Impl { items, .. } | Item::Trait { items, .. } => items.iter().any(|item| {
+            matches!(item, Item::GenericFunction { .. } | Item::TypeAlias { .. })
+                || nested_generic(item)
+        }),
         _ => false,
     }
 }
@@ -322,7 +421,7 @@ impl State {
         &mut self,
         template: usize,
         raw: Option<&str>,
-        bindings: &[(String, Scalar)],
+        bindings: &types::Bindings,
         argc: usize,
         span: Span,
     ) -> Check<String> {
@@ -336,23 +435,30 @@ impl State {
                 ),
             )
         })?;
-        let types = type_list(raw, span)?
-            .map(|s| {
-                bindings
-                    .iter()
-                    .find(|(name, _)| name == s)
-                    .map(|(_, ty)| *ty)
-                    .or_else(|| Scalar::parse(s))
-                    .ok_or_else(|| {
-                        error(
-                            span,
-                            format!(
-                                "unsupported generic argument `{s}`; use int, bool, string or void"
-                            ),
-                        )
-                    })
-            })
-            .collect::<Check<Vec<_>>>()?;
+        let args = type_list(raw, span)?;
+        let types = args.into_iter().map(|source| {
+            if let Some(ground) = Ground::parse(source) {
+                return Ok(ground);
+            }
+            let recognized = source.starts_with("Vec<") || types::has_head(source, &self.aliases)
+                || bindings.iter().any(|(name, _)| name == source);
+            if recognized {
+                let ty = types::resolve(&type_from_source(source), &self.aliases, bindings, span)?;
+                let ground = match ty {
+                    Type::Int => Some(Ground::Int),
+                    Type::Bool => Some(Ground::Bool),
+                    Type::Str => Some(Ground::Str),
+                    Type::Unit => Some(Ground::Unit),
+                    Type::Vec(elem) if *elem == Type::Int => Some(Ground::VecInt),
+                    Type::Vec(elem) if *elem == Type::Bool => Some(Ground::VecBool),
+                    _ => None,
+                };
+                if let Some(ground) = ground {
+                    return Ok(ground);
+                }
+            }
+            Err(error(span, format!("unsupported generic argument `{source}`; use int, bool, string, void, Vec<int> or Vec<bool>")))
+        }).collect::<Check<Vec<_>>>()?;
         if types.len() != def.variables.len() {
             return Err(error(
                 span,
@@ -399,7 +505,7 @@ impl State {
 
 struct Walk<'a> {
     state: &'a mut State,
-    types: &'a [(String, Scalar)],
+    types: &'a types::Bindings,
     validate_only: bool,
     in_template: bool,
 }
@@ -430,24 +536,53 @@ impl Walk<'_> {
 
     fn item(&mut self, item: &mut Item) -> Check<()> {
         match item {
-            Item::Function { params, body, .. } => {
-                for p in params {
-                    self.binding(&p.name, p.span)?;
+            Item::Function {
+                params,
+                return_type,
+                body,
+                span,
+                ..
+            } => {
+                self.params(params)?;
+                if let Some(ty) = return_type {
+                    self.substitute(ty, *span)?;
                 }
                 self.block(body)
             }
             Item::Stmt(stmt) => self.stmt(stmt),
+            Item::Struct { fields, .. } => {
+                for field in fields {
+                    if let Some(ty) = &mut field.ty {
+                        self.substitute(ty, field.span)?;
+                    }
+                }
+                Ok(())
+            }
             Item::Class { members, .. } => {
                 for member in members {
                     match member {
-                        ClassMember::Method { params, body, .. }
-                        | ClassMember::Constructor { params, body, .. } => {
-                            for p in params {
-                                self.binding(&p.name, p.span)?;
+                        ClassMember::Method {
+                            params,
+                            return_type,
+                            body,
+                            span,
+                            ..
+                        } => {
+                            self.params(params)?;
+                            if let Some(ty) = return_type {
+                                self.substitute(ty, *span)?;
                             }
                             self.block(body)?;
                         }
-                        ClassMember::Field(_) => {}
+                        ClassMember::Constructor { params, body, .. } => {
+                            self.params(params)?;
+                            self.block(body)?;
+                        }
+                        ClassMember::Field(field) => {
+                            if let Some(ty) = &mut field.ty {
+                                self.substitute(ty, field.span)?;
+                            }
+                        }
                     }
                 }
                 Ok(())
@@ -460,6 +595,16 @@ impl Walk<'_> {
             }
             _ => Ok(()),
         }
+    }
+
+    fn params(&self, params: &mut [Param]) -> Check<()> {
+        for p in params {
+            self.binding(&p.name, p.span)?;
+            if let Some(ty) = &mut p.ty {
+                self.substitute(ty, p.span)?;
+            }
+        }
+        Ok(())
     }
 
     fn block(&mut self, b: &mut Block) -> Check<()> {
@@ -484,7 +629,7 @@ impl Walk<'_> {
             } => {
                 self.binding(name, span)?;
                 if let Some(ty) = ty {
-                    self.substitute(ty);
+                    self.substitute(ty, span)?;
                 }
                 self.optional(value.as_mut())
             }
@@ -555,7 +700,7 @@ impl Walk<'_> {
 
     fn expr(&mut self, e: &mut Expr) -> Check<()> {
         if let Some(ty) = &mut e.ty {
-            self.substitute(ty);
+            self.substitute(ty, e.span)?;
         }
         match &mut e.kind {
             ExprKind::Literal(Literal::Str(s)) => {
@@ -600,7 +745,7 @@ impl Walk<'_> {
                 }
             }
             ExprKind::Cast { expr, ty } => {
-                self.substitute(ty);
+                self.substitute(ty, e.span)?;
                 self.expr(expr)?;
             }
             ExprKind::Member { base, .. }
@@ -665,53 +810,38 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn substitute(&self, ty: &mut Type) {
-        if self.types.is_empty() {
-            return;
+    fn substitute(&self, ty: &mut Type, span: Span) -> Check<()> {
+        if !(self.validate_only || (self.types.is_empty() && self.state.aliases.is_empty())) {
+            *ty = types::resolve(ty, &self.state.aliases, self.types, span)?;
         }
-        match ty {
-            Type::Option(ty) | Type::Vec(ty) => self.substitute(ty),
-            Type::Fn(args, result) => {
-                for arg in args {
-                    self.substitute(arg);
-                }
-                self.substitute(result);
-            }
-            Type::Named(name, args) => {
-                if args.is_empty() {
-                    if let Some((_, scalar)) = self.types.iter().find(|(var, _)| var == name) {
-                        *ty = scalar.ty();
-                        return;
-                    }
-                    // Type wrappers such as Pure<T>, Vec<T>, and &mut T
-                    // preserve their grammar; substitute whole names only.
-                    let mut source = String::new();
-                    let mut changed = false;
-                    for part in
-                        name.split_inclusive(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                    {
-                        let end = part
-                            .trim_end_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                            .len();
-                        let (word, suffix) = part.split_at(end);
-                        if let Some((_, scalar)) = self.types.iter().find(|(var, _)| var == word) {
-                            source.push_str(scalar.spelling());
-                            changed = true;
-                        } else {
-                            source.push_str(word);
-                        }
-                        source.push_str(suffix);
-                    }
-                    if changed {
-                        *ty = type_from_source(&source);
-                    }
-                } else {
-                    for arg in args {
-                        self.substitute(arg);
-                    }
-                }
-            }
-            _ => {}
-        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mikasa_syntax::program::parse_program;
+
+    #[test]
+    fn expands_composed_tuple_vector_aliases_before_heap_checking() {
+        let mut p = parse_program(
+            "type Entry<T> = (T, bool)\ntype Table<T> = Vec<Entry<T>>\nfunc main() { mut rows: Table<int> = [] }",
+        );
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        expand(&mut p).unwrap();
+        let [Item::Function { body, .. }] = &p.items[..] else {
+            panic!("{:?}", p.items)
+        };
+        let [Stmt::Let {
+            ty: Some(Type::Vec(elem)),
+            ..
+        }] = &body.stmts[..]
+        else {
+            panic!("{:?}", body.stmts);
+        };
+        assert!(
+            matches!(elem.as_ref(), Type::Named(name, args) if name == "(int,bool)" && args.is_empty())
+        );
     }
 }
