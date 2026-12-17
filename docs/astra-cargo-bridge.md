@@ -57,3 +57,15 @@ exemplo. Nesse caminho o transpiler faz o Cargo linkar a biblioteca Rust
 nativa como dependência local; ele não inicia a VM nem usa o Wasm da ponte.
 O Cargo resolve as dependências do projeto gerado segundo as regras usuais
 do transpiler. O modo offline bloqueado descrito acima é o da ponte Astra.
+
+## Import de arquivo Rust avulso
+
+Ao importar `from "./helper.rs"`, o Astra gera uma ponte separada para tipos
+como `String`, `&str`, vetores de escalares, `Option<i64>` e
+`Result<i64, String>`. A ponte gerada usa Rust seguro e valida os intervalos
+dentro de uma área de memória limitada a 1 MiB por instância. Argumentos e
+retornos da mesma chamada compartilham esse limite; a próxima chamada
+reutiliza a área. Vetores de volta ao Astra são codificados diretamente nessa
+memória, sem um vetor intermediário de bytes ou de inteiros. A ponte não
+altera nem certifica o código Rust importado. Esses tipos ricos continuam
+distintos da ponte Cargo descrita acima.
