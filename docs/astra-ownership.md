@@ -216,11 +216,38 @@ possíveis desde que não haja um empréstimo local ainda vivo. Os alvos
 nativos e o JIT passam apenas o identificador interno do armazenamento.
 Não há cópia do conteúdo, ponteiro de usuário ou descarte no callee.
 
-Este ABI não inclui parâmetros exclusivos `&mut Vec<T>`, retorno por
-referência, empréstimos de vetores de pares em assinaturas nem mistura de
-empréstimos de vetores e referências a escalares na mesma assinatura.
-Tipos de elemento com destrutor e lifetimes gerais do Rust também ficam
-fora deste subconjunto.
+### Emprestar um vetor para edição
+
+```mika
+func acrescentar(dados: &mut Vec<int>, item: int) {
+    dados.push(item)
+}
+
+func main() {
+    mut dados: Vec<int> = []
+    acrescentar(&mut dados, 42)
+    println(dados[0])
+}
+```
+
+Uma função sem resultado pode ter um parâmetro `&mut Vec<int>` ou
+`&mut Vec<bool>`. Ela pode alterar elementos, crescer o vetor, reemprestá-lo
+ou substituir o conteúdo com `*dados = [1, 2]`. A exclusividade começa na
+avaliação desse argumento: `acrescentar(&mut dados, dados[0])` é rejeitado.
+Calcule o segundo argumento antes da chamada se precisar ler o vetor.
+
+O chamador recupera o mesmo lugar atualizado em todo retorno normal,
+inclusive num `return` antecipado. Se o armazenamento mudar de endereço
+ao crescer, o identificador atualizado volta ao chamador. Nenhum elemento
+é copiado pela chamada. Para editar através de um empréstimo local, use
+`&mut *emprestimo` ou encaminhe a referência mutável.
+
+O subconjunto não inclui mais de um parâmetro exclusivo de vetor, combinar
+um resultado separado com esse parâmetro, retorno por referência,
+empréstimos de vetores de pares em assinaturas nem mistura de empréstimos
+de vetores e referências a escalares na mesma assinatura. Tipos de
+elemento com destrutor e lifetimes gerais do Rust também ficam fora deste
+subconjunto.
 
 ## Vetores de pares escalares
 

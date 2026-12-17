@@ -1,0 +1,49 @@
+func grow(values: &mut Vec<int>, count: int) {
+    for i in 0..count {
+        values.push(i)
+    }
+}
+
+func fill(values: &mut Vec<int>, depth: int) {
+    if depth > 0 {
+        return fill(values, depth - 1)
+    }
+    grow(&mut *values, 3000)
+}
+
+func add(values: &mut Vec<int>, source: &Vec<int>, consume: Vec<int>) {
+    values.push(source[0] + consume[0])
+}
+
+func finish(values: &mut Vec<int>, early: bool) {
+    edit = &mut *values;
+    edit.push(10)
+    if early {
+        return
+    }
+    edit.push(20)
+}
+
+func reset(values: &mut Vec<int>) {
+    *values = [42, 43]
+}
+
+func enable(values: &mut Vec<bool>) {
+    values.push(true)
+}
+
+func main() {
+    mut values: Vec<int> = []
+    separate: Vec<int> = [5]
+    fill(&mut values, 3)
+    add(&mut values, &separate, [7])
+    editor = &mut values;
+    finish(&mut *editor, true)
+    finish(editor, false)
+    println(editor.len(), editor[2999], editor[3000], editor[3003])
+    reset(&mut values)
+    println(values[0], values[1], separate[0])
+    mut flags: Vec<bool> = Vec::new()
+    enable(&mut flags)
+    println(flags[0])
+}

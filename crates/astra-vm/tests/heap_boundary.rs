@@ -239,11 +239,102 @@ func int together(a: &Vec<int>, b: &Vec<int>) { return a[0] + b[0] }
             "loan cannot escape",
         ),
         ("func drop_it(v: &Vec<int>) { drop(v) }", "cannot escape"),
-        ("func write(v: &mut Vec<int>) {}", "read-only"),
+        (
+            "func int write(v: &mut Vec<int>) { return 0 }",
+            "must return void",
+        ),
         ("func main(v: &Vec<int>) {}", "main cannot accept or return"),
     ];
     for (body, why) in cases {
         let source = Scratch::new(&format!("{definitions}\n{body}"));
+        for args in [["check", "--native"], ["run", "--owned"]] {
+            let out = astra(&args, &source.0);
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{body}");
+            assert!(error.contains(why), "{body}: {error}");
+            assert!(out.stdout.is_empty(), "{body}");
+        }
+    }
+}
+
+#[test]
+fn exclusive_calls_write_back_grown_replaced_and_recursively_borrowed_vectors() {
+    let source = include_str!("../../../examples/mikasa/exclusive-vec-functions.mika");
+    let input = Scratch::new(source);
+    let expected = b"3004 2999 12 20\n42 43 5\ntrue\n";
+    assert_eq!(ok(astra(&["run", "--owned"], &input.0)), expected);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        ok(astra(&["build", "--native"], &input.0));
+        let native = input.0.with_extension("native");
+        let run = Command::new(native).env_clear().output().unwrap();
+        assert_eq!(ok(run), expected);
+    }
+    #[cfg(feature = "jit")]
+    assert_eq!(ok(astra(&["jit"], &input.0)), expected);
+}
+
+#[test]
+fn exclusive_calls_reject_aliasing_moves_escapes_and_nonvoid_returns() {
+    let helpers = r#"
+func edit(v: &mut Vec<int>, count: int) { v.push(count) }
+func mixed(v: &mut Vec<int>, view: &Vec<int>) { v.push(view[0]) }
+func taking(v: &mut Vec<int>, other: Vec<int>) { v.push(other[0]) }
+"#;
+    let cases = [
+        (
+            "func main() { mut v: Vec<int> = [1]; edit(&mut v, v[0]) }",
+            "while borrowed",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; edit(&mut v, { edit(&mut v, 2); 0 }) }",
+            "conflicting loan",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; mixed(&mut v, &v) }",
+            "conflicting loan",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; taking(&mut v, v) }",
+            "while borrowed",
+        ),
+        (
+            "func main() { v: Vec<int> = [1]; edit(&mut v, 2) }",
+            "immutable",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; edit(&v, 2) }",
+            "needs &mut owner",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; edit(v, 2) }",
+            "needs &mut owner",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; r = &v; edit(r, 2) }",
+            "mutably reborrow shared",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; r = &v; edit(&mut v, 2); println(r[0]) }",
+            "conflicting loan",
+        ),
+        ("func bad(v: &mut Vec<int>) { saved = *v }", "cannot escape"),
+        ("func bad(v: &mut Vec<int>) { drop(*v) }", "cannot escape"),
+        (
+            "func bad(v: &mut Vec<int>, w: &mut Vec<int>) {}",
+            "at most one",
+        ),
+        (
+            "func int bad(v: &mut Vec<int>) { return v.len() }",
+            "must return void",
+        ),
+        (
+            "func main(v: &mut Vec<int>) {}",
+            "main cannot accept or return",
+        ),
+    ];
+    for (body, why) in cases {
+        let source = Scratch::new(&format!("{helpers}\n{body}"));
         for args in [["check", "--native"], ["run", "--owned"]] {
             let out = astra(&args, &source.0);
             let error = String::from_utf8_lossy(&out.stderr);

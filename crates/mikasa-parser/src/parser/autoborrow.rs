@@ -91,6 +91,7 @@ enum ParamMode {
     RefStr,
     Ref,
     SharedVector,
+    ExclusiveVector,
     RefMut,
     OwnedString,
     OwnedVector,
@@ -111,7 +112,11 @@ fn classify_type_str(raw: &str) -> ParamMode {
         || t.starts_with("&mut")
         || t.starts_with("& mut")
     {
-        return ParamMode::RefMut;
+        return if matches!(convert_type(t).as_str(), "&mut Vec<i64>" | "&mut Vec<bool>") {
+            ParamMode::ExclusiveVector
+        } else {
+            ParamMode::RefMut
+        };
     }
     if t.starts_with('&') {
         let inner = t.trim_start_matches('&').trim();
@@ -491,7 +496,7 @@ impl VarKind {
         match m {
             ParamMode::RefStr => VarKind::BorrowedStr,
             ParamMode::Ref | ParamMode::SharedVector => VarKind::Borrowed,
-            ParamMode::RefMut => VarKind::MutBorrowed,
+            ParamMode::RefMut | ParamMode::ExclusiveVector => VarKind::MutBorrowed,
             ParamMode::OwnedString => VarKind::OwnedString,
             ParamMode::Copy => VarKind::Copy,
             ParamMode::OwnedVector | ParamMode::OwnedOther => VarKind::OwnedOther,
@@ -1072,7 +1077,10 @@ fn rewrite_call_args(
                 }
                 out.extend(inner_rewritten);
             }
-            ParamMode::Copy | ParamMode::OwnedVector | ParamMode::SharedVector => {
+            ParamMode::Copy
+            | ParamMode::OwnedVector
+            | ParamMode::SharedVector
+            | ParamMode::ExclusiveVector => {
                 out.extend(inner_rewritten);
             }
         }

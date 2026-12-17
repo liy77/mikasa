@@ -191,4 +191,32 @@ fn owned_vector_calls_generate_moves_not_clones() {
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success());
     assert!(error.contains("E0502"), "{error}");
+
+    let rust = transpile(include_str!(
+        "../examples/mikasa/exclusive-vec-functions.mika"
+    ));
+    assert!(rust.contains("values: &mut Vec<i64>"), "{rust}");
+    assert!(!rust.contains(".clone()"), "{rust}");
+    let out = cargo("run");
+    assert!(
+        out.status.success(),
+        "{rust}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "3004 2999 12 20\n42 43 5\ntrue\n"
+    );
+    for (statement, diagnostic) in [
+        ("edit(&mut v, v[0])", "E0502"),
+        ("edit(&mut v, { edit(&mut v, 2); 0 })", "E0499"),
+    ] {
+        transpile(&format!(
+            "func edit(v: &mut Vec<int>, n: int) {{ v.push(n) }}\nfunc main() {{ mut v: Vec<int> = [1]; {statement} }}"
+        ));
+        let out = cargo("check");
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(error.contains(diagnostic), "{error}");
+    }
 }

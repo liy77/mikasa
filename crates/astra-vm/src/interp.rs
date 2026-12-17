@@ -1640,12 +1640,19 @@ impl Interpreter {
                 name,
                 value,
                 mutable,
+                ty,
                 ..
             } => {
                 let v = match value {
                     Some(e) => self.eval_expr(e, env)?,
                     None => Value::Unit,
                 };
+                if self.owned_vectors.is_some()
+                    && matches!(ty, Some(mikasa_syntax::expr::Type::Unit))
+                    && !matches!(v, Value::Unit)
+                {
+                    return Err(RuntimeError::new("expected a void expression", stmt.span()));
+                }
                 // Explicit `mut` always declares a local; library temporaries
                 // must not overwrite a caller's global with the same name.
                 // A bare `i = i + 1` still updates the existing outer binding.
