@@ -97,3 +97,114 @@ fn a_scoped_resource_and_named_enum_compose_without_moving_or_shadowing_the_owne
         .unwrap_err()
         .contains("shadowing"));
 }
+
+const NESTED: &str = include_str!("../../../examples/mikasa/nested-records.mika");
+
+#[test]
+fn nested_records_preserve_scalar_order_and_full_width() {
+    let p = parse_program(&NESTED.replace("id: 36", "id: 9223372036854775800"));
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+    for checked in [true, false] {
+        let out = Rc::new(RefCell::new(String::new()));
+        let mut vm = Interpreter::with_output(Rc::clone(&out));
+        if checked {
+            vm.run_owned_program(&p)
+        } else {
+            vm.run_program(&p)
+        }
+        .unwrap();
+        assert_eq!(&*out.borrow(), "1\n2\n3\n4\n9223372036854775806\n");
+    }
+}
+
+fn rejected(source: &str, diagnostic: &str) {
+    let p = parse_program(source);
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+    let err = native_contract::prepare(&p).expect_err(source);
+    assert!(
+        err.contains(diagnostic),
+        "expected {diagnostic:?}, got {err}"
+    );
+}
+
+#[test]
+fn nested_records_check_identity_types_and_paths() {
+    for (from, to, diagnostic) in [
+        (
+            "near: Point { x:",
+            "near: Other { x:",
+            "expected named value of type Point",
+        ),
+        (
+            "far = scene.bounds.far",
+            "far: Other = scene.bounds.far",
+            "constructed type",
+        ),
+        (
+            "distance(far)",
+            "distance(scene.bounds)",
+            "expected named value of type Point",
+        ),
+        (
+            "scene.bounds.near.x",
+            "scene.bounds.near.z",
+            "unknown record field",
+        ),
+        ("x: trace(3)", "x: true", "requires Int"),
+        ("y: trace(1)", "x: trace(1)", "duplicate record field"),
+        ("id: int", "id: Vec<int>", "checked record fields must"),
+        ("id: int", "id: Event", "checked record fields must"),
+        ("id: int", "id: Unknown", "checked record fields must"),
+        (
+            "bounds: Bounds",
+            "bounds: Scene",
+            "recursive checked record",
+        ),
+        ("far: Point\n", "far: Scene\n", "recursive checked record"),
+    ] {
+        let src = format!(
+            "struct Other {{ x: int, y: int }}\nenum Event {{ Sleep }}\n{}",
+            NESTED.replace(from, to)
+        );
+        rejected(&src, diagnostic);
+    }
+}
+
+#[test]
+fn nested_record_layouts_have_checked_expansion_limits() {
+    let mut binary = "struct R0 { bit: bool }\n".to_owned();
+    for i in 1..=7 {
+        let prev = i - 1;
+        binary.push_str(&format!(
+            "struct R{i} {{ left: R{prev}, right: R{prev} }}\n"
+        ));
+    }
+    rejected(&binary, "exceeds 65 scalar lanes");
+    let mut chain = String::new();
+    for i in 1..=32 {
+        chain.push_str(&format!("struct L{i} {{ next: L{} }}\n", i + 1));
+    }
+    chain.push_str("struct L33 { bit: bool }\n");
+    rejected(&chain, "exceeds 32 levels");
+}
+
+#[test]
+fn projected_record_can_initialize_another_aggregate_without_consuming_origin() {
+    let src = NESTED.replace(
+        "println(summarize(scene))",
+        "copy = Scene { bounds: scene.bounds, active: scene.active, id: scene.id }\n    println(summarize(copy) + summarize(scene))",
+    );
+    let p = parse_program(&src);
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+    let out = Rc::new(RefCell::new(String::new()));
+    Interpreter::with_output(Rc::clone(&out))
+        .run_owned_program(&p)
+        .unwrap();
+    assert_eq!(&*out.borrow(), "1\n2\n3\n4\n84\n");
+
+    let direct = "summarize(Scene { active: true, bounds: Bounds { far: Point { x: 2, y: 1 }, near: Point { x: 3, y: 4 } }, id: 36 })";
+    rejected(
+        &NESTED.replace("summarize(scene)", direct),
+        "reordered record",
+    );
+}

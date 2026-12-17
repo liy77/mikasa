@@ -1,0 +1,37 @@
+// Concrete wrappers may refer to records declared further down the file.
+struct Scene {
+    active: bool
+    bounds: Bounds
+    id: int
+}
+struct Bounds {
+    near: Point
+    far: Point
+}
+struct Point {
+    x: int
+    y: int
+}
+
+func int trace(value: int) {
+    println(value)
+    return value
+}
+func int distance(point: Point) {
+    return point.x + point.y
+}
+func int summarize(scene: Scene) {
+    if scene.active {
+        far = scene.bounds.far
+        return scene.id + scene.bounds.near.x + distance(far)
+    }
+    return 0
+}
+func main() {
+    bounds = Bounds {
+        far: Point { y: trace(1), x: trace(2) },
+        near: Point { x: trace(3), y: trace(4) }
+    }
+    scene = Scene { id: 36, bounds: bounds, active: true }
+    println(summarize(scene))
+}

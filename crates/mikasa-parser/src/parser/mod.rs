@@ -1326,6 +1326,12 @@ impl Parser {
     pub fn parse_type_declaration(&mut self) -> Consumed {
         let mut consumed = 0;
         if self.kind() == TokenKind::Identifier && self.peek_value() == Some(":".to_string()) {
+            // A top-level key in a record literal is not a local declaration,
+            // even on a fresh line before a nested constructor.
+            if matches!(self.struct_lit_stack.last(), Some(Some(depth)) if *depth == self.chain_delim_depth)
+            {
+                return Consumed::consume(0);
+            }
             if let Some((ty, end)) = self.generic_binding_type(self.current) {
                 let name = self.value();
                 self.fn_locals.insert(name.clone());

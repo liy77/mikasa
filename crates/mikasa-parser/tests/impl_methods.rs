@@ -168,3 +168,16 @@ fn operator_continued_lines_do_not_get_semicolons() {
         "expr mangled:\n{rust}"
     );
 }
+
+#[test]
+fn nested_literal_values_on_fresh_lines_are_not_local_declarations() {
+    let rust = transpile(include_str!("../../../examples/mikasa/nested-records.mika"));
+    assert!(
+        !rust.contains("let near:") && !rust.contains("let far:"),
+        "{rust}"
+    );
+    assert!(
+        rust.contains("let far ="),
+        "actual local got swallowed:\n{rust}"
+    );
+}

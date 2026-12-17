@@ -14,15 +14,54 @@ enum Def {
     Record(Vec<(String, Type)>),
     Sum(Vec<(String, Option<Type>)>),
 }
-impl Def {
-    fn lanes(&self) -> Vec<Type> {
-        match self {
-            Def::Record(fields) => fields.iter().map(|(_, t)| t.clone()).collect(),
-            Def::Sum(vs) => std::iter::once(Type::Int)
-                .chain(vs.iter().filter_map(|(_, t)| t.clone()))
-                .collect(),
+const MAX_LANES: usize = 65;
+const MAX_DEPTH: usize = 32;
+
+// Walk each declaration using its own bounded budget: do not construct a
+// potentially exponential intermediate layout before testing its size.
+fn flatten<'a>(
+    name: &'a str,
+    defs: &'a HashMap<String, Def>,
+    stack: &mut Vec<&'a str>,
+    lanes: &mut Vec<Type>,
+    span: Span,
+) -> Check<()> {
+    if stack.contains(&name) {
+        return Err(error(span, "recursive checked record layout"));
+    }
+    if stack.len() == MAX_DEPTH {
+        return Err(error(span, "checked record nesting exceeds 32 levels"));
+    }
+    stack.push(name);
+    match &defs[name] {
+        Def::Record(fields) => {
+            for (_, ty) in fields {
+                match ty {
+                    Type::Int | Type::Bool => lanes.push(ty.clone()),
+                    Type::Named(n, args)
+                        if args.is_empty() && matches!(defs.get(n), Some(Def::Record(_))) =>
+                    {
+                        flatten(n, defs, stack, lanes, span)?;
+                    }
+                    _ => {
+                        return Err(error(
+                            span,
+                            "checked record fields must be int, bool or a checked record",
+                        ))
+                    }
+                }
+                if lanes.len() > MAX_LANES {
+                    return Err(error(span, "checked record layout exceeds 65 scalar lanes"));
+                }
+            }
+        }
+        Def::Sum(variants) => {
+            lanes.push(Type::Int);
+            lanes.extend(variants.iter().filter_map(|(_, ty)| ty.clone()));
         }
     }
+    stack.pop();
+    Ok(())
 }
 fn lit(v: Literal, s: Span) -> Expr {
     Expr::new(E::Literal(v), s)
@@ -39,6 +78,7 @@ fn named<'a>(t: Option<&'a Type>, defs: &HashMap<String, Def>) -> Option<&'a str
     None
 }
 struct Pass<'a> {
+    layouts: &'a HashMap<String, Vec<Type>>,
     defs: &'a HashMap<String, Def>,
     signatures: &'a HashMap<String, Vec<Option<String>>>,
     // None denotes an ordinary scalar; bindings never escape their block.
@@ -47,6 +87,7 @@ struct Pass<'a> {
 }
 pub(super) fn lower(p: &mut Program) -> Check<bool> {
     let mut defs = HashMap::new();
+    let mut declarations = Vec::new();
     for item in &p.items {
         let (n, d, s) = match item {
             Item::Struct {
@@ -57,8 +98,8 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             } => {
                 let mut fs = vec![];
                 for f in fields {
-                    let Some(t @ (Type::Int | Type::Bool)) = &f.ty else {
-                        return Err(error(f.span, "checked record fields must be int or bool"));
+                    let Some(t) = &f.ty else {
+                        return Err(error(f.span, "checked record fields require a type"));
                     };
                     if fs.iter().any(|(n, _)| n == &f.name) {
                         return Err(error(f.span, "duplicate record field"));
@@ -94,18 +135,25 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             }
             _ => continue,
         };
-        if d.lanes().is_empty()
-            || matches!(&d,Def::Sum(v) if v.is_empty() || v.len()>64)
-            || d.lanes().len() > 65
-        {
+        if match &d {
+            Def::Record(fields) => fields.is_empty() || fields.len() > MAX_LANES,
+            Def::Sum(variants) => variants.is_empty() || variants.len() > 64,
+        } {
             return Err(error(*s, "empty or oversized scalar ADT"));
         }
+        declarations.push((n.clone(), *s));
         if defs.insert(n.clone(), d).is_some() {
             return Err(error(*s, "duplicate scalar ADT name"));
         }
     }
     if defs.is_empty() {
         return Ok(false);
+    }
+    let mut layouts = HashMap::new();
+    for (name, span) in &declarations {
+        let mut lanes = vec![];
+        flatten(name, &defs, &mut vec![], &mut lanes, *span)?;
+        layouts.insert(name.clone(), lanes);
     }
     let mut signatures = HashMap::new();
     for it in &p.items {
@@ -133,6 +181,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
         match it {
             Item::Function { params, body, .. } => {
                 let mut pass = Pass {
+                    layouts: &layouts,
                     defs: &defs,
                     signatures: &signatures,
                     env: HashMap::new(),
@@ -144,7 +193,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     }
                     if let Some(n) = named(p.ty.as_ref(), &defs) {
                         let mut slots = vec![];
-                        for ty in defs[n].lanes() {
+                        for ty in layouts[n].iter().cloned() {
                             let name = pass.fresh();
                             params.push(Param {
                                 name: name.clone(),
@@ -176,9 +225,44 @@ impl Pass<'_> {
         self.next += 1;
         format!("<adt lane {}>", self.next)
     }
+    fn width(&self, ty: &Type) -> usize {
+        named(Some(ty), self.defs).map_or(1, |n| self.layouts[n].len())
+    }
+    // Project only from already evaluated locals or parameters; projecting
+    // from an arbitrary constructor could discard sibling side effects.
+    fn projection<'a>(&'a self, e: &Expr) -> Option<(Option<&'a str>, &'a [String])> {
+        let mut fields = vec![];
+        let mut root = e;
+        while let E::Member {
+            base,
+            field,
+            optional: false,
+        } = &root.kind
+        {
+            fields.push(field);
+            root = base;
+        }
+        let E::Ident(id) = &root.kind else {
+            return None;
+        };
+        let (n, slots) = self.env.get(id)?.as_ref()?;
+        let mut name = Some(n.as_str());
+        let mut slots = slots.as_slice();
+        for f in fields.into_iter().rev() {
+            let Def::Record(fs) = self.defs.get(name?)? else {
+                return None;
+            };
+            let i = fs.iter().position(|(key, _)| key == f)?;
+            let start: usize = fs[..i].iter().map(|(_, t)| self.width(t)).sum();
+            let ty = &fs[i].1;
+            slots = &slots[start..start + self.width(ty)];
+            name = named(Some(ty), self.defs);
+        }
+        Some((name, slots))
+    }
     fn kind(&self, e: &Expr) -> Option<String> {
         let n = match &e.kind {
-            E::Ident(id) => return self.env.get(id)?.as_ref().map(|(n, _)| n.clone()),
+            E::Ident(_) | E::Member { .. } => return self.projection(e)?.0.map(str::to_owned),
             E::StructLit { name, .. } => name,
             E::Call { callee, .. } => {
                 if let E::Path { segments } = &callee.kind {
@@ -198,14 +282,12 @@ impl Pass<'_> {
         if self.kind(&e).as_deref() != Some(want) {
             return Err(error(s, format!("expected named value of type {want}")));
         }
-        if let E::Ident(id) = &e.kind {
-            if let Some(Some((_, slots))) = self.env.get(id) {
-                return Ok(slots
-                    .iter()
-                    .enumerate()
-                    .map(|(i, n)| (i, var(n, s)))
-                    .collect());
-            }
+        if let Some((_, slots)) = self.projection(&e) {
+            return Ok(slots
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (i, var(n, s)))
+                .collect());
         }
         match (&self.defs[want], e.kind) {
             (
@@ -219,17 +301,27 @@ impl Pass<'_> {
                 if fs.len() != fields.len() {
                     return Err(error(s, "incomplete record initializer"));
                 }
+                let mut seen = HashSet::new();
                 let mut result = vec![];
                 for (n, mut v) in fields {
                     let i = fs
                         .iter()
                         .position(|(f, _)| f == &n)
                         .ok_or_else(|| error(s, "unknown record field"))?;
-                    if result.iter().any(|(j, _)| *j == i) {
+                    if !seen.insert(i) {
                         return Err(error(s, "duplicate record field"));
                     }
-                    self.expr(&mut v)?;
-                    result.push((i, v));
+                    let start: usize = fs[..i].iter().map(|(_, t)| self.width(t)).sum();
+                    if let Some(child) = named(Some(&fs[i].1), self.defs) {
+                        result.extend(
+                            self.expand(v, child)?
+                                .into_iter()
+                                .map(|(j, v)| (start + j, v)),
+                        );
+                    } else {
+                        self.expr(&mut v)?;
+                        result.push((start, v));
+                    }
                 }
                 Ok(result)
             }
@@ -305,7 +397,7 @@ impl Pass<'_> {
                             "named binding must be fresh, immutable and of the constructed type",
                         ));
                     }
-                    let types = self.defs[&n].lanes();
+                    let types = self.layouts[&n].clone();
                     let mut slots = vec![String::new(); types.len()];
                     for (i, val) in self.expand(value.take().unwrap(), &n)? {
                         let slot = self.fresh();
@@ -404,23 +496,18 @@ impl Pass<'_> {
                 "named value requires a matching parameter, local or match",
             ));
         }
+        if let Some((None, slots)) = self.projection(e) {
+            *e = var(&slots[0], s);
+            return Ok(());
+        }
         match &mut e.kind {
             E::Member {
                 base,
-                field,
                 optional: false,
+                ..
             } => {
-                if let E::Ident(id) = &base.kind {
-                    if let Some(Some((n, slots))) = self.env.get(id) {
-                        if let Def::Record(fs) = &self.defs[n] {
-                            let i = fs
-                                .iter()
-                                .position(|(f, _)| f == field)
-                                .ok_or_else(|| error(s, "unknown record field"))?;
-                            *e = var(&slots[i], s);
-                            return Ok(());
-                        }
-                    }
+                if self.projection(base).is_some() {
+                    return Err(error(s, "unknown record field"));
                 }
                 self.expr(base)
             }
@@ -433,7 +520,7 @@ impl Pass<'_> {
                 };
                 let mut slots = vec![];
                 let mut stmts = vec![];
-                let types = self.defs[&n].lanes();
+                let types = self.layouts[&n].clone();
                 for (i, v) in self.expand(*scrutinee.clone(), &n)? {
                     let name = self.fresh();
                     stmts.push(Stmt::Let {

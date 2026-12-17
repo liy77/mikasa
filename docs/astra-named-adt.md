@@ -1,11 +1,10 @@
 # Checked scalar records and enums
 
 Astra's checked VM, native compiler and JIT support non-generic records of
-`int`/`bool` fields, plus enums whose variants are either nullary or carry one
-`int` or `bool`. Named values can be passed to functions, copied into fresh
-immutable locals, read by field, and matched. They cannot be returned, nested
-in aggregates, mutated, or borrowed. The ABI is internal: records use a
-separate scalar slot per field, and enums a tag and full-width payload slots.
+`int`/`bool` fields or other concrete records, plus enums whose variants are
+either nullary or carry one `int` or `bool`. Named values can be passed to functions, copied into fresh
+immutable locals, read by field, and matched. They cannot be returned, mutated,
+or borrowed. The ABI is internal: records use a separate scalar slot per leaf, and enums a tag and full-width payload slots.
 These are not portable external or Rust ABI layouts.
 
 ```mika
@@ -35,3 +34,14 @@ argument must list its fields in declaration order; bind it first to use a
 different order. Use functions rather than top-level statements. These
 restrictions apply to checked code, not the full Rust transpiler. Use
 `astra check --owned main.mika` to validate before execution.
+
+A record may contain another checked record, including one declared later.
+Use a path such as `scene.bounds.near.x` from a local or parameter. A subrecord
+like `scene.bounds.near` can initialize a record field, be bound to a fresh
+immutable local, or be passed to a function expecting its exact declared
+type. Matching field names and types alone do not make records interchangeable.
+Nested literals retain source-order evaluation; the direct-call field-order
+restriction applies at every depth. Layouts must be nonrecursive, at most
+32 records deep and at most 65 scalar leaves wide. Enums, resources,
+collections, and references are not supported as record fields. See
+[`nested-records.mika`](../examples/mikasa/nested-records.mika).
