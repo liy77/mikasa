@@ -171,3 +171,65 @@ fn by_value_functions_keep_the_exact_tuple_shape() {
         rejected(bad.astra(&["run", "--owned"]), reason);
     }
 }
+
+#[test]
+fn replace_tuple_owner_with_a_call_consuming_its_previous_value() {
+    const TYPES: &str = r#"
+type Entry<T> = (T, bool);
+type Table<T> = Vec<Entry<T>>;
+
+func Table<int> move_table(items: Table<int>, n: int) {
+    mut data = items
+    data.push((n, true))
+    return data
+}
+"#;
+    let source = format!(
+        "{TYPES}{}",
+        r#"
+func main() {
+    mut data: Table<int> = [(40, false)]
+    target = data[0].0 + 2
+    data = move_table(data, target)
+    println(data[1].0)
+    println(data[1].1)
+}
+"#
+    );
+    let fixture = Program::new(&source);
+    let expected = b"42\ntrue\n";
+    assert_eq!(ok(fixture.astra(&["run", "--owned"])), expected);
+    ok(fixture.astra(&["native", "--target", "linux-x86_64", "-o", "elf"]));
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(
+        ok(fixture.command(fixture.0.join("elf")).output().unwrap()),
+        expected
+    );
+    #[cfg(all(feature = "jit", target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(ok(fixture.astra(&["jit"])), expected);
+
+    for (body, reason) in [
+        ("data = move_table(data, data[0].0)", "moved"),
+        (
+            "alias = &data; data = move_table(data, 42); println(alias.len())",
+            "borrowed",
+        ),
+        (
+            "data[0] = ({ data = move_table(data, 42); 7 }, true)",
+            "while evaluating its operands",
+        ),
+        (
+            "data.push(({ data = move_table(data, 42); 7 }, true))",
+            "while evaluating its operands",
+        ),
+    ] {
+        let source =
+            format!("{TYPES}\nfunc main() {{\n mut data: Table<int> = [(40, false)]; {body}\n}}");
+        let fixture = Program::new(&source);
+        rejected(fixture.astra(&["run", "--owned"]), reason);
+        rejected(
+            fixture.astra(&["check", "--native", "--target", "linux-x86_64"]),
+            reason,
+        );
+    }
+}

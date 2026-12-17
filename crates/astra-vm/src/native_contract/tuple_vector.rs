@@ -354,7 +354,9 @@ impl Lower<'_> {
                         .ok_or_else(|| error(at, "tuple vector needs an initializer"))?;
                     if let Some(place) = current {
                         self.mutate(place, at)?;
-                        self.operands(place, |pass| pass.initialize(row, value))?;
+                        // Replacement evaluates the new owner before dropping
+                        // the old one. It may consume that owner on the RHS.
+                        self.initialize(row, value)?;
                     } else {
                         self.initialize(row, value)?;
                     }
@@ -573,7 +575,7 @@ impl Lower<'_> {
                         ));
                     }
                     self.mutate(place, at)?;
-                    self.operands(place, |pass| pass.initialize(place.row, value))?;
+                    self.initialize(place.row, value)?;
                     return Ok(());
                 }
                 if let ExprKind::Index { base, index } = &mut target.kind {
