@@ -15,7 +15,7 @@ use mikasa_syntax::{
 };
 use std::collections::HashMap;
 
-#[cfg(feature = "jit")]
+#[cfg_attr(not(feature = "jit"), allow(dead_code))]
 pub(crate) mod typed;
 pub(crate) mod vector;
 

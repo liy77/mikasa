@@ -1550,6 +1550,10 @@ impl<'a> Parser<'a> {
         let Some(t) = self.peek().cloned() else {
             return Pattern::Wildcard;
         };
+        if matches!(t.value.as_str(), "true" | "false") {
+            self.bump();
+            return Pattern::Literal(Literal::Bool(t.value == "true"));
+        }
         match t.kind {
             TokenKind::Number | TokenKind::String | TokenKind::InterpolatedString => {
                 if let Some(e) = self.parse_prefix() {
@@ -1560,12 +1564,16 @@ impl<'a> Parser<'a> {
                 Pattern::Wildcard
             }
             _ => {
-                let name = t.value.clone();
+                let mut name = t.value.clone();
                 if name == "_" {
                     self.bump();
                     return Pattern::Wildcard;
                 }
                 self.bump();
+                while self.eat("::") {
+                    name.push_str("::");
+                    name.push_str(&self.expect_ident("variant name"));
+                }
                 if self.peek_val() == Some("(") {
                     self.bump();
                     let mut elems = Vec::new();
@@ -1582,6 +1590,12 @@ impl<'a> Parser<'a> {
                     Pattern::TupleStruct { name, elems }
                 } else if self.peek_val() == Some("{") {
                     // `Name { .. }` — skip the fields for now, keep the name.
+                    if name.contains("::") {
+                        self.err(
+                            self.cur_span(),
+                            "qualified struct variant patterns are not supported",
+                        );
+                    }
                     let mut depth = 0i32;
                     while let Some(tk) = self.peek() {
                         match tk.value.as_str() {
@@ -1600,6 +1614,11 @@ impl<'a> Parser<'a> {
                     Pattern::TupleStruct {
                         name,
                         elems: Vec::new(),
+                    }
+                } else if name.contains("::") {
+                    Pattern::TupleStruct {
+                        name,
+                        elems: vec![],
                     }
                 } else {
                     Pattern::Ident(name)

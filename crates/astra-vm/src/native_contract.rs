@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod liveness;
+mod named_adt;
 pub(crate) mod owned_heap;
 mod reference_calls;
 mod resource_drop;
@@ -234,6 +235,7 @@ pub(crate) fn prepare_with_cache(
     }
     crate::generics::expand(&mut program)?;
     resource_drop::lower(&mut program)?;
+    let named_adts = named_adt::lower(&mut program)?;
     let heap = owned_heap::lower(&mut program)?;
     reference_calls::lower(&mut program)?;
     let mut functions = HashMap::new();
@@ -388,6 +390,10 @@ pub(crate) fn prepare_with_cache(
         if let Some(parents) = callers.remove(&name) {
             work.extend(parents);
         }
+    }
+    if named_adts {
+        let layout = crate::native_ir::Layout::new(&program)?;
+        crate::native_ir::typed::Program::check(&layout)?;
     }
     Ok(program)
 }

@@ -635,6 +635,28 @@ impl<'a> Lower<'a> {
                     self.expr(tail)?;
                 }
             }
+            E::Match { scrutinee, arms } if !self.destructor => {
+                use mikasa_syntax::expr::Pattern;
+                self.expr(scrutinee)?;
+                for arm in arms {
+                    let Pattern::TupleStruct { name, elems } = &arm.pattern else {
+                        return Err(error(span, "expected qualified variant in resource scope"));
+                    };
+                    if !name.contains("::")
+                        || arm.guard.is_some()
+                        || !elems.iter().all(|p| {
+                            matches!(p, Pattern::Wildcard)
+                                || matches!(p,Pattern::Ident(n) if self.owner(n).is_none())
+                        })
+                    {
+                        return Err(error(
+                            span,
+                            "unsupported or shadowing variant arm in resource scope",
+                        ));
+                    }
+                    self.expr(&mut arm.body)?;
+                }
+            }
             E::Block(_) | E::Closure { .. } | E::Match { .. } | E::Raw(_) => {
                 return Err(error(
                     span,

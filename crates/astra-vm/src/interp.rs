@@ -52,6 +52,7 @@ pub struct Interpreter {
     imports: HashMap<String, String>,
     /// classes that have a constructor (`Class::new` creates the instance and runs the body).
     constructors: std::collections::HashSet<String>,
+    nullary_variants: std::collections::HashSet<(String, String)>,
     /// imported `.rs` symbol -> embedded wasm runtime (shared if several names
     /// come from the same module). See [`crate::wasm`].
     wasm: HashMap<String, Rc<RefCell<crate::wasm::WasmRuntime>>>,
@@ -361,6 +362,12 @@ impl Interpreter {
                         }
                     }
                 }
+                Item::Enum { name, variants, .. } => {
+                    for variant in variants.iter().filter(|v| !v.contains(['(', '{'])) {
+                        self.nullary_variants
+                            .insert((name.clone(), variant.clone()));
+                    }
+                }
                 Item::Struct { name, .. } => {
                     self.methods.entry(name.clone()).or_default();
                 }
@@ -415,6 +422,7 @@ impl Interpreter {
         self.methods.clear();
         self.imports.clear();
         self.constructors.clear();
+        self.nullary_variants.clear();
         self.defers.clear();
         self.load_program(prog);
         let globals = Env::new();
@@ -1070,6 +1078,18 @@ impl Interpreter {
             }
             // Bare path used as a value (not called), e.g. `std::time::UNIX_EPOCH`.
             ExprKind::Path { segments } => {
+                if let [ty, variant] = segments.as_slice() {
+                    if self
+                        .nullary_variants
+                        .contains(&(ty.clone(), variant.clone()))
+                    {
+                        return Ok(Value::Enum {
+                            ty: ty.clone(),
+                            variant: variant.clone(),
+                            payload: vec![],
+                        });
+                    }
+                }
                 crate::intrinsics::path_value(segments).ok_or_else(|| {
                     RuntimeError::new(
                         format!("path `{}` not supported as a value", segments.join("::")),
@@ -1271,10 +1291,16 @@ impl Interpreter {
             Pattern::Literal(lit) => pattern_literal(lit).as_ref() == Some(val),
             Pattern::TupleStruct { name, elems } => {
                 if let Value::Enum {
-                    variant, payload, ..
+                    ty,
+                    variant,
+                    payload,
                 } = val
                 {
-                    if variant == name && payload.len() >= elems.len() {
+                    let agrees = match name.rsplit_once("::") {
+                        Some((owner, arm)) => owner == ty && arm == variant,
+                        None => name == variant,
+                    };
+                    if agrees && payload.len() == elems.len() {
                         return elems
                             .iter()
                             .zip(payload.iter())
