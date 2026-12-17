@@ -10,7 +10,7 @@ use serde_json::Value;
 
 #[derive(Args)]
 pub struct Jq {
-    /// Filter: ., .field, .["field"], .[index], .[], length, or | pipelines.
+    /// Filter: ., paths, .[], length, select(PATH == STRING/BOOL/NULL), and |.
     filter: String,
     /// Read these files in order. Use - for stdin (the default).
     files: Vec<PathBuf>,
@@ -39,6 +39,7 @@ enum Op {
     Index(i64),
     Each,
     Length,
+    SelectEq(Vec<Op>, Value, bool),
 }
 
 fn filter(query: &str) -> Result<Vec<Op>, &'static str> {
@@ -48,65 +49,51 @@ fn filter(query: &str) -> Result<Vec<Op>, &'static str> {
     let mut rest = query.trim();
     let mut ops = Vec::new();
     loop {
-        if let Some(next) = rest.strip_prefix("length") {
+        if let Some(predicate) = rest.strip_prefix("select") {
+            let predicate = predicate
+                .trim_start()
+                .strip_prefix('(')
+                .ok_or("expected ( after select")?;
+            let mut steps = Vec::new();
+            let pred = path(predicate.trim_start(), &mut steps)?;
+            if steps.len() > 64 || steps.iter().any(|step| matches!(step, Op::Each)) {
+                return Err("select expects a single key/index path");
+            }
+            let (right, negate) = if let Some(s) = pred.strip_prefix("==") {
+                (s, false)
+            } else if let Some(s) = pred.strip_prefix("!=") {
+                (s, true)
+            } else {
+                return Err("expected == or != in select");
+            };
+            let right = right.trim_start();
+            let (expected, closing) = if right.starts_with('"') {
+                let mut strings = serde_json::Deserializer::from_str(right).into_iter::<String>();
+                let expected = strings
+                    .next()
+                    .and_then(Result::ok)
+                    .ok_or("invalid select string")?;
+                (Value::String(expected), &right[strings.byte_offset()..])
+            } else if let Some(s) = right.strip_prefix("true") {
+                (Value::Bool(true), s)
+            } else if let Some(s) = right.strip_prefix("false") {
+                (Value::Bool(false), s)
+            } else if let Some(s) = right.strip_prefix("null") {
+                (Value::Null, s)
+            } else {
+                return Err("select compares a path to a string, boolean or null");
+            };
+            rest = closing
+                .trim_start()
+                .strip_prefix(')')
+                .ok_or("expected ) after select")?
+                .trim_start();
+            ops.push(Op::SelectEq(steps, expected, negate));
+        } else if let Some(next) = rest.strip_prefix("length") {
             ops.push(Op::Length);
             rest = next.trim_start();
         } else {
-            rest = rest.strip_prefix('.').ok_or("expected . or length")?;
-            // An initial dot is identity before a bracket or a complete stage.
-            let mut field = !rest.is_empty()
-                && !rest.starts_with(['[', '|'])
-                && !rest.starts_with(char::is_whitespace);
-            loop {
-                if field {
-                    let mut len = 0;
-                    for b in rest.bytes() {
-                        if b.is_ascii_alphabetic() || b == b'_' || (len > 0 && b.is_ascii_digit()) {
-                            len += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    if len == 0 {
-                        return Err("expected field name");
-                    }
-                    ops.push(Op::Key(rest[..len].into()));
-                    rest = &rest[len..];
-                } else if let Some(next) = rest.strip_prefix('[') {
-                    rest = next.trim_start();
-                    if let Some(next) = rest.strip_prefix(']') {
-                        ops.push(Op::Each);
-                        rest = next;
-                    } else if rest.starts_with('"') {
-                        let mut strings =
-                            serde_json::Deserializer::from_str(rest).into_iter::<String>();
-                        let key = strings
-                            .next()
-                            .and_then(Result::ok)
-                            .ok_or("invalid quoted field")?;
-                        rest = rest[strings.byte_offset()..].trim_start();
-                        rest = rest.strip_prefix(']').ok_or("expected closing ]")?;
-                        ops.push(Op::Key(key));
-                    } else {
-                        let end = rest.find(']').ok_or("expected closing ]")?;
-                        let index = rest[..end]
-                            .trim()
-                            .parse()
-                            .map_err(|_| "expected integer index")?;
-                        ops.push(Op::Index(index));
-                        rest = &rest[end + 1..];
-                    }
-                }
-                rest = rest.trim_start();
-                if let Some(next) = rest.strip_prefix('.') {
-                    rest = next;
-                    field = true;
-                } else if rest.starts_with('[') {
-                    field = false;
-                } else {
-                    break;
-                }
-            }
+            rest = path(rest, &mut ops)?;
         }
         if ops.len() > 64 {
             return Err("filter exceeds 64 operations");
@@ -121,6 +108,64 @@ fn filter(query: &str) -> Result<Vec<Op>, &'static str> {
     }
 }
 
+fn path<'s>(mut rest: &'s str, ops: &mut Vec<Op>) -> Result<&'s str, &'static str> {
+    rest = rest.strip_prefix('.').ok_or("expected . or length")?;
+    // An initial dot is identity before a bracket or a complete stage.
+    let mut field = !rest.is_empty()
+        && !rest.starts_with(['[', '|', '=', '!'])
+        && !rest.starts_with(char::is_whitespace);
+    loop {
+        if field {
+            let mut len = 0;
+            for b in rest.bytes() {
+                if b.is_ascii_alphabetic() || b == b'_' || (len > 0 && b.is_ascii_digit()) {
+                    len += 1;
+                } else {
+                    break;
+                }
+            }
+            if len == 0 {
+                return Err("expected field name");
+            }
+            ops.push(Op::Key(rest[..len].into()));
+            rest = &rest[len..];
+        } else if let Some(next) = rest.strip_prefix('[') {
+            rest = next.trim_start();
+            if let Some(next) = rest.strip_prefix(']') {
+                ops.push(Op::Each);
+                rest = next;
+            } else if rest.starts_with('"') {
+                let mut strings = serde_json::Deserializer::from_str(rest).into_iter::<String>();
+                let key = strings
+                    .next()
+                    .and_then(Result::ok)
+                    .ok_or("invalid quoted field")?;
+                rest = rest[strings.byte_offset()..].trim_start();
+                rest = rest.strip_prefix(']').ok_or("expected closing ]")?;
+                ops.push(Op::Key(key));
+            } else {
+                let end = rest.find(']').ok_or("expected closing ]")?;
+                let index = rest[..end]
+                    .trim()
+                    .parse()
+                    .map_err(|_| "expected integer index")?;
+                ops.push(Op::Index(index));
+                rest = &rest[end + 1..];
+            }
+        }
+        rest = rest.trim_start();
+        if let Some(next) = rest.strip_prefix('.') {
+            rest = next;
+            field = true;
+        } else if rest.starts_with('[') {
+            field = false;
+        } else {
+            break;
+        }
+    }
+    Ok(rest)
+}
+
 enum Failure {
     Input(String),
     Filter(&'static str),
@@ -128,7 +173,7 @@ enum Failure {
 }
 type ResultRow = Result<(), Failure>;
 
-fn select(value: &Value, ops: &[Op], sink: &mut impl FnMut(&Value) -> ResultRow) -> ResultRow {
+fn select(value: &Value, ops: &[Op], sink: &mut dyn FnMut(&Value) -> ResultRow) -> ResultRow {
     let Some((op, tail)) = ops.split_first() else {
         return sink(value);
     };
@@ -161,6 +206,18 @@ fn select(value: &Value, ops: &[Op], sink: &mut impl FnMut(&Value) -> ResultRow)
             Value::Array(items) => items.iter().try_for_each(|v| select(v, tail, sink)),
             _ => Err(Failure::Filter("iteration expects an array or object")),
         },
+        Op::SelectEq(steps, expected, negate) => {
+            let mut selected = false;
+            select(value, steps, &mut |v| {
+                selected = (v == expected) != *negate;
+                Ok(())
+            })?;
+            if selected {
+                select(value, tail, sink)
+            } else {
+                Ok(())
+            }
+        }
         Op::Length => {
             let count = match value {
                 Value::Null => 0,

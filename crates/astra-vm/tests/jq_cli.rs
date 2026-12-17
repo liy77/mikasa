@@ -81,3 +81,35 @@ fn accepts_files_and_stdin_in_one_stream() {
     let missing = jq(&[".", "/__astra_missing_json_fixture__"], "");
     assert_eq!(missing.status.code(), Some(2));
 }
+
+#[test]
+fn filters_stream_items_by_single_json_paths_without_losing_the_row() {
+    assert_ok(
+        jq(
+            &["-r", ".[] | select(.level == \"warn\") | .message"],
+            r#"[{"level":"warn","message":"a"},{"level":"info","message":"b"},{"level":"warn","message":"c"}]"#,
+        ),
+        "a\nc\n",
+    );
+    assert_ok(
+        jq(
+            &["-c", "select(.[\"==)\"][0] != false) | .seq"],
+            r#"{"==)":[false],"seq":1} {"==)":[true],"seq":2} {"seq":3}"#,
+        ),
+        "2\n3\n",
+    );
+    assert_ok(jq(&["-c", "select(.==null)"], "null false true"), "null\n");
+    assert_eq!(
+        jq(&["-e", "select(.ok == true)"], "{\"ok\":false}")
+            .status
+            .code(),
+        Some(4)
+    );
+    for filter in [
+        "select(.[] == true)",
+        "select(.ok == 1)",
+        "select(.ok == true",
+    ] {
+        assert_eq!(jq(&[filter], "{}").status.code(), Some(3), "{filter}");
+    }
+}

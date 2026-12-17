@@ -7,6 +7,7 @@ Não é um programa Mikasa freestanding nem uma implementação completa de jq.
 ```sh
 astra jq -r '.items[] | .["display name"]' response.json
 astra jq -c '.[-1] | length' arrays.jsonl
+astra jq -r 'select(.level == "warn") | .message' events.jsonl
 astra jq -ce '.ok' checks.json
 astra jq -c '.status' first.json - second.json
 ```
@@ -14,6 +15,9 @@ astra jq -c '.status' first.json - second.json
 O filtro aceita identidade (`.`), campos (`.name`, `.["display name"]`),
 índices inteiros incluindo negativos, iteração de arrays e objetos
 (`.[]`), `length` para strings/arrays/objetos/null e pipelines (`|`).
+`select(caminho == valor)` e `select(caminho != valor)` mantêm o
+documento inteiro quando o teste passa. O caminho usa chaves/índices sem
+expansão; o valor de comparação é string JSON, booleano ou null.
 Campos e índices ausentes retornam null. Iteração de objetos é por chave
 ordenada, não pela ordem de entrada. Não aceita expressões gerais, módulos,
 variáveis, `--slurp`, nem as opções do jq completo.
