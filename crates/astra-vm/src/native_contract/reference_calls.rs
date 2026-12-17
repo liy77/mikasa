@@ -85,7 +85,9 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
     for item in &mut program.items {
         if let Item::Function { name, params, .. } = item {
             for p in params {
-                if matches!(&p.ty, Some(Type::Named(ty, args)) if ty == "&str" && args.is_empty()) {
+                // Lifetime normalization spells the source &str alias &string.
+                if matches!(&p.ty, Some(Type::Named(ty, args)) if matches!(ty.as_str(), "&str" | "&string" | "&String") && args.is_empty())
+                {
                     if name == "main" {
                         return Err(error(p.span, "native main cannot borrow parameters"));
                     }
