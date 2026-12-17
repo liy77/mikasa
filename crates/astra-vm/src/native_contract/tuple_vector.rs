@@ -61,24 +61,132 @@ struct Place {
     borrowed: bool,
 }
 
-#[derive(Default)]
-struct Lower {
+struct Signature {
+    params: Vec<Option<Row>>,
+    result: Option<Row>,
+}
+
+struct Lower<'a> {
+    signatures: &'a HashMap<String, Signature>,
+    result: Option<Row>,
     scopes: Vec<HashMap<String, Place>>,
     frozen: Vec<usize>,
     next: usize,
 }
 
+fn result_row(ty: Option<&Type>) -> (Option<Row>, Option<super::Effect>) {
+    if let Some(ty) = ty {
+        if let Some(row) = Row::parse(ty) {
+            return (Some(row), None);
+        }
+        if matches!(ty, Type::Named(name, _) if name.contains("Vec<(")) {
+            let mut underlying = Some(ty.clone());
+            let effect = super::effect(&mut underlying);
+            return (underlying.as_ref().and_then(Row::parse), effect);
+        }
+    }
+    (None, None)
+}
+
+pub(super) fn has_signature(program: &Program) -> bool {
+    program.items.iter().any(|item| match item {
+        Item::Function {
+            params,
+            return_type,
+            ..
+        } => {
+            result_row(return_type.as_ref()).0.is_some()
+                || params
+                    .iter()
+                    .any(|p| p.ty.as_ref().and_then(Row::parse).is_some())
+        }
+        _ => false,
+    })
+}
+
 pub(super) fn lower(program: &mut Program) -> Check<()> {
+    // Keep the source ABI until every caller and return has been checked.
+    // Once normalized, a scalar Vec<int> and a pair vector necessarily have
+    // the same machine type, so that information cannot be recovered later.
+    let mut signatures = HashMap::new();
     for item in &mut program.items {
-        if let Item::Function { body, .. } = item {
-            let mut pass = Lower::default();
-            pass.block(body)?;
+        if let Item::Function {
+            name,
+            params,
+            return_type,
+            ..
+        } = item
+        {
+            let (result, effect) = result_row(return_type.as_ref());
+            if result.is_none()
+                && !params
+                    .iter()
+                    .any(|p| p.ty.as_ref().and_then(Row::parse).is_some())
+            {
+                continue;
+            }
+            let source: Vec<_> = params
+                .iter()
+                .map(|p| p.ty.as_ref().and_then(Row::parse))
+                .collect();
+            for (param, row) in params.iter_mut().zip(&source) {
+                if row.is_some() {
+                    param.ty = Some(Type::Vec(Box::new(Type::Int)));
+                }
+            }
+            if result.is_some() {
+                *return_type = Some(match effect {
+                    Some(super::Effect::Io) => Type::Named("IO<Vec<i64>>".into(), vec![]),
+                    Some(super::Effect::Pure) => Type::Named("Pure<Vec<i64>>".into(), vec![]),
+                    None => Type::Vec(Box::new(Type::Int)),
+                });
+            }
+            signatures.insert(
+                name.clone(),
+                Signature {
+                    params: source,
+                    result,
+                },
+            );
+        }
+    }
+
+    for item in &mut program.items {
+        if let Item::Function {
+            name, params, body, ..
+        } = item
+        {
+            let signature = signatures.get(name);
+            let result = signature.and_then(|sig| sig.result);
+            let mut pass = Lower {
+                signatures: &signatures,
+                result,
+                scopes: vec![HashMap::new()],
+                frozen: Vec::new(),
+                next: 0,
+            };
+            if let Some(signature) = signature {
+                for (param, row) in params.iter().zip(&signature.params) {
+                    if let Some(row) = row {
+                        let owner = pass.fresh();
+                        pass.bind(
+                            param.name.clone(),
+                            Place {
+                                row: *row,
+                                owner,
+                                borrowed: false,
+                            },
+                        );
+                    }
+                }
+            }
+            pass.result_block(body, result)?;
         }
     }
     Ok(())
 }
 
-impl Lower {
+impl Lower<'_> {
     fn binding(&self, name: &str) -> Option<Place> {
         self.scopes
             .iter()
@@ -106,6 +214,41 @@ impl Lower {
             },
             _ => None,
         }
+    }
+
+    fn returned(&self, e: &Expr) -> Option<Row> {
+        let ExprKind::Call {
+            callee,
+            turbofish: None,
+            ..
+        } = &e.kind
+        else {
+            return None;
+        };
+        let ExprKind::Ident(name) = &callee.kind else {
+            return None;
+        };
+        self.signatures.get(name)?.result
+    }
+
+    fn arguments(&mut self, name: &str, args: &mut [Expr], at: Span) -> Check<()> {
+        let Some(signature) = self.signatures.get(name) else {
+            return Ok(());
+        };
+        if signature.params.len() != args.len() {
+            return Err(error(
+                at,
+                "tuple vector boundary has the wrong number of arguments",
+            ));
+        }
+        for (arg, row) in args.iter_mut().zip(&signature.params) {
+            if let Some(row) = row {
+                self.initialize(*row, arg)?;
+            } else {
+                self.expr(arg)?;
+            }
+        }
+        Ok(())
     }
 
     fn mutate(&self, place: Place, at: Span) -> Check<()> {
@@ -145,12 +288,20 @@ impl Lower {
     }
 
     fn block(&mut self, body: &mut Block) -> Check<()> {
+        self.result_block(body, None)
+    }
+
+    fn result_block(&mut self, body: &mut Block, expected: Option<Row>) -> Check<()> {
         self.scopes.push(HashMap::new());
         for stmt in &mut body.stmts {
             self.stmt(stmt)?;
         }
         if let Some(tail) = &mut body.tail {
-            self.expr(tail)?;
+            if let Some(row) = expected {
+                self.initialize(row, tail)?;
+            } else {
+                self.expr(tail)?;
+            }
         }
         self.scopes.pop();
         Ok(())
@@ -184,9 +335,11 @@ impl Lower {
                         }
                     }
                 }
+                let returned = value.as_ref().and_then(|value| self.returned(value));
                 if let Some(row) = annotated
                     .or(current.map(|p| p.row))
                     .or(source.map(|p| p.row))
+                    .or(returned)
                 {
                     if (ty.is_some() && annotated != Some(row))
                         || current.is_some_and(|p| p.row != row || p.borrowed)
@@ -225,12 +378,28 @@ impl Lower {
                     }
                 }
             }
-            Stmt::Return { value, .. } | Stmt::Yield { value, .. } => {
+            Stmt::Return { value, .. } => {
+                if let Some(value) = value {
+                    if let Some(row) = self.result {
+                        self.initialize(row, value)?;
+                    } else {
+                        self.expr(value)?;
+                    }
+                }
+            }
+            Stmt::Yield { value, .. } => {
                 if let Some(value) = value {
                     self.expr(value)?;
                 }
             }
-            Stmt::Expr(e) | Stmt::IncDec { target: e, .. } => self.expr(e)?,
+            Stmt::Expr(e) => {
+                if let Some(row) = self.returned(e) {
+                    self.initialize(row, e)?;
+                } else {
+                    self.expr(e)?;
+                }
+            }
+            Stmt::IncDec { target: e, .. } => self.expr(e)?,
             Stmt::If {
                 cond, then, els, ..
             } => {
@@ -318,6 +487,33 @@ impl Lower {
             {
                 Ok(())
             }
+            ExprKind::Call {
+                callee,
+                args,
+                turbofish: None,
+            } => {
+                let ExprKind::Ident(name) = &callee.kind else {
+                    return Err(error(at, "expected a call returning an owned tuple vector"));
+                };
+                if self.signatures.get(name).and_then(|sig| sig.result) != Some(row) {
+                    return Err(error(
+                        at,
+                        "tuple vector return requires the exact source row type",
+                    ));
+                }
+                self.arguments(name, args, at)
+            }
+            ExprKind::Block(block) => self.result_block(block, Some(row)),
+            ExprKind::If {
+                cond,
+                then,
+                els: Some(els),
+            }
+            | ExprKind::Ternary { cond, then, els } => {
+                self.expr(cond)?;
+                self.initialize(row, then)?;
+                self.initialize(row, els)
+            }
             _ => Err(error(
                 at,
                 "initialize a tuple vector with pair literals, Vec::new(), or a move",
@@ -327,7 +523,7 @@ impl Lower {
 
     fn expr(&mut self, e: &mut Expr) -> Check<()> {
         let at = e.span;
-        if self.place(e).is_some() {
+        if self.place(e).is_some() || self.returned(e).is_some() {
             return Err(error(
                 at,
                 "a tuple vector or loan cannot escape its checked local",
@@ -421,11 +617,19 @@ impl Lower {
                 turbofish: None,
             } => {
                 if matches!(&callee.kind, ExprKind::Ident(name) if name == "drop") {
-                    if let [arg] = args.as_slice() {
+                    if let [arg] = args.as_mut_slice() {
                         if let Some(place) = self.place(arg) {
                             self.mutate(place, at)?;
                             return Ok(()); // scalar pass rejects dropping a loan
                         }
+                        if let Some(row) = self.returned(arg) {
+                            return self.initialize(row, arg);
+                        }
+                    }
+                }
+                if let ExprKind::Ident(name) = &callee.kind {
+                    if self.signatures.contains_key(name) {
+                        return self.arguments(name, args, at);
                     }
                 }
                 if let ExprKind::Member {

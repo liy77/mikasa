@@ -1,0 +1,26 @@
+// The concrete row type is preserved through moves in all checked backends.
+func Vec<(int, bool)> append_row(rows: Vec<(int, bool)>, value: int) {
+    mut owned = rows
+    owned.push((value, true))
+    return owned
+}
+
+func Vec<(bool, int)> make_flags() {
+    return [(false, 70)]
+}
+
+func int first(rows: Vec<(int, bool)>) {
+    println(rows[1].1)
+    return rows[0].0
+}
+
+func main() {
+    rows: Vec<(int, bool)> = [(42, false)]
+    next = append_row(rows, 17)
+    println(next.len())
+    println(next[1].0)
+    println(first(next))
+    flags = make_flags()
+    println(flags[0].0)
+    println(flags[0].1)
+}

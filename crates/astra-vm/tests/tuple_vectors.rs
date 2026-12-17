@@ -138,3 +138,36 @@ fn invalid_tuple_types_owners_and_indices_are_rejected() {
         rejected(fixture.astra(&["run", "--owned"]), vm_reason);
     }
 }
+
+#[test]
+fn by_value_functions_keep_the_exact_tuple_shape() {
+    let fixture = Program::new(include_str!(
+        "../../../examples/mikasa/tuple-vec-functions.mika"
+    ));
+    let expected = b"2\n17\ntrue\n42\nfalse\n70\n";
+    assert_eq!(ok(fixture.astra(&["run", "--owned"])), expected);
+    ok(fixture.astra(&["native", "--target", "linux-x86_64", "-o", "elf"]));
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(
+        ok(fixture.command(fixture.0.join("elf")).output().unwrap()),
+        expected
+    );
+    #[cfg(all(feature = "jit", target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(ok(fixture.astra(&["jit"])), expected);
+
+    const TAKE: &str = "func consume(rows: Vec<(int,bool)>) { println(rows[0].0); }";
+    for (functions, body, reason) in [
+        (TAKE, "v: Vec<int> = [42]; consume(v)", "initialize a tuple vector"),
+        (TAKE, "v: Vec<(bool,int)> = [(true,42)]; consume(v)", "same row type"),
+        (TAKE, "v: Vec<(int,bool)> = [(42,true)]; loan = &v; consume(loan)", "needs an owner"),
+        (TAKE, "v: Vec<(int,bool)> = [(42,true)]; consume(v); println(v[0].0)", "moved"),
+        ("func steal(rows: Vec<int>) {}", "v: Vec<(int,bool)> = [(42,true)]; steal(v)", "cannot escape"),
+        ("func Vec<(int,bool)> bad() { return [(42,true)]; }", "v: Vec<int> = bad()", "row type"),
+        ("func Vec<(int,bool)> bad() { v: Vec<int> = [42]; return v; }", "()", "initialize a tuple vector"),
+        ("func Vec<(int,bool)> make() { return [(42,true)]; }\nfunc Vec<int> bad() { return make(); }", "()", "cannot escape"),
+    ] {
+        let bad = Program::new(&format!("{functions}\nfunc main() {{\n{body}\n}}"));
+        rejected(bad.astra(&["check", "--native", "--target", "linux-x86_64"]), reason);
+        rejected(bad.astra(&["run", "--owned"]), reason);
+    }
+}

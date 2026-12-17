@@ -134,6 +134,14 @@ struct Lower<'a> {
 }
 
 pub(super) fn lower(program: &mut Program) -> Check<bool> {
+    let local_vectors = program.items.iter().any(|item| match item {
+        Item::Function { body, .. } => has_vector(body),
+        Item::Stmt(s) => stmt_has_vector(s),
+        _ => false,
+    });
+    if local_vectors || super::tuple_vector::has_signature(program) {
+        super::tuple_vector::lower(program)?;
+    }
     let mut boundaries = HashMap::new();
     for item in &program.items {
         if let Item::Function {
@@ -165,16 +173,9 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
             boundaries.insert(name.clone(), Boundary { params, result });
         }
     }
-    if boundaries.is_empty()
-        && !program.items.iter().any(|item| match item {
-            Item::Function { body, .. } => has_vector(body),
-            Item::Stmt(s) => stmt_has_vector(s),
-            _ => false,
-        })
-    {
+    if boundaries.is_empty() && !local_vectors {
         return Ok(false);
     }
-    super::tuple_vector::lower(program)?;
     for item in &mut program.items {
         match item {
             Item::Function {

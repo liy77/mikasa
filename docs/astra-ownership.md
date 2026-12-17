@@ -185,9 +185,9 @@ vivos são descartados. O resultado de uma chamada usada como comando,
 como `criar();`, também é descartado. Dentro de um bloco usado como valor,
 `return`, `break` e `continue` não são permitidos no modo verificado.
 
-Este ABI aceita apenas vetores homogêneos `Vec<int>` e `Vec<bool>` por
-valor. Não inclui parâmetros de referência a vetores, tipos de elemento
-com destrutor, endereços expostos nem paridade geral com Rust.
+Este ABI aceita `Vec<int>`, `Vec<bool>` e os pares escalares descritos
+abaixo, por valor. Não inclui parâmetros de referência a vetores, tipos
+de elemento com destrutor, endereços expostos nem paridade geral com Rust.
 
 ## Vetores de pares escalares
 
@@ -209,10 +209,14 @@ Use `.0` ou `.1` para ler um campo. `push` e a atribuição a um índice
 recebem os dois campos. `pop()` em uma instrução descarta a última linha;
 `pop().unwrap().0` ou `pop().unwrap().1` tira a linha e retorna o campo
 escolhido. Movimentos, empréstimos locais e descarte seguem as regras dos
-vetores escalares. Um vetor de pares não pode ser convertido em um vetor
-escalar, mover-se para um formato de par diferente nem sair pela assinatura
-de uma função neste subconjunto. Ainda não há vetores aninhados nesse modo,
-campos com destrutor ou empréstimos independentes a cada campo.
+vetores escalares. Um parâmetro ou retorno por valor transfere o vetor
+quando o formato do par coincide exatamente. Por exemplo,
+`Vec<(int, bool)>` e `Vec<(bool, int)>` não são intercambiáveis, mesmo
+usando o mesmo tamanho de armazenamento. Um empréstimo não pode ser
+transferido como dono e um vetor de pares não pode virar vetor escalar.
+Veja [o exemplo de transferência entre funções](../examples/mikasa/tuple-vec-functions.mika).
+Ainda não há vetores aninhados nesse modo, campos com destrutor ou
+empréstimos independentes a cada campo.
 
 A VM verificada, o JIT e o AOT usam um único vetor de armazenamento, com
 dois slots de 64 bits por linha. Isso preserva todo o intervalo de `int`
