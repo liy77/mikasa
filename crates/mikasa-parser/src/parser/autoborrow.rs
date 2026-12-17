@@ -139,7 +139,7 @@ fn classify_type_str(raw: &str) -> ParamMode {
         // Crossing a by-value vector parameter transfers its owner. In
         // particular, do not insert a clone that would turn a Rust move
         // rejection into a success different from the checked Astra paths.
-        "Vec<i64>" | "Vec<bool>" => ParamMode::OwnedVector,
+        "Vec<i64>" | "Vec<bool>" | "Vec<Vec<i64>>" | "Vec<Vec<bool>>" => ParamMode::OwnedVector,
         _ => ParamMode::OwnedOther,
     }
 }

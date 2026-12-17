@@ -219,4 +219,35 @@ fn owned_vector_calls_generate_moves_not_clones() {
         assert!(!out.status.success());
         assert!(error.contains(diagnostic), "{error}");
     }
+
+    let nested_helpers = "
+func Vec<Vec<int>> attach(rows: Vec<Vec<int>>, row: Vec<int>) {
+    mut result = rows
+    result.push(row)
+    return result
+}
+func Vec<Vec<bool>> keep(rows: Vec<Vec<bool>>) { return rows }
+";
+    let rust = transpile(&format!(
+        "{nested_helpers}\nfunc main() {{\n    mut grid: Vec<Vec<int>> = [[10]]\n    grid = attach(grid, [20])\n    mut flags: Vec<Vec<bool>> = [[true]]\n    flags = keep(flags)\n    println(grid[0][0], grid[1][0], flags[0][0])\n}}"
+    ));
+    assert!(!rust.contains(".clone()"), "{rust}");
+    let out = cargo("run");
+    assert!(
+        out.status.success(),
+        "{rust}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "10 20 true\n"
+    );
+    let rust = transpile(&format!(
+        "{nested_helpers}\nfunc main() {{ grid: Vec<Vec<int>> = [[10]]; moved = attach(grid, [20]); println(moved[0][0], grid[0][0]) }}"
+    ));
+    assert!(!rust.contains(".clone()"), "{rust}");
+    let out = cargo("check");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(error.contains("E0382"), "{error}");
 }
