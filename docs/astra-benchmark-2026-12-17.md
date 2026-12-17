@@ -1,5 +1,7 @@
 # Mikasa × Rust × C: rodada de 17/12/2026
 
+Veja também a [rodada seguinte de otimizações AOT/JIT](astra-benchmark-speed-follow.md).
+
 O compilador Astra medido é o **`39c6b65`**. Referência anterior: `f0437d2`.
 Linux x86-64, AMD EPYC 9V45, Rust 1.100.1 e GCC 14.2.0. Os processos
 cronometrados foram fixados na CPU lógica 2, exceto na rodada de controle adicional da CPU 6.
