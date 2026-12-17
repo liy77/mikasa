@@ -53,6 +53,35 @@ mod run {
     }
 
     #[test]
+    fn remainder_comparisons_keep_negative_multiples_and_evaluate_once() {
+        let mut source =
+            String::from("func int once(x: int) { print(\".\"); return x }\nfunc main() {\n");
+        let mut expected = String::new();
+        for d in [-2, 4, 256, 1_i64 << 40, i64::MIN] {
+            for k in [1, 2, 17, i64::from(i32::MAX)] {
+                for n in [i64::MIN, -256, -5, -4, -1, 0, 1, 2, 4, 256, i64::MAX] {
+                    let r = n % d;
+                    for (op, yes) in [
+                        ("==", r == k),
+                        ("!=", r != k),
+                        ("<", r < k),
+                        ("<=", r <= k),
+                        (">", r > k),
+                        (">=", r >= k),
+                    ] {
+                        writeln!(source, "println(once({n}) % ({d}) {op} {k})").unwrap();
+                        writeln!(expected, ".{yes}").unwrap();
+                    }
+                }
+            }
+        }
+        source.push('}');
+        let result = run_native(&source);
+        assert!(result.status.success(), "{:?}", result.stderr);
+        assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    }
+
+    #[test]
     fn signed_literal_division_and_remainder_match_rust_for_full_width_inputs() {
         let mut source = String::new();
         let mut body = String::from("func main() {\n");

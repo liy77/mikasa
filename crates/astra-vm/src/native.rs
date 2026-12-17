@@ -870,6 +870,27 @@ impl<'ast> Compiler<'ast> {
     }
 
     fn compare_values(&mut self, op: BinOp, lhs: &'ast Expr, rhs: &'ast Expr) -> NativeResult<()> {
+        // For a strictly positive threshold, all negative remainders (and
+        // zero) compare the same way. Keeping the sign bit and low bits of
+        // the dividend therefore gives identical comparison flags. Positive
+        // dividends already equal their remainder in those low bits.
+        if let ExprKind::Binary {
+            op: BinOp::Rem,
+            lhs: dividend,
+            rhs: divisor,
+        } = &lhs.kind
+        {
+            if let (Some(d), Some(k)) = (int_literal(divisor), int_literal(rhs)) {
+                let d = d.unsigned_abs();
+                if d >= 2 && d.is_power_of_two() && k > 0 && k <= i64::from(i32::MAX) {
+                    self.expr(dividend)?.expect(Ty::Int, "integer operator")?;
+                    self.code.rhs_constant(i64::MIN | ((d - 1) as i64));
+                    self.code.emit(&[0x48, 0x21, 0xc8]); // and rax,rcx
+                    self.code.accumulate(Accumulate::Compare, k as i32);
+                    return Ok(());
+                }
+            }
+        }
         if let (ExprKind::Ident(name), Some(immediate)) = (
             &lhs.kind,
             int_literal(rhs).and_then(|n| i32::try_from(n).ok()),
