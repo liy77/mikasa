@@ -370,6 +370,7 @@ fn reference_parameter_calls_preserve_aliasing_and_effect_constraints() {
         "must return void",
     );
     reject("func bad(ref: &string) {}", "native reference parameters");
+    reject("func main(ref: &str) {}", "main cannot borrow");
     reject("func main(ref: &int) {}", "main cannot borrow");
     reject(
         "func IO<void> loud(r: &int) { println(*r) }\nfunc Pure<void> silent(r: &int) { loud(&*r) }",

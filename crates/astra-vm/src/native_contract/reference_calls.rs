@@ -83,10 +83,12 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
     // An immutable string slice is already represented by a literal-pool
     // handle. This is not a borrow of a mutable local scalar.
     for item in &mut program.items {
-        if let Item::Function { params, .. } = item {
+        if let Item::Function { name, params, .. } = item {
             for p in params {
-                if matches!(&p.ty, Some(Type::Named(name,args)) if matches!(name.as_str(),"&str"|"&string"|"&String") && args.is_empty())
-                {
+                if matches!(&p.ty, Some(Type::Named(ty, args)) if ty == "&str" && args.is_empty()) {
+                    if name == "main" {
+                        return Err(error(p.span, "native main cannot borrow parameters"));
+                    }
                     p.ty = Some(Type::Str);
                 }
             }
