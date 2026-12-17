@@ -145,9 +145,9 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
   [deterministic `Drop`](./docs/astra-resource-drop.md) for supported local
   scalar-field structs. Each guide describes the checked subset.
 - **Parsing and data.** The [scene header example](./examples/mikasa/scene-header.mika)
-  combines [scalar structs and payload enums](./docs/astra-named-adt.md),
-  [zero-copy read-only slices](./docs/astra-slices.md),
-  [`Result` with `?`](./docs/astra-result.md), and
+  combines [nested structs and scalar payload enums](./docs/astra-named-adt.md),
+  [zero-copy read-only slices with dynamic bounds](./docs/astra-slices.md),
+  [`Result` with compound `?` expressions](./docs/astra-result.md), and
   [bounded maps and UTF‑8 helpers](./docs/portable-utf8-map.md). Its input is an
   embedded scene buffer, not an OS file; the same example is exercised in
   the checked VM, AOT, JIT, and generated Rust.

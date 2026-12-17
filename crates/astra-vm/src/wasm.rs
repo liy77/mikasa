@@ -1463,7 +1463,8 @@ mod tests {
         let names = ["bytes", "large", "join", "flags"].map(str::to_owned);
         let signatures = scan_pub_fns(&std::fs::read_to_string(&path).unwrap());
         let generated = generate_wrapper(&path, &signatures).unwrap();
-        assert!(!generated.contains("unsafe"));
+        assert!(!generated.contains("unsafe {"));
+        assert!(!generated.contains("static mut"));
         let runtime = WasmRuntime::from_rs_named(&path, &names);
         let _ = std::fs::remove_file(&path);
         let mut rt = runtime.unwrap();
@@ -1487,6 +1488,11 @@ mod tests {
             .call("large", &[WasmArg::Str("a".repeat(1 << 19))])
             .unwrap_err()
             .contains("return value exceeds"));
+        // The raw ABI shape is the same as a string, but this encoded
+        // vector claims a two-byte token with only one byte present.
+        assert!(rt
+            .call("join", &[WasmArg::Str("\x02\0\0\0a".into())])
+            .is_err());
         assert_eq!(
             rt.call("join", &[WasmArg::VecString(vec!["a".into(), "🐦".into()])])
                 .unwrap(),

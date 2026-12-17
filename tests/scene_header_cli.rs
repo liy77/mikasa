@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-const EXPECTED: &str = "42\n0\n-1\n-2\n";
+const EXPECTED: &str = "42\n0\n-1\n-2\n137\n-2\n";
 
 struct Project(PathBuf);
 
