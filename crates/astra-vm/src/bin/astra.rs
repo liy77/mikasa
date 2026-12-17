@@ -9,6 +9,7 @@
 //!   artifact runs on any `astra` without rustc).
 
 use std::cell::RefCell;
+use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::rc::Rc;
@@ -17,8 +18,11 @@ use std::time::Duration;
 use astra_vm::interp::Interpreter;
 use astra_vm::project_config::{discover, ProjectConfig};
 use astra_vm::test_services::TestServices;
-use astra_vm::{loader, native_cli};
-use clap::{Args, Parser, Subcommand};
+use astra_vm::{loader, native_cli, terminal};
+use clap::{
+    builder::styling::{AnsiColor, Effects, Styles},
+    Args, ColorChoice, CommandFactory, Parser, Subcommand,
+};
 mod astra_tools;
 #[path = "astra_commands/fs_tools.rs"]
 mod fs_tools;
@@ -26,7 +30,15 @@ mod fs_tools;
 #[derive(Parser)]
 #[command(
     name = "astra",
-    about = "Astra interpreter and native compiler for Mikasa"
+    version,
+    about = "Run, verify, and compile Mikasa programs",
+    styles = cli_styles(),
+    after_help = "Examples:
+  astra run main.mika                  Run source in the VM
+  astra check --owned main.mika        Verify ownership without running
+  astra build --owned main.mika        Package checked sources into main.ast
+  astra native main.mika               Build a standalone executable
+  astra jq '.name' input.json           Query JSON without an external jq"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -58,15 +70,24 @@ impl LockedBuild {
 #[derive(Subcommand)]
 enum Cmd {
     /// Find regular files by literal name in a directory tree.
+    #[command(display_order = 9)]
     Fd(fs_tools::Fd),
     /// Measure the size of regular files in a directory tree.
+    #[command(display_order = 10)]
     Du(fs_tools::Du),
     /// Select values from JSON files or stdin without an external jq.
+    #[command(display_order = 11)]
     Jq(astra_tools::Jq),
-    /// Interprets a `.crs` / `.mika` (instantly) or executes a `.loy` / `.ast`.
+    /// Run Mikasa source or a portable Astra artifact.
     ///
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
     /// Use 'astra run -- ARGS' to pass arguments when omitting FILE.
+    #[command(
+        display_order = 0,
+        after_help = "Examples:
+  astra run main.mika -- arg1 arg2
+  astra run --owned main.ast"
+    )]
     Run {
         /// Check local heap ownership from source or a checked source package.
         #[arg(long)]
@@ -78,6 +99,7 @@ enum Cmd {
         args: Vec<String>,
     },
     /// Compile and execute checked scalar Mikasa in process with Cranelift.
+    #[command(display_order = 4)]
     Jit {
         /// Source file (default: configured entry or main.mika).
         file: Option<PathBuf>,
@@ -92,6 +114,7 @@ enum Cmd {
         timings: bool,
     },
     /// Recheck native Mikasa on source changes, reusing verified contracts.
+    #[command(display_order = 5)]
     Watch {
         /// Source file (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
@@ -105,6 +128,7 @@ enum Cmd {
         once: bool,
     },
     /// Run a test program in the VM with in-memory files and a deterministic clock.
+    #[command(display_order = 6)]
     Test {
         /// Source or .ast artifact (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
@@ -115,7 +139,14 @@ enum Cmd {
         #[arg(long = "file", value_name = "VIRTUAL_PATH=HOST_SOURCE")]
         fixtures: Vec<String>,
     },
-    /// Builds portable .ast bytecode or, with --native, an executable.
+    /// Build a portable .ast package or a native executable.
+    #[command(
+        display_order = 1,
+        after_help = "Examples:
+  astra build main.mika -o main.ast
+  astra build --owned main.mika
+  astra build --native main.mika --target linux-x86_64"
+    )]
     Build {
         /// Source file (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
@@ -135,6 +166,7 @@ enum Cmd {
         lock: LockedBuild,
     },
     /// Build a standalone executable. Short for 'astra build --native'.
+    #[command(display_order = 3)]
     Native {
         /// Source file (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
@@ -148,6 +180,7 @@ enum Cmd {
         lock: LockedBuild,
     },
     /// Record exact project-local inputs for a direct native build.
+    #[command(display_order = 7)]
     Lock {
         /// Source file (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
@@ -162,8 +195,16 @@ enum Cmd {
         target: Option<String>,
     },
     /// List the native targets and the host default.
+    #[command(display_order = 8)]
     Targets,
     /// Check source with Mikasa, or use --owned or --native to check an Astra subset.
+    #[command(
+        display_order = 2,
+        after_help = "Examples:
+  astra check --owned main.ast
+  astra check --native main.mika
+  astra check --no-miri main.mika"
+    )]
     Check {
         /// Source file or checked source package (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
@@ -272,7 +313,7 @@ fn with_project(file: Option<PathBuf>, action: impl FnOnce(ProjectInput) -> Exit
     match ProjectInput::resolve(file) {
         Ok(project) => action(project),
         Err(error) => {
-            eprintln!("astra: {error}");
+            terminal::error("astra", error);
             ExitCode::FAILURE
         }
     }
@@ -285,6 +326,34 @@ fn with_entry(file: Option<PathBuf>, action: impl FnOnce(&Path) -> ExitCode) -> 
         Some(file) => action(&file),
         None => with_project(None, |project| action(&project.file)),
     }
+}
+
+fn cli_styles() -> Styles {
+    let heading = AnsiColor::BrightCyan.on_default().effects(Effects::BOLD);
+    Styles::styled()
+        .header(heading)
+        .usage(heading)
+        .literal(AnsiColor::Green.on_default())
+        .placeholder(AnsiColor::Cyan.on_default())
+        .error(AnsiColor::BrightRed.on_default().effects(Effects::BOLD))
+        .valid(AnsiColor::Green.on_default())
+        .invalid(AnsiColor::Red.on_default())
+}
+
+fn cli_exit(error: clap::Error) -> ! {
+    let tty = if error.use_stderr() {
+        std::io::stderr().is_terminal()
+    } else {
+        std::io::stdout().is_terminal()
+    };
+    // Clap transports styling through anstream. Pick exactly one stream and
+    // explicitly disable color even for an empty NO_COLOR or a forced-color env.
+    let choice = if terminal::stream_styles_allowed(tty) {
+        ColorChoice::Always
+    } else {
+        ColorChoice::Never
+    };
+    error.with_cmd(&Cli::command().color(choice)).exit()
 }
 
 fn parse_cli() -> Cli {
@@ -302,11 +371,10 @@ fn parse_cli() -> Cli {
         let args = raw
             .map(|arg| {
                 arg.into_string().unwrap_or_else(|_| {
-                    clap::Error::raw(
+                    cli_exit(clap::Error::raw(
                         clap::error::ErrorKind::InvalidUtf8,
                         "Mikasa program arguments must be valid UTF-8",
-                    )
-                    .exit()
+                    ))
                 })
             })
             .collect();
@@ -318,13 +386,16 @@ fn parse_cli() -> Cli {
             },
         }
     } else {
-        Cli::parse_from(
+        match Cli::try_parse_from(
             executable
                 .into_iter()
                 .chain(command)
                 .chain(first)
                 .chain(raw),
-        )
+        ) {
+            Ok(cli) => cli,
+            Err(error) => cli_exit(error),
+        }
     }
 }
 
@@ -347,14 +418,14 @@ fn main() -> ExitCode {
             match astra_vm::jit::run(path, repeat, fuel, timings) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("astra jit: {error}");
+                    terminal::error("astra jit", error);
                     ExitCode::FAILURE
                 }
             }
         }),
         #[cfg(not(feature = "jit"))]
         Cmd::Jit { .. } => {
-            eprintln!("astra jit: this binary was built without JIT support; rebuild with cargo build --release -p astra-vm --features jit");
+            terminal::error("astra jit", "this binary was built without JIT support; rebuild with cargo build --release -p astra-vm --features jit");
             ExitCode::FAILURE
         }
         Cmd::Watch {
@@ -380,7 +451,7 @@ fn main() -> ExitCode {
                 run(file, Some(services), false)
             }
             Err(error) => {
-                eprintln!("astra test: {error}");
+                terminal::error("astra test", error);
                 ExitCode::FAILURE
             }
         }),
@@ -396,18 +467,21 @@ fn main() -> ExitCode {
                 Ok(output) if owned => {
                     match loader::build_owned_artifact(&p.file, output.as_deref()) {
                         Ok(path) => {
-                            println!("compiled checked sources: {}", path.display());
+                            terminal::success(format_args!(
+                                "compiled checked sources: {}",
+                                path.display()
+                            ));
                             ExitCode::SUCCESS
                         }
                         Err(error) => {
-                            eprintln!("astra build --owned: {error}");
+                            terminal::error("astra build --owned", error);
                             ExitCode::FAILURE
                         }
                     }
                 }
                 Ok(output) => build(&p.file, output.as_deref()),
                 Err(error) => {
-                    eprintln!("astra build: {error}");
+                    terminal::error("astra build", error);
                     ExitCode::FAILURE
                 }
             }
@@ -436,7 +510,7 @@ fn main() -> ExitCode {
                         .and_then(|config| config.output_dir.as_deref()),
                     lock.options(&p),
                 )
-                .map(|out| println!("compiled: {}", out.display())),
+                .map(|out| terminal::success(format_args!("compiled: {}", out.display()))),
             )
         }),
         Cmd::Lock {
@@ -455,18 +529,18 @@ fn main() -> ExitCode {
                     },
                     update,
                 )
-                .map(|out| println!("locked: {}", out.display())),
+                .map(|out| terminal::success(format_args!("locked: {}", out.display()))),
             )
         }),
         Cmd::Check {
             file, owned: true, ..
         } => with_entry(file, |file| match loader::check_owned_input(file) {
             Ok(()) => {
-                println!("checked ownership: {}", file.display());
+                terminal::success(format_args!("checked ownership: {}", file.display()));
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("astra check --owned: {error}");
+                terminal::error("astra check --owned", error);
                 ExitCode::FAILURE
             }
         }),
@@ -484,11 +558,15 @@ fn main() -> ExitCode {
             lock,
             ..
         } => with_project(file, |p| {
-            report_native(native_cli::check_with_lock(
+            let result = native_cli::check_with_lock(
                 &p.file,
                 p.native_target(target.as_deref()),
                 lock.options(&p),
-            ))
+            );
+            if result.is_ok() {
+                terminal::interactive_success(format_args!("checked native: {}", p.file.display()));
+            }
+            report_native(result)
         }),
         Cmd::Build { .. } | Cmd::Check { .. } => {
             report_native(Err("--locked requires --native".into()))
@@ -502,7 +580,7 @@ fn main() -> ExitCode {
 
 fn print_targets() {
     let host = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-    println!("Native executable targets (use --target NAME):");
+    terminal::success("Native executable targets (use --target NAME):");
     for target in native_cli::TARGETS {
         let format = match target {
             "linux-x86_64" => "Linux ELF (.native)",
@@ -526,7 +604,7 @@ fn report_native(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("astra native: {err}");
+            terminal::error("astra native", err);
             ExitCode::FAILURE
         }
     }
@@ -545,9 +623,12 @@ fn check(file: &Path, no_miri: bool) -> ExitCode {
             return ExitCode::from(status.code().unwrap_or(1) as u8);
         }
     }
-    eprintln!(
-        "astra: could not find `mikasa` to check. Install mikasa and run: mikasa check {}",
-        file.display()
+    terminal::error(
+        "astra",
+        format_args!(
+            "could not find `mikasa` to check. Install mikasa and run: mikasa check {}",
+            file.display()
+        ),
     );
     ExitCode::FAILURE
 }
@@ -571,7 +652,7 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
     // `.crs` and `.loy` still run; tell the user the recommended names once.
     if let Some(ext) = file.extension().and_then(|e| e.to_str()) {
         if let Some(note) = astra_vm::source_ext::legacy_note(ext) {
-            eprintln!("note: {note}");
+            terminal::note(note);
         }
     }
     // The loader filters config branches before either choosing the GUI host
@@ -584,22 +665,25 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
         Ok(loader::RunInput::Program(program)) => program,
         Ok(loader::RunInput::MocidaUi) if !testing => return run_mui(file),
         Ok(loader::RunInput::MocidaUi) => {
-            eprintln!("astra test: the external MocidaUI host is not supported");
+            terminal::error("astra test", "the external MocidaUI host is not supported");
             return ExitCode::FAILURE;
         }
         Err(e) => {
-            eprintln!("astra: {e}");
+            terminal::error("astra", e);
             return ExitCode::FAILURE;
         }
     };
     if resolved.program.source.contains("from cstd") {
         if let Some(warning) = astra_vm::source_ext::stdlib_deprecation("cstd") {
-            eprintln!("warning: {warning}");
+            terminal::warning(warning);
         }
     }
 
     if testing && (!resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty()) {
-        eprintln!("astra test: Rust, Cargo, and embedded Wasm imports are not supported");
+        terminal::error(
+            "astra test",
+            "Rust, Cargo, and embedded Wasm imports are not supported",
+        );
         return ExitCode::FAILURE;
     }
     let mut interp = Interpreter::new();
@@ -621,7 +705,10 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
         if !lines.is_empty() {
             interp.set_breakpoints(lines);
             interp.on_break(std::rc::Rc::new(|info| {
-                eprintln!("breakpoint: line {}: {}", info.line, info.text);
+                terminal::detail(format_args!(
+                    "breakpoint: line {}: {}",
+                    info.line, info.text
+                ));
                 astra_vm::interp::BreakAction::Continue
             }));
         }
@@ -630,7 +717,7 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
     // Wasm already embedded in a `.loy` — no rustc needed.
     for m in &resolved.wasm_modules {
         if let Err(e) = interp.register_wasm_bytes(&m.names, &m.bytes) {
-            eprintln!("astra: embedded wasm failed to load: {e}");
+            terminal::error("astra", format_args!("embedded wasm failed to load: {e}"));
             return ExitCode::FAILURE;
         }
     }
@@ -643,9 +730,9 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
         let rt = match imp.load_wasm() {
             Ok(rt) => rt,
             Err(e) => {
-                eprintln!(
-                    "astra: could not run {} via wasm: {e}",
-                    imp.path().display()
+                terminal::error(
+                    "astra",
+                    format_args!("could not run {} via wasm: {e}", imp.path().display()),
                 );
                 return if allow_fallback {
                     delegate_to_cforge(file)
@@ -655,9 +742,9 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
             }
         };
         if let Some(missing) = imp.names.iter().find(|n| !rt.exports(n)) {
-            eprintln!(
-                "astra: `{missing}` from {} isn't exported",
-                imp.path().display()
+            terminal::error(
+                "astra",
+                format_args!("`{missing}` from {} isn't exported", imp.path().display()),
             );
             return if allow_fallback {
                 delegate_to_cforge(file)
@@ -682,17 +769,30 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
                 .filter(|b| **b == b'\n')
                 .count()
                 + 1;
-            eprintln!(
-                "astra: {}:{}: runtime error: {}",
-                file.display(),
-                line,
-                e.message
-            );
-            if let Some(text) = source.lines().nth(line - 1) {
-                eprintln!("  {}", text.trim());
+            let text = source.lines().nth(line - 1);
+            if std::io::stderr().is_terminal() {
+                terminal::error("runtime error", &e.message);
+                if let Some(text) = text {
+                    terminal::detail(format_args!("  --> {}:{line}", file.display()));
+                    terminal::detail(format_args!("  {line} | {}", text.trim()));
+                } else {
+                    terminal::detail(format_args!("  --> {}", file.display()));
+                }
+                if !e.frames.is_empty() {
+                    terminal::detail("  Call stack:");
+                }
+            } else {
+                // Preserve the old plain diagnostic for redirected consumers.
+                terminal::error(
+                    "astra",
+                    format_args!("{}:{line}: runtime error: {}", file.display(), e.message),
+                );
+                if let Some(text) = text {
+                    terminal::detail(format_args!("  {}", text.trim()));
+                }
             }
             for frame in &e.frames {
-                eprintln!("  in {frame}");
+                terminal::detail(format_args!("  in {frame}"));
             }
             ExitCode::FAILURE
         }
@@ -753,15 +853,18 @@ fn run_mui(file: &Path) -> ExitCode {
         }
     }
 
-    eprintln!(
-        "astra: `{}` is a MocidaUI document (has `view` / `App()`).\n\
+    terminal::error(
+        "astra",
+        format_args!(
+            "`{}` is a MocidaUI document (has `view` / `App()`).\n\
          Build the GUI host (astra-gui, needs mocida) and run:\n\
            ASTRA_MUI_PATH={} ASTRA_GUI_BIN=/path/to/astra-gui astra run {}\n\
          Or: ASTRA_MUI_PATH={} /path/to/astra-gui gui",
-        file.display(),
-        abs.display(),
-        file.display(),
-        abs.display()
+            file.display(),
+            abs.display(),
+            file.display(),
+            abs.display()
+        ),
     );
     ExitCode::FAILURE
 }
@@ -770,7 +873,7 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
     let resolved = match loader::resolve_runnable_wasm(file) {
         Ok(x) => x,
         Err(e) => {
-            eprintln!("astra: {e}");
+            terminal::error("astra", e);
             return ExitCode::FAILURE;
         }
     };
@@ -785,9 +888,9 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
                 bytes,
             }),
             Err(e) => {
-                eprintln!(
-                    "astra build: could not compile {} to wasm: {e}",
-                    imp.path().display()
+                terminal::error(
+                    "astra build",
+                    format_args!("could not compile {} to wasm: {e}", imp.path().display()),
                 );
                 return ExitCode::FAILURE;
             }
@@ -801,18 +904,21 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
     match std::fs::write(&out, bytes) {
         Ok(()) => {
             if modules.is_empty() {
-                println!("compiled: {}", out.display());
+                terminal::success(format_args!("compiled: {}", out.display()));
             } else {
-                println!(
+                terminal::success(format_args!(
                     "compiled: {} ({} embedded wasm module(s))",
                     out.display(),
                     modules.len()
-                );
+                ));
             }
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("astra: could not write {}: {e}", out.display());
+            terminal::error(
+                "astra",
+                format_args!("could not write {}: {e}", out.display()),
+            );
             ExitCode::FAILURE
         }
     }
@@ -830,10 +936,13 @@ fn delegate_to_cforge(file: &Path) -> ExitCode {
             Err(_) => continue,
         }
     }
-    eprintln!(
-        "astra: could not find `mikasa` to compile the Rust. \
-         Install mikasa and run: mikasa run {}",
-        file.display()
+    terminal::error(
+        "astra",
+        format_args!(
+            "could not find `mikasa` to compile the Rust. \
+             Install mikasa and run: mikasa run {}",
+            file.display(),
+        ),
     );
     ExitCode::FAILURE
 }
