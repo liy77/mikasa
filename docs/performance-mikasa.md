@@ -123,3 +123,26 @@ documentado no fim de um arquivo de 166 KB com 2.400 funções passou de
 1,034 para 0,348 ms. Em 900 funções, a mediana aquecida foi de aproximadamente
 0,338 para 0,125 ms. Os números se referem a esse hover, não à compilação
 ou a todos os pedidos do servidor.
+
+## Astra VM: formatação de coleções
+
+Vetores, tuplas, structs e enums escrevem diretamente no destino de
+formatação, em vez de criar uma string intermediária para cada item.
+Referências cíclicas aparecem como `<cycle>`; compartilhar um valor sem
+formar um ciclo não altera a saída.
+
+```sh
+cargo run --locked --release -p astra-vm --example vm_value_display_bench
+```
+
+No Linux x86-64, AMD EPYC 9V74, CPU lógica 8, comparando a mesma fixture
+no commit `64074bb` e na versão otimizada (builds release, ordem
+antes/depois/depois/antes, 21 amostras aquecidas por execução):
+
+| Carga | Antes (faixa das medianas) | Depois (faixa das medianas) |
+| --- | ---: | ---: |
+| 128 formatações de um vetor de 4.096 inteiros | 27,30–27,71 ms | 10,31–10,33 ms |
+| 128 formatações de um enum com 64 tuplas e vetores compartilhados | 28,65–28,75 ms | 10,49–10,70 ms |
+
+Tamanho e checksum foram iguais. Isso mede a formatação de valores
+já construídos, sem parsing, I/O ou execução de comandos.

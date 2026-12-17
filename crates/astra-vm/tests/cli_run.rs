@@ -1,8 +1,8 @@
 use std::io::Write;
-use std::process::Command;
+use std::process::{Command, Output};
 
 /// Roda o binário `astra run` sobre um fonte temporário e captura stdout.
-fn astra_run(src: &str) -> (String, bool) {
+fn astra_output(src: &str) -> Output {
     use std::sync::atomic::{AtomicU64, Ordering};
     static CTR: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir();
@@ -18,10 +18,44 @@ fn astra_run(src: &str) -> (String, bool) {
     let exe = env!("CARGO_BIN_EXE_astra");
     let out = Command::new(exe).arg("run").arg(&path).output().unwrap();
     let _ = std::fs::remove_file(&path);
+    out
+}
+
+fn astra_run(src: &str) -> (String, bool) {
+    let out = astra_output(src);
     (
         String::from_utf8_lossy(&out.stdout).to_string(),
         out.status.success(),
     )
+}
+
+#[test]
+fn overflow_in_numeric_methods_is_a_language_error_not_an_abort() {
+    for (source, cause) in [
+        (
+            "println((-9223372036854775807 - 1).abs())",
+            "integer absolute value overflow",
+        ),
+        (
+            "println([9223372036854775807, 1].sum())",
+            "integer sum overflow",
+        ),
+    ] {
+        let out = astra_output(source);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{source} should fail");
+        assert!(out.stdout.is_empty(), "unexpected number for {source}");
+        assert!(stderr.contains("runtime error"), "{stderr}");
+        assert!(stderr.contains(cause), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
+}
+
+#[test]
+fn display_of_a_self_referencing_collection_terminates() {
+    let out = astra_output("mut items = [1]\nitems.push(items)\nprintln(items)");
+    assert!(out.status.success(), "{:?}", out);
+    assert_eq!(out.stdout, b"[1, <cycle>]\n");
 }
 
 #[test]

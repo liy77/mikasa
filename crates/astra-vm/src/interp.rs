@@ -2069,24 +2069,30 @@ fn builtin_method(
                 Some(Ok(Value::Vec(Rc::new(RefCell::new(v)))))
             }
             "sum" => {
-                let b = items.borrow();
-                if b.iter().all(|v| matches!(v, Value::Int(_))) {
-                    let s: i64 = b
-                        .iter()
-                        .map(|v| if let Value::Int(n) = v { *n } else { 0 })
-                        .sum();
-                    Some(Ok(Value::Int(s)))
-                } else {
-                    let s: f64 = b
-                        .iter()
-                        .map(|v| match v {
-                            Value::Int(n) => *n as f64,
-                            Value::Float(x) => *x,
-                            _ => 0.0,
-                        })
-                        .sum();
-                    Some(Ok(Value::Float(s)))
+                let values = items.borrow();
+                let mut integer = Some(0_i64);
+                for value in &*values {
+                    let Value::Int(n) = value else {
+                        // Preserve the mixed-list rule and its left-to-right
+                        // floating-point rounding. A large integer prefix
+                        // may overflow as i64 but be valid in a mixed list.
+                        let total = values
+                            .iter()
+                            .map(|v| match v {
+                                Value::Int(n) => *n as f64,
+                                Value::Float(x) => *x,
+                                _ => 0.0,
+                            })
+                            .sum();
+                        return Some(Ok(Value::Float(total)));
+                    };
+                    integer = integer.and_then(|total| total.checked_add(*n));
                 }
+                Some(
+                    integer
+                        .map(Value::Int)
+                        .ok_or_else(|| RuntimeError::new("integer sum overflow", span)),
+                )
             }
             "push" => {
                 if let Some(a) = args.first() {
@@ -2138,7 +2144,11 @@ fn builtin_method(
             _ => None,
         },
         Value::Int(n) => match name {
-            "abs" => Some(Ok(Value::Int(n.abs()))),
+            "abs" => Some(
+                n.checked_abs()
+                    .map(Value::Int)
+                    .ok_or_else(|| RuntimeError::new("integer absolute value overflow", span)),
+            ),
             "to_float" => Some(Ok(Value::Float(*n as f64))),
             _ => None,
         },
@@ -2398,6 +2408,28 @@ mod tests {
         assert_eq!(eval("1 + 2 * 3"), Value::Int(7));
         assert_eq!(eval("(1 + 2) * 3"), Value::Int(9));
         assert_eq!(eval("10 / 2 - 1"), Value::Int(4));
+    }
+
+    #[test]
+    fn checked_numeric_methods_preserve_types_and_handle_boundaries() {
+        assert_eq!(eval("(-17).abs()"), Value::Int(17));
+        assert_eq!(eval("[3, -1, 4].sum()"), Value::Int(6));
+        assert_eq!(eval("[].sum()"), Value::Int(0));
+        assert_eq!(eval("[9223372036854775807, 0].sum()"), Value::Int(i64::MAX));
+        assert_eq!(
+            eval("[(-9223372036854775807 - 1), 0].sum()"),
+            Value::Int(i64::MIN)
+        );
+        assert_eq!(eval("[5, 0.5, -1].sum()"), Value::Float(4.5));
+        // Even if the initial integer part overflowed, the float variant
+        // retains the previous rounding and result type.
+        assert_eq!(
+            eval("[9223372036854775807, 1, 0.5].sum()"),
+            Value::Float((i64::MAX as f64 + 1.0) + 0.5)
+        );
+        assert!(eval_err("(-9223372036854775807 - 1).abs()").is_err());
+        assert!(eval_err("[9223372036854775807, 1, -1].sum()").is_err());
+        assert!(eval_err("[(-9223372036854775807 - 1), -1].sum()").is_err());
     }
 
     #[test]

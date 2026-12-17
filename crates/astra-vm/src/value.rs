@@ -140,6 +140,30 @@ impl Value {
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fmt_value(f, 0, &mut Vec::new())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CompositeId {
+    Vec(*const RefCell<Vec<Value>>),
+    Struct(*const RefCell<HashMap<String, Value>>),
+}
+
+impl Value {
+    // Dynamic containers may contain themselves. The identities below are
+    // only compared, never dereferenced. Track the current branch, not a set
+    // of all visits: printing the same shared value twice is not a cycle.
+    fn fmt_value(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        depth: usize,
+        path: &mut Vec<CompositeId>,
+    ) -> fmt::Result {
+        const MAX_DISPLAY_DEPTH: usize = 96;
+        if depth >= MAX_DISPLAY_DEPTH {
+            return f.write_str("<depth limit>");
+        }
         match self {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => write!(f, "{x}"),
@@ -147,30 +171,41 @@ impl fmt::Display for Value {
             Value::Str(s) => write!(f, "{s}"),
             Value::Unit => write!(f, "()"),
             Value::Vec(items) => {
-                let inner = items
-                    .borrow()
-                    .iter()
-                    .map(|v| v.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                write!(f, "[{inner}]")
+                let id = CompositeId::Vec(Rc::as_ptr(items));
+                if path.contains(&id) {
+                    return f.write_str("<cycle>");
+                }
+                let Ok(items) = items.try_borrow() else {
+                    return f.write_str("<borrowed>");
+                };
+                path.push(id);
+                let result = Self::fmt_sequence(f, "[", "]", &items, depth, path);
+                path.pop();
+                result
             }
-            Value::Tuple(items) => {
-                let inner = items
-                    .iter()
-                    .map(|v| v.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                write!(f, "({inner})")
-            }
+            Value::Tuple(items) => Self::fmt_sequence(f, "(", ")", items, depth, path),
             Value::Struct { name, fields } => {
-                let inner = fields
-                    .borrow()
-                    .iter()
-                    .map(|(k, v)| format!("{k}: {v}"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                write!(f, "{name} {{ {inner} }}")
+                let id = CompositeId::Struct(Rc::as_ptr(fields));
+                if path.contains(&id) {
+                    return f.write_str("<cycle>");
+                }
+                let Ok(fields) = fields.try_borrow() else {
+                    return f.write_str("<borrowed>");
+                };
+                path.push(id);
+                let result = (|| {
+                    write!(f, "{name} {{ ")?;
+                    for (i, (key, value)) in fields.iter().enumerate() {
+                        if i != 0 {
+                            f.write_str(", ")?;
+                        }
+                        write!(f, "{key}: ")?;
+                        value.fmt_value(f, depth + 1, path)?;
+                    }
+                    f.write_str(" }")
+                })();
+                path.pop();
+                result
             }
             Value::Enum {
                 variant, payload, ..
@@ -178,16 +213,30 @@ impl fmt::Display for Value {
                 if payload.is_empty() {
                     write!(f, "{variant}")
                 } else {
-                    let inner = payload
-                        .iter()
-                        .map(|v| v.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    write!(f, "{variant}({inner})")
+                    f.write_str(variant)?;
+                    Self::fmt_sequence(f, "(", ")", payload, depth, path)
                 }
             }
             Value::Closure(_) => write!(f, "<closure>"),
         }
+    }
+
+    fn fmt_sequence(
+        f: &mut fmt::Formatter<'_>,
+        open: &str,
+        close: &str,
+        values: &[Value],
+        depth: usize,
+        path: &mut Vec<CompositeId>,
+    ) -> fmt::Result {
+        f.write_str(open)?;
+        for (i, value) in values.iter().enumerate() {
+            if i != 0 {
+                f.write_str(", ")?;
+            }
+            value.fmt_value(f, depth + 1, path)?;
+        }
+        f.write_str(close)
     }
 }
 
@@ -216,5 +265,29 @@ mod tests {
         assert_eq!(Value::none().to_string(), "None");
         assert_eq!(Value::some(Value::Int(7)).to_string(), "Some(7)");
         assert_eq!(Value::ok(Value::Int(1)).to_string(), "Ok(1)");
+    }
+
+    #[test]
+    fn display_terminates_on_cycles_and_preserves_shared_values() {
+        let items = Rc::new(RefCell::new(vec![Value::Int(42)]));
+        let v = Value::Vec(Rc::clone(&items));
+        assert_eq!(
+            Value::Tuple(vec![v.clone(), v.clone()]).to_string(),
+            "([42], [42])"
+        );
+        let fields = Rc::new(RefCell::new(HashMap::from([("node".into(), v.clone())])));
+        let structure = Value::Struct {
+            name: "Node".into(),
+            fields,
+        };
+        items.borrow_mut().push(Value::some(structure));
+        assert_eq!(v.to_string(), "[42, Some(Node { node: <cycle> })]");
+        items.borrow_mut().truncate(1);
+    }
+
+    #[test]
+    fn display_terminates_on_very_deep_values() {
+        let deep = (0..200).fold(Value::Int(42), |v, _| Value::Tuple(vec![v]));
+        assert!(deep.to_string().contains("<depth limit>"));
     }
 }
