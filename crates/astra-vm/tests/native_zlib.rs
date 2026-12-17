@@ -115,7 +115,7 @@ struct Bits {
 impl Bits {
     fn bits(&mut self, raw: usize, width: usize) {
         for bit in 0..width {
-            if self.position % 8 == 0 {
+            if self.position.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             *self.bytes.last_mut().unwrap() |= (((raw >> bit) & 1) << (self.position % 8)) as u8;
@@ -271,6 +271,23 @@ fn rejects_truncation_checksum_bad_trees_trailing_data_and_output_expansion() {
     no_history.code(0, 5);
     fixed_symbol(&mut no_history, 256);
     returned_error(run(&exe, "d", &no_history.zlib(&[])), "corrupt");
+
+    // A legal 257-byte distance with the normal 32 KiB window must fail if
+    // the same body is wrapped with a valid header advertising only 256 bytes.
+    let mut too_far = Bits::default();
+    too_far.bits(3, 3);
+    for _ in 0..257 {
+        fixed_symbol(&mut too_far, 0);
+    }
+    fixed_symbol(&mut too_far, 257);
+    too_far.code(16, 5);
+    too_far.bits(0, 7);
+    fixed_symbol(&mut too_far, 256);
+    let mut compressed = too_far.zlib(&[0; 260]);
+    assert_eq!(passed(run(&exe, "d", &compressed)), [0; 260]);
+    compressed[..2].copy_from_slice(&[0x08, 0x1d]);
+    returned_error(run(&exe, "d", &compressed), "corrupt");
+
     let dict = [0x78, 0x20, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1];
     returned_error(run(&exe, "d", &dict), "dictionary");
 

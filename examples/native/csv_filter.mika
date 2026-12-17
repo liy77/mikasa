@@ -1,5 +1,5 @@
 // Linux x86-64 CSV normalization. Build with Astra, then run independently:
-//   astra native examples/native/csv.mika -o mika-csv
+//   astra native examples/native/csv_filter.mika -o mika-csv
 //   printf 'one,"two,three"\n' | ./mika-csv
 import { csv_rewrite } from csv
 

@@ -137,6 +137,12 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
   [`grep`, `awk`, `fd`, `du`, and `jq`](./docs/astra-utilities.md) modules.
   Astra also has compiled host commands `astra jq`, `astra fd`, and
   `astra du`, separate from the VM. They implement documented subsets.
+- **Embedded data and binary formats.** [`kv`](./docs/mikasa-kv.md) is a
+  persistent key/value database shared by the VM and generated Rust.
+  [CSV](./docs/astra-csv.md), [zlib](./docs/astra-native-zlib.md), and
+  [binary Base64](./docs/mikasa-native-base64.md) are written in Mikasa and
+  compile into standalone Linux x86-64 executables. The guides specify
+  their APIs, limits, and reproducible tests.
 - **C and C++ interop.** [`mikasa c-lib`](./docs/mikasa-c-interop.md)
   builds a static library and header for explicit scalar exports. It
   uses rustc at build time and does not require Cargo or the VM to run

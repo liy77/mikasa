@@ -6,7 +6,7 @@ em Linux x86-64. Tanto a leitura quanto a escrita são implementadas em
 rustc, shell, bibliotecas dinâmicas ou um comando CSV externo.
 
 ```sh
-astra native examples/native/csv.mika --target linux-x86_64 -o ./mika-csv
+astra native examples/native/csv_filter.mika --target linux-x86_64 -o ./mika-csv
 ./mika-csv dados.csv > normalizado.csv
 printf 'nome,"cidade, uf"\n' | ./mika-csv
 ```

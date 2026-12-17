@@ -53,7 +53,7 @@ e conferiu 60.000 linhas selecionadas, tanto por arquivo quanto por stdin.
 
 ## CSV independente, escrito em Mikasa
 
-Em Linux x86-64, `astra native examples/native/csv.mika -o mika-csv`
+Em Linux x86-64, `astra native examples/native/csv_filter.mika -o mika-csv`
 compila a CLI que valida e normaliza arquivos ou stdin. O módulo
 [`csv`](astra-csv.md) também pode ser importado diretamente por um programa
 nativo, sem VM ou comando externo.

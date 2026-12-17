@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const EXAMPLE: &str = include_str!("../../../examples/native/csv.mika");
+const EXAMPLE: &str = include_str!("../../../examples/native/csv_filter.mika");
 const TARGET: &str = "linux-x86_64";
 
 struct Work(PathBuf);

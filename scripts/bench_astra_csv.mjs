@@ -67,7 +67,7 @@ try {
     const input = join(dir, "mixed.csv"), expected = join(dir, "expected.csv");
     const actual = join(dir, "actual.csv"), exe = join(dir, "mika-csv");
     fixtures(input, expected);
-    copyFileSync(new URL("../examples/native/csv.mika", import.meta.url), join(dir, "main.mika"));
+    copyFileSync(new URL("../examples/native/csv_filter.mika", import.meta.url), join(dir, "main.mika"));
     invoke(astra, ["lock", "--target", "linux-x86_64"]);
     invoke(astra, ["native", "--locked", "--target", "linux-x86_64", "-o", exe]);
 
