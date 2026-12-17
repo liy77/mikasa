@@ -6,7 +6,7 @@ Mikasa is a programming language with concise, Rust-inspired syntax. Use
 **`mikasa`** to transpile to Rust or **`astra`** to interpret a program,
 package it for the VM, or compile a supported subset directly to machine code.
 
-[Website and documentation](https://liy77.github.io/mikasa/) · [Agent skills](./skills/)
+[Website and documentation](https://liy77.github.io/mikasa/) · [Benchmarks](#benchmarks) · [Agent skills](./skills/)
 
 ## Install
 
@@ -111,6 +111,63 @@ See [JIT installation and use](./docs/astra-jit.md),
 
 Use `.mika` for source and `.ast` for portable VM artifacts. Older
 `.crs` source and `.loy` artifacts are still accepted where supported.
+
+## Benchmarks
+
+Astra compiled all seven workloads fastest in this Linux x86-64 suite.
+At runtime, it had the lowest median on five of six workloads against Rust
+and C23 with comparable checks. The dependent vector traversal was a tie
+within measured variation. These results describe this suite, not all
+programs or platforms.
+
+**Runtime, checked builds.** Median wall-clock time in milliseconds for the
+entire executable, including startup. Lower is better.
+
+| Workload | Mikasa AOT | Rust | C23 |
+| :--- | ---: | ---: | ---: |
+| Recurrence | **35.30** | 38.50 | 38.53 |
+| Addition / subtraction | **5.34** | 8.99 | 8.57 |
+| Branches | **67.31** | 81.32 | 81.43 |
+| Function calls | **60.90** | 83.60 | 77.27 |
+| Signed remainder | **32.74** | 41.80 | 41.50 |
+| Dependent vector traversal | 15.97 | 15.92 | 16.21 |
+
+**Compile time.** For the 512-function case, Astra produced the executable
+in **4.18 ms**, versus 70.55 ms for Rust and 57.44 ms for C23. This measures
+the installed compilers, not the time to build the compilers themselves.
+
+**Against ordinary C.** In a separate run on bounded inputs, checked Astra
+took **34.25 ms** on signed remainder versus **41.05 ms** for C built with
+`-O3` and no explicit checks. The vector case was again effectively tied
+(15.67 vs. 15.87 ms).
+
+**JIT.** On recurrence, guest execution fell from **46.90 to 21.71 ms**
+across 20 paired trials. In a separate run, a fresh JIT process including
+compilation took **25.12 ms**, versus **36.60 ms** for the already compiled
+AOT executable. These are recurrence results, not averages across workloads.
+
+<details>
+<summary>Reproduce on Linux</summary>
+
+On the measured machine (AMD EPYC 9V45, rustc 1.100.1, GCC 14.2.0), the
+runs were pinned to logical CPU 2. Choose an available core on your machine.
+The checked three-way suite verifies output and expected arithmetic failures.
+Run the first two commands with a release Astra binary; the last two
+need release binaries built with the `jit` feature. See the report for
+exact revisions and sample counts.
+
+```sh
+taskset -c 2 bash scripts/bench_astra_rust_c.sh ./target/release/astra
+taskset -c 2 bash scripts/bench_astra_rust_c.sh --compare-bounded ./target/release/astra
+taskset -c 2 bash scripts/bench_astra_revisions.sh --jit /path/to/jit-before /path/to/jit-after
+taskset -c 2 bash scripts/bench_astra_jit.sh /path/to/jit-after
+```
+
+</details>
+
+[Benchmark dashboard](https://liy77.github.io/mikasa/docs/benchmarks/) ·
+[Full report and methodology](./docs/astra-benchmark-speed-follow.md) ·
+[Raw timings](./docs/benchmarks/)
 
 ## Language and tools
 
