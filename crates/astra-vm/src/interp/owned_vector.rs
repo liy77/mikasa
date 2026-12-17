@@ -1,12 +1,25 @@
 //! Checked interpreter adapter for the same bounded heap used by the JIT.
-//! Keep its private handle tagged so an untyped scalar operation never
-//! treats a vector's generational key as a user-visible integer.
+//! Keep both vector levels and their element types tagged. A generational key
+//! can never be supplied by an untyped or ordinary scalar operation.
 
 use super::Value;
-use crate::native_ir::vector::{host::Heap, VecOp};
+use crate::native_ir::{
+    vector::{host::Heap, VecOp},
+    Scalar,
+};
 use mikasa_syntax::expr::Type;
 
 const HANDLE: &str = "<checked vector handle>";
+
+fn name(ty: Scalar) -> Option<&'static str> {
+    Some(match ty {
+        Scalar::VecInt => "int",
+        Scalar::VecBool => "bool",
+        Scalar::VecVecInt => "vec_int",
+        Scalar::VecVecBool => "vec_bool",
+        _ => return None,
+    })
+}
 
 fn handle(key: i64, kind: &str) -> Value {
     Value::Enum {
@@ -20,60 +33,84 @@ pub(super) fn is_handle(value: &Value) -> bool {
     matches!(value, Value::Enum { ty, .. } if ty == HANDLE)
 }
 
+fn tagged(value: &Value) -> Option<(Scalar, i64)> {
+    let Value::Enum {
+        ty,
+        variant,
+        payload,
+    } = value
+    else {
+        return None;
+    };
+    if ty != HANDLE {
+        return None;
+    }
+    let [Value::Int(id)] = payload.as_slice() else {
+        return None;
+    };
+    let kind = match variant.as_str() {
+        "int" => Scalar::VecInt,
+        "bool" => Scalar::VecBool,
+        "vec_int" => Scalar::VecVecInt,
+        "vec_bool" => Scalar::VecVecBool,
+        _ => return None,
+    };
+    Some((kind, *id))
+}
+
 pub(super) fn matches_element(element: &Type, value: &Value) -> bool {
-    matches!(value, Value::Enum { ty, variant, payload }
-        if ty == HANDLE
-            && matches!(payload.as_slice(), [Value::Int(_)])
-            && matches!((element, variant.as_str()), (Type::Int, "int") | (Type::Bool, "bool")))
+    let Some((ty, _)) = tagged(value) else {
+        return false;
+    };
+    match (element, ty) {
+        (Type::Int, Scalar::VecInt) | (Type::Bool, Scalar::VecBool) => true,
+        (Type::Vec(t), Scalar::VecVecInt) => **t == Type::Int,
+        (Type::Vec(t), Scalar::VecVecBool) => **t == Type::Bool,
+        _ => false,
+    }
+}
+
+fn operand(value: &Value, ty: Scalar) -> Result<i64, &'static str> {
+    match (ty, value) {
+        (Scalar::Int, Value::Int(n)) => Ok(*n),
+        (Scalar::Bool, Value::Bool(b)) => Ok(i64::from(*b)),
+        (Scalar::Int, _) => Err("vector index or integer operand must be an integer"),
+        (ty, _) if ty.is_vec() => tagged(value)
+            .filter(|(actual, _)| *actual == ty)
+            .map(|(_, key)| key)
+            .ok_or("vector element has the wrong type"),
+        _ => Err("vector element has the wrong type"),
+    }
 }
 
 pub(super) fn call(heap: &mut Heap, op: VecOp, args: &[Value]) -> Result<Value, &'static str> {
     if args.len() != op.arity() {
         return Err("invalid checked vector call arity");
     }
-    match op {
-        VecOp::NewInt => return Ok(handle(0, "int")),
-        VecOp::NewBool => return Ok(handle(0, "bool")),
-        _ => {}
-    }
-    let [Value::Enum {
-        ty,
-        variant,
-        payload,
-    }, operands @ ..] = args
-    else {
-        return Err("vector operation requires a checked vector");
+    let Some((receiver, args)) = args.split_first() else {
+        let (result, _, _) = op
+            .signature(None)
+            .map_err(|_| "invalid vector constructor")?;
+        return Ok(handle(
+            0,
+            name(result).ok_or("invalid vector constructor result")?,
+        ));
     };
-    let [Value::Int(id)] = payload.as_slice() else {
-        return Err("invalid vector handle payload");
-    };
-    if ty != HANDLE || !matches!(variant.as_str(), "int" | "bool") {
-        return Err("invalid vector handle type");
-    }
-    let element = |v: &Value| match (variant.as_str(), v) {
-        ("int", Value::Int(n)) => Ok(*n),
-        ("bool", Value::Bool(b)) => Ok(i64::from(*b)),
-        _ => Err("vector element has the wrong type"),
-    };
-    let index = |v: &Value| match v {
-        Value::Int(n) => Ok(*n),
-        _ => Err("vector index must be an integer"),
-    };
-    let (a, b) = match (op, operands) {
-        (VecOp::Push, [v]) => (element(v)?, 0),
-        (VecOp::Get | VecOp::Truncate | VecOp::SwapRemove, [i]) => (index(i)?, 0),
-        (VecOp::Set, [i, v]) => (index(i)?, element(v)?),
-        _ => (0, 0),
-    };
-    let result = heap.run(op as i32, *id, a, b)?;
-    Ok(match op {
-        VecOp::Push => handle(result, variant),
-        VecOp::Len => Value::Int(result),
-        VecOp::IsEmpty => Value::Bool(result != 0),
-        VecOp::Get | VecOp::PopUnwrap | VecOp::SwapRemove if variant == "bool" => {
-            Value::Bool(result != 0)
-        }
-        VecOp::Get | VecOp::PopUnwrap | VecOp::SwapRemove => Value::Int(result),
-        _ => Value::Unit,
+    let (ty, id) = tagged(receiver).ok_or("vector operation requires a checked vector")?;
+    let (result, a, b) = op
+        .signature(Some(ty))
+        .map_err(|_| "invalid checked vector operation")?;
+    let a = a
+        .zip(args.first())
+        .map_or(Ok(0), |(ty, value)| operand(value, ty))?;
+    let b = b
+        .zip(args.get(1))
+        .map_or(Ok(0), |(ty, value)| operand(value, ty))?;
+    let word = heap.run(op as i32, id, a, b)?;
+    Ok(match result {
+        Scalar::Int => Value::Int(word),
+        Scalar::Bool => Value::Bool(word != 0),
+        Scalar::Unit => Value::Unit,
+        ty => handle(word, name(ty).ok_or("invalid vector result type")?),
     })
 }

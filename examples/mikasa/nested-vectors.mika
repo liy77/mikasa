@@ -1,0 +1,24 @@
+// Each row is owned by exactly one binding or its parent vector.
+func wrap(row: Vec<int>) -> Vec<Vec<int>> {
+    mut rows: Vec<Vec<int>> = []
+    rows.push(row)
+    return rows
+}
+
+func main() {
+    mut rows = wrap([10, 20])
+    another: Vec<int> = [30, 40, 50]
+    rows.push(another)
+    println(rows[0][1], rows[1].len())
+
+    mut removed = rows.pop().unwrap()
+    removed.push(60)
+    println(removed[3], rows.len())
+
+    rows[0] = [99]
+    println(rows[0][0])
+    rows.clear()
+
+    flags: Vec<Vec<bool>> = [[false], [true, false]]
+    println(flags[0][0], flags[1][0])
+}

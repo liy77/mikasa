@@ -13,6 +13,8 @@ use super::{
 };
 use std::collections::HashMap;
 
+mod nested;
+
 pub(crate) const PREFIX: &str = "__astra_vec_";
 const TEMPORARY_PREFIX: &str = "<heap temporary ";
 
@@ -38,6 +40,18 @@ impl Op {
             Self::Clear => "__astra_vec_clear",
             Self::Truncate => "__astra_vec_truncate",
             Self::SwapRemove => "__astra_vec_swap_remove",
+            Self::NewVecInt => "__astra_vec_nested_int_new",
+            Self::NewVecBool => "__astra_vec_nested_bool_new",
+            Self::NestedPush => "__astra_vec_nested_push",
+            Self::ChildGet => "__astra_vec_child_get",
+            Self::ChildLen => "__astra_vec_child_len",
+            Self::NestedSet => "__astra_vec_nested_set",
+            Self::NestedPop => "__astra_vec_nested_pop",
+            Self::NestedTake => "__astra_vec_nested_take",
+            Self::NestedSwap => "__astra_vec_nested_swap",
+            Self::NestedClear => "__astra_vec_nested_clear",
+            Self::NestedTruncate => "__astra_vec_nested_truncate",
+            Self::NestedDrop => "__astra_vec_nested_drop",
         }
     }
 
@@ -52,6 +66,14 @@ impl Op {
                 | Self::Clear
                 | Self::Truncate
                 | Self::SwapRemove
+                | Self::NestedPush
+                | Self::NestedSet
+                | Self::NestedPop
+                | Self::NestedTake
+                | Self::NestedSwap
+                | Self::NestedClear
+                | Self::NestedTruncate
+                | Self::NestedDrop
         )
     }
 }
@@ -60,6 +82,8 @@ impl Op {
 enum Kind {
     Int,
     Bool,
+    VecInt,
+    VecBool,
 }
 
 impl Kind {
@@ -72,12 +96,14 @@ impl Kind {
     fn of(ty: &Type, at: Span) -> Check<Option<Self>> {
         use Type as T;
         let T::Vec(item) = ty else { return Ok(None) };
-        match **item {
+        match &**item {
             T::Int => Ok(Some(Self::Int)),
             T::Bool => Ok(Some(Self::Bool)),
+            T::Vec(child) if **child == T::Int => Ok(Some(Self::VecInt)),
+            T::Vec(child) if **child == T::Bool => Ok(Some(Self::VecBool)),
             _ => Err(error(
                 at,
-                "heap ownership currently supports Vec<int> and Vec<bool>",
+                "heap ownership supports int or bool elements and a maximum vector depth of two",
             )),
         }
     }
@@ -86,6 +112,8 @@ impl Kind {
         match self {
             Self::Int => Op::NewInt,
             Self::Bool => Op::NewBool,
+            Self::VecInt => Op::NewVecInt,
+            Self::VecBool => Op::NewVecBool,
         }
     }
 
@@ -93,6 +121,8 @@ impl Kind {
         Type::Vec(Box::new(match self {
             Self::Int => Type::Int,
             Self::Bool => Type::Bool,
+            Self::VecInt => Type::Vec(Box::new(Type::Int)),
+            Self::VecBool => Type::Vec(Box::new(Type::Bool)),
         }))
     }
 
@@ -589,6 +619,9 @@ impl<'a> Lower<'a> {
         if let Some(id) = self.named_owner(e) {
             return Some(self.owners[id].kind);
         }
+        if let Some((child, ..)) = self.nested_take(e) {
+            return Some(child);
+        }
         match &e.kind {
             ExprKind::Call {
                 callee,
@@ -791,7 +824,8 @@ impl<'a> Lower<'a> {
     }
 
     fn drop_value(&self, id: usize, at: Span) -> Expr {
-        operation(Op::Drop, vec![ident(&self.owners[id].name, at)], at)
+        let owner = &self.owners[id];
+        operation(owner.kind.drop_op(), vec![ident(&owner.name, at)], at)
     }
 
     fn stash_then(
@@ -1137,6 +1171,16 @@ impl<'a> Lower<'a> {
 
     fn initialize(&mut self, kind: Kind, source: Expr) -> Check<Expr> {
         let at = source.span;
+        if let Some((child, id, receiver, args, op)) = self.nested_take(&source) {
+            if child != kind {
+                return Err(error(
+                    at,
+                    "extracted child has a different vector element type",
+                ));
+            }
+            let kind = self.operands(id, receiver, op, &mut args.to_vec(), at)?;
+            return Ok(Expr::new(kind, at));
+        }
         if let Some(id) = self.named_owner(&source) {
             if self.owners[id].kind != kind {
                 return Err(error(at, "vector move requires the same element type"));
@@ -1167,7 +1211,11 @@ impl<'a> Lower<'a> {
                 // In particular, a nested control exit cannot leak an
                 // incompletely initialized vector.
                 for mut x in items {
-                    self.expr(&mut x)?;
+                    if let Some(child) = kind.child() {
+                        x = self.initialize(child, x)?;
+                    } else {
+                        self.expr(&mut x)?;
+                    }
                     let value = self.temporary();
                     stmts.push(binding(value.clone(), false, x));
                     values.push(value);
@@ -1180,7 +1228,7 @@ impl<'a> Lower<'a> {
                 for value in values {
                     stmts.push(Stmt::Expr(assign(
                         ident(&tmp, at),
-                        operation(Op::Push, vec![ident(&tmp, at), ident(&value, at)], at),
+                        operation(kind.push_op(), vec![ident(&tmp, at), ident(&value, at)], at),
                     )));
                 }
                 Ok(block(stmts, Some(ident(&tmp, at)), at))
@@ -1245,7 +1293,7 @@ impl<'a> Lower<'a> {
         Ok(block(
             vec![
                 binding(tmp.clone(), true, value),
-                Stmt::Expr(operation(Op::Drop, vec![ident(&tmp, at)], at)),
+                Stmt::Expr(operation(kind.drop_op(), vec![ident(&tmp, at)], at)),
             ],
             None,
             at,
@@ -1258,13 +1306,14 @@ impl<'a> Lower<'a> {
 
     fn replace_place(&mut self, id: usize, place: Expr, value: Expr, at: Span) -> Check<Expr> {
         self.may_change(id, at)?;
-        let value = self.initialize(self.owners[id].kind, value)?;
+        let kind = self.owners[id].kind;
+        let value = self.initialize(kind, value)?;
         let tmp = self.temporary();
         self.live[id] = true;
         Ok(block(
             vec![
                 binding(tmp.clone(), false, value),
-                Stmt::Expr(operation(Op::Drop, vec![place.clone()], at)),
+                Stmt::Expr(operation(kind.drop_op(), vec![place.clone()], at)),
                 Stmt::Expr(assign(place, ident(&tmp, at))),
             ],
             None,
@@ -1280,6 +1329,8 @@ impl<'a> Lower<'a> {
         args: &mut [Expr],
         at: Span,
     ) -> Check<ExprKind> {
+        let kind = self.owners[id].kind;
+        let op = kind.vector_op(op, at)?;
         if args.len() + 1 != op.arity() {
             return Err(error(at, "wrong number of vector operation arguments"));
         }
@@ -1291,18 +1342,24 @@ impl<'a> Lower<'a> {
         for arg in args {
             // Evaluate operands before acquiring the handle. An operand may
             // inspect this vector, but cannot resize, drop, or move it.
-            self.expr(arg)?;
+            let arg = if op == Op::NestedPush {
+                let moved = std::mem::replace(arg, unit(at));
+                self.initialize(
+                    kind.child()
+                        .ok_or_else(|| error(at, "child vector required"))?,
+                    moved,
+                )?
+            } else {
+                self.expr(arg)?;
+                std::mem::replace(arg, unit(at))
+            };
             let tmp = self.temporary();
-            stmts.push(binding(
-                tmp.clone(),
-                false,
-                std::mem::replace(arg, unit(at)),
-            ));
+            stmts.push(binding(tmp.clone(), false, arg));
             actual.push(ident(&tmp, at));
         }
         self.frozen.pop();
         let call = operation(op, actual, at);
-        let result = if op == Op::Push {
+        let result = if matches!(op, Op::Push | Op::NestedPush) {
             assign(base, call)
         } else {
             call
@@ -1392,10 +1449,17 @@ impl<'a> Lower<'a> {
                             return Err(error(at, "use plain assignment for a vector element"));
                         }
                         self.access(base, id, true)?;
+                        let vector = self.owners[id].kind;
+                        let op = vector.vector_op(Op::Set, at)?;
                         // Assignment evaluates the value first, then the
                         // index. Keep the vector valid through both operands.
                         self.frozen.push(id);
-                        self.expr(value)?;
+                        if let Some(child) = vector.child() {
+                            let moved = std::mem::replace(value.as_mut(), unit(at));
+                            **value = self.initialize(child, moved)?;
+                        } else {
+                            self.expr(value)?;
+                        }
                         self.expr(index)?;
                         self.frozen.pop();
                         let first = self.temporary();
@@ -1415,7 +1479,7 @@ impl<'a> Lower<'a> {
                         expr.kind = block(
                             stmts,
                             Some(operation(
-                                Op::Set,
+                                op,
                                 vec![self.place(base), ident(&second, at), ident(&first, at)],
                                 at,
                             )),
@@ -1432,7 +1496,10 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Index { base, index } => {
-                if let Some(id) = self.owner(base) {
+                if let Some((id, parent, outer_index)) = self.nested_index(base) {
+                    let args = &mut [outer_index.clone(), index.as_ref().clone()];
+                    expr.kind = self.operands(id, parent, Op::ChildGet, args, at)?;
+                } else if let Some(id) = self.owner(base) {
                     expr.kind =
                         self.operands(id, base, Op::Get, std::slice::from_mut(index.as_mut()), at)?;
                 } else {
@@ -1487,6 +1554,17 @@ impl<'a> Lower<'a> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if let Some((id, parent, index)) = self.nested_index(base) {
+                        if !args.is_empty() || field != "len" {
+                            return Err(error(
+                                at,
+                                "only len() or a second index can inspect a nested child in place",
+                            ));
+                        }
+                        expr.kind =
+                            self.operands(id, parent, Op::ChildLen, &mut [index.clone()], at)?;
+                        return Ok(());
+                    }
                     if field == "unwrap" && args.is_empty() {
                         if let Some(base) = Self::vec_pop(base) {
                             if let Some(id) = self.owner(base) {

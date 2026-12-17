@@ -24,10 +24,19 @@ struct Slot {
 struct Allocation {
     values: Vec<i64>,
     bytes: u32,
+    nested: bool,
+    parent: i64,
 }
 
 fn capacity(bytes: u32) -> usize {
     ((bytes - HEADER_BYTES) / ELEMENT_BYTES) as usize
+}
+
+fn index_in(values: &[i64], index: i64) -> Result<usize> {
+    usize::try_from(index)
+        .ok()
+        .filter(|&index| index < values.len())
+        .ok_or("vector index out of bounds")
 }
 
 impl Allocation {
@@ -46,8 +55,29 @@ impl Heap {
             .ok()
             .and_then(|id| VecOp::ALL.get(id).copied())
             .ok_or("invalid vector operation")?;
+        if matches!(
+            op,
+            VecOp::NestedPush
+                | VecOp::ChildGet
+                | VecOp::ChildLen
+                | VecOp::NestedSet
+                | VecOp::NestedPop
+                | VecOp::NestedTake
+                | VecOp::NestedSwap
+                | VecOp::NestedClear
+                | VecOp::NestedTruncate
+                | VecOp::NestedDrop
+        ) {
+            self.root(handle, true)?;
+            return self.nested(op, handle, a, b);
+        }
+        if !matches!(op, VecOp::Len | VecOp::IsEmpty) {
+            self.root(handle, false)?;
+        }
         match op {
-            VecOp::NewInt | VecOp::NewBool => Err("invalid vector constructor call"),
+            VecOp::NewInt | VecOp::NewBool | VecOp::NewVecInt | VecOp::NewVecBool => {
+                Err("invalid vector constructor call")
+            }
             VecOp::Push => self.push(handle, a),
             VecOp::Drop => {
                 self.release(handle)?;
@@ -121,6 +151,127 @@ impl Heap {
                     last.ok_or("cannot unwrap pop from an empty vector")
                 }
             }
+            _ => unreachable!("nested operations dispatched before the match"),
+        }
+    }
+
+    fn root(&self, handle: i64, nested: bool) -> Result<()> {
+        if handle != 0 {
+            let record = self.lookup(handle)?;
+            if record.parent != 0 || record.nested != nested {
+                return Err("invalid vector ownership or nesting");
+            }
+        }
+        Ok(())
+    }
+
+    fn attach(&mut self, parent: i64, child: i64) -> Result<()> {
+        if child != 0 {
+            self.lookup_mut(child)?.parent = parent;
+        }
+        Ok(())
+    }
+
+    fn child(&self, parent: i64, child: i64) -> Result<Option<&Allocation>> {
+        if child == 0 {
+            return Ok(None);
+        }
+        let child = self.lookup(child)?;
+        if child.parent != parent || child.nested {
+            return Err("invalid nested vector ownership");
+        }
+        Ok(Some(child))
+    }
+
+    fn detach(&mut self, parent: i64, child: i64) -> Result<i64> {
+        self.child(parent, child)?;
+        self.attach(0, child)?;
+        Ok(child)
+    }
+
+    fn read(&self, handle: i64, index: i64) -> Result<i64> {
+        if handle == 0 {
+            return Err("vector index out of bounds");
+        }
+        let values = &self.lookup(handle)?.values;
+        Ok(values[index_in(values, index)?])
+    }
+
+    fn nested(&mut self, op: VecOp, outer: i64, a: i64, b: i64) -> Result<i64> {
+        match op {
+            VecOp::NestedPush => {
+                self.root(a, false)?;
+                let updated = self.push_level(outer, a, true)?;
+                self.attach(updated, a)?;
+                Ok(updated)
+            }
+            VecOp::ChildGet | VecOp::ChildLen => {
+                let child = self.read(outer, a)?;
+                let record = self.child(outer, child)?;
+                if op == VecOp::ChildLen {
+                    Ok(record.map_or(0, |data| data.values.len() as i64))
+                } else {
+                    let data = record.ok_or("vector index out of bounds")?;
+                    Ok(data.values[index_in(&data.values, b)?])
+                }
+            }
+            VecOp::NestedSet => {
+                let previous = self.read(outer, a)?;
+                self.root(b, false)?;
+                self.detach(outer, previous)?;
+                self.lookup_mut(outer)?.values[a as usize] = b;
+                self.attach(outer, b)?;
+                self.release(previous)?;
+                Ok(0)
+            }
+            VecOp::NestedPop | VecOp::NestedTake => {
+                let child = if outer == 0 {
+                    None
+                } else {
+                    self.lookup_mut(outer)?.values.pop()
+                };
+                if let Some(child) = child {
+                    self.detach(outer, child)?;
+                    if op == VecOp::NestedTake {
+                        return Ok(child);
+                    }
+                    self.release(child)?;
+                } else if op == VecOp::NestedTake {
+                    return Err("cannot unwrap pop from an empty vector");
+                }
+                Ok(0)
+            }
+            VecOp::NestedSwap => {
+                let child = self.read(outer, a)?;
+                self.lookup_mut(outer)?.values.swap_remove(a as usize);
+                self.detach(outer, child)
+            }
+            VecOp::NestedClear | VecOp::NestedTruncate | VecOp::NestedDrop => {
+                let keep = if op == VecOp::NestedTruncate {
+                    if a < 0 {
+                        return Err("vector length must be nonnegative");
+                    }
+                    usize::try_from(a).unwrap_or(usize::MAX)
+                } else {
+                    0
+                };
+                if outer != 0 {
+                    loop {
+                        let values = &mut self.lookup_mut(outer)?.values;
+                        if values.len() <= keep {
+                            break;
+                        }
+                        let child = values.pop().ok_or("missing nested vector")?;
+                        self.detach(outer, child)?;
+                        self.release(child)?;
+                    }
+                    if op == VecOp::NestedDrop {
+                        self.release(outer)?;
+                    }
+                }
+                Ok(0)
+            }
+            _ => unreachable!("non-nested operation"),
         }
     }
 
@@ -151,8 +302,12 @@ impl Heap {
     }
 
     fn push(&mut self, handle: i64, element: i64) -> Result<i64> {
+        self.push_level(handle, element, false)
+    }
+
+    fn push_level(&mut self, handle: i64, element: i64, nested: bool) -> Result<i64> {
         let handle = if handle == 0 {
-            self.allocate()?
+            self.allocate(nested)?
         } else {
             handle
         };
@@ -172,13 +327,15 @@ impl Heap {
         Ok(handle)
     }
 
-    fn allocate(&mut self) -> Result<i64> {
+    fn allocate(&mut self, nested: bool) -> Result<i64> {
         if self.bytes + PAGE_BYTES > MAX_HEAP_BYTES {
             return Err("vector allocation limit exceeded");
         }
         let mut allocation = Allocation {
             values: Vec::new(),
             bytes: 0,
+            nested,
+            parent: 0,
         };
         allocation.resize(PAGE_BYTES)?;
         let position = if let Some(position) = self.free {
@@ -227,6 +384,32 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn child_keys_cannot_be_attached_twice_or_released_while_owned() {
+        let mut heap = Heap::default();
+        let child = heap.push(0, 81).unwrap();
+        let old = child;
+        let outer = heap.run(VecOp::NestedPush as i32, 0, child, 0).unwrap();
+        assert_eq!(heap.bytes, PAGE_BYTES * 2);
+        assert_eq!(
+            heap.run(VecOp::NestedPush as i32, outer, child, 0),
+            Err("invalid vector ownership or nesting")
+        );
+        assert_eq!(
+            heap.run(VecOp::Drop as i32, child, 0, 0),
+            Err("invalid vector ownership or nesting")
+        );
+        assert_eq!(heap.run(VecOp::ChildGet as i32, outer, 0, 0), Ok(81));
+        assert_eq!(heap.run(VecOp::NestedTake as i32, outer, 0, 0), Ok(child));
+        assert_eq!(heap.run(VecOp::Get as i32, child, 0, 0), Ok(81));
+        heap.run(VecOp::NestedPush as i32, outer, child, 0).unwrap();
+        heap.run(VecOp::NestedClear as i32, outer, 0, 0).unwrap();
+        assert_eq!(heap.lookup(old).err(), Some("stale vector handle"));
+        assert_eq!(heap.bytes, PAGE_BYTES);
+        heap.run(VecOp::NestedDrop as i32, outer, 0, 0).unwrap();
+        assert_eq!(heap.bytes, 0);
+    }
 
     #[test]
     fn shrink_methods_retain_backing_capacity_and_budget() {

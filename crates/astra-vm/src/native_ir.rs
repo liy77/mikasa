@@ -27,6 +27,8 @@ pub(crate) enum Scalar {
     Unit,
     VecInt,
     VecBool,
+    VecVecInt,
+    VecVecBool,
 }
 
 impl Scalar {
@@ -38,12 +40,21 @@ impl Scalar {
             Type::Unit => Ok(Self::Unit),
             Type::Vec(t) if **t == Type::Int => Ok(Self::VecInt),
             Type::Vec(t) if **t == Type::Bool => Ok(Self::VecBool),
+            Type::Vec(t) if matches!(&**t, Type::Vec(child) if **child == Type::Int) => {
+                Ok(Self::VecVecInt)
+            }
+            Type::Vec(t) if matches!(&**t, Type::Vec(child) if **child == Type::Bool) => {
+                Ok(Self::VecVecBool)
+            }
             _ => Err(format!("type {ty:?} is unsupported by the native backend")),
         }
     }
 
     pub(crate) fn is_vec(self) -> bool {
-        matches!(self, Self::VecInt | Self::VecBool)
+        matches!(
+            self,
+            Self::VecInt | Self::VecBool | Self::VecVecInt | Self::VecVecBool
+        )
     }
 
     pub(crate) fn expect(self, required: Self, context: &str) -> Result<(), String> {

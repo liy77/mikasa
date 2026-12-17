@@ -29,10 +29,22 @@ pub(crate) enum VecOp {
     Clear,
     Truncate,
     SwapRemove,
+    NewVecInt,
+    NewVecBool,
+    NestedPush,
+    ChildGet,
+    ChildLen,
+    NestedSet,
+    NestedPop,
+    NestedTake,
+    NestedSwap,
+    NestedClear,
+    NestedTruncate,
+    NestedDrop,
 }
 
 impl VecOp {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 25] = [
         Self::NewInt,
         Self::NewBool,
         Self::Len,
@@ -46,6 +58,18 @@ impl VecOp {
         Self::Clear,
         Self::Truncate,
         Self::SwapRemove,
+        Self::NewVecInt,
+        Self::NewVecBool,
+        Self::NestedPush,
+        Self::ChildGet,
+        Self::ChildLen,
+        Self::NestedSet,
+        Self::NestedPop,
+        Self::NestedTake,
+        Self::NestedSwap,
+        Self::NestedClear,
+        Self::NestedTruncate,
+        Self::NestedDrop,
     ];
 
     pub(crate) fn named(name: &str) -> Option<Self> {
@@ -63,15 +87,34 @@ impl VecOp {
             "__astra_vec_clear" => Self::Clear,
             "__astra_vec_truncate" => Self::Truncate,
             "__astra_vec_swap_remove" => Self::SwapRemove,
+            "__astra_vec_nested_int_new" => Self::NewVecInt,
+            "__astra_vec_nested_bool_new" => Self::NewVecBool,
+            "__astra_vec_nested_push" => Self::NestedPush,
+            "__astra_vec_child_get" => Self::ChildGet,
+            "__astra_vec_child_len" => Self::ChildLen,
+            "__astra_vec_nested_set" => Self::NestedSet,
+            "__astra_vec_nested_pop" => Self::NestedPop,
+            "__astra_vec_nested_take" => Self::NestedTake,
+            "__astra_vec_nested_swap" => Self::NestedSwap,
+            "__astra_vec_nested_clear" => Self::NestedClear,
+            "__astra_vec_nested_truncate" => Self::NestedTruncate,
+            "__astra_vec_nested_drop" => Self::NestedDrop,
             _ => return None,
         })
     }
 
     pub(crate) fn arity(self) -> usize {
         match self {
-            Self::NewInt | Self::NewBool => 0,
-            Self::Push | Self::Get | Self::Truncate | Self::SwapRemove => 2,
-            Self::Set => 3,
+            Self::NewInt | Self::NewBool | Self::NewVecInt | Self::NewVecBool => 0,
+            Self::Push
+            | Self::Get
+            | Self::Truncate
+            | Self::SwapRemove
+            | Self::NestedPush
+            | Self::ChildLen
+            | Self::NestedSwap
+            | Self::NestedTruncate => 2,
+            Self::Set | Self::NestedSet | Self::ChildGet => 3,
             _ => 1,
         }
     }
@@ -83,12 +126,33 @@ impl VecOp {
         self,
         receiver: Option<Scalar>,
     ) -> Result<(Scalar, Option<Scalar>, Option<Scalar>), String> {
-        use Scalar::{Bool, Int, Unit, VecBool, VecInt};
-        if self == Self::NewInt {
-            return Ok((VecInt, None, None));
+        use Scalar::{Bool, Int, Unit, VecBool, VecInt, VecVecBool, VecVecInt};
+        match self {
+            Self::NewInt => return Ok((VecInt, None, None)),
+            Self::NewBool => return Ok((VecBool, None, None)),
+            Self::NewVecInt => return Ok((VecVecInt, None, None)),
+            Self::NewVecBool => return Ok((VecVecBool, None, None)),
+            _ => {}
         }
-        if self == Self::NewBool {
-            return Ok((VecBool, None, None));
+        if let Some(vector @ (VecVecInt | VecVecBool)) = receiver {
+            let (child, item) = if vector == VecVecInt {
+                (VecInt, Int)
+            } else {
+                (VecBool, Bool)
+            };
+            return Ok(match self {
+                Self::Len => (Int, None, None),
+                Self::IsEmpty => (Bool, None, None),
+                Self::NestedPush => (vector, Some(child), None),
+                Self::ChildGet => (item, Some(Int), Some(Int)),
+                Self::ChildLen => (Int, Some(Int), None),
+                Self::NestedSet => (Unit, Some(Int), Some(child)),
+                Self::NestedPop | Self::NestedClear | Self::NestedDrop => (Unit, None, None),
+                Self::NestedTake => (child, None, None),
+                Self::NestedSwap => (child, Some(Int), None),
+                Self::NestedTruncate => (Unit, Some(Int), None),
+                _ => return Err("a nested vector requires child-aware operations".into()),
+            });
         }
         let (vector, element) = match receiver {
             Some(VecInt) => (VecInt, Int),
@@ -104,7 +168,7 @@ impl VecOp {
             Self::Pop | Self::Drop | Self::Clear => (Unit, None, None),
             Self::Truncate => (Unit, Some(Int), None),
             Self::PopUnwrap => (element, None, None),
-            Self::NewInt | Self::NewBool => unreachable!("handled vector constructors"),
+            _ => return Err("this operation requires a nested vector".into()),
         })
     }
 }

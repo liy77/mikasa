@@ -854,7 +854,7 @@ impl<'a> Checker<'a> {
                         }
                     }
                     return Ok(match op {
-                        owned_heap::Op::Len => Bounds(0, i64::MAX),
+                        owned_heap::Op::Len | owned_heap::Op::ChildLen => Bounds(0, i64::MAX),
                         _ => Bounds::ANY,
                     });
                 } else if let Some(op) = StreamOp::named(name) {

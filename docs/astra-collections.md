@@ -74,3 +74,30 @@ anteriores. Com `--owned`, execute o fonte ou um
 `build --owned`; bytecode dinâmico e imports externos não são aceitos.
 A execução do ELF foi testada no Linux. A geração e a estrutura do PE foram
 validadas no Linux; executar o PE exige Windows x86-64.
+
+## Vetores com dois níveis
+
+`Vec<Vec<int>>` e `Vec<Vec<bool>>` armazenam vetores filhos reais, com
+alocações e comprimentos independentes. Veja
+[`nested-vectors.mika`](../examples/mikasa/nested-vectors.mika).
+
+```mikasa
+mut rows: Vec<Vec<int>> = [[1, 2], [3]]
+rows.push([4, 5])
+println(rows[0][1], rows[2].len())
+mut last = rows.pop().unwrap()
+last.push(6)
+```
+
+- `rows.push(row)` e `rows[i] = row` transferem a propriedade de `row`.
+  A substituição libera o filho anterior.
+- `rows.pop().unwrap()` e `rows.swap_remove(i)` devolvem um filho próprio.
+  `rows[i][j]` e `rows[i].len()` leem sem copiar um filho. Um simples
+  `rows[i]` não pode ser usado para mover ou guardar o filho.
+- `rows.pop();`, `rows.clear()` e `rows.truncate(n)` liberam as alocações
+  dos filhos removidos. Ao sair de escopo ou chamar `drop(rows)`, o
+  vetor pai e os filhos que ainda lhe pertencem são liberados.
+- Vetores de dois níveis cruzam funções por valor. O limite total de
+  **64 MiB** inclui tanto pais quanto filhos. Mais de dois níveis,
+  referências para um filho e métodos que mutam um filho no lugar não
+  fazem parte deste subconjunto.

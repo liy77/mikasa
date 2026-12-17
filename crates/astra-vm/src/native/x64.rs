@@ -15,6 +15,7 @@ pub(super) enum Cond {
     AboveEqual = 3,
     Equal = 4,
     NotEqual = 5,
+    BelowEqual = 6,
     Above = 7,
     NonNegative = 9,
     Negative = 8,

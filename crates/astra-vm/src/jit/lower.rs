@@ -570,9 +570,10 @@ impl<'a> Lower<'a> {
                         Scalar::Bool => 1,
                         Scalar::Str => 2,
                         Scalar::Unit => 3,
-                        Scalar::VecInt | Scalar::VecBool => {
-                            return Err("cannot print vector handle".into())
-                        }
+                        Scalar::VecInt
+                        | Scalar::VecBool
+                        | Scalar::VecVecInt
+                        | Scalar::VecVecBool => return Err("cannot print vector handle".into()),
                     };
                     self.emit(I::I32Const(fd));
                     self.emit(I::I32Const(kind));

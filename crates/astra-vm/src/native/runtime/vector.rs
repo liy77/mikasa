@@ -24,6 +24,7 @@ pub(super) struct Heap {
     bad_length: Label,
     limit: Label,
     alloc: Label,
+    drop_one: Label,
 }
 
 impl Heap {
@@ -36,17 +37,39 @@ impl Heap {
             bad_length: c.label(),
             limit: c.label(),
             alloc: c.label(),
+            drop_one: c.label(),
         }
     }
 
     pub(super) fn op(&mut self, c: &mut Code, op: VecOp) -> Label {
+        let op = match op {
+            VecOp::NestedPush => VecOp::Push,
+            VecOp::NestedTake => VecOp::PopUnwrap,
+            VecOp::NestedSwap => VecOp::SwapRemove,
+            _ => op,
+        };
+        if op == VecOp::Drop {
+            self.entries[op as usize] = Some(self.drop_one);
+            return self.drop_one;
+        }
         *self.entries[op as usize].get_or_insert_with(|| c.label())
     }
 
+    fn needs_drop(&self) -> bool {
+        [
+            VecOp::Drop,
+            VecOp::NestedDrop,
+            VecOp::NestedSet,
+            VecOp::NestedPop,
+            VecOp::NestedClear,
+            VecOp::NestedTruncate,
+        ]
+        .iter()
+        .any(|op| self.entries[*op as usize].is_some())
+    }
+
     pub(super) fn data(&self) -> Option<Label> {
-        (self.entries[VecOp::Push as usize].is_some()
-            || self.entries[VecOp::Drop as usize].is_some())
-        .then_some(self.budget)
+        (self.entries[VecOp::Push as usize].is_some() || self.needs_drop()).then_some(self.budget)
     }
 
     pub(super) fn emit(&self, c: &mut Code, rt: &Runtime) {
@@ -54,9 +77,14 @@ impl Heap {
             let Some(entry) = self.entries[op as usize] else {
                 continue;
             };
+            if op == VecOp::Drop {
+                continue;
+            } // A single release routine also serves children.
             c.bind(entry);
             match op {
-                VecOp::NewInt | VecOp::NewBool => unreachable!("constructors inline zero"),
+                VecOp::NewInt | VecOp::NewBool | VecOp::NewVecInt | VecOp::NewVecBool => {
+                    unreachable!("constructors inline zero")
+                }
                 VecOp::Len => {
                     let done = c.label();
                     test_address(c);
@@ -79,22 +107,35 @@ impl Heap {
                 }
                 VecOp::Set => {
                     // The three-argument ABI passes a descending stack pack.
-                    c.emit(&[
-                        0x49, 0x8b, 0x00, 0x49, 0x8b, 0x48, 0xf8, 0x49, 0x8b, 0x50, 0xf0,
-                    ]);
+                    load_three(c);
                     self.check_index(c);
                     c.emit(&[0x48, 0x89, 0x54, 0xc8, DATA]); // mov [rax+rcx*8+DATA],rdx
                     c.emit(&[0x31, 0xc0]); // Unit
                 }
                 VecOp::Pop => self.emit_pop(c, false),
                 VecOp::PopUnwrap => self.emit_pop(c, true),
-                VecOp::Drop => self.emit_drop(c, rt),
                 VecOp::Clear | VecOp::Truncate => self.emit_truncate(c, op == VecOp::Clear),
                 VecOp::SwapRemove => self.emit_swap_remove(c),
+                VecOp::ChildGet | VecOp::ChildLen => self.emit_child_read(c, op == VecOp::ChildGet),
+                VecOp::NestedSet => self.emit_nested_set(c),
+                VecOp::NestedPop => self.emit_nested_pop(c),
+                VecOp::NestedDrop | VecOp::NestedClear | VecOp::NestedTruncate => {
+                    self.emit_nested_trim(c, op)
+                }
+                VecOp::Drop | VecOp::NestedPush | VecOp::NestedTake | VecOp::NestedSwap => {
+                    unreachable!("shared storage operations")
+                }
             }
             c.emit(&[0xc3]);
         }
-        if self.entries[VecOp::Truncate as usize].is_some() {
+        if self.needs_drop() {
+            c.bind(self.drop_one);
+            self.emit_drop(c, rt);
+            c.emit(&[0xc3]);
+        }
+        if self.entries[VecOp::Truncate as usize].is_some()
+            || self.entries[VecOp::NestedTruncate as usize].is_some()
+        {
             c.bind(self.bad_length);
             Self::fault(c, rt, "astra: vector length must be nonnegative\n");
         }
@@ -110,6 +151,81 @@ impl Heap {
             c.bind(label);
             Self::fault(c, rt, message);
         }
+    }
+
+    fn emit_child_read(&self, c: &mut Code, element: bool) {
+        if element {
+            load_three(c);
+        }
+        self.check_index(c);
+        c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]); // rax = child allocation, not exposed
+        if element {
+            c.emit(&[0x48, 0x89, 0xd1]); // rcx = inner index
+            self.check_index(c);
+            c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]);
+        } else {
+            let done = c.label();
+            test_address(c);
+            c.branch(Cond::Equal, done);
+            c.emit(&[0x48, 0x8b, 0x00]); // child.len()
+            c.bind(done);
+        }
+    }
+
+    fn emit_nested_set(&self, c: &mut Code) {
+        load_three(c);
+        self.check_index(c);
+        c.emit(&[0x4c, 0x8b, 0x4c, 0xc8, DATA]); // r9 = previous child
+        c.emit(&[0x48, 0x89, 0x54, 0xc8, DATA]); // install the new owner first
+        c.emit(&[0x4c, 0x89, 0xc8]); // rax = previous child
+        c.jump(self.drop_one);
+    }
+
+    fn emit_nested_pop(&self, c: &mut Code) {
+        let done = c.label();
+        test_address(c);
+        c.branch(Cond::Equal, done);
+        c.emit(&[0x48, 0x8b, 0x10, 0x48, 0x85, 0xd2]); // test len
+        c.branch(Cond::Equal, done);
+        c.emit(&[0x48, 0xff, 0xca, 0x48, 0x89, 0x10]); // detach the last child
+        c.emit(&[0x48, 0x8b, 0x44, 0xd0, DATA]);
+        c.jump(self.drop_one);
+        c.bind(done);
+        c.emit(&[0x31, 0xc0]);
+    }
+
+    fn emit_nested_trim(&self, c: &mut Code, op: VecOp) {
+        let loop_body = c.label();
+        let finished = c.label();
+        let null = c.label();
+        if op == VecOp::NestedTruncate {
+            c.emit(&[0x48, 0x85, 0xc9]); // reject negative requested length
+            c.branch(Cond::Negative, self.bad_length);
+        } else {
+            c.emit(&[0x31, 0xc9]); // clear/drop keeps zero children
+        }
+        test_address(c);
+        c.branch(Cond::Equal, null);
+        // Preserve outer allocation and cutoff even across Win64 system calls.
+        // Subtract 24 to maintain the private ABI's call-site alignment.
+        c.emit(&[
+            0x48, 0x83, 0xec, 24, 0x48, 0x89, 0x04, 0x24, 0x48, 0x89, 0x4c, 0x24, 8,
+        ]);
+        c.bind(loop_body);
+        c.emit(&[0x48, 0x8b, 0x04, 0x24, 0x48, 0x8b, 0x10]); // outer, live len
+        c.emit(&[0x48, 0x3b, 0x54, 0x24, 8]); // cmp len, saved cutoff
+        c.branch(Cond::BelowEqual, finished);
+        c.emit(&[0x48, 0xff, 0xca, 0x48, 0x89, 0x10]); // len-- before destroying child
+        c.emit(&[0x48, 0x8b, 0x44, 0xd0, DATA]);
+        c.call(self.drop_one);
+        c.jump(loop_body);
+        c.bind(finished);
+        c.emit(&[0x48, 0x83, 0xc4, 24]);
+        if op == VecOp::NestedDrop {
+            c.jump(self.drop_one);
+        }
+        c.bind(null);
+        c.emit(&[0x31, 0xc0]);
     }
 
     fn fault(c: &mut Code, rt: &Runtime, message: &str) {
@@ -318,7 +434,14 @@ impl Heap {
         self.budget_register(c);
         c.emit(&[0x49, 0x29, 0x30]); // sub [r8],rsi
         c.bind(done);
+        c.emit(&[0x31, 0xc0]); // canonical Unit on both operating systems
     }
+}
+
+fn load_three(c: &mut Code) {
+    c.emit(&[
+        0x49, 0x8b, 0x00, 0x49, 0x8b, 0x48, 0xf8, 0x49, 0x8b, 0x50, 0xf0,
+    ]);
 }
 
 fn enter_windows_push(c: &mut Code) {
