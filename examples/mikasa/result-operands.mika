@@ -1,0 +1,38 @@
+struct Trace { id: int }
+impl Drop for Trace {
+    func void drop(&mut self) { println("drop {}", self.id) }
+}
+func int mark(n: int) { println("visit {}", n); return n }
+func Result<int,int> checked(n: int) {
+    println("check {}", n)
+    if n < 0 { return Err(n) }
+    return Ok(n)
+}
+func Result<bool,int> combine(a: int, b: int) {
+    resource = Trace { id: 7 }
+    total = mark(1) + checked(a)? * (mark(2) + checked(b)?);
+    return Ok(total == checked(15)?)
+}
+func int answer(a: int, b: int) {
+    return match combine(a, b) {
+        Ok(same) => if same { 1 } else { 0 },
+        Err(reason) => reason
+    }
+}
+func Result<bool,int> lazy(left: bool, skip: bool) {
+    return Ok(left && (skip || checked(-4)? == 0))
+}
+func int branch(left: bool, skip: bool) {
+    return match lazy(left, skip) {
+        Ok(value) => if value { 1 } else { 0 },
+        Err(reason) => reason
+    }
+}
+func main() {
+    println(answer(2, 5))
+    println(answer(-9, 5))
+    println(answer(2, -8))
+    println(branch(false, false))
+    println(branch(true, true))
+    println(branch(true, false))
+}

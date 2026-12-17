@@ -32,6 +32,11 @@ fn rust_transpiled_result_matches_the_checked_vm() {
     rust_parity(include_str!("../examples/mikasa/result-propagation.mika"));
 }
 
+#[test]
+fn rust_transpiled_result_operands_match_the_checked_vm() {
+    rust_parity(include_str!("../examples/mikasa/result-operands.mika"));
+}
+
 fn rust_parity(source: &str) {
     let dir = Fixture(
         (0..100)

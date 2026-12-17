@@ -205,3 +205,40 @@ fn result_propagation_exits_once_with_payload_and_lexical_cleanup() {
         fail(dir.cli(&["check", "--native", "main.mika"]), msg);
     }
 }
+
+#[test]
+fn result_operands_preserve_order_errors_and_cleanup() {
+    let dir = Project::new();
+    let source = include_str!("../../../examples/mikasa/result-operands.mika");
+    let expected = b"visit 1\ncheck 2\nvisit 2\ncheck 5\ncheck 15\ndrop 7\n1\nvisit 1\ncheck -9\ndrop 7\n-9\nvisit 1\ncheck 2\nvisit 2\ncheck -8\ndrop 7\n-8\n0\n1\ncheck -4\n-4\n";
+    dir.put(source);
+    ok(dir.cli(&["run", "--owned", "main.mika"]), expected);
+    #[cfg(feature = "jit")]
+    ok(dir.cli(&["jit", "main.mika"]), expected);
+    let exe = if cfg!(windows) { "order.exe" } else { "order" };
+    let built = dir.cli(&["native", "main.mika", "-o", exe]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    ok(Command::new(dir.0.join(exe)).output().unwrap(), expected);
+    for (bad, diagnostic) in [
+        (
+            source.replace("checked(-4)? == 0", "checked(-4)?"),
+            "requires Bool",
+        ),
+        (
+            source.replace("Result<bool,int>", "Result<bool,bool>"),
+            "same error type",
+        ),
+        (
+            source.replace("checked(b)?", "b?"),
+            "? requires a typed Result",
+        ),
+    ] {
+        dir.put(&bad);
+        fail(dir.cli(&["run", "--owned", "main.mika"]), diagnostic);
+        fail(dir.cli(&["check", "--native", "main.mika"]), diagnostic);
+    }
+}

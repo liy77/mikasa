@@ -2,8 +2,8 @@
 //! Keep the full i64 lane; no sentinels, truncation, or host-side error flag.
 //! Lower `?` to a normal Return *before* either ownership pass inserts drops.
 use super::{
-    error, BinOp, Block, Check, Expr, ExprKind as E, Item, Literal, Pattern, Program, Span, Stmt,
-    Type,
+    error, AssignOp, BinOp, Block, Check, Expr, ExprKind as E, Item, Literal, Pattern, Program,
+    Span, Stmt, Type, UnOp,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -263,6 +263,77 @@ impl Lower<'_> {
     }
     fn try_binding(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
         let at = e.span;
+        if let E::Binary { op, lhs, rhs } = &mut e.kind {
+            let mut right = Vec::new();
+            let before = out.len();
+            self.try_binding(lhs, out)?;
+            self.try_binding(rhs, &mut right)?;
+            if matches!(op, BinOp::And | BinOp::Or) && (before != out.len() || !right.is_empty()) {
+                // Keep the entire right operand (including its early returns)
+                // inside its evaluation branch, never in the enclosing prelude.
+                let slot = self.temp();
+                let first = std::mem::replace(lhs.as_mut(), ident(&slot, at));
+                out.push(Stmt::Let {
+                    name: slot.clone(),
+                    ty: Some(Type::Bool),
+                    value: Some(first),
+                    mutable: true,
+                    span: at,
+                });
+                let cond = if *op == BinOp::And {
+                    ident(&slot, at)
+                } else {
+                    Expr::new(
+                        E::Unary {
+                            op: UnOp::Not,
+                            expr: Box::new(ident(&slot, at)),
+                        },
+                        at,
+                    )
+                };
+                let second = std::mem::replace(rhs.as_mut(), ident(&slot, at));
+                right.push(Stmt::Expr(Expr::new(
+                    E::Assign {
+                        target: Box::new(ident(&slot, at)),
+                        op: AssignOp::Plain,
+                        value: Box::new(second),
+                    },
+                    at,
+                )));
+                out.push(Stmt::If {
+                    cond,
+                    let_pattern: None,
+                    then: block(right, at),
+                    els: None,
+                    span: at,
+                });
+                *e = ident(&slot, at);
+                return Ok(());
+            }
+            if !right.is_empty() {
+                // Evaluate the complete left operand before any right-hand call
+                // or early return, even when only the right operand contains `?`.
+                let slot = self.temp();
+                let replacement = ident(&slot, lhs.span);
+                let original = std::mem::replace(lhs.as_mut(), replacement);
+                out.push(Stmt::Let {
+                    name: slot,
+                    ty: None,
+                    value: Some(original),
+                    mutable: false,
+                    span: at,
+                });
+                out.append(&mut right);
+            }
+            return Ok(());
+        }
+        if let E::Unary {
+            op: UnOp::Neg | UnOp::Not,
+            expr,
+        } = &mut e.kind
+        {
+            return self.try_binding(expr, out);
+        }
         let E::Try { expr } = &mut e.kind else {
             return Ok(());
         };

@@ -14,9 +14,14 @@ or transpile to Rust. This is the checked subset, not a change to the dynamic VM
 
 Results may also be held in fresh immutable local bindings and matched
 with one unguarded `Ok(name)` and one `Err(name)` arm (or `_` for a payload).
-Use match as a statement or function return. Use `?` as the initializer
-of a local or as the sole payload of a returned constructor; bind an
-intermediate value first for compound expressions. Result parameters,
-nested results, heap payloads, and implicit error conversions are not
-part of this subset. Checked code must not rename or shadow the built-in
+Use match as a statement or function return. In a local initializer or
+a returned constructor payload, `?` may appear inside arithmetic, comparison,
+and boolean expressions: for example,
+`return Ok(base() + read(a)? * read(b)?)`. Operands run left to right
+and exactly once. An error skips all remaining operands and performs
+ordinary lexical cleanup. With `&&` and `||`, a skipped operand makes no
+call and cannot propagate an error. See [operand evaluation](../examples/mikasa/result-operands.mika)
+for an executable trace. Bind intermediate values explicitly for function
+arguments. Result parameters, nested results, heap payloads, and implicit
+error conversions are not part of this subset. Checked code must not rename or shadow the built-in
 type or its constructors.
