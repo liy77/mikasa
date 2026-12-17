@@ -7,6 +7,7 @@ export LC_ALL=C
 usage() {
     echo 'Usage on Linux x86-64: bench_astra_rust_c.sh [--smoke] [--case NAME] ASTRA [RUSTC] [CC]' >&2
     echo '                       bench_astra_rust_c.sh --c-control [CC]' >&2
+    echo '                       bench_astra_rust_c.sh --compare-bounded ASTRA [RUSTC] [CC]' >&2
     exit 2
 }
 [[ $(uname -sm) == "Linux x86_64" ]] || usage
@@ -28,8 +29,14 @@ if [[ ${1:-} == --c-control ]]; then
     args=("$cc")
 else
     if [[ ${1:-} == --smoke ]]; then mode=smoke; shift; fi
+    if [[ ${1:-} == --compare-bounded ]]; then
+        [[ $mode == measure ]] || usage
+        mode=compare-bounded
+        shift
+    fi
     selected=all
     if [[ ${1:-} == --case ]]; then
+        [[ $mode != compare-bounded ]] || usage
         (( $# >= 3 )) || usage
         selected=$2
         shift 2

@@ -209,9 +209,16 @@ fn report(name: &str, phase: &str, label: &str, raw: [u128; SAMPLES]) {
     );
 }
 
-fn bounded_c_control(cc: &std::ffi::OsStr) {
+fn bounded_control(cc: &std::ffi::OsStr, astra: Option<&Toolchain>) {
     // Never pass arbitrary input, overflow tests, or scale to this reference.
-    let labels = ["c-checked", "c-bounded"];
+    let labels = [
+        if astra.is_some() {
+            "mikasa-checked"
+        } else {
+            "c-checked"
+        },
+        "c-bounded",
+    ];
     for (name, expected) in CASES {
         if name == "scale" {
             continue;
@@ -220,17 +227,29 @@ fn bounded_c_control(cc: &std::ffi::OsStr) {
         let input = fs::read_to_string(format!("{name}.c")).unwrap();
         assert_eq!(input.matches("#include \"checked.h\"").count(), 1);
         fs::write("bounded.c", input.replace("\"checked.h\"", "\"bounded.h\"")).unwrap();
-        for (label, src) in labels.iter().zip([format!("{name}.c"), "bounded.c".into()]) {
-            let mut cmd = Command::new(cc);
-            cmd.args(["-std=c23", "-O3", &src, "-o", &format!("{label}.out")]);
-            succeeded(&execute(cmd).1, name, 2);
+        for (i, label) in labels.iter().enumerate() {
+            // AOT output won't replace an existing executable. Use a new
+            // name for every workload so neither compiler inherits an output.
+            let out = format!("./{name}-{label}.out");
+            if let Some(tools) = astra.filter(|_| i == 0) {
+                succeeded(&execute(tools.compile(0, name, &out)).1, name, 0);
+            } else {
+                let src = if i == 0 {
+                    format!("{name}.c")
+                } else {
+                    "bounded.c".into()
+                };
+                let mut cmd = Command::new(cc);
+                cmd.args(["-std=c23", "-O3", &src, "-o", &out]);
+                succeeded(&execute(cmd).1, name, 2);
+            }
         }
         let mut samples = [[0_u128; SAMPLES]; 2];
         for round in 0..WARMUP + SAMPLES {
             for variant in [round % 2, 1 - round % 2] {
                 let label = labels[variant];
-                let (ns, output) = execute(Command::new(format!("./{label}.out")));
-                succeeded(&output, name, 2);
+                let (ns, output) = execute(Command::new(format!("./{name}-{label}.out")));
+                succeeded(&output, name, if label == "mikasa-checked" { 0 } else { 2 });
                 assert_eq!(
                     output.stdout,
                     expected.as_bytes(),
@@ -256,7 +275,7 @@ fn main() {
     let mut args = env::args_os().skip(1);
     let mode = args.next().unwrap();
     if mode == "control" {
-        return bounded_c_control(&args.next().unwrap());
+        return bounded_control(&args.next().unwrap(), None);
     }
     let smoke = mode == "smoke";
     let tools = Toolchain([
@@ -264,6 +283,9 @@ fn main() {
         args.next().unwrap(),
         args.next().unwrap(),
     ]);
+    if mode == "compare-bounded" {
+        return bounded_control(&tools.0[2], Some(&tools));
+    }
     let selected = args.next().unwrap();
     assert!(
         selected == "all" || CASES.iter().any(|(name, _)| selected == *name),
