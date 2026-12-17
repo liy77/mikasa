@@ -14,14 +14,20 @@ use crate::transpiler::diagnostics::pretty::{self, BuildProgress, BuildProgressS
 /// active crates and estimate the package count with offline Cargo metadata.
 pub(crate) fn cargo_with_spinner(mut cmd: Command, building_label: &str, done_label: &str) -> bool {
     let animated = pretty::is_tty();
+    // Redirected failures keep their legacy stdout log, without ANSI.
+    let interactive_diagnostics = animated && pretty::stderr_color();
     if !cmd.get_args().any(|arg| {
         arg == "--message-format" || arg.as_encoded_bytes().starts_with(b"--message-format=")
     }) {
-        cmd.arg(if animated {
+        cmd.arg(if interactive_diagnostics {
             "--message-format=json-diagnostic-rendered-ansi"
         } else {
             "--message-format=json"
         });
+    }
+
+    if !interactive_diagnostics {
+        cmd.env("CARGO_TERM_COLOR", "never");
     }
 
     cmd.stdin(Stdio::null())
@@ -91,13 +97,15 @@ pub(crate) fn cargo_with_spinner(mut cmd: Command, building_label: &str, done_la
 
     if ok {
         progress.done(done_label);
+        if interactive_diagnostics {
+            eprint!("{diagnostics}{errors}");
+        }
     } else {
         progress.fail("Build failed");
-        if !diagnostics.is_empty() {
-            print!("{diagnostics}");
-        }
-        if !errors.is_empty() {
-            print!("{errors}");
+        if interactive_diagnostics {
+            eprint!("{diagnostics}{errors}");
+        } else {
+            print!("{diagnostics}{errors}");
         }
         if [diagnostics.as_str(), errors.as_str()]
             .iter()

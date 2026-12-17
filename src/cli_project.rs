@@ -1,6 +1,7 @@
 //! Path defaults and read-only diagnostics for the Mikasa command line.
 #![forbid(unsafe_code)]
 
+use crate::transpiler::diagnostics::pretty::field;
 use astra_vm::project_config::{discover, ProjectConfig};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -90,29 +91,32 @@ impl Project {
 
 pub(crate) fn show(project: &Project) {
     if let Some(config) = &project.config {
-        println!("Config: {}", config.root.join(FILE).display());
-        println!("Project root: {}", config.root.display());
+        field("Config", config.root.join(FILE).display());
+        field("Project root", config.root.display());
     } else {
-        println!("Config: not found (use `mikasa config init` to create {FILE})");
-        println!("Working directory: {}", project.cwd.display());
+        field(
+            "Config",
+            format_args!("not found (use `mikasa config init` to create {FILE})"),
+        );
+        field("Working directory", project.cwd.display());
     }
     let config = project.config.as_ref();
-    println!("Entry: {}", project.input(None, "main.mika").display());
-    println!("Output directory: {}", project.output(None).display());
-    println!(
-        "Release: {}",
-        config.and_then(|config| config.release).unwrap_or(false)
+    field("Entry", project.input(None, "main.mika").display());
+    field("Output directory", project.output(None).display());
+    field(
+        "Release",
+        config.and_then(|config| config.release).unwrap_or(false),
     );
-    println!("Rust target: {}", project.rust_target().unwrap_or("host"));
-    println!(
-        "Astra native target: {}",
+    field("Rust target", project.rust_target().unwrap_or("host"));
+    field(
+        "Astra native target",
         config
             .and_then(|config| config.native_target.as_deref())
-            .unwrap_or("host")
+            .unwrap_or("host"),
     );
     match config.and_then(|config| config.watch_interval_ms) {
-        Some(interval) => println!("Astra watch interval: {interval} ms"),
-        None => println!("Astra watch interval: default"),
+        Some(interval) => field("Astra watch interval", format_args!("{interval} ms")),
+        None => field("Astra watch interval", "default"),
     }
 }
 
@@ -140,6 +144,6 @@ pub(crate) fn init(project: &Project) -> Result<(), String> {
         let _ = fs::remove_file(&path);
         return Err(format!("cannot write {}: {e}", path.display()));
     }
-    println!("Created {}", path.display());
+    astra_vm::terminal::success(format_args!("Created {}", path.display()));
     Ok(())
 }

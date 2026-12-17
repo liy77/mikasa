@@ -30,9 +30,33 @@ fn dim(s: &str) -> String {
     }
 }
 
-/// Colour is on when stdout is a terminal and `NO_COLOR` isn't set.
+/// Style each stream independently: stderr may be redirected while stdout is interactive.
 fn color() -> bool {
-    std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
+    astra_vm::terminal::use_color(std::io::stdout().is_terminal())
+}
+
+pub(crate) fn stderr_color() -> bool {
+    astra_vm::terminal::use_color(std::io::stderr().is_terminal())
+}
+
+fn style(s: &str, sgr: &str, enabled: bool) -> String {
+    if enabled {
+        format!("\x1b[{sgr}m{s}\x1b[0m")
+    } else {
+        s.to_owned()
+    }
+}
+
+pub(crate) fn stderr_emphasis(s: &str, warning: bool) -> String {
+    style(s, if warning { "1;33" } else { "1;31" }, stderr_color())
+}
+
+pub(crate) fn emphasis(s: &str) -> String {
+    style(s, "1", color())
+}
+
+pub(crate) fn field(label: &str, value: impl std::fmt::Display) {
+    astra_vm::terminal::success(format!("{label}: {value}"));
 }
 
 /// True when stdout is an interactive terminal (animations + ANSI allowed).
@@ -85,7 +109,7 @@ pub fn arrow() -> String {
 
 /// A section heading (▸ mikasa).
 pub fn head(msg: &str) {
-    println!("{} {}", arrow(), msg.bold());
+    println!("{} {}", arrow(), emphasis(msg));
 }
 
 /// A sub-step (· dim).
@@ -97,18 +121,22 @@ pub fn step(msg: &str) {
 /// Success line (✔ green).
 pub fn ok(msg: &str) {
     let g = if unicode() { "✔" } else { "+" };
-    println!("{} {}", g.green().bold(), msg);
+    println!("{} {}", style(g, "1;32", color()), msg);
 }
 
 /// Warning line (! yellow).
 pub fn warn(msg: &str) {
-    println!("{} {}", "!".yellow().bold(), msg);
+    println!("{} {}", style("!", "1;33", color()), msg);
 }
 
 /// Failure line (✗ red).
 pub fn fail(msg: &str) {
-    let g = if unicode() { "✗" } else { "x" };
-    eprintln!("{} {}", g.red().bold(), msg);
+    let g = if std::io::stderr().is_terminal() {
+        "✗"
+    } else {
+        "x"
+    };
+    eprintln!("{} {}", stderr_emphasis(g, false), msg);
 }
 
 // ---- file tree ----

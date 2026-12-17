@@ -140,7 +140,7 @@ pub fn detail(message: impl Display) {
     let text = if stream.is_terminal() {
         terminal_text(&text)
     } else {
-        Cow::Borrowed(&text)
+        Cow::Borrowed(text.as_str())
     };
     let _ = writeln!(stream.lock(), "{text}");
 }

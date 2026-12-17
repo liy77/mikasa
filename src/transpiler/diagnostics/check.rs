@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -54,8 +55,9 @@ pub fn run_fast_check_at(paths: &[String], deny_warnings: bool, build_dir: &Path
 
     let mut errors = 0usize;
     let mut warnings = 0usize;
+    let mut preview = std::io::stderr().is_terminal().then(PreviewFile::default);
     for d in &diags {
-        emit(d);
+        emit(d, preview.as_mut());
         match d.severity {
             Severity::Error => errors += 1,
             Severity::Warning => warnings += 1,
@@ -483,13 +485,109 @@ impl<'src> SourceLines<'src> {
     }
 }
 
-fn emit(d: &Diag) {
-    let kind = match d.severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
+// The optional terminal preview never opens a source on a redirected stream,
+// and holds only the current file (up to 1 MiB) even for recursive checks.
+#[derive(Default)]
+struct PreviewFile {
+    path: String,
+    source: String,
+    starts: Vec<usize>,
+}
+
+impl PreviewFile {
+    fn line(&mut self, path: &str, line: usize) -> Option<&str> {
+        const LIMIT: u64 = 1024 * 1024;
+        if self.path != path {
+            path.clone_into(&mut self.path);
+            self.source.clear();
+            self.starts.clear();
+            if let Ok(file) = fs::File::open(path) {
+                if file
+                    .take(LIMIT + 1)
+                    .read_to_string(&mut self.source)
+                    .is_ok()
+                    && self.source.len() as u64 <= LIMIT
+                {
+                    self.starts.push(0);
+                    self.starts
+                        .extend(self.source.match_indices('\n').map(|(i, _)| i + 1));
+                }
+            }
+        }
+        let i = line.checked_sub(1)?;
+        let start = *self.starts.get(i)?;
+        let end = self.starts.get(i + 1).copied().unwrap_or(self.source.len());
+        Some(self.source[start..end].trim_end_matches(['\r', '\n']))
+    }
+}
+
+fn preview_line(line: &str, column: usize) -> (String, Option<usize>) {
+    const WIDTH: usize = 104;
+    let column = column.saturating_sub(1);
+    let start = column.saturating_sub(WIDTH / 2);
+    let mut shown = if start == 0 {
+        String::new()
+    } else {
+        "...".into()
     };
-    eprintln!("{kind}: {}", d.message);
-    eprintln!("  --> {}:{}:{}", d.path, d.line, d.col);
+    let mut caret = shown.len();
+    let mut accurate = true;
+    let mut count = start;
+    for (i, ch) in line.chars().enumerate().skip(start) {
+        if i - start == WIDTH {
+            shown.push_str("...");
+            break;
+        }
+        count = i + 1;
+        if ch == '\t' {
+            shown.push_str("    ");
+            if i < column {
+                caret += 4;
+            }
+        } else {
+            // Never replay source control bytes or bidirectional formatting
+            // controls into the user's terminal.
+            let ch = if ch.is_control()
+                || matches!(ch, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                '?'
+            } else {
+                ch
+            };
+            shown.push(ch);
+            if i < column {
+                caret += 1;
+                // Wide and combining characters vary by terminal. In that
+                // case omit a misleading caret; the source location remains.
+                accurate &= ch.is_ascii();
+            }
+        }
+    }
+    (shown, (accurate && column <= count).then_some(caret))
+}
+
+fn emit(d: &Diag, preview: Option<&mut PreviewFile>) {
+    let warning = d.severity == Severity::Warning;
+    if warning {
+        astra_vm::terminal::warning(&d.message);
+    } else {
+        astra_vm::terminal::error("error", &d.message);
+    }
+    astra_vm::terminal::detail(format_args!("  --> {}:{}:{}", d.path, d.line, d.col));
+    if let Some(line) = preview.and_then(|file| file.line(&d.path, d.line)) {
+        let (source, caret) = preview_line(line, d.col);
+        let width = d.line.to_string().len();
+        eprintln!("  {:width$} |", "");
+        eprintln!("  {} | {source}", d.line);
+        if let Some(caret) = caret {
+            eprintln!(
+                "  {:width$} | {:caret$}{}",
+                "",
+                "",
+                pretty::stderr_emphasis("^", warning)
+            );
+        }
+    }
 }
 
 fn collect(path: &Path, out: &mut Vec<String>) {

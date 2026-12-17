@@ -497,7 +497,7 @@ fn collect_directory_input(path: &path::Path, output: &path::Path, files: &mut V
 }
 
 fn fail(message: impl std::fmt::Display) -> ! {
-    eprintln!("mikasa: {message}");
+    astra_vm::terminal::error("mikasa", message);
     std::process::exit(1);
 }
 
@@ -829,7 +829,7 @@ fn doctor() -> i32 {
     let result = cli_project::Project::locate(None);
     match &result {
         Ok(project) => cli_project::show(project),
-        Err(error) => eprintln!("Config error: {error}"),
+        Err(error) => astra_vm::terminal::error("Config error", error),
     }
     for tool in ["cargo", "rustc"] {
         let version = ProcessCommand::new(tool)
@@ -839,22 +839,36 @@ fn doctor() -> i32 {
             .filter(|output| output.status.success())
             .and_then(|output| String::from_utf8(output.stdout).ok());
         if let Some(version) = version {
-            println!("{tool}: {}", version.lines().next().unwrap_or("available"));
+            transpiler::diagnostics::pretty::field(
+                tool,
+                version.lines().next().unwrap_or("available"),
+            );
         } else {
-            println!("{tool}: not available (only needed for the Rust backend and Rust imports)");
+            transpiler::diagnostics::pretty::field(
+                tool,
+                "not available (only needed for the Rust backend and Rust imports)",
+            );
         }
     }
-    println!("Astra VM: built in");
-    println!(
-        "Astra native targets: {}",
-        astra_vm::native_cli::TARGETS.join(", ")
+    transpiler::diagnostics::pretty::field("Astra VM", "built in");
+    transpiler::diagnostics::pretty::field(
+        "Astra native targets",
+        astra_vm::native_cli::TARGETS.join(", "),
     );
     i32::from(result.is_err())
 }
 
 #[tokio::main]
 async fn main() {
-    let matches = BASE_CMD.clone().get_matches();
+    use std::io::IsTerminal;
+    let streams_are_terminals = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
+    colored::control::set_override(astra_vm::terminal::use_color(streams_are_terminals));
+    let color = if astra_vm::terminal::stream_styles_allowed(streams_are_terminals) {
+        clap::ColorChoice::Auto
+    } else {
+        clap::ColorChoice::Never
+    };
+    let matches = BASE_CMD.clone().color(color).get_matches();
     if matches.get_flag("version") {
         println!("mikasa v{CFORGE_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
         println!("Mikasa v{MIKASA_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
@@ -1150,6 +1164,8 @@ async fn main() {
         if transpiler::build::build_for_target(triple, is_release, &output).is_none() {
             std::process::exit(1);
         }
+    } else if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        transpiler::diagnostics::pretty::field("Generated Rust", output.join("rust").display());
     }
     println!();
 }

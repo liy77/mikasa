@@ -9,7 +9,6 @@ pub(crate) use cargo_progress::cargo_with_spinner;
 pub use manifest::generate_toml;
 pub use target::{build_for_target, resolve_target};
 
-use colored::Colorize;
 use std::{path, process::Command};
 
 use crate::transpiler::diagnostics::{pretty, verbose};
@@ -53,13 +52,16 @@ pub fn run_with_args(output: &path::Path, args: &[String]) -> i32 {
     println!(
         "{} {} v{}:\n",
         pretty::arrow(),
-        get_toml_package_name(&build_dir).bold(),
-        get_toml_package_version(&build_dir).bold(),
+        pretty::emphasis(&get_toml_package_name(&build_dir)),
+        pretty::emphasis(&get_toml_package_version(&build_dir)),
     );
 
     // Run. Inherit stdio so interactive programs (input(), prompts, ...) work.
     let mut run_cmd = Command::new("cargo");
     run_cmd.arg("run").arg("--quiet");
+    if !pretty::stderr_color() {
+        run_cmd.arg("--color=never");
+    }
     if release {
         run_cmd.arg("--release");
     }

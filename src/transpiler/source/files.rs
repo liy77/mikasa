@@ -111,7 +111,11 @@ pub fn compile(
             // LSP can keep running across malformed edits). Mirror the
             // old CLI behavior here: print every collected error and exit.
             for e in errors {
-                eprintln!("Error: {}", e);
+                if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                    astra_vm::terminal::error(&file, e);
+                } else {
+                    eprintln!("Error: {e}");
+                }
             }
             std::process::exit(1);
         }
