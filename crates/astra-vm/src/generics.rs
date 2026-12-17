@@ -179,6 +179,7 @@ struct State {
 /// Lower only statically named top-level templates. Existing ordinary
 /// programs pay no cloning or specialization work.
 pub(crate) fn expand(program: &mut Program) -> Check<()> {
+    crate::lifetimes::validate_and_lower(program)?;
     if !program
         .items
         .iter()
