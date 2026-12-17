@@ -176,3 +176,22 @@ fn main() {
         _ => panic!("invalid timing mode: {mode:?}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_jit_timing;
+
+    #[test]
+    fn reads_microseconds_as_nanoseconds() {
+        assert_eq!(
+            parse_jit_timing(b"astra jit: compile_us=122 run_us=7900 repeats=1\n"),
+            (122_000, 7_900_000)
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn does_not_accept_extra_guest_diagnostics() {
+        parse_jit_timing(b"astra jit: compile_us=122 run_us=7900 repeats=1\nextra\n");
+    }
+}
