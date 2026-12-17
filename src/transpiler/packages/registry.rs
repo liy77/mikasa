@@ -1,4 +1,4 @@
-use colored::Colorize;
+use astra_vm::terminal;
 use once_cell::sync::Lazy;
 use serde_json::Value;
 use std::error::Error;
@@ -47,12 +47,35 @@ pub async fn check_version_exists(
     version: &str,
     registry: Option<&str>,
 ) -> Result<(bool, String), Box<dyn Error>> {
+    resolve_version(crate_name, version, registry)
+        .await
+        .map(|(source, version)| (source != Resolution::Unverified, version))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Resolution {
+    Cache,
+    Registry,
+    Unverified,
+}
+
+pub(super) async fn resolve_version(
+    crate_name: &str,
+    version: &str,
+    registry: Option<&str>,
+) -> Result<(Resolution, String), Box<dyn Error>> {
     let clean_ver = version.trim().trim_matches('"');
 
     // Fast path: check persistent local registry cache first.
     let mut reg_cache = RegistryCache::load();
     if let Some(cached_ver) = reg_cache.get(crate_name, clean_ver) {
-        return Ok((true, cached_ver));
+        return Ok((Resolution::Cache, cached_ver));
+    }
+    // Package resolution also honors Cargo's offline mode, after consulting
+    // the local cache. Explicit requirements can still be recorded offline.
+    if std::env::var("CARGO_NET_OFFLINE").is_ok_and(|value| matches!(value.as_str(), "1" | "true"))
+    {
+        return Ok((Resolution::Unverified, clean_ver.to_string()));
     }
 
     let url = format!(
@@ -63,7 +86,7 @@ pub async fn check_version_exists(
     let resp = match HTTP_CLIENT.get(&url).send().await {
         Ok(r) => r,
         Err(_) => {
-            return Ok((false, clean_ver.to_string()));
+            return Ok((Resolution::Unverified, clean_ver.to_string()));
         }
     };
     let response = resp.text().await?;
@@ -80,17 +103,12 @@ pub async fn check_version_exists(
                     let resolved = latest.to_string();
 
                     if is_deprecated {
-                        println!(
-                            "💀 Yanked dependency: {} {} {}",
-                            crate_name.red(),
-                            "=>".yellow(),
-                            resolved.black()
-                        );
+                        terminal::warning(format!("Yanked dependency: {crate_name} => {resolved}"));
                     }
 
                     reg_cache.put(crate_name, clean_ver, &resolved);
                     reg_cache.save();
-                    return Ok((true, resolved));
+                    return Ok((Resolution::Registry, resolved));
                 }
             }
         }
@@ -101,20 +119,15 @@ pub async fn check_version_exists(
                 if v_num == clean_ver || v_num.starts_with(&format!("{clean_ver}.")) {
                     let is_deprecated = v["yanked"].as_bool().unwrap_or(false);
                     if is_deprecated {
-                        println!(
-                            "💀 Yanked dependency: {} {} {}",
-                            crate_name.red(),
-                            "=>".yellow(),
-                            v_num.black()
-                        );
+                        terminal::warning(format!("Yanked dependency: {crate_name} => {v_num}"));
                     }
                     reg_cache.put(crate_name, clean_ver, v_num);
                     reg_cache.save();
-                    return Ok((true, v_num.to_string()));
+                    return Ok((Resolution::Registry, v_num.to_string()));
                 }
             }
         }
     }
 
-    Ok((false, clean_ver.to_string()))
+    Ok((Resolution::Unverified, clean_ver.to_string()))
 }

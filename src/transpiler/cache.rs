@@ -8,14 +8,14 @@
 //!      preserves `.rs` modification timestamps so Cargo's incremental build
 //!      cache stays warm.
 
-use colored::Colorize;
+use astra_vm::terminal;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
-use crate::transpiler::diagnostics::pretty;
+use crate::transpiler::packages::presentation as ui;
 
 /// TTL for cached crates.io version lookups (24 hours).
 const REGISTRY_TTL_SECS: u64 = 86_400;
@@ -207,7 +207,7 @@ pub fn handle_cache_command(action: Option<&str>, output_dir: Option<&str>) {
             if tr_path.exists() && fs::remove_file(&tr_path).is_ok() {
                 removed += 1;
             }
-            pretty::ok(&format!(
+            terminal::success(format!(
                 "Cleared Mikasa caches ({} cache file(s) removed)",
                 removed
             ));
@@ -220,18 +220,38 @@ pub fn handle_cache_command(action: Option<&str>, output_dir: Option<&str>) {
                 .and_then(|s| serde_json::from_str::<TranspileCache>(&s).ok())
                 .map(|c| c.entries.len())
                 .unwrap_or(0);
-            pretty::head("Mikasa Cache Status");
+            ui::title("Mikasa Cache Status");
+            if ui::interactive() {
+                for (name, count, unit, path) in [
+                    (
+                        "Registry",
+                        reg.entries.len(),
+                        "packages",
+                        registry_cache_path(),
+                    ),
+                    ("Transpile", tr_count, "modules", tr_path),
+                ] {
+                    println!(
+                        "  {}  {} {unit}",
+                        ui::style(ui::ACCENT, &format!("{name:<10}")),
+                        ui::style(ui::GOOD, &count.to_string())
+                    );
+                    println!(
+                        "             {}",
+                        ui::style(ui::MUTED, &ui::display(&path.display().to_string()))
+                    );
+                }
+                return;
+            }
             println!(
-                "  {} {} ({} cached packages)",
-                "Registry cache:".bold(),
-                registry_cache_path().display().to_string().cyan(),
-                reg.entries.len().to_string().green()
+                "  Registry cache: {} ({} cached packages)",
+                ui::display(&registry_cache_path().display().to_string()),
+                reg.entries.len()
             );
             println!(
-                "  {} {} ({} cached modules)",
-                "Transpile cache:".bold(),
-                tr_path.display().to_string().cyan(),
-                tr_count.to_string().green()
+                "  Transpile cache: {} ({} cached modules)",
+                ui::display(&tr_path.display().to_string()),
+                tr_count
             );
         }
     }

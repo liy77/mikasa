@@ -2,6 +2,7 @@
 
 mod commands;
 pub(crate) mod kson;
+pub(crate) mod presentation;
 pub(crate) mod properties;
 pub(crate) mod registry;
 

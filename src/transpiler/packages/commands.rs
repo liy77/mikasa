@@ -8,12 +8,13 @@
 //! (it shells out to `lson`), so we never round-trip through it.
 //! Optional `cargo fetch` only runs when cargo is already on PATH.
 
+use astra_vm::terminal;
 use colored::Colorize;
 use std::collections::HashMap;
 use std::{env, fs, path::Path};
 
-use crate::transpiler::diagnostics::pretty;
-use crate::transpiler::packages::registry::check_version_exists;
+use super::presentation as ui;
+use super::registry::{resolve_version, Resolution};
 
 const PROPERTIES_FILE: &str = "properties.kson";
 /// Lock file pinning every dependency to the exact resolved version, so
@@ -149,26 +150,18 @@ fn ensure_gitignore() {
 /// record it in the `$dependencies` block of `properties.kson`.
 pub async fn install(spec: &str) {
     if !Path::new(PROPERTIES_FILE).exists() {
-        eprintln!(
-            "❌ No {} found. Run {} first.",
-            PROPERTIES_FILE.yellow(),
-            "mikasa init".cyan()
-        );
-        std::process::exit(1);
+        install_failure(&format!(
+            "No {PROPERTIES_FILE} found. Run `mikasa init` first."
+        ));
     }
 
     // Split `name@version`; a bare name resolves to the latest version.
-    let (name, requested) = match spec.split_once('@') {
-        Some((n, v)) if !v.is_empty() => (n, v),
-        _ => (spec, "latest"),
+    let (name, requested) = match install_spec(spec) {
+        Ok(value) => value,
+        Err(error) => install_failure(error),
     };
 
-    if name.is_empty() {
-        eprintln!("❌ Usage: mikasa install <name>[@version]");
-        std::process::exit(1);
-    }
-
-    println!("🔎 Resolving {}...", name.green());
+    ui::status("Resolving", &format!("{name}@{requested}"), ui::ACCENT);
 
     // For an explicit version we still verify it exists (but fall back to
     // the requested string offline / on miss). For `latest` we pull the
@@ -178,51 +171,93 @@ pub async fn install(spec: &str) {
     } else {
         requested
     };
-    let (valid, resolved) = check_version_exists(name, query, None)
+    let (source, resolved) = resolve_version(name, query, None)
         .await
-        .unwrap_or((false, requested.to_string()));
+        .unwrap_or((Resolution::Unverified, requested.to_string()));
 
-    let version = if valid {
+    let version = if source != Resolution::Unverified {
+        let label = if source == Resolution::Cache {
+            "Cached"
+        } else {
+            "Resolved"
+        };
+        ui::status(
+            label,
+            &format!("{name} {}", ui::display(&resolved)),
+            ui::GOOD,
+        );
         resolved
     } else if requested == "latest" {
-        eprintln!(
-            "❌ Could not resolve a version for {} (crate not found or offline).",
-            name.red()
-        );
-        std::process::exit(1);
+        install_failure(&format!(
+            "Could not resolve a version for {name}. Check the crate name or supply a version, e.g. `mikasa install {name}@1.0.0`."
+        ));
     } else {
         // Explicit version that we couldn't verify — trust the user.
-        println!(
-            "⚠️  Could not verify {}@{} against crates.io; using it as given.",
-            name, requested
-        );
+        ui::warning(&format!(
+            "Could not verify {name}@{requested} against crates.io; keeping the requested value."
+        ));
         requested.to_string()
     };
 
     match upsert_dependency(name, &version) {
         Ok(updated) => {
             let verb = if updated { "Updated" } else { "Added" };
-            pretty::ok(&format!(
-                "{} {} {} {} in {}",
-                verb,
-                name.green(),
-                "=>".yellow(),
-                version,
-                PROPERTIES_FILE
+            terminal::success(format!(
+                "{verb} {name} => {} in {PROPERTIES_FILE}",
+                ui::display(&version),
             ));
             // Keep the lock in sync with this single change.
             let mut locked = read_lock();
             locked.insert(name.to_string(), version.clone());
             let pairs: Vec<(String, String)> = locked.into_iter().collect();
             if let Err(e) = write_lock(&pairs) {
-                pretty::warn(&format!("could not update {LOCK_FILE}: {e}"));
+                ui::warning(&format!("Could not update {LOCK_FILE}: {e}"));
             }
         }
         Err(e) => {
-            pretty::fail(&format!("Failed to update {}: {}", PROPERTIES_FILE, e));
-            std::process::exit(1);
+            install_failure(&format!("Failed to update {PROPERTIES_FILE}: {e}"));
         }
     }
+}
+
+fn install_spec(spec: &str) -> Result<(&str, &str), &'static str> {
+    let (name, request) = spec.split_once('@').unwrap_or((spec, "latest"));
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        || !name.bytes().any(|byte| byte.is_ascii_alphanumeric())
+    {
+        return Err("Invalid crate name; use letters, digits, hyphens or underscores.");
+    }
+    // Permit Cargo requirements, not arbitrary text to interpolate into KSON.
+    if request.trim().is_empty()
+        || !request.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'.' | b'-'
+                        | b'+'
+                        | b'_'
+                        | b'^'
+                        | b'~'
+                        | b'='
+                        | b'<'
+                        | b'>'
+                        | b'*'
+                        | b','
+                        | b' '
+                )
+        })
+    {
+        return Err("Invalid version requirement; use a version such as 1.2.3 or a constraint such as ^1.2.");
+    }
+    Ok((name, request.trim()))
+}
+
+fn install_failure(message: &str) -> ! {
+    terminal::error("mikasa install", message);
+    std::process::exit(1);
 }
 
 /// `mikasa install` with no package — resolve **every** dependency listed in
@@ -232,40 +267,44 @@ pub async fn install(spec: &str) {
 /// registry cache — otherwise the lock alone is enough (no cargo required).
 pub async fn install_all() {
     if !Path::new(PROPERTIES_FILE).exists() {
-        pretty::fail(&format!(
-            "No {} found. Run `mikasa init` first.",
-            PROPERTIES_FILE
+        install_failure(&format!(
+            "No {PROPERTIES_FILE} found. Run `mikasa init` first."
         ));
-        std::process::exit(1);
     }
 
-    let deps = read_dependencies();
+    let deps = read_dependencies()
+        .unwrap_or_else(|e| install_failure(&format!("Could not read {PROPERTIES_FILE}: {e}")));
     if deps.is_empty() {
-        pretty::ok(&format!("No dependencies declared in {PROPERTIES_FILE}."));
+        terminal::success(format!("No dependencies declared in {PROPERTIES_FILE}."));
         return;
     }
 
-    pretty::head(&format!(
-        "Installing {} dependenc{} from {}",
-        deps.len(),
-        if deps.len() == 1 { "y" } else { "ies" },
-        PROPERTIES_FILE
-    ));
+    ui::status(
+        "Resolving",
+        &format!(
+            "{} {} from {PROPERTIES_FILE}",
+            deps.len(),
+            if deps.len() == 1 {
+                "dependency"
+            } else {
+                "dependencies"
+            }
+        ),
+        ui::ACCENT,
+    );
 
     let lock = read_lock();
     let mut resolved: Vec<(String, String)> = Vec::new();
-    let (mut reused, mut fetched) = (0u32, 0u32);
+    let (mut reused, mut local, mut cached, mut verified, mut unresolved) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
 
-    let pb = pretty::ProgressBar::new(deps.len(), "Resolving dependencies");
-    let mut done = 0usize;
     for (name, req) in &deps {
-        pb.set(done, &format!("resolving {name} {req}"));
+        let label = ui::display(name);
         // Local path or inline object dependency — keep as-is without hitting crates.io.
         if req.starts_with("path:") || req.starts_with('{') {
             resolved.push((name.clone(), req.clone()));
-            reused += 1;
-            done += 1;
-            pb.set(done, &format!("{name} (local/custom)"));
+            local += 1;
+            ui::status("Local", &label, ui::MUTED);
             continue;
         }
         // Reuse the locked version when present and the request still names it
@@ -273,9 +312,17 @@ pub async fn install_all() {
         if let Some(v) = lock.get(name) {
             if req == v || req == "*" || req.is_empty() || v.starts_with(&format!("{req}.")) {
                 resolved.push((name.clone(), v.clone()));
-                reused += 1;
-                done += 1;
-                pb.set(done, &format!("{name} {v} (locked)"));
+                if is_concrete_version(v) {
+                    reused += 1;
+                    ui::status("Locked", &format!("{label} {}", ui::display(v)), ui::ACCENT);
+                } else {
+                    unresolved += 1;
+                    ui::status(
+                        "Unverified",
+                        &format!("{label} {} (no exact pin)", ui::display(v)),
+                        ui::CAUTION,
+                    );
+                }
                 continue;
             }
         }
@@ -285,45 +332,67 @@ pub async fn install_all() {
         } else {
             req.as_str()
         };
-        let (valid, ver) = check_version_exists(name, query, None)
+        ui::status(
+            "Checking",
+            &format!("{label} {}", ui::display(query)),
+            ui::MUTED,
+        );
+        let (source, ver) = resolve_version(name, query, None)
             .await
-            .unwrap_or((false, req.clone()));
-        if valid {
-            resolved.push((name.clone(), ver.clone()));
-            done += 1;
-            pb.set(done, &format!("{name} => {ver}"));
-        } else {
-            resolved.push((name.clone(), req.clone()));
-            done += 1;
-            pb.set(done, &format!("{name} (unresolved)"));
+            .unwrap_or((Resolution::Unverified, req.clone()));
+        match source {
+            Resolution::Cache | Resolution::Registry => {
+                let badge = if source == Resolution::Cache {
+                    cached += 1;
+                    "Cached"
+                } else {
+                    verified += 1;
+                    "Resolved"
+                };
+                ui::status(badge, &format!("{label} {}", ui::display(&ver)), ui::GOOD);
+                resolved.push((name.clone(), ver));
+            }
+            Resolution::Unverified => {
+                resolved.push((name.clone(), req.clone()));
+                unresolved += 1;
+                ui::status(
+                    "Unverified",
+                    &format!("{label} {} (kept as requested)", ui::display(req)),
+                    ui::CAUTION,
+                );
+            }
         }
-        fetched += 1;
     }
-    pb.finish(&format!(
-        "Resolved {} dependencies ({} reused, {} fetched)",
-        deps.len(),
-        reused,
-        fetched
-    ));
 
     match write_lock(&resolved) {
-        Ok(_) => pretty::ok(&format!(
-            "Locked {} dependencies → {} ({} reused, {} resolved)",
-            resolved.len(),
-            LOCK_FILE,
-            reused,
-            fetched
+        Ok(_) => terminal::success(format!(
+            "Wrote {LOCK_FILE}: {reused} reused, {local} local/custom, {cached} cached, {verified} resolved, {unresolved} unverified."
         )),
-        Err(e) => pretty::warn(&format!("could not write {LOCK_FILE}: {e}")),
+        Err(e) => {
+            ui::warning(&format!("Could not write {LOCK_FILE}: {e}"));
+            return;
+        }
     }
 
     // Actually download the crates into the cargo registry cache.
-    cargo_fetch_locked(&resolved).await;
+    cargo_fetch_locked().await;
+}
+
+fn is_concrete_version(version: &str) -> bool {
+    let mut core = version
+        .split(['-', '+'])
+        .next()
+        .unwrap_or_default()
+        .split('.');
+    (0..3).all(|_| {
+        core.next()
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    }) && core.next().is_none()
 }
 
 /// Optionally warm the cargo registry when cargo is available. Never required
 /// for `mikasa install` itself — the lock file is already written.
-async fn cargo_fetch_locked(_resolved: &[(String, String)]) {
+async fn cargo_fetch_locked() {
     use std::process::Command;
 
     let cargo_ok = Command::new("cargo")
@@ -334,9 +403,10 @@ async fn cargo_fetch_locked(_resolved: &[(String, String)]) {
         .map(|s| s.success())
         .unwrap_or(false);
     if !cargo_ok {
-        pretty::ok(
-            "Lock written. Skipping crate download (cargo not on PATH) — \
-             install Rust later only if you need `mikasa build`.",
+        ui::status(
+            "Cache",
+            "Skipping crate download: cargo not on PATH.",
+            ui::MUTED,
         );
         return;
     }
@@ -351,21 +421,25 @@ async fn cargo_fetch_locked(_resolved: &[(String, String)]) {
         let _ = fs::write(&main_rs, "fn main() {}\n");
     }
 
-    let sp = pretty::Spinner::start("downloading crates (cargo fetch)");
+    ui::status(
+        "Downloading",
+        "Warming the Cargo cache (cargo fetch).",
+        ui::ACCENT,
+    );
     let status = Command::new("cargo")
         .arg("fetch")
         .current_dir("./dist/rust")
         .output();
     match status {
-        Ok(o) if o.status.success() => sp.done("Crates downloaded into the cargo cache."),
+        Ok(o) if o.status.success() => terminal::success("Crates downloaded into the Cargo cache."),
         Ok(o) => {
-            sp.fail("cargo fetch failed (lock is still valid)");
+            ui::warning("cargo fetch failed; the existing lock file was kept.");
             let err = String::from_utf8_lossy(&o.stderr);
             for line in err.lines().take(4) {
-                pretty::step(line);
+                eprintln!("  {}", ui::display(line));
             }
         }
-        Err(e) => sp.fail(&format!("could not run cargo fetch: {e}")),
+        Err(e) => ui::warning(&format!("Could not run cargo fetch: {e}")),
     }
 }
 
@@ -400,11 +474,9 @@ fn read_kson_section(text: &str, section: &str) -> Vec<(String, String)> {
 }
 
 /// Dependencies declared under `$dependencies` in properties.kson.
-fn read_dependencies() -> Vec<(String, String)> {
-    let Ok(text) = fs::read_to_string(PROPERTIES_FILE) else {
-        return Vec::new();
-    };
-    read_kson_section(&text, "$dependencies")
+fn read_dependencies() -> std::io::Result<Vec<(String, String)>> {
+    let text = fs::read_to_string(PROPERTIES_FILE)?;
+    Ok(read_kson_section(&text, "$dependencies"))
 }
 
 /// The pinned versions from properties.lock, keyed by name.
@@ -502,21 +574,31 @@ fn join_lines(lines: &[String], original: &str) -> String {
 /// `mikasa remove <name>` — remove a dependency from `properties.kson` and `properties.lock`.
 pub fn remove(name: &str) {
     if !Path::new(PROPERTIES_FILE).exists() {
-        pretty::fail(&format!("No {} found.", PROPERTIES_FILE));
+        terminal::error("mikasa remove", format!("No {PROPERTIES_FILE} found."));
         std::process::exit(1);
     }
     let Ok(text) = fs::read_to_string(PROPERTIES_FILE) else {
-        pretty::fail(&format!("Could not read {}.", PROPERTIES_FILE));
+        terminal::error(
+            "mikasa remove",
+            format!("Could not read {PROPERTIES_FILE}."),
+        );
         std::process::exit(1);
     };
     let mut lines: Vec<String> = Vec::new();
     let mut removed = false;
-    let key_prefix = format!("{name} ");
-    let key_eq = format!("{name}=");
+    let shown = ui::display(name);
+    let mut in_dependencies = false;
     for line in text.lines() {
         let trimmed = line.trim_start();
-        if (line.starts_with(' ') || line.starts_with('\t'))
-            && (trimmed.starts_with(&key_prefix) || trimmed.starts_with(&key_eq))
+        let indented = line.starts_with(char::is_whitespace);
+        if !indented && !trimmed.is_empty() && !trimmed.starts_with('#') {
+            in_dependencies = trimmed.trim_end() == "$dependencies";
+        }
+        if in_dependencies
+            && indented
+            && trimmed
+                .split_once('=')
+                .is_some_and(|(key, _)| key.trim() == name)
         {
             removed = true;
             continue;
@@ -524,48 +606,88 @@ pub fn remove(name: &str) {
         lines.push(line.to_string());
     }
     if !removed {
-        pretty::warn(&format!(
-            "Dependency `{name}` not found in {PROPERTIES_FILE}."
+        ui::warning(&format!(
+            "Dependency `{shown}` not found in {PROPERTIES_FILE}."
         ));
         return;
     }
-    let _ = fs::write(PROPERTIES_FILE, join_lines(&lines, &text));
+    if let Err(e) = fs::write(PROPERTIES_FILE, join_lines(&lines, &text)) {
+        terminal::error(
+            "mikasa remove",
+            format!("Could not update {PROPERTIES_FILE}: {e}"),
+        );
+        std::process::exit(1);
+    }
     let mut locked = read_lock();
     if locked.remove(name).is_some() {
         let pairs: Vec<(String, String)> = locked.into_iter().collect();
-        let _ = write_lock(&pairs);
+        if let Err(e) = write_lock(&pairs) {
+            ui::warning(&format!("Could not update {LOCK_FILE}: {e}"));
+        }
     }
-    pretty::ok(&format!(
-        "Removed {} from {}",
-        name.green(),
-        PROPERTIES_FILE
-    ));
+    terminal::success(format!("Removed {shown} from {PROPERTIES_FILE}"));
 }
 
 /// `mikasa list` — print all declared dependencies and their locked versions.
 pub fn list() {
     if !Path::new(PROPERTIES_FILE).exists() {
-        pretty::fail(&format!("No {} found.", PROPERTIES_FILE));
+        terminal::error("mikasa list", format!("No {PROPERTIES_FILE} found."));
         return;
     }
-    let deps = read_dependencies();
+    let deps = match read_dependencies() {
+        Ok(deps) => deps,
+        Err(e) => {
+            terminal::error(
+                "mikasa list",
+                format!("Could not read {PROPERTIES_FILE}: {e}"),
+            );
+            return;
+        }
+    };
     let lock = read_lock();
-    pretty::head(&format!("Dependencies in {PROPERTIES_FILE}"));
+    ui::title(&format!("Dependencies in {PROPERTIES_FILE}"));
     if deps.is_empty() {
         println!("  (no dependencies declared)");
         return;
     }
+    if ui::interactive() {
+        let width = deps
+            .iter()
+            .fold("Crate".len(), |width, (name, _)| {
+                width.max(ui::display(name).chars().count())
+            })
+            .min(28);
+        let query_width = deps
+            .iter()
+            .fold("Requested".len(), |width, (_, req)| {
+                width.max(ui::display(req).chars().count())
+            })
+            .min(36);
+        println!(
+            "  {}  {}  {}",
+            ui::style(ui::MUTED, &format!("{:<width$}", "Crate")),
+            ui::style(ui::MUTED, &format!("{:<query_width$}", "Requested")),
+            ui::style(ui::MUTED, "Locked")
+        );
+        for (name, spec) in deps {
+            let pin = lock
+                .get(&name)
+                .map(|v| ui::style(ui::GOOD, &ui::display(v)))
+                .unwrap_or_else(|| ui::style(ui::MUTED, "-"));
+            println!(
+                "  {}  {}  {pin}",
+                ui::style(ui::EMPHASIS, &format!("{:<width$}", ui::display(&name))),
+                ui::style(ui::ACCENT, &format!("{:<query_width$}", ui::display(&spec))),
+            );
+        }
+        return;
+    }
+    // Preserve the established redirected row format.
     for (name, spec) in deps {
         let locked = lock
             .get(&name)
-            .map(|v| format!(" (locked: {v})"))
+            .map(|v| format!(" (locked: {})", ui::display(v)))
             .unwrap_or_default();
-        println!(
-            "  {} {} {}{}",
-            name.green().bold(),
-            "=>".yellow(),
-            spec.cyan(),
-            locked.dimmed()
-        );
+        println!("  {} => {}{locked}", ui::display(&name), ui::display(&spec));
     }
 }
