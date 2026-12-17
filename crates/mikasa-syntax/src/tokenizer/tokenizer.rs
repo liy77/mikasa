@@ -660,6 +660,17 @@ impl Tokenizer {
     }
 
     pub fn operator_token(&mut self) -> Consumed {
+        let rest = self
+            .chunk
+            .as_bytes()
+            .get(self.chunk_column..)
+            .unwrap_or_default();
+        if rest.starts_with(b"++") || rest.starts_with(b"--") {
+            let token = if rest[0] == b'+' { "++" } else { "--" };
+            self.chunk_column += 2;
+            self.token(TokenKind::Operator, token.into());
+            return Consumed::Consumed(2);
+        }
         let mut consumed = 0;
         let mut value = String::new();
         let mut kind = TokenKind::Operator;
@@ -1637,14 +1648,7 @@ impl Tokenizer {
             let ends_with_continuation = match self.last_token() {
                 Some(t) if t.kind == TokenKind::Dot => true,
                 Some(t) if t.kind == TokenKind::Operator => {
-                    // Postfix `++` / `--` end a statement (keep the `;`). The
-                    // tokenizer emits them as two single-char `+`/`-` operator
-                    // tokens, so the last token alone looks like a binary `+`
-                    // (a continuation). Detect the pair so `count++\n if ...`
-                    // gets its terminator instead of fusing into the next line.
-                    let is_postfix_pair = (t.value == "+" || t.value == "-")
-                        && self.second_last_nonws_value().as_deref() == Some(t.value.as_str());
-                    !is_postfix_pair && !matches!(t.value.as_str(), "?" | "++" | "--")
+                    !matches!(t.value.as_str(), "?" | "++" | "--")
                 }
                 _ => false,
             };
@@ -1926,9 +1930,7 @@ impl Tokenizer {
             .unwrap_or(false)
     }
 
-    /// Value of the second-to-last non-whitespace token, if any. Used to
-    /// detect postfix `++` / `--`, which the tokenizer emits as two
-    /// single-char `+` / `-` operators rather than one token.
+    /// Value of the second-to-last non-whitespace token, if any.
     fn second_last_nonws_value(&self) -> Option<String> {
         self.tokens
             .iter()

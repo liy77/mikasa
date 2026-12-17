@@ -90,3 +90,26 @@ fn long_logical_lines_keep_attributes_literals_and_raw_ranges() {
     }
     assert_eq!(decimals, 6000);
 }
+
+#[test]
+fn separated_signs_are_not_postfix_decrement() {
+    use mikasa_syntax::expr::{self, BinOp, ExprKind, Stmt};
+
+    for source in ["x - -17", "x - /* keep separate */ -17", "x - -\n17"] {
+        let (expression, errors) = expr::parse_expr(source);
+        assert!(errors.is_empty(), "{source:?}: {errors:?}");
+        assert!(
+            matches!(
+                expression.unwrap().kind,
+                ExprKind::Binary { op: BinOp::Sub, .. }
+            ),
+            "{source:?}"
+        );
+    }
+    let (block, errors) = expr::parse_stmts("x--\nx");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(matches!(
+        &block.stmts[..],
+        [Stmt::IncDec { inc: false, .. }]
+    ));
+}

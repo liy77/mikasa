@@ -42,7 +42,7 @@ pub mod utils;
 use mikasa_syntax::utils::Consumed;
 use mikasa_syntax::{ConsumeVar, ConsumedTrait};
 use result::Result;
-use utils::convert_type;
+use utils::{convert_type, MIKASA_TYPES};
 
 const MIKASA_OPERATORS: [(&str, &str); 2] = [("++", "+= 1"), ("--", "-= 1")];
 
@@ -1341,6 +1341,36 @@ impl Parser {
         Consumed::consume(consumed)
     }
 
+    /// After `:`, the tokenizer tags an ordinary type as ParamType.
+    /// A leading `&` or `&mut` separates the referent from that colon,
+    /// so in a function header it may arrive here as a value-like token.
+    fn reference_parameter_alias(&self, name: &str) -> Option<&'static str> {
+        if !self.result.is_function
+            || !self.result.is_mikasa_function
+            || !matches!(self.kind(), TokenKind::Param | TokenKind::Identifier)
+        {
+            return None;
+        }
+        let (_, rust) = MIKASA_TYPES.iter().find(|(alias, _)| *alias == name)?;
+        let mut reference = false;
+        for token in self.tokens[..self.current].iter().rev() {
+            match token.kind {
+                TokenKind::Whitespace
+                | TokenKind::Newline
+                | TokenKind::Comment
+                | TokenKind::DocComment
+                | TokenKind::Lifetime => {}
+                _ => match token.value.as_str() {
+                    "&" | "&&" => reference = true,
+                    "mut" => {}
+                    ":" if reference => return Some(rust),
+                    _ => return None,
+                },
+            }
+        }
+        None
+    }
+
     pub fn parse_any(&mut self) -> Consumed {
         let token_value = self.value();
 
@@ -1352,6 +1382,11 @@ impl Parser {
             || self.kind() == TokenKind::Comment
             || self.kind() == TokenKind::Unknown
         {
+            return Consumed::consume(1);
+        }
+
+        if let Some(rust) = self.reference_parameter_alias(&token_value) {
+            self.append(rust, AppendMode::Append);
             return Consumed::consume(1);
         }
 
@@ -2094,17 +2129,13 @@ impl Parser {
     }
 
     pub fn parse_operator(&mut self) -> Consumed {
-        let mut consumed = 0;
         for (mikasa, rust) in MIKASA_OPERATORS.iter() {
-            if let Some(next_token) = self.peek() {
-                if (next_token.value.clone() + &self.value()) == *mikasa {
-                    self.append(rust, AppendMode::Append);
-                    consumed += 2;
-                    break;
-                }
+            if self.value() == *mikasa {
+                self.append(rust, AppendMode::Append);
+                return Consumed::Consumed(1);
             }
         }
-        Consumed::consume(consumed)
+        Consumed::consume(0)
     }
 
     pub fn parse_import(&mut self) -> Consumed {
@@ -5417,6 +5448,17 @@ impl Parser {
     }
 
     pub fn parse(&mut self) -> String {
+        self.parse_impl(true)
+    }
+
+    /// Emit a library's standalone functions directly for rustc, without
+    /// formatting the final output. The caller must resolve or reject imports
+    /// and non-function items before using this fast path.
+    pub fn parse_unformatted(&mut self) -> String {
+        self.parse_impl(false)
+    }
+
+    fn parse_impl(&mut self, format: bool) -> String {
         loop {
             if self.eof {
                 // Always emit the data-type aliases (`use serde_json::{json,
@@ -5435,7 +5477,11 @@ impl Parser {
                 self.prepend_used_std_modules();
                 self.result.append_codable_impls();
                 self.result.write_main_function();
-                break self.result.get().expect("Format Error");
+                break if format {
+                    self.result.get().expect("Format Error")
+                } else {
+                    std::mem::take(&mut self.result.value)
+                };
             }
 
             let token_info = self
@@ -5506,6 +5552,14 @@ impl Parser {
                     }
                     TokenKind::ParamType => {
                         self.append(&convert_type(&self.value()), AppendMode::Append);
+                        self.next();
+                    }
+                    TokenKind::Param => {
+                        let name = self.value();
+                        self.append(
+                            self.reference_parameter_alias(&name).unwrap_or(&name),
+                            AppendMode::Append,
+                        );
                         self.next();
                     }
                     TokenKind::Json | TokenKind::Xml | TokenKind::Toml => {

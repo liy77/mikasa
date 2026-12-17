@@ -1,0 +1,13 @@
+#[needs()]
+func int triangular(n: int) {
+    mut total = 0
+    for i in 0..=n {
+        total += i
+    }
+    return total
+}
+
+#[needs()]
+func bool even(n: int) {
+    return n % 2 == 0
+}

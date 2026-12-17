@@ -47,8 +47,8 @@ pub const MIKASA_TYPES: &[(&str, &str)] = &[
 /// Resolve a Mikasa type spelling to its Rust spelling, honouring the trailing
 /// `?` optional suffix (`int?` -> `Option<i64>`) and trailing `!` fallible
 /// suffix (`int!` -> `Result<i64, Box<dyn std::error::Error>>`). Handles tuple
-/// types recursively: `(int, str)` → `(i64, String)`. Pure and allocation-light;
-/// shared by the transpiler and the typed AST so they never disagree.
+/// and reference types recursively: `(int, &mut int)` → `(i64, &mut i64)`.
+/// Shared by the transpiler and the typed AST.
 pub fn convert_type(value: &str) -> String {
     let (base, optional, fallible) = if let Some(b) = value.strip_suffix('?') {
         (b, true, false)
@@ -58,7 +58,18 @@ pub fn convert_type(value: &str) -> String {
         (value, false, false)
     };
 
-    let kind = if base.starts_with('(') && base.ends_with(')') {
+    let kind = if let Some(referent) = base.strip_prefix('&') {
+        let referent = referent.trim_start();
+        if let Some(inner) = referent.strip_prefix("mut").filter(|rest| {
+            rest.chars()
+                .next()
+                .is_some_and(|ch| ch.is_whitespace() || matches!(ch, '&' | '(' | '['))
+        }) {
+            format!("&mut {}", convert_type(inner.trim_start()))
+        } else {
+            format!("&{}", convert_type(referent))
+        }
+    } else if base.starts_with('(') && base.ends_with(')') {
         // Tuple type — recursively convert each element.
         let inner = &base[1..base.len() - 1];
         let parts = split_at_top_level_commas(inner);
@@ -180,5 +191,19 @@ mod generic_type_tests {
         // user types and Rust-native names pass through unchanged
         assert_eq!(convert_type("Reflected<Obj>"), "Reflected<Obj>");
         assert_eq!(convert_type("Signal<i32>"), "Signal<i32>");
+    }
+
+    #[test]
+    fn converts_borrowed_aliases_without_treating_type_names_as_mut() {
+        assert_eq!(convert_type("&int"), "&i64");
+        assert_eq!(convert_type("&mut int"), "&mut i64");
+        assert_eq!(convert_type("& mut int"), "&mut i64");
+        assert_eq!(
+            convert_type("Result<&mut int, string>"),
+            "Result<&mut i64, String>"
+        );
+        assert_eq!(convert_type("&mut(int, bool)"), "&mut (i64, bool)");
+        assert_eq!(convert_type("&mutant"), "&mutant");
+        assert_eq!(convert_type("&'a str"), "&'a str");
     }
 }

@@ -41,12 +41,26 @@ mod enabled {
             Self(dir)
         }
 
-        fn run(&self, args: &[&str]) -> Output {
+        fn astra(&self, command: &str, args: &[&str]) -> Output {
             Command::new(env!("CARGO_BIN_EXE_astra"))
                 .current_dir(&self.0)
                 .env("PATH", "")
-                .arg("jit")
+                .arg(command)
                 .args(args)
+                .output()
+                .unwrap()
+        }
+
+        fn run(&self, args: &[&str]) -> Output {
+            self.astra("jit", args)
+        }
+
+        fn native(&self) -> Output {
+            let build = self.astra("build", &["--native", "--output", "program.exe"]);
+            assert!(build.status.success(), "{build:?}");
+            Command::new(self.0.join("program.exe"))
+                .current_dir(&self.0)
+                .env("PATH", "")
                 .output()
                 .unwrap()
         }
@@ -255,6 +269,179 @@ mod enabled {
             String::from_utf8_lossy(&out.stderr).contains("foreign Rust/Wasm"),
             "{out:?}"
         );
+    }
+
+    #[test]
+    fn typed_jit_and_native_cli_agree_on_calls_scopes_and_output() {
+        let project = Project::new(
+            r#"
+            println("top-level")
+            func int tick(v: int) { print(v); return v * 2 }
+            func int pack(a: int, b: int, c: int) { return a * 100 + b * 10 + c }
+            func main() {
+                mut x = 3
+                x += { x = 5; 2 }
+                for x in 1..3 { print(x) }
+                println(" value={} {{ok}}", x)
+                println("format={} {}", tick(4), "a${tick(5)}", tick(6))
+                println(pack(1, 2, 3))
+                eprintln("err", true, print(""))
+            }
+            "#,
+        );
+        let jit = project.run(&[]);
+        assert!(jit.status.success(), "{jit:?}");
+        let native = project.native();
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(jit.stdout, native.stdout);
+        assert_eq!(jit.stderr, native.stderr);
+        assert_eq!(
+            jit.stdout,
+            b"top-level\n12 value=7 {ok}\n456format=8 a10\n123\n"
+        );
+        assert_eq!(jit.stderr, b"err true ()\n");
+    }
+
+    #[test]
+    fn rejects_scalar_type_and_control_errors_before_execution_in_both_backends() {
+        for (src, detail) in [
+            ("func main() { println(1); if 4 {} }", "condition"),
+            ("func main() { println(1); while 4 {} }", "condition"),
+            (
+                "func main() { println(1); for i in 0..false {} }",
+                "range end",
+            ),
+            (
+                "func main() { println(1); bad(false) } func bad(a: int) {}",
+                "function argument",
+            ),
+            (
+                "func main() { println(1); bad() } func bad(a: int) {}",
+                "expects 1 arguments",
+            ),
+            (
+                "func main() { println(1) } func int f(x: bool) { if x { return 4 } }",
+                "function tail",
+            ),
+            (
+                "func main() { println(1) } func int f() { return { return 5; 1 } }",
+                "return inside a native value block",
+            ),
+            ("func main() { println(1); continue }", "outside a loop"),
+            (
+                "func main() { println(1); println(unit() == unit()) } func unit() {}",
+                "compare unit values",
+            ),
+            (
+                r#"func main() { x = "{}"; println(1); println(x, 2) }"#,
+                "format string must be a literal",
+            ),
+        ] {
+            let project = Project::new(src);
+            for out in [project.run(&[]), project.astra("check", &["--native"])] {
+                assert_eq!(out.status.code(), Some(1), "{src}: {out:?}");
+                assert!(out.stdout.is_empty(), "{src}: {out:?}");
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert!(err.contains(detail), "{src}: expected {detail}, got {err}");
+            }
+        }
+    }
+
+    #[test]
+    fn jit_does_not_build_or_inherit_an_aot_machine_frame() {
+        use std::fmt::Write;
+        let mut source = String::from("func main() {\n");
+        for i in 0..400 {
+            writeln!(source, "v{i} = {i}").unwrap();
+        }
+        source.push_str("println(v0 + v399)\n}");
+        let project = Project::new(&source);
+        let aot = project.astra("check", &["--native"]);
+        assert!(!aot.status.success(), "{aot:?}");
+        assert!(String::from_utf8_lossy(&aot.stderr).contains("stack slots"));
+        let jit = project.run(&[]);
+        assert!(jit.status.success(), "{jit:?}");
+        assert_eq!(jit.stdout, b"399\n");
+        assert_eq!(fs::read_dir(&project.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn jit_cannot_access_native_byte_stream_intrinsics() {
+        let out = Project::new("func main() { println(native_argc()) }").run(&[]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("not supported by the JIT"),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn literal_specialization_preserves_full_width_checks() {
+        use std::fmt::Write;
+        type Op = fn(i64, i64) -> Option<i64>;
+        let ops: [(&str, Op); 3] = [
+            ("+", i64::checked_add),
+            ("-", i64::checked_sub),
+            ("%", i64::checked_rem),
+        ];
+        let operands = [
+            i64::MIN,
+            i64::MIN + 1,
+            -17,
+            -1,
+            0,
+            1,
+            17,
+            i64::MAX - 1,
+            i64::MAX,
+        ];
+        let mut source = String::new();
+        let mut calls = String::from("func main() {\n");
+        let mut expected = String::new();
+        for (o, (op, eval)) in ops.into_iter().enumerate() {
+            for (i, rhs) in operands.into_iter().enumerate() {
+                writeln!(
+                    source,
+                    "func int f{o}_{i}(x: int) {{ return x {op} {rhs} }}"
+                )
+                .unwrap();
+                for lhs in operands {
+                    if let Some(value) = eval(lhs, rhs) {
+                        writeln!(calls, "println(f{o}_{i}({lhs}))").unwrap();
+                        writeln!(expected, "{value}").unwrap();
+                    }
+                }
+            }
+        }
+        source.push_str(&calls);
+        source.push('}');
+        let project = Project::new(&source);
+        let jit = project.run(&[]);
+        let aot = project.native();
+        assert!(jit.status.success(), "{jit:?}");
+        assert!(aot.status.success(), "{aot:?}");
+        assert_eq!(jit.stdout, expected.as_bytes());
+        assert_eq!(aot.stdout, expected.as_bytes());
+
+        for (expression, value) in [
+            ("x + 9223372036854775807", "1"),
+            ("x + -9223372036854775808", "-1"),
+            ("x - -9223372036854775808", "0"),
+            ("x - 9223372036854775807", "-2"),
+            ("x % -1", "-9223372036854775808"),
+            ("x % 0", "1"),
+        ] {
+            let source =
+                format!("func int f(x: int) {{ return {expression} }}\nprintln(f({value}))");
+            let out = Project::new(&source).run(&[]);
+            assert_eq!(out.status.code(), Some(1), "{source}: {out:?}");
+            assert!(out.stdout.is_empty(), "{source}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("overflow"),
+                "{source}: {out:?}"
+            );
+        }
     }
 
     #[test]

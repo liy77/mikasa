@@ -1,0 +1,252 @@
+//! Shared native-scalar program layout after contract/loan checking.
+//!
+//! Both machine backends use the same, dense function IDs, scalar types,
+//! import policy and entry validation. The JIT additionally lowers bodies
+//! to a checked representation: no emitter is needed to establish types,
+//! lexical places or branch legality. AOT retains its fast single-pass
+//! body emitter, which also checks its physical frame/target limits.
+#![forbid(unsafe_code)]
+
+use mikasa_syntax::{
+    expr::{AssignOp, BinOp, Block, Stmt, Type},
+    program::{ImportKind, Item, Param, Program},
+};
+use std::collections::HashMap;
+
+#[cfg(feature = "jit")]
+pub(crate) mod typed;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Scalar {
+    Int,
+    Bool,
+    Str,
+    Unit,
+}
+
+impl Scalar {
+    pub(crate) fn from_ast(ty: &Type) -> Result<Self, String> {
+        match ty {
+            Type::Int => Ok(Self::Int),
+            Type::Bool => Ok(Self::Bool),
+            Type::Str => Ok(Self::Str),
+            Type::Unit => Ok(Self::Unit),
+            _ => Err(format!("type {ty:?} is unsupported by the native backend")),
+        }
+    }
+
+    pub(crate) fn expect(self, required: Self, context: &str) -> Result<(), String> {
+        if self == required {
+            Ok(())
+        } else {
+            Err(format!("{context} requires {required:?}, got {self:?}"))
+        }
+    }
+}
+
+/// Source order is stable, including when a call refers to a later definition.
+#[derive(Clone, Copy)]
+pub(crate) struct FunctionId(pub(crate) usize);
+
+pub(crate) struct Definition<'ast> {
+    pub(crate) name: &'ast str,
+    pub(crate) params: &'ast [Param],
+    pub(crate) body: &'ast Block,
+    pub(crate) arg_start: usize,
+    pub(crate) result: Scalar,
+}
+
+pub(crate) struct Layout<'ast> {
+    pub(crate) functions: Vec<Definition<'ast>>,
+    pub(crate) arg_types: Vec<Scalar>,
+    pub(crate) top: Vec<&'ast Stmt>,
+    pub(crate) main: Option<FunctionId>,
+    symbols: HashMap<&'ast str, FunctionId>,
+}
+
+impl<'ast> Layout<'ast> {
+    /// Input must have passed native contract checking/loan normalization.
+    pub(crate) fn new(program: &'ast Program) -> Result<Self, String> {
+        let mut layout = Self {
+            functions: Vec::new(),
+            arg_types: Vec::new(),
+            top: Vec::new(),
+            main: None,
+            symbols: HashMap::new(),
+        };
+        for item in &program.items {
+            match item {
+                Item::Function {
+                    name,
+                    params,
+                    return_type,
+                    is_unsafe,
+                    body,
+                    ..
+                } => {
+                    if *is_unsafe {
+                        return Err(format!("unsafe function `{name}` is forbidden"));
+                    }
+                    if Output::named(name).is_some()
+                        || crate::native::StreamOp::named(name).is_some()
+                    {
+                        return Err(format!("cannot shadow built-in `{name}`"));
+                    }
+                    let id = FunctionId(layout.functions.len());
+                    if layout.symbols.insert(name, id).is_some() {
+                        return Err(format!("duplicate function `{name}`"));
+                    }
+                    let arg_start = layout.arg_types.len();
+                    for param in params {
+                        let ty = param
+                            .ty
+                            .as_ref()
+                            .ok_or_else(|| format!("parameter `{}` needs a type", param.name))?;
+                        layout.arg_types.push(Scalar::from_ast(ty)?);
+                    }
+                    let result = return_type
+                        .as_ref()
+                        .map(Scalar::from_ast)
+                        .transpose()?
+                        .unwrap_or(Scalar::Unit);
+                    layout.functions.push(Definition {
+                        name,
+                        params,
+                        body,
+                        arg_start,
+                        result,
+                    });
+                }
+                Item::Stmt(statement) => layout.top.push(statement),
+                Item::Import { .. } => {}
+                _ => {
+                    return Err(
+                        "only functions and statements are supported by the native backend".into(),
+                    )
+                }
+            }
+        }
+        for item in &program.items {
+            if let Item::Import { path, kind, .. } = item {
+                if let ImportKind::Items(names) = kind {
+                    if !names.is_empty() && names.iter().all(|name| layout.get(name).is_some()) {
+                        continue;
+                    }
+                }
+                return Err(format!(
+                    "native import `{path}` was not resolved to local functions"
+                ));
+            }
+        }
+        layout.main = layout.get("main");
+        if let Some(main) = layout.main {
+            if !layout.functions[main.0].params.is_empty() {
+                return Err("native main must take no arguments".into());
+            }
+        } else if layout.top.is_empty() {
+            return Err("no main function or top-level statements".into());
+        }
+        Ok(layout)
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<FunctionId> {
+        self.symbols.get(name).copied()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Output {
+    pub(crate) stderr: bool,
+    pub(crate) newline: bool,
+}
+
+impl Output {
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        let (stderr, newline) = match name {
+            "print" => (false, false),
+            "println" => (false, true),
+            "eprint" => (true, false),
+            "eprintln" => (true, true),
+            _ => return None,
+        };
+        Some(Self { stderr, newline })
+    }
+}
+
+pub(crate) fn compound(op: AssignOp) -> Option<mikasa_syntax::expr::BinOp> {
+    Some(match op {
+        AssignOp::Plain => return None,
+        AssignOp::Add => BinOp::Add,
+        AssignOp::Sub => BinOp::Sub,
+        AssignOp::Mul => BinOp::Mul,
+        AssignOp::Div => BinOp::Div,
+        AssignOp::Rem => BinOp::Rem,
+        AssignOp::BitAnd => BinOp::BitAnd,
+        AssignOp::BitOr => BinOp::BitOr,
+        AssignOp::BitXor => BinOp::BitXor,
+    })
+}
+
+/// Shared output formatting. Each Slot consumes one already-evaluated
+/// argument, including format specs. Escaped braces remain literal.
+pub(crate) enum FormatPart<'a> {
+    Text(&'a str),
+    Slot,
+}
+
+pub(crate) fn each_format_piece(template: &str, mut emit: impl FnMut(FormatPart<'_>)) {
+    let mut text = String::new();
+    let mut chars = template.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '{' | '}' if chars.peek() == Some(&ch) => {
+                chars.next();
+                text.push(ch);
+            }
+            '{' => {
+                for c in chars.by_ref() {
+                    if c == '}' {
+                        break;
+                    }
+                }
+                if !text.is_empty() {
+                    emit(FormatPart::Text(&text));
+                    text.clear();
+                }
+                emit(FormatPart::Slot);
+            }
+            _ => text.push(ch),
+        }
+    }
+    if !text.is_empty() {
+        emit(FormatPart::Text(&text));
+    }
+}
+
+// Some((_, None)) is a checked arithmetic trap, not an unsupported operator.
+pub(crate) fn fold_integers(op: BinOp, a: i64, b: i64) -> Option<(Scalar, Option<i64>)> {
+    use BinOp::*;
+    let value = match op {
+        Add => a.checked_add(b),
+        Sub => a.checked_sub(b),
+        Mul => a.checked_mul(b),
+        Div => a.checked_div(b),
+        Rem => a.checked_rem(b),
+        BitAnd => Some(a & b),
+        BitOr => Some(a | b),
+        BitXor => Some(a ^ b),
+        _ => {
+            let value = match op {
+                Eq => a == b,
+                Ne => a != b,
+                Gt => a > b,
+                Ge => a >= b,
+                Lt => a < b,
+                Le => a <= b,
+                _ => return None,
+            };
+            return Some((Scalar::Bool, Some(i64::from(value))));
+        }
+    };
+    Some((Scalar::Int, value))
+}

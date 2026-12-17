@@ -315,3 +315,64 @@ fn reborrowing_preserves_permissions_and_the_original_refinement() {
         "cannot prove",
     );
 }
+
+#[test]
+fn reference_parameter_calls_preserve_aliasing_and_effect_constraints() {
+    let defs = "        func int read(a: &int, b: &int) { return *a + *b }\n        func bump(a: &mut int, b: &int, step: int) { *a += *b + step }\n";
+    for body in [
+        "mut x = 1; y = 2; bump(&mut x, &y, 3); println(read(&x, &x))",
+        "mut x = 1; y = 2; a = &mut x; bump(&mut *a, &y, 3); *a += 1",
+        "mut x = 1; y = 2; a = &x; println(read(&*a, &*a)); x++",
+    ] {
+        let src = format!("{defs}func main() {{ {body} }}");
+        check(&src).unwrap_or_else(|e| panic!("{src}: {e}"));
+    }
+    for (body, message) in [
+        ("mut x = 1; bump(&mut x, &x, 3)", "conflicting loan"),
+        ("mut x = 1; y = 2; bump(&mut x, &y, x)", "while borrowed"),
+        (
+            "mut x = 1; y = 2; bump(&mut x, &y, { y = 4; 3 })",
+            "while borrowed",
+        ),
+        (
+            "x = 1; y = 2; bump(&mut x, &y, 3)",
+            "mutably borrow immutable",
+        ),
+        (
+            "mut x = 1; y = 2; a = &x; bump(&mut *a, &y, 3)",
+            "mutably reborrow shared",
+        ),
+        (
+            "mut x = 1; y = 2; a = &x; bump(&mut x, &y, 3); println(*a)",
+            "conflicting loan",
+        ),
+        ("mut x = 1; y = 2; bump(&x, &y, 3)", "explicit `&mut place`"),
+        ("mut x = 1; y = 2; bump(x, &y, 3)", "explicit `&mut place`"),
+        ("x = 1; println(read(&x))", "expects 2 arguments"),
+        (
+            "mut x: Positive = 1; y = 2; bump(&mut x, &y, 3)",
+            "cannot prove",
+        ),
+    ] {
+        reject(&format!("{defs}func main() {{ {body} }}"), message);
+    }
+    reject("func int bad(ref: &int) { return ref }", "cannot escape");
+    reject(
+        "func int bad(ref: &int) { *ref = 4; return *ref }",
+        "cannot write through shared loan",
+    );
+    reject(
+        "func bad(left: &mut int, right: &mut int) {}",
+        "at most one mutable reference",
+    );
+    reject(
+        "func int bad(ref: &mut int) { return *ref }",
+        "must return void",
+    );
+    reject("func bad(ref: &string) {}", "native reference parameters");
+    reject("func main(ref: &int) {}", "main cannot borrow");
+    reject(
+        "func IO<void> loud(r: &int) { println(*r) }\nfunc Pure<void> silent(r: &int) { loud(&*r) }",
+        "Pure function `silent` can perform IO",
+    );
+}

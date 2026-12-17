@@ -6,7 +6,7 @@
 //!
 //! The scalar backend is deliberately closed: unsupported AST nodes are errors,
 //! not delegation to cforge. It uses i64 checked arithmetic, canonical booleans
-//! and interned UTF-8 literals. Its only external operation is output.
+//! and interned UTF-8 literals. Linux also supports bounded byte-stream I/O.
 #![forbid(unsafe_code)]
 
 mod image;
@@ -14,12 +14,11 @@ mod output;
 mod runtime;
 mod x64;
 
-use mikasa_syntax::expr::{
-    AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, Type, UnOp,
-};
-use mikasa_syntax::program::{Item, Param, Program};
+use crate::native_ir::{compound, fold_integers, Layout, Output, Scalar as Ty};
+use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
+use mikasa_syntax::program::{Param, Program};
 use runtime::Runtime;
-use std::collections::HashMap;
+pub(crate) use runtime::StreamOp;
 use x64::{Accumulate, Code, Cond, Label, Slot};
 
 /// Both targets are available on any host; OS selection is explicit.
@@ -50,43 +49,7 @@ pub fn compile_owned(program: Program, target: Target) -> Result<Vec<u8>, String
 }
 
 pub(crate) fn compile_checked(program: &Program, target: Target) -> Result<Vec<u8>, String> {
-    Compiler::new(target).build(program, target)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Ty {
-    Int,
-    Bool,
-    Str,
-    Unit,
-}
-
-impl Ty {
-    fn from_ast(ty: &Type) -> NativeResult<Self> {
-        match ty {
-            Type::Int => Ok(Self::Int),
-            Type::Bool => Ok(Self::Bool),
-            Type::Str => Ok(Self::Str),
-            Type::Unit => Ok(Self::Unit),
-            _ => Err(format!("type {ty:?} is unsupported by the native backend")),
-        }
-    }
-
-    fn expect(self, required: Self, context: &str) -> NativeResult<()> {
-        if self == required {
-            Ok(())
-        } else {
-            Err(format!("{context} requires {required:?}, got {self:?}"))
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Function {
-    entry: Label,
-    arg_start: usize,
-    arg_count: usize,
-    result: Ty,
+    Compiler::new(Layout::new(program)?, target).build(target)
 }
 
 #[derive(Clone, Copy)]
@@ -163,156 +126,80 @@ impl<'ast> Frame<'ast> {
 }
 
 struct Compiler<'ast> {
-    functions: HashMap<&'ast str, Function>,
-    // One packed table for the whole program instead of one allocation per
-    // signature and another allocation each time a function is called.
-    arg_types: Vec<Ty>,
+    layout: Layout<'ast>,
+    entries: Vec<Label>,
     code: Code,
     rt: Runtime,
     frame: Frame<'ast>,
 }
 
 impl<'ast> Compiler<'ast> {
-    fn new(target: Target) -> Self {
+    fn new(layout: Layout<'ast>, target: Target) -> Self {
         let mut code = Code::default();
         let rt = Runtime::new(&mut code, target);
+        let entries = layout.functions.iter().map(|_| code.label()).collect();
         Self {
-            functions: HashMap::new(),
-            arg_types: Vec::new(),
+            layout,
+            entries,
             code,
             rt,
             frame: Frame::default(),
         }
     }
 
-    fn build(mut self, program: &'ast Program, target: Target) -> NativeResult<Vec<u8>> {
-        let mut top = Vec::new();
-        for item in &program.items {
-            match item {
-                Item::Function {
-                    name,
-                    params,
-                    return_type,
-                    is_unsafe,
-                    ..
-                } => {
-                    if *is_unsafe {
-                        return Err(format!("unsafe function `{name}` is forbidden"));
-                    }
-                    if matches!(name.as_str(), "println" | "print" | "eprintln" | "eprint") {
-                        return Err(format!("cannot shadow built-in `{name}`"));
-                    }
-                    let arg_start = self.arg_types.len();
-                    for p in params {
-                        let ty =
-                            p.ty.as_ref()
-                                .ok_or_else(|| format!("parameter `{}` needs a type", p.name))?;
-                        self.arg_types.push(Ty::from_ast(ty)?);
-                    }
-                    let result = return_type
-                        .as_ref()
-                        .map(Ty::from_ast)
-                        .transpose()?
-                        .unwrap_or(Ty::Unit);
-                    let f = Function {
-                        entry: self.code.label(),
-                        arg_start,
-                        arg_count: params.len(),
-                        result,
-                    };
-                    if self.functions.insert(name, f).is_some() {
-                        return Err(format!("duplicate function `{name}`"));
-                    }
-                }
-                Item::Stmt(statement) => top.push(statement),
-                // A named import can survive loader::collect after being
-                // merged. Only allow symbols defined by this same program.
-                Item::Import { .. } => {}
-                _ => {
-                    return Err(
-                        "only functions and statements are supported by the native backend".into(),
-                    )
-                }
-            }
-        }
-        self.check_imports(program)?;
-        if top.is_empty() && !self.functions.contains_key("main") {
-            return Err("no main function or top-level statements".into());
-        }
+    fn build(mut self, target: Target) -> NativeResult<Vec<u8>> {
         let start = self.code.label();
-        self.rt.entry(&mut self.code, start);
+        let entry = self.code.label();
+        self.rt.entry(&mut self.code, entry);
+        let start_pos = self.code.len();
         self.code.bind(start);
-        let patch = self
-            .code
-            .prologue(self.rt.stack_error, top.iter().any(|stmt| is_loop(stmt)));
-        for stmt in top {
-            self.statement(stmt)?;
+        let patch = self.code.prologue(
+            self.rt.stack_error,
+            self.layout.top.iter().any(|stmt| is_loop(stmt)),
+        );
+        for i in 0..self.layout.top.len() {
+            self.statement(self.layout.top[i])?;
         }
-        if let Some(main) = self.functions.get("main") {
-            if main.arg_count != 0 {
-                return Err("native main must take no arguments".into());
-            }
-            self.code.call(main.entry);
+        if let Some(main) = self.layout.main {
+            self.code.call(self.entries[main.0]);
         }
         self.code.ret();
         self.code.frame_size(patch, self.frame.peak);
-        for item in &program.items {
-            if let Item::Function {
-                name, params, body, ..
-            } = item
-            {
-                self.function(name, params, body)
-                    .map_err(|e| format!("in `{name}`: {e}"))?;
-            }
+        for i in 0..self.layout.functions.len() {
+            let def = &self.layout.functions[i];
+            let (name, params, body, arg_start, result) =
+                (def.name, def.params, def.body, def.arg_start, def.result);
+            self.function(self.entries[i], params, body, arg_start, result)
+                .map_err(|e| format!("in `{name}`: {e}"))?;
         }
         self.rt.emit(&mut self.code);
+        let stream = self
+            .rt
+            .stream_entry(&mut self.code, entry, start, start_pos);
         self.code.finish_pool()?;
         match target {
-            Target::LinuxX64 => image::elf(self.code),
+            Target::LinuxX64 => image::elf(self.code, stream),
             Target::WindowsX64 => image::pe(self.code, self.rt.imports),
         }
     }
 
-    fn check_imports(&self, program: &Program) -> NativeResult<()> {
-        use mikasa_syntax::program::ImportKind;
-        for item in &program.items {
-            if let Item::Import { path, kind, .. } = item {
-                if let ImportKind::Items(names) = kind {
-                    if !names.is_empty()
-                        && names
-                            .iter()
-                            .all(|name| self.functions.contains_key(name.as_str()))
-                    {
-                        continue;
-                    }
-                }
-                return Err(format!(
-                    "native import `{path}` was not resolved to local functions"
-                ));
-            }
-        }
-        Ok(())
-    }
-
     fn function(
         &mut self,
-        name: &str,
+        entry: Label,
         params: &'ast [Param],
         body: &'ast Block,
+        arg_start: usize,
+        result: Ty,
     ) -> NativeResult<()> {
-        let f = *self
-            .functions
-            .get(name)
-            .ok_or("internal: missing function")?;
-        self.frame.reset(f.result);
-        self.code.bind(f.entry);
+        self.frame.reset(result);
+        self.code.bind(entry);
         let patch = self
             .code
             .prologue(self.rt.stack_error, body.stmts.iter().any(is_loop));
         // Up to two arguments come in RAX/RCX. Larger calls use contiguous
         // caller-owned slots, copied before user code runs.
         for (i, p) in params.iter().enumerate() {
-            let ty = self.arg_types[f.arg_start + i];
+            let ty = self.layout.arg_types[arg_start + i];
             if self.frame.lookup(&p.name).is_some() {
                 return Err(format!("duplicate parameter `{}`", p.name));
             }
@@ -329,7 +216,7 @@ impl<'ast> Compiler<'ast> {
         }
         let (tail, exits) = self.block(body)?;
         if !exits {
-            tail.expect(f.result, "function tail")?;
+            tail.expect(result, "function tail")?;
             self.code.ret();
         }
         self.code.frame_size(patch, self.frame.peak);
@@ -668,17 +555,7 @@ impl<'ast> Compiler<'ast> {
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs),
             ExprKind::Assign { target, op, value } => {
                 let local = self.place(target)?;
-                let bin = match op {
-                    AssignOp::Plain => None,
-                    AssignOp::Add => Some(BinOp::Add),
-                    AssignOp::Sub => Some(BinOp::Sub),
-                    AssignOp::Mul => Some(BinOp::Mul),
-                    AssignOp::Div => Some(BinOp::Div),
-                    AssignOp::Rem => Some(BinOp::Rem),
-                    AssignOp::BitAnd => Some(BinOp::BitAnd),
-                    AssignOp::BitOr => Some(BinOp::BitOr),
-                    AssignOp::BitXor => Some(BinOp::BitXor),
-                };
+                let bin = compound(*op);
                 if let (Some(op), Some(rhs)) = (bin, int_literal(value)) {
                     Ty::Int.expect(local.ty, "assignment")?;
                     if let (Some(operation), Ok(immediate)) = (accumulator(op), i32::try_from(rhs))
@@ -722,9 +599,19 @@ impl<'ast> Compiler<'ast> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err("only static function calls are supported".into());
                 };
-                if matches!(name.as_str(), "println" | "print" | "eprintln" | "eprint") {
-                    self.output(name, args)?;
+                if let Some(output) = Output::named(name) {
+                    self.output(output, args)?;
                     return Ok(Ty::Unit);
+                }
+                if let Some(op) = StreamOp::named(name) {
+                    if let (StreamOp::ByteGet, [offset]) = (op, args.as_slice()) {
+                        self.expr(offset)?.expect(Ty::Int, "function argument")?;
+                        self.rt.stream_byte_get(&mut self.code)?;
+                        return Ok(Ty::Int);
+                    }
+                    let entry = self.rt.stream_op(&mut self.code, op)?;
+                    return self
+                        .call_fn(name, entry, op.arity(), op.result(), args, |_, _| Ty::Int);
                 }
                 self.call(name, args)
             }
@@ -767,25 +654,59 @@ impl<'ast> Compiler<'ast> {
     }
 
     fn call(&mut self, name: &str, args: &'ast [Expr]) -> NativeResult<Ty> {
-        let f = *self
-            .functions
+        let id = self
+            .layout
             .get(name)
             .ok_or_else(|| format!("unknown function `{name}`"))?;
-        if f.arg_count != args.len() {
+        let def = &self.layout.functions[id.0];
+        let (count, result, arg_start) = (def.params.len(), def.result, def.arg_start);
+        self.call_fn(
+            name,
+            self.entries[id.0],
+            count,
+            result,
+            args,
+            |compiler, i| compiler.layout.arg_types[arg_start + i],
+        )
+    }
+
+    fn call_fn(
+        &mut self,
+        name: &str,
+        entry: Label,
+        count: usize,
+        result: Ty,
+        args: &'ast [Expr],
+        param_type: impl Fn(&Self, usize) -> Ty,
+    ) -> NativeResult<Ty> {
+        if count != args.len() {
             return Err(format!(
-                "`{name}` expects {} arguments, got {}",
-                f.arg_count,
+                "`{name}` expects {count} arguments, got {}",
                 args.len()
             ));
         }
         if let [first, remaining @ ..] = args {
             if remaining.len() > 1 {
-                return self.call_many(f, args);
+                let scope = self.frame.mark();
+                let mut first = None;
+                for (i, arg) in args.iter().enumerate() {
+                    let ty = param_type(self, i);
+                    self.expr(arg)?.expect(ty, "function argument")?;
+                    let slot = self.frame.slot()?;
+                    first.get_or_insert(slot);
+                    self.code.store_argument(slot);
+                }
+                if let Some(slot) = first {
+                    self.code.arguments(slot);
+                }
+                self.code.call(entry);
+                self.frame.restore(scope);
+                return Ok(result);
             }
-            let left = self.arg_types[f.arg_start];
+            let left = param_type(self, 0);
             self.expr(first)?.expect(left, "function argument")?;
             if let [second] = remaining {
-                let right = self.arg_types[f.arg_start + 1];
+                let right = param_type(self, 1);
                 if let ExprKind::Ident(name) = &second.kind {
                     let local = self.frame.local(name)?;
                     local.ty.expect(right, "function argument")?;
@@ -797,29 +718,9 @@ impl<'ast> Compiler<'ast> {
                     self.load_rhs(right, second, "function argument")?;
                 }
             }
-            self.code.call(f.entry);
-            return Ok(f.result);
         }
-        self.code.call(f.entry);
-        Ok(f.result)
-    }
-
-    fn call_many(&mut self, f: Function, args: &'ast [Expr]) -> NativeResult<Ty> {
-        let scope = self.frame.mark();
-        let mut first = None;
-        for (i, arg) in args.iter().enumerate() {
-            let ty = self.arg_types[f.arg_start + i];
-            self.expr(arg)?.expect(ty, "function argument")?;
-            let slot = self.frame.slot()?;
-            first.get_or_insert(slot);
-            self.code.store_argument(slot);
-        }
-        if let Some(slot) = first {
-            self.code.arguments(slot);
-        }
-        self.code.call(f.entry);
-        self.frame.restore(scope);
-        Ok(f.result)
+        self.code.call(entry);
+        Ok(result)
     }
 
     fn binary(&mut self, op: BinOp, lhs: &'ast Expr, rhs: &'ast Expr) -> NativeResult<Ty> {
@@ -1197,32 +1098,4 @@ fn int_literal(expr: &Expr) -> Option<i64> {
         },
         _ => None,
     }
-}
-
-// Some((_, None)) is a checked arithmetic trap, not an unsupported operator.
-fn fold_integers(op: BinOp, a: i64, b: i64) -> Option<(Ty, Option<i64>)> {
-    use BinOp::*;
-    let value = match op {
-        Add => a.checked_add(b),
-        Sub => a.checked_sub(b),
-        Mul => a.checked_mul(b),
-        Div => a.checked_div(b),
-        Rem => a.checked_rem(b),
-        BitAnd => Some(a & b),
-        BitOr => Some(a | b),
-        BitXor => Some(a ^ b),
-        _ => {
-            let value = match op {
-                Eq => a == b,
-                Ne => a != b,
-                Gt => a > b,
-                Ge => a >= b,
-                Lt => a < b,
-                Le => a <= b,
-                _ => return None,
-            };
-            return Some((Ty::Bool, Some(i64::from(value))));
-        }
-    };
-    Some((Ty::Int, value))
 }

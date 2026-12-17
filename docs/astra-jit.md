@@ -5,11 +5,15 @@ O Astra gera WebAssembly a partir da fonte; o Wasmtime/Cranelift compila
 esse módulo em código de máquina no mesmo processo. Não chama `rustc`, Cargo
 ou um linker para executar o programa e não cai silenciosamente na VM.
 É separado tanto de `astra run` quanto do executável que `astra native` gera.
-Nesta etapa, o carregamento e a validação usam o verificador escalar nativo
-do Astra. O JIT aceita fontes desse subconjunto nos alvos que o
-verificador suporta (Linux e Windows x86-64). Não executa artefatos
+O JIT e o AOT compartilham a resolução de funções, os tipos escalares e
+a verificação de contratos, efeitos e empréstimos. No JIT, uma representação
+intermediária tipada resolve também variáveis, chamadas e controle de fluxo
+antes de gerar Wasm. Ela não gera um ELF ou PE só para validar a fonte.
+O JIT aceita esse subconjunto no Linux e no Windows x86-64. Seu limite de
+pilha é imposto pelo Wasmtime, não pelos slots físicos do AOT. Não executa artefatos
 `.ast`, bibliotecas Cargo ou módulos Wasm de terceiros. Não fornece WASI,
 acesso a arquivos ou rede ao guest; a importação do host é a saída de texto.
+Isso inclui rejeitar as primitivas de fluxo de bytes exclusivas do AOT.
 
 ## Instalar e usar
 

@@ -1,0 +1,344 @@
+//! Linux x86-64 byte streams. Programs see a single process-private, initially
+//! zeroed memory bank of bytes, never pointers, borrowed addresses or arbitrary
+//! file descriptors. Every access (including kernel copies) checks its range
+//! with unsigned comparisons before adding an offset to the bank base.
+use super::{Code, Cond, Label, Runtime};
+use crate::native::Ty;
+use mikasa_syntax::capabilities::Capability;
+
+/// A closed set of Linux native operations. Every operation has IO effects,
+/// including observing bytes written elsewhere in the same process.
+#[derive(Clone, Copy, Debug)]
+#[repr(u8)]
+pub(crate) enum StreamOp {
+    Argc,
+    ArgLoad,
+    OpenArg,
+    Read,
+    ByteGet,
+    ByteSet,
+    Move,
+    Write,
+    Exit,
+}
+
+impl StreamOp {
+    const ALL: [Self; 9] = [
+        Self::Argc,
+        Self::ArgLoad,
+        Self::OpenArg,
+        Self::Read,
+        Self::ByteGet,
+        Self::ByteSet,
+        Self::Move,
+        Self::Write,
+        Self::Exit,
+    ];
+    pub(crate) const CAPACITY: u32 = 1 << 20;
+
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        // Keep the lookup cheap on an ordinary scalar function call.
+        Some(match name {
+            "native_argc" => Self::Argc,
+            "native_arg_load" => Self::ArgLoad,
+            "native_open_arg" => Self::OpenArg,
+            "native_read" => Self::Read,
+            "native_byte_get" => Self::ByteGet,
+            "native_byte_set" => Self::ByteSet,
+            "native_move" => Self::Move,
+            "native_write" => Self::Write,
+            "native_exit" => Self::Exit,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Argc => "native_argc",
+            Self::ArgLoad => "native_arg_load",
+            Self::OpenArg => "native_open_arg",
+            Self::Read => "native_read",
+            Self::ByteGet => "native_byte_get",
+            Self::ByteSet => "native_byte_set",
+            Self::Move => "native_move",
+            Self::Write => "native_write",
+            Self::Exit => "native_exit",
+        }
+    }
+
+    pub(crate) fn arity(self) -> usize {
+        match self {
+            Self::Argc => 0,
+            Self::OpenArg | Self::ByteGet | Self::Exit => 1,
+            Self::Read | Self::ByteSet | Self::Write => 2,
+            Self::ArgLoad | Self::Move => 3,
+        }
+    }
+
+    pub(crate) fn capabilities(self) -> &'static [Capability] {
+        use Capability::{Env, Fs, Io, Process};
+        match self {
+            Self::Argc | Self::ArgLoad => &[Env],
+            Self::OpenArg => &[Fs, Env],
+            Self::Exit => &[Process],
+            Self::Read | Self::ByteGet | Self::ByteSet | Self::Move | Self::Write => &[Io],
+        }
+    }
+
+    pub(in crate::native) fn result(self) -> Ty {
+        match self {
+            Self::Argc | Self::ArgLoad | Self::Read | Self::ByteGet => Ty::Int,
+            _ => Ty::Unit,
+        }
+    }
+}
+
+// The bank starts after the saved initial stack pointer and the encoded input
+// fd. 0 means inherited stdin; n>0 denotes the open file descriptor n-1.
+const INPUT_FD: u8 = 8;
+const BANK: u8 = 16;
+
+pub(super) struct Stream {
+    data: Label,
+    op: [Option<Label>; StreamOp::ALL.len()],
+    bad_buffer: Label,
+    bad_byte: Label,
+    bad_status: Label,
+    bad_arg: Label,
+    long_arg: Label,
+    open_error: Label,
+    read_error: Label,
+}
+
+impl Stream {
+    pub(super) fn new(c: &mut Code) -> Self {
+        Self {
+            data: c.label(),
+            op: [None; StreamOp::ALL.len()],
+            bad_buffer: c.label(),
+            bad_byte: c.label(),
+            bad_status: c.label(),
+            bad_arg: c.label(),
+            long_arg: c.label(),
+            open_error: c.label(),
+            read_error: c.label(),
+        }
+    }
+
+    pub(super) fn op(&mut self, c: &mut Code, op: StreamOp) -> Label {
+        *self.op[op as usize].get_or_insert_with(|| c.label())
+    }
+
+    pub(super) fn data(&self) -> (Label, u32) {
+        (self.data, u32::from(BANK) + StreamOp::CAPACITY)
+    }
+
+    pub(super) fn emit_entry(&self, c: &mut Code, start: Label) {
+        // The Linux x86-64 process enters with RSP 16-byte aligned. Only the
+        // runtime's CALL from entry moved it. argc and argv are still live
+        // above the initial stack pointer; language frames grow below it.
+        c.emit(&[0x48, 0x8d, 0x44, 0x24, 8]); // lea rax,[rsp+8]
+        c.emit(&[0x48, 0x89, 0x05]); // mov [rip+data],rax
+        c.relative(self.data);
+        c.jump(start);
+    }
+
+    fn base(&self, c: &mut Code) {
+        c.emit(&[0x4c, 0x8d, 0x05]); // lea r8,[rip+data]
+        c.relative(self.data);
+    }
+
+    // RAX: offset, RCX: len -> RSI: byte address, RDX: len. The ranges
+    // include the zero-size range at the end. Validate before forming RSI.
+    fn range(&self, c: &mut Code) {
+        c.emit(&[0x48, 0x3d]); // cmp rax,capacity
+        c.emit(&StreamOp::CAPACITY.to_le_bytes());
+        c.branch(Cond::Above, self.bad_buffer);
+        c.emit(&[0xba]); // mov edx,capacity
+        c.emit(&StreamOp::CAPACITY.to_le_bytes());
+        c.emit(&[0x48, 0x29, 0xc2, 0x48, 0x39, 0xd1]); // sub rdx,rax; cmp rcx,rdx
+        c.branch(Cond::Above, self.bad_buffer);
+        c.emit(&[0x49, 0x8d, 0x74, 0x00, BANK]); // lea rsi,[r8+rax+BANK]
+        c.emit(&[0x48, 0x89, 0xca]); // mov rdx,rcx
+    }
+
+    fn byte_offset(&self, c: &mut Code) {
+        c.emit(&[0x48, 0x3d]); // cmp rax,capacity
+        c.emit(&StreamOp::CAPACITY.to_le_bytes());
+        c.branch(Cond::AboveEqual, self.bad_buffer);
+    }
+
+    // RAX: user argument index (0 = first after argv[0]) -> RSI: NUL-terminated
+    // argument pointer from the kernel-built process stack; clobbers RDX.
+    fn arg_ptr(&self, c: &mut Code) {
+        c.emit(&[0x49, 0x8b, 0x30, 0x48, 0x8b, 0x16]); // mov rsi,[r8]; mov rdx,[rsi]
+        c.emit(&[0x48, 0x85, 0xd2]); // test rdx,rdx
+        c.branch(Cond::Equal, self.bad_arg);
+        c.emit(&[0x48, 0xff, 0xca, 0x48, 0x39, 0xd0]); // dec rdx; cmp rax,rdx
+        c.branch(Cond::AboveEqual, self.bad_arg);
+        c.emit(&[0x48, 0x8b, 0x74, 0xc6, 16]); // mov rsi,[rsi+rax*8+16]
+    }
+
+    fn checked_byte(&self, c: &mut Code, error: Label) {
+        c.emit(&[0x48, 0x81, 0xf9, 255, 0, 0, 0]); // cmp rcx,255
+        c.branch(Cond::Above, error);
+    }
+
+    pub(super) fn emit(&self, c: &mut Code, rt: &Runtime) {
+        for op in StreamOp::ALL {
+            let Some(label) = self.op[op as usize] else {
+                continue;
+            };
+            c.bind(label);
+            match op {
+                StreamOp::Argc => {
+                    self.base(c);
+                    c.emit(&[0x49, 0x8b, 0x00, 0x48, 0x8b, 0x00]); // rax = *initial_rsp
+                    let done = c.label();
+                    c.emit(&[0x48, 0x85, 0xc0]);
+                    c.branch(Cond::Equal, done);
+                    c.emit(&[0x48, 0xff, 0xc8]); // dec rax
+                    c.bind(done);
+                }
+                StreamOp::ArgLoad => self.emit_arg_load(c),
+                StreamOp::OpenArg => self.emit_open(c),
+                StreamOp::Read => self.emit_read(c),
+                StreamOp::ByteGet => self.emit_byte_get(c),
+                StreamOp::ByteSet => {
+                    self.byte_offset(c);
+                    self.checked_byte(c, self.bad_byte);
+                    self.base(c);
+                    c.emit(&[0x41, 0x88, 0x4c, 0x00, BANK]); // mov [r8+rax+BANK],cl
+                    c.emit(&[0x31, 0xc0]); // Unit
+                }
+                StreamOp::Move => self.emit_move(c),
+                StreamOp::Write => {
+                    self.base(c);
+                    self.range(c);
+                    c.emit(&[0xbf, 1, 0, 0, 0, 0x48, 0x83, 0xec, 8]); // stdout; align RSP
+                    c.call(rt.write);
+                    c.emit(&[0x48, 0x83, 0xc4, 8, 0x31, 0xc0]); // Unit
+                }
+                StreamOp::Exit => {
+                    c.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
+                    self.checked_byte(c, self.bad_status);
+                    c.emit(&[0x89, 0xc7, 0xb8, 60, 0, 0, 0, 0x0f, 0x05, 0x0f, 0x0b]);
+                    continue;
+                }
+            }
+            c.emit(&[0xc3]);
+        }
+
+        for (label, message) in [
+            (
+                self.bad_buffer,
+                "astra: native byte bank range out of bounds\n",
+            ),
+            (self.bad_byte, "astra: native byte value out of range\n"),
+            (self.bad_status, "astra: native exit status out of range\n"),
+            (self.bad_arg, "astra: native argument index out of bounds\n"),
+            (self.long_arg, "astra: native argument exceeds byte limit\n"),
+            (self.open_error, "astra: native input open failed\n"),
+            (self.read_error, "astra: native input read failed\n"),
+        ] {
+            c.bind(label);
+            c.emit(&[0x48, 0x83, 0xe4, 0xf0]); // trap never returns; align calls
+            c.string(message);
+            c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
+            rt.string(c);
+            rt.exit(c, 2);
+        }
+    }
+
+    pub(super) fn emit_byte_get(&self, c: &mut Code) {
+        self.byte_offset(c);
+        self.base(c);
+        c.emit(&[0x41, 0x0f, 0xb6, 0x44, 0x00, BANK]); // movzx eax,[r8+rax+BANK]
+    }
+
+    fn emit_move(&self, c: &mut Code) {
+        c.emit(&[
+            0x4d, 0x8b, 0x08, 0x4d, 0x8b, 0x50, 0xf8, 0x49, 0x8b, 0x48, 0xf0,
+        ]);
+        // r9 = destination; r10 = source; rcx = length.
+        self.base(c);
+        c.emit(&[0x4c, 0x89, 0xc8]); // mov rax,r9
+        self.range(c);
+        c.emit(&[0x48, 0x89, 0xf7, 0x4c, 0x89, 0xd0]); // mov rdi,rsi; mov rax,r10
+        self.range(c);
+        let forward = c.label();
+        let done = c.label();
+        c.emit(&[0x48, 0x39, 0xfe]); // cmp rsi,rdi
+        c.branch(Cond::AboveEqual, forward); // src >= dst, including same range
+        c.emit(&[0x48, 0x8d, 0x14, 0x0e, 0x48, 0x39, 0xd7]); // rdx=src+len; cmp rdi,rdx
+        c.branch(Cond::AboveEqual, forward); // dst >= src + len, no overlap
+                                             // Only this branch overlaps towards higher addresses, implying len>0.
+        c.emit(&[0x48, 0x8d, 0x74, 0x0e, 0xff, 0x48, 0x8d, 0x7c, 0x0f, 0xff]);
+        c.emit(&[0xfd, 0xf3, 0xa4, 0xfc]); // std; rep movsb; cld
+        c.jump(done);
+        c.bind(forward);
+        c.emit(&[0xf3, 0xa4]); // rep movsb (DF clear)
+        c.bind(done);
+        c.emit(&[0x31, 0xc0]); // Unit
+    }
+
+    fn emit_arg_load(&self, c: &mut Code) {
+        c.emit(&[
+            0x4d, 0x8b, 0x08, 0x49, 0x8b, 0x40, 0xf8, 0x49, 0x8b, 0x48, 0xf0,
+        ]);
+        // r9 = index; rax = offset; rcx = limit (three-argument calling convention).
+        self.base(c);
+        self.range(c);
+        c.emit(&[0x48, 0x89, 0xf7, 0x4c, 0x89, 0xc8]); // mov rdi,rsi; mov rax,r9
+        self.arg_ptr(c);
+        c.emit(&[0x31, 0xc0]);
+        let copy = c.label();
+        let done = c.label();
+        c.bind(copy);
+        // Kernel argument bytes are valid through the terminating NUL.
+        c.emit(&[0x8a, 0x14, 0x06, 0x84, 0xd2]); // mov dl,[rsi+rax]; test dl,dl
+        c.branch(Cond::Equal, done);
+        c.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
+        c.branch(Cond::AboveEqual, self.long_arg);
+        c.emit(&[0x88, 0x14, 0x07, 0x48, 0xff, 0xc0]); // [rdi+rax]=dl; inc rax
+        c.jump(copy);
+        c.bind(done);
+    }
+
+    fn emit_open(&self, c: &mut Code) {
+        self.base(c);
+        self.arg_ptr(c);
+        let retry = c.label();
+        let done = c.label();
+        c.emit(&[0xbf, 156, 255, 255, 255]); // edi=AT_FDCWD
+        c.emit(&[0xba, 0, 1, 8, 0, 0x45, 0x31, 0xd2]); // edx=O_RDONLY|O_CLOEXEC|O_NOCTTY; mode=0
+        c.bind(retry);
+        c.emit(&[0xb8, 1, 1, 0, 0, 0x0f, 0x05]); // SYS_openat
+        c.emit(&[0x48, 0x83, 0xf8, 0xfc]);
+        c.branch(Cond::Equal, retry);
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::Negative, self.open_error);
+        c.emit(&[0x41, 0x8b, 0x78, INPUT_FD]); // load previous encoded fd
+        c.emit(&[0xff, 0xc0, 0x41, 0x89, 0x40, INPUT_FD]); // store new fd + 1
+        c.emit(&[0x85, 0xff]);
+        c.branch(Cond::Equal, done);
+        c.emit(&[0xff, 0xcf, 0xb8, 3, 0, 0, 0, 0x0f, 0x05]); // SYS_close(previous fd)
+        c.bind(done);
+        c.emit(&[0x31, 0xc0]); // Unit
+    }
+
+    fn emit_read(&self, c: &mut Code) {
+        self.base(c);
+        self.range(c);
+        let retry = c.label();
+        c.emit(&[0x41, 0x8b, 0x78, INPUT_FD, 0x85, 0xff]); // mov edi,[r8+INPUT_FD]; test edi,edi
+        c.branch(Cond::Equal, retry);
+        c.emit(&[0xff, 0xcf]); // dec edi: decode an owned file descriptor
+        c.bind(retry);
+        c.emit(&[0x31, 0xc0, 0x0f, 0x05]); // SYS_read
+        c.emit(&[0x48, 0x83, 0xf8, 0xfc]);
+        c.branch(Cond::Equal, retry);
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::Negative, self.read_error);
+    }
+}

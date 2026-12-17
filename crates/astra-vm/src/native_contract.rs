@@ -16,8 +16,10 @@
 #![forbid(unsafe_code)]
 
 mod liveness;
+mod reference_calls;
 use liveness::{Liveness, Point};
 
+use crate::native::StreamOp;
 use mikasa_syntax::{
     ast::Span,
     expr::{
@@ -224,6 +226,7 @@ pub(crate) fn prepare_with_cache(
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
     }
+    reference_calls::lower(&mut program)?;
     let mut functions = HashMap::new();
     for item in &mut program.items {
         if let Item::Function {
@@ -241,7 +244,7 @@ pub(crate) fn prepare_with_cache(
                     "unsafe functions are forbidden in native mode",
                 ));
             }
-            if is_output(name) || functions.contains_key(name) {
+            if is_output(name) || StreamOp::named(name).is_some() || functions.contains_key(name) {
                 return Err(error(
                     *span,
                     format!("reserved or duplicate function `{name}`"),
@@ -823,6 +826,29 @@ impl<'a> Checker<'a> {
                     for arg in args {
                         self.expr(arg)?;
                     }
+                } else if let Some(op) = StreamOp::named(name) {
+                    if op.arity() != args.len() {
+                        return Err(error(
+                            at,
+                            format!(
+                                "`{name}` expects {} arguments, got {}",
+                                op.arity(),
+                                args.len()
+                            ),
+                        ));
+                    }
+                    self.output = true; // Stream operations observe or mutate process IO state.
+                    for arg in args {
+                        self.expr(arg)?;
+                    }
+                    return Ok(match op {
+                        StreamOp::ByteGet => Bounds(0, 255),
+                        StreamOp::Read | StreamOp::ArgLoad => {
+                            Bounds(0, i64::from(StreamOp::CAPACITY))
+                        }
+                        StreamOp::Argc => Bounds(0, i64::MAX),
+                        _ => Bounds::ANY,
+                    });
                 } else {
                     let sig = self
                         .functions

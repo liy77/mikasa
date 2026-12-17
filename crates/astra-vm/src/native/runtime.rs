@@ -6,6 +6,10 @@
 use super::x64::{Code, Cond, Label};
 use super::Target;
 
+mod stream;
+use stream::Stream;
+pub(crate) use stream::StreamOp;
+
 pub(super) struct Runtime {
     target: Target,
     pub imports: [Label; 3],
@@ -14,6 +18,7 @@ pub(super) struct Runtime {
     pub number: Label,
     write: Label,
     io_error: Label,
+    stream: Option<Stream>,
 }
 
 impl Runtime {
@@ -26,6 +31,40 @@ impl Runtime {
             number: c.label(),
             write: c.label(),
             io_error: c.label(),
+            stream: None,
+        }
+    }
+
+    pub fn stream_op(&mut self, c: &mut Code, op: StreamOp) -> Result<Label, String> {
+        Ok(self.ensure_stream(c, op)?.op(c, op))
+    }
+
+    fn ensure_stream(&mut self, c: &mut Code, op: StreamOp) -> Result<&mut Stream, String> {
+        if self.target != Target::LinuxX64 {
+            return Err(format!("`{}` requires native Linux x86-64", op.name()));
+        }
+        Ok(self.stream.get_or_insert_with(|| Stream::new(c)))
+    }
+
+    pub fn stream_byte_get(&mut self, c: &mut Code) -> Result<(), String> {
+        self.ensure_stream(c, StreamOp::ByteGet)?.emit_byte_get(c);
+        Ok(())
+    }
+
+    pub fn stream_entry(
+        &self,
+        c: &mut Code,
+        entry: Label,
+        start: Label,
+        start_pos: usize,
+    ) -> Option<(Label, u32)> {
+        if let Some(stream) = &self.stream {
+            c.bind(entry);
+            stream.emit_entry(c, start);
+            Some(stream.data())
+        } else {
+            c.bind_at(entry, start_pos);
+            None
         }
     }
 
@@ -88,6 +127,9 @@ impl Runtime {
         }
         c.bind(done);
         c.emit(&[0xc3]);
+        if let Some(stream) = &self.stream {
+            stream.emit(c, self);
+        }
     }
 
     fn emit_decimal(&self, c: &mut Code) {

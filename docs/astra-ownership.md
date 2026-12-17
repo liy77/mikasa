@@ -27,9 +27,9 @@ linha que começa com `*` separa o novo comando de uma multiplicação.
   obter uma referência mutável a partir de um empréstimo somente de leitura.
   Uma referência compartilhada derivada de uma mutável ainda preserva a
   exclusividade da referência original em relação ao dono.
-- A referência não pode ser retornada, passada como valor ou usada fora do
-  bloco em que foi declarada. Ler seu valor com `*ler` é diferente de deixar
-  a referência escapar.
+- A referência não pode ser retornada, usada como valor escalar ou levada
+  para fora do bloco em que foi declarada. Use `*ler` para copiar o valor ou
+  `&*ler` para reemprestar a posição a um parâmetro de referência explícito.
 
 ## O que um laço muda
 
@@ -67,3 +67,41 @@ o mesmo verificador. Não equivale ao modelo geral de ownership do Rust:
 não há aqui movimentação e destruição de objetos de heap, empréstimos de
 campos independentes, retornos por referência ou lifetimes entre funções.
 O interpretador comum não ganha essas garantias automaticamente.
+
+## Emprestar um valor a uma função
+
+Use `&int` ou `&bool` para leitura. Uma função que não retorna um valor
+pode receber também **um** parâmetro exclusivo `&mut int` ou `&mut bool`.
+Escreva `&` ou `&mut` na chamada para deixar o empréstimo explícito.
+
+```mika
+func mostrar(pontos: &int) {
+    println(*pontos)
+}
+
+func somar(pontos: &mut int, extra: int) {
+    *pontos += extra
+}
+
+func main() {
+    mut saldo = 40
+    mostrar(&saldo)
+    somar(&mut saldo, 2)
+    println(saldo)
+}
+```
+
+O programa imprime `40` e `42`. Um empréstimo que já existe pode ser
+emprestado de novo, como em `somar(&mut *editar, 2)`. Os argumentos são
+avaliados da esquerda para a direita. As referências são mantidas até
+o fim da chamada: não se pode emprestar o mesmo local de modo exclusivo
+e compartilhado na mesma chamada, nem alterar o dono ao calcular um
+argumento posterior.
+
+No nativo e no JIT, referências compartilhadas de escalares são reduzidas
+a leituras. Uma referência mutável carrega o valor na entrada e grava o
+resultado no local original no retorno, inclusive em retornos antecipados.
+A análise rejeita referências que escapam, sem criar ponteiros para esses
+empréstimos. Ainda não há parâmetros de referência a objetos de heap,
+mais de um parâmetro exclusivo, retorno por referência ou lifetimes
+expressos em assinaturas.

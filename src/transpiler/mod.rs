@@ -2,6 +2,7 @@
 //! lives in the separate `astra-vm` crate.
 
 pub mod build;
+pub(crate) mod c_library;
 pub mod cache;
 pub mod diagnostics;
 pub mod packages;

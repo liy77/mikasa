@@ -1,0 +1,640 @@
+//! Target-independent checked bodies. Local IDs are frame-relative and
+//! cannot escape their lexical scope. Calls and print argument plans are
+//! fully resolved before a backend sees the program.
+#![forbid(unsafe_code)]
+
+use super::{compound, fold_integers, Definition, FunctionId, Layout, Output, Scalar};
+use mikasa_syntax::expr::{self as ast, BinOp, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
+use std::borrow::Cow;
+
+type Check<T> = Result<T, String>;
+
+pub(crate) struct Program<'ast> {
+    pub(crate) functions: Vec<Function<'ast>>,
+    pub(crate) top: Function<'ast>,
+    pub(crate) main: Option<FunctionId>,
+}
+
+pub(crate) struct Function<'ast> {
+    pub(crate) params: u32,
+    /// Includes parameter slots. Each ID is distinct, including shadowing.
+    pub(crate) locals: u32,
+    pub(crate) body: Block<'ast>,
+}
+
+pub(crate) struct Block<'ast> {
+    pub(crate) stmts: Vec<Statement<'ast>>,
+    pub(crate) tail: Option<Box<Expr<'ast>>>,
+}
+
+pub(crate) enum Statement<'ast> {
+    Store(LocalId, Expr<'ast>),
+    Return(Option<Expr<'ast>>),
+    Eval(Expr<'ast>),
+    IncDec(LocalId, bool),
+    Block(Block<'ast>),
+    If {
+        cond: Expr<'ast>,
+        then: Block<'ast>,
+        els: Option<Box<Statement<'ast>>>,
+    },
+    Loop {
+        cond: Option<Expr<'ast>>,
+        body: Block<'ast>,
+    },
+    Range {
+        counter: LocalId,
+        limit: LocalId,
+        start: Expr<'ast>,
+        end: Expr<'ast>,
+        inclusive: bool,
+        body: Block<'ast>,
+    },
+    Break,
+    Continue,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct LocalId(pub(crate) u32);
+
+pub(crate) struct Expr<'ast> {
+    pub(crate) ty: Scalar,
+    pub(crate) kind: ExprNode<'ast>,
+}
+
+pub(crate) enum ExprNode<'ast> {
+    Int(i64),
+    Bool(bool),
+    Str(Cow<'ast, str>),
+    Get(LocalId),
+    Neg(Box<Expr<'ast>>),
+    Not(Box<Expr<'ast>>),
+    Binary(BinOp, Box<Expr<'ast>>, Box<Expr<'ast>>),
+    Assign(LocalId, Option<BinOp>, Box<Expr<'ast>>),
+    Call(FunctionId, Vec<Expr<'ast>>),
+    Output(Emission<'ast>),
+    Choice(Box<Expr<'ast>>, Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
+    Block(Block<'ast>),
+}
+
+pub(crate) struct Emission<'ast> {
+    pub(crate) output: Output,
+    /// Evaluate all operands (even those an inactive format slot omits)
+    /// in source order before rendering this print's bytes.
+    pub(crate) values: Vec<Expr<'ast>>,
+    pub(crate) pieces: Vec<Piece<'ast>>,
+}
+
+pub(crate) enum Piece<'ast> {
+    Text(Cow<'ast, str>),
+    Value(usize),
+}
+
+#[derive(Clone, Copy)]
+struct Local {
+    id: LocalId,
+    ty: Scalar,
+    mutable: bool,
+}
+
+struct Lower<'layout, 'ast> {
+    layout: &'layout Layout<'ast>,
+    names: Vec<(&'ast str, Local)>,
+    next: u32,
+    loops: usize,
+    value_depth: usize,
+    result: Option<Scalar>,
+}
+
+impl<'ast> Program<'ast> {
+    pub(crate) fn check(layout: &Layout<'ast>) -> Check<Self> {
+        let mut lower = Lower::new(layout);
+        let top = layout
+            .top
+            .iter()
+            .map(|s| lower.statement(s).map(|(s, _)| s))
+            .collect::<Check<_>>()?;
+        let top = Function {
+            params: 0,
+            locals: lower.next,
+            body: Block {
+                stmts: top,
+                tail: None,
+            },
+        };
+        let functions = layout
+            .functions
+            .iter()
+            .map(|f| {
+                lower
+                    .function(f)
+                    .map_err(|e| format!("in `{}`: {e}", f.name))
+            })
+            .collect::<Check<_>>()?;
+        Ok(Self {
+            functions,
+            top,
+            main: layout.main,
+        })
+    }
+}
+
+impl<'layout, 'ast> Lower<'layout, 'ast> {
+    fn new(layout: &'layout Layout<'ast>) -> Self {
+        Self {
+            layout,
+            names: Vec::new(),
+            next: 0,
+            loops: 0,
+            value_depth: 0,
+            result: None,
+        }
+    }
+
+    fn function(&mut self, f: &Definition<'ast>) -> Check<Function<'ast>> {
+        self.names.clear();
+        self.next = 0;
+        self.result = Some(f.result);
+        for (i, param) in f.params.iter().enumerate() {
+            if self.lookup(&param.name).is_some() {
+                return Err(format!("duplicate parameter `{}`", param.name));
+            }
+            self.define(&param.name, self.layout.arg_types[f.arg_start + i], false)?;
+        }
+        let params = self.next;
+        let (body, exits) = self.block(f.body)?;
+        if !exits {
+            body.tail
+                .as_ref()
+                .map_or(Scalar::Unit, |e| e.ty)
+                .expect(f.result, "function tail")?;
+        }
+        Ok(Function {
+            params,
+            locals: self.next,
+            body,
+        })
+    }
+
+    fn alloc(&mut self) -> Check<LocalId> {
+        let id = LocalId(self.next);
+        self.next = self.next.checked_add(1).ok_or("too many native locals")?;
+        Ok(id)
+    }
+
+    fn define(&mut self, name: &'ast str, ty: Scalar, mutable: bool) -> Check<LocalId> {
+        let id = self.alloc()?;
+        self.names.push((name, Local { id, ty, mutable }));
+        Ok(id)
+    }
+
+    fn lookup(&self, name: &str) -> Option<Local> {
+        self.names
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == name)
+            .map(|(_, local)| *local)
+    }
+
+    fn local(&self, name: &str) -> Check<Local> {
+        self.lookup(name)
+            .ok_or_else(|| format!("undefined local `{name}`"))
+    }
+
+    fn writable(name: &str, local: Local) -> Check<Local> {
+        if !local.mutable {
+            return Err(format!("assignment to immutable `{name}`"));
+        }
+        Ok(local)
+    }
+
+    fn place(&self, target: &ast::Expr) -> Check<Local> {
+        let ExprKind::Ident(name) = &target.kind else {
+            return Err("native assignment requires a local".into());
+        };
+        Self::writable(name, self.local(name)?)
+    }
+
+    /// Check every statement, even unreachable ones, and return whether
+    /// the block transfers control on all paths.
+    fn block(&mut self, block: &'ast ast::Block) -> Check<(Block<'ast>, bool)> {
+        let mark = self.names.len();
+        let mut stmts = Vec::with_capacity(block.stmts.len());
+        let mut exits = false;
+        for stmt in &block.stmts {
+            let (stmt, transfers) = self.statement(stmt)?;
+            exits |= transfers;
+            stmts.push(stmt);
+        }
+        let tail = block
+            .tail
+            .as_deref()
+            .map(|e| self.expr(e).map(Box::new))
+            .transpose()?;
+        self.names.truncate(mark);
+        Ok((Block { stmts, tail }, exits))
+    }
+
+    fn then_loop(&mut self, body: &'ast ast::Block) -> Check<Block<'ast>> {
+        self.loops += 1;
+        let (body, _) = self.block(body)?;
+        self.loops -= 1;
+        Ok(body)
+    }
+
+    fn statement(&mut self, stmt: &'ast Stmt) -> Check<(Statement<'ast>, bool)> {
+        use Statement as S;
+        let stmt = match stmt {
+            Stmt::Let {
+                name,
+                mutable,
+                ty,
+                value,
+                ..
+            } => {
+                let e = self.expr(
+                    value
+                        .as_ref()
+                        .ok_or_else(|| format!("`{name}` needs an initializer"))?,
+                )?;
+                if let Some(ty) = ty {
+                    e.ty.expect(Scalar::from_ast(ty)?, "binding annotation")?;
+                }
+                let id = if let Some(local) = self.lookup(name) {
+                    e.ty.expect(Self::writable(name, local)?.ty, "reassignment")?;
+                    local.id
+                } else {
+                    self.define(name, e.ty, *mutable)?
+                };
+                S::Store(id, e)
+            }
+            Stmt::Return { value, .. } => {
+                if self.value_depth != 0 {
+                    return Err("return inside a native value block".into());
+                }
+                let value = value.as_ref().map(|e| self.expr(e)).transpose()?;
+                if let Some(result) = self.result {
+                    value
+                        .as_ref()
+                        .map_or(Scalar::Unit, |e| e.ty)
+                        .expect(result, "return value")?;
+                }
+                return Ok((S::Return(value), true));
+            }
+            Stmt::Expr(e) => S::Eval(self.expr(e)?),
+            Stmt::IncDec { target, inc, .. } => {
+                let local = self.place(target)?;
+                local.ty.expect(Scalar::Int, "increment")?;
+                S::IncDec(local.id, *inc)
+            }
+            Stmt::BlockStmt(block) => {
+                let (block, exits) = self.block(block)?;
+                return Ok((S::Block(block), exits));
+            }
+            Stmt::If {
+                cond,
+                let_pattern: None,
+                then,
+                els,
+                ..
+            } => {
+                let cond = self.expect(cond, Scalar::Bool, "condition")?;
+                let (then, then_exits) = self.block(then)?;
+                let (els, else_exits) = if let Some(els) = els {
+                    let (els, exits) = self.statement(els)?;
+                    (Some(Box::new(els)), exits)
+                } else {
+                    (None, false)
+                };
+                return Ok((S::If { cond, then, els }, then_exits && else_exits));
+            }
+            Stmt::While {
+                cond,
+                let_pattern: None,
+                body,
+                ..
+            } => S::Loop {
+                cond: Some(self.expect(cond, Scalar::Bool, "condition")?),
+                body: self.then_loop(body)?,
+            },
+            Stmt::Loop { body, .. } => S::Loop {
+                cond: None,
+                body: self.then_loop(body)?,
+            },
+            Stmt::For {
+                pattern,
+                iter,
+                body,
+                ..
+            } => {
+                let ExprKind::Range {
+                    start,
+                    end,
+                    inclusive,
+                } = &iter.kind
+                else {
+                    return Err("native for requires a range".into());
+                };
+                let start = self.expect(start, Scalar::Int, "range start")?;
+                let end = self.expect(end, Scalar::Int, "range end")?;
+                let mark = self.names.len();
+                let counter = match pattern {
+                    Pattern::Ident(name) => self.define(name, Scalar::Int, false)?,
+                    Pattern::Wildcard => self.alloc()?,
+                    _ => return Err("native for requires a simple binding".into()),
+                };
+                let limit = self.alloc()?;
+                let body = self.then_loop(body)?;
+                self.names.truncate(mark);
+                S::Range {
+                    counter,
+                    limit,
+                    start,
+                    end,
+                    inclusive: *inclusive,
+                    body,
+                }
+            }
+            Stmt::Break { .. } | Stmt::Continue { .. } => {
+                if self.value_depth != 0 {
+                    return Err("loop exit inside a native value block".into());
+                }
+                if self.loops == 0 {
+                    return Err("break/continue outside a loop".into());
+                }
+                let jump = if matches!(stmt, Stmt::Break { .. }) {
+                    S::Break
+                } else {
+                    S::Continue
+                };
+                return Ok((jump, true));
+            }
+            Stmt::Unsafe { .. } => return Err("unsafe blocks are forbidden".into()),
+            _ => {
+                return Err(format!(
+                    "unsupported native statement at {}",
+                    stmt.span().start
+                ))
+            }
+        };
+        Ok((stmt, false))
+    }
+
+    fn expect(&mut self, expr: &'ast ast::Expr, ty: Scalar, context: &str) -> Check<Expr<'ast>> {
+        let checked = self.expr(expr)?;
+        checked.ty.expect(ty, context)?;
+        Ok(checked)
+    }
+
+    fn expr(&mut self, expr: &'ast ast::Expr) -> Check<Expr<'ast>> {
+        use ExprNode as N;
+        use Scalar as T;
+        let (ty, kind) = match &expr.kind {
+            ExprKind::Literal(Literal::Int(n)) => (T::Int, N::Int(*n)),
+            ExprKind::Literal(Literal::Bool(b)) => (T::Bool, N::Bool(*b)),
+            ExprKind::Literal(Literal::Str(s)) => {
+                let text =
+                    literal(&s.parts).ok_or("dynamic strings are supported only in print calls")?;
+                (T::Str, N::Str(text))
+            }
+            ExprKind::Ident(name) => {
+                let local = self.local(name)?;
+                (local.ty, N::Get(local.id))
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                expr,
+            } => {
+                let e = self.expect(expr, T::Int, "unary minus")?;
+                let kind = match e.kind {
+                    N::Int(n) if n != i64::MIN => N::Int(-n),
+                    _ => N::Neg(Box::new(e)),
+                };
+                (T::Int, kind)
+            }
+
+            ExprKind::Unary {
+                op: UnOp::Not,
+                expr,
+            } => (
+                T::Bool,
+                N::Not(Box::new(self.expect(expr, T::Bool, "logical negation")?)),
+            ),
+            ExprKind::Binary { op, lhs, rhs } => {
+                let lhs = self.expr(lhs)?;
+                let ty = match op {
+                    BinOp::Eq | BinOp::Ne => {
+                        if lhs.ty == T::Unit {
+                            return Err("cannot compare unit values in native mode".into());
+                        }
+                        T::Bool
+                    }
+                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                        lhs.ty.expect(T::Int, "ordered comparison")?;
+                        T::Bool
+                    }
+                    BinOp::And | BinOp::Or => {
+                        lhs.ty.expect(T::Bool, "logical operator")?;
+                        T::Bool
+                    }
+                    _ => {
+                        lhs.ty.expect(T::Int, "integer operator")?;
+                        T::Int
+                    }
+                };
+                let rhs = self.expect(rhs, lhs.ty, "binary operands")?;
+                // Fold only proven, effect-free values. If a literal
+                // operation traps, keep it at the original evaluation point
+                // (which could be an untaken branch).
+                if let (N::Int(a), N::Int(b)) = (&lhs.kind, &rhs.kind) {
+                    if let Some((t, Some(result))) = fold_integers(*op, *a, *b) {
+                        return Ok(Expr {
+                            ty: t,
+                            kind: if t == T::Bool {
+                                N::Bool(result != 0)
+                            } else {
+                                N::Int(result)
+                            },
+                        });
+                    }
+                }
+                (ty, N::Binary(*op, Box::new(lhs), Box::new(rhs)))
+            }
+            ExprKind::Assign { target, value, op } => {
+                let local = self.place(target)?;
+                let bin = compound(*op);
+                let value = self.expect(value, local.ty, "assignment")?;
+                if bin.is_some() {
+                    local.ty.expect(T::Int, "compound assignment")?;
+                }
+                (T::Unit, N::Assign(local.id, bin, Box::new(value)))
+            }
+            ExprKind::Call {
+                callee,
+                args,
+                turbofish: None,
+            } => {
+                let ExprKind::Ident(name) = &callee.kind else {
+                    return Err("only static function calls are supported".into());
+                };
+                if let Some(output) = Output::named(name) {
+                    (T::Unit, N::Output(self.output(output, args)?))
+                } else {
+                    if crate::native::StreamOp::named(name).is_some() {
+                        return Err(format!(
+                            "native byte-stream intrinsic `{name}` is not supported by the JIT"
+                        ));
+                    }
+                    let id = self
+                        .layout
+                        .get(name)
+                        .ok_or_else(|| format!("unknown function `{name}`"))?;
+                    let f = &self.layout.functions[id.0];
+                    if f.params.len() != args.len() {
+                        return Err(format!(
+                            "`{name}` expects {} arguments, got {}",
+                            f.params.len(),
+                            args.len()
+                        ));
+                    }
+                    let args = args
+                        .iter()
+                        .enumerate()
+                        .map(|(i, arg)| {
+                            self.expect(
+                                arg,
+                                self.layout.arg_types[f.arg_start + i],
+                                "function argument",
+                            )
+                        })
+                        .collect::<Check<_>>()?;
+                    (f.result, N::Call(id, args))
+                }
+            }
+            ExprKind::Ternary { cond, then, els } => return self.choice(cond, then, Some(els)),
+            ExprKind::If { cond, then, els } => return self.choice(cond, then, els.as_deref()),
+            ExprKind::Block(block) => {
+                self.value_depth += 1;
+                let (block, _) = self.block(block)?;
+                self.value_depth -= 1;
+                (
+                    block.tail.as_ref().map_or(T::Unit, |e| e.ty),
+                    N::Block(block),
+                )
+            }
+            _ => {
+                return Err(format!(
+                    "unsupported native expression at {}",
+                    expr.span.start
+                ))
+            }
+        };
+        Ok(Expr { ty, kind })
+    }
+
+    fn choice(
+        &mut self,
+        cond: &'ast ast::Expr,
+        then: &'ast ast::Expr,
+        els: Option<&'ast ast::Expr>,
+    ) -> Check<Expr<'ast>> {
+        let cond = self.expect(cond, Scalar::Bool, "condition")?;
+        let then = self.expr(then)?;
+        let els = els.map(|e| self.expr(e).map(Box::new)).transpose()?;
+        els.as_ref()
+            .map_or(Scalar::Unit, |e| e.ty)
+            .expect(then.ty, "conditional branches")?;
+        Ok(Expr {
+            ty: then.ty,
+            kind: ExprNode::Choice(Box::new(cond), Box::new(then), els),
+        })
+    }
+
+    fn pieces(
+        &mut self,
+        expr: &'ast ast::Expr,
+        values: &mut Vec<Expr<'ast>>,
+        out: &mut Vec<Piece<'ast>>,
+    ) -> Check<()> {
+        if let ExprKind::Literal(Literal::Str(template)) = &expr.kind {
+            for part in &template.parts {
+                match part {
+                    StrPart::Lit(text) => out.push(Piece::Text(Cow::Borrowed(text))),
+                    StrPart::Expr(inner) => self.pieces(inner, values, out)?,
+                }
+            }
+        } else {
+            out.push(Piece::Value(values.len()));
+            values.push(self.expr(expr)?);
+        }
+        Ok(())
+    }
+
+    fn output(&mut self, output: Output, args: &'ast [ast::Expr]) -> Check<Emission<'ast>> {
+        let mut values = Vec::new();
+        let mut groups = Vec::with_capacity(args.len());
+        for arg in args {
+            let mut group = Vec::new();
+            self.pieces(arg, &mut values, &mut group)?;
+            groups.push(group);
+        }
+        let format = if args.len() > 1 {
+            match &args[0].kind {
+                ExprKind::Literal(Literal::Str(s)) => {
+                    Some(literal(&s.parts).ok_or("a native format string must be a literal")?)
+                }
+                _ if values.first().is_some_and(|e| e.ty == Scalar::Str)
+                    && matches!(groups[0].first(), Some(Piece::Value(_))) =>
+                {
+                    return Err("a native format string must be a literal".into());
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let mut pieces = Vec::new();
+        if let Some(format) = format.filter(|s| s.contains('{')) {
+            let mut args = groups.into_iter().skip(1);
+            each_format_piece(&format, |part| match part {
+                FormatPart::Text(text) => pieces.push(Piece::Text(Cow::Owned(text.to_owned()))),
+                FormatPart::Slot => {
+                    if let Some(group) = args.next() {
+                        pieces.extend(group);
+                    }
+                }
+            });
+        } else {
+            for (i, group) in groups.into_iter().enumerate() {
+                if i != 0 {
+                    pieces.push(Piece::Text(Cow::Borrowed(" ")));
+                }
+                pieces.extend(group);
+            }
+        }
+        Ok(Emission {
+            output,
+            values,
+            pieces,
+        })
+    }
+}
+
+fn literal(parts: &[StrPart]) -> Option<Cow<'_, str>> {
+    match parts {
+        [] => Some(Cow::Borrowed("")),
+        [StrPart::Lit(text)] => Some(Cow::Borrowed(text)),
+        _ => {
+            let mut value = String::new();
+            for part in parts {
+                let StrPart::Lit(text) = part else {
+                    return None;
+                };
+                value.push_str(text);
+            }
+            Some(Cow::Owned(value))
+        }
+    }
+}
+
+use super::{each_format_piece, FormatPart};

@@ -2,6 +2,8 @@
 //! the interpreter. Interpolations are rendered from slots, not a VM or heap.
 use super::{Compiler, Cond, Expr, ExprKind, Literal, NativeResult, Slot, StrPart, Ty};
 
+use crate::native_ir::{each_format_piece, FormatPart, Output};
+
 enum Piece {
     Text(String),
     Value(Ty, Slot),
@@ -26,13 +28,13 @@ impl<'ast> Compiler<'ast> {
         }
     }
 
-    pub(super) fn output(&mut self, name: &str, args: &'ast [Expr]) -> NativeResult<()> {
+    pub(super) fn output(&mut self, output: Output, args: &'ast [Expr]) -> NativeResult<()> {
         let frame = self.frame.mark();
         let parts = args
             .iter()
             .map(|arg| self.parts(arg))
             .collect::<NativeResult<Vec<_>>>()?;
-        let fd = if name.starts_with('e') { 2 } else { 1 };
+        let fd = if output.stderr { 2 } else { 1 };
         let format = match args.first().map(|a| &a.kind) {
             Some(ExprKind::Literal(Literal::Str(template))) if args.len() > 1 => {
                 let mut literal = String::new();
@@ -59,7 +61,7 @@ impl<'ast> Compiler<'ast> {
                 self.write_pieces(fd, pieces);
             }
         }
-        if name.ends_with("ln") {
+        if output.newline {
             self.write_text(fd, "\n");
         }
         // Canonical unit value. Do not expose a residual syscall result.
@@ -72,30 +74,14 @@ impl<'ast> Compiler<'ast> {
     // specs, and empty replacement when an argument is missing.
     fn format(&mut self, fd: u8, template: &str, args: &[Vec<Piece>]) {
         let mut args = args.iter();
-        let mut text = String::new();
-        let mut chars = template.chars().peekable();
-        while let Some(ch) = chars.next() {
-            match ch {
-                '{' | '}' if chars.peek() == Some(&ch) => {
-                    chars.next();
-                    text.push(ch);
+        each_format_piece(template, |part| match part {
+            FormatPart::Text(text) => self.write_text(fd, text),
+            FormatPart::Slot => {
+                if let Some(value) = args.next() {
+                    self.write_pieces(fd, value);
                 }
-                '{' => {
-                    for b in chars.by_ref() {
-                        if b == '}' {
-                            break;
-                        }
-                    }
-                    self.write_text(fd, &text);
-                    text.clear();
-                    if let Some(value) = args.next() {
-                        self.write_pieces(fd, value);
-                    }
-                }
-                _ => text.push(ch),
             }
-        }
-        self.write_text(fd, &text);
+        });
     }
 
     fn write_text(&mut self, fd: u8, text: &str) {

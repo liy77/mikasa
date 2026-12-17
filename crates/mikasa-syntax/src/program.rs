@@ -949,7 +949,13 @@ impl ItemParser {
                 ">" | ")" | "]" => depth -= 1,
                 _ => {}
             }
+            // Preserve the keyword boundary in `&mut T`; gluing the
+            // tokens yields the distinct shared reference type `&mutT`.
+            let mut_ref = v == "mut" && buf.ends_with('&');
             buf.push_str(v);
+            if mut_ref {
+                buf.push(' ');
+            }
             self.pos += 1;
         }
         expr::type_from_source(buf.trim())

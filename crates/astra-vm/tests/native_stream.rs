@@ -1,0 +1,320 @@
+//! The real Astra CLI emits the utility and the Linux kernel runs it directly.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const GREP: &str = include_str!("../../../examples/native/grep.mika");
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static INDEX: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "astra-stream-{}-{}",
+                std::process::id(),
+                INDEX.fetch_add(1, Ordering::Relaxed),
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("unable to create test directory: {error}"),
+            }
+        }
+    }
+
+    fn fixture(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn build(&self, name: &str, source: &str) -> PathBuf {
+        let source = self.fixture(&format!("{name}.mika"), source);
+        let out = self.0.join(name);
+        let result = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .args(["build", "--native", "--target", "linux-x86_64"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&out)
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::remove_file(source).unwrap();
+        out
+    }
+
+    fn run(&self, path: &Path, args: &[impl AsRef<OsStr>], input: impl AsRef<[u8]>) -> Output {
+        let stdin = self.fixture("stdin", input);
+        Command::new(path)
+            .args(args)
+            .env_clear()
+            .stdin(File::open(stdin).unwrap())
+            .output()
+            .unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn status(result: &Output, expected: i32) {
+    assert_eq!(
+        result.status.code(),
+        Some(expected),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
+fn standalone_grep_handles_flags_literal_bytes_final_line_and_file() {
+    let dir = Scratch::new();
+    let grep = dir.build("mika-grep", GREP);
+    let bytes = fs::read(&grep).unwrap();
+    assert!(bytes.starts_with(b"\x7fELF"));
+    let ph_count = u16::from_le_bytes(bytes[56..58].try_into().unwrap());
+    assert_eq!(ph_count, 3);
+    // RX text, RW/NX zero-filled bank, RW/NX stack, no loader or imports.
+    assert_eq!(
+        [
+            (bytes[64], bytes[68]),
+            (bytes[120], bytes[124]),
+            (bytes[176], bytes[180])
+        ],
+        [(1, 5), (1, 6), (0x51, 6)]
+    );
+    assert_eq!(bytes[152..160], [0; 8]); // writable segment has no file contents
+
+    let input = b"axb\nA.B\r\na.b\0yes\nend A.B";
+    let matches = dir.run(&grep, &["-Fi", "a.b", "-"], input);
+    status(&matches, 0);
+    assert_eq!(matches.stdout, b"A.B\r\na.b\0yes\nend A.B");
+    assert!(matches.stderr.is_empty());
+
+    let file = dir.fixture("source data", input);
+    let file_args = [OsStr::new("-vi"), OsStr::new("a.b"), file.as_os_str()];
+    let inverted = dir.run(&grep, &file_args, "not read");
+    status(&inverted, 0);
+    assert_eq!(inverted.stdout, b"axb\n");
+
+    let escaped = dir.run(&grep, &["--", "-Fi"], b"literal -Fi\n");
+    status(&escaped, 0);
+    assert_eq!(escaped.stdout, b"literal -Fi\n");
+
+    let binary_args = [OsStr::from_bytes(&[0xff])];
+    let binary = dir.run(&grep, &binary_args, b"\xff\x00\nother");
+    status(&binary, 0);
+    assert_eq!(binary.stdout, b"\xff\x00\n");
+}
+
+#[test]
+fn grep_distinguishes_failure_no_match_and_usage() {
+    let dir = Scratch::new();
+    let grep = dir.build("mika-grep", GREP);
+    let absent = dir.run(&grep, &["z"], "a\nb");
+    status(&absent, 1);
+    assert!(absent.stderr.is_empty() && absent.stdout.is_empty());
+    let empty = dir.run(&grep, &[""], "");
+    status(&empty, 1);
+    assert!(empty.stderr.is_empty() && empty.stdout.is_empty());
+    let blank = dir.run(&grep, &[""], "\n");
+    status(&blank, 0);
+    assert_eq!(blank.stdout, b"\n");
+
+    for bad in [&[][..], &["-E", "x"][..], &["x", "y", "z"][..]] {
+        let usage = dir.run(&grep, bad, "");
+        status(&usage, 2);
+        assert!(usage.stderr.starts_with(b"usage:"));
+    }
+    let help = dir.run(&grep, &["--help"], "");
+    status(&help, 0);
+    assert!(help.stdout.starts_with(b"usage:"));
+
+    let lost_file = dir.run(&grep, &["x", "/file-that-does-not-exist"], "");
+    status(&lost_file, 2);
+    assert!(lost_file.stderr.ends_with(b"input open failed\n"));
+    let directory = dir.run(&grep, &[OsStr::new("x"), dir.0.as_os_str()], "");
+    status(&directory, 2);
+    assert!(directory.stderr.ends_with(b"input read failed\n"));
+
+    let multiline = dir.run(&grep, &["a\nb"], "");
+    status(&multiline, 2);
+    assert!(multiline
+        .stderr
+        .ends_with(b"pattern must not contain a newline\n"));
+    let long_pattern = "a".repeat(4097);
+    let rejected = dir.run(&grep, &[long_pattern], "");
+    status(&rejected, 2);
+    assert!(rejected.stderr.ends_with(b"argument exceeds byte limit\n"));
+    let max_pattern = "a".repeat(4096);
+    let accepted = dir.run(&grep, &[&max_pattern], &max_pattern);
+    status(&accepted, 0);
+    assert_eq!(accepted.stdout, max_pattern.as_bytes());
+}
+
+#[test]
+fn grep_matches_across_read_boundaries_and_caps_a_line_without_truncating() {
+    let dir = Scratch::new();
+    let grep = dir.build("mika-grep", GREP);
+    let mut spanning = vec![b'a'; 65_538];
+    spanning.extend_from_slice(b"b\nnot included\n");
+    let result = dir.run(&grep, &["aaaab"], &spanning);
+    status(&result, 0);
+    assert_eq!(result.stdout, spanning[..65_540]);
+
+    let mut max = vec![b'x'; 970_751];
+    max.push(b'\n');
+    let result = dir.run(&grep, &["x"], &max);
+    status(&result, 0);
+    assert_eq!(result.stdout, max);
+    max.insert(0, b'x');
+    let result = dir.run(&grep, &["x"], max);
+    status(&result, 2);
+    assert!(result.stdout.is_empty());
+    assert!(result
+        .stderr
+        .ends_with(b"input line exceeds 948 KiB (including newline)\n"));
+}
+
+#[test]
+fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
+    let dir = Scratch::new();
+    for (i, (call, problem)) in [
+        ("native_byte_get(-1)", "bank range out of bounds"),
+        ("native_byte_get(1048576)", "bank range out of bounds"),
+        ("native_byte_set(0, 256)", "byte value out of range"),
+        (
+            "native_write(1, 9223372036854775807)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_read(9223372036854775807, 0)",
+            "bank range out of bounds",
+        ),
+        ("native_move(0, -1, 0)", "bank range out of bounds"),
+        ("native_move(1048575, 0, 2)", "bank range out of bounds"),
+        ("native_arg_load(-1, 0, 0)", "argument index out of bounds"),
+        ("native_arg_load(0, 1048576, 1)", "bank range out of bounds"),
+        ("native_exit(256)", "exit status out of range"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let executable = dir.build(&format!("case{i}"), &format!("func main() {{ {call}; }}"));
+        let result = dir.run(&executable, &["a"], "");
+        status(&result, 2);
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(problem),
+            "{call}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    let valid = dir.build(
+        "safe",
+        "func main() {\n\
+           println(native_byte_get(1048575))\n\
+           println(native_read(1048576, 0))\n\
+           println(native_arg_load(0, 1048576, 0))\n\
+           native_write(1048576, 0)\n\
+           native_exit(37)\n\
+         }",
+    );
+    let result = dir.run(&valid, &[""], "not read");
+    status(&result, 37);
+    assert!(result.stderr.is_empty());
+    assert_eq!(result.stdout, b"0\n0\n0\n");
+}
+
+#[test]
+fn stream_bank_move_checks_and_preserves_overlapping_bytes() {
+    let dir = Scratch::new();
+    let valid = dir.build(
+        "move",
+        "func main() {\n\
+           native_read(0, 6)\n\
+           native_move(1, 0, 5)\n\
+           native_write(0, 6)\n\
+           native_move(0, 2, 4)\n\
+           native_write(0, 6)\n\
+           native_move(1048576, 1048576, 0)\n\
+         }",
+    );
+    let out = dir.run(&valid, &[] as &[&str], "abcdef");
+    status(&out, 0);
+    assert_eq!(out.stdout, b"aabcdebcdede");
+}
+
+#[test]
+fn stream_operations_are_effectful_typed_and_linux_only() {
+    let dir = Scratch::new();
+    for (i, (text, target, diagnostic)) in [
+        (
+            "func secret() -> Pure<int> { return native_argc() }\nfunc main() {}",
+            "linux-x86_64",
+            "Pure function",
+        ),
+        (
+            "func main() { native_write(0) }",
+            "linux-x86_64",
+            "expects 2 arguments",
+        ),
+        (
+            "func main() { native_byte_get(false); }",
+            "linux-x86_64",
+            "requires Int",
+        ),
+        (
+            "func main() { native_argc(); }",
+            "windows-x86_64",
+            "requires native Linux x86-64",
+        ),
+        (
+            "#[needs()]\nfunc main() { native_argc(); }",
+            "linux-x86_64",
+            "requires capability env",
+        ),
+        (
+            "#[needs(env)]\nfunc main() { native_open_arg(0); }",
+            "linux-x86_64",
+            "requires capability fs",
+        ),
+        (
+            "#[needs(io)]\nfunc main() { native_exit(0); }",
+            "linux-x86_64",
+            "requires capability process",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = dir.fixture(&format!("bad{i}.mika"), text);
+        let result = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .args(["check", "--native", "--target", target])
+            .arg(source)
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(diagnostic),
+            "{}",
+            String::from_utf8_lossy(&result.stderr),
+        );
+    }
+}

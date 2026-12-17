@@ -1,11 +1,14 @@
-//! Lower an already checked and loan-erased program. Every scalar is a single
-//! i64 on the operand stack. Bool values are canonical 0/1, string values
-//! are indices in an immutable literal pool, and unit is represented by zero.
+//! Emit only Wasm from the checked scalar IR. Every scalar occupies one
+//! i64; strings are host literal-pool indices. No target-machine emitter,
+//! symbol lookup, source-lifetime rule or format parsing runs here.
 
-use mikasa_syntax::{
-    expr::{AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, Type, UnOp},
-    program::{Item, Program},
+use crate::native_ir::{
+    typed::{
+        Block, Emission, Expr, ExprNode, Function as CheckedFunction, Piece, Program, Statement,
+    },
+    FunctionId, Scalar,
 };
+use mikasa_syntax::expr::BinOp;
 use std::collections::HashMap;
 use wasm_encoder::{
     BlockType, CodeSection, Encode, EntityType, ExportKind, ExportSection, Function,
@@ -13,27 +16,6 @@ use wasm_encoder::{
 };
 
 type Check<T> = Result<T, String>;
-
-#[derive(Clone, Copy)]
-#[repr(i32)]
-enum Kind {
-    Int = 0,
-    Bool = 1,
-    Str = 2,
-    Unit = 3,
-}
-
-impl Kind {
-    fn from_type(ty: Option<&Type>) -> Check<Self> {
-        match ty {
-            Some(Type::Int) => Ok(Self::Int),
-            Some(Type::Bool) => Ok(Self::Bool),
-            Some(Type::Str) => Ok(Self::Str),
-            None | Some(Type::Unit) => Ok(Self::Unit),
-            other => Err(format!("unsupported JIT type: {other:?}")),
-        }
-    }
-}
 
 #[derive(Default)]
 struct Strings {
@@ -53,43 +35,25 @@ impl Strings {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Definition {
-    index: u32,
-    result: Kind,
-}
-
 /// Import 0 is output. Real functions follow, then one exported wrapper that
 /// runs top-level statements and main, in that order, on every invocation.
-pub(super) fn module(program: &Program) -> Check<(Vec<u8>, Vec<String>)> {
+pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     use ValType::{I32, I64};
     let mut types = TypeSection::new();
     types.ty().function([I32, I32, I64], []);
     let mut imports = ImportSection::new();
     imports.import("astra", "emit", EntityType::Function(0));
-    let mut definitions = HashMap::new();
     let mut functions = FunctionSection::new();
-    for item in &program.items {
-        if let Item::Function {
-            name,
-            params,
-            return_type,
-            ..
-        } = item
-        {
-            let index = types.len();
-            types
-                .ty()
-                .function(std::iter::repeat_n(I64, params.len()), [I64]);
-            functions.function(index);
-            definitions.insert(
-                name.as_str(),
-                Definition {
-                    index,
-                    result: Kind::from_type(return_type.as_ref())?,
-                },
-            );
-        }
+    // Leave room for both the output import and the entry wrapper.
+    if program.functions.len() > u32::MAX as usize - 2 {
+        return Err("too many JIT functions".into());
+    }
+    for function in &program.functions {
+        let index = types.len();
+        types
+            .ty()
+            .function(std::iter::repeat_n(I64, function.params as usize), [I64]);
+        functions.function(index);
     }
     let start = types.len();
     types.ty().function([], [I64]);
@@ -99,30 +63,17 @@ pub(super) fn module(program: &Program) -> Check<(Vec<u8>, Vec<String>)> {
 
     let mut strings = Strings::default();
     let mut code = CodeSection::new();
-    for item in &program.items {
-        if let Item::Function { params, body, .. } = item {
-            let mut f = Lower::new(&definitions, &mut strings, params.len() as u32);
-            for (index, param) in params.iter().enumerate() {
-                f.bind(
-                    &param.name,
-                    index as u32,
-                    Kind::from_type(param.ty.as_ref())?,
-                );
-            }
-            f.block(body)?;
-            code.function(&f.finish());
-        }
+    for function in &program.functions {
+        let mut lower = Lower::new(&mut strings, function)?;
+        lower.block(&function.body)?;
+        code.function(&lower.finish());
     }
-    let mut entry = Lower::new(&definitions, &mut strings, 0);
-    for item in &program.items {
-        match item {
-            Item::Stmt(stmt) => entry.stmt(stmt)?,
-            Item::Function { .. } | Item::Import { .. } => {}
-            _ => return Err("unsupported top-level JIT item".into()),
-        }
+    let mut entry = Lower::new(&mut strings, &program.top)?;
+    for stmt in &program.top.body.stmts {
+        entry.stmt(stmt)?;
     }
-    match definitions.get("main") {
-        Some(main) => entry.emit(I::Call(main.index)),
+    match program.main {
+        Some(main) => entry.emit(I::Call(function_index(main))),
         None => entry.emit(I::I64Const(0)),
     }
     code.function(&entry.finish());
@@ -136,53 +87,46 @@ pub(super) fn module(program: &Program) -> Check<(Vec<u8>, Vec<String>)> {
     Ok((module.finish(), strings.values))
 }
 
+fn function_index(id: FunctionId) -> u32 {
+    // IDs are dense and module() checked the function count.
+    id.0 as u32 + 1
+}
+
 struct Labels {
     done: u32,
     next: u32,
 }
 
-#[derive(Clone, Copy)]
-struct Slot {
-    index: u32,
-    kind: Kind,
-}
-
-enum Piece {
-    Text(i64),
-    Value(Slot),
-}
-
 struct Lower<'a> {
-    definitions: &'a HashMap<&'a str, Definition>,
     strings: &'a mut Strings,
-    names: Vec<(String, Slot)>,
-    // Count the number of open Wasm branches, not AST scopes. A non-Wasm
-    // lexical block has no effect on br/continue depths.
+    // Count open Wasm branches, not AST scopes.
     depth: u32,
     loops: Vec<Labels>,
     params: u32,
+    scratch: u32,
     next_local: u32,
+    peak_local: u32,
     bytes: Vec<u8>,
 }
 
 impl<'a> Lower<'a> {
-    fn new(
-        definitions: &'a HashMap<&'a str, Definition>,
-        strings: &'a mut Strings,
-        params: u32,
-    ) -> Self {
-        Self {
-            definitions,
+    fn new(strings: &'a mut Strings, function: &CheckedFunction<'_>) -> Check<Self> {
+        let next_local = function
+            .locals
+            .checked_add(3)
+            .ok_or("too many JIT locals")?;
+        Ok(Self {
             strings,
-            names: Vec::new(),
             depth: 0,
             loops: Vec::new(),
-            params,
-            // Three shared integer scratch locals. Operands are always
-            // fully evaluated before we touch them; recursion uses new frames.
-            next_local: params + 3,
+            params: function.params,
+            // Checked arithmetic touches these three scratch slots only
+            // after both operands have been evaluated.
+            scratch: function.locals,
+            next_local,
+            peak_local: next_local,
             bytes: Vec::new(),
-        }
+        })
     }
 
     fn emit(&mut self, op: I<'_>) {
@@ -202,95 +146,62 @@ impl<'a> Lower<'a> {
 
     fn finish(mut self) -> Function {
         self.emit(I::End);
-        let mut function = Function::new([(self.next_local - self.params, ValType::I64)]);
+        let mut function = Function::new([(self.peak_local - self.params, ValType::I64)]);
         function.raw(self.bytes);
         function
     }
 
-    fn bind(&mut self, name: &str, index: u32, kind: Kind) {
-        self.names.push((name.to_owned(), Slot { index, kind }));
-    }
-
-    fn allocate(&mut self) -> u32 {
+    fn temp(&mut self) -> Check<u32> {
         let index = self.next_local;
-        self.next_local += 1;
-        index
-    }
-
-    fn lookup(&self, name: &str) -> Option<Slot> {
-        self.names
-            .iter()
-            .rev()
-            .find(|(n, _)| n == name)
-            .map(|(_, slot)| *slot)
-    }
-
-    fn place(&self, expr: &Expr) -> Check<Slot> {
-        let ExprKind::Ident(name) = &expr.kind else {
-            return Err("JIT assignment requires a local".into());
-        };
-        self.lookup(name)
-            .ok_or_else(|| format!("undefined JIT local: {name}"))
+        self.next_local = self
+            .next_local
+            .checked_add(1)
+            .ok_or("too many JIT locals")?;
+        self.peak_local = self.peak_local.max(self.next_local);
+        Ok(index)
     }
 
     /// A value block leaves exactly one i64, even when it denotes unit.
-    fn block(&mut self, body: &Block) -> Check<Kind> {
-        let mark = self.names.len();
+    fn block(&mut self, body: &Block<'_>) -> Check<()> {
         for stmt in &body.stmts {
             self.stmt(stmt)?;
         }
-        let kind = self.optional(body.tail.as_deref())?;
-        self.names.truncate(mark);
-        Ok(kind)
+        self.optional(body.tail.as_deref())
     }
 
-    fn discard_block(&mut self, body: &Block) -> Check<()> {
-        self.block(body)?;
-        self.emit(I::Drop);
+    fn discard_block(&mut self, body: &Block<'_>) -> Check<()> {
+        for stmt in &body.stmts {
+            self.stmt(stmt)?;
+        }
+        if let Some(tail) = &body.tail {
+            self.expr(tail)?;
+            self.emit(I::Drop);
+        }
         Ok(())
     }
 
-    fn stmt(&mut self, stmt: &Stmt) -> Check<()> {
+    fn stmt(&mut self, stmt: &Statement<'_>) -> Check<()> {
+        use Statement as S;
         match stmt {
-            Stmt::Let {
-                name,
-                value: Some(value),
-                ..
-            } => {
-                let kind = self.expr(value)?;
-                let index = match self.lookup(name) {
-                    Some(slot) => slot.index,
-                    None => {
-                        let index = self.allocate();
-                        self.bind(name, index, kind);
-                        index
-                    }
-                };
-                self.emit(I::LocalSet(index));
+            S::Store(slot, value) => {
+                self.expr(value)?;
+                self.emit(I::LocalSet(slot.0));
             }
-            Stmt::Return { value, .. } => {
+            S::Return(value) => {
                 self.optional(value.as_ref())?;
                 self.emit(I::Return);
             }
-            Stmt::Expr(expr) => {
+            S::Eval(expr) => {
                 self.expr(expr)?;
                 self.emit(I::Drop);
             }
-            Stmt::IncDec { target, inc, .. } => {
-                let slot = self.place(target)?;
-                self.emit(I::LocalGet(slot.index));
-                self.emit(I::I64Const(1));
-                self.numeric(if *inc { BinOp::Add } else { BinOp::Sub })?;
-                self.emit(I::LocalSet(slot.index));
+            S::IncDec(slot, inc) => {
+                self.emit(I::LocalGet(slot.0));
+                self.numeric_literal(if *inc { BinOp::Add } else { BinOp::Sub }, 1);
+                self.emit(I::LocalSet(slot.0));
             }
-            Stmt::BlockStmt(body) => self.discard_block(body)?,
-            Stmt::If {
-                cond,
-                then,
-                els,
-                let_pattern: None,
-                ..
-            } => {
+            S::Block(body) => self.discard_block(body)?,
+            S::If { cond, then, els } => {
                 self.expr(cond)?;
                 self.emit(I::I32WrapI64);
                 self.open(I::If(BlockType::Empty));
@@ -301,39 +212,35 @@ impl<'a> Lower<'a> {
                 }
                 self.end();
             }
-            Stmt::While {
-                cond,
+            S::Loop { cond, body } => self.while_loop(cond.as_ref(), body)?,
+            S::Range {
+                counter,
+                limit,
+                start,
+                end,
+                inclusive,
                 body,
-                let_pattern: None,
-                ..
-            } => self.while_loop(Some(cond), body)?,
-            Stmt::Loop { body, .. } => self.while_loop(None, body)?,
-            Stmt::For {
-                pattern,
-                iter,
-                body,
-                ..
-            } => self.for_loop(pattern, iter, body)?,
-            Stmt::Continue { .. } | Stmt::Break { .. } => {
-                let labels = self.loops.last().ok_or("JIT jump outside loop")?;
-                let target = if matches!(stmt, Stmt::Continue { .. }) {
+            } => {
+                self.expr(start)?;
+                self.emit(I::LocalSet(counter.0));
+                self.expr(end)?;
+                self.emit(I::LocalSet(limit.0));
+                self.for_loop(counter.0, limit.0, *inclusive, body)?;
+            }
+            S::Continue | S::Break => {
+                let labels = self.loops.last().ok_or("internal JIT jump outside loop")?;
+                let target = if matches!(stmt, S::Continue) {
                     labels.next
                 } else {
                     labels.done
                 };
                 self.emit(I::Br(self.depth - target));
             }
-            _ => {
-                return Err(format!(
-                    "unsupported JIT statement at {}",
-                    stmt.span().start
-                ))
-            }
         }
         Ok(())
     }
 
-    fn while_loop(&mut self, cond: Option<&Expr>, body: &Block) -> Check<()> {
+    fn while_loop(&mut self, cond: Option<&Expr<'_>>, body: &Block<'_>) -> Check<()> {
         let done = self.open(I::Block(BlockType::Empty));
         let next = self.open(I::Loop(BlockType::Empty));
         if let Some(cond) = cond {
@@ -350,39 +257,25 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    fn for_loop(&mut self, pattern: &Pattern, range: &Expr, body: &Block) -> Check<()> {
-        let ExprKind::Range {
-            start,
-            end,
-            inclusive,
-        } = &range.kind
-        else {
-            return Err("JIT iteration requires an integer range".into());
-        };
-        let mark = self.names.len();
-        let counter = self.allocate();
-        let limit = self.allocate();
-        self.expr(start)?;
-        self.emit(I::LocalSet(counter));
-        self.expr(end)?;
-        self.emit(I::LocalSet(limit));
-        match pattern {
-            Pattern::Ident(name) => self.bind(name, counter, Kind::Int),
-            Pattern::Wildcard => {}
-            _ => return Err("unsupported JIT loop pattern".into()),
-        }
+    fn for_loop(
+        &mut self,
+        counter: u32,
+        limit: u32,
+        inclusive: bool,
+        body: &Block<'_>,
+    ) -> Check<()> {
         let done = self.open(I::Block(BlockType::Empty));
         self.open(I::Loop(BlockType::Empty));
         self.emit(I::LocalGet(counter));
         self.emit(I::LocalGet(limit));
-        self.emit(if *inclusive { I::I64GtS } else { I::I64GeS });
+        self.emit(if inclusive { I::I64GtS } else { I::I64GeS });
         self.emit(I::BrIf(self.depth - done));
         let next = self.open(I::Block(BlockType::Empty));
         self.loops.push(Labels { done, next });
         self.discard_block(body)?;
         self.loops.pop();
         self.end();
-        if *inclusive {
+        if inclusive {
             // MAX..=MAX runs exactly once, including an explicit continue.
             self.emit(I::LocalGet(counter));
             self.emit(I::LocalGet(limit));
@@ -396,68 +289,41 @@ impl<'a> Lower<'a> {
         self.emit(I::Br(0));
         self.end();
         self.end();
-        self.names.truncate(mark);
         Ok(())
     }
 
-    fn optional(&mut self, expr: Option<&Expr>) -> Check<Kind> {
-        match expr {
-            Some(expr) => self.expr(expr),
-            None => {
-                self.emit(I::I64Const(0));
-                Ok(Kind::Unit)
-            }
+    fn optional(&mut self, expr: Option<&Expr<'_>>) -> Check<()> {
+        if let Some(expr) = expr {
+            self.expr(expr)?;
+        } else {
+            self.emit(I::I64Const(0));
         }
+        Ok(())
     }
 
-    fn expr(&mut self, expr: &Expr) -> Check<Kind> {
+    fn expr(&mut self, expr: &Expr<'_>) -> Check<()> {
+        use ExprNode as N;
         match &expr.kind {
-            ExprKind::Literal(Literal::Int(n)) => {
-                self.emit(I::I64Const(*n));
-                Ok(Kind::Int)
-            }
-            ExprKind::Literal(Literal::Bool(b)) => {
-                self.emit(I::I64Const(i64::from(*b)));
-                Ok(Kind::Bool)
-            }
-            ExprKind::Literal(Literal::Str(template)) => {
-                let mut text = String::new();
-                for part in &template.parts {
-                    let StrPart::Lit(chunk) = part else {
-                        return Err("JIT interpolations require a print call".into());
-                    };
-                    text.push_str(chunk);
-                }
-                let id = self.strings.intern(&text);
+            N::Int(n) => self.emit(I::I64Const(*n)),
+            N::Bool(b) => self.emit(I::I64Const(i64::from(*b))),
+            N::Str(text) => {
+                let id = self.strings.intern(text);
                 self.emit(I::I64Const(id));
-                Ok(Kind::Str)
             }
-            ExprKind::Ident(_) => {
-                let local = self.place(expr)?;
-                self.emit(I::LocalGet(local.index));
-                Ok(local.kind)
-            }
-            ExprKind::Unary {
-                op: UnOp::Neg,
-                expr,
-            } => {
+            N::Get(id) => self.emit(I::LocalGet(id.0)),
+            N::Neg(expr) => {
                 self.emit(I::I64Const(0));
                 self.expr(expr)?;
-                self.numeric(BinOp::Sub)
+                self.numeric(BinOp::Sub);
             }
-            ExprKind::Unary {
-                op: UnOp::Not,
-                expr,
-            } => {
+            N::Not(expr) => {
                 self.expr(expr)?;
                 self.emit(I::I64Eqz);
                 self.emit(I::I64ExtendI32U);
-                Ok(Kind::Bool)
             }
-            ExprKind::Binary { lhs, op, rhs } => {
+            N::Binary(op, lhs, rhs) => {
                 self.expr(lhs)?;
                 if matches!(op, BinOp::And | BinOp::Or) {
-                    // Only the nondecisive arm evaluates the right operand.
                     self.emit(I::I32WrapI64);
                     self.open(I::If(BlockType::Result(ValType::I64)));
                     if *op == BinOp::And {
@@ -470,76 +336,53 @@ impl<'a> Lower<'a> {
                         self.expr(rhs)?;
                     }
                     self.end();
-                    return Ok(Kind::Bool);
+                } else if let N::Int(rhs) = rhs.kind {
+                    self.numeric_literal(*op, rhs);
+                } else {
+                    self.expr(rhs)?;
+                    self.numeric(*op);
                 }
-                self.expr(rhs)?;
-                self.numeric(*op)
             }
-            ExprKind::Assign { target, value, op } => {
-                let slot = self.place(target)?;
-                // Like the native emitter, evaluate the RHS before fetching
-                // the current place for a compound update.
-                self.expr(value)?;
-                let bin = match op {
-                    AssignOp::Plain => None,
-                    AssignOp::Add => Some(BinOp::Add),
-                    AssignOp::Sub => Some(BinOp::Sub),
-                    AssignOp::Mul => Some(BinOp::Mul),
-                    AssignOp::Div => Some(BinOp::Div),
-                    AssignOp::Rem => Some(BinOp::Rem),
-                    AssignOp::BitAnd => Some(BinOp::BitAnd),
-                    AssignOp::BitOr => Some(BinOp::BitOr),
-                    AssignOp::BitXor => Some(BinOp::BitXor),
-                };
-                if let Some(op) = bin {
-                    self.emit(I::LocalSet(self.params));
-                    self.emit(I::LocalGet(slot.index));
-                    self.emit(I::LocalGet(self.params));
-                    self.numeric(op)?;
+            N::Assign(slot, bin, value) => {
+                if let (Some(op), N::Int(rhs)) = (bin, &value.kind) {
+                    // A checked literal has no effects to reorder.
+                    self.emit(I::LocalGet(slot.0));
+                    self.numeric_literal(*op, *rhs);
+                } else {
+                    // A compound update reads its place after RHS effects.
+                    self.expr(value)?;
+                    if let Some(op) = bin {
+                        self.emit(I::LocalSet(self.scratch));
+                        self.emit(I::LocalGet(slot.0));
+                        self.emit(I::LocalGet(self.scratch));
+                        self.numeric(*op);
+                    }
                 }
-                self.emit(I::LocalSet(slot.index));
+                self.emit(I::LocalSet(slot.0));
                 self.emit(I::I64Const(0));
-                Ok(Kind::Unit)
             }
-            ExprKind::Call {
-                callee,
-                args,
-                turbofish: None,
-            } => {
-                let ExprKind::Ident(name) = &callee.kind else {
-                    return Err("JIT requires a static call target".into());
-                };
-                if matches!(name.as_str(), "print" | "println" | "eprint" | "eprintln") {
-                    self.output(name, args)?;
-                    self.emit(I::I64Const(0));
-                    return Ok(Kind::Unit);
-                }
-                let def = *self
-                    .definitions
-                    .get(name.as_str())
-                    .ok_or_else(|| format!("unknown JIT function: {name}"))?;
+            N::Call(id, args) => {
                 for arg in args {
                     self.expr(arg)?;
                 }
-                self.emit(I::Call(def.index));
-                Ok(def.result)
+                self.emit(I::Call(function_index(*id)));
             }
-            ExprKind::Ternary { cond, then, els } => self.choice(cond, then, Some(els)),
-            ExprKind::If { cond, then, els } => self.choice(cond, then, els.as_deref()),
-            ExprKind::Block(body) => self.block(body),
-            _ => Err(format!("unsupported JIT expression at {}", expr.span.start)),
+            N::Output(emission) => {
+                self.output(emission)?;
+                self.emit(I::I64Const(0));
+            }
+            N::Choice(cond, then, els) => {
+                self.expr(cond)?;
+                self.emit(I::I32WrapI64);
+                self.open(I::If(BlockType::Result(ValType::I64)));
+                self.expr(then)?;
+                self.emit(I::Else);
+                self.optional(els.as_deref())?;
+                self.end();
+            }
+            N::Block(body) => self.block(body)?,
         }
-    }
-
-    fn choice(&mut self, cond: &Expr, then: &Expr, els: Option<&Expr>) -> Check<Kind> {
-        self.expr(cond)?;
-        self.emit(I::I32WrapI64);
-        self.open(I::If(BlockType::Result(ValType::I64)));
-        let kind = self.expr(then)?;
-        self.emit(I::Else);
-        self.optional(els)?;
-        self.end();
-        Ok(kind)
+        Ok(())
     }
 
     fn trap_if(&mut self) {
@@ -548,9 +391,56 @@ impl<'a> Lower<'a> {
         self.emit(I::End);
     }
 
-    fn numeric(&mut self, op: BinOp) -> Check<Kind> {
+    /// The right operand is a proven integer literal, so its sign/zero
+    /// cannot change and evaluation cannot have effects. For addition or
+    /// subtraction, a single signed comparison with the exact allowed
+    /// interval endpoint suffices. All host-side bounds fit in i64.
+    fn numeric_literal(&mut self, op: BinOp, rhs: i64) {
         use BinOp::*;
-        let (a, b, result) = (self.params, self.params + 1, self.params + 2);
+        match (op, rhs) {
+            (Add | Sub | BitOr | BitXor, 0) | (Mul | Div, 1) | (BitAnd, -1) => {}
+            (Mul | BitAnd, 0) | (Rem, 1) => {
+                self.emit(I::Drop);
+                self.emit(I::I64Const(0));
+            }
+            (Add | Sub, _) => {
+                let (bound, test, operation) = match (op, rhs.is_positive()) {
+                    (Add, true) => (i64::MAX - rhs, I::I64GtS, I::I64Add),
+                    (Add, false) => (i64::MIN - rhs, I::I64LtS, I::I64Add),
+                    (Sub, true) => (i64::MIN + rhs, I::I64LtS, I::I64Sub),
+                    (Sub, false) => (i64::MAX + rhs, I::I64GtS, I::I64Sub),
+                    _ => unreachable!("only checked add/sub"),
+                };
+                self.emit(I::LocalTee(self.scratch));
+                self.emit(I::I64Const(bound));
+                self.emit(test);
+                self.trap_if();
+                self.emit(I::LocalGet(self.scratch));
+                self.emit(I::I64Const(rhs));
+                self.emit(operation);
+            }
+            // The remainder instruction already traps for zero; signed
+            // MIN % -1 is the only overflow that Wasm leaves untrapped.
+            (Rem, -1) => {
+                self.emit(I::I64Const(i64::MIN));
+                self.emit(I::I64Eq);
+                self.trap_if();
+                self.emit(I::I64Const(0));
+            }
+            (Rem, _) => {
+                self.emit(I::I64Const(rhs));
+                self.emit(I::I64RemS);
+            }
+            _ => {
+                self.emit(I::I64Const(rhs));
+                self.numeric(op);
+            }
+        }
+    }
+
+    fn numeric(&mut self, op: BinOp) {
+        use BinOp::*;
+        let (a, b, result) = (self.scratch, self.scratch + 1, self.scratch + 2);
         match op {
             Add | Sub => {
                 self.emit(I::LocalSet(b));
@@ -611,116 +501,54 @@ impl<'a> Lower<'a> {
                     Gt => I::I64GtS,
                     Le => I::I64LeS,
                     Ge => I::I64GeS,
-                    _ => return Err(format!("unsupported JIT operator: {op:?}")),
+                    Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor | And | Or => {
+                        unreachable!("checked numeric operator")
+                    }
                 });
                 self.emit(I::I64ExtendI32U);
-                return Ok(Kind::Bool);
             }
         }
-        Ok(Kind::Int)
-    }
-
-    fn pieces(&mut self, expr: &Expr, out: &mut Vec<Piece>) -> Check<()> {
-        if let ExprKind::Literal(Literal::Str(template)) = &expr.kind {
-            for part in &template.parts {
-                match part {
-                    StrPart::Lit(text) => out.push(Piece::Text(self.strings.intern(text))),
-                    StrPart::Expr(inner) => self.pieces(inner, out)?,
-                }
-            }
-        } else {
-            let kind = self.expr(expr)?;
-            let index = self.allocate();
-            self.emit(I::LocalSet(index));
-            out.push(Piece::Value(Slot { index, kind }));
-        }
-        Ok(())
-    }
-
-    fn write_piece(&mut self, fd: i32, piece: &Piece) {
-        self.emit(I::I32Const(fd));
-        match piece {
-            Piece::Text(id) => {
-                self.emit(I::I32Const(Kind::Str as i32));
-                self.emit(I::I64Const(*id));
-            }
-            Piece::Value(slot) => {
-                self.emit(I::I32Const(slot.kind as i32));
-                self.emit(I::LocalGet(slot.index));
-            }
-        }
-        self.emit(I::Call(0));
     }
 
     fn text(&mut self, fd: i32, text: &str) {
         if !text.is_empty() {
             let id = self.strings.intern(text);
-            self.write_piece(fd, &Piece::Text(id));
+            self.emit(I::I32Const(fd));
+            self.emit(I::I32Const(2));
+            self.emit(I::I64Const(id));
+            self.emit(I::Call(0));
         }
     }
 
-    fn output(&mut self, name: &str, args: &[Expr]) -> Check<()> {
-        let fd = if name.starts_with('e') { 2 } else { 1 };
-        // Evaluate all arguments before any of this print's output, including
-        // skipped arguments and nested interpolation/function side effects.
-        let mut all = Vec::with_capacity(args.len());
-        for arg in args {
-            let mut pieces = Vec::new();
-            self.pieces(arg, &mut pieces)?;
-            all.push(pieces);
+    fn output(&mut self, emission: &Emission<'_>) -> Check<()> {
+        let mark = self.next_local;
+        for value in &emission.values {
+            self.expr(value)?;
+            let slot = self.temp()?;
+            self.emit(I::LocalSet(slot));
         }
-        let mut format = String::new();
-        if args.len() > 1 {
-            if let ExprKind::Literal(Literal::Str(template)) = &args[0].kind {
-                for part in &template.parts {
-                    let StrPart::Lit(text) = part else {
-                        return Err("literal format string required".into());
+        let fd = if emission.output.stderr { 2 } else { 1 };
+        for piece in &emission.pieces {
+            match piece {
+                Piece::Text(text) => self.text(fd, text),
+                Piece::Value(index) => {
+                    let kind = match emission.values[*index].ty {
+                        Scalar::Int => 0,
+                        Scalar::Bool => 1,
+                        Scalar::Str => 2,
+                        Scalar::Unit => 3,
                     };
-                    format.push_str(text);
+                    self.emit(I::I32Const(fd));
+                    self.emit(I::I32Const(kind));
+                    self.emit(I::LocalGet(mark + *index as u32));
+                    self.emit(I::Call(0));
                 }
             }
         }
-        if format.contains('{') {
-            let mut values = all.iter().skip(1);
-            let mut chars = format.chars().peekable();
-            let mut text = String::new();
-            while let Some(ch) = chars.next() {
-                match ch {
-                    '{' | '}' if chars.peek() == Some(&ch) => {
-                        chars.next();
-                        text.push(ch);
-                    }
-                    '{' => {
-                        for c in chars.by_ref() {
-                            if c == '}' {
-                                break;
-                            }
-                        }
-                        self.text(fd, &text);
-                        text.clear();
-                        if let Some(pieces) = values.next() {
-                            for part in pieces {
-                                self.write_piece(fd, part);
-                            }
-                        }
-                    }
-                    _ => text.push(ch),
-                }
-            }
-            self.text(fd, &text);
-        } else {
-            for (i, pieces) in all.iter().enumerate() {
-                if i != 0 {
-                    self.text(fd, " ");
-                }
-                for part in pieces {
-                    self.write_piece(fd, part);
-                }
-            }
-        }
-        if name.ends_with("ln") {
+        if emission.output.newline {
             self.text(fd, "\n");
         }
+        self.next_local = mark;
         Ok(())
     }
 }

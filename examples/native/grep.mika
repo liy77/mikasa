@@ -1,0 +1,161 @@
+// Freestanding Linux x86-64 fixed-string grep. The native byte bank is split
+// into a 64 KiB read block, a 4 KiB pattern, two 4 KiB KMP prefix tables and
+// one 948 KiB line. No toolchain, external grep or Astra VM runs this program.
+//
+//   astra build --native examples/native/grep.mika -o mika-grep
+//   printf 'sun\nmoon\n' | ./mika-grep -Fi MOON
+//   ./mika-grep -v 'skip' input.txt
+
+func usage(status: int) {
+    if status == 0 {
+        println("usage: mika-grep [-Fiv] [--] PATTERN [FILE|-]")
+        println("  -F literal bytes (default), -i ASCII case fold, -v invert selection")
+    } else {
+        eprintln("usage: mika-grep [-Fiv] [--] PATTERN [FILE|-]")
+    }
+    native_exit(status)
+}
+
+func ascii_lower(byte: int) -> int {
+    if byte >= 65 && byte <= 90 { return byte + 32 }
+    return byte
+}
+
+func prefix_length(index: int) -> int {
+    return native_byte_get(69632 + index) + native_byte_get(73728 + index) * 256
+}
+
+// The Knuth-Morris-Pratt failure table makes matching linear even for repeated
+// prefixes. Each entry is <= 4096 and is split into two bank bytes.
+func prepare_pattern(size: int, ignore_case: bool) {
+    for i in 0..size {
+        mut byte = native_byte_get(65536 + i)
+        if byte == 10 {
+            eprintln("mika-grep: pattern must not contain a newline")
+            native_exit(2)
+        }
+        if ignore_case { native_byte_set(65536 + i, ascii_lower(byte)) }
+    }
+    mut prefix = 0
+    for i in 1..size {
+        mut byte = native_byte_get(65536 + i)
+        while prefix > 0 && byte != native_byte_get(65536 + prefix) {
+            prefix = prefix_length(prefix - 1)
+        }
+        if byte == native_byte_get(65536 + prefix) { prefix += 1 }
+        native_byte_set(69632 + i, prefix % 256)
+        native_byte_set(73728 + i, prefix / 256)
+    }
+}
+
+func search(pattern_size: int, ignore_case: bool, invert: bool) -> int {
+    mut selected = false
+    mut found = pattern_size == 0
+    mut prefix = 0
+    mut stored = 0
+    mut first = native_byte_get(65536)
+    loop {
+        mut count = native_read(0, 65536)
+        if count == 0 { break }
+        mut line_start = 0
+        for i in 0..count {
+            mut byte = native_byte_get(i)
+            if byte == 10 {
+                mut span = i - line_start + 1
+                if stored + span > 970752 {
+                    eprintln("mika-grep: input line exceeds 948 KiB (including newline)")
+                    return 2
+                }
+                if found != invert {
+                    if stored > 0 { native_write(77824, stored) }
+                    native_write(line_start, span)
+                    selected = true
+                }
+                found = pattern_size == 0
+                prefix = 0
+                stored = 0
+                line_start = i + 1
+            } else if !found {
+                if ignore_case && byte >= 65 && byte <= 90 { byte += 32 }
+                if prefix == 0 {
+                    if byte == first { prefix = 1 }
+                } else {
+                    mut expected = native_byte_get(65536 + prefix)
+                    while prefix > 0 && byte != expected {
+                        prefix = prefix_length(prefix - 1)
+                        expected = native_byte_get(65536 + prefix)
+                    }
+                    if byte == expected { prefix += 1 }
+                }
+                found = prefix == pattern_size
+            }
+        }
+        // Whole lines were written from the read block. Only the trailing
+        // unfinished line needs to be copied before the next read overwrites it.
+        mut pending = count - line_start
+        if pending > 0 {
+            if stored + pending > 970752 {
+                eprintln("mika-grep: input line exceeds 948 KiB (including newline)")
+                return 2
+            }
+            native_move(77824 + stored, line_start, pending)
+            stored += pending
+        }
+    }
+    if stored > 0 && found != invert {
+        native_write(77824, stored)
+        selected = true
+    }
+    if selected { return 0 }
+    return 1
+}
+
+#[needs(env, fs, io, process)]
+func main() {
+    mut argc = native_argc()
+    mut arg = 0
+    mut ignore_case = false
+    mut invert = false
+    mut allow_flags = true
+    mut pattern_size = 0
+    mut has_pattern = false
+    while arg < argc {
+        pattern_size = native_arg_load(arg, 65536, 4096)
+        if !allow_flags || pattern_size < 2 || native_byte_get(65536) != 45 {
+            has_pattern = true
+            break
+        }
+        mut next = native_byte_get(65537)
+        if pattern_size == 2 && next == 45 {
+            allow_flags = false
+        } else if pattern_size == 2 && next == 104 {
+            usage(0)
+        } else if pattern_size == 6 && next == 45 &&
+            native_byte_get(65538) == 104 && native_byte_get(65539) == 101 &&
+            native_byte_get(65540) == 108 && native_byte_get(65541) == 112 {
+            usage(0)
+        } else {
+            for i in 1..pattern_size {
+                mut flag = native_byte_get(65536 + i)
+                if flag == 105 {
+                    ignore_case = true
+                } else if flag == 118 {
+                    invert = true
+                } else if flag != 70 {
+                    usage(2)
+                }
+            }
+        }
+        arg += 1
+    }
+    if !has_pattern || argc - arg > 2 { usage(2) }
+    if argc - arg == 2 {
+        // Test for '-' in the free prefix table before building that table.
+        mut size = native_arg_load(arg + 1, 69632, 4096)
+        if size != 1 || native_byte_get(69632) != 45 { native_open_arg(arg + 1) }
+        // prefix[0] must start at zero even if reading the path touched it.
+        native_byte_set(69632, 0)
+    }
+    prepare_pattern(pattern_size, ignore_case)
+    native_exit(search(pattern_size, ignore_case, invert))
+}

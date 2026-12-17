@@ -741,12 +741,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            // `++` / `--`: the tokenizer emits these as two `+`/`-` tokens.
-            // Mikasa always treats them as inc/dec (never `x + (+y)`), so stop
-            // here and let the statement layer build the `IncDec` node.
-            if (op == "+" || op == "-")
-                && self.toks.get(self.pos + 1).map(|t| t.value.as_str()) == Some(op)
-            {
+            // Leave postfix increment/decrement to the statement layer.
+            // Separated signs (as in `x - -17`) are distinct tokens.
+            if matches!(op, "++" | "--") {
                 break;
             }
 
@@ -1813,20 +1810,14 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// If `e` is immediately followed by `++` / `--` (each two tokens), consume
-    /// them and return the [`Stmt::IncDec`]; otherwise leave the cursor put.
+    /// Consume a postfix operator and return the [`Stmt::IncDec`].
     fn try_incdec(&mut self, e: &Expr) -> Option<Stmt> {
-        let (a, b) = (
-            self.peek_val(),
-            self.toks.get(self.pos + 1).map(|t| t.value.as_str()),
-        );
-        let inc = match (a, b) {
-            (Some("+"), Some("+")) => true,
-            (Some("-"), Some("-")) => false,
+        let inc = match self.peek_val()? {
+            "++" => true,
+            "--" => false,
             _ => return None,
         };
         let start = e.span;
-        self.bump();
         self.bump();
         let span = Span::merge(start, self.span_at(self.pos.saturating_sub(1)));
         Some(Stmt::IncDec {

@@ -12,7 +12,7 @@
 
 use crate::{bytecode, native_lock::SourceTrace, watch::WatchFiles};
 use mikasa_syntax::capabilities::{
-    check_program, parse_for_check, strip_declarations, CapabilityDecl,
+    check_program, check_program_with_builtins, parse_for_check, strip_declarations, CapabilityDecl,
 };
 use mikasa_syntax::config::{filter_source, ConfigTarget};
 use mikasa_syntax::program::{parse_program, ImportKind, Item, Program};
@@ -122,7 +122,16 @@ impl<'target> Visited<'target> {
             }
             strict.items.extend(imported.items);
         }
-        check_program(&strict, &self.declarations).map_err(|error| {
+        let result = match (self.target.os, self.target.arch, self.target.backend) {
+            ("linux", "x86_64", "native") => {
+                use crate::native::StreamOp;
+                check_program_with_builtins(&strict, &self.declarations, |name| {
+                    StreamOp::named(name).map(StreamOp::capabilities)
+                })
+            }
+            _ => check_program(&strict, &self.declarations),
+        };
+        result.map_err(|error| {
             let source = error
                 .function
                 .as_ref()

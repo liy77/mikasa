@@ -133,6 +133,17 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .action(clap::ArgAction::SetTrue).help("Print preparation and execution time to stderr")))
         .subcommand(ClapCommand::new("doctor")
             .about("Check the project, Cargo and rustc without changing files"))
+        .subcommand(ClapCommand::new("c-lib")
+            .about("Build a host C static library and header from Mikasa functions")
+            .arg(Arg::new("input").value_name("FILE").index(1))
+            .arg(Arg::new("exports").long("export").required(true)
+                .value_name("NAME[,NAME...]").value_delimiter(',')
+                .action(clap::ArgAction::Append)
+                .help("Export these top-level functions, each with a #[needs(...)] contract"))
+            .arg(Arg::new("name").long("name").value_name("LIBRARY")
+                .help("Library name and symbol prefix (default: file stem)"))
+            .arg(Arg::new("output").short('o').long("output").value_name("DIR")
+                .help("Output directory (default: dist/c/<library>)")))
         .subcommand(ClapCommand::new("init")
             .about("Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed")
         )
@@ -811,6 +822,30 @@ async fn main() {
             return;
         }
         Some(("doctor", _)) => std::process::exit(doctor()),
+        Some(("c-lib", args)) => {
+            let explicit = args.get_one::<String>("input").map(path::Path::new);
+            let project = project(explicit);
+            let input = project.input(explicit, "main.mika");
+            let output = args.get_one::<String>("output").map(path::Path::new);
+            let explicit_output = output.map(|path| project.invocation_path(path));
+            let exports: Vec<_> = args
+                .get_many::<String>("exports")
+                .unwrap()
+                .map(String::as_str)
+                .collect();
+            let artifacts = transpiler::c_library::build(
+                &input,
+                args.get_one::<String>("name").map(String::as_str),
+                &exports,
+                explicit_output.as_deref(),
+                &project.output(None),
+            )
+            .unwrap_or_else(|error| fail(error));
+            println!("Library: {}", artifacts.library.display());
+            println!("Header: {}", artifacts.header.display());
+            println!("Linker flags: {}", artifacts.flags.display());
+            return;
+        }
         Some(("init", _)) => {
             transpiler::packages::init();
             return;

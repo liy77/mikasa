@@ -12,9 +12,12 @@ pub(super) struct Label(usize);
 pub(super) enum Cond {
     Overflow = 0,
     Below = 2,
+    AboveEqual = 3,
     Equal = 4,
     NotEqual = 5,
+    Above = 7,
     NonNegative = 9,
+    Negative = 8,
     Less = 12,
     GreaterEqual = 13,
     LessEqual = 14,
@@ -89,7 +92,7 @@ impl Code {
         self.labels[label.0] = Some(position);
     }
 
-    fn relative(&mut self, label: Label) {
+    pub fn relative(&mut self, label: Label) {
         self.fixups.push((self.len(), label));
         self.emit(&[0; 4]);
     }

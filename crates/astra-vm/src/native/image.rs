@@ -14,30 +14,49 @@ fn u64_at(buf: &mut [u8], off: usize, n: u64) {
     buf[off..off + 8].copy_from_slice(&n.to_le_bytes());
 }
 
-/// Static PIE: RX load, non-executable stack, no interpreter or shared libraries.
-pub(super) fn elf(code: Code) -> Result<Vec<u8>, String> {
-    const ENTRY: usize = 64 + 2 * 56;
+/// Static PIE: RX load, optional zeroed RW stream state, NX stack, no linker.
+pub(super) fn elf(mut code: Code, stream: Option<(Label, u32)>) -> Result<Vec<u8>, String> {
+    let headers = if stream.is_some() { 3 } else { 2 };
+    let entry = 64 + headers * 56;
+    let data_at = (entry + code.len()).next_multiple_of(PAGE);
+    if let Some((label, _)) = stream {
+        code.bind_at(label, data_at - entry);
+    }
     let text = code.link()?;
-    let size = (ENTRY + text.len()) as u64;
-    let mut out = vec![0; ENTRY];
+    let size = (entry + text.len()) as u64;
+    let mut out = vec![0; entry];
     out[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     u16_at(&mut out, 16, 3); // ET_DYN
     u16_at(&mut out, 18, 62); // EM_X86_64
     u32_at(&mut out, 20, 1);
-    u64_at(&mut out, 24, ENTRY as u64);
+    u64_at(&mut out, 24, entry as u64);
     u64_at(&mut out, 32, 64);
     u16_at(&mut out, 52, 64);
     u16_at(&mut out, 54, 56);
-    u16_at(&mut out, 56, 2);
+    u16_at(&mut out, 56, headers as u16);
     u32_at(&mut out, 64, 1); // PT_LOAD
     u32_at(&mut out, 68, 5); // read + execute
     u64_at(&mut out, 96, size);
     u64_at(&mut out, 104, size);
     u64_at(&mut out, 112, 4096);
-    u32_at(&mut out, 120, 0x6474e551); // PT_GNU_STACK
-    u32_at(&mut out, 124, 6); // read + write
-    u64_at(&mut out, 168, 16);
+    let mut stack = 120;
+    if let Some((_, data_size)) = stream {
+        // The kernel zero-fills this segment and grants it no execute access.
+        u32_at(&mut out, 120, 1); // PT_LOAD
+        u32_at(&mut out, 124, 6); // read + write
+        u64_at(&mut out, 128, data_at as u64); // file offset; no file contents
+        u64_at(&mut out, 136, data_at as u64); // virtual address
+        u64_at(&mut out, 160, u64::from(data_size)); // memory size
+        u64_at(&mut out, 168, PAGE as u64);
+        stack += 56;
+    }
+    u32_at(&mut out, stack, 0x6474e551); // PT_GNU_STACK
+    u32_at(&mut out, stack + 4, 6); // read + write
+    u64_at(&mut out, stack + 48, 16);
     out.extend_from_slice(&text);
+    if stream.is_some() {
+        out.resize(data_at, 0);
+    }
     Ok(out)
 }
 

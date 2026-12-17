@@ -558,14 +558,19 @@ struct Graph<'a> {
     defs: HashMap<&'a str, Vec<Definition<'a>>>,
     imports: HashMap<&'a str, Vec<&'a str>>,
     glob: bool,
+    extra_builtin: fn(&str) -> Option<&'static [Capability]>,
 }
 
 impl<'a> Graph<'a> {
-    fn from_program(program: &'a Program) -> Self {
+    fn from_program(
+        program: &'a Program,
+        extra_builtin: fn(&str) -> Option<&'static [Capability]>,
+    ) -> Self {
         let mut this = Self {
             defs: HashMap::new(),
             imports: HashMap::new(),
             glob: false,
+            extra_builtin,
         };
         for item in &program.items {
             match item {
@@ -604,6 +609,10 @@ impl<'a> Graph<'a> {
     }
 
     fn symbol(&self, name: &str) -> Result<Symbol<'_>, String> {
+        let effect = builtin(name).or_else(|| {
+            (self.extra_builtin)(name)
+                .map(|caps| caps.iter().fold(0, |mask, cap| mask | *cap as u8))
+        });
         let definitions = self.defs.get(name).map(Vec::as_slice).unwrap_or_default();
         let imports = self
             .imports
@@ -612,7 +621,7 @@ impl<'a> Graph<'a> {
             .unwrap_or_default();
         if definitions.len() > 1
             || imports.len() > 1
-            || (builtin(name).is_some() && (!definitions.is_empty() || !imports.is_empty()))
+            || (effect.is_some() && (!definitions.is_empty() || !imports.is_empty()))
         {
             return Err(format!("ambiguous definition for `{name}`"));
         }
@@ -635,7 +644,7 @@ impl<'a> Graph<'a> {
                 .map(Symbol::Effect)
                 .ok_or_else(|| format!("opaque imported call `{module}::{name}`"));
         }
-        builtin(name)
+        effect
             .map(Symbol::Effect)
             .ok_or_else(|| format!("unknown or opaque call `{name}`"))
     }
@@ -686,6 +695,16 @@ fn scalar(ty: &Type) -> bool {
 /// Summaries are memoized by unique name during this check, and a per-root
 /// visited set handles recursive cycles without arbitrary recursion limits.
 pub fn check_program(program: &Program, decls: &[CapabilityDecl]) -> Result<(), CapabilityError> {
+    check_program_with_builtins(program, decls, |_| None)
+}
+
+/// Verify a program whose backend provides additional, target-specific operations.
+/// Their reserved names do not affect ordinary VM or transpiled source.
+pub fn check_program_with_builtins(
+    program: &Program,
+    decls: &[CapabilityDecl],
+    extra_builtin: fn(&str) -> Option<&'static [Capability]>,
+) -> Result<(), CapabilityError> {
     if decls.is_empty() {
         return Ok(());
     }
@@ -695,7 +714,7 @@ pub fn check_program(program: &Program, decls: &[CapabilityDecl]) -> Result<(), 
             format!("source cannot be verified: {}", e.message),
         ));
     }
-    let graph = Graph::from_program(program);
+    let graph = Graph::from_program(program, extra_builtin);
     let mut summaries: HashMap<String, Result<Summary, String>> = HashMap::new();
     let mut declared = HashSet::new();
     for d in decls {

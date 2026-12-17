@@ -279,3 +279,146 @@ fn scalar_loan_decisions_agree_with_rustc_on_paired_programs() {
         }
     }
 }
+
+#[test]
+fn borrowed_scalar_parameters_run_with_correct_early_returns_recursion_and_argument_order() {
+    let dir = Scratch::new();
+    let input = dir.put(
+        "borrow-parameters.mika",
+        r#"func Pure<void> increment(x: &mut int, n: int) {
+            if n == 0 { return }
+            *x += 1;
+            increment(&mut *x, n - 1)
+        }
+        func IO<void> flag(set: &mut bool) {
+            *set = true;
+            return println("flag")
+        }
+        func Pure<int> sum(a: &int, b: &int) {
+            return *a + *b
+        }
+        func IO<int> mark(n: int) { println(n); return n }
+        func update(n: int, x: &mut int, step: int) { *x += step + n }
+        func main() {
+            mut x = 2
+            increment(&mut x, 3)
+            update(mark(10), &mut x, mark(20))
+            println(sum(&x, &x))
+            mut ok = false
+            flag(&mut ok)
+            println(ok)
+        }"#,
+    );
+    success(&dir.astra("check", &input, &[]));
+    success(&dir.astra("build", &input, &[]));
+    let output = Command::new(input.with_extension("native"))
+        .env_clear()
+        .output()
+        .unwrap();
+    success(&output);
+    assert_eq!(output.stdout, b"10\n20\n70\nflag\ntrue\n");
+    #[cfg(feature = "jit")]
+    {
+        let jit = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .arg("jit")
+            .arg(&input)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        success(&jit);
+        assert_eq!(jit.stdout, output.stdout);
+    }
+
+    let invalid = [
+        (
+            "func bump(a: &mut int, b: &int) {}\nfunc main() { mut x = 0; bump(&mut x, &x) }",
+            "conflicting loan",
+        ),
+        (
+            "func bump(a: &mut int) {}\nfunc main() { mut x = true; bump(&mut x) }",
+            "function argument",
+        ),
+        (
+            "func bad(a: &mut int) { return 42 }\nfunc main() {}",
+            "binding annotation",
+        ),
+        (
+            "func bad(a: &mut int) { 42 }\nfunc main() {}",
+            "binding annotation",
+        ),
+    ];
+    for (source, expected) in invalid {
+        let path = dir.put("invalid-borrow.mika", source);
+        for command in ["check", "build"] {
+            let result = dir.astra(command, &path, &[]);
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            assert!(!result.status.success(), "{source}");
+            assert!(stderr.contains(expected), "{source}: {stderr}");
+            assert!(!path.with_extension("native").exists());
+        }
+    }
+}
+
+#[test]
+fn borrowed_parameter_calls_match_rustc_where_they_have_the_same_shape() {
+    const MIKA: &str = "func bump(step: int, x: &mut int, y: &int) { *x += step + *y }\n";
+    const RUST: &str = "fn bump(step: i64, x: &mut i64, y: &i64) { *x += step + *y; }\n";
+    let dir = Scratch::new();
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    for (mika, rs, accept) in [
+        ("bump(x, &mut x, &y)", "bump(x, &mut x, &y);", true),
+        ("bump(1, &mut x, &x)", "bump(1, &mut x, &x);", false),
+        (
+            "a = &mut x; bump(3, &mut *a, &y); *a += 1",
+            "let a = &mut x; bump(3, &mut *a, &y); *a += 1;",
+            true,
+        ),
+        (
+            "a = &x; bump(1, &mut x, &y); println(*a)",
+            "let a = &x; bump(1, &mut x, &y); println!(\"{}\", *a);",
+            false,
+        ),
+        (
+            "a = &x; println(*a); bump(1, &mut x, &y)",
+            "let a = &x; println!(\"{}\", *a); bump(1, &mut x, &y);",
+            true,
+        ),
+        (
+            "a = &mut x; bump(1, &mut *a, &x); *a += 1",
+            "let a = &mut x; bump(1, &mut *a, &x); *a += 1;",
+            false,
+        ),
+    ] {
+        let mika_file = dir.put(
+            "check.mika",
+            &format!("{MIKA}func main() {{ mut x = 3; y = 1; {mika} }}"),
+        );
+        let rs_file = dir.put(
+            "check.rs",
+            &format!("{RUST}fn main() {{ let mut x = 3_i64; let y = 1_i64; {rs} }}"),
+        );
+        let oracle = Command::new(&rustc)
+            .current_dir(&dir.0)
+            .args(["--edition=2021", "--emit=metadata", "--error-format=short"])
+            .arg(rs_file)
+            .output()
+            .unwrap();
+        let astra = dir.astra("check", &mika_file, &[]);
+        assert_eq!(
+            oracle.status.success(),
+            accept,
+            "{mika}: {:?}",
+            oracle.stderr
+        );
+        assert_eq!(
+            astra.status.success(),
+            accept,
+            "{mika}: {}",
+            String::from_utf8_lossy(&astra.stderr)
+        );
+        if !accept {
+            let diagnostic = String::from_utf8_lossy(&oracle.stderr);
+            assert!(diagnostic.contains("E0502"), "{diagnostic}");
+        }
+    }
+}

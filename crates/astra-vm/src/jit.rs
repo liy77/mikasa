@@ -8,7 +8,7 @@
 
 mod lower;
 
-use crate::{loader, native, native_cli, native_contract};
+use crate::{loader, native_cli, native_contract, native_ir};
 use std::{io::Write, path::Path, time::Instant};
 use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Strategy, Trap, TypedFunc};
 
@@ -21,18 +21,17 @@ pub struct JitProgram {
 
 impl JitProgram {
     pub fn compile(path: &Path) -> Result<Self, String> {
-        // Require exactly the native checker and source policy, including
-        // imports, effects, ownership and all scalar/type/control checks.
+        // Use the native contract and scalar rules without generating an
+        // AOT image or invoking the x86 emitter to validate the source.
         let target = native_cli::target(None)?;
         let resolved = loader::resolve_native_source(path, native_cli::config(path, target)?)?;
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("foreign Rust/Wasm imports are not supported by the JIT".into());
         }
         let checked = native_contract::prepare_owned(resolved.program)?;
-        // Native validation currently shares a pass with image generation.
-        // Its bytes are neither executed nor written to disk by this backend.
-        native::compile_checked(&checked, target)?;
-        let (bytes, strings) = lower::module(&checked)?;
+        let layout = native_ir::Layout::new(&checked)?;
+        let ir = native_ir::typed::Program::check(&layout)?;
+        let (bytes, strings) = lower::module(&ir)?;
 
         let mut config = Config::new();
         config
