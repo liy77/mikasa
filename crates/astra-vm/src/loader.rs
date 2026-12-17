@@ -10,7 +10,7 @@
 //! - `import { f } from "./crate"` selects a local Cargo library with explicit
 //!   Wasm exports, without generating Rust wrappers.
 
-use crate::{bytecode, watch::WatchFiles};
+use crate::{bytecode, native_lock::SourceTrace, watch::WatchFiles};
 use mikasa_syntax::capabilities::{
     check_program, parse_for_check, strip_declarations, CapabilityDecl,
 };
@@ -32,6 +32,7 @@ struct Visited<'target> {
     declaration_paths: Vec<PathBuf>,
     imported_sources: Vec<(PathBuf, String)>,
     watched: Option<WatchFiles>,
+    source_trace: Option<SourceTrace>,
 }
 
 impl<'target> Visited<'target> {
@@ -47,6 +48,7 @@ impl<'target> Visited<'target> {
             declaration_paths: Vec::new(),
             imported_sources: Vec::new(),
             watched: None,
+            source_trace: None,
         }
     }
 
@@ -65,6 +67,9 @@ impl<'target> Visited<'target> {
     }
 
     fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        if let Some(trace) = &mut self.source_trace {
+            return trace.read_file(path);
+        }
         let bytes = read(path)?;
         if let Some(watch) = &mut self.watched {
             watch.observe_read(path, &bytes);
@@ -357,32 +362,48 @@ pub(crate) fn resolve_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
 ) -> Result<Resolved, String> {
-    resolve_native_source_with_trace(path, target, false).map(|(program, _)| program)
+    resolve_native_source_with_trace(path, target, &mut Visited::new(path, target))
+}
+
+pub(crate) fn resolve_locked_native_source(
+    path: &Path,
+    target: ConfigTarget<'_>,
+    trace: SourceTrace,
+) -> Result<(Resolved, SourceTrace), String> {
+    let mut visited = Visited::new(path, target);
+    visited.source_trace = Some(trace);
+    let resolved = resolve_native_source_with_trace(path, target, &mut visited)?;
+    Ok((
+        resolved,
+        visited.source_trace.expect("native lock requested a trace"),
+    ))
 }
 
 pub(crate) fn resolve_watched_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
 ) -> Result<(Resolved, WatchFiles), String> {
-    resolve_native_source_with_trace(path, target, true)
-        .map(|(program, trace)| (program, trace.expect("native watch requested a trace")))
+    let mut visited = Visited::new(path, target);
+    visited.watched = Some(WatchFiles::default());
+    let resolved = resolve_native_source_with_trace(path, target, &mut visited)?;
+    Ok((
+        resolved,
+        visited.watched.expect("native watch requested a trace"),
+    ))
 }
 
 fn resolve_native_source_with_trace(
     path: &Path,
     target: ConfigTarget<'_>,
-    trace: bool,
-) -> Result<(Resolved, Option<WatchFiles>), String> {
-    let mut visited = Visited::new(path, target);
-    visited.watched = trace.then(WatchFiles::default);
+    visited: &mut Visited<'_>,
+) -> Result<Resolved, String> {
     let bytes = visited.read_file(path)?;
     if bytecode::is_bytecode(&bytes) {
         return Err("native compilation needs source, not an Astra bytecode artifact".into());
     }
     let source = source_utf8(path, bytes)?;
     let src = configured(&source, path.display(), target)?;
-    let program = collect_configured(path, &src, &mut visited)?;
-    Ok((program, visited.watched))
+    collect_configured(path, &src, visited)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -509,6 +530,21 @@ fn collect(
         {
             // item imports with a simple module (not path/url, not "./x.rs")
             let module = module.trim_matches('"').trim_matches('\'');
+            if visited.source_trace.is_some()
+                && Path::new(module)
+                    .components()
+                    .next()
+                    .is_some_and(|component| {
+                        matches!(
+                            component,
+                            std::path::Component::Prefix(_) | std::path::Component::RootDir
+                        )
+                    })
+            {
+                return Err(format!(
+                    "native source lock requires a relative import path: {module:?}"
+                ));
+            }
 
             // `import("file.mika")` — merge that source file (dynamic file import).
             if matches!(kind, ImportKind::File) {
@@ -540,6 +576,12 @@ fn collect(
             // An explicit crate directory wins over a same-stem standalone
             // file. A bare module or `./foo.rs` never selects a Cargo package.
             if let Some(manifest) = cargo_manifest(base, module, visited) {
+                if visited.source_trace.is_some() {
+                    return Err(
+                        "Rust and WebAssembly imports are not supported by the native backend"
+                            .into(),
+                    );
+                }
                 let Some(acc) = rs_imports.as_deref_mut() else {
                     return Ok(Some(LoadOutcome::NeedsCforge {
                         module: module.to_string(),
@@ -585,6 +627,12 @@ fn collect(
             let rs_candidate = sibling(base, module, "rs");
             if let Some(rs) = &rs_candidate {
                 if visited.is_file(rs) {
+                    if visited.source_trace.is_some() {
+                        return Err(
+                            "Rust and WebAssembly imports are not supported by the native backend"
+                                .into(),
+                        );
+                    }
                     // In wasm mode, collect the Rust import (the caller compiles
                     // it to wasm — wrapping plain `pub fn` when needed).
                     match (rs_imports.as_deref_mut(), kind) {

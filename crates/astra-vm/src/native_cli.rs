@@ -2,12 +2,37 @@
 #![forbid(unsafe_code)]
 
 use crate::native::{self, Target};
+use crate::native_lock::{self, Manifest, SourceTrace};
 use mikasa_syntax::config::ConfigTarget;
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const TARGETS: [&str; 2] = ["linux-x86_64", "windows-x86_64"];
+
+#[derive(Clone, Copy)]
+pub struct SourceLockOptions<'a> {
+    /// Project config root when present, otherwise the entry file directory.
+    pub root: Option<&'a Path>,
+    /// Override the target-specific lockfile path, relative to the caller.
+    pub path: Option<&'a Path>,
+}
+
+impl SourceLockOptions<'_> {
+    fn location<'a>(&'a self, source: &'a Path, target: Target) -> (&'a Path, PathBuf) {
+        let root = self.root.unwrap_or_else(|| {
+            source
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+        });
+        let path = self.path.map_or_else(
+            || native_lock::default_path(root, target),
+            Path::to_path_buf,
+        );
+        (root, path)
+    }
+}
 
 pub(crate) fn target(name: Option<&str>) -> Result<Target, String> {
     match name {
@@ -33,28 +58,98 @@ pub(crate) fn config(file: &Path, target: Target) -> Result<ConfigTarget<'static
     })
 }
 
-fn artifact(file: &Path, target: Target) -> Result<Vec<u8>, String> {
+fn artifact(
+    file: &Path,
+    target: Target,
+    trace: Option<SourceTrace>,
+) -> Result<(Vec<u8>, Option<Manifest>), String> {
     let config = config(file, target)?;
-    let resolved = crate::loader::resolve_native_source(file, config)?;
+    let (resolved, manifest) = match trace {
+        Some(trace) => {
+            let (resolved, trace) =
+                crate::loader::resolve_locked_native_source(file, config, trace)?;
+            (resolved, Some(trace.finish(target)?))
+        }
+        None => (crate::loader::resolve_native_source(file, config)?, None),
+    };
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
-    native::compile_owned(resolved.program, target)
+    native::compile_owned(resolved.program, target).map(|bytes| (bytes, manifest))
+}
+
+fn verify(
+    file: &Path,
+    target: Target,
+    lock: Option<SourceLockOptions<'_>>,
+) -> Result<Vec<u8>, String> {
+    let trace = lock
+        .map(|lock| {
+            let (root, path) = lock.location(file, target);
+            SourceTrace::new(root, Some(Manifest::read(&path, target)?))
+        })
+        .transpose()?;
+    artifact(file, target, trace).map(|(bytes, _)| bytes)
+}
+
+/// Snapshot all inputs to a checked native build without writing an executable.
+pub fn write_lock(
+    file: &Path,
+    name: Option<&str>,
+    lock: SourceLockOptions<'_>,
+    update: bool,
+) -> Result<PathBuf, String> {
+    let target = target(name)?;
+    let (root, path) = lock.location(file, target);
+    let trace = SourceTrace::new(root, None)?;
+    let (_, manifest) = artifact(file, target, Some(trace))?;
+    manifest
+        .expect("native lock requested a trace")
+        .write(&path, target, update)?;
+    Ok(path)
 }
 
 pub fn check(file: &Path, name: Option<&str>) -> Result<(), String> {
-    artifact(file, target(name)?).map(|_| ())
+    check_with_lock(file, name, None)
+}
+
+pub fn check_with_lock(
+    file: &Path,
+    name: Option<&str>,
+    lock: Option<SourceLockOptions<'_>>,
+) -> Result<(), String> {
+    verify(file, target(name)?, lock).map(|_| ())
 }
 
 pub fn build(file: &Path, output: Option<&Path>, name: Option<&str>) -> Result<PathBuf, String> {
+    build_with_config(file, output, name, None, None)
+}
+
+pub fn build_with_config(
+    file: &Path,
+    output: Option<&Path>,
+    name: Option<&str>,
+    configured_output: Option<&Path>,
+    lock: Option<SourceLockOptions<'_>>,
+) -> Result<PathBuf, String> {
     let target = target(name)?;
-    let out = output
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| match target {
-            Target::LinuxX64 => file.with_extension("native"),
-            Target::WindowsX64 => file.with_extension("exe"),
-        });
-    let bytes = artifact(file, target)?;
+    let bytes = verify(file, target, lock)?;
+    let file_name = file.with_extension(match target {
+        Target::LinuxX64 => "native",
+        Target::WindowsX64 => "exe",
+    });
+    let out = match (output, configured_output) {
+        (Some(output), _) => output.to_path_buf(),
+        (None, Some(dir)) => {
+            let name = file_name
+                .file_name()
+                .ok_or("could not derive output file name")?;
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("could not create output directory {}: {e}", dir.display()))?;
+            dir.join(name)
+        }
+        (None, None) => file_name,
+    };
     if out == file || (out.exists() && out.canonicalize().ok() == file.canonicalize().ok()) {
         return Err("refusing to overwrite the input source".into());
     }

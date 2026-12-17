@@ -18,10 +18,10 @@ use astra_vm::interp::Interpreter;
 use astra_vm::project_config::{discover, ProjectConfig};
 use astra_vm::test_services::TestServices;
 use astra_vm::{loader, native_cli};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+mod astra_tools;
 #[path = "astra_commands/fs_tools.rs"]
 mod fs_tools;
-mod astra_tools;
 
 #[derive(Parser)]
 #[command(
@@ -31,6 +31,28 @@ mod astra_tools;
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(Args)]
+struct LockedBuild {
+    /// Require unchanged inputs from the target's native source lock.
+    #[arg(long)]
+    locked: bool,
+    /// Override the default astra.<target>.lock path.
+    #[arg(long, requires = "locked", value_name = "FILE")]
+    lockfile: Option<PathBuf>,
+}
+
+impl LockedBuild {
+    fn options<'a>(
+        &'a self,
+        project: &'a ProjectInput,
+    ) -> Option<native_cli::SourceLockOptions<'a>> {
+        self.locked.then_some(native_cli::SourceLockOptions {
+            root: project.config.as_ref().map(|config| config.root.as_path()),
+            path: self.lockfile.as_deref(),
+        })
+    }
 }
 
 #[derive(Subcommand)]
@@ -103,6 +125,8 @@ enum Cmd {
         /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
+        #[command(flatten)]
+        lock: LockedBuild,
     },
     /// Build a standalone executable. Short for 'astra build --native'.
     Native {
@@ -111,6 +135,22 @@ enum Cmd {
         /// Output executable path.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Native target (defaults to configuration or host).
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
+        target: Option<String>,
+        #[command(flatten)]
+        lock: LockedBuild,
+    },
+    /// Record exact project-local inputs for a direct native build.
+    Lock {
+        /// Source file (defaults to the configured entry or main.mika).
+        file: Option<PathBuf>,
+        /// Lockfile path (default: astra.<target>.lock in the project root).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Update an existing lock for the same target.
+        #[arg(long)]
+        update: bool,
         /// Native target (defaults to configuration or host).
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
@@ -130,6 +170,8 @@ enum Cmd {
         /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
+        #[command(flatten)]
+        lock: LockedBuild,
     },
 }
 
@@ -333,8 +375,9 @@ fn main() -> ExitCode {
             file,
             output,
             native: false,
+            lock,
             ..
-        } => with_project(file, |p| {
+        } if !lock.locked => with_project(file, |p| {
             match p.output(output, astra_vm::source_ext::ARTIFACT) {
                 Ok(output) => build(&p.file, output.as_deref()),
                 Err(error) => {
@@ -348,40 +391,69 @@ fn main() -> ExitCode {
             output,
             native: true,
             target,
+            lock,
         }
         | Cmd::Native {
             file,
             output,
             target,
+            lock,
         } => with_project(file, |p| {
-            let target = p.native_target(target.as_deref());
-            let extension = match target {
-                Some("windows-x86_64") => "exe",
-                None if cfg!(windows) => "exe",
-                _ => "native",
-            };
-            report_native(p.output(output, extension).and_then(|output| {
-                native_cli::build(&p.file, output.as_deref(), target)
-                    .map(|out| println!("compiled: {}", out.display()))
-            }))
+            report_native(
+                native_cli::build_with_config(
+                    &p.file,
+                    output.as_deref(),
+                    p.native_target(target.as_deref()),
+                    p.config
+                        .as_ref()
+                        .and_then(|config| config.output_dir.as_deref()),
+                    lock.options(&p),
+                )
+                .map(|out| println!("compiled: {}", out.display())),
+            )
+        }),
+        Cmd::Lock {
+            file,
+            output,
+            update,
+            target,
+        } => with_project(file, |p| {
+            report_native(
+                native_cli::write_lock(
+                    &p.file,
+                    p.native_target(target.as_deref()),
+                    native_cli::SourceLockOptions {
+                        root: p.config.as_ref().map(|config| config.root.as_path()),
+                        path: output.as_deref(),
+                    },
+                    update,
+                )
+                .map(|out| println!("locked: {}", out.display())),
+            )
         }),
         Cmd::Check {
             file,
             no_miri,
             native: false,
+            lock,
             ..
-        } => with_project(file, |p| check(&p.file, no_miri)),
+        } if !lock.locked => with_project(file, |p| check(&p.file, no_miri)),
         Cmd::Check {
             file,
             native: true,
             target,
+            lock,
             ..
         } => with_project(file, |p| {
-            report_native(native_cli::check(
+            report_native(native_cli::check_with_lock(
                 &p.file,
                 p.native_target(target.as_deref()),
+                lock.options(&p),
             ))
         }),
+        Cmd::Build { .. } | Cmd::Check { .. } => {
+            report_native(Err("--locked requires --native".into()))
+        }
         Cmd::Targets => {
             print_targets();
             ExitCode::SUCCESS

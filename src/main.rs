@@ -226,8 +226,26 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .help("Emit a standalone native executable instead of .ast bytecode"))
                 .arg(Arg::new("target").long("target").requires("native")
                     .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS)))
+                .arg(Arg::new("locked").long("locked").requires("native")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Require unchanged inputs from the native source lock"))
+                .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE")
+                    .value_parser(clap::value_parser!(std::path::PathBuf))
+                    .help("Override the default astra.<target>.lock path"))
                 .arg(Arg::new("output").short('o').long("output").value_name("FILE")
                     .value_parser(clap::value_parser!(std::path::PathBuf))))
+            .subcommand(ClapCommand::new("lock")
+                .about("Record exact project-local inputs for a direct native build")
+                .arg(Arg::new("input").value_name("FILE").index(1)
+                    .help("Source file (default: configured entry or main.mika)"))
+                .arg(Arg::new("target").long("target").value_name("TARGET")
+                    .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS))
+                    .help("Native target (default: configuration or host)"))
+                .arg(Arg::new("output").short('o').long("output").value_name("FILE")
+                    .value_parser(clap::value_parser!(std::path::PathBuf))
+                    .help("Lockfile path (default: astra.<target>.lock)"))
+                .arg(Arg::new("update").long("update").action(clap::ArgAction::SetTrue)
+                    .help("Update an existing lock for the same target")))
         )
         .subcommand(ClapCommand::new("update")
             .visible_alias("upgrade")
@@ -582,35 +600,52 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
         return run_vm(sub, &input, None, program_args(args));
     }
 
-    let native = args.get_flag("native");
     let configured = project.config.as_ref();
     let target = args
         .get_one::<String>("target")
         .map(String::as_str)
         .or_else(|| configured.and_then(|cfg| cfg.native_target.as_deref()));
-    let output = args
+    let explicit_output = args
         .get_one::<path::PathBuf>("output")
-        .map(|out| project.invocation_path(out))
-        .or_else(|| {
-            let dir = configured?.output_dir.as_ref()?;
-            let name = input.file_name()?;
-            fs::create_dir_all(dir).unwrap_or_else(|e| {
-                fail(format!(
-                    "cannot create output directory {}: {e}",
-                    dir.display()
-                ))
+        .map(|out| project.invocation_path(out));
+    if sub == "lock" {
+        let options = astra_vm::native_cli::SourceLockOptions {
+            root: project.root(),
+            path: explicit_output.as_deref(),
+        };
+        return match astra_vm::native_cli::write_lock(
+            &input,
+            target,
+            options,
+            args.get_flag("update"),
+        ) {
+            Ok(out) => {
+                println!("locked: {}", out.display());
+                0
+            }
+            Err(err) => {
+                eprintln!("mikasa vm lock: {err}");
+                1
+            }
+        };
+    }
+    if args.get_flag("native") {
+        let lockfile = args
+            .get_one::<path::PathBuf>("lockfile")
+            .map(|path| project.invocation_path(path));
+        let lock = args
+            .get_flag("locked")
+            .then_some(astra_vm::native_cli::SourceLockOptions {
+                root: project.root(),
+                path: lockfile.as_deref(),
             });
-            let ext = if !native {
-                mikasa_syntax::ext::ARTIFACT
-            } else if target == Some("windows-x86_64") || (target.is_none() && cfg!(windows)) {
-                "exe"
-            } else {
-                "native"
-            };
-            Some(dir.join(name).with_extension(ext))
-        });
-    if native {
-        match astra_vm::native_cli::build(&input, output.as_deref(), target) {
+        match astra_vm::native_cli::build_with_config(
+            &input,
+            explicit_output.as_deref(),
+            target,
+            configured.and_then(|cfg| cfg.output_dir.as_deref()),
+            lock,
+        ) {
             Ok(out) => {
                 println!("compiled: {}", out.display());
                 0
@@ -621,6 +656,17 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
             }
         }
     } else {
+        let output = explicit_output.or_else(|| {
+            let dir = configured?.output_dir.as_ref()?;
+            let name = input.file_name()?;
+            fs::create_dir_all(dir).unwrap_or_else(|e| {
+                fail(format!(
+                    "cannot create output directory {}: {e}",
+                    dir.display()
+                ))
+            });
+            Some(dir.join(name).with_extension(mikasa_syntax::ext::ARTIFACT))
+        });
         run_vm(sub, &input, output.as_deref(), Vec::new())
     }
 }

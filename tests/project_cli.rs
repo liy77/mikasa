@@ -214,6 +214,63 @@ func main() { println(42); }
 }
 
 #[test]
+fn vm_native_lock_uses_the_same_project_defaults_and_never_needs_cargo() {
+    let f = Fixture::new();
+    f.put(
+        "mikasa.toml",
+        "[project]\nentry='src/app.mika'\n[build]\noutput_dir='native dist'\n[astra]\nnative_target='linux-x86_64'\n",
+    );
+    f.put(
+        "src/app.mika",
+        "import(\"lib.mika\")\nfunc main() { println(answer()); }",
+    );
+    f.put("src/lib.mika", "func int answer() { return 42; }");
+    let lock = "astra.linux-x86_64.lock";
+
+    let missing = failure(f.command("src", false, &["vm", "build", "--native", "--locked"]));
+    assert!(missing.contains(lock), "{missing}");
+    assert!(!f.0.join("native dist").exists());
+
+    stdout(f.command("src", false, &["vm", "lock"]));
+    assert!(f.get(lock).contains("\"path\": \"src/lib.mika\""));
+    assert!(!f.0.join("native dist").exists());
+
+    f.put("src/lib.mika", "func int answer() { return 23; }");
+    let changed = failure(f.command("src", false, &["vm", "build", "--native", "--locked"]));
+    assert!(
+        changed.contains("contents changed") && changed.contains("src/lib.mika"),
+        "{changed}"
+    );
+    assert!(!f.0.join("native dist").exists());
+    stdout(f.command("src", false, &["vm", "lock", "--update"]));
+    stdout(f.command("src", false, &["vm", "build", "--native", "--locked"]));
+    assert!(fs::read(f.0.join("native dist/app.native"))
+        .unwrap()
+        .starts_with(b"\x7fELF"));
+
+    stdout(f.command("src", false, &["vm", "lock", "-o", "named.lock"]));
+    assert_eq!(f.get("src/named.lock"), f.get(lock));
+    stdout(f.command(
+        "src",
+        false,
+        &[
+            "vm",
+            "build",
+            "--native",
+            "--locked",
+            "--lockfile",
+            "named.lock",
+            "-o",
+            "app",
+        ],
+    ));
+    assert_eq!(
+        fs::read(f.0.join("src/app")).unwrap(),
+        fs::read(f.0.join("native dist/app.native")).unwrap()
+    );
+}
+
+#[test]
 fn fast_check_reads_cargo_settings_from_configured_output_and_never_writes() {
     let f = Fixture::new();
     f.put(

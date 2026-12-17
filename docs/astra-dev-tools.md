@@ -16,6 +16,11 @@ não é link incremental. Use `--once` para uma checagem que termina com código
 de status de sucesso/erro e `--interval-ms` para ajustar a frequência do
 monitoramento.
 
+## Builds reproduzíveis em CI
+
+Para conferir a integridade dos fontes e reproduzir executáveis do AOT em CI,
+use [`astra lock` e `astra native --locked`](astra-native-lock.md).
+
 ## Arquivos e relógio de teste
 
 ```sh

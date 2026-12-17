@@ -28,6 +28,7 @@ toolchain. Os comandos de inspeção não instalam dependências.
 | Verificar as fontes sem invocar Cargo | `mikasa check` |
 | Gerar um artefato portátil `.ast` | `astra build` |
 | Gerar um executável do subconjunto nativo | `astra native` |
+| Travar as fontes de um build nativo para usar em CI | [`astra lock` e `astra native --locked`](astra-native-lock.md) |
 | Revalidar o subconjunto nativo ao salvar | `astra watch` |
 | Rodar um programa de teste na VM | `astra test` |
 

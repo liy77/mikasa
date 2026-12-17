@@ -12,6 +12,7 @@ pub mod jit;
 pub mod loader;
 pub mod native;
 pub mod native_cli;
+mod native_lock;
 pub mod native_contract;
 pub mod project_config;
 pub mod reflect;
