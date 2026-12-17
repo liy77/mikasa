@@ -713,7 +713,6 @@ impl<'ast> Compiler<'ast> {
         };
         let owner = self.frame.local(receiver)?;
         let (result, second, third) = op.signature(Some(owner.ty))?;
-        let entry = self.rt.vector_op(&mut self.code, op);
         // Do not retain a raw address across evaluation of arbitrary source
         // expressions. The owner is a plain lexical place; only read its
         // current address once all explicit arguments have been evaluated.
@@ -731,6 +730,7 @@ impl<'ast> Compiler<'ast> {
             self.code.load(owner.slot);
             self.code.store_argument(base);
             self.code.arguments(base);
+            let entry = self.rt.vector_op(&mut self.code, op);
             self.code.call(entry);
             self.frame.restore(scope);
         } else {
@@ -740,7 +740,14 @@ impl<'ast> Compiler<'ast> {
                 self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
             }
             self.code.load(owner.slot);
-            self.code.call(entry);
+            if op == VecOp::Get && !self.frame.loops.is_empty() {
+                // A checked read in a loop is small enough to inline. The
+                // exact same null/index tests branch to the ordinary fault.
+                self.rt.vector_get(&mut self.code);
+            } else {
+                let entry = self.rt.vector_op(&mut self.code, op);
+                self.code.call(entry);
+            }
         }
         Ok(result)
     }

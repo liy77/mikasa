@@ -101,10 +101,7 @@ impl Heap {
                     c.boolean(Cond::Equal);
                 }
                 VecOp::Push => self.emit_push(c, rt),
-                VecOp::Get => {
-                    self.check_index(c);
-                    c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]); // mov rax,[rax+rcx*8+DATA]
-                }
+                VecOp::Get => self.emit_get(c),
                 VecOp::Set => {
                     // The three-argument ABI passes a descending stack pack.
                     load_three(c);
@@ -262,6 +259,11 @@ impl Heap {
         c.emit(&[0x4c, 0x8b, 0x4c, 0xd0, DATA]); // r9 = last
         c.emit(&[0x4c, 0x89, 0x4c, 0xc8, DATA]); // selected slot = last
         c.emit(&[0x48, 0x89, 0x10, 0x4c, 0x89, 0xc0]); // len--; rax = removed
+    }
+
+    pub(super) fn emit_get(&self, c: &mut Code) {
+        self.check_index(c);
+        c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]); // mov rax,[rax+rcx*8+DATA]
     }
 
     fn check_index(&self, c: &mut Code) {

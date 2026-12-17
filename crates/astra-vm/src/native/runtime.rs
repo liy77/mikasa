@@ -48,6 +48,10 @@ impl Runtime {
         self.vectors.get_or_insert_with(|| Heap::new(c)).op(c, op)
     }
 
+    pub fn vector_get(&mut self, c: &mut Code) {
+        self.vectors.get_or_insert_with(|| Heap::new(c)).emit_get(c);
+    }
+
     pub fn vector_data(&self) -> Option<Label> {
         self.vectors.as_ref().and_then(Heap::data)
     }

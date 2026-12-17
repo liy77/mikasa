@@ -422,3 +422,52 @@ fn borrowed_parameter_calls_match_rustc_where_they_have_the_same_shape() {
         }
     }
 }
+
+#[test]
+fn inline_vector_read_in_loops_keeps_bounds_and_argument_order() {
+    let dir = Scratch::new();
+    let ok = dir.put(
+        "inline-get.mika",
+        r#"func int key() { println(9); return 0 }
+func main() {
+    mut xs: Vec<int> = []
+    for i in 0..2 {
+        xs.push(40 + i)
+        println(xs[key()])
+    }
+}"#,
+    );
+    success(&dir.astra("build", &ok, &[]));
+    let out = Command::new(ok.with_extension("native"))
+        .env_clear()
+        .output()
+        .unwrap();
+    success(&out);
+    assert_eq!(out.stdout, b"9\n40\n9\n40\n");
+
+    for (name, setup, index) in [
+        ("empty", "", 0),
+        ("negative", "xs.push(42)", -1),
+        ("past-end", "xs.push(42)", 1),
+    ] {
+        let bad = dir.put(
+            &format!("{name}.mika"),
+            &format!(
+                r#"func int bad_index() {{ return {index} }}
+func main() {{
+    mut xs: Vec<int> = []
+    {setup}
+    for i in 0..1 {{
+        println(xs[bad_index()])
+    }}
+}}"#
+            ),
+        );
+        success(&dir.astra("build", &bad, &[]));
+        let exe = bad.with_extension("native");
+        let out = Command::new(exe).env_clear().output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("vector index out of bounds"));
+    }
+}
