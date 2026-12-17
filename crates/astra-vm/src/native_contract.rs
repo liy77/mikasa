@@ -20,6 +20,7 @@ mod named_adt;
 pub(crate) mod owned_heap;
 mod reference_calls;
 mod resource_drop;
+mod result;
 mod tuple_vector;
 use liveness::{Liveness, Point};
 
@@ -234,6 +235,7 @@ pub(crate) fn prepare_with_cache(
         return Err(error(e.span, &e.message));
     }
     crate::generics::expand(&mut program)?;
+    let checked_results = result::lower(&mut program)?;
     resource_drop::lower(&mut program)?;
     let named_adts = named_adt::lower(&mut program)?;
     let heap = owned_heap::lower(&mut program)?;
@@ -391,7 +393,7 @@ pub(crate) fn prepare_with_cache(
             work.extend(parents);
         }
     }
-    if named_adts {
+    if named_adts || checked_results {
         let layout = crate::native_ir::Layout::new(&program)?;
         crate::native_ir::typed::Program::check(&layout)?;
     }

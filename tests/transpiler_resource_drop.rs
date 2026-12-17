@@ -24,6 +24,15 @@ fn success(output: Output) -> Vec<u8> {
 
 #[test]
 fn rust_transpiled_drop_matches_the_checked_vm() {
+    rust_parity(include_str!("../examples/mikasa/resource-drop.mika"));
+}
+
+#[test]
+fn rust_transpiled_result_matches_the_checked_vm() {
+    rust_parity(include_str!("../examples/mikasa/result-propagation.mika"));
+}
+
+fn rust_parity(source: &str) {
     let dir = Fixture(
         (0..100)
             .find_map(|i| {
@@ -43,7 +52,6 @@ fn rust_transpiled_drop_matches_the_checked_vm() {
     )
     .unwrap();
 
-    let source = include_str!("../examples/mikasa/resource-drop.mika");
     fs::write(dir.0.join("main.mika"), source).unwrap();
     let tool = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_mikasa"));

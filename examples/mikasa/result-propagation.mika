@@ -1,0 +1,28 @@
+struct Trace { id: int }
+impl Drop for Trace {
+    func void drop(&mut self) { println("drop {}", self.id) }
+}
+func Result<int,int> leaf(n: int) {
+    if n < 0 { return Err(n) }
+    return Ok(n + 1)
+}
+func Result<bool,int> visit(n: int) {
+    outer = Trace { id: 1 }
+    {
+        inner = Trace { id: 2 }
+        owned: Vec<int> = [n, n]
+        value = leaf(owned[0])?;
+        println("after {}", value)
+        return Ok(value == 42)
+    }
+}
+func int code(n: int) {
+    return match visit(n) {
+        Ok(good) => if good { 42 } else { 0 },
+        Err(reason) => reason
+    }
+}
+func main() {
+    println(code(41))
+    println(code(-777))
+}

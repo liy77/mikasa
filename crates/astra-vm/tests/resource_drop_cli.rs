@@ -159,3 +159,49 @@ fn moves_escapes_double_drop_and_implicit_capabilities_fail_closed() {
         "func void drop(&mut self)",
     );
 }
+
+#[test]
+fn result_propagation_exits_once_with_payload_and_lexical_cleanup() {
+    let dir = Project::new();
+    let source = include_str!("../../../examples/mikasa/result-propagation.mika");
+    dir.put(source);
+    let expected = b"after 42\ndrop 2\ndrop 1\n42\ndrop 2\ndrop 1\n-777\n";
+    ok(dir.cli(&["run", "--owned", "main.mika"]), expected);
+    #[cfg(feature = "jit")]
+    ok(
+        dir.cli(&["jit", "main.mika", "--repeat", "2"]),
+        &expected.repeat(2),
+    );
+    let exe = if cfg!(windows) {
+        "result.exe"
+    } else {
+        "result"
+    };
+    let built = dir.cli(&["native", "main.mika", "-o", exe]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    ok(Command::new(dir.0.join(exe)).output().unwrap(), expected);
+    for (bad, msg) in [
+        (source.replace("Err(n)", "Err(true)"), "requires Int"),
+        (
+            source.replace("Result<bool,int>", "Result<bool,bool>"),
+            "same error type",
+        ),
+        (
+            source.replace("Err(reason) => reason", "Ok(_) => 4"),
+            "one unguarded arm",
+        ),
+        (source.replace("Err(n)", "[1,n]"), "expected Ok(payload)"),
+        (
+            source.replace("value = leaf(owned[0])?", "value = n?"),
+            "? requires a typed Result",
+        ),
+    ] {
+        dir.put(&bad);
+        fail(dir.cli(&["run", "--owned", "main.mika"]), msg);
+        fail(dir.cli(&["check", "--native", "main.mika"]), msg);
+    }
+}
