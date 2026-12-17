@@ -87,7 +87,17 @@ mod run {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let result = Command::new(file).env("PATH", "").output().unwrap();
+        let mut retries = 0;
+        let result = loop {
+            let output = Command::new(&file).env("PATH", "").output();
+            if retries == 10
+                || !matches!(&output, Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy)
+            {
+                break output.unwrap();
+            }
+            retries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
         fs::remove_dir_all(dir).unwrap();
         result
     }
