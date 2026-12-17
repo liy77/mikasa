@@ -1157,6 +1157,25 @@ mod tests {
     }
 
     #[test]
+    fn borrowed_slice_header_accepts_prefix_and_arrow() {
+        for header in [
+            "func<'a> &'a [int] middle(src: &'a Vec<int>)",
+            "func<'a> middle(src: &'a Vec<int>) -> &'a [int]",
+        ] {
+            let p = parse_program(&format!("{header} {{ return &src[1..3] }}"));
+            assert!(p.errors.is_empty(), "{:?}", p.errors);
+            let [Item::GenericFunction {
+                name, return_type, ..
+            }] = p.items.as_slice()
+            else {
+                panic!("expected one function for {header}: {:?}", p.items);
+            };
+            assert_eq!(name, "middle");
+            assert_eq!(return_type, &Some(expr::type_from_source("&'a [int]")));
+        }
+    }
+
+    #[test]
     fn function_body_can_start_on_next_line() {
         for header in ["func int answer()", "func answer() -> int"] {
             let p = parse_program(&format!("{header}\r\n\r\n{{\r\n  return 42\r\n}}"));

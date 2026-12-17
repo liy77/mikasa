@@ -46,6 +46,32 @@ fn slice_projection_matches_checked_backends_and_owned_artifact() {
     check_backends(SOURCE, EXPECTED);
 }
 
+#[test]
+fn legacy_slice_return_spelling_still_works() {
+    let old = SOURCE.replace(
+        "func<'a> &'a [int] middle(src: &'a Vec<int>, lo: usize, hi: usize)",
+        "func<'a> middle(src: &'a Vec<int>, lo: usize, hi: usize) -> &'a [int]",
+    );
+    assert_ne!(old, SOURCE);
+    let out = Project::new(&old).run(&["run", "--owned", "main.mika"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, EXPECTED);
+}
+
+#[test]
+fn prefix_slice_cannot_escape_a_local_vector() {
+    let source = "func<'a> &'a [int] bad(v: &'a Vec<int>) { local: Vec<int> = [2]; return &local[0..1] }\nfunc main() {}";
+    let out =
+        Project::new(source).run(&["check", "--native", "--target", "linux-x86_64", "main.mika"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        error.contains("input") || error.contains("parameter"),
+        "{error}"
+    );
+    assert!(!error.contains("expected function name"), "{error}");
+}
+
 fn check_backends(source: &str, expected: &[u8]) {
     let p = Project::new(source);
     let owned = p.run(&["run", "--owned", "main.mika"]);

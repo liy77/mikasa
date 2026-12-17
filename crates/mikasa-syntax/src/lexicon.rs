@@ -75,6 +75,8 @@ pub fn convert_type(value: &str) -> String {
         } else {
             format!("&{lifetime}{separator}{}", convert_type(referent))
         }
+    } else if base.starts_with('[') && base.ends_with(']') && !base.contains(';') {
+        format!("[{}]", convert_type(base[1..base.len() - 1].trim()))
     } else if base.starts_with('(') && base.ends_with(')') {
         // Tuple type — recursively convert each element.
         let inner = &base[1..base.len() - 1];

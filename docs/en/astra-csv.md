@@ -26,7 +26,7 @@ func IO<void> main() {
 }
 ```
 
-The signature of `csv_rewrite` is `(maximum: IntRange<4,786432>, report: bool) -> IO<IntRange<0,2>>`. It rewrites the active native input to stdout and returns 0, 1 or 2 for success, syntax error or size error respectively. `report` controls stderr diagnostics. The compiler checks the refined bound and rejects calls from a `Pure<T>` function. The limit applies to the **normalized** record, including quotes and CRLF. The CLI uses the maximum of 768 KiB; this does not limit the number of records. Input is read in 64 KiB blocks; the native buffer totals 1 MiB. Do not share this byte buffer with a concurrent operation. Neither the VM nor the Rust transpiler loads the module.
+The signature of `csv_rewrite` is `func IO<IntRange<0,2>> csv_rewrite(maximum: IntRange<4,786432>, report: bool)`. It rewrites the active native input to stdout and returns 0, 1 or 2 for success, syntax error or size error respectively. `report` controls stderr diagnostics. The compiler checks the refined bound and rejects calls from a `Pure<T>` function. The limit applies to the **normalized** record, including quotes and CRLF. The CLI uses the maximum of 768 KiB; this does not limit the number of records. Input is read in 64 KiB blocks; the native buffer totals 1 MiB. Do not share this byte buffer with a concurrent operation. Neither the VM nor the Rust transpiler loads the module.
 
 ## Validation and measurement
 

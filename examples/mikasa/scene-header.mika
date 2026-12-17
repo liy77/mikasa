@@ -22,7 +22,7 @@ func int score(event: SceneEvent) {
     }
 }
 
-func<'a> bonus(data: &'a Vec<int>, start: usize, end: usize) -> &'a [int] {
+func<'a> &'a [int] bonus(data: &'a Vec<int>, start: usize, end: usize) {
     return &data[start..end]
 }
 

@@ -21,7 +21,7 @@ func main() {
 ```sh
 astra native main.mika -o ./demo
 ./demo                     # 8 42 2
-astra jit main.mika        # requer Astra instalado com o recurso JIT
+astra jit main.mika
 astra run --owned main.mika
 mikasa vm run --owned main.mika
 ```
@@ -40,13 +40,13 @@ mikasa vm run --owned main.mika
   auxiliares, `return` entrega a alocação ao chamador; os outros vetores
   saem de escopo normalmente. A função `main` não recebe nem retorna vetores.
 - `&Vec<int>` e `&Vec<bool>` podem atravessar funções para leitura, sem
-  copiar dados nem transferir a alocação. Não há `&mut Vec<T>` em
-  assinaturas neste subconjunto. Veja [ownership](./astra-ownership.md#emprestar-um-vetor-para-leitura).
+  copiar dados nem transferir a alocação. Para acesso exclusivo, use um parâmetro
+  do tipo `&mut Vec<int>` ou `&mut Vec<bool>`. Veja [ownership](./astra-ownership.md#emprestar-um-vetor-para-leitura).
 - [`clear`, `truncate` e `swap_remove`](./astra-vec-mutations.md) são
   suportados nos vetores homogêneos. Ainda não é todo o `Vec<T>` do Rust.
 
 ```mikasa
-func acrescente(entrada: Vec<int>, valor: int) -> Vec<int> {
+func Vec<int> acrescente(entrada: Vec<int>, valor: int) {
     mut resultado = entrada
     resultado.push(valor)
     return resultado

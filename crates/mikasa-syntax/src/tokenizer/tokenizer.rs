@@ -551,6 +551,20 @@ impl Tokenizer {
 
     fn scan_one(&mut self) -> Consumed {
         let ch = self.current_char();
+        if ch == '&' && self.seen_func {
+            // A prefix slice return is a type, not a borrow expression.
+            static SLICE: Lazy<Regex> = Lazy::new(|| {
+                Regex::new(r"^&[ \t]*(?:'[A-Za-z_][A-Za-z0-9_]*[ \t]*)?\[[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*\]").unwrap()
+            });
+            if let Some(m) = SLICE.find(&self.chunk[self.chunk_column..]) {
+                let value = m.as_str().to_owned();
+                let len = value.len();
+                self.chunk_column += len;
+                self.seen_func = false;
+                self.token(TokenKind::ReturnType, value);
+                return Consumed::Consumed(len as isize);
+            }
+        }
         if ch == '\'' || ch == '_' || ch.is_alphabetic() {
             return self.identifier_token();
         }

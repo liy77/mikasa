@@ -4,7 +4,7 @@ impl Drop for Resource {
         println("drop {} {}", self.id, self.ready)
     }
 }
-func early() -> i64 {
+func i64 early() {
     outer = Resource { id: 10, ready: true }
     if outer.ready {
         inner = Resource { ready: false, id: 11 }

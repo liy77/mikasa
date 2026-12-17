@@ -4,6 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 
 const docs=new URL('./docs/',import.meta.url);
 const read=url=>readFileSync(url,'utf8');
+const arrowDeclaration = /\bfunc(?:<[^>\n]+>)?\s+[A-Za-z_]\w*(?:<[^>\n]+>)?\s*\([^\n{}]*\)\s*->/;
 
 test('each English guide links to its Portuguese counterpart and back',()=>{
   const routes=['',...readdirSync(docs,{withFileTypes:true}).filter(d=>d.isDirectory()&&d.name!=='pt-br').map(d=>d.name+'/')];
@@ -33,4 +34,26 @@ test('repository references have two languages and keep runnable examples unchan
     assert.deepEqual(examples(en), examples(reference), 'Changed English example: ' + name);
     assert.deepEqual(examples(pt), examples(reference), 'Changed Portuguese example: ' + name);
   }
+});
+
+test('Mikasa examples document the canonical return type before the name', () => {
+  const scan = root => {
+    for (const entry of readdirSync(root, {withFileTypes: true})) {
+      const file = new URL(entry.name + (entry.isDirectory() ? '/' : ''), root);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'superpowers') scan(file);
+      } else if (/\.(mika|md|html)$/.test(entry.name)) {
+        const text = read(file);
+        const samples = entry.name.endsWith('.mika') ? [text] : [
+          ...[...text.matchAll(/^```(?:mika|mikasa)\b[^\n]*\n([\s\S]*?)^```/gm)].map(m => m[1]),
+          ...[...text.matchAll(/<code data-lang="mikasa">([\s\S]*?)<\/code>/g)]
+            .map(m => m[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')),
+        ];
+        for (const sample of samples) {
+          assert.doesNotMatch(sample, arrowDeclaration, file.pathname);
+        }
+      }
+    }
+  };
+  for (const root of [docs, new URL('../docs/', import.meta.url), new URL('../examples/', import.meta.url)]) scan(root);
 });

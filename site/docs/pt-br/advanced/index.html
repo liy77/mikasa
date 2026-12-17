@@ -66,6 +66,10 @@ func int answer() { return comptime(6 * 7) }</code></pre>
 <pre><code data-lang="mikasa">mut values: Vec&lt;int> = [7, 11]
 values.push(42)
 last = values.pop().unwrap()</code></pre>
+<p>Para retornar uma fatia emprestada de um vetor de entrada, escreva o tempo de vida e o tipo da fatia antes do nome da função. Consulte o <a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-slices.md">guia de fatias verificadas</a> para ver os limites aceitos e como executar o exemplo.</p>
+<pre><code data-lang="mikasa">func&lt;'a&gt; &amp;'a [int] meio(v: &amp;'a Vec&lt;int&gt;, inicio: usize, fim: usize) {
+    return &amp;v[inicio..fim]
+}</code></pre>
 <h2 id="result">Propague erros com ?</h2><p>Em caso de sucesso, o operador extrai o valor. Em caso de falha, retorna o erro original e preserva a limpeza do escopo. O subconjunto aceita cargas inteiras ou booleanas.</p><pre><code data-lang="mikasa">func Result&lt;int, int> positive(n: int) {
     if n > 0 { return Ok(n) }
     return Err(-1)

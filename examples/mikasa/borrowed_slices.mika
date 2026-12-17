@@ -1,5 +1,5 @@
 // A projection may only return a window of the input with the same lifetime.
-func<'a> middle(src: &'a Vec<int>, lo: usize, hi: usize) -> &'a [int] {
+func<'a> &'a [int] middle(src: &'a Vec<int>, lo: usize, hi: usize) {
     return &src[lo..hi]
 }
 

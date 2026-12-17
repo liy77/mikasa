@@ -18,7 +18,7 @@ func main() {
 ```sh
 astra native main.mika -o ./demo
 ./demo                     # 8 42 2
-astra jit main.mika        # requer Astra instalado com o recurso JIT
+astra jit main.mika
 astra run --owned main.mika
 mikasa vm run --owned main.mika
 ```
@@ -29,11 +29,11 @@ mikasa vm run --owned main.mika
 - `v.pop();` discards the last element, if any. To retrieve it, use `v.pop().unwrap()`: an empty vector terminates execution with a diagnostic. The native backend does not yet materialize generic `Option<T>`.
 - Moving a vector to another owner transfers the allocation without copying elements. Use `drop(v)` to free the allocation before scope exit. After a move or drop, the old owner cannot be used.
 - Functions can take and return `Vec<int>` and `Vec<bool>` by value. The former owner loses access. In helper functions, `return` gives the allocation to the caller; other vectors go out of scope normally. The `main` function neither takes nor returns vectors.
-- `&Vec<int>` and `&Vec<bool>` can cross function boundaries for reading, without copying data or transferring the allocation. This subset does not include `&mut Vec<T>` in signatures. See [ownership](astra-ownership.md#borrowing-a-vector-for-reading).
+- `&Vec<int>` and `&Vec<bool>` can cross function boundaries for reading, without copying data or transferring the allocation. For exclusive access, use a parameter of type `&mut Vec<int>` or `&mut Vec<bool>`. See [ownership](astra-ownership.md#borrowing-a-vector-for-reading).
 - Homogeneous vectors support [`clear`, `truncate`, and `swap_remove`](astra-vec-mutations.md), but not Rust's entire `Vec<T>` API.
 
 ```mikasa
-func acrescente(entrada: Vec<int>, valor: int) -> Vec<int> {
+func Vec<int> acrescente(entrada: Vec<int>, valor: int) {
     mut resultado = entrada
     resultado.push(valor)
     return resultado

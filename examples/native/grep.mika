@@ -16,12 +16,12 @@ func usage(status: int) {
     native_exit(status)
 }
 
-func ascii_lower(byte: int) -> int {
+func int ascii_lower(byte: int) {
     if byte >= 65 && byte <= 90 { return byte + 32 }
     return byte
 }
 
-func prefix_length(index: int) -> int {
+func int prefix_length(index: int) {
     return native_byte_get(69632 + index) + native_byte_get(73728 + index) * 256
 }
 
@@ -48,7 +48,7 @@ func prepare_pattern(size: int, ignore_case: bool) {
     }
 }
 
-func search(pattern_size: int, ignore_case: bool, invert: bool) -> int {
+func int search(pattern_size: int, ignore_case: bool, invert: bool) {
     mut selected = false
     mut found = pattern_size == 0
     mut prefix = 0

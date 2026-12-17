@@ -43,7 +43,7 @@ func IO<void> main() {
 ```
 
 A assinatura de `csv_rewrite` é
-`(maximum: IntRange<4,786432>, report: bool) -> IO<IntRange<0,2>>`.
+`func IO<IntRange<0,2>> csv_rewrite(maximum: IntRange<4,786432>, report: bool)`.
 Ele transforma a entrada nativa ativa em stdout e retorna 0, 1 ou 2 (sucesso,
 sintaxe e tamanho, nessa ordem). `report` controla o diagnóstico em stderr.
 O compilador confere o limite refinado e impede a chamada a partir de uma

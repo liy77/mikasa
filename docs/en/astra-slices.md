@@ -9,11 +9,13 @@ Use `parte[i]`, `parte.len()`, or `parte.is_empty()`. The shared borrow prevents
 A projection can return a slice of **one borrowed vector** and take bounds as integer parameters:
 
 ```mikasa
-func<'a> meio(v: &'a Vec<int>, inicio: usize, fim: usize) -> &'a [int] {
+func<'a> &'a [int] meio(v: &'a Vec<int>, inicio: usize, fim: usize) {
     return &v[inicio..fim]
 }
 ```
 
 In this subset the body must consist of that single return, with integer literals or integer parameter names as bounds. Arguments are evaluated exactly once, left to right, even if a parameter occurs twice in the range. The slice must retain the vector's lifetime and element type. Use the result directly in a local declaration, such as `parte = meio(&valores, 1, 3)`. Astra verifies the origin in the body and inserts the projection at the call site. Access still uses the same owner and ordinary borrow and bounds checks. There is no general ABI for returned references.
+
+The signature follows the same order as other Mikasa functions: `func<'a>`, return type `&'a [int]`, then the function name and parameters. To run the example, use `astra run --owned examples/mikasa/borrowed_slices.mika`. The ordinary VM is not the checked slice backend.
 
 Example: [borrowed_slices.mika](../../examples/mikasa/borrowed_slices.mika).

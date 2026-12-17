@@ -94,7 +94,11 @@ func int answer() { return comptime(6 * 7) }</code></pre>
 values.push(42)
 last = values.pop().unwrap()</code></pre>
       <p>Here the push guarantees that pop has a value. Local dynamic integer and boolean vectors work on checked VM, native and JIT, while the transpiler uses Rust’s Vec. A shared slice is a borrowed window, not a new vector: end the borrow before growing its owner. See <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-collections.md">typed collections</a> and <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-slices.md">slice operations and restrictions</a>.</p>
-      <h2 id="result">Propagate a checked error with <code>?</code></h2>
+      <p>To return a slice borrowed from one input vector, put its lifetime and slice type before the function name. See the <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-slices.md">checked slice guide</a> for supported bounds and how to run the example.</p>
+<pre><code data-lang="mikasa">func&lt;'a&gt; &amp;'a [int] meio(v: &amp;'a Vec&lt;int&gt;, inicio: usize, fim: usize) {
+    return &amp;v[inicio..fim]
+}</code></pre>
+<h2 id="result">Propagate a checked error with <code>?</code></h2>
       <pre><code data-lang="mikasa">func Result&lt;int, int> positive(n: int) {
     if n > 0 { return Ok(n) }
     return Err(-1)

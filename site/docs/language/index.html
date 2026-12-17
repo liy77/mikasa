@@ -74,7 +74,7 @@ func main() {
     n = 5
     println("Total: ${sum_to(n)}")
 }</code></pre>
-      <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>, or <code>func name(parameters) -&gt; result_type</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
+      <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
       <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build.</p>
       <h2 id="bindings">Bindings and types</h2>
       <p>Keep the <code>sum_to</code> function above and replace the body of <code>main</code> with these lines. The compiler infers an integer for <code>limit</code> from the literal. A colon lets you write the type explicitly; <code>mut</code> allows later reassignment.</p>

@@ -16,7 +16,7 @@ Não há fatias mutáveis, aninhadas, armazenadas em campos ou em vetores.
 Uma projeção pode retornar uma fatia de **um único vetor emprestado** e receber limites como parâmetros inteiros:
 
 ```mikasa
-func<'a> meio(v: &'a Vec<int>, inicio: usize, fim: usize) -> &'a [int] {
+func<'a> &'a [int] meio(v: &'a Vec<int>, inicio: usize, fim: usize) {
     return &v[inicio..fim]
 }
 ```
@@ -30,5 +30,7 @@ diretamente numa declaração local, como `parte = meio(&valores, 1, 3)`.
 O Astra verifica a origem no corpo e insere a projeção no ponto de chamada.
 O acesso continua usando o mesmo proprietário e as verificações normais
 de empréstimo e índice. Não há uma ABI geral para referências retornadas.
+
+A assinatura segue a mesma ordem das outras funções do Mikasa: `func<'a>`, tipo de retorno `&'a [int]` e então o nome da função com os parâmetros. Para rodar o exemplo, use `astra run --owned examples/mikasa/borrowed_slices.mika`. A VM comum não oferece esse suporte verificado a fatias.
 
 Exemplo: [borrowed_slices.mika](../examples/mikasa/borrowed_slices.mika).
