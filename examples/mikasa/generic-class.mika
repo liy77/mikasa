@@ -1,0 +1,20 @@
+// The Rust transpiler infers A and B in Pair::new.
+class Pair<A, B> {
+    first: A
+    second: B
+
+    Pair(first: A, second: B) {
+        self.first = first
+        self.second = second
+    }
+
+    void replace(mut self, value: B) {
+        self.second = value
+    }
+}
+
+func main() {
+    mut pair = Pair::new(7, "before".to_string())
+    pair.replace("after".to_string())
+    println(pair.second)
+}

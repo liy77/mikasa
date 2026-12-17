@@ -1,0 +1,27 @@
+// Class syntax targets generated Rust. Run with Cargo available: mikasa run examples/mikasa/classes.mika
+class Counter {
+    value: i32
+
+    Counter(initial: i32) {
+        self.value = initial
+    }
+
+    i32 get() {
+        return self.value
+    }
+
+    void add(mut self, amount: i32) {
+        self.value = self.value + amount
+    }
+
+    static Counter zero() {
+        return Counter { value: 0 }
+    }
+}
+
+func main() {
+    mut counter = Counter::new(40)
+    counter.add(2)
+    println(counter.get())
+    println(Counter::zero().get())
+}

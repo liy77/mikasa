@@ -109,3 +109,100 @@ fn reassignment_inside_method_no_shadow() {
         "shadowed let on reassignment: {rust}"
     );
 }
+
+const PAIR: &str = "class Pair<A, B> {
+  first: A
+  second: B
+  Pair(first: A, second: B) {
+    self.first = first
+    self.second = second
+  }
+  void replace(mut self, value: B) {
+    self.second = value
+  }
+}
+";
+
+#[test]
+fn generic_pair_executes_with_owned_noncopy_fields() {
+    let main = r#"func main() {
+    mut p = Pair::new(7, "before".to_string())
+    p.replace("after".to_string())
+    println(p.second)
+}
+"#;
+    let generated = transpile(&format!("{PAIR}{main}"));
+    let dir = std::env::temp_dir().join(format!("mikasa-pair-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("pair.rs");
+    let exe = dir
+        .join("pair-test")
+        .with_extension(std::env::consts::EXE_EXTENSION);
+    let test = r#"#[test] fn exercise() {
+        struct NeitherCloneNorCopy(String);
+        let mut p = Pair::new(NeitherCloneNorCopy(String::from("a")), String::from("b"));
+        p.replace(String::from("c"));
+        assert_eq!((&p.first.0, p.second.as_str()), (&String::from("a"), "c"));
+    }"#;
+    std::fs::write(&src, format!("{generated}\n{test}")).unwrap();
+    let compile = std::process::Command::new("rustc")
+        .arg("--test")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{generated}\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    assert!(std::process::Command::new(&exe).status().unwrap().success());
+    let compile = std::process::Command::new("rustc")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{generated}\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let out = std::process::Command::new(&exe).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "after");
+    let wrong = transpile(&format!(
+        "{PAIR}{}",
+        main.replace("p.replace(\"after\".to_string())", "p.replace(false)")
+    ));
+    std::fs::write(&src, wrong).unwrap();
+    let rejected = std::process::Command::new("rustc")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("mismatched types"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn bounded_member_class_has_specific_diagnostic() {
+    let rust = transpile(&PAIR.replace("Pair<A, B>", "Pair<A: Clone, B>"));
+    assert!(
+        rust.contains("inline class members require plain type parameters"),
+        "{rust}"
+    );
+}
+
+#[test]
+fn generic_class_accepts_multiline_parameters_and_trailing_comma() {
+    let rust = transpile(&PAIR.replace("Pair<A, B> {", "Pair<\n A,\n B,\n>\n{"));
+    assert!(rust.contains("impl<A, B> Pair<A, B>"), "{rust}");
+    assert!(
+        rust.contains("pub fn replace(&mut self, value: B)"),
+        "{rust}"
+    );
+}

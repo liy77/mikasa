@@ -2552,8 +2552,9 @@ impl Parser {
                 return Consumed::consume(0);
             };
 
-            // If this class has generics `<...>`, is a tuple class `class Foo(...)`,
-            // or a unit class `class Foo;`, delegate to `parse_struct_or_class_fields(true)`.
+            let mut generics = String::new();
+            let mut unsupported_header = false;
+            // Tuple/unit and field-only classes retain struct-style lowering.
             if let Some(next_tok) = self.select(self.current + consumed) {
                 let is_generic = next_tok.kind == TokenKind::AngleStart
                     || (next_tok.kind == TokenKind::Operator && next_tok.value == "<");
@@ -2564,7 +2565,51 @@ impl Parser {
                         | TokenKind::Semicolon
                         | TokenKind::Newline
                 );
-                if is_generic || is_tuple_or_unit {
+                if is_generic {
+                    // Only route plain type parameters through the inline-member
+                    // lowerer. Other declarations retain the struct parser.
+                    let mut cursor = consumed + 1;
+                    let mut names = Vec::new();
+                    let mut depth = 1usize;
+                    let mut expect_name = true;
+                    while depth > 0 {
+                        let Some(t) = self.select(self.current + cursor) else {
+                            return self.parse_struct_or_class_fields(true);
+                        };
+                        cursor += 1;
+                        if t.kind == TokenKind::Newline {
+                            continue;
+                        }
+                        match t.value.as_str() {
+                            "<" => {
+                                depth += 1;
+                                unsupported_header = true;
+                            }
+                            ">" => {
+                                depth -= 1;
+                            }
+                            "," if !expect_name => expect_name = true,
+                            _ if expect_name && t.kind == TokenKind::Identifier => {
+                                names.push(t.value.clone());
+                                expect_name = false;
+                            }
+                            _ => unsupported_header = true,
+                        }
+                    }
+                    unsupported_header |= names.is_empty();
+                    while self.select(self.current + cursor).map(|t| t.kind)
+                        == Some(TokenKind::Newline)
+                    {
+                        cursor += 1;
+                    }
+                    if self.select(self.current + cursor).map(|t| t.kind)
+                        != Some(TokenKind::BraceStart)
+                    {
+                        return self.parse_struct_or_class_fields(true);
+                    }
+                    generics = format!("<{}>", names.join(", "));
+                    consumed = cursor;
+                } else if is_tuple_or_unit {
                     return self.parse_struct_or_class_fields(true);
                 }
             }
@@ -2617,6 +2662,12 @@ impl Parser {
                 return self.parse_struct_or_class_fields(true);
             }
 
+            if unsupported_header {
+                self.pending_pub = false;
+                self.append("compile_error!(\"inline class members require plain type parameters, e.g. class Pair<A, B>\");", AppendMode::ForceAppendWithSpace);
+                return Consumed::consume(consumed.try_into().unwrap());
+            }
+
             self.current_class = Some(class_name.clone());
             self.is_inside_class = true;
             self.pending_pub = false;
@@ -2625,7 +2676,7 @@ impl Parser {
             // level (like structs/functions) — not inside main() — so sibling
             // functions can reference the class type. ForceAppend routes to
             // the module stream.
-            let parsed = self.process_class_members(&class_tokens, &class_name);
+            let parsed = self.process_class_members(&class_tokens, &class_name, &generics);
             self.append(&parsed, AppendMode::ForceAppendWithSpace);
 
             // reset
@@ -3084,7 +3135,12 @@ impl Parser {
         false
     }
 
-    fn process_class_members(&mut self, class_tokens: &[Token], class_name: &str) -> String {
+    fn process_class_members(
+        &mut self,
+        class_tokens: &[Token],
+        class_name: &str,
+        generics: &str,
+    ) -> String {
         // Keep newlines so method bodies still get statement boundaries when
         // lowered through the sub-parser. Field/ctor/method-head scans skip
         // them explicitly.
@@ -3248,7 +3304,7 @@ impl Parser {
         } else if want_codable {
             output.push_str("#[derive(Serialize, Deserialize)]\n");
         }
-        output.push_str(&format!("pub struct {} {{\n", class_name));
+        output.push_str(&format!("pub struct {}{} {{\n", class_name, generics));
         for (n, t, w, d) in &rust_fields {
             let storage = if w.is_some() || d.is_some() {
                 format!("__{}", n)
@@ -3260,7 +3316,7 @@ impl Parser {
         output.push_str("}\n\n");
 
         // Build the constructor (only classic `ClassName(...)` at member level)
-        output.push_str(&format!("impl {} {{\n", class_name));
+        output.push_str(&format!("impl{} {}{} {{\n", generics, class_name, generics));
         let mut had_ctor = false;
         if let Some(pos) = inner.iter().enumerate().position(|(idx, t)| {
             t.kind == TokenKind::Identifier
