@@ -10,9 +10,8 @@ impl Drop for Project {
     }
 }
 
-#[test]
-fn named_lifetimes_generate_real_rust_references() {
-    let root = std::env::temp_dir().join(format!("mikasa-named-lifetimes-{}", std::process::id()));
+fn run_rust_case(tag: &str, source: &str, expected_types: &[&str], expected: &str) {
+    let root = std::env::temp_dir().join(format!("mikasa-lifetimes-{tag}-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let project = Project(root);
     fs::write(
@@ -20,11 +19,7 @@ fn named_lifetimes_generate_real_rust_references() {
         "name = 'mikasa_named_lifetimes'\nversion = '0.1.0'\nedition = 2021\n",
     )
     .unwrap();
-    fs::write(
-        project.0.join("main.mika"),
-        include_str!("../examples/mikasa/named_lifetimes.mika"),
-    )
-    .unwrap();
+    fs::write(project.0.join("main.mika"), source).unwrap();
     let emit = Command::new(env!("CARGO_BIN_EXE_mikasa"))
         .args(["build", "main.mika"])
         .current_dir(&project.0)
@@ -35,8 +30,9 @@ fn named_lifetimes_generate_real_rust_references() {
         .unwrap();
     assert!(emit.status.success(), "{emit:?}");
     let generated = fs::read_to_string(project.0.join("dist/rust/src/main.rs")).unwrap();
-    assert!(generated.contains("&'input i64"), "{generated}");
-    assert!(generated.contains("&'slot mut i64"), "{generated}");
+    for ty in expected_types {
+        assert!(generated.contains(ty), "{generated}");
+    }
     let result = Command::new("cargo")
         .args(["run", "--offline", "--quiet"])
         .current_dir(project.0.join("dist/rust"))
@@ -49,6 +45,26 @@ fn named_lifetimes_generate_real_rust_references() {
         String::from_utf8(result.stdout)
             .unwrap()
             .replace("\r\n", "\n"),
-        "42\ntrue\n7\nfalse\n"
+        expected
+    );
+}
+
+#[test]
+fn named_lifetimes_generate_real_rust_references() {
+    run_rust_case(
+        "named",
+        include_str!("../examples/mikasa/named_lifetimes.mika"),
+        &["&'input i64", "&'slot mut i64"],
+        "42\ntrue\n7\nfalse\n",
+    );
+}
+
+#[test]
+fn shared_slice_projection_generates_real_rust_slice() {
+    run_rust_case(
+        "slice",
+        include_str!("../examples/mikasa/borrowed_slices.mika"),
+        &["&'a [i64]"],
+        "20\n30\n2\ntrue\ntrue\n",
     );
 }

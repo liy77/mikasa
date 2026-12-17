@@ -771,6 +771,9 @@ impl<'a> Parser<'a> {
 
             // Range.
             if op == ".." || op == "..=" {
+                if bp_range() < min_bp {
+                    break;
+                }
                 let inclusive = op == "..=";
                 let start = lhs.span;
                 self.bump();

@@ -14,6 +14,7 @@ use super::{
 use std::collections::HashMap;
 
 mod nested;
+mod slices;
 
 pub(crate) const PREFIX: &str = "__astra_vec_";
 const TEMPORARY_PREFIX: &str = "<heap temporary ";
@@ -192,6 +193,7 @@ impl Parameter {
 
 #[derive(Clone, Copy)]
 enum Binding {
+    Slice(usize),
     Scalar,
     Owner(usize),
     Loan(usize),
@@ -218,6 +220,7 @@ struct Loop {
 }
 
 struct Boundary {
+    projection: Option<(i64, i64)>,
     params: Vec<Parameter>,
     result: Option<Kind>,
     borrows: bool,
@@ -229,6 +232,7 @@ struct Lower<'a> {
     writeback: Option<String>,
     scopes: Vec<Scope>,
     owners: Vec<Owner>,
+    slices: Vec<slices::View>,
     live: Vec<bool>,
     loops: Vec<Loop>,
     frozen: Vec<usize>,
@@ -260,6 +264,21 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
             // actual ABI type before any body is normalized.
             let mut actual = return_type.clone();
             effect(&mut actual);
+            let projection = if matches!(&actual,Some(Type::Named(n,_)) if n==crate::lifetimes::PROJECTION)
+            {
+                let [p] = params.as_slice() else {
+                    return Err(error(*span, "invalid slice projection signature"));
+                };
+                let Item::Function { body, .. } = item else {
+                    unreachable!()
+                };
+                Some(
+                    crate::lifetimes::projection_bounds(body, &p.name)
+                        .ok_or_else(|| error(*span, "invalid slice projection body"))?,
+                )
+            } else {
+                None
+            };
             let result = match Parameter::parse(actual.as_ref(), *span)? {
                 Parameter::Scalar => None,
                 Parameter::Owned(kind) => Some(kind),
@@ -316,6 +335,7 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
             boundaries.insert(
                 name.clone(),
                 Boundary {
+                    projection,
                     params: kinds,
                     result,
                     borrows,
@@ -335,6 +355,14 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
                 body,
                 ..
             } => {
+                if boundaries.get(name).is_some_and(|b| b.projection.is_some()) {
+                    // The validated pure projection is inlined at its binding.
+                    // Retain a private-to-this-pass unit body for duplicate name
+                    // and reserved-name checking; source cannot call it as a scalar.
+                    *return_type = None;
+                    body.stmts.clear();
+                    body.tail = None;
+                }
                 let result = boundaries.get(name).and_then(|signature| signature.result);
                 let mut lower = Lower::new(&boundaries, result);
                 let mut setup = Vec::new();
@@ -477,6 +505,7 @@ impl<'a> Lower<'a> {
             writeback: None,
             scopes: vec![Scope::default()],
             owners: vec![],
+            slices: vec![],
             live: vec![],
             loops: vec![],
             frozen: vec![],
@@ -652,6 +681,12 @@ impl<'a> Lower<'a> {
             unreachable!()
         };
         let signature = &self.boundaries[name];
+        if signature.projection.is_some() {
+            return Err(error(
+                at,
+                "bind the returned slice to a fresh local before reading it",
+            ));
+        }
         if args.len() != signature.params.len() {
             return Err(error(
                 at,
@@ -861,9 +896,22 @@ impl<'a> Lower<'a> {
         let was_reachable = self.reachable;
         self.scopes.push(Scope::default());
         let mut falls = true;
-        for stmt in &mut b.stmts {
-            self.reachable = was_reachable && falls;
-            falls &= self.stmt(stmt)?;
+        if b.stmts.iter().any(|s| self.slice_declaration(s)) {
+            for mut stmt in std::mem::take(&mut b.stmts) {
+                self.reachable = was_reachable && falls;
+                if self.slice_declaration(&stmt) {
+                    let stmt = self.inline_projection(stmt)?;
+                    self.declare_slice(stmt, &mut b.stmts)?;
+                } else {
+                    falls &= self.stmt(&mut stmt)?;
+                    b.stmts.push(stmt);
+                }
+            }
+        } else {
+            for stmt in &mut b.stmts {
+                self.reachable = was_reachable && falls;
+                falls &= self.stmt(stmt)?;
+            }
         }
         self.reachable = was_reachable && falls;
         match (result, &mut b.tail) {
@@ -902,6 +950,9 @@ impl<'a> Lower<'a> {
             } => {
                 if reserved(name) {
                     return Err(error(at, "reserved compiler vector binding"));
+                }
+                if matches!(self.lookup(name), Some(Binding::Slice(_))) {
+                    return Err(error(at, "cannot reassign a slice"));
                 }
                 let kind = Kind::optional(ty.as_ref(), at)?;
                 let existing = match self.lookup(name) {
@@ -1394,6 +1445,10 @@ impl<'a> Lower<'a> {
 
     fn expr(&mut self, expr: &mut Expr) -> Check<()> {
         let at = expr.span;
+        if let Some(value) = self.slice_read(expr)? {
+            *expr = value;
+            return Ok(());
+        }
         if self.owner(expr).is_some() || self.vector_kind(expr).is_some() {
             return Err(error(
                 at,

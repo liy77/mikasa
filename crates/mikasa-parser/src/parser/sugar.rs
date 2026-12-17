@@ -328,7 +328,19 @@ fn parse_and_rewrite_func(tokens: &[Token], func_idx: usize) -> Option<FuncRewri
     let mut emitted = Vec::new();
     emitted.push(tokens[func_idx].clone()); // `func`
 
-    if !ret_tokens.is_empty() {
+    // A slice return is one type token, not an array expression. Keep
+    // declaration-side lifetime parameters immediately after `func` so
+    // the ordinary generic-header emitter can move them after the name.
+    let slice = slice_return_type(&ret_tokens);
+    let mut remaining_header = header_slice;
+    if let Some(ty) = slice {
+        if let Some(name) = header_slice.iter().rposition(|t| !is_trivia(t)) {
+            let (prefix, rest) = header_slice.split_at(name);
+            emitted.extend_from_slice(prefix);
+            remaining_header = rest;
+        }
+        emitted.push(synth(TokenKind::ReturnType, &ty));
+    } else if !ret_tokens.is_empty() {
         // Fold tuple return `(A, B)` into one ReturnType token, or tag head token ReturnType
         // so `mod.rs:4388` handles it identically to `func RetType name(...)`.
         if ret_tokens.first().map(|t| t.value.as_str()) == Some("(") {
@@ -344,7 +356,7 @@ fn parse_and_rewrite_func(tokens: &[Token], func_idx: usize) -> Option<FuncRewri
         }
     }
 
-    emitted.extend_from_slice(header_slice);
+    emitted.extend_from_slice(remaining_header);
     emitted.push(tokens[paren_open].clone());
     emitted.extend(clean_param_tokens);
     emitted.push(tokens[paren_close].clone());
@@ -370,6 +382,25 @@ fn parse_and_rewrite_func(tokens: &[Token], func_idx: usize) -> Option<FuncRewri
         )
     });
     Some((emitted, next_i, spec))
+}
+
+fn slice_return_type(tokens: &[Token]) -> Option<String> {
+    let mut iter = tokens.iter().filter(|t| !is_trivia(t));
+    if iter.next()?.value != "&" {
+        return None;
+    }
+    let life = iter.next()?;
+    if life.kind != TokenKind::Lifetime || iter.next()?.value != "[" {
+        return None;
+    }
+    let element = &iter.next()?.value;
+    if !matches!(element.as_str(), "int" | "i64" | "bool")
+        || iter.next()?.value != "]"
+        || iter.next().is_some()
+    {
+        return None;
+    }
+    Some(format!("&{} [{}]", life.value, convert_type(element)))
 }
 
 fn strip_default_params(inner: &[Token]) -> (Vec<Token>, Vec<ParamSpec>) {

@@ -1,7 +1,7 @@
 //! Explicit input lifetimes for checked borrows. Once a signature is
-//! validated, the ordinary loan checker enforces every actual borrow. These
-//! functions cannot return a reference, so no lifetime is erased on a
-//! boundary that could outlive the call.
+//! validated, the ordinary loan checker enforces every actual borrow. A restricted slice
+//! projection retains its validated provenance for checked heap lowering;
+//! other reference returns remain forbidden.
 #![forbid(unsafe_code)]
 
 use mikasa_syntax::{
@@ -47,6 +47,9 @@ fn lower(item: &mut Item, top_level: bool) -> Check<()> {
                 return Err(error(*span, "unsafe lifetime functions are forbidden"));
             }
             let (mut binders, types) = declaration(type_params, *span)?;
+            if let Some(result) = return_type.as_mut() {
+                verify_projection(result, params, &binders, &types, body, *span)?;
+            }
             input_types(params, &mut binders)?;
             if return_type.as_ref().is_some_and(contains_reference) {
                 return Err(error(
@@ -267,5 +270,118 @@ fn contains_reference(ty: &Type) -> bool {
         Type::Option(ty) | Type::Vec(ty) => contains_reference(ty),
         Type::Fn(args, result) => args.iter().any(contains_reference) || contains_reference(result),
         _ => false,
+    }
+}
+
+pub(crate) const PROJECTION: &str = "<validated shared slice projection>";
+
+/// The only escaping reference accepted here has a syntactic provenance
+/// proof: exactly one named input, no intervening statements or locals, and
+/// a direct constant-range borrow of that very input.
+fn verify_projection(
+    result: &mut Type,
+    params: &[Param],
+    binders: &[Lifetime<'_>],
+    types: &[&str],
+    body: &Block,
+    at: Span,
+) -> Check<()> {
+    let Type::Named(ret, _) = result else {
+        return Ok(());
+    };
+    let Some((life, referent)) = ret
+        .strip_prefix('&')
+        .and_then(|s| split_reference_lifetime(s.trim_start()))
+    else {
+        return Ok(());
+    };
+    let Some(elem) = referent
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return Ok(());
+    };
+    let elem = match elem {
+        "int" | "i64" => "int",
+        "bool" => "bool",
+        _ => return Err(error(at, "slice element must be int or bool")),
+    };
+    let [p] = params else {
+        return Err(error(at, "slice return requires exactly one vector input"));
+    };
+    let input =
+        p.ty.as_ref()
+            .and_then(|ty| match ty {
+                Type::Named(n, _) => n.strip_prefix('&'),
+                _ => None,
+            })
+            .and_then(|s| split_reference_lifetime(s.trim_start()));
+    let Some((source_life, vector)) = input else {
+        return Err(error(
+            at,
+            "slice return requires a named shared vector input",
+        ));
+    };
+    let same = match (elem, vector.trim()) {
+        ("int", "Vec<int>" | "Vec<i64>") | ("bool", "Vec<bool>") => true,
+        _ => false,
+    };
+    if !same
+        || life != source_life
+        || binders.len() != 1
+        || binders[0].name != life
+        || !types.is_empty()
+    {
+        return Err(error(
+            at,
+            "slice return must match the element type and declared lifetime of its shared input",
+        ));
+    }
+    if projection_bounds(body, &p.name).is_none() {
+        return Err(error(
+            at,
+            "return a constant half-open slice of the declared input directly",
+        ));
+    }
+    *result = Type::Named(PROJECTION.into(), vec![]);
+    Ok(())
+}
+
+pub(crate) fn projection_bounds(body: &Block, source: &str) -> Option<(i64, i64)> {
+    use mikasa_syntax::expr::{ExprKind as E, Literal, Stmt, UnOp};
+    let (
+        [Stmt::Return {
+            value: Some(value), ..
+        }],
+        None,
+    ) = (body.stmts.as_slice(), body.tail.as_ref())
+    else {
+        return None;
+    };
+    let E::Unary {
+        op: UnOp::Ref,
+        expr,
+    } = &value.kind
+    else {
+        return None;
+    };
+    let E::Index { base, index } = &expr.kind else {
+        return None;
+    };
+    if !matches!(&base.kind,E::Ident(name) if name==source) {
+        return None;
+    };
+    let E::Range {
+        start,
+        end,
+        inclusive: false,
+    } = &index.kind
+    else {
+        return None;
+    };
+    match (&start.kind, &end.kind) {
+        (E::Literal(Literal::Int(lo)), E::Literal(Literal::Int(hi))) => Some((*lo, *hi)),
+        _ => None,
     }
 }

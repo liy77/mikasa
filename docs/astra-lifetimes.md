@@ -23,13 +23,12 @@ func main() {
 O compilador valida que o lifetime é declarado no cabeçalho e usado em um
 parâmetro. Depois, AOT, JIT e VM verificada passam pelas regras já usadas
 para empréstimos locais: o nome do lifetime não permite sobrepor um
-empréstimo exclusivo a outro empréstimo do mesmo dono. O backend não
-cria ponteiros nem deixa o parâmetro escapar pelo retorno.
+empréstimo exclusivo a outro empréstimo do mesmo dono. Uma [projeção de fatia](astra-slices.md) pode devolver uma janela do único vetor de entrada sem transferir a propriedade.
 
 Este recorte aceita lifetimes de entrada para referências escalares
 (`int`, `bool`) e empréstimos compartilhados dos vetores escalares já
 suportados. Podem ser combinados com parâmetros de tipo, na ordem
-`func<'a, T>`. Retorno de referências, lifetimes em campos ou aliases
+`func<'a, T>`. Outros retornos de referências, lifetimes em campos ou aliases
 de tipo, relações `'a: 'b`, `'static`, `'_` e parâmetros de vetor
 mutáveis com lifetime explícito ficam fora deste recorte.
 
