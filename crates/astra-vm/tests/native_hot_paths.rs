@@ -53,6 +53,58 @@ mod run {
     }
 
     #[test]
+    fn helper_remainders_match_full_width_signed_reference() {
+        let mut source = String::new();
+        let mut body = String::from("func main() {\n");
+        let mut expected = String::new();
+        let mut state = 0x3ea1_54b3_df27_3119_u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut divisors = vec![3_i64, -5, 257, -65537, 2147483649, 4294967295, 4294967297];
+        for _ in 0..16 {
+            let d = i64::from((next() as u32) | 3);
+            divisors.extend([d, -d]);
+        }
+        for (idx, d) in divisors.into_iter().enumerate() {
+            writeln!(source, "func int f{idx}(n: int) {{ return n % ({d}) }}").unwrap();
+            for n in [
+                i64::MIN,
+                -d,
+                -17,
+                -1,
+                0,
+                1,
+                17,
+                d - 1,
+                d,
+                d + 1,
+                2147483648,
+                4294967294,
+                4294967295,
+                4294967296,
+                i64::MAX,
+            ]
+            .into_iter()
+            .chain((0..32).flat_map(|_| {
+                let bits = next();
+                [i64::from(bits as u32), bits as i64]
+            })) {
+                writeln!(body, "println(f{idx}({n}))").unwrap();
+                writeln!(expected, "{}", n % d).unwrap();
+            }
+        }
+        body.push('}');
+        source.push_str(&body);
+        let result = run_native(&source);
+        assert!(result.status.success(), "{:?}", result.stderr);
+        assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    }
+
+    #[test]
     fn remainder_comparisons_keep_negative_multiples_and_evaluate_once() {
         let mut source =
             String::from("func int once(x: int) { print(\".\"); return x }\nfunc main() {\n");

@@ -1039,6 +1039,26 @@ impl<'ast> Compiler<'ast> {
             return Ok(());
         }
         if self.frame.loops.is_empty() {
+            if op == BinOp::Rem && u32::try_from(d).is_ok() {
+                // For n,d < 2^32, m = ceil(2^64 / d) satisfies
+                // n * (m*d - 2^64) < 2^64. Thus the high half of
+                // ((m*n mod 2^64) * d) equals n%d.
+                let wide = self.code.label();
+                let done = self.code.label();
+                self.code.emit(&[0x89, 0xc1, 0x48, 0x39, 0xc8]); // mov ecx,eax; cmp rax,rcx
+                self.code.branch(Cond::NotEqual, wide);
+                let reciprocal = u64::MAX / d + 1;
+                self.code.rhs_constant(reciprocal as i64);
+                self.code.emit(&[0x48, 0x0f, 0xaf, 0xc1]); // imul rax,rcx (low half)
+                self.code.rhs_constant(d as i64);
+                self.code.emit(&[0x48, 0xf7, 0xe1, 0x48, 0x89, 0xd0]); // mul rcx; mov rax,rdx
+                self.code.jump(done);
+                self.code.bind(wide);
+                self.code.rhs_constant(divisor);
+                self.divide(op);
+                self.code.bind(done);
+                return Ok(());
+            }
             // Non-power reciprocals expand to several instructions. Prefer
             // compact IDIV unless we know syntactically this code may repeat.
             // Here d>=2, so neither of IDIV's exceptional cases is possible.
