@@ -25,6 +25,7 @@ struct Visited<'target> {
     root: Option<&'target Path>,
     files: HashSet<PathBuf>,
     bundled: HashMap<&'static str, BundledModule>,
+    bundled_native: Vec<&'static str>,
     bundled_walk: bool,
     cstd: Option<Vec<Option<Item>>>,
     target: ConfigTarget<'target>,
@@ -41,6 +42,7 @@ impl<'target> Visited<'target> {
             root: Some(root),
             files: HashSet::new(),
             bundled: HashMap::new(),
+            bundled_native: Vec::new(),
             bundled_walk: false,
             cstd: None,
             target,
@@ -122,6 +124,27 @@ impl<'target> Visited<'target> {
             }
             strict.items.extend(imported.items);
         }
+        // A named embedded module disappears from the execution imports
+        // when its functions are merged. Keep an import in the strict graph
+        // if the same name survives anywhere (e.g. a local shadow from a
+        // different directory). This never grants trust to opaque aliases.
+        if !self.bundled_native.is_empty() {
+            let inlined: Vec<_> = self
+                .bundled_native
+                .iter()
+                .copied()
+                .filter(|module| {
+                    !program.items.iter().any(|item| match item {
+                        Item::Import { path, .. } => path.trim_matches(['\'', '"']) == *module,
+                        _ => false,
+                    })
+                })
+                .collect();
+            strict.items.retain(|item| {
+                !matches!(item, Item::Import { kind: ImportKind::Items(_), path, .. }
+                    if inlined.contains(&path.trim_matches(['\'', '"'])))
+            });
+        }
         let result = match (self.target.os, self.target.arch, self.target.backend) {
             ("linux", "x86_64", "native") => {
                 use crate::native::StreamOp;
@@ -181,6 +204,62 @@ fn parse_checked(source: &str, name: impl Display) -> Result<Program, String> {
 struct BundledModule {
     remaining: Vec<Option<Item>>,
     exports: HashSet<String>,
+}
+
+struct NativeModule {
+    name: &'static str,
+    label: &'static str,
+    source: &'static str,
+    exports: &'static [&'static str],
+}
+
+// Library code is compiled from Mikasa alongside the program. The entries
+// are deliberately separate from VM utilities and checked for the AOT target.
+const NATIVE_MODULES: &[NativeModule] = &[NativeModule {
+    name: "csv",
+    label: "bundled std/native/csv.mika",
+    source: include_str!("../../../std/native/csv.mika"),
+    exports: &["csv_rewrite"],
+}];
+
+fn merge_native_utility(
+    module: &str,
+    kind: &ImportKind,
+    out: &mut Vec<Item>,
+    visited: &mut Visited<'_>,
+) -> Result<bool, String> {
+    let Some(library) = NATIVE_MODULES.iter().find(|entry| entry.name == module) else {
+        return Ok(false);
+    };
+    if (
+        visited.target.os,
+        visited.target.arch,
+        visited.target.backend,
+    ) != ("linux", "x86_64", "native")
+    {
+        return Err(format!("{module} requires native Linux x86-64"));
+    }
+    let ImportKind::Items(names) = kind else {
+        return Err(format!(
+            "import named functions from {module}, not a glob or alias"
+        ));
+    };
+    for name in names {
+        if !library.exports.contains(&name.as_str()) {
+            return Err(format!("{module} does not export `{name}`"));
+        }
+    }
+    if !visited.bundled_native.contains(&library.name) {
+        let path = Path::new(library.label);
+        let source = configured(library.source, library.label, visited.target)?;
+        let program = visited.parse_user_source(&source, path)?;
+        visited
+            .imported_sources
+            .push((path.to_path_buf(), program.source));
+        out.extend(program.items);
+        visited.bundled_native.push(library.name);
+    }
+    Ok(true)
 }
 
 // These libraries are real Mikasa, not host commands. Resolve only bare names
@@ -691,7 +770,9 @@ fn collect(
                 out.push(item);
                 continue;
             }
-            if merge_utility(module, kind, out, visited)? {
+            if merge_native_utility(module, kind, out, visited)?
+                || merge_utility(module, kind, out, visited)?
+            {
                 continue;
             }
             // unknown module (e.g. Rust path in a signature) — preserve it.

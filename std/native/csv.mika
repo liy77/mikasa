@@ -1,0 +1,140 @@
+// CSV parser and canonical writer. The Linux native byte bank is split into
+// a 64 KiB input chunk and a 960 KiB output staging area. At most 192 KiB of
+// complete records precede a (bounded) record in progress. A syntax error
+// never writes part of the invalid record.
+func IO<IntRange<0,2>> csv_native_stop(ready: int, code: IntRange<1,2>, offset: int, report: bool) {
+    if ready > 65536 { native_write(65536, ready - 65536) }
+    if report {
+        if code == 1 { eprintln("mika-csv: malformed CSV at input byte ${offset}") }
+        else { eprintln("mika-csv: normalized record exceeds its limit at input byte ${offset}") }
+    }
+    return code
+}
+
+func IO<int> csv_native_finish(end: int) {
+    native_byte_set(end, 34)
+    native_byte_set(end + 1, 13)
+    native_byte_set(end + 2, 10)
+    if end >= 262141 {
+        native_write(65536, end + 3 - 65536)
+        return 65536
+    }
+    return end + 3
+}
+
+// Input and output are the process's checked native streams. On error:
+// 1 = malformed syntax, 2 = normalized record exceeds maximum (all bytes
+// including paired quotes and CRLF). Success is 0. If report is true, stderr
+// describes any failure at a zero-based input byte offset.
+func IO<IntRange<0,2>> csv_rewrite(maximum: IntRange<4,786432>, report: bool) {
+    mut ready = 65536
+    mut end = 65537
+    mut base = 0
+    mut active = false
+    // 0: field start; 1: bare field; 2: quoted field;
+    // 3: quote seen inside field (close or escape); 4: waiting for LF.
+    mut state = 0
+    native_byte_set(ready, 34)
+
+    loop {
+        size = native_read(0, 65536)
+        if size == 0 { break }
+        mut i = 0
+        while i < size {
+            byte = native_byte_get(i)
+            if state == 2 {
+                // Quoted text can contain commas, LF, CR, and arbitrary bytes.
+                // Only a quote needs interpretation. Copy the rest in bulk.
+                start = i
+                if byte != 34 {
+                    i += 1
+                    while i < size && native_byte_get(i) != 34 { i += 1 }
+                    span = i - start
+                    room = maximum - (end - ready) - 3
+                    if span > room {
+                        return csv_native_stop(ready, 2, base + start + room, report)
+                    }
+                    native_move(end, start, span)
+                    end += span
+                }
+                if i < size {
+                    state = 3
+                    i += 1
+                }
+                continue
+            }
+
+            if state == 4 && byte != 10 {
+                return csv_native_stop(ready, 1, base + i, report)
+            }
+            if byte == 10 {
+                ready = csv_native_finish(end)
+                native_byte_set(ready, 34)
+                end = ready + 1
+                state = 0
+                active = false
+            } else if byte == 13 {
+                // Delay publication until the next byte confirms the CRLF.
+                state = 4
+                active = true
+            } else if byte == 44 {
+                if end - ready + 6 > maximum {
+                    return csv_native_stop(ready, 2, base + i, report)
+                }
+                native_byte_set(end, 34)
+                native_byte_set(end + 1, 44)
+                native_byte_set(end + 2, 34)
+                end += 3
+                state = 0
+                active = true
+            } else if byte == 34 {
+                if state == 0 {
+                    state = 2
+                    active = true
+                } else if state == 3 {
+                    if end - ready + 5 > maximum {
+                        return csv_native_stop(ready, 2, base + i, report)
+                    }
+                    // Decode "" as one literal quote, then escape it again
+                    // using the canonical writer's two-quote spelling.
+                    native_byte_set(end, 34)
+                    native_byte_set(end + 1, 34)
+                    end += 2
+                    state = 2
+                } else {
+                    return csv_native_stop(ready, 1, base + i, report)
+                }
+            } else {
+                if state == 3 {
+                    return csv_native_stop(ready, 1, base + i, report)
+                }
+                start = i
+                i += 1
+                while i < size {
+                    next = native_byte_get(i)
+                    if next == 10 || next == 13 || next == 34 || next == 44 { break }
+                    i += 1
+                }
+                span = i - start
+                room = maximum - (end - ready) - 3
+                if span > room {
+                    return csv_native_stop(ready, 2, base + start + room, report)
+                }
+                native_move(end, start, span)
+                end += span
+                state = 1
+                active = true
+                continue
+            }
+            i += 1
+        }
+        base += size
+    }
+
+    if state == 2 || state == 4 {
+        return csv_native_stop(ready, 1, base, report)
+    }
+    if active { ready = csv_native_finish(end) }
+    if ready > 65536 { native_write(65536, ready - 65536) }
+    return 0
+}

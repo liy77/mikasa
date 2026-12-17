@@ -51,6 +51,13 @@ por `astra jq` e por esse `grep`, e confere cada linha de saída.
 Na validação Linux x86-64, o teste leu 240.000 registros (33.008.895 bytes)
 e conferiu 60.000 linhas selecionadas, tanto por arquivo quanto por stdin.
 
+## CSV independente, escrito em Mikasa
+
+Em Linux x86-64, `astra native examples/native/csv.mika -o mika-csv`
+compila a CLI que valida e normaliza arquivos ou stdin. O módulo
+[`csv`](astra-csv.md) também pode ser importado diretamente por um programa
+nativo, sem VM ou comando externo.
+
 ## Módulos embutidos na VM
 
 Estes módulos em Mikasa são incorporados ao Astra. Não abrem shell nem
