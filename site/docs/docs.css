@@ -46,3 +46,30 @@
 .prose dl dd {
   margin: 0.25rem 0 1rem;
 }
+
+/* Performance notebook. Values and column labels remain readable without bars. */
+.bench-chart {
+  padding: clamp(.8rem, 2.4vw, 1.65rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+.prose .bench-chart > .eyebrow { margin: 0; color: var(--accent); }
+.prose .bar-table { table-layout: fixed; }
+.prose .bar-table :is(th,td) { background: transparent; vertical-align: middle; }
+.prose .bar-table td, .prose .results td { font-variant-numeric: tabular-nums; }
+.prose .bar-table td { font: 600 .95rem var(--mono); }
+.prose .bar-table tbody tr { background: transparent; }
+.prose :is(.bar-table,.results) caption {
+  text-align: start; color: var(--ink); font-weight: 700; padding: .35rem 0 .65rem;
+}
+.bar-track { display: block; background: var(--surface-muted); margin-top: .4rem; height: .45rem; }
+.bar-track i { display: block; height: 100%; }
+.bar-mikasa { background: var(--accent); }
+.bar-c { background: var(--muted); }
+.prose .bench-note { font-size: .84rem; color: var(--muted); margin-bottom: 0; }
+.prose .results small { color: var(--muted); }
+@media (max-width: 32rem) {
+  .prose .bar-table :is(th,td), .prose .results :is(th,td) { padding-inline: .3rem; }
+  .prose .results small { display: block; }
+}
