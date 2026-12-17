@@ -99,6 +99,10 @@ the transpiler's library coverage. Floating point, Rust/Cargo/Wasm
 imports, and the VM's filesystem and network libraries are not available
 in this backend. The Astra tool itself is currently implemented in Rust.
 
+See [what each backend checks](./docs/astra-safety.md) and the reproducible
+[Astra native vs Rust benchmark](./docs/astra-rust-benchmark.md) for separate
+compile and runtime measurements.
+
 Use `.mika` for source and `.ast` for portable VM artifacts. Older
 `.crs` source and `.loy` artifacts are still accepted where supported.
 
