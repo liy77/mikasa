@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Scope cleanup, ownership, checked errors and their backend limits in Mikasa.">
+  <title>Advanced language | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/advanced/">
+  <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
+  <script src="../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../docs/docs.css">
+  <script defer src="../../assets/mikasa.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="../../docs/">Docs</a>
+        <a href="../../#examples">Examples</a>
+        <a href="../../docs/agents/">AI agents</a>
+      </nav>
+      <div class="header-tools">
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentation</p>
+      <nav aria-label="Documentation">
+          <a href="../../docs/">Overview</a>
+          <a href="../../docs/install/">Install &amp; quickstart</a>
+          <a href="../../docs/language/">Language</a>
+          <a href="../../docs/advanced/" aria-current="page">Advanced language</a>
+          <a href="../../docs/backends/">Backends</a>
+          <a href="../../docs/benchmarks/">Benchmarks</a>
+          <a href="../../docs/tooling/">Developer tools</a>
+          <a href="../../docs/libraries/">Libraries</a>
+          <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/mocidaui/">MocidaUI</a>
+          <a href="../../docs/agents/">AI agents</a>
+          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
+      </nav>
+    </aside>
+    <article class="prose">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../../">Home</a></li>
+          <li><a href="../../docs/">Docs</a></li>
+          <li aria-current="page">Advanced language</li>
+        </ol>
+      </nav>
+
+      <p class="eyebrow">Language</p>
+      <h1>Advanced Mikasa</h1>
+      <p class="lead">When should cleanup live in a block, and when should it belong to a type? Start with the behavior you need, then choose a backend that implements it.</p>
+      <nav class="docs-toc" aria-label="On this page"><a href="#defer">Defer</a> <a href="#guard">Guard</a> <a href="#drop">Drop</a> <a href="#compile">Compile-time checks</a> <a href="#ownership">Ownership and collections</a> <a href="#result">Result</a> <a href="#more">More to try</a></nav>
+      <h2 id="defer">Schedule work at scope exit with <code>defer</code></h2>
+      <p>A reached declaration registers its block in the current scope. Normal fallthrough, early return, and loop exits run the registered blocks of the scopes being left, newest first. A declaration after an early return never registers.</p>
+      <pre><code data-lang="mikasa">func void demo() {
+    defer { println!("outer") }
+    defer { println!("inner") }
+    println!("working")
+    return
+}
+
+demo()</code></pre>
+      <p>The output is <samp>working</samp>, then <samp>inner</samp>, then <samp>outer</samp>. A defer inside a loop body runs when that iteration ends, not just when the entire function finishes. Try <code>astra run examples/mikasa/defer.mika</code> for a trace of nested blocks and early exits.</p>
+      <p>The ordinary VM executes defer blocks; the Rust transpiler lowers them to scope guards. The checked VM (<code>--owned</code>) and native contract do not accept general defer statements. The JIT uses the checked subset, not the ordinary interpreter. When porting between the ordinary VM and generated Rust, avoid relying on a deferred block observing later mutation: the generated Rust uses a move closure, which captures values when the defer is registered. See the <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/defer.mika">complete defer example</a> and <a href="https://github.com/liy77/mikasa/blob/main/crates/mikasa-parser/src/parser/sugar.rs">Rust lowering</a>.</p>
+      <h2 id="guard">Exit early with <code>guard</code></h2>
+      <p>Read <code>guard condition else { return ... }</code> as “continue only if this condition holds.” Keep the ordinary path unindented and handle bad input in the <code>else</code> block. The <a href="../pt-br/#defer">runnable guard and defer example</a> shows that cleanup registered before the guard still runs on the early return.</p>
+      <h2 id="drop">Put cleanup on a resource with <code>Drop</code></h2>
+      <p>Use defer for an action specific to one scope. Use Drop when every instance of a type should clean itself up. The checked VM, native compiler and JIT support local scalar-field resources; Rust output uses Rust’s Drop.</p>
+      <pre><code data-lang="mikasa">struct Resource { id: i64, ready: bool }
+impl Drop for Resource {
+    func void drop(&amp;mut self) { println("closing {}", self.id) }
+}</code></pre>
+      <p>Construct two resources and leave them alive: the second is destroyed first. Call <code>drop(second)</code> explicitly instead and its destructor runs there, not again at scope exit. In the checked subset you cannot then read the owner, return it, or pass it elsewhere. Destructor fields are read-only and calls are limited to console output; do not rely on cleanup after a trap or process abort. See <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-resource-drop.md">resource rules and runnable example</a>.</p>
+      <h2 id="compile">Select code, fold constants, then check effects</h2>
+      <pre><code data-lang="mikasa">#[needs()]
+func int answer() { return comptime(6 * 7) }</code></pre>
+      <p><code>#[config(...)]</code> selects the next top-level item before import resolution: an inactive platform-specific import need not exist on this target. <code>comptime</code> folds supported scalar expressions, not arbitrary functions or file reads. Finally <code>#[needs()]</code> asks the checker to reject recognized host effects, including those reached through supported calls. Changing the example to print the answer would require <code>io</code>. This is not a runtime sandbox; checked effect graphs currently cannot contain a Drop implementation. See the <a href="../language/#config">configuration, capability and constant examples</a>.</p>
+      <h2 id="ownership">Borrow data rather than transferring ownership</h2>
+      <pre><code data-lang="mikasa">func&lt;'a> int read(value: &amp;'a int) { return *value }</code></pre>
+<p>The lifetime names an input borrow; callers write <code>read(&amp;value)</code>. A name does not permit overlapping exclusive and shared borrows. The verified subset does not implement arbitrary reference returns or lifetimes on struct fields. See <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-lifetimes.md">supported lifetime signatures</a> and <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-ownership.md">ownership rules</a>.</p>
+      <pre><code data-lang="mikasa">mut values: Vec&lt;int> = [7, 11]
+values.push(42)
+last = values.pop().unwrap()</code></pre>
+      <p>Here the push guarantees that pop has a value. Local dynamic integer and boolean vectors work on checked VM, native and JIT, while the transpiler uses Rust’s Vec. A shared slice is a borrowed window, not a new vector: end the borrow before growing its owner. See <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-collections.md">typed collections</a> and <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-slices.md">slice operations and restrictions</a>.</p>
+      <h2 id="result">Propagate a checked error with <code>?</code></h2>
+      <pre><code data-lang="mikasa">func Result&lt;int, int> positive(n: int) {
+    if n > 0 { return Ok(n) }
+    return Err(-1)
+}
+func Result&lt;int, int> twice(n: int) {
+    value = positive(n)?;
+    return Ok(value * 2)
+}</code></pre>
+      <p>The call runs once. Success binds its payload; failure returns the original error without running the multiplication. Normal lexical cleanup still runs. This checked subset accepts integer or boolean payloads on both sides, not arbitrary error objects. See <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-result.md">Result propagation and matching</a> and the <a href="../backends/">backend guide</a>.</p>
+      <h2 id="more">More to try</h2>
+      <ul>
+        <li><strong>Generics and named data:</strong> <a href="https://github.com/liy77/mikasa/blob/main/docs/mikasa-generics.md">type parameters and aliases</a>, <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-named-adt.md">named structs and enum payloads</a>, and <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-vec-mutations.md">vector mutation</a>. Check each guide’s backend limits before mixing features.</li>
+        <li><strong>Text and data:</strong> try <a href="https://github.com/liy77/mikasa/blob/main/docs/portable-utf8-map.md">checked UTF-8 buffers and maps</a>, <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-jq.md">JSON queries</a>, and <a href="../libraries/">CSV, compression, storage, and file tools</a>.</li>
+        <li><strong>Reuse other ecosystems:</strong> <a href="../interop/">import Rust and Cargo packages</a> or see <a href="https://github.com/liy77/mikasa/blob/main/docs/mikasa-c-interop.md">how to export Mikasa functions to C</a>.</li>
+      </ul>
+      <p><a href="../language/">Back to language basics</a> · <a href="../pt-br/#defer" lang="pt-BR">Leia sobre defer em português</a></p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../">Mikasa</a>
+      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

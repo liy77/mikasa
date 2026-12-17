@@ -36,6 +36,7 @@
           <a href="../../docs/">Overview</a>
           <a href="../../docs/install/">Install &amp; quickstart</a>
           <a href="../../docs/language/" aria-current="page">Language</a>
+          <a href="../../docs/advanced/">Advanced features</a>
           <a href="../../docs/backends/">Backends</a>
           <a href="../../docs/benchmarks/">Benchmarks</a>
           <a href="../../docs/tooling/">Developer tools</a>
@@ -57,7 +58,7 @@
       <p class="eyebrow">Language</p>
       <h1 id="language">Mikasa language guide</h1>
       <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
       <h2 id="functions">Functions, bindings, and ranges</h2>
       <pre><code data-lang="mikasa">func int sum_to(n: int) {
     mut total = 0
@@ -73,6 +74,26 @@ func main() {
 }</code></pre>
       <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>, or <code>func name(parameters) -&gt; result_type</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
       <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build.</p>
+      <h2 id="bindings">Bindings and types</h2>
+      <p>Keep the <code>sum_to</code> function above and replace the body of <code>main</code> with these lines. The compiler infers an integer for <code>limit</code> from the literal. A colon lets you write the type explicitly; <code>mut</code> allows later reassignment.</p>
+      <pre><code data-lang="mikasa">limit = 5
+mut result: int = 0
+result = sum_to(limit)
+result += 1
+println(result)</code></pre>
+      <p>This prints <code>11</code>: <code>sum_to</code> takes one integer argument and returns 10, then <code>+=</code> adds one. Other common types include <code>bool</code> for <code>true</code> or <code>false</code> and <code>string</code> for text in double quotes.</p>
+      <h2 id="collections">Choose and sum values in a vector</h2>
+      <p>Try this as the next body of <code>main</code>. A vector stores a sequence of values. Here <code>Vec&lt;int&gt;</code> says its elements are integers and <code>values[i]</code> reads the element at position <code>i</code>, counting from zero.</p>
+      <pre><code data-lang="mikasa">values: Vec&lt;int&gt; = [2, 5, 8]
+mut total = 0
+for i in 0..3 {
+    if values[i] &gt; 3 {
+        total += values[i]
+    }
+}
+println(total)</code></pre>
+      <p>This prints <code>13</code>: the loop visits positions 0, 1 and 2, but only 5 and 8 pass the condition. Add an <code>else</code> block when the other branch should do something. Use <code>while condition</code> when the number of iterations depends on a condition, or <code>loop</code> with <code>break</code> to exit from inside. <code>continue</code> skips to the next iteration. To repeat a fixed number of times without an index, write <code>repeat 3 { println("again") }</code>, with a space after <code>repeat</code>.</p>
+      <p>Next: see the <a href="../advanced/">advanced language guide</a> for <code>defer</code> and other features.</p>
       <h2 id="config">Select source with <code>#[config(...)]</code></h2>
       <pre><code data-lang="mikasa">#[config(windows)]
 func string platform() { return "Windows" }

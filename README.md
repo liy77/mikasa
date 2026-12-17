@@ -6,7 +6,7 @@ Mikasa is a programming language with concise, Rust-inspired syntax. Use
 **`mikasa`** to transpile to Rust or **`astra`** to interpret a program,
 package it for the VM, or compile a supported subset directly to machine code.
 
-[Website and documentation](https://liy77.github.io/mikasa/) · [Benchmarks](#benchmarks) · [Agent skills](./skills/)
+[Language guide](https://liy77.github.io/mikasa/docs/language/) · [Guia em português](https://liy77.github.io/mikasa/docs/pt-br/) · [Benchmarks](#benchmarks) · [Agent skills](./skills/)
 
 ## Install
 
@@ -111,6 +111,9 @@ See [JIT installation and use](./docs/astra-jit.md),
 
 Use `.mika` for source and `.ast` for portable VM artifacts. Older
 `.crs` source and `.loy` artifacts are still accepted where supported.
+The [advanced language guide](https://liy77.github.io/mikasa/docs/advanced/)
+shows scope cleanup with `defer`, checked ownership, `Drop` and `Result`,
+and which backends implement them.
 
 ## Benchmarks
 
