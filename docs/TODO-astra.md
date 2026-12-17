@@ -38,7 +38,9 @@
 
 ## Baixa / polish
 
-- [ ] **Bytecode / Cranelift JIT** — backend além do tree-walk (opcional, pós-MVP).
+- [x] **Cranelift JIT escalar** — backend opcional, separado da VM tree-walk.
+- [ ] **Ampliar o JIT** — tipos compostos, bibliotecas e infraestrutura de testes
+  para novas formas de IR e alvos.
 - [ ] **Docs de usuário** — quick start Astra (`astra run|build|check`, `mikasa vm`).
 - [ ] **Release** — `scripts/release-astra.py`: notarização macOS / assets de update
   alinhados ao updater da GUI.

@@ -1,0 +1,10 @@
+func main() {
+    mut x = 17
+    mut acc = 0
+    for i in 0..12000000 {
+        if x > 1048576 { x -= 1048576 }
+        else { x += 8191 }
+        acc += x
+    }
+    println(acc)
+}

@@ -93,8 +93,8 @@ ABI Rust. Os novos módulos do backend proíbem `unsafe` no código Rust;
 isso não torna os executáveis uma sandbox.
 
 O checker nativo verifica chamadas e retornos com intervalos inclusivos,
-efeitos de I/O na cadeia de chamadas e empréstimos de locais delimitados pelo
-bloco. Por exemplo:
+efeitos de I/O na cadeia de chamadas e empréstimos de locais até o último
+uso alcançável. Por exemplo:
 
 ```mika
 func Pure<IntRange<1,11>> next(x: IntRange<0,10>) {
@@ -103,10 +103,8 @@ func Pure<IntRange<1,11>> next(x: IntRange<0,10>) {
 
 func IO<void> main() {
     mut result = next(4)
-    {
-        alias = &mut result;
-        *alias = *alias + 1
-    }
+    alias = &mut result;
+    *alias = *alias + 1
     println(result)
 }
 ```
@@ -115,12 +113,14 @@ func IO<void> main() {
 `IO<T>` declara que a função pode realizar I/O. Quando a anotação é
 omitida, o checker propaga o efeito das chamadas. Empréstimos locais não
 podem escapar e não são materializados como ponteiros. Isso não implementa
-ownership de heap ou lifetimes entre funções.
+ownership de heap ou lifetimes entre funções. Veja os
+[empréstimos e reempréstimos locais](../../docs/astra-ownership.md).
 
 O **bootstrap do binário do compilador** neste repositório ainda usa o
 toolchain Rust e Cargo. A independência vale para o uso de um Astra já
-compilado e para os executáveis emitidos. O backend é AOT: gravar um
-executável antes de iniciar o processo não é JIT.
+compilado e para os executáveis emitidos. `astra native` gera um executável
+AOT. Já `astra jit`, com a feature opcional `jit`, compila dentro do
+processo. Veja a [instalação e os limites do JIT](../../docs/astra-jit.md).
 
 ## Utilitários em Mikasa
 
@@ -191,7 +191,7 @@ host mocida fino em Rust.
 3. ✅ Wasm escalar + wrap de `pub fn` + `import("…")`  
 4. ✅ Wasm rica (strings / `Vec`) · short-circuit `&&`/`||`
 5. `astra repl`, structs e tipos genéricos adicionais na ponte Wasm
-6. (futuro) bytecode / Cranelift JIT
+6. JIT escalar com Cranelift; expandir cobertura tipada e bibliotecas
 
 Lista completa: [`docs/TODO-astra.md`](../../docs/TODO-astra.md).
 Spec: [`docs/superpowers/specs/2026-06-22-astra-vm-design.md`](../../docs/superpowers/specs/2026-06-22-astra-vm-design.md).

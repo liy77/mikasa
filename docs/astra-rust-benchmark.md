@@ -1,5 +1,8 @@
 # Benchmark: Astra nativo e Rust
 
+Veja também o [comparativo com C23 e Rust](astra-rust-c-benchmark.md),
+com os mesmos quatro programas e um caso adicional com valores negativos.
+
 No Linux x86-64, com Bash 5, Rust e linker do sistema disponíveis:
 
 ```sh

@@ -1,0 +1,8 @@
+func main() {
+    mut x = 17
+    for i in 0..12000000 {
+        if x % 4 < 2 { x = (x * 71 + i) % 1000003 }
+        else { x = (x * 53 + i) % 1000033 }
+    }
+    println(x)
+}

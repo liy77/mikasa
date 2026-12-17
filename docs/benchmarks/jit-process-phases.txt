@@ -1,0 +1,34 @@
+platform=Linux 6.18.64 x86_64 affinity=8
+astra_sha256=25eb8e61767e761b065c2c263dded8a4193967e8c863ed20805e5db06bdf3ff0
+jit sample=1 repetitions=1 astra jit: compile_us=2324 run_us=61466 repeats=1
+jit sample=2 repetitions=1 astra jit: compile_us=2298 run_us=70701 repeats=1
+jit sample=3 repetitions=1 astra jit: compile_us=1595 run_us=92242 repeats=1
+jit sample=4 repetitions=1 astra jit: compile_us=1678 run_us=74974 repeats=1
+jit sample=5 repetitions=1 astra jit: compile_us=1656 run_us=71279 repeats=1
+jit sample=6 repetitions=1 astra jit: compile_us=1841 run_us=73061 repeats=1
+jit sample=7 repetitions=1 astra jit: compile_us=1837 run_us=63889 repeats=1
+jit sample=8 repetitions=1 astra jit: compile_us=1921 run_us=66031 repeats=1
+jit sample=9 repetitions=1 astra jit: compile_us=2117 run_us=65931 repeats=1
+jit sample=10 repetitions=1 astra jit: compile_us=1625 run_us=63292 repeats=1
+jit sample=11 repetitions=1 astra jit: compile_us=2141 run_us=63878 repeats=1
+repetitions=1 checksum=1766709249
+jit process_total n=11 median_us=71172 p90_us=79015
+jit prepare n=11 median_us=1841 p90_us=2298
+jit calls_total n=11 median_us=66031 p90_us=74974
+aot process_total n=11 median_us=50073 p90_us=93817
+jit sample=1 repetitions=8 astra jit: compile_us=2015 run_us=586941 repeats=8
+jit sample=2 repetitions=8 astra jit: compile_us=1636 run_us=530189 repeats=8
+jit sample=3 repetitions=8 astra jit: compile_us=2585 run_us=544338 repeats=8
+jit sample=4 repetitions=8 astra jit: compile_us=1694 run_us=509407 repeats=8
+jit sample=5 repetitions=8 astra jit: compile_us=1806 run_us=520337 repeats=8
+jit sample=6 repetitions=8 astra jit: compile_us=1630 run_us=523845 repeats=8
+jit sample=7 repetitions=8 astra jit: compile_us=1631 run_us=504041 repeats=8
+jit sample=8 repetitions=8 astra jit: compile_us=1799 run_us=501588 repeats=8
+jit sample=9 repetitions=8 astra jit: compile_us=1643 run_us=525782 repeats=8
+jit sample=10 repetitions=8 astra jit: compile_us=4465 run_us=550285 repeats=8
+jit sample=11 repetitions=8 astra jit: compile_us=2164 run_us=500716 repeats=8
+repetitions=8 checksum=1766709249
+jit process_total n=11 median_us=528058 p90_us=558099
+jit prepare n=11 median_us=1799 p90_us=2585
+jit calls_total n=11 median_us=523845 p90_us=550285
+aot process_total n=11 median_us=375363 p90_us=421917

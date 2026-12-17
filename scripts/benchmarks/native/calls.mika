@@ -1,0 +1,11 @@
+func int advance(x: int, i: int) {
+    return (x * 31 + i) % 1000003
+}
+func int pair(x: int, i: int) {
+    return advance(advance(x, i), i)
+}
+func main() {
+    mut x = 17
+    for i in 0..12000000 { x = pair(x, i) }
+    println(x)
+}

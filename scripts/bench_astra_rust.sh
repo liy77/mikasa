@@ -14,6 +14,7 @@ if (( BASH_VERSINFO[0] < 5 )) || [[ $(uname -sm) != "Linux x86_64" ]]; then
     echo "benchmark requires Bash 5+ on Linux x86-64" >&2
     exit 2
 fi
+fixtures=$(dirname -- "$(realpath -- "$0")")/benchmarks/native
 astra=$(realpath "${1:?pass an optimized Astra binary}")
 rustc=${2:-rustc}
 rustc=$(command -v -- "$rustc")
@@ -22,86 +23,9 @@ dir=$(mktemp -d)
 trap 'rm -f -- "$dir"/*.mika "$dir"/*.rs "$dir"/*.native "$dir"/*.rust; rmdir "$dir"' EXIT
 cd "$dir"
 
-cat > recurrence.mika <<'MIKA'
-func main() {
-    mut x = 17
-    for i in 0..12000000 { x = (x * 1664525 + 1013904223) % 2147483647 }
-    println(x)
-}
-MIKA
-cat > recurrence.rs <<'RS'
-fn main() {
-    let mut x = 17i64;
-    for _ in 0..12_000_000 { x = (x * 1_664_525 + 1_013_904_223) % 2_147_483_647; }
-    println!("{x}");
-}
-RS
-cat > addsub.mika <<'MIKA'
-func main() {
-    mut x = 17
-    mut acc = 0
-    for i in 0..12000000 {
-        if x > 1048576 { x -= 1048576 }
-        else { x += 8191 }
-        acc += x
-    }
-    println(acc)
-}
-MIKA
-cat > addsub.rs <<'RS'
-fn main() {
-    let mut x = 17i64;
-    let mut acc = 0i64;
-    for _ in 0..12_000_000 {
-        if x > 1_048_576 { x -= 1_048_576; }
-        else { x += 8191; }
-        acc += x;
-    }
-    println!("{acc}");
-}
-RS
-cat > branch.mika <<'MIKA'
-func main() {
-    mut x = 17
-    for i in 0..12000000 {
-        if x % 4 < 2 { x = (x * 71 + i) % 1000003 }
-        else { x = (x * 53 + i) % 1000033 }
-    }
-    println(x)
-}
-MIKA
-cat > branch.rs <<'RS'
-fn main() {
-    let mut x = 17i64;
-    for i in 0..12_000_000 {
-        if x % 4 < 2 { x = (x * 71 + i) % 1_000_003; }
-        else { x = (x * 53 + i) % 1_000_033; }
-    }
-    println!("{x}");
-}
-RS
-cat > calls.mika <<'MIKA'
-func int advance(x: int, i: int) {
-    return (x * 31 + i) % 1000003
-}
-func int pair(x: int, i: int) {
-    return advance(advance(x, i), i)
-}
-func main() {
-    mut x = 17
-    for i in 0..12000000 { x = pair(x, i) }
-    println(x)
-}
-MIKA
-cat > calls.rs <<'RS'
-fn advance(x: i64, i: i64) -> i64 { (x * 31 + i) % 1_000_003 }
-fn pair(x: i64, i: i64) -> i64 { advance(advance(x, i), i) }
-fn main() {
-    let mut x = 17i64;
-    for i in 0..12_000_000 { x = pair(x, i); }
-    println!("{x}");
-}
-RS
+for work in recurrence addsub branch calls; do
+    cp -- "$fixtures/$work.mika" "$fixtures/$work.rs" .
+done
 build() {
     if [[ $1 == native ]]; then
         "$astra" build "$work.mika" --native --target linux-x86_64 -o "${2:-$work.native}" >/dev/null

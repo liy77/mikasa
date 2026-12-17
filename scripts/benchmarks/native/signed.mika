@@ -1,0 +1,9 @@
+func main() {
+    mut x = -17
+    mut acc = 0
+    for i in 0..12000000 {
+        x = (i - x * 73) % 1000003
+        acc += x % 256
+    }
+    println(acc)
+}

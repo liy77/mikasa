@@ -90,18 +90,19 @@ instead of repeating flags. See the [project CLI and configuration guide](./docs
 | **Rust transpiler** (`mikasa`) | Generates a Rust project. For command-line programs, `mikasa build main.mika` normally emits that project under `dist/rust`; `mikasa run` with Cargo builds and runs it. | Broad language coverage, Rust/Cargo library integration, and Rust toolchain checks. |
 | **Astra VM** (`astra run`) | Interprets Mikasa directly. `astra build` without `--native` packages the selected program as an `.ast`, which still requires Astra to run. | Quick editing and scripting, VM utilities, deterministic tests, and supported Rust/Wasm bridges. |
 | **Astra native AOT** (`astra build --native`) | Writes an x86-64 Linux ELF or Windows PE executable directly. It uses no Rust/Cargo subprocess, system linker, or embedded VM. | Standalone executables for the supported subset. |
+| **Astra JIT** (`astra jit` or `mikasa jit`, with the optional `jit` feature) | Compiles verified Mikasa to machine code in process using WebAssembly and Wasmtime/Cranelift. | Explicit JIT execution of the supported scalar subset; repeat runs can reuse the compiled module. |
 
 The native backend handles checked `int` arithmetic, booleans, UTF-8
 string literals, direct calls, common control flow, and text output. It
 rejects unsupported programs rather than falling back to Rust. It is not
-a general-purpose JIT, a full Rust borrow checker, or a replacement for
+a full Rust borrow checker or a replacement for
 the transpiler's library coverage. Floating point, Rust/Cargo/Wasm
 imports, and the VM's filesystem and network libraries are not available
 in this backend. The Astra tool itself is currently implemented in Rust.
 
-See [what each backend checks](./docs/astra-safety.md) and the reproducible
-[Astra native vs Rust benchmark](./docs/astra-rust-benchmark.md) for separate
-compile and runtime measurements.
+See [JIT installation and use](./docs/astra-jit.md),
+[what each backend checks](./docs/astra-safety.md), and the reproducible
+[Mikasa, Rust and C benchmark](./docs/astra-rust-c-benchmark.md).
 
 Use `.mika` for source and `.ast` for portable VM artifacts. Older
 `.crs` source and `.loy` artifacts are still accepted where supported.
@@ -109,8 +110,11 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
 ## Language and tools
 
 - **Program syntax.** Use functions, local variables, interpolation,
-  pattern matching, and optional chaining. Backend support varies; see
-  the [examples](./examples/mikasa) for runnable programs.
+  pattern matching, and optional chaining. When you only need to repeat a
+  block, write [`repeat 3 { println("Oi") }`](./examples/mikasa/repeat.mika)
+  instead of naming a loop index. Put a space after `repeat` and open the
+  block on the same line; `repeat(n)` still calls a function. Backend support
+  varies; see the [examples](./examples/mikasa) for runnable programs.
 - **Conditional modules.** [`#[config(...)]`](./docs/astra-config.md)
   selects the import or top-level declaration that follows it. An
   inactive import is skipped before library lookup. In an `.ast`, these
