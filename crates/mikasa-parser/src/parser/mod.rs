@@ -5753,6 +5753,12 @@ impl Parser {
                         self.append(&convert_type(&self.value()), AppendMode::Append);
                         self.next();
                     }
+                    TokenKind::Lifetime => {
+                        // The referent needs a space after a lifetime name.
+                        self.append(&self.value(), AppendMode::Append);
+                        self.append(" ", AppendMode::Append);
+                        self.next();
+                    }
                     TokenKind::ReturnType => {
                         // Capture the full return type, including any generic
                         // arguments that immediately follow (e.g.

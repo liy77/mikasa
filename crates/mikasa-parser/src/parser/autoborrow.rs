@@ -4,7 +4,7 @@
 //! Runs in [`super::Parser::new`] after `sugar::rewrite` and `ternary::rewrite`,
 //! before the streaming parser emits Rust source.
 
-use mikasa_syntax::lexicon::convert_type;
+use mikasa_syntax::lexicon::{convert_type, split_reference_lifetime};
 use mikasa_syntax::tokenizer::{
     kind::TokenKind,
     tokens::{Data, Token},
@@ -106,20 +106,20 @@ struct FuncSig {
 
 fn classify_type_str(raw: &str) -> ParamMode {
     let t = raw.trim();
-    // Accept `&mut T`, `& mut T`, and glued `&mutT` (token join without space).
-    if t.starts_with("&mut ")
-        || t.starts_with("& mut ")
-        || t.starts_with("&mut")
-        || t.starts_with("& mut")
-    {
-        return if matches!(convert_type(t).as_str(), "&mut Vec<i64>" | "&mut Vec<bool>") {
-            ParamMode::ExclusiveVector
-        } else {
-            ParamMode::RefMut
-        };
-    }
-    if t.starts_with('&') {
-        let inner = t.trim_start_matches('&').trim();
+    if let Some(inner) = t.strip_prefix('&') {
+        let inner = inner.trim_start_matches('&').trim();
+        let inner = split_reference_lifetime(inner).map_or(inner, |(_, ty)| ty.trim_start());
+        // Also accept a glued mutT from older signature token joins.
+        if let Some(mutable) = inner.strip_prefix("mut") {
+            return if matches!(
+                convert_type(mutable.trim()).as_str(),
+                "Vec<i64>" | "Vec<bool>"
+            ) {
+                ParamMode::ExclusiveVector
+            } else {
+                ParamMode::RefMut
+            };
+        }
         if inner == "str" || inner.ends_with(" str") {
             return ParamMode::RefStr;
         }
@@ -357,13 +357,13 @@ fn parse_func_sig(tokens: &[Token], func_idx: usize) -> Option<(String, FuncSig,
                 .unwrap_or_default();
             let mut ty_str = String::new();
             for (k, t) in sig_toks[cp + 1..].iter().enumerate() {
-                if k > 0
-                    && matches!(
-                        sig_toks[cp + 1 + k - 1].value.as_str(),
-                        "mut" | "dyn" | "impl"
-                    )
-                {
-                    ty_str.push(' ');
+                if k > 0 {
+                    let previous = sig_toks[cp + k];
+                    if previous.kind == TokenKind::Lifetime
+                        || matches!(previous.value.as_str(), "mut" | "dyn" | "impl")
+                    {
+                        ty_str.push(' ');
+                    }
                 }
                 ty_str.push_str(&t.value);
             }

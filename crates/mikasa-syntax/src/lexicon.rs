@@ -60,14 +60,20 @@ pub fn convert_type(value: &str) -> String {
 
     let kind = if let Some(referent) = base.strip_prefix('&') {
         let referent = referent.trim_start();
+        let (lifetime, referent) = split_reference_lifetime(referent)
+            .map_or(("", referent), |(name, rest)| (name, rest.trim_start()));
+        let separator = if lifetime.is_empty() { "" } else { " " };
         if let Some(inner) = referent.strip_prefix("mut").filter(|rest| {
             rest.chars()
                 .next()
                 .is_some_and(|ch| ch.is_whitespace() || matches!(ch, '&' | '(' | '['))
         }) {
-            format!("&mut {}", convert_type(inner.trim_start()))
+            format!(
+                "&{lifetime}{separator}mut {}",
+                convert_type(inner.trim_start())
+            )
         } else {
-            format!("&{}", convert_type(referent))
+            format!("&{lifetime}{separator}{}", convert_type(referent))
         }
     } else if base.starts_with('(') && base.ends_with(')') {
         // Tuple type — recursively convert each element.
@@ -118,6 +124,22 @@ pub fn convert_type(value: &str) -> String {
     } else {
         kind
     }
+}
+
+/// Separate a leading Rust-style lifetime token from the reference type.
+pub fn split_reference_lifetime(value: &str) -> Option<(&str, &str)> {
+    let rest = value.strip_prefix('\'')?;
+    if !rest
+        .chars()
+        .next()
+        .is_some_and(|c| c == '_' || c.is_alphabetic())
+    {
+        return None;
+    }
+    let end = rest
+        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    (end != 0).then(|| value.split_at(1 + end))
 }
 
 /// Split `s` at commas that are not inside angle brackets, parens, or

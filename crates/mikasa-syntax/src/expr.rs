@@ -50,6 +50,22 @@ pub enum Type {
     Unknown,
 }
 
+impl Type {
+    /// Explicit lifetime markers are not interchangeable with inferred loans.
+    pub fn has_named_lifetime(&self) -> bool {
+        match self {
+            Self::Named(name, args) => {
+                name.contains('\'') || args.iter().any(Self::has_named_lifetime)
+            }
+            Self::Option(inner) | Self::Vec(inner) => inner.has_named_lifetime(),
+            Self::Fn(args, result) => {
+                args.iter().any(Self::has_named_lifetime) || result.has_named_lifetime()
+            }
+            _ => false,
+        }
+    }
+}
+
 // ===========================================================================
 // Operators
 // ===========================================================================
@@ -665,6 +681,12 @@ impl<'a> Parser<'a> {
                 let start = lhs.span;
                 self.bump();
                 let ty = self.parse_type();
+                if ty.has_named_lifetime() {
+                    self.err(
+                        start,
+                        "named lifetimes are only supported on function parameters",
+                    );
+                }
                 let end = self.span_at(self.pos.saturating_sub(1));
                 lhs = Expr::new(
                     ExprKind::Cast {
@@ -1113,6 +1135,12 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
+            if buf.contains('\'') {
+                self.err(
+                    start,
+                    "lifetimes are inferred from call borrows, not supplied in type arguments",
+                );
+            }
             if self.peek_val() == Some("(") {
                 return self.parse_call(lhs, Some(buf));
             }
@@ -1159,7 +1187,10 @@ impl<'a> Parser<'a> {
         while matches!(
             self.peek_val(),
             Some("*") | Some("&") | Some("&&") | Some("const") | Some("mut")
-        ) {
+        ) || self
+            .peek()
+            .is_some_and(|token| token.kind == TokenKind::Lifetime)
+        {
             buf.push_str(self.peek_val().unwrap());
             buf.push(' ');
             self.bump();
@@ -1754,7 +1785,14 @@ impl<'a> Parser<'a> {
         let name = self.expect_ident("binding name");
         // Optional `: Type` annotation (`mut doubled: Vec<i32> = ...`).
         let ty = if self.eat(":") {
-            Some(self.parse_type())
+            let ty = self.parse_type();
+            if ty.has_named_lifetime() {
+                self.err(
+                    start,
+                    "named lifetimes are only supported on function parameters",
+                );
+            }
+            Some(ty)
         } else {
             None
         };

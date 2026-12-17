@@ -1034,9 +1034,9 @@ impl ItemParser {
             }
             // Preserve the keyword boundary in `&mut T`; gluing the
             // tokens yields the distinct shared reference type `&mutT`.
-            let mut_ref = v == "mut" && buf.ends_with('&');
+            let mut_ref = v == "mut";
             buf.push_str(v);
-            if mut_ref {
+            if mut_ref || t.kind == TokenKind::Lifetime {
                 buf.push(' ');
             }
             self.pos += 1;

@@ -10,6 +10,7 @@ pub mod interp;
 pub mod intrinsics;
 #[cfg(feature = "jit")]
 pub mod jit;
+mod lifetimes;
 pub mod loader;
 pub mod native;
 pub mod native_cli;

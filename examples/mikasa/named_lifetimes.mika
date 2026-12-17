@@ -1,0 +1,31 @@
+func<'input> int read(value: &'input int) {
+    return *value
+}
+
+func<'left, 'right> bool differ(a: &'left bool, b: &'right bool) {
+    return *a != *b
+}
+
+func<'numbers> int first(values: &'numbers Vec<int>) {
+    return values[0]
+}
+
+func<'slot> increment(value: &'slot mut int) {
+    *value += 1
+}
+
+func<'scope, T> bool tagged(_value: &'scope T, flag: bool) {
+    return flag
+}
+
+func main() {
+    mut value = 40
+    increment(&mut value)
+    println(read(&value) + 1)
+    yes = true
+    no = false
+    println(differ(&yes, &no))
+    values: Vec<int> = [7, 9]
+    println(first(&values))
+    println(tagged::<int>(&value, false))
+}
