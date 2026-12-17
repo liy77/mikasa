@@ -1,0 +1,67 @@
+// astra build --native --target linux-x86_64 examples/native/base64.mika -o mika-base64
+// ./mika-base64 input.bin | ./mika-base64 -d > result.bin
+import("../../std/native/base64.mika")
+
+func base64_usage(status: int) {
+    if status == 0 {
+        println("usage: mika-base64 [-d|--decode|-e|--encode] [--] [FILE|-]")
+        println("RFC 4648 canonical Base64; no line wrapping or ignored whitespace")
+    } else {
+        eprintln("usage: mika-base64 [-d|--decode|-e|--encode] [--] [FILE|-]")
+    }
+    native_exit(status)
+}
+
+#[needs(env, fs, io, process)]
+func main() {
+    mut argc = native_argc()
+    mut arg = 0
+    mut decode = false
+    mut mode_seen = false
+    while arg < argc {
+        mut n = native_arg_load(arg, 0, 4096)
+        if n == 2 && native_byte_get(0) == 45 && native_byte_get(1) == 45 {
+            arg += 1
+            break
+        }
+        if n < 2 || native_byte_get(0) != 45 { break }
+        mut first = native_byte_get(1)
+        if n == 2 && first == 104 { base64_usage(0) }
+        if n == 6 && first == 45 && native_byte_get(2) == 104 &&
+            native_byte_get(3) == 101 && native_byte_get(4) == 108 &&
+            native_byte_get(5) == 112 { base64_usage(0) }
+        if mode_seen { base64_usage(2) }
+        if n == 2 && first == 100 {
+            decode = true
+        } else if n == 2 && first == 101 {
+            decode = false
+        } else if n == 8 && first == 45 && native_byte_get(2) == 100 &&
+            native_byte_get(3) == 101 && native_byte_get(4) == 99 &&
+            native_byte_get(5) == 111 && native_byte_get(6) == 100 &&
+            native_byte_get(7) == 101 {
+            decode = true
+        } else if n == 8 && first == 45 &&
+            native_byte_get(2) == 101 && native_byte_get(3) == 110 &&
+            native_byte_get(4) == 99 && native_byte_get(5) == 111 &&
+            native_byte_get(6) == 100 && native_byte_get(7) == 101 {
+            decode = false
+        } else {
+            base64_usage(2)
+        }
+        mode_seen = true
+        arg += 1
+    }
+    if argc - arg > 1 { base64_usage(2) }
+    if argc - arg == 1 {
+        mut size = native_arg_load(arg, 0, 4096)
+        if size != 1 || native_byte_get(0) != 45 { native_open_arg(arg) }
+    }
+    if decode {
+        if !base64_decode_stream() {
+            eprintln("mika-base64: invalid or non-canonical Base64 input")
+            native_exit(1)
+        }
+    } else {
+        base64_encode_stream()
+    }
+}
