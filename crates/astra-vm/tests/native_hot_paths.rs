@@ -141,6 +141,10 @@ mod run {
         let mut inputs = vec![
             i64::MIN,
             i64::MIN + 1,
+            i64::from(i32::MIN) - 1,
+            i64::from(i32::MIN),
+            i64::from(i32::MIN) + 1,
+            -2_000_006,
             -1_000_003,
             -17,
             -4,
@@ -151,6 +155,10 @@ mod run {
             4,
             17,
             1_000_003,
+            2_000_006,
+            i64::from(i32::MAX) - 1,
+            i64::from(i32::MAX),
+            i64::from(i32::MAX) + 1,
             i64::MAX - 1,
             i64::MAX,
         ];
@@ -160,6 +168,7 @@ mod run {
             bits ^= bits >> 7;
             bits ^= bits << 17;
             inputs.push(bits as i64);
+            inputs.push(i64::from(bits as i32));
         }
         for (idx, divisor) in [
             i64::MIN,

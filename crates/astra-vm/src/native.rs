@@ -1038,6 +1038,37 @@ impl<'ast> Compiler<'ast> {
             }
             return Ok(());
         }
+        // Near a power of two the full-width path below already replaces
+        // the quotient multiply with a shift and adds; keep it branchless.
+        if op == BinOp::Rem
+            && i32::try_from(d).is_ok()
+            && !(d - 1).is_power_of_two()
+            && !(d + 1).is_power_of_two()
+            && !self.frame.loops.is_empty()
+        {
+            // For a signed 32-bit n, let m=ceil(2^64/d) and e=m*d-2^64.
+            // Here 0<e<d<2^31 (non-powers of two), so |n|*e<2^64.
+            // For n>=0 the high half of ((m*n mod 2^64)*d) is n%d.
+            // For n<0 the fractional error is strictly negative; the high
+            // half is d-1+(n%d), even when n is an exact multiple.
+            let wide = self.code.label();
+            let done = self.code.label();
+            self.code.emit(&[0x48, 0x63, 0xc8, 0x48, 0x39, 0xc8]); // movsxd rcx,eax; cmp rax,rcx
+            self.code.branch(Cond::NotEqual, wide);
+            self.code.emit(&[0x49, 0x89, 0xc1, 0x49, 0xc1, 0xf9, 63]); // r9 = sign mask
+            self.code.emit(&[0x41, 0x81, 0xe1]); // and r9d,d-1
+            self.code.emit(&((d - 1) as u32).to_le_bytes());
+            self.code.rhs_constant((u64::MAX / d + 1) as i64);
+            self.code.emit(&[0x48, 0x0f, 0xaf, 0xc1]); // imul rax,rcx
+            self.code.rhs_constant(d as i64);
+            self.code
+                .emit(&[0x48, 0xf7, 0xe1, 0x48, 0x89, 0xd0, 0x4c, 0x29, 0xc8]); // mul rcx; mov rax,rdx; sub rax,r9
+            self.code.jump(done);
+            self.code.bind(wide);
+            self.divide_full_width(op, divisor)?;
+            self.code.bind(done);
+            return Ok(());
+        }
         if self.frame.loops.is_empty() {
             if op == BinOp::Rem && u32::try_from(d).is_ok() {
                 // For n,d < 2^32, m = ceil(2^64 / d) satisfies
@@ -1067,6 +1098,11 @@ impl<'ast> Compiler<'ast> {
             return Ok(());
         }
 
+        self.divide_full_width(op, divisor)
+    }
+
+    fn divide_full_width(&mut self, op: BinOp, divisor: i64) -> NativeResult<()> {
+        let d = divisor.unsigned_abs();
         let (magic, shift) =
             division_magic(d).ok_or("internal: missing native division reciprocal")?;
         if op == BinOp::Rem || magic < 0 {
