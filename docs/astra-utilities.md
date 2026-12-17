@@ -28,6 +28,29 @@ Ambos caminham árvore por árvore, sem carregar toda a lista de caminhos.
 Não seguem links simbólicos encontrados na caminhada e relatam falhas
 de leitura. Não isolam a operação de alterações concorrentes na árvore.
 
+## grep independente, escrito em Mikasa
+
+Em Linux x86-64, o Astra compila [`grep.mika`](../examples/native/grep.mika)
+para um ELF independente. O executável usa operações nativas de leitura e
+escrita com limites, sem VM, Cargo, rustc ou subprocessos:
+
+```sh
+astra native examples/native/grep.mika -o /tmp/mikasa-grep
+/tmp/mikasa-grep -Fi 'alerta' arquivo.log
+cat arquivo.log | /tmp/mikasa-grep 'ALERTA'
+```
+
+É uma busca literal em bytes, não um motor de regex. Suporta arquivo único
+ou stdin, `-i` para ignorar caixa ASCII e `-v` para inverter a seleção.
+Preserva os bytes das linhas selecionadas, inclusive a ausência de quebra
+de linha final. Os limites são 4 KiB por padrão de busca e 948 KiB por linha,
+incluindo a quebra de linha. Os códigos 0, 1 e 2 significam correspondência,
+ausência de correspondência e erro, respectivamente.
+O [teste de pipeline](../scripts/check-astra-data-pipeline.sh) passa JSONL
+por `astra jq` e por esse `grep`, e confere cada linha de saída.
+Na validação Linux x86-64, o teste leu 240.000 registros (33.008.895 bytes)
+e conferiu 60.000 linhas selecionadas, tanto por arquivo quanto por stdin.
+
 ## Módulos embutidos na VM
 
 Estes módulos em Mikasa são incorporados ao Astra. Não abrem shell nem

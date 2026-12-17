@@ -78,6 +78,9 @@ To cross-compile, select the target and run the output on a matching
 system. Choose a fresh output path: native builds do not overwrite
 existing files.
 
+For reproducible native builds, use [`astra lock`](./docs/astra-native-lock.md)
+to record the exact active sources, then build with `--locked`.
+
 ## Project defaults
 
 Keep the entry point, output directory and target in an optional `mikasa.toml`
@@ -93,12 +96,14 @@ instead of repeating flags. See the [project CLI and configuration guide](./docs
 | **Astra JIT** (`astra jit` or `mikasa jit`, with the optional `jit` feature) | Compiles verified Mikasa to machine code in process using WebAssembly and Wasmtime/Cranelift. | Explicit JIT execution of the supported scalar subset; repeat runs can reuse the compiled module. |
 
 The native backend handles checked `int` arithmetic, booleans, UTF-8
-string literals, direct calls, common control flow, and text output. It
+string literals, direct calls, common control flow, and text output. On
+Linux x86-64 it also provides bounded byte-stream operations for programs
+like the freestanding [literal grep](./examples/native/grep.mika). It
 rejects unsupported programs rather than falling back to Rust. It is not
 a full Rust borrow checker or a replacement for
 the transpiler's library coverage. Floating point, Rust/Cargo/Wasm
-imports, and the VM's filesystem and network libraries are not available
-in this backend. The Astra tool itself is currently implemented in Rust.
+imports, and the VM's general filesystem and network libraries are not
+available in this backend. The Astra tool itself is implemented in Rust.
 
 See [JIT installation and use](./docs/astra-jit.md),
 [what each backend checks](./docs/astra-safety.md), and the reproducible
@@ -130,7 +135,12 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
 - **Standard library.** The [`std/` sources](./std) include the `mika`
   module. Astra VM also provides
   [`grep`, `awk`, `fd`, `du`, and `jq`](./docs/astra-utilities.md) modules.
-  These are focused library APIs, not replacements for the full Unix CLIs.
+  Astra also has compiled host commands `astra jq`, `astra fd`, and
+  `astra du`, separate from the VM. They implement documented subsets.
+- **C and C++ interop.** [`mikasa c-lib`](./docs/mikasa-c-interop.md)
+  builds a static library and header for explicit scalar exports. It
+  uses rustc at build time and does not require Cargo or the VM to run
+  the linked C program.
 - **Rust interop.** The transpiler links supported Rust modules and Cargo
   dependencies. The VM uses WebAssembly for the supported Rust bridge;
   [explicit Cargo-package imports](./docs/astra-cargo-bridge.md) have a

@@ -53,7 +53,7 @@ jobs:
       # Crate-level `#![allow(...)]` in src/main.rs silences a small set
       # of stylistic categories that come from untouched legacy code.
       # Anything outside that allow-list is a hard fail.
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   check:
     name: Check
@@ -70,7 +70,7 @@ jobs:
             ~/.cargo/git
             target
           key: check-${{ hashFiles('**/Cargo.lock') }}
-      - run: cargo check
+      - run: cargo check --locked --workspace
 
   test:
     name: Test Suite
@@ -94,8 +94,20 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-test-${{ hashFiles('**/Cargo.lock') }}
-      - name: cargo test
-        run: cargo test --verbose
+      - name: Test the workspace with locked dependencies
+        run: cargo test --locked --workspace --no-fail-fast
+
+      - name: Test optional JIT entry points
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          cargo test --locked -p astra-vm --features jit --test jit_cli
+          cargo test --locked -p mikasa --features jit --test mikasa_jit_cli
+
+      - name: Run a real JSON-to-native-grep pipeline
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          cargo build --locked -p astra-vm --bin astra
+          bash scripts/check-astra-data-pipeline.sh target/debug/astra 12000
 
       # Smoke test: confirm the produced binary launches and reports a
       # version. Keeps `build.rs` date-stamping honest (the date should
