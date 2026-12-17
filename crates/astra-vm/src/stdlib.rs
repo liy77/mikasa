@@ -9,7 +9,7 @@
 //! `cstd` is **not** reimplemented here — it's interpreted from `std/cstd.crs`
 //! (the single source of truth, shared with cforge; see `loader::merge_cstd`).
 //! Native-only `cstd` helpers: `run`, `list_dir`, `append_file`, `rand_int`,
-//! plus process pipes (`proc_*`, `which`).
+//! plus process pipes (`proc_*`) and literal PATH lookup (`which`).
 
 use crate::error::RuntimeError;
 use crate::value::Value;
@@ -21,6 +21,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
+
+#[path = "../../../std/path_lookup.rs"]
+mod path_lookup;
 
 /// Resolves `module::name(args)`. Returns `None` if the module/function is
 /// not known to this layer (the caller then tries other paths / errors).
@@ -106,8 +109,8 @@ pub(crate) fn dispatch_scoped(
         })(),
         "http" if name == "download" => Err(blocked()),
         _ if mikasa_syntax::ext::is_stdlib(module) => {
-            // Leave pure cstd wrappers and unrelated services alone, but
-            // never let this scoped filesystem escape through shell helpers.
+            // Actual subprocesses and host PATH lookup would bypass the
+            // virtual filesystem; neither is available in this test profile.
             if name == "run" || name == "which" || name.starts_with("proc_") {
                 return Some(Err(blocked()));
             }
@@ -517,21 +520,7 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
                 Ok(c) => c,
                 Err(e) => return Some(Err(e)),
             };
-            // Prefer `command -v` for POSIX; on Windows use `where`.
-            let output = if cfg!(windows) {
-                Command::new("cmd").args(["/C", "where", &name]).output()
-            } else {
-                Command::new("sh")
-                    .args(["-c", &format!("command -v {name}")])
-                    .output()
-            };
-            match output {
-                Ok(o) if o.status.success() => {
-                    let s = String::from_utf8_lossy(&o.stdout);
-                    Value::Str(s.lines().next().unwrap_or("").trim().to_string())
-                }
-                _ => Value::Str(String::new()),
-            }
+            Value::Str(path_lookup::lookup_path_program(&name))
         }
         // Trailing args from `astra run <file> [--] …` (empty when unset / none).
         "args" => {

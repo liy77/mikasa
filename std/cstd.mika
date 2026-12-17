@@ -170,17 +170,10 @@ func i64 proc_kill(handle: i64) {
     panic!("proc_kill: use Astra")
 }
 
+// Find a literal executable name on PATH, or check an explicit path. Returns
+// an empty string for no match. Does not run programs or expand shell syntax.
 func String which(name: &str) {
-    if cfg!(target_os = "windows") {
-        return match std::process::Command::new("cmd").args(["/C", "where", name]).output() {
-            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string(),
-            _ => String::new()
-        }
-    }
-    return match std::process::Command::new("sh").args(["-c", &format!("command -v {}", name)]).output() {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string(),
-        _ => String::new()
-    }
+    return lookup_path_program(name)
 }
 
 func Vec<String> split(s: &str, sep: &str) {

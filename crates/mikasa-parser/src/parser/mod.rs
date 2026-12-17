@@ -11,6 +11,7 @@ use std::vec;
 /// the compiler at build time. Updates to `std/cstd.crs` ship with the
 /// next `cargo build`.
 const CSTD_SOURCE: &str = include_str!("../../../../std/cstd.mika");
+const CSTD_NATIVE: &str = include_str!("../../../../std/path_lookup.rs");
 
 // Native-Rust helpers for things Mikasa cannot yet express cleanly
 // (a raw `&[T]` parameter). `cfg!(...)` lowers as a macro invocation.
@@ -5225,7 +5226,7 @@ impl Parser {
             // The crate keeps the `cstd` name internally; the alias is `mika`,
             // which is what new code imports. `cstd` still resolves because the
             // import was rewritten to `mika` before it reached here.
-            targets.push(("mika".to_string(), CSTD_SOURCE, ""));
+            targets.push(("mika".to_string(), CSTD_SOURCE, CSTD_NATIVE));
         }
         for name in self.result.used_std_modules() {
             if let Some((crs, native)) = Self::std_module_sources(&name) {

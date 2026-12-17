@@ -501,6 +501,8 @@ fn imported(module: &str, name: &str) -> Option<u8> {
         ) => Some(Fs as u8),
         ("mika" | "cstd", "env" | "args") => Some(Env as u8),
         ("mika" | "cstd", "now_ms" | "sleep_ms" | "rand_int") => Some(Time as u8),
+        // Both backends share literal PATH lookup. Unlike `run`, `which`
+        // does not dispatch to a shell or launch any child process.
         ("mika" | "cstd", "which") => Some(Env as u8 | Fs as u8),
         ("mika" | "cstd", "exit" | "die") => Some(Process as u8 | Io as u8),
         // Arbitrary execution can exercise all these effects. No narrower
