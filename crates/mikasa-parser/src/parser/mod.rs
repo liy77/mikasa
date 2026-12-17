@@ -701,7 +701,7 @@ impl Parser {
             if !name.is_empty() {
                 self.fn_locals.insert(name.clone());
             }
-            if let Some((ty, end)) = self.vector_binding_type(self.current + 1) {
+            if let Some((ty, end)) = self.generic_binding_type(self.current + 1) {
                 self.append(
                     &format!("let mut {name}: {ty}"),
                     AppendMode::AppendWithSpace,
@@ -1196,13 +1196,11 @@ impl Parser {
         Consumed::consume(consumed)
     }
 
-    /// A checked ownership local has a `Vec<T>` annotation followed by
-    /// an initializer. Recognize the whole annotation so aliases inside
-    /// the angle brackets reach the common type converter.
-    fn vector_binding_type(&self, name_at: usize) -> Option<(String, usize)> {
-        if !self.result.is_inside_function
+    /// Preserve and normalize the complete named generic annotation of a
+    /// binding, including aliases such as Buffer<int> and Table<int>.
+    fn generic_binding_type(&self, name_at: usize) -> Option<(String, usize)> {
+        if (self.result.is_function && !self.result.is_inside_function)
             || self.select(name_at + 1)?.value != ":"
-            || self.select(name_at + 2)?.value != "Vec"
         {
             return None;
         }
@@ -1311,7 +1309,7 @@ impl Parser {
     pub fn parse_type_declaration(&mut self) -> Consumed {
         let mut consumed = 0;
         if self.kind() == TokenKind::Identifier && self.peek_value() == Some(":".to_string()) {
-            if let Some((ty, end)) = self.vector_binding_type(self.current) {
+            if let Some((ty, end)) = self.generic_binding_type(self.current) {
                 let name = self.value();
                 self.fn_locals.insert(name.clone());
                 let prefix = match self.previous_significant().map(|t| t.value.as_str()) {

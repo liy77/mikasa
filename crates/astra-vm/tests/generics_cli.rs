@@ -353,3 +353,49 @@ func main() {
     assert!(result.status.success(), "{result:?}");
     assert_eq!(result.stdout, b"42\ntrue false\n");
 }
+
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
+#[test]
+fn generic_owned_arguments_returns_and_tuple_aliases_compose() {
+    let source = include_str!("../../../examples/mikasa/generic_owned_vectors.mika");
+    let p = Project::new(source);
+    let expected = b"42\ntrue\n";
+
+    let vm = p.run(&["run", "--owned", "main.mika"]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, expected);
+
+    let build = p.run(&["build", "--native", "main.mika", "-o", "program.exe"]);
+    assert!(build.status.success(), "{build:?}");
+    let native = Command::new(p.0.join("program.exe"))
+        .current_dir(&p.0)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(native.status.success(), "{native:?}");
+    assert_eq!(native.stdout, expected);
+
+    #[cfg(feature = "jit")]
+    {
+        let jit = p.run(&["jit", "main.mika"]);
+        assert!(jit.status.success(), "{jit:?}");
+        assert_eq!(jit.stdout, expected);
+    }
+
+    let negative = source.replace("    mut flags:", "    println(ints.len())\n    mut flags:");
+    let negative = Project::new(&negative);
+    for out in [
+        negative.run(&["run", "--owned", "main.mika"]),
+        negative.run(&["check", "--native", "main.mika"]),
+    ] {
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("moved"),
+            "{out:?}"
+        );
+    }
+}

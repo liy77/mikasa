@@ -1,0 +1,24 @@
+type Buffer<T> = Vec<T>
+type Entry<T> = (T, bool)
+type Table<T> = Vec<Entry<T>>
+
+func<T> T relay(value: T) {
+    return value
+}
+
+func<T> Vec<T> move_buffer(value: Buffer<T>) {
+    return relay::<Buffer<T>>(value)
+}
+
+func main() {
+    mut ints: Buffer<int> = [20, 22]
+    moved = move_buffer::<int>(ints)
+
+    mut flags: Buffer<bool> = [true]
+    moved_flags = relay::<Vec<bool>>(flags)
+
+    mut rows: Table<int> = [(moved[0], false)]
+    rows.push((moved[0] + moved[1], moved_flags[0]))
+    println(rows[1].0)
+    println(rows[1].1)
+}
