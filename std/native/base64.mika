@@ -71,23 +71,27 @@ func base64_decode_stream() -> bool {
             mut b = native_byte_get(160000 + native_byte_get(i + 1))
             mut c = native_byte_get(160000 + native_byte_get(i + 2))
             mut d = native_byte_get(160000 + native_byte_get(i + 3))
-            if a >= 64 || b >= 64 || c > 64 || d > 64 { return false }
-            if c == 64 {
-                if d != 64 || b % 16 != 0 || i + 4 != count { return false }
+            // One range check accepts four ordinary sextets; only the tail
+            // needs the padding rules below.
+            if (a | b | c | d) < 64 {
+                native_byte_set(out, a * 4 + b / 16)
+                native_byte_set(out + 1, (b % 16) * 16 + c / 4)
+                native_byte_set(out + 2, (c % 4) * 64 + d)
+                out += 3
+            } else {
+                // Any non-sextet must be canonical padding in the final quartet.
+                if a >= 64 || b >= 64 || c > 64 || d != 64 || i + 4 != count { return false }
+                if c == 64 {
+                    if b % 16 != 0 { return false }
+                    native_byte_set(out, a * 4 + b / 16)
+                    out += 1
+                } else {
+                    if c % 4 != 0 { return false }
+                    native_byte_set(out, a * 4 + b / 16)
+                    native_byte_set(out + 1, (b % 16) * 16 + c / 4)
+                    out += 2
+                }
                 sealed = true
-            } else if d == 64 {
-                if c % 4 != 0 || i + 4 != count { return false }
-                sealed = true
-            }
-            native_byte_set(out, a * 4 + b / 16)
-            out += 1
-            if c < 64 {
-                native_byte_set(out, (b % 16) * 16 + c / 4)
-                out += 1
-            }
-            if d < 64 {
-                native_byte_set(out, (c % 4) * 64 + d)
-                out += 1
             }
             i += 4
         }

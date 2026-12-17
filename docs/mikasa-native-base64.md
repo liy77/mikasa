@@ -62,3 +62,13 @@ Linux x86-64, AMD EPYC 9V74, CPU lógica 8, GNU coreutils 9.7. Mediana
 Neste teste o GNU foi mais rápido nas duas operações. O ganho entregue
 aqui é independência de runtime, processamento em fluxo e validação
 canônica, não liderança de desempenho.
+
+### Caminho rápido do decodificador
+
+A checagem combinada de quatro sextetos aceita o grupo comum de uma vez;
+grupos com padding ou bytes inválidos seguem a validação estrita. Em uma
+rodada pareada com 32 MiB binários e 11 amostras alternadas após três
+aquecimentos no mesmo host, a mediana da decodificação caiu de
+**115,89 ms para 105,05 ms** (−9,4%). Intervalos: 113,86–162,27 ms antes,
+103,21–115,96 ms depois. A codificação não foi alterada. A saída das duas
+versões foi conferida contra o GNU coreutils antes da medição.
