@@ -495,3 +495,76 @@ fn a_generic_pair_boundary_never_accepts_another_logical_shape() {
         "{out:?}"
     );
 }
+
+#[test]
+fn explicit_nested_vector_instances_keep_both_levels_and_exact_element_types() {
+    let p = Project::new(
+        r#"
+type Grid<T> = Vec<Vec<T>>
+func<T> T relay(input: T) { return input }
+func main() {
+    numbers: Vec<Vec<int>> = [[11, 12], [23]]
+    result = relay::<Vec<Vec<int>>>(numbers)
+    flags: Vec<Vec<bool>> = [[false], []]
+    result_flags = relay::<Grid<bool>>(flags)
+    println(result[0][1], result[1][0], result_flags[0][0], result_flags[1].len())
+}
+"#,
+    );
+    let expect = b"12 23 false 0\n";
+    for mode in [
+        &["run", "main.mika"][..],
+        &["run", "--owned", "main.mika"][..],
+    ] {
+        let out = p.run(mode);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, expect, "{mode:?}");
+    }
+    #[cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
+    {
+        let out = p.run(&["build", "--native", "main.mika", "-o", "nested.exe"]);
+        assert!(out.status.success(), "{out:?}");
+        let result = Command::new(p.0.join("nested.exe"))
+            .current_dir(&p.0)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, expect);
+        #[cfg(feature = "jit")]
+        {
+            let out = p.run(&["jit", "main.mika"]);
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(out.stdout, expect);
+        }
+    }
+}
+
+#[test]
+fn nested_vector_specializations_reject_wrong_shape_wrong_leaf_and_extra_depth() {
+    for (body, ordinary_error) in [
+        ("v: Vec<int> = [12]; result = relay::<Vec<Vec<int>>>(v); println(result.len())", "requires Vec"),
+        ("v: Vec<Vec<bool>> = [[true]]; result = relay::<Vec<Vec<int>>>(v); println(result.len())", "requires Vec"),
+        ("result = wrong::<Vec<Vec<int>>>(); println(result.len())", "declared to return"),
+        ("result = relay::<Vec<Vec<Vec<int>>>>([[[1]]]); println(result.len())", "unsupported generic argument"),
+    ] {
+        let source = format!(r#"
+func<T> T relay(input: T) {{ return input }}
+func<T> T wrong() {{ return [[false]] }}
+func main() {{ {body} }}
+"#);
+        let p = Project::new(&source);
+        let ordinary = p.run(&["run", "main.mika"]);
+        assert!(!ordinary.status.success() && ordinary.stdout.is_empty(), "{body}: {ordinary:?}");
+        assert!(String::from_utf8_lossy(&ordinary.stderr).contains(ordinary_error), "{body}: {ordinary:?}");
+        for mode in [&["run", "--owned", "main.mika"][..], &["check", "--native", "--target", "linux-x86_64", "main.mika"][..]] {
+            let out = p.run(mode);
+            assert!(!out.status.success() && out.stdout.is_empty(), "{body}: {out:?}");
+        }
+        #[cfg(all(feature = "jit", target_arch = "x86_64", any(target_os = "linux", windows)))]
+        {
+            let out = p.run(&["jit", "main.mika"]);
+            assert!(!out.status.success() && out.stdout.is_empty(), "{body}: {out:?}");
+        }
+    }
+}

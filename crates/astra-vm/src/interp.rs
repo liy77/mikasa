@@ -2376,7 +2376,12 @@ fn generic_vector_matches(ty: &mikasa_syntax::expr::Type, value: &Value) -> Opti
     use mikasa_syntax::expr::Type;
     let Type::Vec(element) = ty else { return None };
     let row = Row::parse(ty);
-    if row.is_none() && !matches!(element.as_ref(), Type::Int | Type::Bool) {
+    let nested_leaf = match &**element {
+        Type::Vec(leaf) if matches!(**leaf, Type::Int | Type::Bool) => Some(&**leaf),
+        _ => None,
+    };
+    if row.is_none() && nested_leaf.is_none() && !matches!(element.as_ref(), Type::Int | Type::Bool)
+    {
         return None;
     }
     let Value::Vec(values) = value else {
@@ -2400,6 +2405,14 @@ fn generic_vector_matches(ty: &mikasa_syntax::expr::Type, value: &Value) -> Opti
                         (Lane::Int, Value::Int(_)) | (Lane::Bool, Value::Bool(_))
                     )
                 })
+            } else if let Some(leaf) = nested_leaf {
+                if let Value::Vec(children) = value {
+                    children
+                        .try_borrow()
+                        .is_ok_and(|items| items.iter().all(|item| type_matches(leaf, item)))
+                } else {
+                    false
+                }
             } else {
                 type_matches(element, value)
             }

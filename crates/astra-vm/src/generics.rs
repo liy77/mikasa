@@ -24,6 +24,8 @@ enum Ground {
     Unit,
     VecInt,
     VecBool,
+    VecVecInt,
+    VecVecBool,
     VecPair(Row),
 }
 
@@ -46,6 +48,8 @@ impl Ground {
             Self::Unit => Type::Unit,
             Self::VecInt => Type::Vec(Box::new(Type::Int)),
             Self::VecBool => Type::Vec(Box::new(Type::Bool)),
+            Self::VecVecInt => Type::Vec(Box::new(Self::VecInt.ty())),
+            Self::VecVecBool => Type::Vec(Box::new(Self::VecBool.ty())),
             Self::VecPair(row) => row.ty(),
         }
     }
@@ -58,6 +62,8 @@ impl Ground {
             Self::Unit => "void",
             Self::VecInt => "Vec<int>",
             Self::VecBool => "Vec<bool>",
+            Self::VecVecInt => "Vec<Vec<int>>",
+            Self::VecVecBool => "Vec<Vec<bool>>",
             Self::VecPair(row) => row.spelling(),
         }
     }
@@ -173,7 +179,6 @@ struct State {
 /// Lower only statically named top-level templates. Existing ordinary
 /// programs pay no cloning or specialization work.
 pub(crate) fn expand(program: &mut Program) -> Check<()> {
-    crate::lifetimes::validate_and_lower(program)?;
     if !program
         .items
         .iter()
@@ -455,13 +460,15 @@ impl State {
                     Type::Unit => Some(Ground::Unit),
                     Type::Vec(elem) if *elem == Type::Int => Some(Ground::VecInt),
                     Type::Vec(elem) if *elem == Type::Bool => Some(Ground::VecBool),
+                    Type::Vec(elem) if matches!(&*elem, Type::Vec(child) if **child == Type::Int) => Some(Ground::VecVecInt),
+                    Type::Vec(elem) if matches!(&*elem, Type::Vec(child) if **child == Type::Bool) => Some(Ground::VecVecBool),
                     other => Row::parse(&other).map(Ground::VecPair),
                 };
                 if let Some(ground) = ground {
                     return Ok(ground);
                 }
             }
-            Err(error(span, format!("unsupported generic argument `{source}`; use int, bool, string, void, Vec<int>, Vec<bool>, or a Vec of two int/bool fields")))
+            Err(error(span, format!("unsupported generic argument `{source}`; use int, bool, string, void, int/bool vectors up to depth two, or a Vec of two int/bool fields")))
         }).collect::<Check<Vec<_>>>()?;
         if types.len() != def.variables.len() {
             return Err(error(
