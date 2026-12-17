@@ -5,7 +5,7 @@ set -euo pipefail
 ulimit -c 0
 export LC_ALL=C
 usage() {
-    echo 'Usage on Linux x86-64: bench_astra_rust_c.sh [--smoke] ASTRA [RUSTC] [CC]' >&2
+    echo 'Usage on Linux x86-64: bench_astra_rust_c.sh [--smoke] [--case NAME] ASTRA [RUSTC] [CC]' >&2
     echo '                       bench_astra_rust_c.sh --c-control [CC]' >&2
     exit 2
 }
@@ -28,11 +28,17 @@ if [[ ${1:-} == --c-control ]]; then
     args=("$cc")
 else
     if [[ ${1:-} == --smoke ]]; then mode=smoke; shift; fi
+    selected=all
+    if [[ ${1:-} == --case ]]; then
+        (( $# >= 3 )) || usage
+        selected=$2
+        shift 2
+    fi
     (( $# >= 1 && $# <= 3 )) || usage
     astra=$(tool_path "$1")
     rustc=$(tool_path "${2:-rustc}")
     cc=$(tool_path "${3:-cc}")
-    args=("$astra" "$rustc" "$cc")
+    args=("$astra" "$rustc" "$cc" "$selected")
 fi
 fixtures=$(dirname -- "$(realpath -- "$0")")/benchmarks/native
 scratch=$(realpath -- "$(mktemp -d)")

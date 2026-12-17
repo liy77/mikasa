@@ -7,12 +7,13 @@ use std::{env, fs};
 
 const LABELS: [&str; 3] = ["mikasa", "rust", "c"];
 const EXT: [&str; 3] = ["mika", "rs", "c"];
-const CASES: [(&str, i64); 6] = [
+const CASES: [(&str, i64); 7] = [
     ("recurrence", 1_766_709_249),
     ("addsub", 6_340_620_445_103),
     ("branch", 743_708),
     ("calls", 28_712),
     ("signed", 66_813_327),
+    ("links", 131_068_846_558),
     ("scale", 130_816),
 ];
 // Each language occupies each ordinal once during warmup, then four times
@@ -212,7 +213,7 @@ fn bounded_c_control(cc: &std::ffi::OsStr) {
     // Never pass arbitrary input, overflow tests, or scale to this reference.
     let labels = ["c-checked", "c-bounded"];
     for (name, expected) in CASES {
-        if name == "scale" {
+        if matches!(name, "scale" | "links") {
             continue;
         }
         let expected = format!("{expected}\n");
@@ -263,9 +264,18 @@ fn main() {
         args.next().unwrap(),
         args.next().unwrap(),
     ]);
+    let selected = args.next().unwrap();
+    assert!(
+        selected == "all" || CASES.iter().any(|(name, _)| selected == *name),
+        "unknown benchmark: {selected:?}"
+    );
     probes(&tools);
-    build_scale();
+    if selected == "all" || selected == "scale" {
+        build_scale();
+    }
     for (name, expected) in CASES {
-        bench(&tools, name, expected, smoke);
+        if selected == "all" || selected == name {
+            bench(&tools, name, expected, smoke);
+        }
     }
 }

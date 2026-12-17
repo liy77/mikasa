@@ -21,16 +21,18 @@ Troque `2` por uma CPU disponível. O teste rápido apenas valida saídas e
 erros. Para escolher compiladores, passe os caminhos de `rustc` e `cc`,
 nessa ordem, após o binário do Astra. O script registra a afinidade da
 CPU, o SHA-256 do Astra, versões, amostras brutas em nanossegundos,
-medianas e p90 em microssegundos. Não exige Python.
+medianas e p90 em microssegundos. Use `--case links` antes do caminho
+do Astra para medir só a carga de coleção (ou passe outro nome de caso).
+Não exige Python.
 
 ## Protocolo
 
-- [Cinco programas nos três idiomas](../scripts/benchmarks/native/) fazem
+- [Cinco programas escalares nos três idiomas](../scripts/benchmarks/native/) fazem
   12 milhões de iterações cada: recorrência modular, soma/subtração com
   condição, desvio dependente dos dados, chamadas aninhadas e restos com
   sinal variável. Um programa adicional encadeia 512 funções e mede
   apenas a compilação, pois o otimizador pode calcular a resposta inteira
-  antes da execução.
+  antes da execução. Há também uma carga de coleção (`links`), descrita abaixo.
 - Inteiros com sinal de 64 bits. Rust:
   `rustc --edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort`.
   C padrão: `cc -std=c23 -O3`, sem biblioteca externa. O C usa as macros
@@ -53,7 +55,7 @@ medianas e p90 em microssegundos. Não exige Python.
 - Os arquivos e compiladores já estão em disco, com caches do sistema
   aquecidos. Não se mede compilação incremental, download, construção das
   ferramentas, nem o tempo de preparar ou executar um JIT. Os programas
-  não comparam aplicações completas, coleções, rede, concorrência ou
+  não comparam aplicações completas, rede, concorrência ou
   compatibilidade com bibliotecas.
 
 ## Resultados
@@ -175,3 +177,35 @@ verificar as operações variou de acordo com o programa. Em restos com
 sinal, por exemplo, a versão sem checagens explícitas teve a menor
 mediana. Resultados do C verificado não devem ser apresentados como se
 valessem para qualquer compilação de C.
+
+## Coleção: travessia de um vetor de índices
+
+```sh
+taskset -c 7 bash scripts/bench_astra_rust_c.sh --case links target/release/astra
+```
+
+As três versões começam com um vetor vazio, acrescentam 65.536 inteiros
+de 64 bits e embaralham os índices pelo algoritmo de Sattolo, com a mesma
+semente. Cada índice aponta para o seguinte em um único ciclo. A travessia
+faz 4 milhões de leituras dependentes da leitura anterior em 512 KiB de
+dados. Soma os índices visitados e o último índice: `131068846558`. A
+soma inclui 61 voltas completas e 2.304 passos adicionais. O tempo de
+execução inclui a criação, o embaralhamento, a travessia e a saída, não só
+as leituras. Em C o vetor cresce por duplicação com `realloc`; os acessos
+via índice calculado validam os limites. Rust e Mikasa usam seus vetores
+nativos. A estratégia interna de alocação não precisa ser idêntica.
+
+[Uma rodada do caso](benchmarks/native-links-f0437d2.txt), Astra
+`f0437d2`, Linux x86-64, CPU lógica 7, GCC 14.2.0 e Rust 1.100.1.
+Milissegundos, mediana (p90), 12 amostras por célula:
+
+| Fase | Mikasa | Rust | C23 verificado |
+| --- | ---: | ---: | ---: |
+| Compilar | 1,487 (1,659) | 65,751 (106,724) | 36,615 (40,828) |
+| Executar | 15,399 (15,451) | 15,660 (15,897) | 15,458 (15,715) |
+
+A diferença de execução entre Mikasa e C foi de apenas 0,059 ms (0,38%).
+As faixas observadas se sobrepõem nos três idiomas; não há base nessa
+rodada para dizer que Mikasa é mais rápido em coleções. Havia outros
+trabalhos em CPUs distintas no mesmo host. As tabelas escalares anteriores
+não incluem esta carga.

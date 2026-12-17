@@ -1,0 +1,22 @@
+func main() {
+    mut links: Vec<int> = Vec::new()
+    for i in 0..65536 { links.push(i) }
+    mut seed = 12345
+    mut i = 65535
+    while i > 0 {
+        seed = (seed * 48271) % 2147483647
+        j = seed % i
+        old = links[i]
+        replacement = links[j]
+        links[i] = replacement
+        links[j] = old
+        i = i - 1
+    }
+    mut cursor = 0
+    mut total = 0
+    for step in 0..4000000 {
+        cursor = links[cursor]
+        total = total + cursor
+    }
+    println(total + cursor)
+}
