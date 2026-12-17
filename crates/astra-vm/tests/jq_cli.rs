@@ -110,6 +110,8 @@ fn filters_stream_items_by_single_json_paths_without_losing_the_row() {
         "select(.ok == 1)",
         "select(.ok == true",
     ] {
-        assert_eq!(jq(&[filter], "{}").status.code(), Some(3), "{filter}");
+        // A bad filter exits before reading stdin; no input is needed to
+        // exercise this diagnostic and writing it would race that exit.
+        assert_eq!(jq(&[filter], "").status.code(), Some(3), "{filter}");
     }
 }
