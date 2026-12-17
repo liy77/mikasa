@@ -65,6 +65,11 @@
     "keywords": {
       "patterns": [
         {
+          "comment": "Contextual counted loop; repeat(...) remains a function call.",
+          "match": "(?:^|(?<=[;{}]))[ \\t]*(repeat)(?=[ \\t]+[\\w(\\[\\\"-][^;{}\\r\\n]*\\{)",
+          "captures": { "1": { "name": "keyword.control.mikasa" } }
+        },
+        {
           "name": "keyword.control.mikasa",
           "match": "\\b(if|else|guard|defer|match|loop|while|for|in|break|continue|return|yield)\\b"
         },

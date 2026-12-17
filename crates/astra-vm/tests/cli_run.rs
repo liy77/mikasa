@@ -74,6 +74,23 @@ fn loop_and_function() {
 }
 
 #[test]
+fn counted_loops_and_inclusive_integer_limits() {
+    let (stdout, ok) = astra_run(include_str!("../../../examples/mikasa/repeat.mika"));
+    assert!(ok);
+    assert_eq!(stdout, "42\n");
+    let (stdout, ok) = astra_run(
+        "for _ in 9223372036854775807..=9223372036854775807 { println(1) }\n\
+         for n in 9223372036854775806..=9223372036854775807 { println(n) }\n\
+         repeat (1 + 1) { println(3) }",
+    );
+    assert!(ok);
+    assert_eq!(
+        stdout,
+        "1\n9223372036854775806\n9223372036854775807\n3\n3\n"
+    );
+}
+
+#[test]
 fn trailing_argv_reaches_mika_args() {
     let path = std::env::temp_dir().join(format!("astra_args_{}.mika", std::process::id()));
     std::fs::write(

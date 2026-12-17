@@ -1,0 +1,14 @@
+// Use repeat when only the number of iterations matters.
+#[needs()]
+func int points(rounds: int) {
+    mut score = 0
+    repeat rounds {
+        score += 7
+    }
+    return score
+}
+
+#[needs(io)]
+func main() {
+    println(points(6))
+}

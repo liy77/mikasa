@@ -322,6 +322,9 @@ pub struct Tokenizer {
     chunk_offset: usize,
     tokens: Vec<Token>,
     ends: Vec<EndToken>,
+    /// A statement-leading `repeat` is contextual. Keep it as an ordinary
+    /// identifier until its count is followed by a block at this depth.
+    pending_repeat: Option<(usize, usize)>,
     seen_for: bool,
     seen_func: bool,
     /// Inside `func<…>` type-parameter brackets. Identifiers here must NOT
@@ -413,6 +416,7 @@ impl Tokenizer {
             chunk_offset: 0,
             tokens: Vec::new(),
             ends: Vec::new(),
+            pending_repeat: None,
             seen_for: false,
             seen_func: false,
             in_func_type_params: false,
@@ -1025,6 +1029,12 @@ impl Tokenizer {
 
             kind = match value.as_str() {
                 "{" => {
+                    if let Some((index, depth)) = self.pending_repeat.take() {
+                        if self.ends.len() == depth {
+                            self.tokens[index].kind = TokenKind::For;
+                            self.expect_block_brace = true;
+                        }
+                    }
                     if self.seen_import
                         && (self.value(true).as_deref() == Some("import")
                             || (self.source_ranges.is_some()
@@ -1376,6 +1386,28 @@ impl Tokenizer {
                 value.push(self.current_char());
                 self.next_char();
                 consumed += 1;
+            }
+
+            // The space separates syntax from an ordinary `repeat(...)`
+            // call. Check statement context so names, methods, imports and
+            // `if repeat (x) {` are not reinterpreted as loops.
+            if value == "repeat"
+                && matches!(self.current_char(), ' ' | '\t')
+                && !self.seen_import
+                && self.last_token().is_none_or(|t| {
+                    matches!(
+                        t.kind,
+                        TokenKind::Newline
+                            | TokenKind::Semicolon
+                            | TokenKind::BraceStart
+                            | TokenKind::BraceEnd
+                    ) || (t.kind == TokenKind::Unknown && t.value.trim().is_empty())
+                })
+                && self.peek_significant_char().is_some_and(|c| {
+                    c.is_alphanumeric() || matches!(c, '_' | '(' | '-' | '"' | '[')
+                })
+            {
+                self.pending_repeat = Some((self.tokens.len(), self.ends.len()));
             }
 
             if BOOL.contains(&value.as_str()) {
@@ -1908,6 +1940,14 @@ impl Tokenizer {
 
     pub fn token(&mut self, kind: TokenKind, value: String) -> &mut Token {
         let length = value.len();
+        if self.pending_repeat.is_some()
+            && matches!(
+                kind,
+                TokenKind::Newline | TokenKind::Semicolon | TokenKind::BraceEnd
+            )
+        {
+            self.pending_repeat = None;
+        }
 
         // If the length is 0, we want to modify the last token
         if length == 0 {

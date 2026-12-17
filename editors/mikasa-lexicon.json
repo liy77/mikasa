@@ -10,6 +10,7 @@
     { "name": "defer", "detail": "defer { ... }", "doc": "Runs the block when the enclosing scope exits: on `return`, `break`, `continue`, or falling off the end. Several `defer`s run in reverse order, and one only runs if control reached its line." },
     { "name": "match", "detail": "match x { pattern => result }", "doc": "Pattern matching." },
     { "name": "for", "detail": "for x in iter { ... }", "doc": "Iterates over a sequence." },
+    { "name": "repeat", "detail": "repeat count { ... }", "doc": "Runs a block without binding an index. The integer count is evaluated once; zero or negative counts skip the block. Leave a space after repeat and put the opening brace on the same line." },
     { "name": "while", "detail": "while cond { ... }", "doc": "Loops while a condition holds." },
     { "name": "loop", "detail": "loop { ... }", "doc": "Infinite loop; exit with break." },
     { "name": "break", "detail": "break", "doc": "Exit loop." },

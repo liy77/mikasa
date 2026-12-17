@@ -129,6 +129,33 @@ impl Drop for Lsp {
 }
 
 #[test]
+fn repeat_completion_and_hover_respect_contextual_calls() {
+    let mut lsp = Lsp::start();
+    lsp.open(
+        "func int repeat(n: int) { return n }\nfunc main() {\n    repeat 2 { println(repeat(3)) }\n}\n",
+        1,
+    );
+    lsp.diagnostics(1);
+    let at = |character: usize| json!({"textDocument":{"uri":URI}, "position":{"line":2, "character":character}});
+    let keyword = lsp.request("textDocument/hover", at(5));
+    let call = lsp.request("textDocument/hover", at(25));
+    assert!(keyword["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("repeat count"));
+    assert!(call["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("repeat(n: int)"));
+    let items = lsp.request("textDocument/completion", at(4));
+    assert!(items
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| { item["label"] == "repeat" && item["kind"] == 14 }));
+}
+
+#[test]
 fn versions_reject_stale_changes_and_latest_snapshot_reaches_features() {
     let mut lsp = Lsp::start();
     lsp.open("func original() {}\n", 1);

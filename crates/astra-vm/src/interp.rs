@@ -1720,7 +1720,8 @@ impl Interpreter {
                 span,
             } => {
                 let var = match pattern {
-                    Pattern::Ident(n) => n.clone(),
+                    Pattern::Ident(n) => Some(n),
+                    Pattern::Wildcard => None,
                     _ => {
                         return Err(RuntimeError::new(
                             "`for` pattern not supported (simple name only)",
@@ -1753,11 +1754,13 @@ impl Interpreter {
                         ))
                     }
                 };
-                let last = if inclusive { end + 1 } else { end };
                 let mut i = start;
-                while i < last {
+                // Do not compute end+1: an inclusive range may end at MAX.
+                while i < end || (inclusive && i == end) {
                     let scope = Env::child(env);
-                    scope.borrow_mut().define(var.clone(), Value::Int(i));
+                    if let Some(name) = var {
+                        scope.borrow_mut().define(name.clone(), Value::Int(i));
+                    }
                     match self.run_block_in(body, &scope)? {
                         Outcome::Break => break,
                         Outcome::Return(v) => return Ok(Outcome::Return(v)),

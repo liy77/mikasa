@@ -135,6 +135,29 @@ fn rewrite_funcs_and_calls(tokens: Vec<Token>) -> Vec<Token> {
     let mut i = 0usize;
 
     while i < tokens.len() {
+        if tokens[i].kind == TokenKind::For && tokens[i].value == "repeat" {
+            // Only statement-position headers with a matching block are
+            // marked by the shared tokenizer. Parenthesize the entire count
+            // to preserve its precedence and evaluate it exactly once.
+            if let Some(end) = tokens[i + 1..]
+                .iter()
+                .position(|t| t.kind == TokenKind::BraceStart)
+                .map(|offset| i + 1 + offset)
+            {
+                out.extend([
+                    synth(TokenKind::For, "for"),
+                    synth(TokenKind::Identifier, "_"),
+                    synth(TokenKind::In, "in"),
+                    synth(TokenKind::Number, "0"),
+                    synth(TokenKind::Range, ".."),
+                    synth(TokenKind::ParenthesesStart, "("),
+                ]);
+                out.extend_from_slice(&tokens[i + 1..end]);
+                out.push(synth(TokenKind::ParenthesesEnd, ")"));
+                i = end;
+                continue;
+            }
+        }
         if tokens[i].kind == TokenKind::Keyword && tokens[i].value == "func" {
             if let Some((rewritten, next_i, maybe_spec)) = parse_and_rewrite_func(&tokens, i) {
                 if let Some((fname, spec)) = maybe_spec {

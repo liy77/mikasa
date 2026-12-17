@@ -1697,6 +1697,9 @@ impl<'a> Parser<'a> {
                 Some("while") => stmts.push(self.parse_while_stmt()),
                 Some("loop") => stmts.push(self.parse_loop_stmt()),
                 Some("for") => stmts.push(self.parse_for_stmt()),
+                Some("repeat") if self.peek().is_some_and(|t| t.kind == TokenKind::For) => {
+                    stmts.push(self.parse_for_stmt())
+                }
                 Some("unsafe") if next_is == Some("{") => {
                     let sp = self.cur_span();
                     self.bump(); // unsafe
@@ -1942,15 +1945,36 @@ impl<'a> Parser<'a> {
 
     fn parse_for_stmt(&mut self) -> Stmt {
         let start = self.cur_span();
-        self.bump(); // for
-        let pattern = self.parse_pattern();
-        self.eat("in");
+        let repeat = self.peek_val() == Some("repeat");
+        self.bump(); // for or repeat
+        let pattern = if repeat {
+            Pattern::Wildcard
+        } else {
+            let pattern = self.parse_pattern();
+            self.eat("in");
+            pattern
+        };
         let saved = self.no_struct;
         self.no_struct = true;
         let iter = self
             .parse_expr_bp(0)
             .unwrap_or_else(|| Expr::new(ExprKind::Raw(String::new()), self.cur_span()));
         self.no_struct = saved;
+        // Reuse the existing range AST, including its single evaluation of
+        // the upper bound. No implicit counter is visible to user code.
+        let iter = if repeat {
+            let span = Span::merge(start, iter.span);
+            Expr::new(
+                ExprKind::Range {
+                    start: Box::new(Expr::new(ExprKind::Literal(Literal::Int(0)), start)),
+                    end: Box::new(iter),
+                    inclusive: false,
+                },
+                span,
+            )
+        } else {
+            iter
+        };
         let body = self.parse_block_braced();
         let end = self.span_at(self.pos.saturating_sub(1));
         Stmt::For {

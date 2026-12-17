@@ -470,10 +470,23 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        // Only a loop header is a keyword. A function or method named
+        // `repeat` should keep its normal hover, even in the same file.
+        let repeat_loop = word == "repeat"
+            && position_to_byte(&doc.text, pos).is_some_and(|byte| {
+                let tokens = doc.lexemes();
+                let index = tokens.partition_point(|(_, span)| span.start <= byte);
+                tokens[..index].last().is_some_and(|(token, span)| {
+                    byte <= span.end
+                        && token.kind == mikasa_syntax::tokenizer::kind::TokenKind::For
+                        && token.value == "repeat"
+                })
+            });
+
         // 0. Import targets: hovering the module of an `import … from <mod>`
         //    describes where it resolves (stdlib / cstd / local file / crate /
         //    not found); hovering an imported name says where it came from.
-        {
+        if !repeat_loop {
             let dir = imports::dir_of_uri(&uri);
             for imp in doc.imports() {
                 if imp.module == word {
@@ -513,7 +526,7 @@ impl LanguageServer for Backend {
         }
 
         // 1. Built-in keyword/type cheatsheet.
-        if let Some(info) = builtin_info(&word) {
+        if let Some(info) = builtin_info(&word).filter(|_| word != "repeat" || repeat_loop) {
             return Ok(Some(Hover {
                 contents: HoverContents::Markup(MarkupContent {
                     kind: MarkupKind::Markdown,
