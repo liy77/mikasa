@@ -69,6 +69,13 @@
 .bar-c { background: var(--muted); }
 .prose .bench-note { font-size: .84rem; color: var(--muted); margin-bottom: 0; }
 .prose .results small { color: var(--muted); }
+.bench-delta {
+  display: block;
+  margin-block-start: .2rem;
+  color: var(--accent);
+  font: 700 .8rem var(--mono);
+  white-space: nowrap;
+}
 @media (max-width: 32rem) {
   .prose .bar-table :is(th,td), .prose .results :is(th,td) { padding-inline: .3rem; }
   .prose .results small { display: block; }

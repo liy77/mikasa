@@ -121,30 +121,35 @@ within measured variation. These results describe this suite, not all
 programs or platforms.
 
 **Runtime, checked builds.** Median wall-clock time in milliseconds for the
-entire executable, including startup. Lower is better.
+entire executable, including startup. The last two columns show how much time
+Mikasa saved: `(baseline − Mikasa) / baseline × 100`, using unrounded medians.
+Negative means Mikasa took longer.
 
-| Workload | Mikasa AOT | Rust | C23 |
-| :--- | ---: | ---: | ---: |
-| Recurrence | **35.30** | 38.50 | 38.53 |
-| Addition / subtraction | **5.34** | 8.99 | 8.57 |
-| Branches | **67.31** | 81.32 | 81.43 |
-| Function calls | **60.90** | 83.60 | 77.27 |
-| Signed remainder | **32.74** | 41.80 | 41.50 |
-| Dependent vector traversal | 15.97 | 15.92 | 16.21 |
+| Workload | Mikasa AOT (ms) | Rust (ms) | C23 (ms) | Less time vs. Rust | Less time vs. C23 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Recurrence | **35.30** | 38.50 | 38.53 | 8.3% | 8.4% |
+| Addition / subtraction | **5.34** | 8.99 | 8.57 | 40.6% | 37.7% |
+| Branches | **67.31** | 81.32 | 81.43 | 17.2% | 17.3% |
+| Function calls | **60.90** | 83.60 | 77.27 | 27.2% | 21.2% |
+| Signed remainder | **32.74** | 41.80 | 41.50 | 21.7% | 21.1% |
+| Dependent vector traversal | 15.97 | 15.92 | 16.21 | −0.3% | 1.5% |
 
 **Compile time.** For the 512-function case, Astra produced the executable
-in **4.18 ms**, versus 70.55 ms for Rust and 57.44 ms for C23. This measures
-the installed compilers, not the time to build the compilers themselves.
+in **4.18 ms**, versus 70.55 ms for Rust (**94.1% less time**) and 57.44 ms
+for C23 (**92.7% less time**). This measures the installed compilers, not
+the time to build the compilers themselves.
 
 **Against ordinary C.** In a separate run on bounded inputs, checked Astra
 took **34.25 ms** on signed remainder versus **41.05 ms** for C built with
-`-O3` and no explicit checks. The vector case was again effectively tied
-(15.67 vs. 15.87 ms).
+`-O3` and no explicit checks (**16.6% less time**). Time savings ranged from
+**8.6% to 38.3%** across the five clear wins. The vector case was effectively
+tied (15.67 vs. 15.87 ms; a 1.3% gap).
 
 **JIT.** On recurrence, guest execution fell from **46.90 to 21.71 ms**
-across 20 paired trials. In a separate run, a fresh JIT process including
-compilation took **25.12 ms**, versus **36.60 ms** for the already compiled
-AOT executable. These are recurrence results, not averages across workloads.
+across 20 paired trials (**53.6% median paired reduction**). In a separate
+run, a fresh JIT process including compilation took **25.12 ms**, versus
+**36.60 ms** for the already compiled AOT executable (**31.4% less time**).
+These are recurrence results, not averages across workloads.
 
 <details>
 <summary>Reproduce on Linux</summary>
