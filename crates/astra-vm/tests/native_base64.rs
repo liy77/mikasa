@@ -8,7 +8,6 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const MODULE: &str = include_str!("../../../std/native/base64.mika");
 const CLI: &str = include_str!("../../../examples/native/base64.mika");
 
 struct Fixture(PathBuf);
@@ -27,14 +26,8 @@ impl Fixture {
                 Err(e) => panic!("{e}"),
             }
         };
-        let module = dir.0.join("base64.mika");
         let cli = dir.0.join("main.mika");
-        fs::write(&module, MODULE).unwrap();
-        fs::write(
-            &cli,
-            CLI.replace("../../std/native/base64.mika", "base64.mika"),
-        )
-        .unwrap();
+        fs::write(&cli, CLI).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_astra"))
             .current_dir(&dir.0)
             .env_clear()
@@ -58,7 +51,6 @@ impl Fixture {
         assert!(elf.starts_with(b"\x7fELF"));
         let header_count = u16::from_le_bytes(elf[56..58].try_into().unwrap());
         assert!((0..usize::from(header_count)).all(|i| elf[64 + 56 * i] != 3)); // no PT_INTERP
-        fs::remove_file(module).unwrap();
         fs::remove_file(cli).unwrap();
         dir
     }

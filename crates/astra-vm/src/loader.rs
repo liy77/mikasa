@@ -215,12 +215,20 @@ struct NativeModule {
 
 // Library code is compiled from Mikasa alongside the program. The entries
 // are deliberately separate from VM utilities and checked for the AOT target.
-const NATIVE_MODULES: &[NativeModule] = &[NativeModule {
-    name: "csv",
-    label: "bundled std/native/csv.mika",
-    source: include_str!("../../../std/native/csv.mika"),
-    exports: &["csv_rewrite"],
-}];
+const NATIVE_MODULES: &[NativeModule] = &[
+    NativeModule {
+        name: "csv",
+        label: "bundled std/native/csv.mika",
+        source: include_str!("../../../std/native/csv.mika"),
+        exports: &["csv_rewrite"],
+    },
+    NativeModule {
+        name: "native_base64",
+        label: "bundled std/native/base64.mika",
+        source: include_str!("../../../std/native/base64.mika"),
+        exports: &["base64_encode_stream", "base64_decode_stream"],
+    },
+];
 
 fn merge_native_utility(
     module: &str,

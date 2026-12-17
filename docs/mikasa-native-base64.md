@@ -23,7 +23,12 @@ inválido, 2 erro de uso ou I/O. Em um fluxo inválido, blocos válidos
 anteriores podem já ter chegado a stdout: descarte a saída se o status
 não for zero. Base64 não é criptografia.
 
-O módulo pode ser incorporado por um programa nativo com import de arquivo.
+O módulo é incluído no Astra. Importe as funções de um programa nativo:
+
+```mika
+import { base64_encode_stream, base64_decode_stream } from native_base64
+```
+
 As funções `base64_encode_stream()` e `base64_decode_stream()` leem a
 entrada nativa atual e escrevem em stdout; só a segunda retorna
 `bool` (validade). O chamador escolhe stdin ou abre o arquivo antes.

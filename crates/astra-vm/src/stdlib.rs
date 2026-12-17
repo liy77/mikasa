@@ -22,9 +22,9 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 
+mod kv;
 #[path = "../../../std/path_lookup.rs"]
 mod path_lookup;
-mod kv;
 
 /// Resolves `module::name(args)`. Returns `None` if the module/function is
 /// not known to this layer (the caller then tries other paths / errors).
@@ -195,7 +195,10 @@ fn scoped_fs(
 /// Set of modules handled by this layer (for import registration).
 pub fn handles(module: &str) -> bool {
     mikasa_syntax::ext::is_stdlib(module)
-        || matches!(module, "fs" | "time" | "url" | "net" | "ws" | "reflect" | "kv")
+        || matches!(
+            module,
+            "fs" | "time" | "url" | "net" | "ws" | "reflect" | "kv"
+        )
 }
 
 // --- helpers de extração de argumentos ------------------------------------

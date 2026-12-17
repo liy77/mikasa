@@ -1,6 +1,6 @@
 // astra build --native --target linux-x86_64 examples/native/base64.mika -o mika-base64
 // ./mika-base64 input.bin | ./mika-base64 -d > result.bin
-import("../../std/native/base64.mika")
+import { base64_encode_stream, base64_decode_stream } from native_base64
 
 func base64_usage(status: int) {
     if status == 0 {
