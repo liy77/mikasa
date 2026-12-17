@@ -38,6 +38,9 @@ pub struct ProgramError {
     pub message: String,
 }
 
+/// Internal receiver marker for the checked scalar resource subset.
+pub const DROP_SELF_MARKER: &str = "<checked Drop receiver>";
+
 /// A function / method parameter: `name: Type`. A `self` / `&self` / `&mut
 /// self` receiver is captured as a param named `self` with no type.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
@@ -772,7 +775,8 @@ impl ItemParser {
         let start = self.cur_span();
         self.bump(); // impl
                      // Optional generics on the impl itself: `impl<T> ...` — skip them.
-        if self.peek_val() == Some("<") {
+        let generic_impl = self.peek_val() == Some("<");
+        if generic_impl {
             self.collect_balanced_angles();
         }
         let first = self.expect_ident("impl target");
@@ -783,10 +787,34 @@ impl ItemParser {
             (None, first)
         };
         // Skip any generics on the target.
-        if self.peek_val() == Some("<") {
+        let generic_target = self.peek_val() == Some("<");
+        if generic_target {
             self.collect_balanced_angles();
         }
-        let items = self.parse_braced_items();
+        // The AST ordinarily erases the receiver mode. Preserve exactly
+        // the supported safe Drop receiver without changing Param layout.
+        let checked_drop_receiver = trait_name.as_deref() == Some("Drop")
+            && !generic_impl
+            && !generic_target
+            && self.toks[self.pos..]
+                .iter()
+                .filter(|t| {
+                    !matches!(
+                        t.kind,
+                        TokenKind::Newline | TokenKind::Comment | TokenKind::DocComment
+                    )
+                })
+                .take(9)
+                .map(|t| t.value.as_str())
+                .eq(["{", "func", "void", "drop", "(", "&", "mut", "self", ")"]);
+        let mut items = self.parse_braced_items();
+        if checked_drop_receiver {
+            if let [Item::Function { params, .. }] = items.as_mut_slice() {
+                if let [param] = params.as_mut_slice() {
+                    param.ty = Some(Type::Named(DROP_SELF_MARKER.into(), Vec::new()));
+                }
+            }
+        }
         let span = Span::merge(start, self.prev_end_span());
         Some(Item::Impl {
             trait_name,

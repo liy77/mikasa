@@ -140,6 +140,10 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
   The checked VM accepts [portable source packages](./docs/astra-owned-artifact.md)
   and rechecks them on replay. The transpiler emits Rust vectors and uses
   Rust's ownership checks. This is not full Rust ownership parity.
+- **Resources and references.** The checked paths cover bounded nested
+  vectors, [named input lifetimes](./docs/astra-lifetimes.md), and
+  [deterministic `Drop`](./docs/astra-resource-drop.md) for supported local
+  scalar-field structs. Each guide describes the checked subset.
 - **Standard library.** The [`std/` sources](./std) include the `mika`
   module. Astra VM also provides
   [`grep`, `awk`, `fd`, `du`, and `jq`](./docs/astra-utilities.md) modules.

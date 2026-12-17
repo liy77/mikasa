@@ -389,6 +389,19 @@ impl Interpreter {
     }
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        if let Some(span) = prog.items.iter().find_map(|item| match item {
+            Item::Impl {
+                trait_name: Some(name),
+                span,
+                ..
+            } if name == "Drop" => Some(*span),
+            _ => None,
+        }) {
+            return Err(RuntimeError::new(
+                "custom Drop requires astra run --owned (or native/JIT)",
+                span,
+            ));
+        }
         self.source = prog.source.clone();
         self.source_line_starts.clear();
         self.source_line_starts.push(0);

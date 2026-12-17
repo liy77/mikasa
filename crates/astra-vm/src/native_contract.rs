@@ -18,6 +18,7 @@
 mod liveness;
 pub(crate) mod owned_heap;
 mod reference_calls;
+mod resource_drop;
 mod tuple_vector;
 use liveness::{Liveness, Point};
 
@@ -232,6 +233,7 @@ pub(crate) fn prepare_with_cache(
         return Err(error(e.span, &e.message));
     }
     crate::generics::expand(&mut program)?;
+    resource_drop::lower(&mut program)?;
     let heap = owned_heap::lower(&mut program)?;
     reference_calls::lower(&mut program)?;
     let mut functions = HashMap::new();

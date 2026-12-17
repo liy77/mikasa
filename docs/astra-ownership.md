@@ -275,7 +275,7 @@ quando o formato do par coincide exatamente. Por exemplo,
 usando o mesmo tamanho de armazenamento. Um empréstimo não pode ser
 transferido como dono e um vetor de pares não pode virar vetor escalar.
 Veja [o exemplo de transferência entre funções](../examples/mikasa/tuple-vec-functions.mika).
-Ainda não há vetores aninhados nesse modo, campos com destrutor ou
+Ainda não há aninhamento de vetores de pares, campos com destrutor ou
 empréstimos independentes a cada campo.
 
 A VM verificada, o JIT e o AOT usam um único vetor de armazenamento, com

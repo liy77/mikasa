@@ -180,6 +180,7 @@ pub struct Parser {
     /// Locals declared in the current function (`mut x = …` / first `x = …` /
     /// params). A later `x = …` is an assignment, not a shadowed `let x = …`.
     fn_locals: HashSet<String>,
+    drop_targets: HashSet<String>,
     pending_async_fn: bool,
     /// `codable struct` / `codable class` — emit serde derives.
     pending_codable: bool,
@@ -504,6 +505,21 @@ impl Parser {
         // Apply call-site auto-borrow / auto-clone, `for` preservation, and
         // string `+` concatenation.
         let lowered = autoborrow::rewrite(phantomed);
+        // Like Rust, a type with an explicit Drop impl must not be implicitly copied.
+        let mut recent = ["", "", ""];
+        let mut drop_targets = HashSet::new();
+        for token in lowered.iter().filter(|t| {
+            !matches!(
+                t.kind,
+                TokenKind::Newline | TokenKind::Comment | TokenKind::DocComment
+            )
+        }) {
+            if recent == ["impl", "Drop", "for"] && token.kind == TokenKind::Identifier {
+                drop_targets.insert(token.value.clone());
+            }
+            recent.rotate_left(1);
+            recent[2] = token.value.as_str();
+        }
         let uses_defer = lowered.iter().any(|t| t.value.contains("__MikasaDefer"));
         let uses_phantom = lowered
             .iter()
@@ -548,6 +564,7 @@ impl Parser {
             pending_unsafe_fn: false,
             pending_pub: false,
             fn_locals: HashSet::new(),
+            drop_targets,
             pending_async_fn: false,
             pending_codable: false,
             uses_keypath,
@@ -4116,7 +4133,14 @@ impl Parser {
                     && field_types
                         .iter()
                         .all(|t| Self::type_is_clone_debug_safe(t));
-                if want_codable {
+                if self.drop_targets.contains(&struct_name) {
+                    if want_codable {
+                        self.append(
+                            "#[derive(Serialize, Deserialize)]\n",
+                            AppendMode::ForceAppendWithSpace,
+                        );
+                    }
+                } else if want_codable {
                     if all_copy {
                         self.append(
                             "#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]\n",

@@ -726,6 +726,16 @@ pub fn check_program_with_builtins(
             format!("source cannot be verified: {}", e.message),
         ));
     }
+    if program
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Impl { trait_name: Some(name), .. } if name == "Drop"))
+    {
+        return Err(CapabilityError::on(
+            &decls[0],
+            "implicit Drop effects are not yet verifiable in a #[needs] graph",
+        ));
+    }
     let graph = Graph::from_program(program, extra_builtin);
     let mut summaries: HashMap<String, Result<Summary, String>> = HashMap::new();
     let mut declared = HashSet::new();

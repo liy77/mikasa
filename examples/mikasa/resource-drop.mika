@@ -1,0 +1,36 @@
+struct Resource { id: i64, ready: bool }
+impl Drop for Resource {
+    func void drop(&mut self) {
+        println("drop {} {}", self.id, self.ready)
+    }
+}
+func early() -> i64 {
+    outer = Resource { id: 10, ready: true }
+    if outer.ready {
+        inner = Resource { ready: false, id: 11 }
+        return inner.id + 100
+    }
+    return 0
+}
+
+func explicit() {
+    a = Resource { id: 20, ready: true }
+    b = Resource { id: 21, ready: false }
+    drop(a)
+}
+
+func main() {
+    println(early())
+    explicit()
+    for i in 0..3 {
+        resource = Resource { id: i, ready: true }
+        if i == 0 { continue }
+        if i == 1 { break }
+    }
+    first = Resource { id: 30, ready: false }
+    {
+        second = Resource { id: 31, ready: true }
+        println(second.id)
+    }
+    println(first.id)
+}
