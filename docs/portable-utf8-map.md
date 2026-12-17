@@ -9,6 +9,13 @@ Copy `std/utf8.mika` into a project and file-import it for
 `utf8_boundary(text, offset)`, `utf8_scalar_at(text, offset)` (code point
 or -1) and `utf8_find_from(text, needle, start)` (exact byte offset or -1).
 All three take immutable strings; none allocates a substring.
+For a mutable byte buffer, `utf8_copy_span(text,start,end)` copies a
+boundary-aligned range of up to 65,536 bytes (empty on invalid range).
+`utf8_push_scalar(&mut bytes,codepoint)` appends one complete UTF-8 scalar
+or leaves the buffer unchanged on invalid scalar/insufficient capacity.
+`utf8_can_push_scalar(&bytes,codepoint)` distinguishes rejection in advance.
+The buffer is a Vec<int> with one integer per byte, not a String; modifying
+it through raw vector writes can invalidate the UTF-8 invariant.
 
 Copy/import `std/bounded_map.mika`, or declare
 `type Map<K,V> = Vec<(K,V)>`. Start with an empty typed vector.

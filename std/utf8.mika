@@ -35,3 +35,43 @@ func int utf8_find_from(s: &str, needle: &str, start: int) {
     }
     return -1
 }
+
+// A portable owned byte buffer (Vec<int>, not a native growable String).
+// Inputs may cover up to 64 KiB. Never split a scalar at either end.
+func Vec<int> utf8_copy_span(s: &str, start: int, end: int) {
+    mut bytes: Vec<int> = []
+    if !utf8_boundary(s,start) || !utf8_boundary(s,end) { return bytes }
+    if end < start || end - start > 65536 { return bytes }
+    for i in start..end { bytes.push(s.byte_at(i)) }
+    return bytes
+}
+
+func bool utf8_can_push_scalar(bytes: &Vec<int>, scalar: int) {
+    if scalar < 0 || scalar > 1114111 { return false }
+    if scalar >= 55296 && scalar <= 57343 { return false }
+    if scalar < 128 { return bytes.len() < 65536 }
+    if scalar < 2048 { return bytes.len() <= 65534 }
+    if scalar < 65536 { return bytes.len() <= 65533 }
+    return bytes.len() <= 65532
+}
+
+// Invalid scalars and capacity failures leave the buffer unchanged.
+// Start with an empty buffer or utf8_copy_span for the well-formed invariant.
+func utf8_push_scalar(bytes: &mut Vec<int>, scalar: int) {
+    if !utf8_can_push_scalar(&*bytes,scalar) { return }
+    if scalar < 128 {
+        bytes.push(scalar)
+        return
+    }
+    if scalar < 2048 {
+        bytes.push(192 + scalar / 64)
+    } else if scalar < 65536 {
+        bytes.push(224 + scalar / 4096)
+        bytes.push(128 + scalar / 64 % 64)
+    } else {
+        bytes.push(240 + scalar / 262144)
+        bytes.push(128 + scalar / 4096 % 64)
+        bytes.push(128 + scalar / 64 % 64)
+    }
+    bytes.push(128 + scalar % 64)
+}

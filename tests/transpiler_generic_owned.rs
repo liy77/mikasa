@@ -99,3 +99,22 @@ fn utf8_and_typed_map_methods_roundtrip_through_rust() {
         "6 0 240 -1\n12 9 240\n-1 -1 -1\ntrue true\ntrue 1 false\nfalse true\n-41\n"
     );
 }
+
+#[test]
+fn owned_utf8_buffer_generated_rust_matches_checked_backends() {
+    let (_, result) = transpile_and_run(
+        concat!(
+            include_str!("../std/utf8.mika"),
+            "\n",
+            include_str!("fixtures/utf8_buffer_main.mika")
+        ),
+        "utf8-buffer",
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        include_str!("fixtures/utf8_buffer.expected")
+    );
+}

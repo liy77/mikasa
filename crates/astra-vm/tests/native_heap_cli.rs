@@ -467,3 +467,32 @@ func main() {
         assert!(!d.astra(&["jit"], &s, None).status.success(), "{line}");
     }
 }
+
+#[test]
+fn utf8_buffer_is_atomic_at_the_byte_limit() {
+    let d = Scratch::new();
+    let src = d.program(
+        "buffer.mika",
+        concat!(
+            include_str!("../../../std/utf8.mika"),
+            "\n",
+            include_str!("../../../tests/fixtures/utf8_buffer_main.mika")
+        ),
+    );
+    let expected = include_bytes!("../../../tests/fixtures/utf8_buffer.expected");
+    let exe = d.native(&src);
+    let out = Command::new(exe).output().unwrap();
+    success(&out);
+    assert_eq!(out.stdout, expected);
+    for args in [&["run"][..], &["run", "--owned"][..]] {
+        let out = d.astra(args, &src, None);
+        success(&out);
+        assert_eq!(out.stdout, expected);
+    }
+    #[cfg(feature = "jit")]
+    {
+        let out = d.astra(&["jit"], &src, None);
+        success(&out);
+        assert_eq!(out.stdout, expected);
+    }
+}

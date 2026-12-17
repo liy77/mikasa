@@ -1,0 +1,18 @@
+func main() {
+    text = "á水🦜!á"
+    println(utf8_scalar_at(text,0),utf8_scalar_at(text,2),utf8_scalar_at(text,5),utf8_scalar_at(text,6))
+    println(utf8_find_from(text,"á",2),utf8_find_from(text,"",12),utf8_find_from(text,"水",1))
+    mut bytes = utf8_copy_span("é:中",2,6)
+    utf8_push_scalar(&mut bytes, 0)
+    utf8_push_scalar(&mut bytes, 129436)
+    utf8_push_scalar(&mut bytes, 55296)
+    utf8_push_scalar(&mut bytes, 1114112)
+    println(bytes.len(), bytes[0], bytes[4], bytes[5], bytes[8])
+    bad = utf8_copy_span("é",1,2)
+    println(bad.len())
+    mut full: Vec<int> = []
+    for _i in 0..65534 { full.push(0) }
+    utf8_push_scalar(&mut full, 8364)
+    utf8_push_scalar(&mut full, 233)
+    println(full.len(), full[65534], full[65535], utf8_can_push_scalar(&full,1))
+}
