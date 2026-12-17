@@ -1,0 +1,59 @@
+// A small scene header: room digit, ':', spawn-count digit, optional UTF-8 title.
+type Map<K, V> = Vec<(K, V)>
+
+struct Scene {
+    room: int
+    active: bool
+}
+
+enum SceneEvent {
+    Spawn(int),
+    Sleep
+}
+
+func int score(event: SceneEvent) {
+    return match event {
+        SceneEvent::Spawn(count) => count,
+        SceneEvent::Sleep => 0
+    }
+}
+
+func<'a> bonus(data: &'a Vec<int>) -> &'a [int] {
+    return &data[1..2]
+}
+
+func Result<int,int> digit(s: &str, at: int) {
+    raw = s.byte_at(at)
+    if raw < 48 || raw > 57 { return Err(-2) }
+    return Ok(raw - 48)
+}
+
+func Result<int,int> load_scene(s: &str) {
+    if s.byte_len() < 3 || s.byte_at(1) != 58 { return Err(-1) }
+    room = digit(s, 0)?;
+    units = digit(s, 2)?;
+    scene = Scene { room: room, active: room != 0 }
+    mut counts: Map<int,int> = []
+    counts.map_put(scene.room, units)
+    rates: Vec<int> = [100, 5, 200]
+    window = bonus(&rates)
+    spawn_count = counts.map_get_or(scene.room, 0)
+    if scene.active {
+        return Ok(score(SceneEvent::Spawn(scene.room * 17 + spawn_count + window[0])))
+    }
+    return Ok(score(SceneEvent::Sleep))
+}
+
+func int display_scene(s: &str) {
+    return match load_scene(s) {
+        Ok(total) => total,
+        Err(reason) => reason
+    }
+}
+
+func main() {
+    println(display_scene("2:3 Lua 🐦"))
+    println(display_scene("0:9 Dormitório"))
+    println(display_scene("2-3"))
+    println(display_scene("x:3"))
+}
