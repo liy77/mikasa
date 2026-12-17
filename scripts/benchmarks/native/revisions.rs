@@ -1,6 +1,7 @@
 //! Paired timing of two Astra revisions, independent of compiler build time.
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Instant;
@@ -52,16 +53,10 @@ fn report(name: &str, phase: &str, samples: &[[u128; SAMPLES]; 2]) {
     );
 }
 
-fn main() {
-    let [old, new, fixtures]: [_; 3] = env::args_os()
-        .skip(1)
-        .collect::<Vec<_>>()
-        .try_into()
-        .expect("BEFORE AFTER FIXTURES");
-    let compilers = [old, new];
+fn aot(compilers: &[OsString; 2], fixtures: &Path) {
     let executables = ["./before.out", "./after.out"];
     for (name, checksum) in CASES {
-        let source = Path::new(&fixtures).join(format!("{name}.mika"));
+        let source = fixtures.join(format!("{name}.mika"));
         let expected = format!("{checksum}\n");
         let mut compile = [[0; SAMPLES]; 2];
         let mut run = [[0; SAMPLES]; 2];
@@ -107,5 +102,77 @@ fn main() {
         }
         report(name, "compile", &compile);
         report(name, "run", &run);
+    }
+}
+
+fn parse_jit_timing(stderr: &[u8]) -> (u128, u128) {
+    let stderr = std::str::from_utf8(stderr).expect("JIT timing must be UTF-8");
+    let [compile, run, repeats]: [&str; 3] = stderr
+        .trim_end()
+        .strip_prefix("astra jit: ")
+        .expect("JIT timing line")
+        .split(' ')
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("expected exactly one JIT timing line");
+    assert_eq!(repeats, "repeats=1");
+    let from_us = |field: &str, key: &str| -> u128 {
+        field
+            .strip_prefix(key)
+            .expect("timing key")
+            .parse::<u64>()
+            .expect("timing value") as u128
+            * 1000
+    };
+    (from_us(compile, "compile_us="), from_us(run, "run_us="))
+}
+
+fn jit(compilers: &[OsString; 2], fixtures: &Path) {
+    for (name, checksum) in CASES {
+        let source = fixtures.join(format!("{name}.mika"));
+        let expected = format!("{checksum}\n");
+        let mut total = [[0; SAMPLES]; 2];
+        let mut compile = [[0; SAMPLES]; 2];
+        let mut run = [[0; SAMPLES]; 2];
+        for round in 0..WARMUP + SAMPLES {
+            for i in [round % 2, 1 - round % 2] {
+                let mut command = Command::new(&compilers[i]);
+                command
+                    .arg("jit")
+                    .arg(&source)
+                    .args(["--timings", "--repeat", "1"]);
+                let (elapsed, out) = execute(command);
+                assert_eq!(
+                    out.stdout,
+                    expected.as_bytes(),
+                    "wrong checksum for {name}/{i}"
+                );
+                let (prepare, guest) = parse_jit_timing(&out.stderr);
+                if round >= WARMUP {
+                    let index = round - WARMUP;
+                    total[i][index] = elapsed;
+                    compile[i][index] = prepare;
+                    run[i][index] = guest;
+                }
+            }
+        }
+        report(name, "jit-total", &total);
+        report(name, "jit-prepare", &compile);
+        report(name, "jit-run", &run);
+    }
+}
+
+fn main() {
+    let [mode, old, new, fixtures]: [_; 4] = env::args_os()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("MODE BEFORE AFTER FIXTURES");
+    let compilers = [old, new];
+    let fixtures = Path::new(&fixtures);
+    match mode.to_str() {
+        Some("aot") => aot(&compilers, fixtures),
+        Some("jit") => jit(&compilers, fixtures),
+        _ => panic!("invalid timing mode: {mode:?}"),
     }
 }
