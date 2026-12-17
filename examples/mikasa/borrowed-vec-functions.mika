@@ -1,0 +1,31 @@
+func int first(view: &Vec<int>, depth: int) {
+    local = &*view;
+    if depth == 0 {
+        return local[0]
+    }
+    return first(local, depth - 1)
+}
+
+func bool enabled(view: &Vec<bool>) {
+    return view[0]
+}
+
+func Vec<int> append_first(view: &Vec<int>, incoming: Vec<int>) {
+    mut output = incoming
+    output.push(first(&*view, 2))
+    return {
+        transferred = output
+        transferred
+    }
+}
+
+func main() {
+    mut values: Vec<int> = [5]
+    editor = &mut values;
+    println(first(&*editor, 3))
+    editor.push(13)
+    copied = append_first(&values, [8])
+    println(copied[1], values.len())
+    flags: Vec<bool> = [true]
+    println(enabled(&flags))
+}

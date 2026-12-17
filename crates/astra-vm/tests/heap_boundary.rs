@@ -173,3 +173,83 @@ fn never_return_a_loan_or_an_unowned_public_handle() {
         assert!(error.contains(why), "{source}: {error}");
     }
 }
+
+#[test]
+fn shared_vector_parameters_reborrow_without_transferring_the_owner() {
+    let source = include_str!("../../../examples/mikasa/borrowed-vec-functions.mika");
+    let input = Scratch::new(source);
+    assert_eq!(ok(astra(&["run", "--owned"], &input.0)), b"5\n5 2\ntrue\n");
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        ok(astra(&["build", "--native"], &input.0));
+        let native = input.0.with_extension("native");
+        let run = Command::new(native).env_clear().output().unwrap();
+        assert_eq!(ok(run), b"5\n5 2\ntrue\n");
+    }
+    #[cfg(feature = "jit")]
+    assert_eq!(ok(astra(&["jit"], &input.0)), b"5\n5 2\ntrue\n");
+}
+
+#[test]
+fn rejects_write_move_escape_and_live_alias_through_a_shared_call() {
+    let definitions = r#"
+func int read(view: &Vec<int>, k: int) { return view[0] + k }
+func int with_owned(view: &Vec<int>, owned: Vec<int>) { return view[0] + owned[0] }
+func int together(a: &Vec<int>, b: &Vec<int>) { return a[0] + b[0] }
+"#;
+    let valid = Scratch::new(&format!(
+        "{definitions}\nfunc main() {{ v: Vec<int> = [2]; println(together(&v, &v)) }}"
+    ));
+    assert_eq!(ok(astra(&["run", "--owned"], &valid.0)), b"4\n");
+    let cases = [
+        (
+            "func main() { mut v: Vec<int> = [1]; println(read(&v, { v.push(2); 0 })) }",
+            "while borrowed",
+        ),
+        (
+            "func main() { v: Vec<int> = [1]; println(read(&v, { drop(v); 0 })) }",
+            "while borrowed",
+        ),
+        (
+            "func main() { v: Vec<int> = [1]; println(with_owned(&v, v)) }",
+            "while borrowed",
+        ),
+        (
+            "func main() { mut v: Vec<int> = [1]; loan = &mut v; println(read(&*loan, v[0])) }",
+            "while borrowed",
+        ),
+        (
+            "func main() { v: Vec<int> = [1]; println(read(v, 0)) }",
+            "needs &owner",
+        ),
+        (
+            "func main() { v: Vec<bool> = [true]; println(read(&v, 0)) }",
+            "same element type",
+        ),
+        (
+            "func write(v: &Vec<int>) { v[0] = 9 }",
+            "shared vector parameter",
+        ),
+        (
+            "func write(v: &Vec<int>) { r = &*v; r.push(2) }",
+            "shared loan",
+        ),
+        (
+            "func Vec<int> move_it(v: &Vec<int>) { return *v }",
+            "loan cannot escape",
+        ),
+        ("func drop_it(v: &Vec<int>) { drop(v) }", "cannot escape"),
+        ("func write(v: &mut Vec<int>) {}", "read-only"),
+        ("func main(v: &Vec<int>) {}", "main cannot accept or return"),
+    ];
+    for (body, why) in cases {
+        let source = Scratch::new(&format!("{definitions}\n{body}"));
+        for args in [["check", "--native"], ["run", "--owned"]] {
+            let out = astra(&args, &source.0);
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{body}");
+            assert!(error.contains(why), "{body}: {error}");
+            assert!(out.stdout.is_empty(), "{body}");
+        }
+    }
+}

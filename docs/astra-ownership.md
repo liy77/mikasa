@@ -129,7 +129,7 @@ A última utilização de `vista` libera `dados`. A atribuição
 reinicializar o local mutável. Um empréstimo compartilhado permite ler,
 mas não escrever nem mover o dono enquanto ainda houver usos da
 referência. Uma referência não substitui um vetor dono em atribuições,
-retornos ou argumentos.
+retornos ou argumentos por valor.
 
 ```sh
 astra run --owned examples/mikasa/owned-vec.mika
@@ -186,8 +186,41 @@ como `criar();`, também é descartado. Dentro de um bloco usado como valor,
 `return`, `break` e `continue` não são permitidos no modo verificado.
 
 Este ABI aceita `Vec<int>`, `Vec<bool>` e os pares escalares descritos
-abaixo, por valor. Não inclui parâmetros de referência a vetores, tipos
-de elemento com destrutor, endereços expostos nem paridade geral com Rust.
+abaixo, por valor. Não inclui tipos de elemento com destrutor, endereços
+expostos nem paridade geral com Rust.
+
+### Emprestar um vetor para leitura
+
+```mika
+func int primeiro(dados: &Vec<int>) {
+    return dados[0]
+}
+
+func main() {
+    mut dados: Vec<int> = [5]
+    println(primeiro(&dados))
+    dados.push(8)
+}
+```
+
+`&Vec<int>` e `&Vec<bool>` deixam o dono no chamador. A função pode ler
+índices e encaminhar a referência, mas não pode alterar, mover, descartar
+ou retornar o vetor emprestado. Use `&dono` na chamada ou passe um empréstimo
+existente. `&*emprestimo` cria um reempréstimo explícito, inclusive a partir
+de um empréstimo mutável local.
+
+O empréstimo de chamada fica vivo enquanto os demais argumentos são
+avaliados. Em `ler(&dados, { dados.push(8); 0 })`, a alteração é rejeitada
+antes da execução. Depois da chamada, outros usos do dono voltam a ser
+possíveis desde que não haja um empréstimo local ainda vivo. Os alvos
+nativos e o JIT passam apenas o identificador interno do armazenamento.
+Não há cópia do conteúdo, ponteiro de usuário ou descarte no callee.
+
+Este ABI não inclui parâmetros exclusivos `&mut Vec<T>`, retorno por
+referência, empréstimos de vetores de pares em assinaturas nem mistura de
+empréstimos de vetores e referências a escalares na mesma assinatura.
+Tipos de elemento com destrutor e lifetimes gerais do Rust também ficam
+fora deste subconjunto.
 
 ## Vetores de pares escalares
 

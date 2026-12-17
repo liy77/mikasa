@@ -307,7 +307,7 @@ fn strip_expr_block_tail_semicolons(mut tokens: Vec<Token>) -> Vec<Token> {
             let mut is_expr = false;
             if let Some(p) = prev_sig(&tokens, i) {
                 let pv = tokens[p].value.as_str();
-                if matches!(pv, "=" | "(" | "[" | "," | ":" | "=>") {
+                if is_expr_opener_tok(&tokens[p]) {
                     is_expr = true;
                 } else if pv == "|" {
                     // Closure `|args| { ... }`
@@ -1480,14 +1480,13 @@ impl Parser {
     /// After `:`, the tokenizer tags an ordinary type as ParamType.
     /// A leading `&` or `&mut` separates the referent from that colon,
     /// so in a function header it may arrive here as a value-like token.
-    fn reference_parameter_alias(&self, name: &str) -> Option<&'static str> {
+    fn is_reference_parameter_type(&self) -> bool {
         if !self.result.is_function
             || !self.result.is_mikasa_function
             || !matches!(self.kind(), TokenKind::Param | TokenKind::Identifier)
         {
-            return None;
+            return false;
         }
-        let (_, rust) = MIKASA_TYPES.iter().find(|(alias, _)| *alias == name)?;
         let mut reference = false;
         for token in self.tokens[..self.current].iter().rev() {
             match token.kind {
@@ -1499,12 +1498,25 @@ impl Parser {
                 _ => match token.value.as_str() {
                     "&" | "&&" => reference = true,
                     "mut" => {}
-                    ":" if reference => return Some(rust),
-                    _ => return None,
+                    ":" if reference => return true,
+                    _ => return false,
                 },
             }
         }
-        None
+        false
+    }
+
+    fn reference_parameter_alias(&self, name: &str) -> Option<&'static str> {
+        let (_, rust) = MIKASA_TYPES.iter().find(|(alias, _)| *alias == name)?;
+        self.is_reference_parameter_type().then_some(rust)
+    }
+
+    fn reference_vector_parameter_type(&self) -> Option<(String, usize)> {
+        if self.value() != "Vec" || !self.is_reference_parameter_type() {
+            return None;
+        }
+        self.generic_type_at(self.current)
+            .filter(|(ty, _)| matches!(ty.as_str(), "Vec<i64>" | "Vec<bool>"))
     }
 
     pub fn parse_any(&mut self) -> Consumed {
@@ -1521,6 +1533,10 @@ impl Parser {
             return Consumed::consume(1);
         }
 
+        if let Some((ty, end)) = self.reference_vector_parameter_type() {
+            self.append(&ty, AppendMode::Append);
+            return Consumed::consume((end - self.current) as isize);
+        }
         if let Some(rust) = self.reference_parameter_alias(&token_value) {
             self.append(rust, AppendMode::Append);
             return Consumed::consume(1);
@@ -5719,6 +5735,12 @@ impl Parser {
                     }
                     TokenKind::Param => {
                         let name = self.value();
+                        if let Some((ty, end)) = self.reference_vector_parameter_type() {
+                            self.append(&ty, AppendMode::Append);
+                            self.current = end;
+                            self.check_eof();
+                            continue;
+                        }
                         self.append(
                             self.reference_parameter_alias(&name).unwrap_or(&name),
                             AppendMode::Append,

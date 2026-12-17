@@ -8,8 +8,8 @@
 //! The ordinary contract checker then checks the normalized borrow places.
 
 use super::{
-    effect, error, AssignOp, BinOp, Block, Check, Expr, ExprKind, Item, Literal, Pattern, Program,
-    Span, Stmt, StrPart, Type, UnOp,
+    effect, error, type_from_source, AssignOp, BinOp, Block, Check, Expr, ExprKind, Item, Literal,
+    Pattern, Program, Span, Stmt, StrPart, Type, UnOp,
 };
 use std::collections::HashMap;
 
@@ -88,6 +88,56 @@ impl Kind {
             Self::Bool => Op::NewBool,
         }
     }
+
+    fn native(self) -> Type {
+        Type::Vec(Box::new(match self {
+            Self::Int => Type::Int,
+            Self::Bool => Type::Bool,
+        }))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Parameter {
+    Scalar,
+    Owned(Kind),
+    Shared(Kind),
+}
+
+impl Parameter {
+    fn vector_type(ty: Option<&Type>) -> bool {
+        matches!(ty, Some(Type::Vec(_)))
+            || matches!(ty, Some(Type::Named(name, _)) if name.starts_with('&') && name.contains("Vec<"))
+    }
+
+    fn parse(ty: Option<&Type>, at: Span) -> Check<Self> {
+        if let Some(kind) = Kind::optional(ty, at)? {
+            return Ok(Self::Owned(kind));
+        }
+        let Some(Type::Named(name, _)) = ty else {
+            return Ok(Self::Scalar);
+        };
+        let Some(reference) = name.strip_prefix('&') else {
+            return Ok(Self::Scalar);
+        };
+        let reference = reference.trim_start();
+        let readonly = reference
+            .strip_prefix("mut ")
+            .unwrap_or(reference)
+            .trim_start();
+        if !readonly.starts_with("Vec<") {
+            return Ok(Self::Scalar);
+        }
+        if readonly != reference {
+            return Err(error(
+                at,
+                "vector reference parameters are read-only; use &Vec<T> or pass ownership",
+            ));
+        }
+        let kind = Kind::of(&type_from_source(readonly), at)?
+            .ok_or_else(|| error(at, "invalid vector reference type"))?;
+        Ok(Self::Shared(kind))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -95,6 +145,7 @@ enum Binding {
     Scalar,
     Owner(usize),
     Loan(usize),
+    SharedParameter(usize),
 }
 
 struct Owner {
@@ -116,8 +167,9 @@ struct Loop {
 }
 
 struct Boundary {
-    params: Vec<Option<Kind>>,
+    params: Vec<Parameter>,
     result: Option<Kind>,
+    borrows: bool,
 }
 
 struct Lower<'a> {
@@ -156,8 +208,21 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
             // actual ABI type before any body is normalized.
             let mut actual = return_type.clone();
             effect(&mut actual);
-            let result = Kind::optional(actual.as_ref(), *span)?;
-            if result.is_none() && !params.iter().any(|p| matches!(p.ty, Some(Type::Vec(_)))) {
+            let result = match Parameter::parse(actual.as_ref(), *span)? {
+                Parameter::Scalar => None,
+                Parameter::Owned(kind) => Some(kind),
+                Parameter::Shared(_) => {
+                    return Err(error(*span, "a vector reference cannot be returned"))
+                }
+            };
+            if result.is_none() && !params.iter().any(|p| Parameter::vector_type(p.ty.as_ref())) {
+                continue;
+            }
+            let kinds = params
+                .iter()
+                .map(|p| Parameter::parse(p.ty.as_ref(), p.span))
+                .collect::<Check<Vec<_>>>()?;
+            if result.is_none() && kinds.iter().all(|p| matches!(p, Parameter::Scalar)) {
                 continue;
             }
             if name == "main" {
@@ -166,11 +231,26 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
                     "checked main cannot accept or return a heap vector",
                 ));
             }
-            let params = params
-                .iter()
-                .map(|p| Kind::optional(p.ty.as_ref(), p.span))
-                .collect::<Check<_>>()?;
-            boundaries.insert(name.clone(), Boundary { params, result });
+            let borrows = kinds.iter().any(|p| matches!(p, Parameter::Shared(_)));
+            if borrows
+                && params.iter().zip(&kinds).any(|(p, k)| {
+                    matches!(k, Parameter::Scalar)
+                        && matches!(&p.ty, Some(Type::Named(name, _)) if name.starts_with('&'))
+                })
+            {
+                return Err(error(
+                    *span,
+                    "vector and scalar reference parameters cannot be mixed yet",
+                ));
+            }
+            boundaries.insert(
+                name.clone(),
+                Boundary {
+                    params: kinds,
+                    result,
+                    borrows,
+                },
+            );
         }
     }
     if boundaries.is_empty() && !local_vectors {
@@ -191,14 +271,21 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
                             format!("reserved or duplicate parameter `{}`", p.name),
                         ));
                     }
-                    if let Some(kind) = Kind::optional(p.ty.as_ref(), p.span)? {
-                        let original = std::mem::replace(&mut p.name, lower.temporary());
-                        lower.bind_owner(original.clone(), false, kind);
-                        // The external parameter itself never aliases a user
-                        // binding. Only this local slot may own and drop it.
-                        setup.push(binding(original, true, ident(&p.name, p.span)));
-                    } else {
-                        lower.bind(p.name.clone(), Binding::Scalar);
+                    match Parameter::parse(p.ty.as_ref(), p.span)? {
+                        Parameter::Owned(kind) => {
+                            let original = std::mem::replace(&mut p.name, lower.temporary());
+                            lower.bind_owner(original.clone(), false, kind);
+                            // A by-value ingress slot is never visible to source.
+                            setup.push(binding(original, true, ident(&p.name, p.span)));
+                        }
+                        Parameter::Shared(kind) => {
+                            lower.bind_shared_parameter(p.name.clone(), kind);
+                            // This slot is an opaque, non-owning handle. The
+                            // source checker rejects any attempt to move or
+                            // mutate it before exposing the existing ABI.
+                            p.ty = Some(kind.native());
+                        }
+                        Parameter::Scalar => lower.bind(p.name.clone(), Binding::Scalar),
                     }
                 }
                 lower.block_value(body, result, true)?;
@@ -324,6 +411,18 @@ impl<'a> Lower<'a> {
         self.scopes.last_mut().unwrap().owners.push(id);
     }
 
+    fn bind_shared_parameter(&mut self, name: String, kind: Kind) {
+        let id = self.owners.len();
+        self.owners.push(Owner {
+            name: name.clone(),
+            mutable: false,
+            kind,
+        });
+        self.live.push(true);
+        self.bind(name, Binding::SharedParameter(id));
+        // Unlike an owner, a borrowed parameter is never in a drop list.
+    }
+
     fn lookup(&self, name: &str) -> Option<Binding> {
         self.scopes
             .iter()
@@ -340,7 +439,7 @@ impl<'a> Lower<'a> {
             } => {
                 if let ExprKind::Ident(name) = &expr.kind {
                     match self.lookup(name) {
-                        Some(Binding::Loan(id)) => return Some(id),
+                        Some(Binding::Loan(id) | Binding::SharedParameter(id)) => return Some(id),
                         _ => return None,
                     }
                 }
@@ -349,12 +448,23 @@ impl<'a> Lower<'a> {
             _ => return None,
         };
         match self.lookup(name) {
-            Some(Binding::Owner(id) | Binding::Loan(id)) => Some(id),
+            Some(Binding::Owner(id) | Binding::Loan(id) | Binding::SharedParameter(id)) => Some(id),
             _ => None,
         }
     }
 
     fn place(&self, e: &Expr) -> Expr {
+        if let ExprKind::Unary {
+            op: UnOp::Deref,
+            expr,
+        } = &e.kind
+        {
+            if let ExprKind::Ident(name) = &expr.kind {
+                if matches!(self.lookup(name), Some(Binding::SharedParameter(_))) {
+                    return *expr.clone();
+                }
+            }
+        }
         if let ExprKind::Ident(name) = &e.kind {
             if matches!(self.lookup(name), Some(Binding::Loan(_))) {
                 return Expr::new(
@@ -367,6 +477,23 @@ impl<'a> Lower<'a> {
             }
         }
         e.clone()
+    }
+
+    fn is_read_parameter(&self, e: &Expr) -> bool {
+        let place = match &e.kind {
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                expr,
+            } => expr,
+            _ => e,
+        };
+        matches!(&place.kind, ExprKind::Ident(name)
+            if matches!(self.lookup(name), Some(Binding::SharedParameter(_))))
+    }
+
+    fn is_reference_binding(&self, e: &Expr) -> bool {
+        matches!(&e.kind, ExprKind::Ident(name)
+            if matches!(self.lookup(name), Some(Binding::Loan(_) | Binding::SharedParameter(_))))
     }
 
     fn named_owner(&self, e: &Expr) -> Option<usize> {
@@ -407,7 +534,10 @@ impl<'a> Lower<'a> {
         }
     }
 
-    fn arguments(&mut self, name: &str, args: &mut [Expr], at: Span) -> Check<()> {
+    fn boundary_call(&mut self, callee: Box<Expr>, args: Vec<Expr>, at: Span) -> Check<Expr> {
+        let ExprKind::Ident(name) = &callee.kind else {
+            unreachable!()
+        };
         let signature = &self.boundaries[name];
         if args.len() != signature.params.len() {
             return Err(error(
@@ -419,17 +549,75 @@ impl<'a> Lower<'a> {
                 ),
             ));
         }
-        // Calls evaluate left to right. A move zeroes its source while
-        // evaluating that argument, not after the other arguments run.
-        for (arg, kind) in args.iter_mut().zip(&signature.params) {
-            if let Some(kind) = kind {
-                let source = std::mem::replace(arg, unit(at));
-                *arg = self.initialize(*kind, source)?;
+        let mut setup = Vec::new();
+        let mut actual = Vec::with_capacity(args.len());
+        // Calls evaluate left to right. A shared loan must stay live
+        // through every later argument and the call. The contract checker
+        // sees that lifetime in the dereference of the final argument.
+        for (mut arg, parameter) in args.into_iter().zip(&signature.params) {
+            let span = arg.span;
+            let borrowed = matches!(parameter, Parameter::Shared(_));
+            let evaluated = match *parameter {
+                Parameter::Scalar => {
+                    self.expr(&mut arg)?;
+                    arg
+                }
+                Parameter::Owned(kind) => self.initialize(kind, arg)?,
+                Parameter::Shared(kind) => self.shared_argument(kind, arg)?,
+            };
+            if signature.borrows {
+                let tmp = self.temporary();
+                setup.push(binding(tmp.clone(), false, evaluated));
+                let slot = ident(&tmp, span);
+                actual.push(if borrowed {
+                    unary(UnOp::Deref, slot)
+                } else {
+                    slot
+                });
             } else {
-                self.expr(arg)?;
+                actual.push(evaluated);
             }
         }
-        Ok(())
+        let call = Expr::new(
+            ExprKind::Call {
+                callee,
+                args: actual,
+                turbofish: None,
+            },
+            at,
+        );
+        Ok(if setup.is_empty() {
+            call
+        } else {
+            block(setup, Some(call), at)
+        })
+    }
+
+    fn shared_argument(&self, kind: Kind, arg: Expr) -> Check<Expr> {
+        let source: &Expr = match &arg.kind {
+            ExprKind::Unary {
+                op: UnOp::Ref,
+                expr,
+            } if !self.is_reference_binding(expr) => expr,
+            _ if self.is_reference_binding(&arg) => &arg,
+            _ => {
+                return Err(error(
+                    arg.span,
+                    "a shared vector parameter needs &owner, &*loan, or an existing reference",
+                ))
+            }
+        };
+        let id = self
+            .owner(source)
+            .ok_or_else(|| error(arg.span, "expected a local vector to borrow"))?;
+        self.access(source, id, false)?;
+        if self.owners[id].kind != kind {
+            return Err(error(
+                arg.span,
+                "borrowed vector requires the same element type",
+            ));
+        }
+        Ok(unary(UnOp::Ref, self.place(source)))
     }
 
     fn temporary(&mut self) -> String {
@@ -466,6 +654,9 @@ impl<'a> Lower<'a> {
         self.available(id, e.span)?;
         if write {
             self.may_change(id, e.span)?;
+            if self.is_read_parameter(e) {
+                return Err(error(e.span, "cannot change a shared vector parameter"));
+            }
             if self.named_owner(e).is_some() && !self.owners[id].mutable {
                 return Err(error(
                     e.span,
@@ -627,14 +818,13 @@ impl<'a> Lower<'a> {
                         if self.lookup(name).is_some() {
                             return Err(error(at, "a vector loan needs a fresh binding"));
                         }
-                        if let ExprKind::Ident(alias) = &expr.kind {
-                            if matches!(self.lookup(alias), Some(Binding::Loan(_))) {
-                                return Err(error(
-                                    at,
-                                    "reborrow a vector loan explicitly with &* or &mut *",
-                                ));
-                            }
+                        if self.is_reference_binding(expr) {
+                            return Err(error(
+                                at,
+                                "reborrow a vector loan explicitly with &* or &mut *",
+                            ));
                         }
+                        **expr = self.place(expr);
                         self.bind(name.clone(), Binding::Loan(id));
                     } else if self.lookup(name).is_none() {
                         self.bind(name.clone(), Binding::Scalar);
@@ -643,7 +833,10 @@ impl<'a> Lower<'a> {
                     if let Some(value) = value {
                         self.expr(value)?;
                     }
-                    if matches!(self.lookup(name), Some(Binding::Loan(_))) {
+                    if matches!(
+                        self.lookup(name),
+                        Some(Binding::Loan(_) | Binding::SharedParameter(_))
+                    ) {
                         return Err(error(at, "a vector loan cannot be reassigned or escape"));
                     }
                     if self.lookup(name).is_none() {
@@ -729,9 +922,12 @@ impl<'a> Lower<'a> {
                 self.scopes.push(Scope::default());
                 if let Pattern::Ident(name) = pattern {
                     if reserved(name)
-                        || self
-                            .lookup(name)
-                            .is_some_and(|b| matches!(b, Binding::Owner(_) | Binding::Loan(_)))
+                        || self.lookup(name).is_some_and(|b| {
+                            matches!(
+                                b,
+                                Binding::Owner(_) | Binding::Loan(_) | Binding::SharedParameter(_)
+                            )
+                        })
                     {
                         return Err(error(
                             at,
@@ -876,15 +1072,14 @@ impl<'a> Lower<'a> {
             {
                 Ok(operation(kind.new_op(), vec![], at))
             }
-            ExprKind::Call { callee, mut args, turbofish: None } => {
+            ExprKind::Call { callee, args, turbofish: None } => {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err(error(at, "expected a call returning an owned vector"));
                 };
                 if self.boundaries.get(name).and_then(|sig| sig.result) != Some(kind) {
                     return Err(error(at, format!("`{name}` does not return a vector of the required element type")));
                 }
-                self.arguments(name, &mut args, at)?;
-                Ok(Expr::new(ExprKind::Call { callee, args, turbofish: None }, at))
+                self.boundary_call(callee, args, at)
             }
             ExprKind::Block(mut body) => {
                 self.value_depth += 1;
@@ -1137,7 +1332,8 @@ impl<'a> Lower<'a> {
                         }
                     }
                     if self.boundaries.contains_key(name) {
-                        self.arguments(name, args, at)?;
+                        let callee = std::mem::replace(callee, Box::new(unit(at)));
+                        *expr = self.boundary_call(callee, std::mem::take(args), at)?;
                         return Ok(());
                     }
                 }
@@ -1222,6 +1418,17 @@ impl<'a> Lower<'a> {
 
 fn ident(name: &str, at: Span) -> Expr {
     Expr::new(ExprKind::Ident(name.into()), at)
+}
+
+fn unary(op: UnOp, expr: Expr) -> Expr {
+    let span = expr.span;
+    Expr::new(
+        ExprKind::Unary {
+            op,
+            expr: Box::new(expr),
+        },
+        span,
+    )
 }
 
 fn binding(name: String, mutable: bool, value: Expr) -> Stmt {

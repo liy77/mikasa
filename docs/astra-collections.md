@@ -39,8 +39,11 @@ mikasa vm run --owned main.mika
   retornados. O dono antigo deixa de poder acessar o vetor. Nas funções
   auxiliares, `return` entrega a alocação ao chamador; os outros vetores
   saem de escopo normalmente. A função `main` não recebe nem retorna vetores.
-- Vetores emprestados não atravessam funções por essas assinaturas. Este
-  ainda não é todo o `Vec<T>` nem todo o sistema de ownership de Rust.
+- `&Vec<int>` e `&Vec<bool>` podem atravessar funções para leitura, sem
+  copiar dados nem transferir a alocação. Não há `&mut Vec<T>` em
+  assinaturas neste subconjunto. Veja [ownership](./astra-ownership.md#emprestar-um-vetor-para-leitura).
+- [`clear`, `truncate` e `swap_remove`](./astra-vec-mutations.md) são
+  suportados nos vetores homogêneos. Ainda não é todo o `Vec<T>` do Rust.
 
 ```mikasa
 func acrescente(entrada: Vec<int>, valor: int) -> Vec<int> {

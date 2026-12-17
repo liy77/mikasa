@@ -168,4 +168,27 @@ fn owned_vector_calls_generate_moves_not_clones() {
     assert!(!out.status.success());
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(error.contains("E0382"), "{error}");
+
+    let rust = transpile(include_str!(
+        "../examples/mikasa/borrowed-vec-functions.mika"
+    ));
+    assert!(rust.contains("view: &Vec<i64>"), "{rust}");
+    assert!(!rust.contains(".clone()"), "{rust}");
+    let out = cargo("run");
+    assert!(
+        out.status.success(),
+        "{rust}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "5\n5 2\ntrue\n"
+    );
+    transpile(
+        "func int read(v: &Vec<int>, n: int) { return v[0] + n }\nfunc main() { mut v: Vec<int> = [1]; println(read(&v, { v.push(2); 0 })) }",
+    );
+    let out = cargo("check");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(error.contains("E0502"), "{error}");
 }

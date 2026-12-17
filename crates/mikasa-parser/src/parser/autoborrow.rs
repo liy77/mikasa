@@ -90,6 +90,7 @@ fn find_matching_brace(tokens: &[Token], open: usize) -> Option<usize> {
 enum ParamMode {
     RefStr,
     Ref,
+    SharedVector,
     RefMut,
     OwnedString,
     OwnedVector,
@@ -116,6 +117,9 @@ fn classify_type_str(raw: &str) -> ParamMode {
         let inner = t.trim_start_matches('&').trim();
         if inner == "str" || inner.ends_with(" str") {
             return ParamMode::RefStr;
+        }
+        if matches!(convert_type(inner).as_str(), "Vec<i64>" | "Vec<bool>") {
+            return ParamMode::SharedVector;
         }
         // `&[T]`, `&Path`, `&String`, …
         return ParamMode::Ref;
@@ -486,7 +490,7 @@ impl VarKind {
     fn from_param_mode(m: ParamMode) -> Self {
         match m {
             ParamMode::RefStr => VarKind::BorrowedStr,
-            ParamMode::Ref => VarKind::Borrowed,
+            ParamMode::Ref | ParamMode::SharedVector => VarKind::Borrowed,
             ParamMode::RefMut => VarKind::MutBorrowed,
             ParamMode::OwnedString => VarKind::OwnedString,
             ParamMode::Copy => VarKind::Copy,
@@ -1068,7 +1072,7 @@ fn rewrite_call_args(
                 }
                 out.extend(inner_rewritten);
             }
-            ParamMode::Copy | ParamMode::OwnedVector => {
+            ParamMode::Copy | ParamMode::OwnedVector | ParamMode::SharedVector => {
                 out.extend(inner_rewritten);
             }
         }
