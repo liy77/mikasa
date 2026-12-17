@@ -2,6 +2,9 @@
 
 O tempo para criar um executável e o tempo que ele leva para rodar são
 medidas diferentes. Aqui o Mikasa usa **AOT nativo**: o Astra escreve o
+A [rodada de 17/12/2026](astra-benchmark-2026-12-17.md) inclui comparações
+com o C comum, revisão anterior e JIT, além de uma carga de vetores.
+
 ELF diretamente, sem VM, JIT, Cargo ou etapa de link externa.
 O executável do compilador Astra é preparado antes do benchmark.
 
