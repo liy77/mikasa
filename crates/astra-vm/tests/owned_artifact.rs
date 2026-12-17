@@ -190,6 +190,7 @@ fn tampered_and_downgraded_packages_cannot_enter_unchecked_modes() {
         let forged = rewrite(&good, |payload| edit_entry(payload, program));
         let forged = d.write("rehashed.ast", forged);
         rejected(d.astra(&["run", "--owned"], &forged), error);
+        rejected(d.astra(&["check", "--owned"], &forged), error);
     }
     let malformed = rewrite(&good, |payload| {
         payload["files"][0]["path"] = "../escape.mika".into();
@@ -228,4 +229,46 @@ fn building_invalid_ownership_leaves_previous_output_and_plain_ast_works() {
         d.astra(&["run", "--owned"], &artifact),
         "checked ownership bytecode artifact",
     );
+}
+
+#[test]
+fn check_owned_verifies_source_and_package_but_never_executes_them() {
+    let d = Scratch::new();
+    let source = d.write(
+        "check.mika",
+        r#"func main() { v: Vec<int> = [1]; println("executed"); println(v[-1]) }"#,
+    );
+    let result = ok(d.astra(&["check", "--owned"], &source));
+    assert!(result.contains("checked ownership:"));
+    assert!(!result.contains("executed"));
+    ok(d.astra(&["build", "--owned"], &source));
+    let package = source.with_extension("ast");
+    fs::remove_file(source).unwrap();
+    let result = ok(d.astra(&["check", "--owned"], &package));
+    assert!(result.contains("checked ownership:"));
+    assert!(!result.contains("executed"));
+    let executed = d.astra(&["run", "--owned"], &package);
+    assert!(!executed.status.success());
+    assert!(String::from_utf8_lossy(&executed.stdout).contains("executed"));
+    assert!(String::from_utf8_lossy(&executed.stderr).contains("vector index out of bounds"));
+
+    let plain = d.write("plain.mika", "func main() {}");
+    ok(d.astra(&["build"], &plain));
+    rejected(
+        d.astra(&["check", "--owned"], &plain.with_extension("ast")),
+        "checked ownership bytecode artifact",
+    );
+    for flags in [
+        &["check", "--owned", "--native"][..],
+        &["check", "--owned", "--target", "linux-x86_64"][..],
+        &["check", "--owned", "--no-miri"][..],
+        &["check", "--owned", "--locked"][..],
+    ] {
+        rejected(d.astra(flags, &plain), "cannot be used with");
+    }
+    let weak = d.write(
+        "moved.mika",
+        "func main() { v: Vec<int> = [1]; next = v; println(v[0]); drop(next) }",
+    );
+    rejected(d.astra(&["check", "--owned"], &weak), "moved");
 }

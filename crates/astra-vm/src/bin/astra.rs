@@ -163,9 +163,9 @@ enum Cmd {
     },
     /// List the native targets and the host default.
     Targets,
-    /// Check source with Mikasa, or use --native to check the native subset.
+    /// Check source with Mikasa, or use --owned or --native to check an Astra subset.
     Check {
-        /// Source file (defaults to the configured entry or main.mika).
+        /// Source file or checked source package (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
         /// Type + borrow check only (cargo check), without running Miri.
         #[arg(long = "no-miri", conflicts_with = "native")]
@@ -173,6 +173,9 @@ enum Cmd {
         /// Check the native subset without calling Mikasa, Cargo, or rustc.
         #[arg(long)]
         native: bool,
+        /// Verify VM ownership without running a source or checked source package.
+        #[arg(long, conflicts_with_all = ["native", "target", "no_miri", "locked", "lockfile"])]
+        owned: bool,
         /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
@@ -454,6 +457,18 @@ fn main() -> ExitCode {
                 )
                 .map(|out| println!("locked: {}", out.display())),
             )
+        }),
+        Cmd::Check {
+            file, owned: true, ..
+        } => with_entry(file, |file| match loader::check_owned_input(file) {
+            Ok(()) => {
+                println!("checked ownership: {}", file.display());
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("astra check --owned: {error}");
+                ExitCode::FAILURE
+            }
         }),
         Cmd::Check {
             file,

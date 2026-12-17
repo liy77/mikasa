@@ -533,6 +533,12 @@ pub fn resolve_owned_input(path: &Path) -> Result<Resolved, String> {
     )?)
 }
 
+/// Verify a VM source or checked source package without ever executing it.
+pub fn check_owned_input(path: &Path) -> Result<(), String> {
+    let resolved = resolve_owned_input(path)?;
+    crate::native_contract::prepare_owned(resolved.program).map(|_| ())
+}
+
 /// Package original, project-local sources after verification. The VM does not
 /// trust this check at replay; its current verifier must accept them again.
 pub fn build_owned_artifact(file: &Path, output: Option<&Path>) -> Result<PathBuf, String> {

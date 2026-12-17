@@ -231,6 +231,12 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .arg(Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue)
                     .help("Verify local heap ownership from source or a checked source package"))
                 .arg(program_args_flag()))
+            .subcommand(ClapCommand::new("check")
+                .about("Verify ownership of source or a checked source package without running it")
+                .arg(Arg::new("input").value_name("FILE").index(1))
+                .arg(Arg::new("owned").long("owned").required(true)
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Run the checked VM ownership verifier")))
             .subcommand(ClapCommand::new("build")
                 .about("Build Astra bytecode or a native executable")
                 .arg(Arg::new("input").value_name("FILE").index(1))
@@ -612,6 +618,18 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     let project = project(explicit);
     let input = project.input(explicit, "main.mika");
     warn_deprecated_extension(&input);
+    if sub == "check" {
+        return match astra_vm::loader::check_owned_input(&input) {
+            Ok(()) => {
+                println!("checked ownership: {}", input.display());
+                0
+            }
+            Err(error) => {
+                eprintln!("mikasa vm check --owned: {error}");
+                1
+            }
+        };
+    }
     if sub == "run" {
         if args.get_flag("owned") {
             astra_vm::script_args::set(program_args(args));
