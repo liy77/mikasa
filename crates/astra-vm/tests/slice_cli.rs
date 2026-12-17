@@ -43,10 +43,14 @@ impl Drop for Project {
 
 #[test]
 fn slice_projection_matches_checked_backends_and_owned_artifact() {
-    let p = Project::new(SOURCE);
+    check_backends(SOURCE, EXPECTED);
+}
+
+fn check_backends(source: &str, expected: &[u8]) {
+    let p = Project::new(source);
     let owned = p.run(&["run", "--owned", "main.mika"]);
     assert!(owned.status.success(), "{owned:?}");
-    assert_eq!(owned.stdout, EXPECTED);
+    assert_eq!(owned.stdout, expected);
     #[cfg(all(
         target_arch = "x86_64",
         any(target_os = "linux", target_os = "windows")
@@ -60,12 +64,12 @@ fn slice_projection_matches_checked_backends_and_owned_artifact() {
             .output()
             .unwrap();
         assert!(native.status.success(), "{native:?}");
-        assert_eq!(native.stdout, EXPECTED);
+        assert_eq!(native.stdout, expected);
         #[cfg(feature = "jit")]
         {
             let jit = p.run(&["jit", "main.mika"]);
             assert!(jit.status.success(), "{jit:?}");
-            assert_eq!(jit.stdout, EXPECTED);
+            assert_eq!(jit.stdout, expected);
         }
     }
     let artifact = p.run(&["build", "--owned", "main.mika", "-o", "frozen.ast"]);
@@ -73,7 +77,7 @@ fn slice_projection_matches_checked_backends_and_owned_artifact() {
     fs::remove_file(p.0.join("main.mika")).unwrap();
     let package = p.run(&["run", "--owned", "frozen.ast"]);
     assert!(package.status.success(), "{package:?}");
-    assert_eq!(package.stdout, EXPECTED);
+    assert_eq!(package.stdout, expected);
 }
 
 #[test]
@@ -87,6 +91,9 @@ fn illegal_slice_programs_do_not_pass_native_check() {
         "func<'a> bad(v: &'a Vec<int>) -> &'b [int] { return &v[0..1] }\nfunc main(){}",
         "func<'a> bad(v: &'a Vec<int>) -> &'a [int] { other: Vec<int> = [1]; return &other[0..1] }\nfunc main(){}",
         "func<'a> get(v: &'a Vec<bool>) -> &'a [bool] { return &v[0..1] }\nfunc main(){ n: Vec<int> = [0]; wrong = get(&n); println(wrong[0]) }",
+        "func<'a> bad(v: &'a Vec<int>, n: bool) -> &'a [int] { return &v[0..n] }\nfunc main(){}",
+        "func<'a> bad(v: &'a Vec<int>, other: &'a Vec<int>, n: int) -> &'a [int] { return &other[0..n] }\nfunc main(){}",
+        "func<'a> bad(v: &'a Vec<int>, n: int) -> &'a [int] { return &v[0..outside] }\nfunc main(){}",
     ] {
         let out=Project::new(source).run(&["check","--native","--target","linux-x86_64","main.mika"]);
         assert!(!out.status.success(),"{source} was accepted");
@@ -122,4 +129,60 @@ fn local_slice_evaluates_dynamic_endpoints_and_index_once() {
     let out = p.run(&["run", "--owned", "main.mika"]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"77\n77\n77\n56\n");
+}
+
+#[test]
+fn positional_projection_arguments_are_evaluated_once_in_source_order() {
+    check_backends(
+        r#"
+func int mark(n: int) { println(n); return n }
+func<'a> window(hi: int, src: &'a Vec<bool>, unused: int, lo: int) -> &'a [bool] {
+    return &src[lo..hi]
+}
+func<'a> empty(src: &'a Vec<bool>, pos: int) -> &'a [bool] { return &src[pos..pos] }
+func main() {
+    mut flags: Vec<bool> = [false,true,false]
+    part = window(mark(3), &flags, mark(9), mark(1))
+    println(part[0])
+    println(part.len())
+    at_end = empty(&flags, mark(3))
+    println(at_end.is_empty())
+    flags.push(true)
+    println(flags.len())
+}
+"#,
+        b"3\n9\n1\ntrue\n2\n3\ntrue\n4\n",
+    );
+}
+
+#[test]
+fn dynamic_projection_checks_bounds_at_construction() {
+    for args in ["-1, 1", "2, 1", "0, 4"] {
+        let p = Project::new(&format!("func<'a> cut(v: &'a Vec<int>, lo: int, hi: int) -> &'a [int] {{ return &v[lo..hi] }}\nfunc main() {{ v: Vec<int> = [1,2,3]; part = cut(&v, {args}); println(42) }}"));
+        let out = p.run(&["run", "--owned", "main.mika"]);
+        assert!(
+            !out.status.success()
+                && out.stdout.is_empty()
+                && String::from_utf8_lossy(&out.stderr).contains("out of bounds"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn dynamic_projection_preserves_call_types_and_loan_restrictions() {
+    let cut = "func<'a> cut(v: &'a Vec<int>, n: int, unused: int) -> &'a [int] { return &v[0..n] }";
+    for body in [
+        "part = cut(&v, 2, false)", // unused arguments are still checked
+        "part = cut(&v, true, 0)",
+        "part = cut(&v, 2)",
+        "part = cut(v, 2, 0)",
+        "part = cut(&v, consume(v), 0)",
+        "part = cut(&v, 1, 0); drop(v); println(part.len())",
+        "part = cut(&v, 1, 0); v.push(4); println(part.len())",
+    ] {
+        let p = Project::new(&format!("{cut}\nfunc int consume(v: Vec<int>) {{ return v.len() }}\nfunc main() {{ mut v: Vec<int> = [1,2,3]; {body} }}"));
+        let out = p.run(&["check", "--native", "--target", "linux-x86_64", "main.mika"]);
+        assert!(!out.status.success(), "accepted: {body}");
+    }
 }

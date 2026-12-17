@@ -1,11 +1,11 @@
 // A projection may only return a window of the input with the same lifetime.
-func<'a> middle(src: &'a Vec<int>) -> &'a [int] {
-    return &src[1..3]
+func<'a> middle(src: &'a Vec<int>, lo: usize, hi: usize) -> &'a [int] {
+    return &src[lo..hi]
 }
 
 func main() {
     mut numbers: Vec<int> = [10, 20, 30, 40]
-    part = middle(&numbers)
+    part = middle(&numbers, 1, 3)
     println(part[0])
     println(part[1])
     println(part.len())

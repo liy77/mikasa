@@ -66,6 +66,13 @@ impl Lower<'_> {
                 "use an immutable inferred slice binding",
             ));
         };
+        if reserved(&name) || self.lookup(&name).is_some() {
+            return Err(error(at, "slice requires a fresh local name"));
+        }
+        if matches!(value.kind, ExprKind::Call { .. }) {
+            let view = self.projection_view(value, out)?;
+            return self.finish_view(name, view, at, out);
+        }
         let ExprKind::Unary {
             op: UnOp::Ref,
             expr,
@@ -84,9 +91,6 @@ impl Lower<'_> {
         else {
             return Err(error(at, "use a half-open slice range"));
         };
-        if reserved(&name) || self.lookup(&name).is_some() {
-            return Err(error(at, "slice requires a fresh local name"));
-        }
         let owner = self
             .named_owner(&base)
             .ok_or_else(|| error(at, "slice requires a local Vec<int> or Vec<bool> owner"))?;
@@ -107,6 +111,16 @@ impl Lower<'_> {
         out.push(binding(view.loan.clone(), false, unary(UnOp::Ref, *base)));
         out.push(binding(view.start.clone(), false, *start));
         out.push(binding(view.end.clone(), false, *end));
+        self.finish_view(name, view, at, out)
+    }
+
+    fn finish_view(
+        &mut self,
+        name: String,
+        view: View,
+        at: Span,
+        out: &mut Vec<Stmt>,
+    ) -> Check<()> {
         let (lo, hi) = (ident(&view.start, at), ident(&view.end, at));
         let invalid = bin(
             BinOp::Or,
@@ -223,78 +237,105 @@ impl Lower<'_> {
 }
 
 impl Lower<'_> {
-    fn projection_call(&self, stmt: &Stmt) -> Option<(&Boundary, (i64, i64))> {
-        let Stmt::Let { value: Some(e), .. } = stmt else {
-            return None;
-        };
-        let ExprKind::Call { callee, .. } = &e.kind else {
-            return None;
-        };
-        let ExprKind::Ident(name) = &callee.kind else {
-            return None;
-        };
-        let boundary = self.boundaries.get(name)?;
-        Some((boundary, boundary.projection?))
-    }
-
     pub(super) fn slice_declaration(&self, stmt: &Stmt) -> bool {
-        is_declaration(stmt) || self.projection_call(stmt).is_some()
+        if is_declaration(stmt) {
+            return true;
+        }
+        let Stmt::Let {
+            value:
+                Some(Expr {
+                    kind: ExprKind::Call { callee, .. },
+                    ..
+                }),
+            ..
+        } = stmt
+        else {
+            return false;
+        };
+        matches!(&callee.kind, ExprKind::Ident(name) if self.boundaries.get(name).is_some_and(|b| b.projection.is_some()))
     }
 
-    pub(super) fn inline_projection(&self, mut stmt: Stmt) -> Check<Stmt> {
-        let Some((boundary, (lo, hi))) = self.projection_call(&stmt) else {
-            return Ok(stmt);
-        };
-        let at = stmt.span();
-        let Stmt::Let { value: Some(e), .. } = &mut stmt else {
-            unreachable!()
-        };
+    fn projection_view(&mut self, value: Expr, out: &mut Vec<Stmt>) -> Check<View> {
+        use crate::lifetimes::Endpoint;
+        let at = value.span;
         let ExprKind::Call {
+            callee,
             args,
             turbofish: None,
-            ..
-        } = &mut e.kind
+        } = value.kind
         else {
             return Err(error(at, "slice lifetimes are inferred"));
         };
-        let [arg] = args.as_slice() else {
+        let ExprKind::Ident(name) = callee.kind else {
+            unreachable!()
+        };
+        let boundary = &self.boundaries[&name];
+        let projection = boundary.projection.expect("validated projection signature");
+        if args.len() != boundary.params.len() {
             return Err(error(
                 at,
-                "slice projection needs a single shared vector argument",
+                format!(
+                    "`{name}` expects {} arguments, got {}",
+                    boundary.params.len(),
+                    args.len()
+                ),
             ));
-        };
-        let ExprKind::Unary {
-            op: UnOp::Ref,
-            expr: base,
-        } = &arg.kind
-        else {
-            return Err(error(at, "pass a shared borrow of a local vector"));
-        };
-        let owner = self
-            .named_owner(base)
-            .ok_or_else(|| error(at, "slice projection requires a local vector owner"))?;
-        if !matches!(boundary.params.as_slice(),[Parameter::Shared(k)] if self.owners[owner].kind == *k)
-        {
-            return Err(error(at, "slice element type does not match the parameter"));
         }
-        let index = Box::new(Expr::new(
-            ExprKind::Range {
-                start: Box::new(int(lo, at)),
-                end: Box::new(int(hi, at)),
-                inclusive: false,
-            },
-            at,
-        ));
-        *e = unary(
-            UnOp::Ref,
-            Expr::new(
-                ExprKind::Index {
-                    base: base.clone(),
-                    index,
-                },
-                at,
-            ),
-        );
-        Ok(stmt)
+
+        // Materialize all actuals, including unused/repeated endpoints, once
+        // in call order. At the vector position acquire the ordinary loan;
+        // never evaluate a later argument against an unprotected owner.
+        let mut slots = Vec::with_capacity(args.len());
+        let mut owner = None;
+        for (i, mut arg) in args.into_iter().enumerate() {
+            let slot = self.temporary();
+            if i == projection.source {
+                let ExprKind::Unary {
+                    op: UnOp::Ref,
+                    expr: base,
+                } = &arg.kind
+                else {
+                    return Err(error(arg.span, "pass a shared borrow of a local vector"));
+                };
+                let id = self.named_owner(base).ok_or_else(|| {
+                    error(arg.span, "slice projection requires a local vector owner")
+                })?;
+                self.available(id, arg.span)?;
+                if !matches!(boundary.params[i], Parameter::Shared(k) if self.owners[id].kind == k)
+                {
+                    return Err(error(
+                        arg.span,
+                        "slice element type does not match the parameter",
+                    ));
+                }
+                self.frozen.push(id);
+                owner = Some(id);
+                out.push(binding(slot.clone(), false, arg));
+            } else {
+                self.expr(&mut arg)?;
+                out.push(Stmt::Let {
+                    name: slot.clone(),
+                    mutable: false,
+                    ty: Some(Type::Int),
+                    span: arg.span,
+                    value: Some(arg),
+                });
+            }
+            slots.push(slot);
+        }
+        self.frozen.pop();
+        let bound = |b| match b {
+            Endpoint::Literal(n) => int(n, at),
+            Endpoint::Argument(i) => ident(&slots[i], at),
+        };
+        let view = View {
+            owner: owner.expect("validated shared input"),
+            loan: slots[projection.source].clone(),
+            start: self.temporary(),
+            end: self.temporary(),
+        };
+        out.push(binding(view.start.clone(), false, bound(projection.start)));
+        out.push(binding(view.end.clone(), false, bound(projection.end)));
+        Ok(view)
     }
 }

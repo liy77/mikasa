@@ -276,8 +276,8 @@ fn contains_reference(ty: &Type) -> bool {
 pub(crate) const PROJECTION: &str = "<validated shared slice projection>";
 
 /// The only escaping reference accepted here has a syntactic provenance
-/// proof: exactly one named input, no intervening statements or locals, and
-/// a direct constant-range borrow of that very input.
+/// proof: exactly one borrowed input, no intervening statements or locals, and
+/// a direct half-open range borrow of that very input.
 fn verify_projection(
     result: &mut Type,
     params: &[Param],
@@ -307,9 +307,12 @@ fn verify_projection(
         "bool" => "bool",
         _ => return Err(error(at, "slice element must be int or bool")),
     };
-    let [p] = params else {
-        return Err(error(at, "slice return requires exactly one vector input"));
-    };
+    let (_, p) = projection_source(params).ok_or_else(|| {
+        error(
+            at,
+            "slice return requires one shared vector and only integer value parameters",
+        )
+    })?;
     let input =
         p.ty.as_ref()
             .and_then(|ty| match ty {
@@ -338,17 +341,40 @@ fn verify_projection(
             "slice return must match the element type and declared lifetime of its shared input",
         ));
     }
-    if projection_bounds(body, &p.name).is_none() {
+    if projection_bounds(body, params).is_none() {
         return Err(error(
             at,
-            "return a constant half-open slice of the declared input directly",
+            "return a half-open slice of the declared input directly, using integer literals or integer parameters as endpoints",
         ));
     }
     *result = Type::Named(PROJECTION.into(), vec![]);
     Ok(())
 }
 
-pub(crate) fn projection_bounds(body: &Block, source: &str) -> Option<(i64, i64)> {
+#[derive(Clone, Copy)]
+pub(crate) enum Endpoint {
+    Literal(i64),
+    Argument(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Projection {
+    pub source: usize,
+    pub start: Endpoint,
+    pub end: Endpoint,
+}
+
+fn projection_source(params: &[Param]) -> Option<(usize, &Param)> {
+    let mut candidates = params
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.ty != Some(Type::Int));
+    let source = candidates.next()?;
+    candidates.next().is_none().then_some(source)
+}
+
+pub(crate) fn projection_bounds(body: &Block, params: &[Param]) -> Option<Projection> {
+    let (source, p) = projection_source(params)?;
     use mikasa_syntax::expr::{ExprKind as E, Literal, Stmt, UnOp};
     let (
         [Stmt::Return {
@@ -369,7 +395,7 @@ pub(crate) fn projection_bounds(body: &Block, source: &str) -> Option<(i64, i64)
     let E::Index { base, index } = &expr.kind else {
         return None;
     };
-    if !matches!(&base.kind,E::Ident(name) if name==source) {
+    if !matches!(&base.kind,E::Ident(name) if name==&p.name) {
         return None;
     };
     let E::Range {
@@ -380,8 +406,17 @@ pub(crate) fn projection_bounds(body: &Block, source: &str) -> Option<(i64, i64)
     else {
         return None;
     };
-    match (&start.kind, &end.kind) {
-        (E::Literal(Literal::Int(lo)), E::Literal(Literal::Int(hi))) => Some((*lo, *hi)),
+    let endpoint = |kind: &E| match kind {
+        E::Literal(Literal::Int(i)) => Some(Endpoint::Literal(*i)),
+        E::Ident(name) => params
+            .iter()
+            .position(|p| p.name == *name && p.ty == Some(Type::Int))
+            .map(Endpoint::Argument),
         _ => None,
-    }
+    };
+    Some(Projection {
+        source,
+        start: endpoint(&start.kind)?,
+        end: endpoint(&end.kind)?,
+    })
 }

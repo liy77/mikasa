@@ -220,7 +220,7 @@ struct Loop {
 }
 
 struct Boundary {
-    projection: Option<(i64, i64)>,
+    projection: Option<crate::lifetimes::Projection>,
     params: Vec<Parameter>,
     result: Option<Kind>,
     borrows: bool,
@@ -266,14 +266,11 @@ pub(super) fn lower(program: &mut Program) -> Check<bool> {
             effect(&mut actual);
             let projection = if matches!(&actual,Some(Type::Named(n,_)) if n==crate::lifetimes::PROJECTION)
             {
-                let [p] = params.as_slice() else {
-                    return Err(error(*span, "invalid slice projection signature"));
-                };
                 let Item::Function { body, .. } = item else {
                     unreachable!()
                 };
                 Some(
-                    crate::lifetimes::projection_bounds(body, &p.name)
+                    crate::lifetimes::projection_bounds(body, params)
                         .ok_or_else(|| error(*span, "invalid slice projection body"))?,
                 )
             } else {
@@ -900,7 +897,6 @@ impl<'a> Lower<'a> {
             for mut stmt in std::mem::take(&mut b.stmts) {
                 self.reachable = was_reachable && falls;
                 if self.slice_declaration(&stmt) {
-                    let stmt = self.inline_projection(stmt)?;
                     self.declare_slice(stmt, &mut b.stmts)?;
                 } else {
                     falls &= self.stmt(&mut stmt)?;
