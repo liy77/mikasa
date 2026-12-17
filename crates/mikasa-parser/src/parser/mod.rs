@@ -5146,6 +5146,11 @@ impl Parser {
 
         // Collect body tokens until the matching `}`
         let mut depth = 1usize;
+        let mut parens = 0usize;
+        let mut attribute_brackets = 0usize;
+        let mut discriminant = false;
+        let mut prev = "";
+        let mut data_types = Vec::new();
         let mut body = String::new();
         while let Some(t) = self.select(self.current + consumed) {
             consumed += 1;
@@ -5162,7 +5167,76 @@ impl Parser {
                     body.push('}');
                 }
                 TokenKind::Newline | TokenKind::Comment | TokenKind::DocComment => {}
-                _ => body.push_str(&t.value),
+                _ => {
+                    let value = t.value.as_str();
+                    match t.kind {
+                        TokenKind::BracketStart if prev == "#" || attribute_brackets > 0 => {
+                            attribute_brackets += 1;
+                        }
+                        TokenKind::BracketEnd if attribute_brackets > 0 => {
+                            attribute_brackets -= 1;
+                        }
+                        _ if attribute_brackets > 0 => {}
+                        TokenKind::ParenthesesStart | TokenKind::ParametersStart => parens += 1,
+                        TokenKind::ParenthesesEnd | TokenKind::ParametersEnd => {
+                            parens = parens.saturating_sub(1);
+                        }
+                        _ if depth == 1 && parens == 0 && value == "=" => discriminant = true,
+                        TokenKind::Comma if depth == 1 && parens == 0 => discriminant = false,
+                        _ => {}
+                    }
+
+                    // Payload types may use Mikasa aliases; variant names,
+                    // field labels, qualified paths, attributes and
+                    // discriminant expressions are not alias positions.
+                    let lower = !discriminant
+                        && attribute_brackets == 0
+                        && (depth > 1 || parens > 0)
+                        && matches!(
+                            t.kind,
+                            TokenKind::Identifier
+                                | TokenKind::Type
+                                | TokenKind::ParamType
+                                | TokenKind::Param
+                                | TokenKind::Keyword
+                                | TokenKind::Json
+                                | TokenKind::Xml
+                                | TokenKind::Toml
+                        )
+                        && prev != "::"
+                        && !self.tokens[self.current + consumed..]
+                            .iter()
+                            .find(|next| {
+                                !matches!(
+                                    next.kind,
+                                    TokenKind::Whitespace
+                                        | TokenKind::Newline
+                                        | TokenKind::Comment
+                                        | TokenKind::DocComment
+                                )
+                            })
+                            .is_some_and(|next| matches!(next.value.as_str(), ":" | "::"));
+                    if lower {
+                        let (ty, data_type) = utils::convert_type_with_marking(value);
+                        body.push_str(&ty);
+                        data_types.extend(data_type);
+                    } else {
+                        body.push_str(value);
+                    }
+                    if t.kind != TokenKind::Whitespace {
+                        prev = value;
+                    }
+                }
+            }
+        }
+
+        for dt in data_types {
+            self.uses_data_types = true;
+            match dt.as_str() {
+                "json" => self.result.mark_json_usage(),
+                "xml" => self.result.mark_xml_usage(),
+                "toml" => self.result.mark_toml_usage(),
+                _ => {}
             }
         }
 
