@@ -1,0 +1,513 @@
+// RFC 1950 (zlib) around RFC 1951 (DEFLATE), for Astra Linux x86-64.
+// Data lives below 864 KiB; the remainder of the checked 1 MiB byte bank
+// is private working storage. No address or host pointer enters this API.
+//
+// zlib_compress(src, len, dst, capacity) -> compressed byte count
+// zlib_decompress(src, len, dst, capacity) -> decompressed byte count
+// zlib_buffer_limit() -> exclusive end of caller-owned bank space
+// Negative status: -1 corrupt/truncated/trailing stream, -2 output too small,
+// -3 preset dictionary not supported, -4 invalid/overlapping buffer spans.
+// Output may be overwritten on error. Calls share scratch; not reentrant.
+
+// Workspace intervals (half-open):
+// 884736..886784 literal tree | 886784..888832 distance tree
+// 888832..890880 code-length tree | 890880..891200 lengths
+// 891200..891219 code-length lengths | 891232..891264 next symbol indexes
+// Compression reuses 884736..933888 for the hash table, then fixed codes
+// in 933888..934464.
+func int zlib_buffer_limit() { return 884736 }
+
+func bool _zl_spans(src: int, len: int, dst: int, cap: int) {
+    if src < 0 || dst < 0 || len < 0 || cap < 0 { return false }
+    if src > 884736 || dst > 884736 { return false }
+    if len > 884736 - src || cap > 884736 - dst { return false }
+    return len == 0 || cap == 0 || src + len <= dst || dst + cap <= src
+}
+
+func int _zl_min(a: int, b: int) {
+    if a < b { return a }
+    return b
+}
+
+// Every caller supplies 0..16. A nibble decomposition avoids signed shifts
+// and keeps this usable in the ordinary native scalar subset.
+func int _zl_pow2(n: int) {
+    mut a = 1
+    mut k = n
+    if k >= 8 { a *= 256; k -= 8 }
+    if k >= 8 { a *= 256; k -= 8 }
+    if k >= 4 { a *= 16; k -= 4 }
+    if k >= 2 { a *= 4; k -= 2 }
+    if k > 0 { a *= 2 }
+    return a
+}
+
+func int _zl_reverse(code: int, width: int) {
+    mut result = 0
+    mut x = code
+    for _ in 0..width {
+        result = result * 2 + x % 2
+        x /= 2
+    }
+    return result
+}
+
+func int _zl_get16(at: int) {
+    return native_byte_get(at) + 256 * native_byte_get(at + 1)
+}
+
+func _zl_set16(at: int, x: int) {
+    native_byte_set(at, x % 256)
+    native_byte_set(at + 1, x / 256)
+}
+
+func _zl_zero(at: int, n: int) {
+    if n == 0 { return }
+    native_byte_set(at, 0)
+    mut filled = 1
+    while filled < n {
+        mut chunk = _zl_min(filled, n - filled)
+        native_move(at + filled, at, chunk)
+        filled += chunk
+    }
+}
+
+func int _zl_adler(src: int, n: int) {
+    mut a = 1
+    mut b = 0
+    mut pos = 0
+    while pos < n {
+        mut end = _zl_min(n, pos + 4096)
+        for i in pos..end {
+            a += native_byte_get(src + i)
+            b += a
+        }
+        a %= 65521
+        b %= 65521
+        pos = end
+    }
+    return b * 65536 + a
+}
+
+// Read bits LSB-first, zero-extending only the speculative table peek.
+// Before using any field or symbol, its actual width must fit the input.
+func int _zl_peek(src: int, n: int, bit: int, width: int) {
+    mut pos = bit / 8
+    if pos >= n || width == 0 { return 0 }
+    mut shift = bit % 8
+    mut val = native_byte_get(src + pos)
+    if width + shift > 8 && pos + 1 < n {
+        val += 256 * native_byte_get(src + pos + 1)
+    }
+    if width + shift > 16 && pos + 2 < n {
+        val += 65536 * native_byte_get(src + pos + 2)
+    }
+    return (val / _zl_pow2(shift)) % _zl_pow2(width)
+}
+
+func int _zl_take(src: int, n: int, bit: int, width: int) {
+    if width > n * 8 - bit { return -1 }
+    return _zl_peek(src, n, bit, width)
+}
+
+// Build a canonical code, with a constant-size 9-bit lookup and a
+// canonical fallback for longer codes. A wire block cannot force a
+// 32768-entry rebuild. Each 2 KiB tree is laid out as:
+// 1024 bytes lookup, 32 counts, 32 first codes, 32 first indexes,
+// then the canonical order of the symbols (two bytes each).
+// A zero lookup entry is a slow path or invalid. A one-symbol length-1
+// tree and a missing distance tree are legal, but not for code lengths.
+func int _zl_tree(lens: int, symbols: int, table: int, full: bool) {
+    _zl_zero(table, 1120)
+    mut max_bits = 0
+    for i in 0..symbols {
+        mut len = native_byte_get(lens + i)
+        if len > 15 { return -1 }
+        if len > 0 {
+            mut slot = table + 1024 + len * 2
+            _zl_set16(slot, _zl_get16(slot) + 1)
+            if len > max_bits { max_bits = len }
+        }
+    }
+    if max_bits == 0 {
+        if full { return -1 }
+        return 0
+    }
+    mut first = 0
+    mut remaining = 1
+    mut index_base = 0
+    for len in 1..=max_bits {
+        mut count = _zl_get16(table + 1024 + len * 2)
+        first = (first + _zl_get16(table + 1024 + (len - 1) * 2)) * 2
+        _zl_set16(table + 1056 + len * 2, first)
+        _zl_set16(table + 1088 + len * 2, index_base)
+        _zl_set16(891232 + len * 2, index_base)
+        index_base += count
+        remaining = remaining * 2 - count
+        if remaining < 0 { return -1 }
+    }
+    if remaining != 0 {
+        if full || max_bits != 1 { return -1 }
+    }
+    mut limit = _zl_pow2(_zl_min(max_bits, 9))
+    for i in 0..symbols {
+        mut width = native_byte_get(lens + i)
+        if width > 0 {
+            mut next = 891232 + width * 2
+            mut rank = _zl_get16(next)
+            _zl_set16(next, rank + 1)
+            _zl_set16(table + 1120 + rank * 2, i)
+            if width <= 9 {
+                mut code = _zl_get16(table + 1056 + width * 2) + rank - _zl_get16(table + 1088 + width * 2)
+                mut index = _zl_reverse(code, width)
+                mut stride = _zl_pow2(width)
+                mut entry = i * 16 + width
+                while index < limit {
+                    _zl_set16(table + index * 2, entry)
+                    index += stride
+                }
+            }
+        }
+    }
+    return max_bits
+}
+
+func int _zl_symbol(src: int, n: int, bit: int, width: int, table: int) {
+    mut peek_width = _zl_min(width, 9)
+    mut index = _zl_peek(src, n, bit, peek_width)
+    mut entry = _zl_get16(table + index * 2)
+    mut remaining = n * 8 - bit
+    if entry != 0 {
+        if entry % 16 > remaining { return -1 }
+        return entry
+    }
+    if width <= 9 || remaining <= 9 { return -1 }
+    mut last = _zl_min(width, remaining)
+    mut rest = _zl_peek(src, n, bit + 9, last - 9)
+    mut code = _zl_reverse(index, 9)
+    for k in 10..=last {
+        code = code * 2 + rest % 2
+        rest /= 2
+        mut rank = code - _zl_get16(table + 1056 + k * 2)
+        if rank >= 0 && rank < _zl_get16(table + 1024 + k * 2) {
+            mut sym = _zl_get16(table + 1088 + k * 2) + rank
+            return _zl_get16(table + 1120 + sym * 2) * 16 + k
+        }
+    }
+    return -1
+}
+
+func _zl_fixed_trees() {
+    for i in 0..288 {
+        mut width = 8
+        if i >= 144 && i < 256 { width = 9 }
+        if i >= 256 && i < 280 { width = 7 }
+        native_byte_set(890880 + i, width)
+    }
+    for i in 0..32 { native_byte_set(891168 + i, 5) }
+    _zl_tree(890880, 288, 884736, true)
+    _zl_tree(891168, 32, 886784, true)
+    return
+}
+
+func int _zl_order(i: int) {
+    if i < 3 { return 16 + i }
+    if i == 3 { return 0 }
+    if i % 2 == 0 { return 8 + (i - 4) / 2 }
+    return 7 - (i - 5) / 2
+}
+
+// Success packs the next bit cursor and both table widths. The limit of the
+// bank ensures the packed value comfortably fits a signed 64-bit integer.
+func int _zl_dynamic(src: int, n: int, start: int) {
+    if n * 8 - start < 14 { return -1 }
+    mut lit_count = _zl_peek(src, n, start, 5) + 257
+    mut dist_count = _zl_peek(src, n, start + 5, 5) + 1
+    mut cl_count = _zl_peek(src, n, start + 10, 4) + 4
+    mut bit = start + 14
+    if lit_count > 286 || cl_count * 3 > n * 8 - bit { return -1 }
+    _zl_zero(891200, 19)
+    for i in 0..cl_count {
+        native_byte_set(891200 + _zl_order(i), _zl_peek(src, n, bit, 3))
+        bit += 3
+    }
+    mut cl_bits = _zl_tree(891200, 19, 888832, true)
+    if cl_bits < 0 { return -1 }
+    mut total = lit_count + dist_count
+    mut i = 0
+    mut last = 0
+    while i < total {
+        mut code = _zl_symbol(src, n, bit, cl_bits, 888832)
+        if code < 0 { return -1 }
+        bit += code % 16
+        mut symbol = code / 16
+        if symbol <= 15 {
+            native_byte_set(890880 + i, symbol)
+            last = symbol
+            i += 1
+        } else {
+            mut extra = 2
+            mut base = 3
+            if symbol == 16 {
+                if i == 0 { return -1 }
+            } else {
+                last = 0
+                if symbol == 17 { extra = 3 }
+                if symbol == 18 { extra = 7; base = 11 }
+            }
+            mut repeat_count = _zl_take(src, n, bit, extra)
+            if repeat_count < 0 { return -1 }
+            bit += extra
+            mut count = base + repeat_count
+            if count > total - i { return -1 }
+            for j in i..i + count { native_byte_set(890880 + j, last) }
+            i += count
+        }
+    }
+    if native_byte_get(890880 + 256) == 0 { return -1 }
+    mut lit_bits = _zl_tree(890880, lit_count, 884736, false)
+    mut dist_bits = _zl_tree(890880 + lit_count, dist_count, 886784, false)
+    if lit_bits < 0 || dist_bits < 0 { return -1 }
+    return bit * 256 + lit_bits * 16 + dist_bits
+}
+
+// Copies a DEFLATE match even when its source precedes it by one byte.
+func _zl_match_copy(at: int, distance: int, len: int) {
+    mut copied = _zl_min(distance, len)
+    native_move(at, at - distance, copied)
+    while copied < len {
+        mut chunk = _zl_min(copied, len - copied)
+        native_move(at + copied, at, chunk)
+        copied += chunk
+    }
+}
+
+func int zlib_decompress(src: int, len: int, dst: int, capacity: int) {
+    if !_zl_spans(src, len, dst, capacity) { return -4 }
+    if len < 6 { return -1 }
+    mut cmf = native_byte_get(src)
+    mut flg = native_byte_get(src + 1)
+    if cmf % 16 != 8 || cmf / 16 > 7 || (cmf * 256 + flg) % 31 != 0 { return -1 }
+    if (flg & 32) != 0 { return -3 }
+    mut window = _zl_pow2(cmf / 16 + 8)
+    mut base = src + 2
+    mut n = len - 6
+    mut bit = 0
+    mut out = 0
+    mut tree_kind = 0
+    loop {
+        mut header = _zl_take(base, n, bit, 3)
+        if header < 0 { return -1 }
+        mut block_kind = header / 2
+        bit += 3
+        if block_kind == 0 {
+            mut at = (bit + 7) / 8
+            if at + 4 > n { return -1 }
+            mut size = _zl_get16(base + at)
+            if size + _zl_get16(base + at + 2) != 65535 { return -1 }
+            at += 4
+            if size > n - at { return -1 }
+            if size > capacity - out { return -2 }
+            native_move(dst + out, base + at, size)
+            out += size
+            bit = (at + size) * 8
+        } else {
+            mut lit_bits = 9
+            mut dist_bits = 5
+            if block_kind == 1 {
+                if tree_kind != 1 { _zl_fixed_trees(); tree_kind = 1 }
+            } else {
+                if block_kind == 3 { return -1 }
+                mut meta = _zl_dynamic(base, n, bit)
+                if meta < 0 { return -1 }
+                bit = meta / 256
+                lit_bits = (meta / 16) % 16
+                dist_bits = meta % 16
+                tree_kind = 2
+            }
+            loop {
+                mut code = _zl_symbol(base, n, bit, lit_bits, 884736)
+                if code < 0 { return -1 }
+                bit += code % 16
+                mut symbol = code / 16
+                if symbol < 256 {
+                    if out == capacity { return -2 }
+                    native_byte_set(dst + out, symbol)
+                    out += 1
+                } else {
+                    if symbol == 256 { break }
+                    if symbol > 285 { return -1 }
+                    mut size = symbol - 254
+                    if symbol == 285 {
+                        size = 258
+                    } else if symbol >= 265 {
+                        mut width = (symbol - 265) / 4 + 1
+                        mut extra = _zl_take(base, n, bit, width)
+                        if extra < 0 || (symbol == 284 && extra == 31) { return -1 }
+                        bit += width
+                        size = 3 + (4 + (symbol - 265) % 4) * _zl_pow2(width) + extra
+                    }
+                    mut dcode = _zl_symbol(base, n, bit, dist_bits, 886784)
+                    if dcode < 0 { return -1 }
+                    bit += dcode % 16
+                    mut ds = dcode / 16
+                    if ds >= 30 { return -1 }
+                    mut distance = ds + 1
+                    if ds >= 4 {
+                        mut width = (ds - 2) / 2
+                        mut extra = _zl_take(base, n, bit, width)
+                        if extra < 0 { return -1 }
+                        bit += width
+                        distance = 1 + (2 + ds % 2) * _zl_pow2(width) + extra
+                    }
+                    if distance > out || distance > window { return -1 }
+                    if size > capacity - out { return -2 }
+                    _zl_match_copy(dst + out, distance, size)
+                    out += size
+                }
+            }
+        }
+        if header % 2 == 1 { break }
+    }
+    if (bit + 7) / 8 != n { return -1 }
+    mut trailer = src + len - 4
+    mut checksum = native_byte_get(trailer) * 16777216 + native_byte_get(trailer + 1) * 65536
+    checksum += native_byte_get(trailer + 2) * 256 + native_byte_get(trailer + 3)
+    if _zl_adler(dst, out) != checksum { return -1 }
+    return out
+}
+
+// Append at most 16 bits to a stored LSB-first sequence. Bits above width
+// are always zero in callers. The first byte may already contain low bits.
+func int _zl_emit(dst: int, cap: int, bit: int, value: int, width: int) {
+    if bit < 0 || width > cap * 8 - bit { return -2 }
+    if width == 0 { return bit }
+    mut at = dst + bit / 8
+    mut shift = bit % 8
+    mut combined = value * _zl_pow2(shift)
+    if shift > 0 { combined += native_byte_get(at) }
+    native_byte_set(at, combined % 256)
+    if width + shift > 8 { native_byte_set(at + 1, (combined / 256) % 256) }
+    if width + shift > 16 { native_byte_set(at + 2, combined / 65536) }
+    return bit + width
+}
+
+func int _zl_fixed_code(symbol: int) {
+    if symbol < 144 { return _zl_reverse(symbol + 48, 8) * 16 + 8 }
+    if symbol < 256 { return _zl_reverse(symbol + 256, 9) * 16 + 9 }
+    if symbol < 280 { return _zl_reverse(symbol - 256, 7) * 16 + 7 }
+    return _zl_reverse(symbol - 88, 8) * 16 + 8
+}
+
+func int _zl_fixed(dst: int, cap: int, bit: int, symbol: int) {
+    mut code = _zl_get16(933888 + symbol * 2)
+    return _zl_emit(dst, cap, bit, code / 16, code % 16)
+}
+
+func int _zl_pair(dst: int, cap: int, start: int, size: int, distance: int) {
+    mut bit = start
+    if size <= 10 {
+        bit = _zl_fixed(dst, cap, bit, size + 254)
+    } else if size == 258 {
+        bit = _zl_fixed(dst, cap, bit, 285)
+    } else {
+        mut width = 1
+        mut scale = 2
+        while size >= 3 + scale * 8 { width += 1; scale *= 2 }
+        mut symbol = 261 + width * 4 + (size - 3) / scale - 4
+        bit = _zl_fixed(dst, cap, bit, symbol)
+        bit = _zl_emit(dst, cap, bit, (size - 3) % scale, width)
+    }
+    if distance <= 4 {
+        return _zl_emit(dst, cap, bit, _zl_reverse(distance - 1, 5), 5)
+    }
+    mut width = 1
+    mut scale = 2
+    while distance >= 1 + scale * 4 { width += 1; scale *= 2 }
+    mut symbol = width * 2 + (distance - 1) / scale
+    bit = _zl_emit(dst, cap, bit, _zl_reverse(symbol, 5), 5)
+    return _zl_emit(dst, cap, bit, (distance - 1) % scale, width)
+}
+
+func int _zl_hash(src: int) {
+    mut raw = (native_byte_get(src) * 251 + native_byte_get(src + 1)) * 251 + native_byte_get(src + 2)
+    return 884736 + (raw % 16384) * 3
+}
+
+func int _zl_encode_fixed(src: int, len: int, dst: int, cap: int) {
+    _zl_zero(884736, 49152)
+    for i in 0..288 { _zl_set16(933888 + i * 2, _zl_fixed_code(i)) }
+    mut bit = _zl_emit(dst, cap, 0, 3, 3)
+    mut pos = 0
+    while pos < len {
+        if bit < 0 { return -2 }
+        mut matched = 0
+        mut prev = 0
+        if len - pos >= 3 {
+            mut slot = _zl_hash(src + pos)
+            prev = _zl_get16(slot) + 65536 * native_byte_get(slot + 2) - 1
+            mut mark = pos + 1
+            _zl_set16(slot, mark % 65536)
+            native_byte_set(slot + 2, mark / 65536)
+            if prev >= 0 && pos - prev <= 32768 {
+                mut top = _zl_min(258, len - pos)
+                while matched < top && native_byte_get(src + pos + matched) == native_byte_get(src + prev + matched) {
+                    matched += 1
+                }
+            }
+        }
+        if matched >= 3 {
+            bit = _zl_pair(dst, cap, bit, matched, pos - prev)
+            pos += matched
+        } else {
+            bit = _zl_fixed(dst, cap, bit, native_byte_get(src + pos))
+            pos += 1
+        }
+    }
+    bit = _zl_fixed(dst, cap, bit, 256)
+    if bit < 0 { return -2 }
+    return (bit + 7) / 8
+}
+
+func int _zl_encode_stored(src: int, len: int, dst: int, cap: int) {
+    mut pos = 0
+    mut written = 0
+    loop {
+        mut size = _zl_min(65535, len - pos)
+        if size + 5 > cap - written { return -2 }
+        mut last = 0
+        if pos + size == len { last = 1 }
+        native_byte_set(dst + written, last)
+        _zl_set16(dst + written + 1, size)
+        _zl_set16(dst + written + 3, 65535 - size)
+        native_move(dst + written + 5, src + pos, size)
+        written += size + 5
+        pos += size
+        if last == 1 { break }
+    }
+    return written
+}
+
+func int zlib_compress(src: int, len: int, dst: int, capacity: int) {
+    if !_zl_spans(src, len, dst, capacity) { return -4 }
+    if capacity < 8 { return -2 }
+    mut cap = capacity - 6
+    mut stored = len + 5 * ((len + 65534) / 65535)
+    if len == 0 { stored = 5 }
+    // When a stored representation would be shorter, stop attempting
+    // fixed coding early rather than doing unnecessary bit packing.
+    mut body = _zl_encode_fixed(src, len, dst + 2, _zl_min(cap, stored))
+    if body < 0 {
+        body = _zl_encode_stored(src, len, dst + 2, cap)
+        if body < 0 { return body }
+    }
+    native_byte_set(dst, 120)
+    native_byte_set(dst + 1, 1)
+    mut sum = _zl_adler(src, len)
+    mut at = dst + 2 + body
+    native_byte_set(at, sum / 16777216)
+    native_byte_set(at + 1, (sum / 65536) % 256)
+    native_byte_set(at + 2, (sum / 256) % 256)
+    native_byte_set(at + 3, sum % 256)
+    return body + 6
+}

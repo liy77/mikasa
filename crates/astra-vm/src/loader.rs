@@ -228,6 +228,12 @@ const NATIVE_MODULES: &[NativeModule] = &[
         source: include_str!("../../../std/native/base64.mika"),
         exports: &["base64_encode_stream", "base64_decode_stream"],
     },
+    NativeModule {
+        name: "zlib",
+        label: "bundled std/native/zlib.mika",
+        source: include_str!("../../../std/native/zlib.mika"),
+        exports: &["zlib_buffer_limit", "zlib_compress", "zlib_decompress"],
+    },
 ];
 
 fn merge_native_utility(

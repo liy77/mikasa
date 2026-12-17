@@ -253,7 +253,7 @@ mod host {
         let exe = work.example();
         let mut input = Vec::new();
         let mut expected = Vec::new();
-        let mut state = 0xc5_7a_4180_u32;
+        let mut state = 0xc57a_4180_u32;
         let mut rnd = || {
             state ^= state << 13;
             state ^= state >> 17;

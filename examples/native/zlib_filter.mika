@@ -1,0 +1,49 @@
+// RFC 1950 stdin/stdout filter; no external zlib library or program is used.
+// astra build --native examples/native/zlib_filter.mika -o zlib-filter
+// printf 'moon moon moon\n' | ./zlib-filter c | ./zlib-filter d
+//
+// One input is at most 400,000 bytes; output is capped at 484,736 bytes.
+// For larger data, use a streaming container with separately framed chunks.
+import { zlib_compress, zlib_decompress, zlib_buffer_limit } from zlib
+
+#[needs(env, io, process)]
+func main() {
+    if native_argc() != 1 {
+        eprintln("usage: zlib-filter c|d < input > output")
+        native_exit(2)
+    }
+    if native_arg_load(0, 0, 16) != 1 {
+        eprintln("usage: zlib-filter c|d < input > output")
+        native_exit(2)
+    }
+    mut mode = native_byte_get(0)
+    if mode != 99 && mode != 100 {
+        eprintln("usage: zlib-filter c|d < input > output")
+        native_exit(2)
+    }
+    mut len = 0
+    while len < 400000 {
+        mut count = native_read(len, 400000 - len)
+        if count == 0 { break }
+        len += count
+    }
+    if len == 400000 {
+        if native_read(400000, 1) != 0 {
+            eprintln("zlib-filter: input exceeds 400000 bytes")
+            native_exit(2)
+        }
+    }
+    mut cap = zlib_buffer_limit() - 400000
+    mut result = 0
+    if mode == 99 {
+        result = zlib_compress(0, len, 400000, cap)
+    } else {
+        result = zlib_decompress(0, len, 400000, cap)
+    }
+    if result == -1 { eprintln("zlib-filter: corrupt, truncated or trailing data") }
+    if result == -2 { eprintln("zlib-filter: output capacity exceeded") }
+    if result == -3 { eprintln("zlib-filter: preset dictionary not supported") }
+    if result == -4 { eprintln("zlib-filter: invalid bank spans") }
+    if result < 0 { native_exit(2) }
+    native_write(400000, result)
+}
