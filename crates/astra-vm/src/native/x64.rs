@@ -21,6 +21,20 @@ pub(super) enum Cond {
     Greater = 15,
 }
 
+impl Cond {
+    pub fn inverse(self) -> Self {
+        match self {
+            Self::Equal => Self::NotEqual,
+            Self::NotEqual => Self::Equal,
+            Self::Less => Self::GreaterEqual,
+            Self::GreaterEqual => Self::Less,
+            Self::LessEqual => Self::Greater,
+            Self::Greater => Self::LessEqual,
+            _ => unreachable!("only language comparisons are inverted"),
+        }
+    }
+}
+
 /// Group-1 integer instructions operating on RAX and a sign-extended immediate.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -180,32 +194,57 @@ impl Code {
     }
 
     // Prefer the compact form for the first 16 locals. Use disp32 beyond it.
-    fn frame_op(&mut self, rex: u8, opcode: u8, slot: Slot) {
+    fn frame_op(&mut self, opcode: &[u8], reg: u8, slot: Slot) {
         let disp = -8 * slot.0 as i32;
+        self.emit(opcode);
         if let Ok(short) = i8::try_from(disp) {
-            self.emit(&[rex, opcode, 0x45, short as u8]);
+            self.emit(&[0x45 | (reg << 3), short as u8]);
         } else {
-            self.emit(&[rex, opcode, 0x85]);
+            self.emit(&[0x85 | (reg << 3)]);
             self.emit(&disp.to_le_bytes());
         }
     }
 
     pub fn load(&mut self, slot: Slot) {
-        self.frame_op(0x48, 0x8b, slot);
+        self.frame_op(&[0x48, 0x8b], 0, slot);
     } // rax <- [rbp-offset]
     pub fn store(&mut self, slot: Slot) {
-        self.frame_op(0x48, 0x89, slot);
+        self.frame_op(&[0x48, 0x89], 0, slot);
     } // [rbp-offset] <- rax
     pub fn compare(&mut self, slot: Slot) {
-        self.frame_op(0x48, 0x3b, slot);
+        self.frame_op(&[0x48, 0x3b], 0, slot);
     } // cmp rax,[rbp-offset]
+    pub fn rhs_load(&mut self, slot: Slot) {
+        self.frame_op(&[0x48, 0x8b], 1, slot);
+    } // rcx <- [rbp-offset]
+    pub fn rhs_store(&mut self, slot: Slot) {
+        self.frame_op(&[0x48, 0x89], 1, slot);
+    } // [rbp-offset] <- rcx
+    pub fn accumulate_slot(&mut self, op: Accumulate, slot: Slot) {
+        // The ordinary integer register/memory form takes its rhs from the
+        // slot. The group-1 opcode sequence matches Accumulate's discriminants.
+        self.frame_op(&[0x48, 0x03 | ((op as u8) << 3)], 0, slot);
+    }
+    pub fn update_slot(&mut self, op: Accumulate, slot: Slot) {
+        self.frame_op(&[0x48, 0x01 | ((op as u8) << 3)], 0, slot);
+    } // [rbp-offset] op= rax
+    pub fn multiply_slot(&mut self, slot: Slot) {
+        self.frame_op(&[0x48, 0x0f, 0xaf], 0, slot);
+    } // imul rax,[rbp-offset]
     pub fn arguments(&mut self, slot: Slot) {
-        self.frame_op(0x4c, 0x8d, slot);
+        self.frame_op(&[0x4c, 0x8d], 0, slot);
     } // lea r8,[rbp-offset]
 
     pub fn parameter(&mut self, n: u32) {
-        self.emit(&[0x49, 0x8b, 0x80]); // mov rax, [r8 - 8*n]
-        self.emit(&(-8 * n as i32).to_le_bytes());
+        let disp = -8 * n as i32;
+        if disp == 0 {
+            self.emit(&[0x49, 0x8b, 0x00]); // mov rax,[r8]
+        } else if let Ok(short) = i8::try_from(disp) {
+            self.emit(&[0x49, 0x8b, 0x40, short as u8]);
+        } else {
+            self.emit(&[0x49, 0x8b, 0x80]);
+            self.emit(&disp.to_le_bytes());
+        }
     }
 
     pub fn prologue(&mut self, stack_error: Label) -> usize {

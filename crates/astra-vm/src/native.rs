@@ -305,16 +305,22 @@ impl<'ast> Compiler<'ast> {
         self.frame.reset(f.result);
         self.code.bind(f.entry);
         let patch = self.code.prologue(self.rt.stack_error);
-        // Arguments are contiguous caller-owned slots. Copy them before
-        // running user code so nested calls may freely reuse R8.
+        // Up to two arguments come in RAX/RCX. Larger calls use contiguous
+        // caller-owned slots, copied before user code runs.
         for (i, p) in params.iter().enumerate() {
             let ty = self.arg_types[f.arg_start + i];
             if self.frame.lookup(&p.name).is_some() {
                 return Err(format!("duplicate parameter `{}`", p.name));
             }
             let slot = self.frame.slot()?;
-            self.code.parameter(i as u32);
-            self.code.store(slot);
+            if params.len() > 2 {
+                self.code.parameter(i as u32);
+            }
+            if params.len() == 2 && i == 1 {
+                self.code.rhs_store(slot);
+            } else {
+                self.code.store(slot);
+            }
             self.frame.define(&p.name, ty, false, slot);
         }
         let (tail, exits) = self.block(body)?;
@@ -406,16 +412,20 @@ impl<'ast> Compiler<'ast> {
                 ..
             } => {
                 let otherwise = self.code.label();
-                let done = self.code.label();
                 self.if_false(cond, otherwise)?;
                 let then_exits = self.block(then)?.1;
-                self.code.jump(done);
+                let skip_else = (!then_exits && els.is_some()).then(|| self.code.label());
+                if let Some(done) = skip_else {
+                    self.code.jump(done);
+                }
                 self.code.bind(otherwise);
                 let else_exits = match els {
                     Some(other) => self.statement(other)?,
                     None => false,
                 };
-                self.code.bind(done);
+                if let Some(done) = skip_else {
+                    self.code.bind(done);
+                }
                 return Ok(then_exits && else_exits);
             }
             Stmt::While {
@@ -461,23 +471,77 @@ impl<'ast> Compiler<'ast> {
     }
 
     fn if_false(&mut self, cond: &'ast Expr, target: Label) -> NativeResult<()> {
-        self.expr(cond)?.expect(Ty::Bool, "condition")?;
-        self.code.emit(&[0x85, 0xc0]); // test eax,eax
-        self.code.branch(Cond::Equal, target);
+        self.branch_on(cond, false, target)
+    }
+
+    /// Lower control-only booleans straight to flags and jumps. In particular,
+    /// do not materialize and retest a bool after a comparison in a hot loop.
+    fn branch_on(&mut self, expr: &'ast Expr, when: bool, target: Label) -> NativeResult<()> {
+        match &expr.kind {
+            ExprKind::Literal(Literal::Bool(value)) => {
+                if *value == when {
+                    self.code.jump(target);
+                }
+            }
+            ExprKind::Unary {
+                op: UnOp::Not,
+                expr,
+            } => self.branch_on(expr, !when, target)?,
+            ExprKind::Binary { op, lhs, rhs } if matches!(op, BinOp::And | BinOp::Or) => {
+                let decisive = *op == BinOp::Or;
+                if decisive == when {
+                    self.branch_on(lhs, when, target)?;
+                    self.branch_on(rhs, when, target)?;
+                } else {
+                    let skip = self.code.label();
+                    self.branch_on(lhs, decisive, skip)?;
+                    self.branch_on(rhs, when, target)?;
+                    self.code.bind(skip);
+                }
+            }
+            ExprKind::Binary { op, lhs, rhs } if comparison(*op).is_some() => {
+                let cond = comparison(*op).ok_or("internal: missing comparison")?;
+                if let (Some(a), Some(b)) = (int_literal(lhs), int_literal(rhs)) {
+                    if let Some((_, Some(value))) = fold_integers(*op, a, b) {
+                        if (value != 0) == when {
+                            self.code.jump(target);
+                        }
+                        return Ok(());
+                    }
+                }
+                self.compare_values(*op, lhs, rhs)?;
+                self.code
+                    .branch(if when { cond } else { cond.inverse() }, target);
+            }
+            _ => {
+                self.expr(expr)?.expect(Ty::Bool, "condition")?;
+                self.code.emit(&[0x85, 0xc0]); // test eax,eax
+                self.code
+                    .branch(if when { Cond::NotEqual } else { Cond::Equal }, target);
+            }
+        }
         Ok(())
     }
 
     fn while_loop(&mut self, cond: Option<&'ast Expr>, body: &'ast Block) -> NativeResult<()> {
+        let head = self.code.label();
         let next = self.code.label();
         let done = self.code.label();
-        self.code.bind(next);
-        if let Some(test) = cond {
-            self.if_false(test, done)?;
+        if cond.is_some() {
+            self.code.jump(next); // First iteration still checks the condition.
+            self.code.bind(head);
+        } else {
+            self.code.bind(next);
         }
         self.frame.loops.push(Loop { next, done });
         self.block(body)?;
+        if let Some(test) = cond {
+            self.code.bind(next);
+            self.branch_on(test, true, head)?;
+        } else {
+            self.code.jump(next);
+        }
         self.frame.loops.pop();
-        self.code.jump(next);
         self.code.bind(done);
         Ok(())
     }
@@ -511,7 +575,6 @@ impl<'ast> Compiler<'ast> {
         let head = self.code.label();
         let next = self.code.label();
         let done = self.code.label();
-        self.code.bind(head);
         self.code.load(counter);
         self.code.compare(limit);
         self.code.branch(
@@ -522,19 +585,28 @@ impl<'ast> Compiler<'ast> {
             },
             done,
         );
+        self.code.bind(head);
         self.frame.loops.push(Loop { next, done });
         self.block(body)?;
         self.frame.loops.pop();
         self.code.bind(next);
         self.code.load(counter);
-        // i64::MAX..=i64::MAX executes once, without overflowing at the end.
+        self.code.emit(&[0x48, 0xff, 0xc0]); // inc rax
+                                             // For an inclusive range, MAX can only be visited as the last value;
+                                             // stop on overflow before storing the wrapped counter or comparing it.
         if *inclusive {
-            self.code.compare(limit);
-            self.code.branch(Cond::Equal, done);
+            self.code.branch(Cond::Overflow, done);
         }
-        self.code.emit(&[0x48, 0xff, 0xc0]);
         self.code.store(counter);
-        self.code.jump(head);
+        self.code.compare(limit);
+        self.code.branch(
+            if *inclusive {
+                Cond::LessEqual
+            } else {
+                Cond::Less
+            },
+            head,
+        );
         self.code.bind(done);
         self.frame.restore(scope);
         Ok(())
@@ -616,6 +688,16 @@ impl<'ast> Compiler<'ast> {
                     self.expr(value)?.expect(local.ty, "assignment")?;
                     if let Some(op) = bin {
                         local.ty.expect(Ty::Int, "compound assignment")?;
+                        if let Some(operation) = accumulator(op) {
+                            // Fetch the place only after rhs has run, as in
+                            // ordinary compound assignment. An overflow exits
+                            // before the updated slot can be observed.
+                            self.code.update_slot(operation, local.slot);
+                            if matches!(op, BinOp::Add | BinOp::Sub) {
+                                self.overflow();
+                            }
+                            return Ok(Ty::Unit);
+                        }
                         self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
                         self.code.load(local.slot);
                         self.integer(op)?;
@@ -688,6 +770,33 @@ impl<'ast> Compiler<'ast> {
                 args.len()
             ));
         }
+        if let [first, remaining @ ..] = args {
+            if remaining.len() > 1 {
+                return self.call_many(f, args);
+            }
+            let left = self.arg_types[f.arg_start];
+            self.expr(first)?.expect(left, "function argument")?;
+            if let [second] = remaining {
+                let right = self.arg_types[f.arg_start + 1];
+                if let ExprKind::Ident(name) = &second.kind {
+                    let local = self.frame.local(name)?;
+                    local.ty.expect(right, "function argument")?;
+                    self.code.rhs_load(local.slot);
+                } else if let Some(value) = int_literal(second) {
+                    Ty::Int.expect(right, "function argument")?;
+                    self.code.rhs_constant(value);
+                } else {
+                    self.load_rhs(right, second, "function argument")?;
+                }
+            }
+            self.code.call(f.entry);
+            return Ok(f.result);
+        }
+        self.code.call(f.entry);
+        Ok(f.result)
+    }
+
+    fn call_many(&mut self, f: Function, args: &'ast [Expr]) -> NativeResult<Ty> {
         let scope = self.frame.mark();
         let mut first = None;
         for (i, arg) in args.iter().enumerate() {
@@ -717,6 +826,11 @@ impl<'ast> Compiler<'ast> {
                 return Ok(ty);
             }
         }
+        if let Some(cond) = comparison(op) {
+            self.compare_values(op, lhs, rhs)?;
+            self.code.boolean(cond);
+            return Ok(Ty::Bool);
+        }
         let left = self.expr(lhs)?;
         if matches!(op, BinOp::And | BinOp::Or) {
             left.expect(Ty::Bool, "logical operator")?;
@@ -734,47 +848,75 @@ impl<'ast> Compiler<'ast> {
             self.code.bind(done);
             return Ok(Ty::Bool);
         }
-        let compare = comparison(op);
+        left.expect(Ty::Int, "integer operator")?;
         if let Some(rhs) = literal {
-            Ty::Int.expect(left, "binary operands")?;
-            if let Some(cond) = compare {
-                if let Ok(rhs) = i32::try_from(rhs) {
-                    self.code.accumulate(Accumulate::Compare, rhs);
-                } else {
-                    self.code.rhs_constant(rhs);
-                    self.code.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
-                }
-                self.code.boolean(cond);
-                return Ok(Ty::Bool);
-            }
             self.integer_literal(op, rhs)?;
-            return Ok(Ty::Int);
+        } else if let ExprKind::Ident(name) = &rhs.kind {
+            let local = self.frame.local(name)?;
+            local.ty.expect(left, "binary operands")?;
+            match op {
+                BinOp::Mul => {
+                    self.code.multiply_slot(local.slot);
+                    self.overflow();
+                }
+                _ => {
+                    if let Some(operation) = accumulator(op) {
+                        self.code.accumulate_slot(operation, local.slot);
+                        if matches!(op, BinOp::Add | BinOp::Sub) {
+                            self.overflow();
+                        }
+                    } else {
+                        self.code.rhs_load(local.slot);
+                        self.integer(op)?;
+                    }
+                }
+            }
+        } else {
+            self.load_rhs(left, rhs, "binary operands")?;
+            self.integer(op)?;
         }
+        Ok(Ty::Int)
+    }
+
+    fn compare_values(&mut self, op: BinOp, lhs: &'ast Expr, rhs: &'ast Expr) -> NativeResult<()> {
+        let left = self.expr(lhs)?;
+        if !matches!(op, BinOp::Eq | BinOp::Ne) {
+            left.expect(Ty::Int, "ordered comparison")?;
+        }
+        if left == Ty::Unit {
+            return Err("cannot compare unit values in native mode".into());
+        }
+        // Only interned literals can produce a string, so address equality is
+        // sound. Integer ordering is always signed, including memory operands.
+        if let Some(rhs) = int_literal(rhs) {
+            Ty::Int.expect(left, "binary operands")?;
+            if let Ok(rhs) = i32::try_from(rhs) {
+                self.code.accumulate(Accumulate::Compare, rhs);
+                return Ok(());
+            }
+            self.code.rhs_constant(rhs);
+        } else if let ExprKind::Ident(name) = &rhs.kind {
+            let local = self.frame.local(name)?;
+            local.ty.expect(left, "binary operands")?;
+            self.code.compare(local.slot);
+            return Ok(());
+        } else {
+            self.load_rhs(left, rhs, "binary operands")?;
+        }
+        self.code.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
+        Ok(())
+    }
+
+    fn load_rhs(&mut self, ty: Ty, rhs: &'ast Expr, context: &str) -> NativeResult<()> {
         // Keep the left value live across arbitrary calls and branches in rhs.
         let scope = self.frame.mark();
         let slot = self.frame.slot()?;
         self.code.store(slot);
-        self.expr(rhs)?.expect(left, "binary operands")?;
+        self.expr(rhs)?.expect(ty, context)?;
         self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
         self.code.load(slot);
         self.frame.restore(scope);
-        if let Some(cond) = compare {
-            if !matches!(op, BinOp::Eq | BinOp::Ne) {
-                left.expect(Ty::Int, "ordered comparison")?;
-            }
-            if left == Ty::Unit {
-                return Err("cannot compare unit values in native mode".into());
-            }
-            // String identity is sound here because only interned literals can
-            // produce a String. Revisit if heap-backed strings are introduced.
-            self.code.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
-            self.code.boolean(cond);
-            Ok(Ty::Bool)
-        } else {
-            left.expect(Ty::Int, "integer operator")?;
-            self.integer(op)?;
-            Ok(Ty::Int)
-        }
+        Ok(())
     }
 
     fn overflow(&mut self) {
@@ -804,10 +946,7 @@ impl<'ast> Compiler<'ast> {
                 return Ok(());
             }
             (Div | Rem, _) => {
-                // Proven nonzero and not -1: IDIV cannot divide by zero or overflow.
-                self.code.rhs_constant(rhs);
-                self.divide(op);
-                return Ok(());
+                return self.divide_literal(op, rhs);
             }
             _ => {}
         }
@@ -835,6 +974,90 @@ impl<'ast> Compiler<'ast> {
         if op == BinOp::Rem {
             self.code.emit(&[0x48, 0x89, 0xd0]);
         }
+    }
+
+    /// Divide by a proven nonzero constant of magnitude >= 2, without IDIV.
+    fn divide_literal(&mut self, op: BinOp, divisor: i64) -> NativeResult<()> {
+        let d = divisor.unsigned_abs();
+        if d.is_power_of_two() {
+            let shift = d.ilog2() as u8;
+            // A negative dividend needs d-1 added before signed right
+            // shifting to round toward zero. Compute that bias without abs(MIN).
+            self.code.emit(&[
+                0x48,
+                0x99, // cqo (rdx = sign mask)
+                0x48,
+                0xc1,
+                0xea,
+                64 - shift, // shr rdx,64-shift
+                0x48,
+                0x01,
+                0xd0, // add rax,rdx
+            ]);
+            if op == BinOp::Rem {
+                if let Ok(mask) = i32::try_from(d - 1) {
+                    self.code.accumulate(Accumulate::And, mask);
+                } else {
+                    self.code.rhs_constant((d - 1) as i64);
+                    self.code.emit(&[0x48, 0x21, 0xc8]); // and rax,rcx
+                }
+                self.code.emit(&[0x48, 0x29, 0xd0]); // subtract bias from low bits
+            } else {
+                self.code.emit(&[0x48, 0xc1, 0xf8, shift]); // sar rax,shift
+                if divisor < 0 {
+                    self.code.emit(&[0x48, 0xf7, 0xd8]); // neg rax
+                }
+            }
+            return Ok(());
+        }
+        if self.frame.loops.is_empty() {
+            // Non-power reciprocals expand to several instructions. Prefer
+            // compact IDIV unless we know syntactically this code may repeat.
+            // Here d>=2, so neither of IDIV's exceptional cases is possible.
+            self.code.rhs_constant(divisor);
+            self.divide(op);
+            return Ok(());
+        }
+
+        let (magic, shift) =
+            division_magic(d).ok_or("internal: missing native division reciprocal")?;
+        if op == BinOp::Rem || magic < 0 {
+            self.code.emit(&[0x49, 0x89, 0xc1]); // mov r9,rax (original input)
+        }
+        self.code.rhs_constant(magic);
+        self.code.emit(&[0x48, 0xf7, 0xe9]); // imul rcx -> rdx:rax
+        if magic < 0 {
+            // The selected unsigned multiplier exceeded i64::MAX.
+            self.code.emit(&[0x4c, 0x01, 0xca]); // add rdx,r9
+        }
+        self.code.emit(&[
+            0x48, 0x89, 0xd0, // mov rax,rdx
+            0x48, 0xc1, 0xe8, 63, // shr rax,63 (negative quotients rounded down)
+        ]);
+        if shift != 0 {
+            self.code.emit(&[0x48, 0xc1, 0xfa, shift]); // sar rdx,shift
+        }
+        self.code.emit(&[0x48, 0x01, 0xc2]); // add rdx,rax (round toward zero)
+        if op == BinOp::Rem {
+            if let Ok(short) = i32::try_from(d) {
+                if let Ok(tiny) = i8::try_from(short) {
+                    self.code.emit(&[0x48, 0x6b, 0xd2, tiny as u8]); // imul rdx,rdx,imm8
+                } else {
+                    self.code.emit(&[0x48, 0x69, 0xd2]); // imul rdx,rdx,imm32
+                    self.code.emit(&short.to_le_bytes());
+                }
+            } else {
+                self.code.rhs_constant(d as i64);
+                self.code.emit(&[0x48, 0x0f, 0xaf, 0xd1]); // imul rdx,rcx
+            }
+            self.code.emit(&[0x4c, 0x89, 0xc8, 0x48, 0x29, 0xd0]); // rax = original - q*d
+        } else {
+            self.code.emit(&[0x48, 0x89, 0xd0]); // mov rax,rdx
+            if divisor < 0 {
+                self.code.emit(&[0x48, 0xf7, 0xd8]); // neg rax
+            }
+        }
+        Ok(())
     }
 
     /// On entry RAX is lhs, RCX is rhs. Only signed, checked i64 arithmetic.
@@ -868,6 +1091,26 @@ impl<'ast> Compiler<'ast> {
     }
 }
 
+/// For non-powers of two, select m=ceil(2^(64+s)/d) with
+/// 0 < m*d-2^(64+s) < 2^(s+1). Such a shift always exists at
+/// floor(log2(d)), where the error is already less than d < 2^(s+1).
+/// For every |n|<=2^63, this gives an approximation error >0 and <1/d
+/// for n != 0 so it cannot cross the next integer. Positive n is rounded
+/// down correctly; negative n is exactly one below truncation toward zero
+/// (including when n/d is exactly integral).
+fn division_magic(d: u64) -> Option<(i64, u8)> {
+    let divisor = u128::from(d);
+    for shift in 0..=d.ilog2() {
+        let scale = 1_u128 << (64 + shift);
+        let magic = scale.div_ceil(divisor);
+        let error = magic * divisor - scale;
+        if error < (1_u128 << (shift + 1)) {
+            return Some((u64::try_from(magic).ok()? as i64, shift as u8));
+        }
+    }
+    None
+}
+
 fn comparison(op: BinOp) -> Option<Cond> {
     match op {
         BinOp::Eq => Some(Cond::Equal),
@@ -876,6 +1119,17 @@ fn comparison(op: BinOp) -> Option<Cond> {
         BinOp::Ge => Some(Cond::GreaterEqual),
         BinOp::Lt => Some(Cond::Less),
         BinOp::Le => Some(Cond::LessEqual),
+        _ => None,
+    }
+}
+
+fn accumulator(op: BinOp) -> Option<Accumulate> {
+    match op {
+        BinOp::Add => Some(Accumulate::Add),
+        BinOp::Sub => Some(Accumulate::Sub),
+        BinOp::BitAnd => Some(Accumulate::And),
+        BinOp::BitOr => Some(Accumulate::Or),
+        BinOp::BitXor => Some(Accumulate::Xor),
         _ => None,
     }
 }
