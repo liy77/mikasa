@@ -4,6 +4,7 @@
 
 use super::Value;
 use crate::native_ir::vector::{host::Heap, VecOp};
+use mikasa_syntax::expr::Type;
 
 const HANDLE: &str = "<checked vector handle>";
 
@@ -13,6 +14,17 @@ fn handle(key: i64, kind: &str) -> Value {
         variant: kind.into(),
         payload: vec![Value::Int(key)],
     }
+}
+
+pub(super) fn is_handle(value: &Value) -> bool {
+    matches!(value, Value::Enum { ty, .. } if ty == HANDLE)
+}
+
+pub(super) fn matches_element(element: &Type, value: &Value) -> bool {
+    matches!(value, Value::Enum { ty, variant, payload }
+        if ty == HANDLE
+            && matches!(payload.as_slice(), [Value::Int(_)])
+            && matches!((element, variant.as_str()), (Type::Int, "int") | (Type::Bool, "bool")))
 }
 
 pub(super) fn call(heap: &mut Heap, op: VecOp, args: &[Value]) -> Result<Value, &'static str> {
@@ -49,7 +61,7 @@ pub(super) fn call(heap: &mut Heap, op: VecOp, args: &[Value]) -> Result<Value, 
     };
     let (a, b) = match (op, operands) {
         (VecOp::Push, [v]) => (element(v)?, 0),
-        (VecOp::Get, [i]) => (index(i)?, 0),
+        (VecOp::Get | VecOp::Truncate | VecOp::SwapRemove, [i]) => (index(i)?, 0),
         (VecOp::Set, [i, v]) => (index(i)?, element(v)?),
         _ => (0, 0),
     };
@@ -58,8 +70,10 @@ pub(super) fn call(heap: &mut Heap, op: VecOp, args: &[Value]) -> Result<Value, 
         VecOp::Push => handle(result, variant),
         VecOp::Len => Value::Int(result),
         VecOp::IsEmpty => Value::Bool(result != 0),
-        VecOp::Get | VecOp::PopUnwrap if variant == "bool" => Value::Bool(result != 0),
-        VecOp::Get | VecOp::PopUnwrap => Value::Int(result),
+        VecOp::Get | VecOp::PopUnwrap | VecOp::SwapRemove if variant == "bool" => {
+            Value::Bool(result != 0)
+        }
+        VecOp::Get | VecOp::PopUnwrap | VecOp::SwapRemove => Value::Int(result),
         _ => Value::Unit,
     })
 }

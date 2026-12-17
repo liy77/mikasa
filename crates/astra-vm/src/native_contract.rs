@@ -18,6 +18,7 @@
 mod liveness;
 pub(crate) mod owned_heap;
 mod reference_calls;
+mod tuple_vector;
 use liveness::{Liveness, Point};
 
 use crate::native::StreamOp;

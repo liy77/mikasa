@@ -269,3 +269,141 @@ func main() {
     success(&result);
     assert_eq!(result.stdout, b"4725000\n");
 }
+
+const VECTOR_ABI: &str = r#"
+func mark(value: int) -> int {
+    println(value)
+    return value
+}
+
+func make(value: int) -> Vec<int> {
+    mut owned: Vec<int> = [value]
+    return owned
+}
+
+func flags(value: bool) -> Vec<bool> {
+    mut owned: Vec<bool> = [value]
+    return owned
+}
+
+func mixed(left: int, input: Vec<int>, mode: Vec<bool>, right: int) -> Vec<int> {
+    mut owned = input
+    if mode[0] { owned.push(left * 10 + right) }
+    return owned
+}
+
+func descend(input: Vec<int>, depth: int) -> Vec<int> {
+    if depth == 0 { return input }
+    mut next = input
+    next.push(depth)
+    return descend(next, depth - 1)
+}
+
+func relay(input: Vec<int>) -> Vec<int> { return input }
+
+func choose(first: Vec<int>, second: Vec<int>, left: bool) -> Vec<int> {
+    if left { return first }
+    return second
+}
+
+func consume(input: Vec<int>, read_value: bool) -> int {
+    if read_value { return input[0] }
+    return input.len()
+}
+
+func main() {
+    mut first = make(7)
+    mut mode = flags(true)
+    mut combined = mixed(mark(2), first, mode, mark(5))
+    mut recursive = descend(combined, 3)
+    mut output = relay(recursive)
+    println(output[0], output[1], output.pop().unwrap(), output.len())
+
+    mut total = 0
+    for i in 0..17000 {
+        mut visit_left = make(8)
+        mut visit_right = make(8)
+        mut selected = choose(visit_left, visit_right, i % 2 == 0)
+        total += consume(selected, i % 2 == 0)
+    }
+    println(total)
+}
+"#;
+
+#[test]
+fn owned_vector_abi_passes_returns_and_reclaims_both_conditional_branches() {
+    let dir = Scratch::new();
+    let source = dir.program("vector-abi.mika", VECTOR_ABI);
+    let native = dir.native(&source);
+    let expected = b"2\n5\n7 25 1 4\n76500\n";
+
+    #[cfg(feature = "jit")]
+    {
+        let jit = dir.astra(&["jit", "--repeat", "2"], &source, None);
+        success(&jit);
+        assert_eq!(jit.stdout, expected.repeat(2));
+    }
+
+    fs::remove_file(source).unwrap();
+    let result = Command::new(native)
+        .env("PATH", dir.0.join("no-external-tools"))
+        .output()
+        .unwrap();
+    success(&result);
+    assert_eq!(result.stdout, expected);
+}
+
+#[test]
+fn vector_signatures_do_not_turn_integers_or_other_elements_into_handles() {
+    let dir = Scratch::new();
+    for (i, source) in [
+        "func identity(x: Vec<int>) -> Vec<int> { return x }\nfunc main() { mut bad = identity(1); }",
+        "func forged(x: int) -> Vec<int> { return x }\nfunc main() {}",
+        "func identity(x: Vec<int>) -> Vec<int> { return x }\nfunc main() { mut flags: Vec<bool> = [true]; mut bad = identity(flags); }",
+        "func misdeclared(x: Vec<bool>) -> Vec<int> { return x }\nfunc main() {}",
+        "func main() -> Vec<int> { mut values: Vec<int> = []; return values }",
+        "func identity(x: Vec<int>) -> Vec<int> { return x }\nfunc main() { mut forged = identity(__astra_vec_int_new()); }",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = dir.program(&format!("bad-signature-{i}.mika"), source);
+        let out = dir.astra(&["native"], &file, None);
+        assert!(!out.status.success(), "unchecked AOT vector signature: {source}");
+        assert!(!file.with_extension("native").exists());
+        #[cfg(feature = "jit")]
+        {
+            let out = dir.astra(&["jit"], &file, None);
+            assert!(!out.status.success(), "unchecked JIT vector signature: {source}");
+        }
+    }
+}
+
+#[test]
+fn a_vector_returned_by_value_keeps_the_same_index_checks() {
+    let dir = Scratch::new();
+    let source = dir.program(
+        "bounds-after-return.mika",
+        r#"
+func relay(input: Vec<int>) -> Vec<int> { return input }
+func main() {
+    mut original: Vec<int> = [4]
+    mut returned = relay(original)
+    println(returned[-1])
+}
+"#,
+    );
+    let native = dir.native(&source);
+    let output = Command::new(native)
+        .env("PATH", dir.0.join("no-external-tools"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("vector index out of bounds"));
+    #[cfg(feature = "jit")]
+    {
+        let output = dir.astra(&["jit"], &source, None);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("vector index out of bounds"));
+    }
+}

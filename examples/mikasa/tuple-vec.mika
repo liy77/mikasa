@@ -1,0 +1,22 @@
+func int number(n: int) { println(n); return n }
+func bool flag(b: bool) { println(b); return b }
+
+func main() {
+    mut rows: Vec<(int, bool)> = [(number(10), flag(true)), (7, false)]
+    loan = &mut rows;
+    loan.push((number(20), flag(false)))
+    loan[0] = (number(30), flag(true))
+    println(loan[0].0)
+    println(loan[0].1)
+    println(loan.pop().unwrap().0)
+    println(loan.len())
+    successor = rows
+    println(successor[1].0)
+    drop(successor)
+    mut inverted: Vec<(bool, int)> = Vec::new()
+    inverted.push((false, -9223372036854775808))
+    println(inverted[0].0)
+    println(inverted[0].1)
+    inverted.pop()
+    println(inverted.is_empty())
+}

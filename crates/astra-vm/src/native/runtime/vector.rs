@@ -21,6 +21,7 @@ pub(super) struct Heap {
     budget: Label,
     bound: Label,
     empty: Label,
+    bad_length: Label,
     limit: Label,
     alloc: Label,
 }
@@ -32,6 +33,7 @@ impl Heap {
             budget: c.label(),
             bound: c.label(),
             empty: c.label(),
+            bad_length: c.label(),
             limit: c.label(),
             alloc: c.label(),
         }
@@ -87,8 +89,14 @@ impl Heap {
                 VecOp::Pop => self.emit_pop(c, false),
                 VecOp::PopUnwrap => self.emit_pop(c, true),
                 VecOp::Drop => self.emit_drop(c, rt),
+                VecOp::Clear | VecOp::Truncate => self.emit_truncate(c, op == VecOp::Clear),
+                VecOp::SwapRemove => self.emit_swap_remove(c),
             }
             c.emit(&[0xc3]);
+        }
+        if self.entries[VecOp::Truncate as usize].is_some() {
+            c.bind(self.bad_length);
+            Self::fault(c, rt, "astra: vector length must be nonnegative\n");
         }
         for (label, message) in [
             (self.bound, "astra: vector index out of bounds\n"),
@@ -100,12 +108,44 @@ impl Heap {
             (self.alloc, "astra: vector allocation failed\n"),
         ] {
             c.bind(label);
-            c.emit(&[0x48, 0x83, 0xe4, 0xf0]); // Aborting paths may have a saved Rcx.
-            c.string(message);
-            c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
-            rt.string(c);
-            rt.exit(c, 1);
+            Self::fault(c, rt, message);
         }
+    }
+
+    fn fault(c: &mut Code, rt: &Runtime, message: &str) {
+        c.emit(&[0x48, 0x83, 0xe4, 0xf0]); // Aborting paths may have a saved RCX.
+        c.string(message);
+        c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
+        rt.string(c);
+        rt.exit(c, 1);
+    }
+
+    fn emit_truncate(&self, c: &mut Code, clear: bool) {
+        let done = c.label();
+        if !clear {
+            c.emit(&[0x48, 0x85, 0xc9]); // test rcx,rcx (signed requested length)
+            c.branch(Cond::Negative, self.bad_length);
+        }
+        test_address(c);
+        c.branch(Cond::Equal, done);
+        if clear {
+            c.emit(&[0x48, 0xc7, 0x00, 0, 0, 0, 0]); // len = 0, keep allocation
+        } else {
+            c.emit(&[0x48, 0x3b, 0x08]); // cmp rcx,[rax+LEN]
+            c.branch(Cond::AboveEqual, done);
+            c.emit(&[0x48, 0x89, 0x08]); // len = requested length
+        }
+        c.bind(done);
+        c.emit(&[0x31, 0xc0]); // Unit
+    }
+
+    fn emit_swap_remove(&self, c: &mut Code) {
+        self.check_index(c);
+        c.emit(&[0x48, 0x8b, 0x10, 0x48, 0xff, 0xca]); // rdx = len-1
+        c.emit(&[0x4c, 0x8b, 0x44, 0xc8, DATA]); // r8 = removed
+        c.emit(&[0x4c, 0x8b, 0x4c, 0xd0, DATA]); // r9 = last
+        c.emit(&[0x4c, 0x89, 0x4c, 0xc8, DATA]); // selected slot = last
+        c.emit(&[0x48, 0x89, 0x10, 0x4c, 0x89, 0xc0]); // len--; rax = removed
     }
 
     fn check_index(&self, c: &mut Code) {

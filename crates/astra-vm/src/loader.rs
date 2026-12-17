@@ -10,6 +10,7 @@
 //! - `import { f } from "./crate"` selects a local Cargo library with explicit
 //!   Wasm exports, without generating Rust wrappers.
 
+use crate::owned_artifact::{self, Bundle, Capture};
 use crate::{bytecode, native_lock::SourceTrace, watch::WatchFiles};
 use mikasa_syntax::capabilities::{
     check_program, check_program_with_builtins, parse_for_check, strip_declarations, CapabilityDecl,
@@ -36,6 +37,12 @@ struct Visited<'target> {
     imported_sources: Vec<(PathBuf, String)>,
     watched: Option<WatchFiles>,
     source_trace: Option<SourceTrace>,
+    owned_files: Option<OwnedFiles<'target>>,
+}
+
+enum OwnedFiles<'a> {
+    Capture(Capture),
+    Replay(&'a Bundle),
 }
 
 impl<'target> Visited<'target> {
@@ -55,10 +62,16 @@ impl<'target> Visited<'target> {
             imported_sources: Vec::new(),
             watched: None,
             source_trace: None,
+            owned_files: None,
         }
     }
 
     fn is_file(&mut self, path: &Path) -> bool {
+        match &self.owned_files {
+            Some(OwnedFiles::Capture(capture)) => return capture.canonical(path).is_some(),
+            Some(OwnedFiles::Replay(bundle)) => return bundle.source(path).is_some(),
+            None => {}
+        }
         match &mut self.watched {
             Some(watch) => watch.probe(path),
             None => path.is_file(),
@@ -66,6 +79,14 @@ impl<'target> Visited<'target> {
     }
 
     fn canonical(&mut self, path: &Path) -> Option<PathBuf> {
+        match &self.owned_files {
+            Some(OwnedFiles::Capture(capture)) => return capture.canonical(path),
+            Some(OwnedFiles::Replay(bundle)) => {
+                bundle.source(path)?;
+                return owned_artifact::relative_key(path).map(PathBuf::from);
+            }
+            None => {}
+        }
         match &mut self.watched {
             Some(watch) => watch.canonical(path),
             None => path.canonicalize().ok(),
@@ -73,6 +94,20 @@ impl<'target> Visited<'target> {
     }
 
     fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        if let Some(owned) = &mut self.owned_files {
+            let bytes = match owned {
+                OwnedFiles::Capture(capture) => capture.read(path)?,
+                OwnedFiles::Replay(bundle) => bundle
+                    .source(path)
+                    .ok_or_else(|| format!("owned artifact is missing source {}", path.display()))?
+                    .as_bytes()
+                    .to_vec(),
+            };
+            let source = std::str::from_utf8(&bytes)
+                .map_err(|_| format!("{}: owned source is not UTF-8", path.display()))?;
+            owned_artifact::validate_source_shape(source)?;
+            return Ok(bytes);
+        }
         if let Some(trace) = &mut self.source_trace {
             return trace.read_file(path);
         }
@@ -457,13 +492,72 @@ pub fn resolve_run_input(path: &Path) -> Result<RunInput, String> {
     resolve_input(path, ConfigTarget::host("vm"), true)
 }
 
-/// Checked ownership is tied to current source, not serialized VM artifacts.
+/// Resolve current source for the ownership checker, not ordinary bytecode.
 pub fn resolve_owned_source(path: &Path) -> Result<Resolved, String> {
-    let result = resolve_native_source(path, ConfigTarget::host("vm"))?;
+    owned_resolved(resolve_native_source(path, ConfigTarget::host("vm"))?)
+}
+
+fn owned_resolved(result: Resolved) -> Result<Resolved, String> {
     if !result.rs_imports.is_empty() || !result.wasm_modules.is_empty() {
         return Err("checked ownership does not accept foreign Rust or Wasm imports".into());
     }
     Ok(result)
+}
+
+/// Load current source or a checked source package for explicit VM ownership
+/// verification. Never deserialize or execute ordinary bytecode in this mode.
+pub fn resolve_owned_input(path: &Path) -> Result<Resolved, String> {
+    let bytes = owned_artifact::read_for_run(path)?;
+    if !bytecode::is_bytecode(&bytes) {
+        if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(mikasa_syntax::ext::is_artifact)
+        {
+            return Err("invalid checked ownership bytecode artifact (magic missing)".into());
+        }
+        let target = ConfigTarget::host("vm");
+        let text = source_utf8(path, bytes)?;
+        let src = configured(&text, path.display(), target)?;
+        return owned_resolved(resolve_configured(path, &src, target)?);
+    }
+    let bundle = Bundle::decode(&bytes)?;
+    let entry = Path::new(&bundle.entry);
+    let target = bundle.target();
+    let mut visited = Visited::new(entry, target);
+    visited.owned_files = Some(OwnedFiles::Replay(&bundle));
+    owned_resolved(resolve_native_source_with_trace(
+        entry,
+        target,
+        &mut visited,
+    )?)
+}
+
+/// Package original, project-local sources after verification. The VM does not
+/// trust this check at replay; its current verifier must accept them again.
+pub fn build_owned_artifact(file: &Path, output: Option<&Path>) -> Result<PathBuf, String> {
+    let (capture, entry) = Capture::new(file)?;
+    let target = ConfigTarget::host("vm");
+    let mut visited = Visited::new(&entry, target);
+    visited.owned_files = Some(OwnedFiles::Capture(capture));
+    let result = owned_resolved(resolve_native_source_with_trace(
+        &entry,
+        target,
+        &mut visited,
+    )?)?;
+    crate::native_contract::prepare_owned(result.program)?;
+    let Some(OwnedFiles::Capture(capture)) = visited.owned_files else {
+        return Err("owned source capture unavailable".into());
+    };
+    let out = output
+        .map(Path::to_owned)
+        .unwrap_or_else(|| file.with_extension(mikasa_syntax::ext::ARTIFACT));
+    if capture.conflicts_with_output(&out) {
+        return Err("refusing to overwrite an owned artifact input source".into());
+    }
+    let bytes = capture.finish(&entry, target)?.encode()?;
+    owned_artifact::write(&out, &bytes)?;
+    Ok(out)
 }
 
 /// Like [`resolve_source`], but instead of bailing to `NeedsCforge` at the first
@@ -539,7 +633,7 @@ fn resolve_input(
     target: ConfigTarget<'_>,
     probe_mui: bool,
 ) -> Result<RunInput, String> {
-    let bytes = read(path)?;
+    let bytes = owned_artifact::read_ordinary(path)?;
     if bytecode::is_bytecode(&bytes) {
         let (program, wasm_modules) = bytecode::load(&bytes)?;
         return Ok(RunInput::Program(Resolved {
@@ -608,7 +702,7 @@ fn is_stdlib(module: &str) -> bool {
 /// Loads a file for execution: `.loy` bytecode (already self-contained) or
 /// `.crs` source with local imports resolved.
 pub fn load_runnable(path: &Path) -> Result<LoadOutcome, String> {
-    let bytes = read(path)?;
+    let bytes = owned_artifact::read_ordinary(path)?;
     if bytecode::is_bytecode(&bytes) {
         let (prog, _wasm) = bytecode::load(&bytes)?;
         return Ok(LoadOutcome::Program(prog));
@@ -690,6 +784,9 @@ fn collect(
             }
 
             if is_stdlib(module) {
+                if visited.owned_files.is_some() {
+                    return Err(format!("owned artifacts cannot import host library {module:?}; only project-local Mikasa sources"));
+                }
                 // `cstd` is interpreted from its Mikasa source (single source of
                 // truth) — merge the imported functions so the interpreter runs
                 // them. The few native-only ones (CSTD_NATIVE) resolve through
@@ -827,6 +924,9 @@ fn collect(
                 }
                 out.push(item);
                 continue;
+            }
+            if visited.owned_files.is_some() {
+                return Err(format!("owned artifact import {module:?} must resolve to an embedded project-local .mika/.crs source"));
             }
             if merge_native_utility(module, kind, out, visited)?
                 || merge_utility(module, kind, out, visited)?

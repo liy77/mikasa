@@ -25,10 +25,13 @@ pub(crate) enum VecOp {
     Pop,
     PopUnwrap,
     Drop,
+    Clear,
+    Truncate,
+    SwapRemove,
 }
 
 impl VecOp {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::NewInt,
         Self::NewBool,
         Self::Len,
@@ -39,6 +42,9 @@ impl VecOp {
         Self::Pop,
         Self::PopUnwrap,
         Self::Drop,
+        Self::Clear,
+        Self::Truncate,
+        Self::SwapRemove,
     ];
 
     pub(crate) fn named(name: &str) -> Option<Self> {
@@ -53,6 +59,9 @@ impl VecOp {
             "__astra_vec_pop" => Self::Pop,
             "__astra_vec_pop_unwrap" => Self::PopUnwrap,
             "__astra_vec_drop" => Self::Drop,
+            "__astra_vec_clear" => Self::Clear,
+            "__astra_vec_truncate" => Self::Truncate,
+            "__astra_vec_swap_remove" => Self::SwapRemove,
             _ => return None,
         })
     }
@@ -60,7 +69,7 @@ impl VecOp {
     pub(crate) fn arity(self) -> usize {
         match self {
             Self::NewInt | Self::NewBool => 0,
-            Self::Push | Self::Get => 2,
+            Self::Push | Self::Get | Self::Truncate | Self::SwapRemove => 2,
             Self::Set => 3,
             _ => 1,
         }
@@ -89,9 +98,10 @@ impl VecOp {
             Self::Len => (Int, None, None),
             Self::IsEmpty => (Bool, None, None),
             Self::Push => (vector, Some(element), None),
-            Self::Get => (element, Some(Int), None),
+            Self::Get | Self::SwapRemove => (element, Some(Int), None),
             Self::Set => (Unit, Some(Int), Some(element)),
-            Self::Pop | Self::Drop => (Unit, None, None),
+            Self::Pop | Self::Drop | Self::Clear => (Unit, None, None),
+            Self::Truncate => (Unit, Some(Int), None),
             Self::PopUnwrap => (element, None, None),
             Self::NewInt | Self::NewBool => unreachable!("handled vector constructors"),
         })

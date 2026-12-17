@@ -1,0 +1,27 @@
+func Vec<int> build(n: int) {
+    return [n, n + 1]
+}
+
+func Vec<int> append_value(incoming: Vec<int>, item: int) {
+    mut values = incoming
+    values.push(item)
+    return values
+}
+
+func int total(values: Vec<int>) {
+    return values[0] + values[1] + values[2]
+}
+
+func Vec<bool> flip(incoming: Vec<bool>) {
+    mut flags = incoming
+    flags[0] = !flags[0]
+    return flags
+}
+
+func main() {
+    mut values = build(10)
+    values = append_value(values, 12)
+    println(total(values))
+    flags = flip([false])
+    println(flags[0])
+}

@@ -229,7 +229,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .about("Interpret a .mika file with Astra")
                 .arg(Arg::new("input").value_name("FILE").index(1))
                 .arg(Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue)
-                    .help("Verify local heap ownership and run source only"))
+                    .help("Verify local heap ownership from source or a checked source package"))
                 .arg(program_args_flag()))
             .subcommand(ClapCommand::new("build")
                 .about("Build Astra bytecode or a native executable")
@@ -237,6 +237,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .arg(Arg::new("native").long("native")
                     .action(clap::ArgAction::SetTrue)
                     .help("Emit a standalone native executable instead of .ast bytecode"))
+                .arg(Arg::new("owned").long("owned").conflicts_with("native")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Verify and package source for 'mikasa vm run --owned'"))
                 .arg(Arg::new("target").long("target").requires("native")
                     .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS)))
                 .arg(Arg::new("locked").long("locked").requires("native")
@@ -612,7 +615,7 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     if sub == "run" {
         if args.get_flag("owned") {
             astra_vm::script_args::set(program_args(args));
-            let result = astra_vm::loader::resolve_owned_source(&input).and_then(|source| {
+            let result = astra_vm::loader::resolve_owned_input(&input).and_then(|source| {
                 astra_vm::interp::Interpreter::new()
                     .run_owned_program(&source.program)
                     .map_err(|error| error.message)
@@ -695,7 +698,20 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
             });
             Some(dir.join(name).with_extension(mikasa_syntax::ext::ARTIFACT))
         });
-        run_vm(sub, &input, output.as_deref(), Vec::new())
+        if args.get_flag("owned") {
+            match astra_vm::loader::build_owned_artifact(&input, output.as_deref()) {
+                Ok(path) => {
+                    println!("compiled checked sources: {}", path.display());
+                    0
+                }
+                Err(error) => {
+                    eprintln!("mikasa vm build --owned: {error}");
+                    1
+                }
+            }
+        } else {
+            run_vm(sub, &input, output.as_deref(), Vec::new())
+        }
     }
 }
 

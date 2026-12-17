@@ -1203,13 +1203,21 @@ impl Parser {
         if !self.result.is_inside_function
             || self.select(name_at + 1)?.value != ":"
             || self.select(name_at + 2)?.value != "Vec"
-            || self.select(name_at + 3)?.value != "<"
         {
             return None;
         }
-        let mut raw = String::from("Vec<");
+        let (ty, end) = self.generic_type_at(name_at + 2)?;
+        (self.select(end)?.value == "=").then_some((ty, end))
+    }
+
+    fn generic_type_at(&self, type_at: usize) -> Option<(String, usize)> {
+        if self.select(type_at + 1)?.value != "<" {
+            return None;
+        }
+        let mut raw = self.select(type_at)?.value.clone();
+        raw.push('<');
         let mut depth = 1usize;
-        for i in (name_at + 4)..self.tokens.len() {
+        for i in (type_at + 2)..self.tokens.len() {
             let token = self.select(i)?;
             match token.value.as_str() {
                 "<" => depth += 1,
@@ -1219,8 +1227,7 @@ impl Parser {
             }
             raw.push_str(&token.value);
             if depth == 0 {
-                let end = i + 1;
-                return (self.select(end)?.value == "=").then(|| (convert_type(&raw), end));
+                return Some((convert_type(&raw), i + 1));
             }
         }
         None
@@ -5624,6 +5631,14 @@ impl Parser {
                         self.parse_bracket().consume_var(&mut self.current);
                     }
                     TokenKind::ParamType => {
+                        if self.result.is_function && self.result.is_mikasa_function {
+                            if let Some((ty, end)) = self.generic_type_at(self.current) {
+                                self.append(&ty, AppendMode::Append);
+                                self.current = end;
+                                self.check_eof();
+                                continue;
+                            }
+                        }
                         self.append(&convert_type(&self.value()), AppendMode::Append);
                         self.next();
                     }
@@ -5718,10 +5733,9 @@ impl Parser {
                         ) {
                             full.push_str(&self.select(self.current + consumed).unwrap().value);
                             consumed += 1;
-                            full = convert_type(&full);
                         }
 
-                        self.result.return_type(full);
+                        self.result.return_type(convert_type(&full));
                         for _ in 0..consumed {
                             self.next();
                         }

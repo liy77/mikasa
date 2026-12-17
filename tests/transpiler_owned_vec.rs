@@ -94,3 +94,78 @@ fn owned_vector_example_builds_and_executes_as_real_rust() {
     let diagnostic = String::from_utf8_lossy(&result.stderr);
     assert!(diagnostic.contains("E0382"), "{diagnostic}");
 }
+
+#[test]
+fn owned_vector_calls_generate_moves_not_clones() {
+    let path = env::temp_dir().join(format!("mikasa-vec-call-rust-{}", std::process::id()));
+    fs::create_dir(&path).unwrap();
+    let project = Project(path);
+    fs::write(
+        project.0.join("properties.kson"),
+        "name = 'mikasa_owned_vec_call'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    let transpile = |source: &str| -> String {
+        fs::write(project.0.join("main.mika"), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+            .args(["build", "main.mika"])
+            .current_dir(&project.0)
+            .env_remove("CARGO_BUILD_TARGET")
+            .env_remove("CFORGE_TARGET")
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        fs::read_to_string(project.0.join("dist/rust/src/main.rs")).unwrap()
+    };
+    let cargo = |operation: &str| {
+        Command::new("cargo")
+            .args([operation, "--offline", "--quiet"])
+            .current_dir(project.0.join("dist/rust"))
+            .env_remove("CARGO_BUILD_TARGET")
+            .env("CARGO_TARGET_DIR", project.0.join("cargo"))
+            .output()
+            .unwrap()
+    };
+    let rust = transpile(include_str!("../examples/mikasa/owned-vec-functions.mika"));
+    assert!(rust.contains("incoming: Vec<i64>"), "{rust}");
+    assert!(!rust.contains(".clone()"), "{rust}");
+    let out = cargo("run");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "33\ntrue\n"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .args(["vm", "run", "--owned", "main.mika"])
+        .current_dir(&project.0)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "33\ntrue\n"
+    );
+
+    let rust = transpile(
+        "func Vec<int> take(v: Vec<int>) { return v }\nfunc main() { v: Vec<int> = [1]; owned = take(v); println(owned[0], v[0]) }",
+    );
+    assert!(!rust.contains(".clone()"), "{rust}");
+    let out = cargo("check");
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("E0382"), "{error}");
+}

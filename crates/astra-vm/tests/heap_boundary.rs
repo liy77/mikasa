@@ -1,0 +1,175 @@
+//! User-facing ownership checks for vectors transferred through calls.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(source: &str) -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "astra-heap-call-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("main.mika");
+        fs::write(&file, source).unwrap();
+        Self(file)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(self.0.parent().unwrap());
+    }
+}
+
+fn astra(args: &[&str], source: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(args)
+        .arg(source)
+        .env("PATH", "")
+        .output()
+        .unwrap()
+}
+
+fn ok(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+const GOOD: &str = r#"
+func Vec<int> build(n: int) { return [n] }
+func Vec<int> recurse(incoming: Vec<int>, depth: int) {
+    if depth == 0 { return incoming }
+    mut work = incoming
+    work.push(depth)
+    return recurse(work, depth - 1)
+}
+func Vec<int> choose(yes: bool, left: Vec<int>, right: Vec<int>) {
+    return if yes { left } else { right }
+}
+func Vec<bool> keep(flags: Vec<bool>) { flags }
+func int inspect(n: int, values: Vec<int>) { return n + values[0] }
+func main() {
+    mut values = recurse(build(7), 4)
+    values = choose(true, values, build(5))
+    let_view = &values;
+    println(inspect(let_view[4], values))
+    flags = keep([true])
+    println(flags[0])
+    for i in 0..22000 {
+        build(i);
+        drop(choose(true, build(i), build(i + 1)))
+    }
+}
+"#;
+
+#[test]
+fn callee_drops_transferred_and_discarded_vectors_after_last_use() {
+    let input = Scratch::new(GOOD);
+    assert_eq!(ok(astra(&["run", "--owned"], &input.0)), b"8\ntrue\n");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn aot_and_jit_move_the_same_owners_as_the_checked_vm() {
+    let input = Scratch::new(GOOD);
+    ok(astra(&["build", "--native"], &input.0));
+    let native = input.0.with_extension("native");
+    let run = Command::new(native).env_clear().output().unwrap();
+    assert_eq!(ok(run), b"8\ntrue\n");
+    #[cfg(feature = "jit")]
+    assert_eq!(ok(astra(&["jit"], &input.0)), b"8\ntrue\n");
+}
+
+#[test]
+fn transfers_reject_wrong_types_double_moves_aliases_and_nonlocal_exits() {
+    let helpers = r#"
+func Vec<int> source() { return [1] }
+func Vec<int> send(v: Vec<int>) { return v }
+func read2(a: Vec<int>, b: int) { println(a[0], b) }
+func transfer2(a: Vec<int>, b: Vec<int>) { println(a[0], b[0]) }
+"#;
+    let cases = [
+        (
+            "v = source(); other = send(v); println(v[0])",
+            "moved or dropped",
+        ),
+        ("v = source(); transfer2(v, v)", "moved or dropped"),
+        ("v = source(); read2(v, v[0])", "moved or dropped"),
+        ("v = source(); r = &v; read2(v, r[0])", "moved or dropped"),
+        (
+            "mut v = source(); r = &v; owned = send(v); v = source(); println(r[0])",
+            "while borrowed",
+        ),
+        (
+            "v = source(); r = &v; other = send(*r)",
+            "loan cannot escape",
+        ),
+        (
+            "v = source(); read2(v, { return; 0 })",
+            "return inside a checked value block",
+        ),
+        (
+            "transfer2(source(), { return; [1] })",
+            "return inside a checked value block",
+        ),
+        (
+            "other = send([1]); v: Vec<bool> = send(other)",
+            "required element type",
+        ),
+        ("v: int = source()", "non-vector type"),
+        ("println(source())", "cannot escape"),
+        (
+            "v: Vec<bool> = [true]; other = send(v)",
+            "same element type",
+        ),
+    ];
+    for (body, why) in cases {
+        let input = Scratch::new(&format!("{helpers}\nfunc main() {{ {body} }}"));
+        for args in [["check", "--native"], ["run", "--owned"]] {
+            let out = astra(&args, &input.0);
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{body}");
+            assert!(error.contains(why), "{body}: {error}");
+            assert!(out.stdout.is_empty(), "{body}");
+        }
+    }
+}
+
+#[test]
+fn never_return_a_loan_or_an_unowned_public_handle() {
+    for (source, why) in [
+        (
+            "func Vec<int> bad(v: Vec<int>) { r = &v; return *r }",
+            "loan cannot escape",
+        ),
+        (
+            "func Vec<int> bad(v: Vec<int>) { drop(v); return v }",
+            "moved or dropped",
+        ),
+        ("func Vec<int> bad() { return }", "requires an owned vector"),
+        (
+            "func IO<Vec<int>> main() { return [1] }",
+            "main cannot accept or return",
+        ),
+        ("func main(v: Vec<int>) {}", "main cannot accept or return"),
+    ] {
+        let input = Scratch::new(source);
+        let out = astra(&["run", "--owned"], &input.0);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{source}");
+        assert!(error.contains(why), "{source}: {error}");
+    }
+}

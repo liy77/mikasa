@@ -4,10 +4,11 @@
 //!
 //! Layout: `magic(8)` + `fmt_ver: u16 LE` + bincode(`astra_ver: String`) +
 //! bincode(payload). For `fmt_ver == 1` the payload is just `Vec<Item>` (legacy,
-//! still loadable). For `fmt_ver >= 2` it is a [`Payload`] = `Vec<Item>` +
+//! still loadable). For `fmt_ver == 2` it is a [`Payload`] = `Vec<Item>` +
 //! `Vec<WasmModule>`: the AST stays interpreted; the wasm carries imported Rust
 //! (`.rs`) compiled to `wasm32`, so the artifact is self-contained and needs no
 //! rustc to run. Data only (no native code) → the same file runs everywhere.
+//! The separate v3 checked package embeds source, not a trusted ownership proof.
 //!
 //! Magic: new artifacts write `ASTRABC\0`. Older `ALLOYBC\0` files still load.
 
@@ -65,6 +66,9 @@ pub fn is_bytecode(bytes: &[u8]) -> bool {
 pub fn load(bytes: &[u8]) -> Result<(Program, Vec<WasmModule>), String> {
     if !is_bytecode(bytes) {
         return Err("invalid .ast/.loy file (magic missing)".into());
+    }
+    if crate::owned_artifact::looks_owned(bytes) {
+        return Err("checked ownership bytecode artifact requires 'run --owned'".into());
     }
     if bytes.len() < 10 {
         return Err("truncated .ast/.loy file".into());

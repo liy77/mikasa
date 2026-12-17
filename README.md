@@ -133,12 +133,13 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
   strings. It cannot call user functions or perform I/O. It works in the
   transpiler, VM, and native path.
 - **Generics and ownership.** [Generic functions](./docs/mikasa-generics.md)
-  support explicit scalar type arguments across the transpiler, VM, AOT
-  and JIT. [Local dynamic vectors](./docs/astra-collections.md) support
-  checked borrows, moves and scope cleanup on the Linux AOT and JIT paths,
-  and in the source-only checked VM (`astra run --owned`). The transpiler
-  emits Rust vectors and uses Rust's ownership checks. Windows AOT vector
-  support and generic aggregates are not part of this subset.
+  support explicit type arguments across the transpiler, VM, AOT and JIT.
+  [Dynamic vectors](./docs/astra-collections.md) support checked ownership
+  transfer through functions, local borrows and scope cleanup in the
+  checked VM, JIT and the x86-64 AOT backends (Linux ELF and Windows PE).
+  The checked VM accepts [portable source packages](./docs/astra-owned-artifact.md)
+  and rechecks them on replay. The transpiler emits Rust vectors and uses
+  Rust's ownership checks. This is not full Rust ownership parity.
 - **Standard library.** The [`std/` sources](./std) include the `mika`
   module. Astra VM also provides
   [`grep`, `awk`, `fd`, `du`, and `jq`](./docs/astra-utilities.md) modules.

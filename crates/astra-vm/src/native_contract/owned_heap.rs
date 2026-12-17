@@ -1,18 +1,24 @@
-//! Ownership for local, homogeneous heap vectors.
+//! Ownership for homogeneous heap vectors and by-value calls.
 //!
 //! Owners are tracked separately from the machine representation. Only a
-//! local owner may be consumed. A move first clears its slot to the empty
-//! handle; partially moved paths must be reinitialized before access.
+//! local owner or vector-producing expression may be consumed. A move
+//! clears its slot to the empty handle; partially moved paths must be
+//! reinitialized before access.
 //! Runtime drops run in reverse scope order, including control-flow exits.
 //! The ordinary contract checker then checks the normalized borrow places.
 
 use super::{
-    error, AssignOp, BinOp, Block, Check, Expr, ExprKind, Item, Literal, Pattern, Program, Span,
-    Stmt, StrPart, Type, UnOp,
+    effect, error, AssignOp, BinOp, Block, Check, Expr, ExprKind, Item, Literal, Pattern, Program,
+    Span, Stmt, StrPart, Type, UnOp,
 };
 use std::collections::HashMap;
 
 pub(crate) const PREFIX: &str = "__astra_vec_";
+const TEMPORARY_PREFIX: &str = "<heap temporary ";
+
+fn reserved(name: &str) -> bool {
+    name.starts_with(PREFIX) || name.starts_with(TEMPORARY_PREFIX)
+}
 
 pub(crate) use crate::native_ir::vector::VecOp as Op;
 
@@ -29,13 +35,23 @@ impl Op {
             Self::Pop => "__astra_vec_pop",
             Self::PopUnwrap => "__astra_vec_pop_unwrap",
             Self::Drop => "__astra_vec_drop",
+            Self::Clear => "__astra_vec_clear",
+            Self::Truncate => "__astra_vec_truncate",
+            Self::SwapRemove => "__astra_vec_swap_remove",
         }
     }
 
     pub(crate) fn writes(self) -> bool {
         matches!(
             self,
-            Self::Push | Self::Set | Self::Pop | Self::PopUnwrap | Self::Drop
+            Self::Push
+                | Self::Set
+                | Self::Pop
+                | Self::PopUnwrap
+                | Self::Drop
+                | Self::Clear
+                | Self::Truncate
+                | Self::SwapRemove
         )
     }
 }
@@ -47,6 +63,12 @@ enum Kind {
 }
 
 impl Kind {
+    fn optional(ty: Option<&Type>, at: Span) -> Check<Option<Self>> {
+        ty.map(|ty| Self::of(ty, at))
+            .transpose()
+            .map(Option::flatten)
+    }
+
     fn of(ty: &Type, at: Span) -> Check<Option<Self>> {
         use Type as T;
         let T::Vec(item) = ty else { return Ok(None) };
@@ -93,7 +115,14 @@ struct Loop {
     breaks: Vec<Vec<bool>>,
 }
 
-struct Lower {
+struct Boundary {
+    params: Vec<Option<Kind>>,
+    result: Option<Kind>,
+}
+
+struct Lower<'a> {
+    boundaries: &'a HashMap<String, Boundary>,
+    result: Option<Kind>,
     scopes: Vec<Scope>,
     owners: Vec<Owner>,
     live: Vec<bool>,
@@ -105,42 +134,88 @@ struct Lower {
 }
 
 pub(super) fn lower(program: &mut Program) -> Check<bool> {
-    if !program.items.iter().any(|item| match item {
-        Item::Function { body, .. } => has_vector(body),
-        Item::Stmt(s) => stmt_has_vector(s),
-        _ => false,
-    }) {
+    let mut boundaries = HashMap::new();
+    for item in &program.items {
+        if let Item::Function {
+            name,
+            params,
+            return_type,
+            span,
+            ..
+        } = item
+        {
+            // Return effects are checked later, but ownership must see the
+            // actual ABI type before any body is normalized.
+            let mut actual = return_type.clone();
+            effect(&mut actual);
+            let result = Kind::optional(actual.as_ref(), *span)?;
+            if result.is_none() && !params.iter().any(|p| matches!(p.ty, Some(Type::Vec(_)))) {
+                continue;
+            }
+            if name == "main" {
+                return Err(error(
+                    *span,
+                    "checked main cannot accept or return a heap vector",
+                ));
+            }
+            let params = params
+                .iter()
+                .map(|p| Kind::optional(p.ty.as_ref(), p.span))
+                .collect::<Check<_>>()?;
+            boundaries.insert(name.clone(), Boundary { params, result });
+        }
+    }
+    if boundaries.is_empty()
+        && !program.items.iter().any(|item| match item {
+            Item::Function { body, .. } => has_vector(body),
+            Item::Stmt(s) => stmt_has_vector(s),
+            _ => false,
+        })
+    {
         return Ok(false);
     }
+    super::tuple_vector::lower(program)?;
     for item in &mut program.items {
         match item {
             Item::Function {
-                params,
-                return_type,
-                body,
-                span,
-                ..
+                name, params, body, ..
             } => {
-                if params.iter().any(|p| matches!(p.ty, Some(Type::Vec(_))))
-                    || matches!(return_type, Some(Type::Vec(_)))
-                {
-                    return Err(error(
-                        *span,
-                        "heap vectors cannot cross a function boundary",
-                    ));
-                }
-                let mut lower = Lower::new();
+                let result = boundaries.get(name).and_then(|signature| signature.result);
+                let mut lower = Lower::new(&boundaries, result);
+                let mut setup = Vec::new();
                 for p in params {
-                    lower.bind(p.name.clone(), Binding::Scalar);
+                    if reserved(&p.name) || lower.lookup(&p.name).is_some() {
+                        return Err(error(
+                            p.span,
+                            format!("reserved or duplicate parameter `{}`", p.name),
+                        ));
+                    }
+                    if let Some(kind) = Kind::optional(p.ty.as_ref(), p.span)? {
+                        let original = std::mem::replace(&mut p.name, lower.temporary());
+                        lower.bind_owner(original.clone(), false, kind);
+                        // The external parameter itself never aliases a user
+                        // binding. Only this local slot may own and drop it.
+                        setup.push(binding(original, true, ident(&p.name, p.span)));
+                    } else {
+                        lower.bind(p.name.clone(), Binding::Scalar);
+                    }
                 }
-                lower.block(body)?;
+                lower.block_value(body, result, true)?;
+                if !setup.is_empty() {
+                    setup.append(&mut body.stmts);
+                    body.stmts = setup;
+                }
             }
             Item::Stmt(s) if stmt_has_vector(s) => {
                 return Err(error(s.span(), "declare heap vectors inside a function"))
             }
             Item::Stmt(s) => {
                 // Inspect even a scalar top-level statement for forged ops.
-                Lower::new().stmt(s)?;
+                let mut lower = Lower::new(&boundaries, None);
+                lower.stmt(s)?;
+                if !lower.scopes[0].owners.is_empty() {
+                    return Err(error(s.span(), "declare heap vectors inside a function"));
+                }
             }
             _ => {}
         }
@@ -216,9 +291,11 @@ fn expr_has_vector(e: &Expr) -> bool {
     }
 }
 
-impl Lower {
-    fn new() -> Self {
+impl<'a> Lower<'a> {
+    fn new(boundaries: &'a HashMap<String, Boundary>, result: Option<Kind>) -> Self {
         Self {
+            boundaries,
+            result,
             scopes: vec![Scope::default()],
             owners: vec![],
             live: vec![],
@@ -232,6 +309,18 @@ impl Lower {
 
     fn bind(&mut self, name: String, binding: Binding) {
         self.scopes.last_mut().unwrap().names.insert(name, binding);
+    }
+
+    fn bind_owner(&mut self, name: String, mutable: bool, kind: Kind) {
+        let id = self.owners.len();
+        self.owners.push(Owner {
+            name: name.clone(),
+            mutable,
+            kind,
+        });
+        self.live.push(true);
+        self.bind(name, Binding::Owner(id));
+        self.scopes.last_mut().unwrap().owners.push(id);
     }
 
     fn lookup(&self, name: &str) -> Option<Binding> {
@@ -288,10 +377,64 @@ impl Lower {
         None
     }
 
+    fn vector_kind(&self, e: &Expr) -> Option<Kind> {
+        if let Some(id) = self.named_owner(e) {
+            return Some(self.owners[id].kind);
+        }
+        match &e.kind {
+            ExprKind::Call {
+                callee,
+                turbofish: None,
+                ..
+            } => {
+                let ExprKind::Ident(name) = &callee.kind else {
+                    return None;
+                };
+                self.boundaries.get(name)?.result
+            }
+            ExprKind::Block(b) => self.vector_kind(b.tail.as_deref()?),
+            ExprKind::If {
+                then,
+                els: Some(els),
+                ..
+            }
+            | ExprKind::Ternary { then, els, .. } => {
+                let kind = self.vector_kind(then)?;
+                (self.vector_kind(els) == Some(kind)).then_some(kind)
+            }
+            _ => None,
+        }
+    }
+
+    fn arguments(&mut self, name: &str, args: &mut [Expr], at: Span) -> Check<()> {
+        let signature = &self.boundaries[name];
+        if args.len() != signature.params.len() {
+            return Err(error(
+                at,
+                format!(
+                    "`{name}` expects {} arguments, got {}",
+                    signature.params.len(),
+                    args.len()
+                ),
+            ));
+        }
+        // Calls evaluate left to right. A move zeroes its source while
+        // evaluating that argument, not after the other arguments run.
+        for (arg, kind) in args.iter_mut().zip(&signature.params) {
+            if let Some(kind) = kind {
+                let source = std::mem::replace(arg, unit(at));
+                *arg = self.initialize(*kind, source)?;
+            } else {
+                self.expr(arg)?;
+            }
+        }
+        Ok(())
+    }
+
     fn temporary(&mut self) -> String {
         let n = self.next;
         self.next += 1;
-        format!("<heap temporary {n}>")
+        format!("{TEMPORARY_PREFIX}{n}>")
     }
 
     fn available(&self, id: usize, at: Span) -> Check<()> {
@@ -377,6 +520,10 @@ impl Lower {
     }
 
     fn block(&mut self, b: &mut Block) -> Check<bool> {
+        self.block_value(b, None, false)
+    }
+
+    fn block_value(&mut self, b: &mut Block, result: Option<Kind>, function: bool) -> Check<bool> {
         let was_reachable = self.reachable;
         self.scopes.push(Scope::default());
         let mut falls = true;
@@ -385,10 +532,18 @@ impl Lower {
             falls &= self.stmt(stmt)?;
         }
         self.reachable = was_reachable && falls;
-        if let Some(tail) = &mut b.tail {
-            self.expr(tail)?;
+        match (result, &mut b.tail) {
+            (Some(kind), Some(tail)) => {
+                let source = std::mem::replace(tail.as_mut(), unit(b.span));
+                **tail = self.initialize(kind, source)?;
+            }
+            (Some(_), None) if falls => {
+                return Err(error(b.span, "a vector result requires an owned value"));
+            }
+            (None, Some(tail)) => self.expr(tail)?,
+            _ => {}
         }
-        let cleanup = self.drops(self.scopes.len() - 1, b.span);
+        let cleanup = self.drops(if function { 0 } else { self.scopes.len() - 1 }, b.span);
         if falls && !cleanup.is_empty() {
             if let Some(value) = b.tail.take() {
                 b.tail = self.stash_then(Some(*value), cleanup, b.span).map(Box::new);
@@ -411,22 +566,28 @@ impl Lower {
                 value,
                 ..
             } => {
-                let kind = ty
-                    .as_ref()
-                    .map(|ty| Kind::of(ty, at))
-                    .transpose()?
-                    .flatten();
+                if reserved(name) {
+                    return Err(error(at, "reserved compiler vector binding"));
+                }
+                let kind = Kind::optional(ty.as_ref(), at)?;
                 let existing = match self.lookup(name) {
                     Some(Binding::Owner(id)) => Some(id),
                     _ => None,
                 };
-                let from = value.as_ref().and_then(|e| self.named_owner(e));
+                let from = value.as_ref().and_then(|e| self.vector_kind(e));
                 if kind.is_some() || existing.is_some() || from.is_some() {
+                    if kind.is_none() && ty.is_some() {
+                        return Err(error(
+                            at,
+                            "cannot bind an owned vector to a non-vector type",
+                        ));
+                    }
                     let source = value
                         .take()
                         .ok_or_else(|| error(at, "heap vectors need an initializer"))?;
                     let kind = kind
-                        .or_else(|| existing.or(from).map(|id| self.owners[id].kind))
+                        .or_else(|| existing.map(|id| self.owners[id].kind))
+                        .or(from)
                         .unwrap();
                     if let Some(id) = existing {
                         if *mutable || ty.is_some() {
@@ -444,15 +605,7 @@ impl Lower {
                             return Err(error(at, "a new vector needs a fresh binding"));
                         }
                         let source = self.initialize(kind, source)?;
-                        let id = self.owners.len();
-                        self.owners.push(Owner {
-                            name: name.clone(),
-                            kind,
-                            mutable: *mutable,
-                        });
-                        self.live.push(true);
-                        self.bind(name.clone(), Binding::Owner(id));
-                        self.scopes.last_mut().unwrap().owners.push(id);
+                        self.bind_owner(name.clone(), *mutable, kind);
                         // User immutability is checked here; the physical slot
                         // must be writable even for moves of immutable values.
                         *mutable = true;
@@ -501,8 +654,14 @@ impl Lower {
                 if self.value_depth != 0 {
                     return Err(error(at, "return inside a checked value block"));
                 }
-                if let Some(value) = value {
-                    self.expr(value)?;
+                match (self.result, value.as_mut()) {
+                    (Some(kind), Some(value)) => {
+                        let source = std::mem::replace(value, unit(at));
+                        *value = self.initialize(kind, source)?;
+                    }
+                    (Some(_), None) => return Err(error(at, "return requires an owned vector")),
+                    (None, Some(value)) => self.expr(value)?,
+                    (None, None) => {}
                 }
                 let drops = self.drops(0, at);
                 *value = self.stash_then(value.take(), drops, at);
@@ -514,6 +673,14 @@ impl Lower {
                         expr.kind = self.operands(id, base, Op::Pop, &mut [], at)?;
                         return Ok(true);
                     }
+                }
+                if let Some(kind) = self
+                    .vector_kind(expr)
+                    .filter(|_| self.named_owner(expr).is_none())
+                {
+                    let source = std::mem::replace(expr, unit(at));
+                    *expr = self.dispose(kind, source, at)?;
+                    return Ok(true);
                 }
                 self.expr(expr)?;
             }
@@ -560,9 +727,10 @@ impl Lower {
                 let before = self.state();
                 self.scopes.push(Scope::default());
                 if let Pattern::Ident(name) = pattern {
-                    if self
-                        .lookup(name)
-                        .is_some_and(|b| matches!(b, Binding::Owner(_) | Binding::Loan(_)))
+                    if reserved(name)
+                        || self
+                            .lookup(name)
+                            .is_some_and(|b| matches!(b, Binding::Owner(_) | Binding::Loan(_)))
                     {
                         return Err(error(
                             at,
@@ -707,11 +875,62 @@ impl Lower {
             {
                 Ok(operation(kind.new_op(), vec![], at))
             }
+            ExprKind::Call { callee, mut args, turbofish: None } => {
+                let ExprKind::Ident(name) = &callee.kind else {
+                    return Err(error(at, "expected a call returning an owned vector"));
+                };
+                if self.boundaries.get(name).and_then(|sig| sig.result) != Some(kind) {
+                    return Err(error(at, format!("`{name}` does not return a vector of the required element type")));
+                }
+                self.arguments(name, &mut args, at)?;
+                Ok(Expr::new(ExprKind::Call { callee, args, turbofish: None }, at))
+            }
+            ExprKind::Block(mut body) => {
+                self.value_depth += 1;
+                let checked = self.block_value(&mut body, Some(kind), false);
+                self.value_depth -= 1;
+                checked?;
+                Ok(Expr::new(ExprKind::Block(body), at))
+            }
+            ExprKind::If { mut cond, then, els: Some(els) } => {
+                self.expr(&mut cond)?;
+                let (then, els) = self.vector_choice(kind, *then, *els)?;
+                Ok(Expr::new(ExprKind::If { cond, then, els: Some(els) }, at))
+            }
+            ExprKind::Ternary { mut cond, then, els } => {
+                self.expr(&mut cond)?;
+                let (then, els) = self.vector_choice(kind, *then, *els)?;
+                Ok(Expr::new(ExprKind::Ternary { cond, then, els }, at))
+            }
             _ => Err(error(
                 at,
-                "initialize a local vector with a literal, Vec::new(), or a vector move",
+                "expected an owned vector: use a literal, Vec::new(), an owner move, or a vector-returning call; a loan cannot escape",
             )),
         }
+    }
+
+    fn vector_choice(&mut self, kind: Kind, yes: Expr, no: Expr) -> Check<(Box<Expr>, Box<Expr>)> {
+        let before = self.state();
+        let yes = self.initialize(kind, yes)?;
+        let yes_state = self.live[..before.len()].to_vec();
+        self.restore(&before);
+        let no = self.initialize(kind, no)?;
+        let no_state = self.live[..before.len()].to_vec();
+        self.join(&yes_state, &no_state);
+        Ok((Box::new(yes), Box::new(no)))
+    }
+
+    fn dispose(&mut self, kind: Kind, source: Expr, at: Span) -> Check<Expr> {
+        let value = self.initialize(kind, source)?;
+        let tmp = self.temporary();
+        Ok(block(
+            vec![
+                binding(tmp.clone(), true, value),
+                Stmt::Expr(operation(Op::Drop, vec![ident(&tmp, at)], at)),
+            ],
+            None,
+            at,
+        ))
     }
 
     fn replace(&mut self, id: usize, value: Expr, at: Span) -> Check<Expr> {
@@ -796,14 +1015,14 @@ impl Lower {
 
     fn expr(&mut self, expr: &mut Expr) -> Check<()> {
         let at = expr.span;
-        if self.owner(expr).is_some() {
+        if self.owner(expr).is_some() || self.vector_kind(expr).is_some() {
             return Err(error(
                 at,
-                "a vector or its loan cannot escape; use indexing, methods, a local move, or drop",
+                "a vector or its loan cannot escape; use indexing, methods, an owned binding or parameter, or drop",
             ));
         }
         match &mut expr.kind {
-            ExprKind::Ident(name) if name.starts_with(PREFIX) => {
+            ExprKind::Ident(name) if reserved(name) => {
                 return Err(error(at, "reserved compiler vector operation"));
             }
             ExprKind::Unary { expr, .. } => self.expr(expr)?,
@@ -887,7 +1106,7 @@ impl Lower {
                 turbofish: None,
             } => {
                 if let ExprKind::Ident(name) = &callee.kind {
-                    if name.starts_with(PREFIX) {
+                    if reserved(name) {
                         return Err(error(at, "reserved compiler vector operation"));
                     }
                     if name == "drop" && args.len() == 1 {
@@ -910,6 +1129,15 @@ impl Lower {
                             .kind;
                             return Ok(());
                         }
+                        if let Some(kind) = self.vector_kind(&args[0]) {
+                            let source = args.pop().unwrap();
+                            *expr = self.dispose(kind, source, at)?;
+                            return Ok(());
+                        }
+                    }
+                    if self.boundaries.contains_key(name) {
+                        self.arguments(name, args, at)?;
+                        return Ok(());
                     }
                 }
                 if let ExprKind::Member {
@@ -931,6 +1159,9 @@ impl Lower {
                             "len" => Op::Len,
                             "is_empty" => Op::IsEmpty,
                             "push" => Op::Push,
+                            "clear" => Op::Clear,
+                            "truncate" => Op::Truncate,
+                            "swap_remove" => Op::SwapRemove,
                             "pop" => {
                                 return Err(error(
                                     at,
@@ -1058,5 +1289,32 @@ mod tests {
         let error = prepare_with_cache(lowered, Some(&mut cache), &mut stats).unwrap_err();
         assert!(error.contains("unknown native function"), "{error}");
         assert_eq!(stats.reused, 0);
+    }
+
+    #[test]
+    fn watch_rechecks_ownership_before_replaying_a_changed_callee_signature() {
+        let initial = r#"
+            func Vec<int> relay(v: Vec<int>) { return v }
+            func main() { v: Vec<int> = [1]; got = relay(v); println(got[0]) }
+        "#;
+        let changed = initial.replace(
+            "func Vec<int> relay(v: Vec<int>)",
+            "func Vec<bool> relay(v: Vec<bool>)",
+        );
+        let mut cache = ProofCache::default();
+        let mut stats = ProofStats::default();
+        let lowered =
+            prepare_with_cache(parse_program(initial), Some(&mut cache), &mut stats).unwrap();
+        assert_eq!(stats.checked, 2);
+        let mut stats = ProofStats::default();
+        prepare_with_cache(parse_program(initial), Some(&mut cache), &mut stats).unwrap();
+        assert_eq!(stats.reused, 2);
+        let mut stats = ProofStats::default();
+        let error =
+            prepare_with_cache(parse_program(&changed), Some(&mut cache), &mut stats).unwrap_err();
+        assert!(error.contains("same element type"), "{error}");
+        assert_eq!(stats.reused, 0);
+        let error = prepare_with_cache(lowered, Some(&mut cache), &mut stats).unwrap_err();
+        assert!(error.contains("reserved"), "{error}");
     }
 }

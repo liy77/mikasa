@@ -1,10 +1,12 @@
 //! Shared native-scalar program layout after contract/loan checking.
 //!
-//! Both machine backends use the same, dense function IDs, scalar types,
+//! Both machine backends use the same dense function IDs, one-word ABI types,
 //! import policy and entry validation. The JIT additionally lowers bodies
 //! to a checked representation: no emitter is needed to establish types,
 //! lexical places or branch legality. AOT retains its fast single-pass
 //! body emitter, which also checks its physical frame/target limits.
+//! Ownership normalization is responsible for transfers and cleanup. A vector
+//! crosses an internal ABI boundary as an opaque owner, never as an integer.
 #![forbid(unsafe_code)]
 
 use mikasa_syntax::{
@@ -112,24 +114,13 @@ impl<'ast> Layout<'ast> {
                             .ty
                             .as_ref()
                             .ok_or_else(|| format!("parameter `{}` needs a type", param.name))?;
-                        let ty = Scalar::from_ast(ty)?;
-                        if ty.is_vec() {
-                            return Err(
-                                "vector parameters are not supported by the native backend".into(),
-                            );
-                        }
-                        layout.arg_types.push(ty);
+                        layout.arg_types.push(Scalar::from_ast(ty)?);
                     }
                     let result = return_type
                         .as_ref()
                         .map(Scalar::from_ast)
                         .transpose()?
                         .unwrap_or(Scalar::Unit);
-                    if result.is_vec() {
-                        return Err(
-                            "returning vectors is not supported by the native backend".into()
-                        );
-                    }
                     layout.functions.push(Definition {
                         name,
                         params,
@@ -163,6 +154,9 @@ impl<'ast> Layout<'ast> {
         if let Some(main) = layout.main {
             if !layout.functions[main.0].params.is_empty() {
                 return Err("native main must take no arguments".into());
+            }
+            if layout.functions[main.0].result.is_vec() {
+                return Err("native main cannot return an owned vector".into());
             }
         } else if layout.top.is_empty() {
             return Err("no main function or top-level statements".into());

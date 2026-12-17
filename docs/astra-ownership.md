@@ -62,11 +62,11 @@ Os testes da CLI em Linux x86-64 comparam a aceitação e rejeição de programa
 pareados com o verificador de Rust. O compilador Rust é usado como referência
 no teste, não para compilar ou executar o programa nativo.
 
-Essa verificação cobre locais do subconjunto nativo e os caminhos que usam
-o mesmo verificador. Não equivale ao modelo geral de ownership do Rust:
-não há aqui movimentação e destruição de objetos de heap, empréstimos de
-campos independentes, retornos por referência ou lifetimes entre funções.
-O interpretador comum não ganha essas garantias automaticamente.
+Essa verificação de empréstimos cobre locais do subconjunto nativo e os
+caminhos que usam o mesmo verificador. Não equivale ao modelo geral de
+ownership do Rust: não há empréstimos de campos independentes, retornos
+por referência ou lifetimes entre funções. O interpretador comum não ganha
+essas garantias automaticamente.
 
 ## Emprestar um valor a uma função
 
@@ -106,7 +106,7 @@ empréstimos. Ainda não há parâmetros de referência a objetos de heap,
 mais de um parâmetro exclusivo, retorno por referência ou lifetimes
 expressos em assinaturas.
 
-## Vetores locais com ownership
+## Vetores com ownership
 
 Uma anotação `Vec<int>` ou `Vec<bool>` cria um dono no heap. O vetor cresce
 com `push`, verifica os limites de índices e é descartado quando o escopo
@@ -139,9 +139,10 @@ astra jit examples/mikasa/owned-vec.mika
 ```
 
 O modo `run --owned` executa na VM com o mesmo verificador da compilação.
-Ele aceita fontes, não artefatos `.ast`, inclusive quando estes são
-renomeados. O interpretador comum continua com a semântica dinâmica
-anterior. O caminho para Rust usa o borrow checker do próprio Rust.
+Ele aceita fontes ou [pacotes portáteis de fonte](./astra-owned-artifact.md)
+gerados com `build --owned`. Bytecode dinâmico comum continua recusado
+nesse modo. O interpretador comum mantém a semântica anterior. O caminho
+para Rust usa o borrow checker do próprio Rust.
 
 O nativo com heap emite Linux x86-64 (ELF) e Windows x86-64 (PE). No PE,
 a primeira inserção reserva espaço virtual, confirma apenas as páginas em
@@ -151,9 +152,77 @@ de páginas vivas no processo. Falhas de alocação encerram a execução sem
 publicar um novo tamanho. A emissão PE foi validada por compilação e
 inspeção; os testes de execução no Windows são habilitados no CI do alvo.
 
-Este primeiro modelo
-cobre vetores locais homogêneos, empréstimos que não escapam e descartes
-automáticos. Nos pontos de retorno de laços, o estado dos donos externos
-precisa permanecer igual; sombreamento de um dono visível também é
-rejeitado. Não há vetores no ABI de funções, elementos com destrutor,
-endereços expostos, ou equivalência geral com ownership do Rust.
+Nos pontos de retorno de laços, o estado dos donos externos precisa
+permanecer igual; sombreamento de um dono visível também é rejeitado.
+
+### Transferir um vetor a uma função
+
+```mika
+func Vec<int> adicionar(entrada: Vec<int>, item: int) {
+    mut dados = entrada
+    dados.push(item)
+    return dados
+}
+
+func main() {
+    mut dados: Vec<int> = [5, 8]
+    dados = adicionar(dados, 13)
+    println(dados[2])
+}
+```
+
+Um parâmetro por valor passa a ser dono. Pode consumi-lo em outra
+chamada, descartá-lo ou retorná-lo; para editá-lo, mova-o para um local
+com `mut`. O chamador não pode continuar usando o vetor passado, exceto
+se reinicializar o local. No exemplo, a atribuição instala o novo dono
+somente depois da chamada. Retornos podem produzir um vetor diretamente
+com `return [1, 2]` ou transferir um vetor existente.
+
+Os argumentos são avaliados da esquerda para a direita. Se um argumento
+move o dono, os seguintes não podem usar esse dono nem suas referências.
+No retorno, um vetor transferido escapa da limpeza do callee; outros donos
+vivos são descartados. O resultado de uma chamada usada como comando,
+como `criar();`, também é descartado. Dentro de um bloco usado como valor,
+`return`, `break` e `continue` não são permitidos no modo verificado.
+
+Este ABI aceita apenas vetores homogêneos `Vec<int>` e `Vec<bool>` por
+valor. Não inclui parâmetros de referência a vetores, tipos de elemento
+com destrutor, endereços expostos nem paridade geral com Rust.
+
+## Vetores de pares escalares
+
+O modo verificado também aceita um vetor local de pares com campos `int` ou
+`bool`, como `Vec<(int, bool)>` e `Vec<(bool, int)>`:
+
+```mika
+func main() {
+    mut contas: Vec<(int, bool)> = [(40, true)]
+    contas.push((42, false))
+    contas[0] = (41, true)
+    println(contas[0].0)
+    println(contas[1].1)
+    println(contas.len())
+}
+```
+
+Use `.0` ou `.1` para ler um campo. `push` e a atribuição a um índice
+recebem os dois campos. `pop()` em uma instrução descarta a última linha;
+`pop().unwrap().0` ou `pop().unwrap().1` tira a linha e retorna o campo
+escolhido. Movimentos, empréstimos locais e descarte seguem as regras dos
+vetores escalares. Um vetor de pares não pode ser convertido em um vetor
+escalar, mover-se para um formato de par diferente nem sair pela assinatura
+de uma função neste subconjunto. Ainda não há vetores aninhados nesse modo,
+campos com destrutor ou empréstimos independentes a cada campo.
+
+A VM verificada, o JIT e o AOT usam um único vetor de armazenamento, com
+dois slots de 64 bits por linha. Isso preserva todo o intervalo de `int`
+e verifica os limites antes de ler ou gravar. Não há endereço ou slot bruto
+na API. O transpiler usa o próprio `Vec<(i64, bool)>` do Rust.
+
+```sh
+astra run --owned examples/mikasa/tuple-vec.mika
+astra native examples/mikasa/tuple-vec.mika --target linux-x86_64 -o tuple-vec
+astra jit examples/mikasa/tuple-vec.mika
+cargo test --locked -p astra-vm --test tuple_vectors
+cargo test --locked -p astra-vm --features jit --test tuple_vectors
+```

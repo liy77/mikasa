@@ -81,6 +81,34 @@ impl Heap {
                     Ok(0)
                 }
             }
+            VecOp::Clear => {
+                if handle != 0 {
+                    self.lookup_mut(handle)?.values.clear();
+                }
+                Ok(0)
+            }
+            VecOp::Truncate => {
+                if a < 0 {
+                    return Err("vector length must be nonnegative");
+                }
+                if handle != 0 {
+                    self.lookup_mut(handle)?
+                        .values
+                        .truncate(usize::try_from(a).unwrap_or(usize::MAX));
+                }
+                Ok(0)
+            }
+            VecOp::SwapRemove => {
+                if handle == 0 {
+                    return Err("vector index out of bounds");
+                }
+                let values = &mut self.lookup_mut(handle)?.values;
+                let index = usize::try_from(a)
+                    .ok()
+                    .filter(|i| *i < values.len())
+                    .ok_or("vector index out of bounds")?;
+                Ok(values.swap_remove(index))
+            }
             VecOp::Pop | VecOp::PopUnwrap => {
                 let last = if handle == 0 {
                     None
@@ -199,6 +227,26 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shrink_methods_retain_backing_capacity_and_budget() {
+        let mut heap = Heap::default();
+        let handle = heap.push(0, 0).unwrap();
+        for i in 1..512 {
+            assert_eq!(heap.push(handle, i).unwrap(), handle);
+        }
+        let bytes = heap.bytes;
+        let capacity = heap.lookup(handle).unwrap().values.capacity();
+        assert_eq!(heap.run(VecOp::Truncate as i32, handle, 3, 0), Ok(0));
+        assert_eq!(heap.run(VecOp::SwapRemove as i32, handle, 0, 0), Ok(0));
+        assert_eq!(heap.lookup(handle).unwrap().values, [2, 1]);
+        assert_eq!(heap.run(VecOp::Clear as i32, handle, 0, 0), Ok(0));
+        assert!(heap.lookup(handle).unwrap().values.is_empty());
+        assert_eq!(heap.lookup(handle).unwrap().values.capacity(), capacity);
+        assert_eq!(heap.bytes, bytes);
+        heap.release(handle).unwrap();
+        assert_eq!(heap.bytes, 0);
+    }
 
     #[test]
     fn recycled_slots_reject_stale_keys_and_reclaim_their_budget() {

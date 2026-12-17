@@ -1,6 +1,7 @@
 # Vetores tipados do Astra
 
-O backend nativo Linux x86-64, o JIT e o modo verificado da VM do Astra
+O backend nativo x86-64 (Linux ELF e Windows PE), o JIT e o modo
+verificado da VM do Astra
 suportam vetores dinâmicos locais de `int` e `bool`. Os vetores crescem
 conforme os elementos são inseridos, sem comprimento fixo na compilação.
 O mesmo código pode ser transpilado para Rust, que usa seu próprio `Vec`
@@ -34,9 +35,20 @@ mikasa vm run --owned main.mika
 - Mover um vetor para outro dono transfere a alocação, sem copiar os elementos.
   Use `drop(v)` para liberar a alocação antes do fim do escopo. Depois do
   movimento ou do `drop`, o dono antigo não pode ser usado.
-- Tipos de elementos compostos e vetores como parâmetros ou retornos não
-  fazem parte deste subconjunto. Não é uma implementação de toda a API
-  `Vec<T>` ou do sistema de ownership de Rust.
+- `Vec<int>` e `Vec<bool>` podem passar por valor para funções e ser
+  retornados. O dono antigo deixa de poder acessar o vetor. Nas funções
+  auxiliares, `return` entrega a alocação ao chamador; os outros vetores
+  saem de escopo normalmente. A função `main` não recebe nem retorna vetores.
+- Vetores emprestados não atravessam funções por essas assinaturas. Este
+  ainda não é todo o `Vec<T>` nem todo o sistema de ownership de Rust.
+
+```mikasa
+func acrescente(entrada: Vec<int>, valor: int) -> Vec<int> {
+    mut resultado = entrada
+    resultado.push(valor)
+    return resultado
+}
+```
 
 ## Limites e execução
 
@@ -46,12 +58,16 @@ até 1.048.574 elementos. O limite agregado das alocações vivas de vetores é
 Ultrapassar um limite, acessar um índice inválido ou não conseguir alocar
 memória gera erro em vez de retornar dados incompletos.
 
-O executável AOT usa memória não executável concedida pelo kernel Linux
-e libera a alocação do dono quando ela sai de escopo. Não precisa de Cargo,
-rustc, VM ou bibliotecas externas na execução. O JIT usa uma tabela de
+O executável AOT usa memória do sistema marcada como não executável e
+libera a alocação do dono quando ela sai de escopo. O ELF usa os recursos
+de memória do Linux; o PE usa `VirtualAlloc` e `VirtualFree` do Windows.
+Nenhum deles precisa de Cargo, rustc ou da VM na execução. O JIT usa uma tabela de
 identificadores validados pelo runtime; nenhum endereço do host pode ser
 feito a partir de um inteiro do programa. A VM verificada usa a mesma
 tabela; esses dois modos limpam o heap entre execuções, inclusive quando
 uma execução termina por erro. A VM normal continua com suas regras
-anteriores; `--owned` requer o fonte e não aceita `.ast` ou imports
-externos. O AOT Windows ainda não implementa estes vetores.
+anteriores. Com `--owned`, execute o fonte ou um
+[pacote de fonte verificado](./astra-owned-artifact.md) criado com
+`build --owned`; bytecode dinâmico e imports externos não são aceitos.
+A execução do ELF foi testada no Linux. A geração e a estrutura do PE foram
+validadas no Linux; executar o PE exige Windows x86-64.

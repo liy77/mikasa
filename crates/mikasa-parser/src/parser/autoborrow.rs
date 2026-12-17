@@ -92,6 +92,7 @@ enum ParamMode {
     Ref,
     RefMut,
     OwnedString,
+    OwnedVector,
     Copy,
     OwnedOther,
 }
@@ -126,6 +127,10 @@ fn classify_type_str(raw: &str) -> ParamMode {
         | "usize" | "f32" | "f64" | "bool" | "char" | "()" => ParamMode::Copy,
         // Bare `str` in a signature is almost always meant as `&str`.
         "str" => ParamMode::RefStr,
+        // Crossing a by-value vector parameter transfers its owner. In
+        // particular, do not insert a clone that would turn a Rust move
+        // rejection into a success different from the checked Astra paths.
+        "Vec<i64>" | "Vec<bool>" => ParamMode::OwnedVector,
         _ => ParamMode::OwnedOther,
     }
 }
@@ -485,7 +490,7 @@ impl VarKind {
             ParamMode::RefMut => VarKind::MutBorrowed,
             ParamMode::OwnedString => VarKind::OwnedString,
             ParamMode::Copy => VarKind::Copy,
-            ParamMode::OwnedOther => VarKind::OwnedOther,
+            ParamMode::OwnedVector | ParamMode::OwnedOther => VarKind::OwnedOther,
         }
     }
 }
@@ -1063,7 +1068,7 @@ fn rewrite_call_args(
                 }
                 out.extend(inner_rewritten);
             }
-            ParamMode::Copy => {
+            ParamMode::Copy | ParamMode::OwnedVector => {
                 out.extend(inner_rewritten);
             }
         }

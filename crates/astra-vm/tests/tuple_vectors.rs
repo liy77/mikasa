@@ -1,0 +1,140 @@
+//! The checked heap stores each scalar pair as one row on all native backends.
+#![forbid(unsafe_code)]
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const PROGRAM: &str = include_str!("../../../examples/mikasa/tuple-vec.mika");
+
+const EXPECTED: &[u8] =
+    b"10\ntrue\n20\nfalse\n30\ntrue\n30\ntrue\n20\n2\n7\nfalse\n-9223372036854775808\ntrue\n";
+
+struct Program(PathBuf);
+
+impl Program {
+    fn new(source: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let dir = std::env::temp_dir().join(format!(
+                "astra-tuple-vector-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => {
+                    fs::write(dir.join("main.mika"), source).unwrap();
+                    fs::write(dir.join("mikasa.toml"), "").unwrap();
+                    return Self(dir);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+
+    fn command(&self, executable: impl AsRef<Path>) -> Command {
+        let mut cmd = Command::new(executable.as_ref());
+        cmd.current_dir(&self.0)
+            .env("PATH", "")
+            .env_remove("RUSTC")
+            .env_remove("CARGO");
+        cmd
+    }
+
+    fn astra(&self, args: &[&str]) -> Output {
+        self.command(env!("CARGO_BIN_EXE_astra"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn ok(out: Output) -> Vec<u8> {
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    out.stdout
+}
+
+fn rejected(out: Output, reason: &str) {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains(reason), "{stderr}");
+}
+
+#[test]
+fn local_tuple_vectors_match_checked_vm_and_native() {
+    let fixture = Program::new(PROGRAM);
+    assert_eq!(ok(fixture.astra(&["run", "--owned"])), EXPECTED);
+    ok(fixture.astra(&["native", "--target", "linux-x86_64", "-o", "elf"]));
+    assert!(fs::read(fixture.0.join("elf"))
+        .unwrap()
+        .starts_with(b"\x7fELF"));
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(
+        ok(fixture.command(fixture.0.join("elf")).output().unwrap()),
+        EXPECTED
+    );
+    #[cfg(all(feature = "jit", target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(ok(fixture.astra(&["jit"])), EXPECTED);
+}
+
+#[test]
+fn invalid_tuple_types_owners_and_indices_are_rejected() {
+    for (body, reason) in [
+        ("rows: Vec<(int,bool)> = [(0, true)]; leak: Vec<int> = rows", "row type"),
+        ("rows: Vec<(int,bool)> = [(0, true)]; println(rows[0].2)", "only fields"),
+        ("rows: Vec<(int,bool)> = [(0, true)]; println(rows[0])", "element field"),
+        ("mut rows: Vec<(int,bool)> = [(0, true)]; next = rows; println(rows.len())", "moved"),
+        ("mut rows: Vec<(int,bool)> = [(0, true)]; read = &rows; rows.push((1, true)); println(read[0].0)", "borrowed"),
+        ("mut rows: Vec<(int,bool)> = [(0, true)]; rows.push(({ rows.pop(); 1 }, true))", "operands"),
+        ("rows: Vec<(int,bool)> = [(0, 1)]", "condition requires Bool"),
+    ] {
+        let fixture = Program::new(&format!("func main() {{\n{body}\n}}"));
+        rejected(fixture.astra(&["check", "--native", "--target", "linux-x86_64"]), reason);
+    }
+
+    let out_of_range = Program::new("func main() {\n rows: Vec<(int,bool)> = [(0, true)]\n println(rows[9223372036854775807].1)\n}");
+    rejected(
+        out_of_range.astra(&["run", "--owned"]),
+        "vector index out of bounds",
+    );
+
+    for (source, machine_reason, vm_reason) in [
+        (
+            "func main() {\n rows: Vec<(int,bool)> = [(0, 1)]\n}",
+            "condition requires Bool",
+            "condition is not bool",
+        ),
+        (
+            "func main() {\n rows: Vec<(int,bool)> = [(true, false)]\n}",
+            "requires Int",
+            "vector element has the wrong type",
+        ),
+        (
+            "func bool returns_int() { return 1; }\nfunc main() {\n rows: Vec<(int,bool)> = [(0, returns_int())]\n}",
+            "return value requires Bool",
+            "declared to return `bool` but returned a `int`",
+        ),
+        (
+            "func int returns_bool() { return true; }\nfunc main() {\n rows: Vec<(int,bool)> = [(returns_bool(), false)]\n}",
+            "return value requires Int",
+            "declared to return `int` but returned a `bool`",
+        ),
+    ] {
+        let fixture = Program::new(source);
+        rejected(
+            fixture.astra(&["check", "--native", "--target", "linux-x86_64"]),
+            machine_reason,
+        );
+        rejected(fixture.astra(&["run", "--owned"]), vm_reason);
+    }
+}

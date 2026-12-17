@@ -284,8 +284,12 @@ impl Interpreter {
                         name.clone(),
                         Rc::new(FuncDef {
                             params: params.iter().map(|p| p.name.clone()).collect(),
-                            generic_params: crate::generics::is_instance(name)
-                                .then(|| params.iter().map(|p| p.ty.clone()).collect()),
+                            generic_params: (crate::generics::is_instance(name)
+                                || (self.owned_vectors.is_some()
+                                    && params.iter().any(|p| {
+                                        matches!(p.ty, Some(mikasa_syntax::expr::Type::Vec(_)))
+                                    })))
+                            .then(|| params.iter().map(|p| p.ty.clone()).collect()),
                             body: body.clone(),
                             return_type: return_type.clone(),
                             name: name.clone(),
@@ -621,7 +625,7 @@ impl Interpreter {
         if let Some(types) = &def.generic_params {
             for (i, (ty, value)) in types.iter().zip(&args).enumerate() {
                 if let Some(ty) = ty {
-                    if !type_matches(ty, value) {
+                    if !checked_type_matches(ty, value, self.owned_vectors.is_some()) {
                         return Err(RuntimeError::new(
                             format!(
                                 "{name} argument {} requires {}, got {}",
@@ -649,7 +653,7 @@ impl Interpreter {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
             }
         };
-        check_return_type(&def, &ret, span)?;
+        check_return_type(&def, &ret, span, self.owned_vectors.is_some())?;
         Ok(ret)
     }
 
@@ -1303,7 +1307,7 @@ impl Interpreter {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
             }
         };
-        check_return_type(def, &ret, span)?;
+        check_return_type(def, &ret, span, false)?;
         Ok(ret)
     }
 
@@ -2295,11 +2299,12 @@ fn check_return_type(
     def: &FuncDef,
     v: &Value,
     span: mikasa_syntax::ast::Span,
+    checked_owned: bool,
 ) -> Result<(), RuntimeError> {
     let Some(ty) = &def.return_type else {
         return Ok(());
     };
-    if type_matches(ty, v) {
+    if checked_type_matches(ty, v, checked_owned) {
         Ok(())
     } else {
         Err(RuntimeError::new(
@@ -2312,6 +2317,18 @@ fn check_return_type(
             span,
         ))
     }
+}
+
+fn checked_type_matches(ty: &mikasa_syntax::expr::Type, v: &Value, checked_owned: bool) -> bool {
+    if checked_owned {
+        if let mikasa_syntax::expr::Type::Vec(element) = ty {
+            return owned_vector::matches_element(element, v);
+        }
+        if owned_vector::is_handle(v) {
+            return false;
+        }
+    }
+    type_matches(ty, v)
 }
 
 /// Does runtime value `v` satisfy declared type `ty`? Strict for scalars;

@@ -68,7 +68,7 @@ enum Cmd {
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
     /// Use 'astra run -- ARGS' to pass arguments when omitting FILE.
     Run {
-        /// Check and run local heap ownership from source (never from .ast).
+        /// Check local heap ownership from source or a checked source package.
         #[arg(long)]
         owned: bool,
         /// Source or .ast artifact (defaults to the configured entry or main.mika).
@@ -125,6 +125,9 @@ enum Cmd {
         /// Emit a native executable instead of .ast bytecode.
         #[arg(long)]
         native: bool,
+        /// Verify and package source for 'astra run --owned'.
+        #[arg(long, conflicts_with = "native")]
+        owned: bool,
         /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
@@ -382,10 +385,23 @@ fn main() -> ExitCode {
             file,
             output,
             native: false,
+            owned,
             lock,
             ..
         } if !lock.locked => with_project(file, |p| {
             match p.output(output, astra_vm::source_ext::ARTIFACT) {
+                Ok(output) if owned => {
+                    match loader::build_owned_artifact(&p.file, output.as_deref()) {
+                        Ok(path) => {
+                            println!("compiled checked sources: {}", path.display());
+                            ExitCode::SUCCESS
+                        }
+                        Err(error) => {
+                            eprintln!("astra build --owned: {error}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
                 Ok(output) => build(&p.file, output.as_deref()),
                 Err(error) => {
                     eprintln!("astra build: {error}");
@@ -399,6 +415,7 @@ fn main() -> ExitCode {
             native: true,
             target,
             lock,
+            ..
         }
         | Cmd::Native {
             file,
@@ -545,7 +562,7 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
     // The loader filters config branches before either choosing the GUI host
     // or resolving imports. Binary artifacts retain their build-time choices.
     let resolved = match if owned {
-        loader::resolve_owned_source(file).map(loader::RunInput::Program)
+        loader::resolve_owned_input(file).map(loader::RunInput::Program)
     } else {
         loader::resolve_run_input(file)
     } {
