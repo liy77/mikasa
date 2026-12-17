@@ -3,7 +3,7 @@
 
 use mui_syntax::style::{box_spacing_reactive, ReactiveEnv};
 
-fn find_stack<'a>(nodes: &'a [mui_syntax::ast::Node]) -> Option<&'a mui_syntax::ast::Element> {
+fn find_stack(nodes: &[mui_syntax::ast::Node]) -> Option<&mui_syntax::ast::Element> {
     for n in nodes {
         if let mui_syntax::ast::Node::Element(el) = n {
             if el.name == "Stack" {
