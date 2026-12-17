@@ -6,12 +6,13 @@ use std::process::{Command, Output};
 use std::time::Instant;
 use std::{env, fs};
 
-const CASES: [(&str, i64); 5] = [
+const CASES: [(&str, i64); 6] = [
     ("recurrence", 1_766_709_249),
     ("addsub", 6_340_620_445_103),
     ("branch", 743_708),
     ("calls", 28_712),
     ("signed", 66_813_327),
+    ("links", 131_068_846_558),
 ];
 const WARMUP: usize = 4;
 const SAMPLES: usize = 20;

@@ -3,10 +3,12 @@
 enum { link_count = 65536 };
 
 static inline size_t index_of(int64_t n) {
+#ifndef ASTRA_BOUNDED_CONTROL
     if ((uint64_t)n >= link_count) {
         fputs("vector index out of bounds\n", stderr);
         exit(EXIT_FAILURE);
     }
+#endif
     return (size_t)n;
 }
 

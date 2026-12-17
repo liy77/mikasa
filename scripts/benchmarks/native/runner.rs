@@ -213,7 +213,7 @@ fn bounded_c_control(cc: &std::ffi::OsStr) {
     // Never pass arbitrary input, overflow tests, or scale to this reference.
     let labels = ["c-checked", "c-bounded"];
     for (name, expected) in CASES {
-        if matches!(name, "scale" | "links") {
+        if name == "scale" {
             continue;
         }
         let expected = format!("{expected}\n");
