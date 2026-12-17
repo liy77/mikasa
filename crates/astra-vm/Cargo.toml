@@ -12,6 +12,7 @@ name = "astra_vm"
 path = "src/lib.rs"
 
 [dependencies]
+anstream = "1"
 mikasa-syntax = { path = "../mikasa-syntax" }
 clap = { version = "4", features = ["derive"] }
 # stdlib nativa (json/crypto/http) — mesmos crates que o cforge injeta.
