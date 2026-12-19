@@ -1,5 +1,5 @@
 use mikasa_syntax::{
-    contracts::{self, Clause, ClauseKind},
+    contracts::{self, Clause, ClauseKind, ContractPlace, FieldRoots},
     expr::{BinOp, Expr, ExprKind, Literal, UnOp},
     tokenizer::{
         kind::TokenKind,
@@ -62,7 +62,7 @@ fn matching(tokens: &[Token], first: usize, parens: bool) -> Option<usize> {
     None
 }
 
-fn params(tokens: &[Token]) -> Option<Vec<String>> {
+fn params(tokens: &[Token]) -> Option<(Vec<String>, FieldRoots)> {
     let data = tokens
         .iter()
         .filter(|t| {
@@ -73,6 +73,7 @@ fn params(tokens: &[Token]) -> Option<Vec<String>> {
         })
         .collect::<Vec<_>>();
     let mut names = Vec::new();
+    let mut roots = FieldRoots::new();
     let mut begin = 0;
     let mut depth = 0usize;
     for end in 0..=data.len() {
@@ -103,11 +104,19 @@ fn params(tokens: &[Token]) -> Option<Vec<String>> {
             {
                 return None;
             }
+            if let [_, colon, borrow, modifier, structure] = part {
+                if colon.value == ":" && borrow.value == "&" && modifier.value == "mut" {
+                    let ty = format!("&mut {}", structure.value);
+                    if let Some(structure) = contracts::mutable_struct_name(&ty) {
+                        roots.insert(name.value.clone(), structure.into());
+                    }
+                }
+            }
             names.push(name.value.clone());
         }
         begin = end + 1;
     }
-    Some(names)
+    Some((names, roots))
 }
 
 /// Remove clauses before the generic syntax rewrites. Keep the original body braces
@@ -120,6 +129,7 @@ pub(super) fn take(mut tokens: Vec<Token>) -> (Vec<Token>, Plans) {
     {
         return (tokens, plans);
     }
+    let field_schemas = contracts::FieldSchemas::scan(&tokens);
     let mut deletes = Vec::new();
     let mut sites = Vec::new();
     let mut depth = 0usize;
@@ -183,14 +193,20 @@ pub(super) fn take(mut tokens: Vec<Token>) -> (Vec<Token>, Plans) {
         }
         let report =
             |message: &str, offset: usize| format!("Mikasa contract at token {offset}: {message}");
-        let Some(pnames) = params(&tokens[open + 1..close]) else {
+        let Some((pnames, roots)) = params(&tokens[open + 1..close]) else {
             plans.errors.push(report(
                 "contracted functions need plain named parameters",
                 open,
             ));
             continue;
         };
-        let (clauses, body) = match contracts::read_header(&tokens, clause, &pnames) {
+        let (clauses, body) = match contracts::read_header_with_fields(
+            &tokens,
+            clause,
+            &pnames,
+            &roots,
+            &field_schemas,
+        ) {
             Ok(Some(x)) => x,
             Ok(None) => continue,
             Err(error) => {
@@ -231,7 +247,7 @@ pub(super) fn take(mut tokens: Vec<Token>) -> (Vec<Token>, Plans) {
             continue;
         }
         let name = &tokens[open - 1].value;
-        let compiled = Emission::new(&clauses, &pnames, name, body, &words);
+        let compiled = Emission::new(&clauses, &pnames, &roots, name, body, &words);
         sites.push(body);
         plans.start.insert(body, compiled.start);
         if let Some(finish) = compiled.finish {
@@ -286,6 +302,7 @@ impl Emission {
     fn new(
         clauses: &[Clause],
         params: &[String],
+        roots: &FieldRoots,
         function: &str,
         offset: usize,
         source_words: &HashSet<&str>,
@@ -330,8 +347,38 @@ impl Emission {
             writeln!(prefix, "let {id} = {checked_scalar}({name});").unwrap();
             bindings.insert(name, id);
         }
+        let mut fields = FieldBindings::default();
+        for ((parameter, field), usage) in contracts::field_uses(clauses) {
+            let structure = &roots[parameter];
+            let value = new_ident();
+            // Pattern matching on a borrowed concrete struct does not invoke
+            // user-defined Deref or getters. The sealed scalar guard rejects
+            // non-Copy and non-scalar values at native compile time.
+            let read = format!(
+                "{{ let &{structure} {{ {field}: {value}, .. }} = &*{parameter}; {checked_scalar}({value}) }}"
+            );
+            if usage.snapshot {
+                let id = new_ident();
+                writeln!(prefix, "let {id} = {read};").unwrap();
+                fields.entry.insert((parameter, field), id);
+            }
+            if usage.current {
+                fields.current.insert((parameter, field), read);
+            }
+        }
         for (index, clause) in clauses.iter().enumerate() {
-            let expr = emit_expr(&clause.expr, &bindings, &slot, &checked_scalar, &math);
+            let expr = if fields.entry.is_empty() && fields.current.is_empty() {
+                emit_expr(&clause.expr, &bindings, &slot, &checked_scalar, &math)
+            } else {
+                emit_expr_with_fields(
+                    &clause.expr,
+                    &bindings,
+                    &fields,
+                    &slot,
+                    &checked_scalar,
+                    &math,
+                )
+            };
             let message = |name| {
                 format!(
                     "contract {name} failed in {function} (clause {})",
@@ -407,6 +454,12 @@ fn checked_math(out: &mut String, trait_name: &str) {
     }
 }
 
+#[derive(Default)]
+struct FieldBindings<'a> {
+    entry: BTreeMap<(&'a str, &'a str), String>,
+    current: BTreeMap<(&'a str, &'a str), String>,
+}
+
 fn emit_expr(
     expr: &Expr,
     bindings: &BTreeMap<String, String>,
@@ -414,10 +467,35 @@ fn emit_expr(
     scalar: &str,
     math: &str,
 ) -> String {
-    if let Some(name) = contracts::old_argument(expr) {
-        return bindings[name].clone();
+    emit_expr_with_fields(
+        expr,
+        bindings,
+        &FieldBindings::default(),
+        slot,
+        scalar,
+        math,
+    )
+}
+
+fn emit_expr_with_fields(
+    expr: &Expr,
+    bindings: &BTreeMap<String, String>,
+    fields: &FieldBindings<'_>,
+    slot: &str,
+    scalar: &str,
+    math: &str,
+) -> String {
+    match contracts::old_place(expr) {
+        Some(ContractPlace::Parameter(name)) => return bindings[name].clone(),
+        Some(ContractPlace::Field { parameter, field }) => {
+            return fields.entry[&(parameter, field)].clone()
+        }
+        None => {}
     }
-    let child = |e| emit_expr(e, bindings, slot, scalar, math);
+    if let Some(place) = contracts::direct_field(expr) {
+        return fields.current[&place].clone();
+    }
+    let child = |e| emit_expr_with_fields(e, bindings, fields, slot, scalar, math);
     match &expr.kind {
         ExprKind::Ident(name) if name == "result" => format!("{scalar}({slot})"),
         ExprKind::Ident(name) => bindings[name].clone(),

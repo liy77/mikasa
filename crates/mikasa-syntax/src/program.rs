@@ -185,6 +185,7 @@ pub(crate) fn parse_effect_tokens(source: &str, tokens: Vec<Token>) -> Program {
 }
 
 fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool) -> Program {
+    let field_schemas = contracts::FieldSchemas::scan(&raw);
     let toks: Vec<Token> = raw
         .into_iter()
         .filter(|t| {
@@ -202,6 +203,7 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool) -> Program {
         errors: Vec::new(),
         check_effects,
         nested_items: 0,
+        field_schemas,
     };
     let items = p.parse_items(usize::MAX);
     Program {
@@ -217,6 +219,7 @@ struct ItemParser {
     errors: Vec<ProgramError>,
     check_effects: bool,
     nested_items: usize,
+    field_schemas: contracts::FieldSchemas,
 }
 
 impl ItemParser {
@@ -597,7 +600,14 @@ impl ItemParser {
 
     fn contract_header(&mut self, params: &[Param]) -> Vec<Clause> {
         let names: Vec<_> = params.iter().map(|p| p.name.clone()).collect();
-        match contracts::read_header(&self.toks, self.pos, &names) {
+        let roots = contracts::field_roots_for_params(params);
+        match contracts::read_header_with_fields(
+            &self.toks,
+            self.pos,
+            &names,
+            &roots,
+            &self.field_schemas,
+        ) {
             Ok(Some((clauses, end))) => {
                 self.pos = end;
                 clauses

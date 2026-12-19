@@ -1,0 +1,15 @@
+struct Account { balance: int }
+
+func int credit(account: &mut Account, amount: int)
+    requires { amount >= 0 }
+    ensures { account.balance == old(account.balance) + amount }
+    ensures { result == account.balance }
+{
+    account.balance = account.balance + amount
+    return account.balance
+}
+
+func main() {
+    mut account = Account { balance: 7 }
+    println("{}", credit(&mut account, 5))
+}

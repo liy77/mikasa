@@ -7,7 +7,7 @@ use crate::{
         tokens::{Data, Token},
     },
 };
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// A runtime contract clause shared by the Rust backend and the Astra VM.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
@@ -107,7 +107,42 @@ pub fn arrow_type_end(tokens: &[Token], start: usize) -> usize {
     at
 }
 
-pub fn old_argument(expr: &Expr) -> Option<&str> {
+/// The addressable places in an entry snapshot. Field places are separate
+/// from ordinary parameter values: they copy a scalar, not an aggregate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContractPlace<'a> {
+    Parameter(&'a str),
+    Field { parameter: &'a str, field: &'a str },
+}
+
+fn plain_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|ch| ch == '_' || ch.is_ascii_alphabetic())
+        && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+        && name != "_"
+}
+
+/// Only an ordinary one-level named field. Getter calls, optional access,
+/// paths and projections such as `a.b.c` never match.
+pub fn direct_field(expr: &Expr) -> Option<(&str, &str)> {
+    if let ExprKind::Member {
+        base,
+        field,
+        optional: false,
+    } = &expr.kind
+    {
+        if let ExprKind::Ident(name) = &base.kind {
+            if plain_identifier(name) && plain_identifier(field) {
+                return Some((name, field));
+            }
+        }
+    }
+    None
+}
+
+pub fn old_place(expr: &Expr) -> Option<ContractPlace<'_>> {
     if let ExprKind::Call {
         callee,
         args,
@@ -115,16 +150,185 @@ pub fn old_argument(expr: &Expr) -> Option<&str> {
     } = &expr.kind
     {
         if matches!(&callee.kind, ExprKind::Ident(name) if name == "old") {
-            if let [Expr {
-                kind: ExprKind::Ident(name),
-                ..
-            }] = args.as_slice()
-            {
-                return Some(name);
+            if let [arg] = args.as_slice() {
+                if let ExprKind::Ident(name) = &arg.kind {
+                    return Some(ContractPlace::Parameter(name));
+                }
+                if let Some((parameter, field)) = direct_field(arg) {
+                    return Some(ContractPlace::Field { parameter, field });
+                }
             }
         }
     }
     None
+}
+
+pub fn old_argument(expr: &Expr) -> Option<&str> {
+    match old_place(expr) {
+        Some(ContractPlace::Parameter(name)) => Some(name),
+        _ => None,
+    }
+}
+
+/// The spelling is deliberately narrower than Rust's reference grammar. In
+/// particular aliases, qualified types, lifetime annotations, nested refs
+/// and generic receivers are not silently coerced into this feature.
+pub fn mutable_struct_name(ty: &str) -> Option<&str> {
+    let name = ty.trim().strip_prefix("&mut ")?.trim();
+    plain_identifier(name).then_some(name)
+}
+
+pub type FieldRoots = BTreeMap<String, String>;
+
+/// AST-side counterpart of the Rust token parser's exact parameter form.
+pub fn field_roots_for_params(params: &[crate::program::Param]) -> FieldRoots {
+    params
+        .iter()
+        .filter_map(|param| {
+            let Some(expr::Type::Named(ty, arguments)) = &param.ty else {
+                return None;
+            };
+            if !arguments.is_empty() {
+                return None;
+            }
+            Some((param.name.clone(), mutable_struct_name(ty)?.to_owned()))
+        })
+        .collect()
+}
+
+/// We only agree to project fields declared in an ordinary, non-generic
+/// top-level struct in this source unit. Retain exactly the scalar spellings
+/// that the Rust emitter's Copy guard and Astra's scalar model share.
+#[derive(Default)]
+pub struct FieldSchemas {
+    fields: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl FieldSchemas {
+    pub fn scan(tokens: &[Token]) -> Self {
+        if !tokens.iter().any(|t| t.value == "ensures") {
+            return Self::default();
+        }
+        let mut schemas = BTreeMap::new();
+        let mut depth = 0usize;
+        for (at, tok) in tokens.iter().enumerate() {
+            match tok.kind {
+                TokenKind::BraceStart => depth += 1,
+                TokenKind::BraceEnd => depth = depth.saturating_sub(1),
+                TokenKind::Struct if depth == 0 => {
+                    let name = skip_trivia(tokens, at + 1);
+                    let Some(name) = tokens.get(name).filter(|t| plain_identifier(&t.value)) else {
+                        continue;
+                    };
+                    // Name is always the first nontrivia token after struct.
+                    let name_at = skip_trivia(tokens, at + 1);
+                    let open = skip_trivia(tokens, name_at + 1);
+                    if !tokens
+                        .get(open)
+                        .is_some_and(|t| t.kind == TokenKind::BraceStart)
+                    {
+                        continue;
+                    }
+                    let mut fields = BTreeSet::new();
+                    let mut member = open + 1;
+                    let mut nested = 0usize;
+                    for (end, part) in tokens.iter().enumerate().skip(open + 1) {
+                        let close = part.kind == TokenKind::BraceEnd && nested == 0;
+                        let separator = nested == 0
+                            && (close
+                                || matches!(
+                                    part.kind,
+                                    TokenKind::Comma | TokenKind::Newline | TokenKind::Semicolon
+                                ));
+                        if separator {
+                            let fragment = tokens[member..end]
+                                .iter()
+                                .filter(|t| {
+                                    !matches!(
+                                        t.kind,
+                                        TokenKind::Whitespace
+                                            | TokenKind::Comment
+                                            | TokenKind::DocComment
+                                    )
+                                })
+                                .collect::<Vec<_>>();
+                            let fragment = if fragment.first().is_some_and(|t| t.value == "pub") {
+                                &fragment[1..]
+                            } else {
+                                &fragment[..]
+                            };
+                            if let [field, colon, ty] = fragment {
+                                if plain_identifier(&field.value)
+                                    && colon.value == ":"
+                                    && matches!(
+                                        crate::lexicon::convert_type(&ty.value).as_str(),
+                                        "i64" | "f64" | "bool"
+                                    )
+                                {
+                                    fields.insert(field.value.clone());
+                                }
+                            }
+                            if close {
+                                // A duplicate declaration is not a source of
+                                // trustworthy field shape either.
+                                schemas
+                                    .entry(name.value.clone())
+                                    .and_modify(|entry: &mut BTreeSet<String>| entry.clear())
+                                    .or_insert(fields);
+                                break;
+                            }
+                            member = end + 1;
+                        }
+                        match part.value.as_str() {
+                            "<" | "(" | "[" | "{" => nested += 1,
+                            ">" | ")" | "]" | "}" => nested = nested.saturating_sub(1),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self { fields: schemas }
+    }
+
+    pub fn contains(&self, structure: &str, field: &str) -> bool {
+        self.fields
+            .get(structure)
+            .is_some_and(|fields| fields.contains(field))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FieldUse {
+    pub snapshot: bool,
+    pub current: bool,
+}
+
+/// The bounded contract subset only composes unary/binary expressions, old,
+/// scalar names and direct fields. Do not descend into unsupported code.
+pub fn field_uses(clauses: &[Clause]) -> BTreeMap<(&str, &str), FieldUse> {
+    fn scan<'a>(expr: &'a Expr, out: &mut BTreeMap<(&'a str, &'a str), FieldUse>) {
+        if let Some(ContractPlace::Field { parameter, field }) = old_place(expr) {
+            out.entry((parameter, field)).or_default().snapshot = true;
+        } else if let Some(place) = direct_field(expr) {
+            out.entry(place).or_default().current = true;
+        } else {
+            match &expr.kind {
+                ExprKind::Unary { expr, .. } => scan(expr, out),
+                ExprKind::Binary { lhs, rhs, .. } => {
+                    scan(lhs, out);
+                    scan(rhs, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut uses = BTreeMap::new();
+    for clause in clauses {
+        scan(&clause.expr, &mut uses);
+    }
+    uses
 }
 
 fn validate_expr(
@@ -132,6 +336,8 @@ fn validate_expr(
     params: &HashSet<&str>,
     ghosts: &HashSet<String>,
     post: bool,
+    roots: &FieldRoots,
+    schemas: &FieldSchemas,
 ) -> Result<(), ContractError> {
     let bad = |message: &str| ContractError {
         span: expr.span,
@@ -149,26 +355,50 @@ fn validate_expr(
         ExprKind::Ident(name) => Err(bad(&format!(
             "unknown or out-of-scope contract name `{name}`"
         ))),
-        ExprKind::Unary {
-            op: UnOp::Neg | UnOp::Not,
-            expr,
-        } => validate_expr(expr, params, ghosts, post),
+        ExprKind::Unary { op: UnOp::Neg | UnOp::Not, expr } => {
+            validate_expr(expr, params, ghosts, post, roots, schemas)
+        }
         ExprKind::Binary { lhs, rhs, .. } => {
-            validate_expr(lhs, params, ghosts, post)?;
-            validate_expr(rhs, params, ghosts, post)
+            validate_expr(lhs, params, ghosts, post, roots, schemas)?;
+            validate_expr(rhs, params, ghosts, post, roots, schemas)
         }
-        ExprKind::Call { .. }
-            if old_argument(expr).is_some_and(|name| post && params.contains(name)) =>
-        {
-            Ok(())
+        ExprKind::Member { .. } => {
+            let (parameter, field) = direct_field(expr)
+                .ok_or_else(|| bad("contract fields must be direct named fields (parameter.field)"))?;
+            validate_field(parameter, field, post, roots, schemas).map_err(bad)
         }
-        ExprKind::Call { .. } => Err(bad(
-            "calls are not allowed in contracts; use old(parameter) only in ensures",
-        )),
+        ExprKind::Call { .. } => match old_place(expr) {
+            Some(ContractPlace::Parameter(name)) if post && params.contains(name) => Ok(()),
+            Some(ContractPlace::Field { parameter, field }) => {
+                validate_field(parameter, field, post, roots, schemas).map_err(bad)
+            }
+            _ => Err(bad(
+                "calls are not allowed in contracts; use old(parameter) or old(parameter.field) only in ensures",
+            )),
+        },
         _ => Err(bad(
             "contract expressions may only use scalar values, names, and pure scalar operators",
         )),
     }
+}
+
+fn validate_field(
+    parameter: &str,
+    field: &str,
+    post: bool,
+    roots: &FieldRoots,
+    schemas: &FieldSchemas,
+) -> Result<(), &'static str> {
+    if !post {
+        return Err("field observations are only allowed in ensures");
+    }
+    let root = roots
+        .get(parameter)
+        .ok_or("contract field needs a plain `parameter: &mut Struct`")?;
+    if !schemas.contains(root, field) {
+        return Err("contract field must be a declared int, float or bool field of a nongeneric struct in this source file");
+    }
+    Ok(())
 }
 
 /// Read one or more contextual clauses, beginning after a function signature.
@@ -177,6 +407,23 @@ pub fn read_header(
     tokens: &[Token],
     start: usize,
     params: &[String],
+) -> Result<Option<(Vec<Clause>, usize)>, ContractError> {
+    read_header_with_fields(
+        tokens,
+        start,
+        params,
+        &FieldRoots::new(),
+        &FieldSchemas::default(),
+    )
+}
+
+/// Read contracts with plain, typed mutable fields enabled.
+pub fn read_header_with_fields(
+    tokens: &[Token],
+    start: usize,
+    params: &[String],
+    roots: &FieldRoots,
+    schemas: &FieldSchemas,
 ) -> Result<Option<(Vec<Clause>, usize)>, ContractError> {
     let mut at = skip_trivia(tokens, start);
     if !tokens
@@ -307,7 +554,14 @@ pub fn read_header(
                 "a clause must contain a single scalar expression",
             ));
         };
-        validate_expr(&expr, &names, &ghosts, kind == ClauseKind::Ensures)?;
+        validate_expr(
+            &expr,
+            &names,
+            &ghosts,
+            kind == ClauseKind::Ensures,
+            roots,
+            schemas,
+        )?;
         if let ClauseKind::Ghost(name) = &kind {
             ghosts.insert(name.clone());
         }
@@ -339,6 +593,28 @@ pub fn read_header(
 /// Reject a runtime reference, including string interpolation, to a ghost name.
 /// Ghosts must never become a runtime variable merely by using the same name.
 pub fn check_body(tokens: &[Token], clauses: &[Clause]) -> Result<(), ContractError> {
+    let field_roots: BTreeSet<_> = field_uses(clauses)
+        .into_keys()
+        .map(|(root, _)| root)
+        .collect();
+    if !field_roots.is_empty() {
+        for (at, token) in tokens.iter().enumerate() {
+            if field_roots.contains(token.value.as_str())
+                && tokens.get(skip_trivia(tokens, at + 1)).is_some_and(|next| {
+                    matches!(
+                        next.value.as_str(),
+                        "=" | ":" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^="
+                    )
+                })
+            {
+                return Err(err(
+                    Some(token),
+                    "a field contract's parameter cannot be rebound; mutate its fields instead",
+                ));
+            }
+        }
+    }
+
     let names: HashSet<_> = clauses
         .iter()
         .filter_map(|clause| match &clause.kind {

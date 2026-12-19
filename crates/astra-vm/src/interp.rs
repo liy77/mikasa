@@ -5,9 +5,9 @@ use crate::error::RuntimeError;
 use crate::native_ir::vector::pair::{Lane, Row};
 use crate::value::Value;
 use mikasa_syntax::ast::Span;
-use mikasa_syntax::contracts::{old_argument, Clause, ClauseKind};
+use mikasa_syntax::contracts::{self, Clause, ClauseKind, ContractPlace, FieldRoots};
 use mikasa_syntax::expr::{
-    AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp,
+    AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, Type, UnOp,
 };
 use mikasa_syntax::program::{Item, Program};
 use std::cell::RefCell;
@@ -27,12 +27,18 @@ enum Outcome {
 
 struct FuncDef {
     params: Vec<String>,
+    contract_field_roots: FieldRoots,
     generic_params: Option<Vec<Option<mikasa_syntax::expr::Type>>>,
     body: Block,
     /// Declared return type (`func <ret> name(...)`), for return-type checking.
     return_type: Option<mikasa_syntax::expr::Type>,
     /// Name, for clearer error messages.
     name: String,
+}
+
+fn contract_field_key(parameter: &str, field: &str) -> String {
+    // This namespace is unreachable by a source-level identifier.
+    format!("\0contract-field:{parameter}:{field}")
 }
 
 #[derive(Default)]
@@ -50,6 +56,8 @@ pub struct Interpreter {
     /// type -> (method/associated-function name -> def). Methods have `self`
     /// as the first parameter; associated functions (e.g. `Rect::new`) do not.
     methods: HashMap<String, HashMap<String, Rc<FuncDef>>>,
+    // None means multiple merged declarations of an otherwise named type.
+    contract_struct_fields: HashMap<String, Option<HashMap<String, Type>>>,
     /// imported symbol -> source module (e.g. "input" -> "cstd").
     imports: HashMap<String, String>,
     /// classes that have a constructor (`Class::new` creates the instance and runs the body).
@@ -288,6 +296,7 @@ impl Interpreter {
                         name.clone(),
                         Rc::new(FuncDef {
                             params: params.iter().map(|p| p.name.clone()).collect(),
+                            contract_field_roots: contracts::field_roots_for_params(params),
                             generic_params: (crate::generics::is_instance(name)
                                 || (self.owned_vectors.is_some()
                                     && params.iter().any(|p| {
@@ -315,6 +324,7 @@ impl Interpreter {
                                 name.clone(),
                                 Rc::new(FuncDef {
                                     params: params.iter().map(|p| p.name.clone()).collect(),
+                                    contract_field_roots: FieldRoots::new(),
                                     generic_params: None,
                                     body: body.clone(),
                                     return_type: return_type.clone(),
@@ -339,6 +349,7 @@ impl Interpreter {
                                     mname.clone(),
                                     Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
+                                        contract_field_roots: FieldRoots::new(),
                                         generic_params: None,
                                         body: body.clone(),
                                         return_type: return_type.clone(),
@@ -353,6 +364,7 @@ impl Interpreter {
                                     "new".into(),
                                     Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
+                                        contract_field_roots: FieldRoots::new(),
                                         generic_params: None,
                                         body: body.clone(),
                                         return_type: None,
@@ -370,8 +382,28 @@ impl Interpreter {
                             .insert((name.clone(), variant.clone()));
                     }
                 }
-                Item::Struct { name, .. } => {
+                Item::Struct {
+                    name,
+                    generics,
+                    fields,
+                    ..
+                } => {
                     self.methods.entry(name.clone()).or_default();
+                    if generics.is_none() {
+                        self.contract_struct_fields
+                            .entry(name.clone())
+                            .and_modify(|prior| *prior = None)
+                            .or_insert_with(|| {
+                                Some(
+                                    fields
+                                        .iter()
+                                        .filter_map(|field| {
+                                            Some((field.name.clone(), field.ty.as_ref()?.clone()))
+                                        })
+                                        .collect(),
+                                )
+                            });
+                    }
                 }
                 Item::Import { kind, path, .. } => {
                     use mikasa_syntax::program::ImportKind;
@@ -422,6 +454,7 @@ impl Interpreter {
         );
         self.funcs.clear();
         self.methods.clear();
+        self.contract_struct_fields.clear();
         self.imports.clear();
         self.constructors.clear();
         self.nullary_variants.clear();
@@ -684,14 +717,25 @@ impl Interpreter {
         checked_owned: bool,
     ) -> Result<Value, RuntimeError> {
         let contracts = match def.body.stmts.first() {
-            Some(Stmt::Contracts { clauses, .. }) => Some(clauses.as_slice()),
+            Some(Stmt::Contracts { clauses, span }) => Some((clauses.as_slice(), *span)),
             _ => None,
         };
-        let checks = if let Some(clauses) = contracts {
+        let checks = if let Some((clauses, contract_span)) = contracts {
             let entry = Env::new();
             for param in &def.params {
                 if let Some(value) = scope.borrow().get(param) {
                     entry.borrow_mut().define(param.clone(), value);
+                }
+            }
+            let fields = contracts::field_uses(clauses);
+            for (&(parameter, field), usage) in &fields {
+                let value = self
+                    .read_contract_field(def, &entry, parameter, field, contract_span)
+                    .map_err(|e| e.in_call(&def.name))?;
+                if usage.snapshot {
+                    entry
+                        .borrow_mut()
+                        .define(contract_field_key(parameter, field), value);
                 }
             }
             let checks = Env::child(&entry);
@@ -707,7 +751,7 @@ impl Interpreter {
                     ClauseKind::Ensures => {}
                 }
             }
-            Some((entry, checks, clauses))
+            Some((entry, checks, clauses, fields, contract_span))
         } else {
             None
         };
@@ -721,7 +765,29 @@ impl Interpreter {
             }
         };
         check_return_type(def, &ret, span, checked_owned)?;
-        if let Some((entry, checks, clauses)) = checks {
+        if let Some((entry, checks, clauses, fields, contract_span)) = checks {
+            for ((parameter, field), usage) in fields {
+                let original = entry.borrow().get(parameter);
+                let current = scope.borrow().get(parameter);
+                if !matches!((original, current),
+                    (Some(Value::Struct { fields: old, .. }), Some(Value::Struct { fields: new, .. }))
+                        if Rc::ptr_eq(&old, &new))
+                {
+                    return Err(RuntimeError::new(
+                        format!("field contract parameter `{parameter}` was rebound"),
+                        contract_span,
+                    )
+                    .in_call(&def.name));
+                }
+                if usage.current {
+                    let value = self
+                        .read_contract_field(def, &entry, parameter, field, contract_span)
+                        .map_err(|e| e.in_call(&def.name))?;
+                    checks
+                        .borrow_mut()
+                        .define(contract_field_key(parameter, field), value);
+                }
+            }
             checks.borrow_mut().define("result", ret.clone());
             for clause in clauses {
                 if matches!(clause.kind, ClauseKind::Ensures) {
@@ -730,6 +796,52 @@ impl Interpreter {
             }
         }
         Ok(ret)
+    }
+
+    fn read_contract_field(
+        &self,
+        def: &FuncDef,
+        scope: &Rc<RefCell<Env>>,
+        parameter: &str,
+        field: &str,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        let reject = |message: &str| {
+            RuntimeError::new(
+                format!("contract field `{parameter}.{field}`: {message}"),
+                span,
+            )
+        };
+        let expected = def
+            .contract_field_roots
+            .get(parameter)
+            .ok_or_else(|| reject("expected a declared mutable struct parameter"))?;
+        let field_type = self
+            .contract_struct_fields
+            .get(expected)
+            .and_then(Option::as_ref)
+            .and_then(|declared| declared.get(field))
+            .ok_or_else(|| reject("expected an unambiguous declared struct field"))?;
+        let Some(Value::Struct { name, fields }) = scope.borrow().get(parameter) else {
+            return Err(reject("argument is not a struct"));
+        };
+        if &name != expected {
+            return Err(reject("argument does not match its declared struct"));
+        }
+        let value = fields
+            .borrow()
+            .get(field)
+            .cloned()
+            .ok_or_else(|| reject("argument is missing the declared field"))?;
+        if !matches!(
+            (field_type, &value),
+            (Type::Int, Value::Int(_))
+                | (Type::Float, Value::Float(_))
+                | (Type::Bool, Value::Bool(_))
+        ) {
+            return Err(reject("expected a scalar field matching its declared type"));
+        }
+        Ok(value)
     }
 
     fn check_clause(
@@ -827,12 +939,25 @@ impl Interpreter {
                     _ => self.eval_binary(*op, left, right, expr.span),
                 }
             }
+            ExprKind::Member { .. } => {
+                let (parameter, field) = contracts::direct_field(expr)
+                    .ok_or_else(|| invalid("contract fields must be direct named fields"))?;
+                if entry.is_none() {
+                    return Err(invalid("contract fields are only available in ensures"));
+                }
+                scalar(scope.borrow().get(&contract_field_key(parameter, field)))
+            }
             ExprKind::Call { .. } => {
-                let name = old_argument(expr)
-                    .ok_or_else(|| invalid("only old(parameter) is allowed in contracts"))?;
-                let entry =
-                    entry.ok_or_else(|| invalid("old(parameter) is only allowed in ensures"))?;
-                scalar(entry.borrow().get(name))
+                let entry = entry.ok_or_else(|| invalid("old(...) is only allowed in ensures"))?;
+                match contracts::old_place(expr) {
+                    Some(ContractPlace::Parameter(name)) => scalar(entry.borrow().get(name)),
+                    Some(ContractPlace::Field { parameter, field }) => {
+                        scalar(entry.borrow().get(&contract_field_key(parameter, field)))
+                    }
+                    None => Err(invalid(
+                        "only old(parameter) or old(parameter.field) is allowed in contracts",
+                    )),
+                }
             }
             _ => Err(invalid(
                 "only read-only scalar expressions are allowed in contracts",
