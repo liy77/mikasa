@@ -57,6 +57,8 @@ Chaves privadas e segredos compartilhados brutos são valores opacos, não dados
 
 Se o protocolo estabelecido aceitar essa interface, `derive_key_bytes(&secret, context)` usa o HKDF-SHA-256 do provedor com separação de domínio fixa do módulo e um contexto UTF-8 de 1 a 128 bytes. Os dois lados precisam combinar o contexto exato; finalidades distintas devem ter rótulos combinados diferentes. O resultado contém 32 bytes de material secreto, não uma impressão digital pública. É um vetor comum sob responsabilidade de quem chama: não registre, não transmita e não presuma que será apagado da memória.
 
+Interoperabilidade: a chave pública e o texto encapsulado usam o formato padrão do ML-KEM-768. A derivação para a aplicação é específica da Mikasa: HKDF-SHA-256 da AWS-LC com salt vazio, e `info` formado pelos bytes ASCII de `mikasa:pqc:ml-kem-768:key-derivation:v1`, um byte NUL e os bytes UTF-8 exatos do contexto. O mesmo segredo compartilhado com o mesmo contexto produz sempre os mesmos 32 bytes de chave. Se a outra ponta usar essa derivação, deve usar os mesmos parâmetros.
+
 O exemplo local usa `unwrap()` para mostrar só os passos essenciais. Em aplicativos, trate o `Result`; por exemplo, lide com `pqc_invalid_public_key`, `pqc_invalid_ciphertext` e `pqc_invalid_context` sem registrar os bytes recebidos e interrompa a operação se o provedor retornar erro.
 
 ## Compatibilidade por backend

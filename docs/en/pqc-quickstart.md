@@ -57,6 +57,8 @@ Private keys and raw shared secrets are opaque handles, not wire data. The sampl
 
 If your established protocol can use this interface, `derive_key_bytes(&secret, context)` uses the provider's HKDF-SHA-256 with the module's fixed domain separator and a 1–128 byte UTF-8 context. Both sides must agree on the exact context; different purposes should have different agreed labels. The result is 32 bytes of secret key material, not a public fingerprint. These bytes live in an ordinary caller-managed vector: do not log, transmit or assume they are wiped from memory.
 
+Interoperability: the public key and ciphertext use the standard ML-KEM-768 wire format. The application derivation is Mikasa-specific: AWS-LC HKDF-SHA-256 with empty salt, and `info` equal to the ASCII bytes `mikasa:pqc:ml-kem-768:key-derivation:v1`, one NUL byte, then the exact UTF-8 context bytes. The same shared secret and context always produce the same 32 application key bytes. A peer using this derivation must use the same parameters.
+
 This fixed local example uses `unwrap()` to keep the steps readable. In application code branch on `Result`; for example, handle `pqc_invalid_public_key`, `pqc_invalid_ciphertext` and `pqc_invalid_context` without dumping input bytes, and stop the operation if the provider returns an error.
 
 ## Backend support
