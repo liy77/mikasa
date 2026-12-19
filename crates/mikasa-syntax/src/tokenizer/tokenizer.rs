@@ -10,11 +10,12 @@ use regex::Regex;
 /// same line numbers. Block comments inside string literals are preserved.
 /// Block comments do not nest in Mikasa, mirroring Rust's older rules — the
 /// first `*/` ends the comment.
-fn strip_block_comments(source: &str, preserve_offsets: bool) -> String {
+fn strip_block_comments(source: &str, preserve_offsets: bool) -> (String, Option<usize>) {
     let mut out = String::with_capacity(source.len());
     let mut chars = source.char_indices().peekable();
     let mut in_string = false;
     let mut escape = false;
+    let mut unclosed_comment = None;
 
     while let Some((at, c)) = chars.next() {
         if in_string {
@@ -73,6 +74,7 @@ fn strip_block_comments(source: &str, preserve_offsets: bool) -> String {
             // Skip until matching `*/`, preserving any newlines so token
             // location data stays aligned with the source file.
             let mut prev = '\0';
+            let mut closed = false;
             for (_, next) in chars.by_ref() {
                 if next == '\n' || (preserve_offsets && next == '\r') {
                     out.push(next);
@@ -80,9 +82,13 @@ fn strip_block_comments(source: &str, preserve_offsets: bool) -> String {
                     out.extend(std::iter::repeat_n(' ', next.len_utf8()));
                 }
                 if prev == '*' && next == '/' {
+                    closed = true;
                     break;
                 }
                 prev = next;
+            }
+            if !closed {
+                unclosed_comment = Some(at);
             }
             continue;
         }
@@ -90,7 +96,7 @@ fn strip_block_comments(source: &str, preserve_offsets: bool) -> String {
         out.push(c);
     }
 
-    out
+    (out, unclosed_comment)
 }
 
 fn raw_string_end(bytes: &[u8], at: usize) -> Option<usize> {
@@ -387,16 +393,32 @@ impl Tokenizer {
             .zip(tokenizer.source_ranges.unwrap())
     }
 
+    /// Like [Self::source_tokens], but fail on lexer-reported errors. This
+    /// covers lexer validity only; grammar/semantic validation is separate.
+    pub fn checked_source_tokens(
+        source: &str,
+    ) -> Result<impl Iterator<Item = (Token, std::ops::Range<usize>)>, String> {
+        let mut tokenizer = Self::new_inner(source.to_owned(), true);
+        tokenizer.scan();
+        if let Some(error) = tokenizer.errors.into_iter().next() {
+            return Err(error);
+        }
+        Ok(tokenizer
+            .tokens
+            .into_iter()
+            .zip(tokenizer.source_ranges.unwrap()))
+    }
+
     fn new_inner(source: String, preserve_offsets: bool) -> Self {
         // Strip `/* ... */` block comments before chunked tokenization.
         // The line-by-line scanner can't see across newlines, so the
         // simplest correct treatment is to remove block comments up front
         // while preserving each newline they contained — that keeps later
         // line/column reporting honest.
-        let mut source = if source.contains("/*") {
+        let (mut source, unclosed_comment) = if source.contains("/*") {
             strip_block_comments(&source, preserve_offsets)
         } else {
-            source
+            (source, None)
         };
         if preserve_offsets {
             // Mask the BOM so offsets still address the original bytes.
@@ -432,7 +454,11 @@ impl Tokenizer {
             match_paren_depth: 0,
             location_data_compensations: vec![],
             source_ranges: preserve_offsets.then(Vec::new),
-            errors: Vec::new(),
+            errors: unclosed_comment
+                .filter(|_| preserve_offsets)
+                .map(|at| format!("unterminated block comment at byte {}", at + 1))
+                .into_iter()
+                .collect(),
         };
 
         if !preserve_offsets {

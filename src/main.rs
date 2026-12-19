@@ -18,6 +18,7 @@
 )]
 
 mod cli_project;
+mod mikasa_inspect;
 mod mikasa_verify;
 pub mod transpiler;
 pub mod utils;
@@ -138,6 +139,15 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Mikasa source file (default: project entry or main.mika)"))
             .arg(Arg::new("function").long("function").value_name("NAME")
                 .help("Check only this top-level free function")))
+        .subcommand(ClapCommand::new("inspect")
+            .about("Summarize one Mikasa source file without executing or resolving imports")
+            .arg(Arg::new("input").value_name("FILE").required(true).index(1)
+                .value_parser(clap::value_parser!(path::PathBuf))
+                .help("Explicit local plain-language .mika file"))
+            .arg(Arg::new("function").long("function").value_name("NAME")
+                .help("Report exactly one matching top-level free function"))
+            .arg(Arg::new("format").long("format").value_parser(["text", "json"])
+                .default_value("text").help("Output format")))
         .subcommand(ClapCommand::new("doctor")
             .about("Check the project, Cargo and rustc without changing files"))
         .subcommand(ClapCommand::new("c-lib")
@@ -903,6 +913,16 @@ async fn main() {
             let input = project.input(explicit, "main.mika");
             let selected = args.get_one::<String>("function").map(String::as_str);
             std::process::exit(mikasa_verify::run(&input, selected));
+        }
+        Some(("inspect", args)) => {
+            let input = args
+                .get_one::<path::PathBuf>("input")
+                .expect("required by clap");
+            let selected = args.get_one::<String>("function").map(String::as_str);
+            let json = args
+                .get_one::<String>("format")
+                .is_some_and(|value| value == "json");
+            std::process::exit(mikasa_inspect::run(input, selected, json));
         }
         Some(("c-lib", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
