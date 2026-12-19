@@ -47,6 +47,11 @@
           <a class="button button-primary" href="./docs/install/">Get started <span aria-hidden="true">→</span></a>
           <a class="button button-secondary" href="./docs/">Read the docs</a>
         </div>
+        <a class="hero-benchmark" href="#benchmarks">
+          <strong>4.18 ms</strong>
+          <span>Median compile · 512 functions · Linux x86-64</span>
+          <span class="benchmark-arrow" aria-hidden="true">↓</span>
+        </a>
         <p class="hero-note"><code>.mika</code> source <span aria-hidden="true">/</span> <code>.ast</code> for the Astra VM</p>
       </div>
 
@@ -78,9 +83,27 @@
       </figure>
     </section>
 
+    <section class="shell panel-section benchmark-preview" id="benchmarks" aria-labelledby="bench-title">
+      <div class="benchmark-copy">
+        <p class="eyebrow section-number">01 / Benchmarks</p>
+        <h2 id="bench-title">From source to executable.</h2>
+        <p>Median time to compile a 512-function program into an executable, with arithmetic checks enabled. Measured on Linux x86-64 with an AMD EPYC 9V45. This is compile time, not runtime.</p>
+        <a class="text-link" href="./docs/benchmarks/#checked">See full results and methodology <span class="benchmark-arrow" aria-hidden="true">→</span></a>
+      </div>
+      <figure class="benchmark-figure" data-benchmark-motion>
+        <figcaption>Compile time <span>Median, lower is better</span></figcaption>
+        <ul class="benchmark-rows" role="list">
+          <li class="benchmark-astra" style="--build-ms: 4.18"><span>Astra native</span><strong>4.18 ms</strong><span class="benchmark-track" aria-hidden="true"></span></li>
+          <li class="benchmark-c" style="--build-ms: 57.44"><span>Checked C23</span><strong>57.44 ms</strong><span class="benchmark-track" aria-hidden="true"></span></li>
+          <li class="benchmark-rust" style="--build-ms: 70.55"><span>Rust</span><strong>70.55 ms</strong><span class="benchmark-track" aria-hidden="true"></span></li>
+        </ul>
+        <div class="benchmark-scale" aria-hidden="true"><span>0 ms</span><span>40 ms</span><span>80 ms</span></div>
+      </figure>
+    </section>
+
     <section class="shell panel-section" aria-labelledby="paths-title">
       <div class="section-heading">
-        <p class="eyebrow section-number">01 / Toolchain</p>
+        <p class="eyebrow section-number">02 / Toolchain</p>
         <div>
           <h2 id="paths-title">Choose how it runs.</h2>
           <p>Same language, different tradeoffs. Start in the VM or use the Rust path when you need Rust libraries.</p>
@@ -107,13 +130,6 @@
         </li>
       </ol>
       <a class="text-link" href="./docs/backends/">Compare backend capabilities <span aria-hidden="true">→</span></a>
-    </section>
-
-    <section class="shell panel-section" aria-labelledby="bench-title">
-      <div class="section-heading"><p class="eyebrow section-number">02 / Benchmarks</p>
-        <div><h2 id="bench-title">From source to executable in 4.18 ms.</h2><p>For a 512-function program on Linux x86-64, Astra built the executable in a median of 4.18 ms. Checked C23 took 57.44 ms and Rust took 70.55 ms in the same test. Building quickly and running quickly are different questions.</p>
-        <a class="text-link" href="./docs/benchmarks/">Explore build and runtime results <span aria-hidden="true">→</span></a></div>
-      </div>
     </section>
 
     <section class="shell panel-section" id="examples" aria-labelledby="examples-title">

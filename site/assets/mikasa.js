@@ -37,23 +37,28 @@ if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") 
   }
 }
 
-// The accent travels once through the already-visible contract steps.
-// Skip this optional enhancement when observers are unavailable or motion is reduced.
+// Highlight the static contract steps or benchmark bars on first view.
+// Skip the enhancement when observers are unavailable or motion is reduced.
 if (typeof IntersectionObserver === "function" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-  const flows = document.querySelectorAll("[data-contract-flow]");
-  if (flows.length) {
+  const targets = new Map();
+  for (const section of document.querySelectorAll("[data-contract-flow], [data-benchmark-motion]")) {
+    const target = section.hasAttribute("data-contract-flow") ? section.firstElementChild : section;
+    if (target) targets.set(target, section);
+  }
+
+  if (targets.size) {
     const observer = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
-        if (!isIntersecting) continue;
-        target.parentElement.setAttribute("data-animated", "");
+        const section = targets.get(target);
+        if (!isIntersecting || !section) continue;
+        section.setAttribute("data-animated", "");
+        targets.delete(target);
         observer.unobserve(target);
       }
     }, { threshold: 0.3 });
 
-    for (const flow of flows) {
-      if (flow.firstElementChild) observer.observe(flow.firstElementChild);
-    }
+    for (const target of targets.keys()) observer.observe(target);
   }
 }
