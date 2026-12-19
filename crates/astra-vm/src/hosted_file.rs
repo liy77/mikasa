@@ -22,6 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "jit")]
+#[path = "hosted_file_jit.rs"]
+pub mod jit;
+
 const MAX_BYTES: i64 = 65_536;
 const SOURCE_LIMIT: u64 = 65_536;
 const OUTPUT_LIMIT: u64 = 65_536;
@@ -400,7 +404,7 @@ struct Prepared {
     query: Query,
 }
 
-fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepared> {
+fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)> {
     // This profile uses ordinary format arguments, not source string
     // interpolation. Keep nested interpolation out before the AST parser.
     if text.contains('$') {
@@ -553,11 +557,16 @@ fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepa
         },
     ];
     body.tail = None;
+    program.items.remove(0);
+    Ok((program, query))
+}
+
+fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepared> {
+    let (mut program, query) = prepare_ast(text, profile)?;
     let mut adapter = program::parse_program(ADAPTER);
     if !adapter.errors.is_empty() {
         return Err("invalid internal hosted file adapter".into());
     }
-    program.items.remove(0);
     program.items.append(&mut adapter.items);
     let image = native::compile_hosted_stream(program, target)?;
     Ok(Prepared { image, query })
@@ -724,7 +733,7 @@ fn trace_target(target: native::Target) -> &'static str {
     }
 }
 
-fn source_text(source: &Path) -> Result<String> {
+fn read_source_text(source: &Path) -> Result<String> {
     if source.extension().and_then(|ext| ext.to_str()) != Some("mika") {
         return Err("expected explicit regular .mika source".into());
     }
@@ -742,7 +751,7 @@ fn source_text(source: &Path) -> Result<String> {
 
 pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
     let target = select_target(wsl)?;
-    let prepared = prepare(&source_text(source)?, Profile::File, target)?;
+    let prepared = prepare(&read_source_text(source)?, Profile::File, target)?;
     let Query::File { limit } = prepared.query else {
         return Err(shape());
     };
@@ -776,7 +785,7 @@ fn csv_cell(text: &str, row: usize, column: usize) -> std::result::Result<Vec<u8
 
 pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
     let target = select_target(wsl)?;
-    let prepared = prepare(&source_text(source)?, Profile::Csv, target)?;
+    let prepared = prepare(&read_source_text(source)?, Profile::Csv, target)?;
     let Query::Csv { text, row, column } = prepared.query else {
         return Err(shape());
     };

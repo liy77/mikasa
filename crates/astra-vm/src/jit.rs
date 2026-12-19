@@ -30,6 +30,7 @@ struct Host {
     text: text::Arena,
     docs: json::Documents,
     csv: csv::Tables,
+    hosted_output: Option<(Vec<u8>, usize)>,
 }
 
 impl JitProgram {
@@ -71,6 +72,7 @@ impl JitProgram {
                 text: text::Arena::default(),
                 docs: json::Documents::default(),
                 csv: csv::Tables::default(),
+                hosted_output: None,
             },
         );
         let mut linker = Linker::new(&engine);
@@ -178,7 +180,67 @@ pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), Str
     Ok(())
 }
 
+/// Compile the isolated hosted snapshot guest before invoking the read grant.
+pub(crate) fn execute_hosted_snapshot(
+    program: mikasa_syntax::program::Program,
+    sentinel: &str,
+    output_limit: usize,
+    read: impl FnOnce() -> Result<String, String>,
+) -> Result<Vec<u8>, String> {
+    let checked = native_contract::prepare_jit(program, false)?;
+    let mut guest = JitProgram::compile_checked(&checked)?;
+    let host = guest.store.data_mut();
+    let slot = host
+        .strings
+        .iter_mut()
+        .find(|text| *text == sentinel)
+        .ok_or("hosted JIT snapshot slot missing")?;
+    *slot = read()?;
+    host.hosted_output = Some((Vec::new(), output_limit));
+    guest.execute(5_000_000)?;
+    Ok(guest
+        .store
+        .data_mut()
+        .hosted_output
+        .take()
+        .ok_or("missing hosted JIT output")?
+        .0)
+}
+
 fn emit(mut caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> wasmtime::Result<()> {
+    if let Some((stored, limit)) = caller.data().hosted_output.as_ref() {
+        let remaining = limit.saturating_sub(stored.len());
+        if stream != 1 {
+            wasmtime::bail!("invalid hosted JIT output stream");
+        }
+        let output = match kind {
+            0 => value.to_string(),
+            1 if matches!(value, 0 | 1) => (value == 1).to_string(),
+            2 => {
+                let text = text::get(caller.data(), value)?;
+                if text.len() > remaining {
+                    wasmtime::bail!("hosted JIT output exceeds limit");
+                }
+                let output = text.to_owned();
+                if value < 0 {
+                    text::charge(&mut caller, output.len())?;
+                }
+                output
+            }
+            3 => "()".to_owned(),
+            _ => wasmtime::bail!("invalid hosted JIT output kind"),
+        };
+        if output.len() > remaining {
+            wasmtime::bail!("hosted JIT output exceeds limit");
+        }
+        let (stored, _) = caller
+            .data_mut()
+            .hosted_output
+            .as_mut()
+            .ok_or_else(|| wasmtime::format_err!("missing hosted output buffer"))?;
+        stored.extend_from_slice(output.as_bytes());
+        return Ok(());
+    }
     let out: &mut dyn Write = match stream {
         1 => &mut std::io::stdout(),
         2 => &mut std::io::stderr(),

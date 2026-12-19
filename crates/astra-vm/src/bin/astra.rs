@@ -179,13 +179,24 @@ enum Cmd {
     NativeHostedFile {
         /// Explicit .mika source with named imports from hosted_file.
         file: PathBuf,
-        /// Exactly one regular file read on the launcher host, not by the ELF.
+        /// Exactly one regular file read on the launcher host, not by the guest.
         #[arg(long)]
         allow_read: PathBuf,
         /// Explicitly run the Linux ELF in Ubuntu WSL on Windows x64.
         #[arg(long)]
         wsl: bool,
         /// Report the machine-code route on stderr, without paths or contents.
+        #[arg(long)]
+        trace: bool,
+    },
+    /// Execute the closed hosted file profile as Cranelift machine code (optional JIT).
+    JitHostedFile {
+        /// Explicit .mika source with named imports from hosted_file.
+        file: PathBuf,
+        /// Exactly one regular file read on the host, not by the native guest.
+        #[arg(long)]
+        allow_read: PathBuf,
+        /// Report the execution route on stderr without paths or contents.
         #[arg(long)]
         trace: bool,
     },
@@ -586,6 +597,26 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        #[cfg(feature = "jit")]
+        Cmd::JitHostedFile {
+            file,
+            allow_read,
+            trace,
+        } => match astra_vm::hosted_file::jit::run(&file, &allow_read, trace) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                terminal::error("astra jit-hosted-file", error);
+                ExitCode::FAILURE
+            }
+        },
+        #[cfg(not(feature = "jit"))]
+        Cmd::JitHostedFile { .. } => {
+            terminal::error(
+                "astra jit-hosted-file",
+                "this binary was built without JIT support",
+            );
+            ExitCode::FAILURE
+        }
         Cmd::NativeHostedCsv { file, wsl, trace } => {
             match astra_vm::hosted_file::run_csv(&file, wsl, trace) {
                 Ok(()) => ExitCode::SUCCESS,
