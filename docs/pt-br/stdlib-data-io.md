@@ -8,11 +8,11 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
-| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Não disponível |
+| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Subconjunto testado, sem `as_float` nem `object_keys` |
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Não disponível |
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
-| Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | Ainda não verificado para este retorno |
+| Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Consultas escalares JSON com host · `hosted_json` | Não disponível | Não disponível | Apenas ELF x86-64 do Linux, com host | Não disponível |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
@@ -86,6 +86,16 @@ func main() {
 
 O documento JSON tem limite de 256 KiB e cada ponteiro aceita até 4.096 bytes e 128 segmentos. `object_keys` devolve as chaves ordenadas; `array_len` informa o tamanho de um array. `as_float` não converte inteiros. Para tratar erros, use o código retornado: `json_invalid` é sintaxe, `json_pointer` é ponteiro malformado, `json_index` é índice textual inválido, `json_type` é tipo incompatível, `json_integer_range` é inteiro fora da faixa suportada e `json_limit` é limite excedido.
 
+### JSON tipado no subconjunto JIT
+
+No JIT habilitado, o módulo nomeado `json` aceita `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` e `encode`. Não aceita `as_float`, `object_keys` ou valores `Result`/`Option` genéricos nesse perfil. O `JsonDocument` é opaco, inferido e restrito à execução.
+
+Consuma `decode` e as projeções falíveis com `.unwrap()` imediato ou `match` simples de `Ok` e `Err`. Para `lookup`, use `.unwrap().unwrap()` se souber que o valor existe, ou `match` sem guardas com `Ok(Some(x))`, `Ok(None)` e `Err(e)`. Cada execução retém até 32 documentos e 1 MiB de peso agregado calculado pelo tamanho da entrada, incluindo a cobrança conservadora da raiz em subárvores. Não é uma medida de alocação. A análise e as cópias também consomem as instruções disponíveis para a execução. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
+
+```sh
+cargo test --locked -p astra-vm --features jit --test jit_json_cli
+```
+
 **CSV:** `csv_text.parse` lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. `csv_text.stringify` coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna `Err`, sem devolver registros parciais.
 
 ```mika
@@ -143,7 +153,7 @@ Importe `portable_utf8_to_bytes` e `portable_scalar_slice_bytes` de `portable_da
 A alteração no nativo direto também permite a forma verificada `Result<Vec<int>, int|bool>`, mas não torna disponíveis strings próprias, linhas de CSV aninhadas nem objetos JSON. Use `match` para o resultado na VM comum. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/owned_vector_result.mika).
 
 ```sh
-cargo test --locked -p astra-vm --test owned_vector_result_cli
+cargo test --locked -p astra-vm --features jit --test owned_vector_result_cli
 ```
 
 ### Subconjunto portátil de escalares JSON
