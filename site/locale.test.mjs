@@ -57,6 +57,21 @@ test('both contracts guides embed the exact runnable source examples', () => {
   }
 });
 
+test('both standard library matrices keep direct AOT and JIT separate', () => {
+  for (const locale of ['', 'pt-br/']) {
+    const page = read(new URL(locale + 'libraries/index.html', docs));
+    const matrix = page.match(/<table data-backend-matrix>([\s\S]*?)<\/table>/)?.[1];
+    assert.ok(matrix, locale + ' stdlib matrix');
+    const headings = [...matrix.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map(m => m[1]);
+    assert.equal(headings.length, 5);
+    assert.match(headings[3], /AOT/);
+    assert.match(headings[4], /JIT/);
+    const rows = [...matrix.matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)].map(m => m[0]);
+    assert.ok(rows.length >= 7);
+    for (const row of rows) assert.equal([...row.matchAll(/<td>/g)].length, 4);
+  }
+});
+
 test('both standard library guides embed the exact runnable examples', () => {
   const sources = [
     'stdlib-typed-json.mika',

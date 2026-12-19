@@ -4,12 +4,38 @@
 
 ## Escolha a API pelo backend
 
-| Família de APIs | Mikasa (Rust) | VM do Astra | Nativo direto / JIT |
-| --- | --- | --- | --- |
-| JSON tipado, CSV e texto em memória | Compatível | VM comum | Não disponíveis; CSV nativo de fluxo é separado |
-| Auxiliares de bytes UTF-8 | Importação de fonte Mikasa | Importação de fonte Mikasa | Use o subconjunto portátil documentado; não é uma String nativa geral |
-| Arquivos com limites | Compatível com o sistema de arquivos do host | VM comum; modo de testes com fixtures suportadas | Estas funções não são compatíveis |
-| HTTP com autorização | Não disponível | Só por run-guarded | Não disponível |
+A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um executável gerado via Rust não usa o backend nativo direto do Astra. O JIT executa um subconjunto verificado em Wasm e precisa da opção de build `jit`. Passar em uma rota ou cair na VM não confirma a outra.
+
+| Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
+| --- | --- | --- | --- | --- |
+| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Não disponível |
+| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Não disponível |
+| Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Não disponível |
+| UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
+| Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
+| HTTP com autorização · `http_guarded` | Não disponível | Apenas `astra run-guarded` com a origem autorizada | Não disponível | Não disponível |
+| ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
+
+A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.
+
+### Verifique a compatibilidade na rota que vai usar
+
+- Use o mesmo código-fonte, entradas e saídas esperadas em cada rota solicitada. Inclua entradas inválidas, limites e permissões negadas. Um import incompatível deve ser recusado sem emitir um artefato nem trocar de backend silenciosamente.
+- Para o Rust gerado, confirme que a CLI gerou e compilou o projeto Rust; `mikasa run` pode cair na VM se não encontrar Cargo. A VM explícita é `astra run`. Para o nativo direto, use `astra build --native --target …` e execute o artefato no sistema-alvo. Gerar para outro sistema ou ler o cabeçalho do binário não equivale a executá-lo.
+- Para o JIT, compile ou instale o Astra com `--features jit` e rode `astra jit`. Um teste sem essa opção só confere o diagnóstico de indisponibilidade, não o comportamento do JIT. Consulte o [guia do JIT](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md) para saber o que esse perfil aceita.
+- Os testes do HTTP com autorização usam um servidor de loopback descartável, recusam antes de abrir um socket, aceitam só uma origem aprovada e conferem prazo, limite do corpo e recusa de redirecionamentos. Isso não autoriza requisições remotas. Os testes do provedor verificam a troca local e erros sem registrar chaves privadas, compartilhadas ou derivadas.
+
+Com binários da mesma revisão do checkout, rode os testes direcionados. Ajuste os caminhos dos executáveis; no Windows, inclua .exe. Um teste pode recusar uma rota de propósito: isso confirma a recusa, não a compatibilidade.
+
+```sh
+python tests/stdlib_data_cli.py --mikasa path-to-mikasa --astra path-to-astra
+node scripts/check-text-data.mjs path-to-mikasa path-to-astra
+python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
+cargo test --locked -p astra-vm --test native_heap_cli utf8_validation
+cargo test --locked -p astra-vm --test guarded_http_cli
+cargo test --locked -p astra-vm --features jit --test jit_cli
+python tests/pqc_cli.py --mikasa path-to-mikasa --astra path-to-astra
+```
 
 ## 1. Leia dados tipados e caracteres UTF-8 completos
 

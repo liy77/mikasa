@@ -4,12 +4,38 @@
 
 ## Choose the API for your backend
 
-| API family | Mikasa (Rust) | Astra VM | Direct native / JIT |
-| --- | --- | --- | --- |
-| Typed JSON, buffered CSV and text | Supported | Ordinary VM | Not supported; native stream CSV is separate |
-| UTF-8 byte helpers | Mikasa source import | Mikasa source import | Select the documented portable slice; not a general native String |
-| Bounded filesystem helpers | Supported with host filesystem | Ordinary VM; supported fixtures in test mode | These helpers are not supported |
-| Guarded HTTP | Not supported | Only through run-guarded | Not supported |
+Compatibility is per API and route, not per language name. A Rust-generated executable is not the Astra direct-native backend. The JIT runs a separate checked Wasm subset and requires the `jit` build feature. Success in one route or a silent VM fallback does not certify another.
+
+| API family | Mikasa · generated Rust | Astra · VM | Astra · direct native (AOT) | Astra · JIT |
+| --- | --- | --- | --- | --- |
+| Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | Not supported | Not supported |
+| CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Not supported |
+| Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Not supported |
+| Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
+| Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
+| Guarded HTTP · `http_guarded` | Not supported | Only `astra run-guarded` with an origin grant | Not supported | Not supported |
+| ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
+
+The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.
+
+### Verify compatibility at its actual entry point
+
+- Use the same source, inputs, and expected output on each requested route. Include malformed input and cap/permission failures; unsupported imports must fail before writing an artifact or silently using another backend.
+- For generated Rust, verify the CLI generated and built its Rust project; `mikasa run` can use the VM if Cargo is unavailable. Explicit VM is `astra run`. For direct native, use `astra build --native --target …` and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.
+- For JIT, install or build Astra with `--features jit` and run `astra jit`. Passing without this feature only exercises an unavailable-route diagnostic, not JIT behavior. Use the [JIT guide](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md) for the supported runtime profile.
+- Guarded HTTP tests use a disposable loopback responder, deny before opening a socket, allow only a single approved origin, and verify deadline, body limits and no redirects. The test does not authorize real remote requests. Provider tests exercise local functional agreement and error cases without logging private, shared or derived material.
+
+Use binaries from the same checkout revision for targeted checks. Substitute the actual executable paths (including .exe on Windows). Tests that deliberately refuse a route confirm the rejection, not positive support.
+
+```sh
+python tests/stdlib_data_cli.py --mikasa path-to-mikasa --astra path-to-astra
+node scripts/check-text-data.mjs path-to-mikasa path-to-astra
+python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
+cargo test --locked -p astra-vm --test native_heap_cli utf8_validation
+cargo test --locked -p astra-vm --test guarded_http_cli
+cargo test --locked -p astra-vm --features jit --test jit_cli
+python tests/pqc_cli.py --mikasa path-to-mikasa --astra path-to-astra
+```
 
 ## 1. Read typed data and complete UTF-8 characters
 
