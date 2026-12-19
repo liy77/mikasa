@@ -17,7 +17,8 @@ opaque in annotated functions. Textual inclusion lets the capability checker
 follow direct calls across files. Recognized effects are `io`, `fs`, `net`,
 `process`, `time`, and `env`; declaring one does not make an unknown call
 verifiable or implement the operation in every backend. This is a static
-contract, not a runtime sandbox.
+contract, not a runtime sandbox. Unannotated code is not automatically denied
+effects. Inspect and verify plain source before executing; see the main skill.
 
 ## VM utility libraries
 
@@ -42,7 +43,8 @@ astra test services.mika --time-ms 1700000000000 --file input.txt=input.txt
 Expect the fixture text, `1700000000000`, the in-memory result, and
 `1700000000030`. There is no `result.txt` on the host. A virtual file miss does
 not fall through to disk. Test mode is not an untrusted-code sandbox and does
-not load Rust, Cargo, Wasm, or the MocidaUI host.
+not load Rust, Cargo, Wasm, or the MocidaUI host. Do not extend this claim to
+normal VM runs, Cargo builds or foreign hosts.
 
 ## Rust interoperability
 

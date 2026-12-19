@@ -1,14 +1,11 @@
 ---
 name: astra-native
-description: Build, check, and diagnose standalone native Mikasa executables with Astra. Use for Linux x86-64 ELF, Windows x86-64 PE, checked integer refinements, lexical loans, or native incremental watch. Not for implementing the compiler or general VM apps.
+description: Check or build Mikasa as standalone Linux x86-64 ELF or Windows x86-64 PE using Astra's direct native backend. Use for integer refinements, lexical loans, native source locks or native watch. Not for VM apps, the optional JIT, or compiler internals.
 ---
 
 # Use Astra's direct native backend
 
-Use this backend when the user needs a standalone executable on Linux or Windows
-x86-64. The installed Astra emits machine code without Cargo, rustc, an external
-linker, or an embedded VM. Building Astra itself from source still needs Rust
-and Cargo. Native emission is AOT, not JIT, and the output is not a sandbox.
+The installed Astra emits machine code without Cargo, rustc, an external linker or an embedded VM. Building Astra itself from source still needs Rust. Direct native is AOT, not JIT or a sandbox.
 
 ```sh
 astra check main.mika --native --target linux-x86_64
@@ -17,35 +14,13 @@ astra build main.mika --native --target linux-x86_64 -o app-linux
 astra build main.mika --native --target windows-x86_64 -o app.exe
 ```
 
-Use a fresh output path: native emission refuses to truncate existing files.
-Run each binary on a matching OS and architecture; inspect cross-target output
-separately if you cannot run it. A plain `astra build` creates a VM artifact, not
-an executable. A plain `astra check` selects a different Rust verification path.
-`astra watch` keeps native contract reuse only for its process lifetime. It does
-not write an executable or provide incremental linking.
+Use a fresh output path and run each target on a matching system. Plain `astra build` produces a VM artifact. Plain `astra check` delegates to the fast Mikasa source check; `astra check --no-miri` opts into the generated-Rust Cargo check. Always name `--native` for the direct-native boundary. Watch reuses native checks within the current process only and does not produce an executable.
 
-## Stay within the checked subset
+## Check the actual subset
 
-- Use checked `int` arithmetic, booleans, UTF-8 string literals, direct calls,
-  supported control flow, and text output. Confirm unfamiliar constructs with
-  `astra check --native` instead of assuming VM or Rust support. Native rejects
-  floats, VM file/network/collection utilities and Rust/Cargo/Wasm imports.
-- `IntRange<min,max>` is an inclusive integer refinement; the checker must
-  prove the range at arguments, returns, and writes. Prefer a provable range
-  or repair arithmetic rather than deleting a wanted invariant.
-- `Pure<T>` excludes transitive I/O; `IO<T>` permits it. `#[needs(...)]` is the
-  shared capability annotation. Neither spelling gives native features that
-  codegen lacks.
-- Native `&x` / `&mut x` are block-scoped local loans, not returned heap pointers
-  or Rust lifetimes. Conflicting loans, writes during a shared loan, or escape
-  are rejected. End the block to release a loan. Add a semicolon after the alias
-  declaration before a statement beginning with `*` to separate the expressions.
-- Use `#[config(target_os = "windows")]` for target-only items and
-  `#[config(backend = "native")]` for backend-only items. An explicit
-  `--target` decides these facts before imports resolve, even when cross-building.
+- Use `astra check --native` on the target. VM file, network and collection APIs are not automatically available; neither are floats or Rust/Cargo/Wasm imports. Native has its own supported containers and byte streams. Astra's specialized native mode currently refuses the runtime function contracts and type invariants of ordinary Mikasa/Astra VM.
+- `IntRange<min,max>` is inclusive; establish ranges at calls, returns and writes rather than weakening a requirement. `Pure<T>` and `IO<T>` control checked native effects, not OS permissions.
+- Native `&x` and `&mut x` are local, nonescaping loans. Conflicts are checked through the last reachable use; block exit ends any remaining loan. Add a semicolon after an alias declaration before a new statement beginning with `*`.
+- `#[config(target_os = "windows")]` and `#[config(backend = "native")]` use the chosen target before import resolution. Use `astra lock --target <target>` and `astra build --native --target <target> --locked` when active source inputs must match a lock.
 
-Use [refined-loan.mika](examples/refined-loan.mika) as a minimal positive case;
-checking and compiling it for Linux should print `6` when run. Keep a negative
-case (for example, call `next(11)`) when changing an application's safety
-contract. If a needed feature cannot be expressed in this subset, tell the user
-what prevents direct native emission rather than silently changing backends.
+[refined-loan.mika](examples/refined-loan.mika) prints `6` in a matching native run. Replacing `next(4)` with `next(11)` gives a negative refinement check. If a needed feature is unsupported, say so rather than changing backends silently.

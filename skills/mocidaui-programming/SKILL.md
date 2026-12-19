@@ -1,43 +1,23 @@
 ---
 name: mocidaui-programming
-description: Author and debug MocidaUI .mui views or Mikasa files with App()/view, including declared components, signals, assets, and local or web rendering. Not for generic HTML, plain Mikasa CLI programs, or compiler internals.
+description: Author and verify MocidaUI .mui documents or .mika files with App()/view. Use for widgets, signals, assets, runtime previews and real host interactions. Not for plain Mikasa CLI work or generic web UI.
 ---
 
 # Build a MocidaUI view
 
-Work from the user's existing host and UI file. A `.mui` document, or a
-`.mika` declaring `App()` or a `view`, is a UI entry point rather than an Astra
-native CLI program. `App()` describes the window and chooses a `mainContent`
-view. Keep app behavior in the real host or a separate logic module whenever
-the project already has one. Use [preview.mui](examples/preview.mui) for the
-smallest standalone UI shape.
+Start with the existing app host. A `.mui` file or recognized `App()`/`view` in `.mika` is a UI document, not an Astra native CLI program. `App()` selects the window and its `mainContent`. [preview.mui](examples/preview.mui) is a small standalone example.
 
-| Verification | What it demonstrates |
+| Task | Command and limit |
 | --- | --- |
-| `mikasa check app.mui` | Parser diagnostics, not rendering |
-| `mikasa fmt app.mui --stdout` | Formatting without writing the source |
-| `mikasa run app.mui` | Local dev renderer with `mui-dev` or the app's native host |
-| `mikasa build app.mui` | Generated Rust project under `dist/mui/` for static views; requires a discoverable Mocida Rust workspace |
-| `mikasa build app.mui --release` | Build with the Mocida SDK/runtime and Rust |
-| `mikasa build app.mui --web` | Stage browser package under `dist/<stem>_web/`; requires a built WASM site host |
+| Static syntax check | `mikasa check app.mui`; does not render |
+| Preview formatting | `mikasa fmt app.mui --stdout`; does not save |
+| Run with a compatible host | `mikasa run app.mui`; standalone development uses `mui-dev` (explicit `MUI_DEV_BIN`), host-backed apps may run their declared host |
+| Prepare native UI | `mikasa build app.mui`; uses the declared host path if found, otherwise generates a project under `<output>/mui/` (normally `dist/mui/`), with a discoverable Mocida Rust workspace |
+| Compile native UI | `mikasa build app.mui --release` requests compilation; needs the Rust toolchain and the target Mocida SDK/runtime |
+| Stage for browser | `mikasa build app.mui --web`; uses an existing WASM site host, not proof of a working render |
 
-For a configured renderer use `MUI_DEV_BIN`; for a known Mocida workspace use
-`MOCIDA_RS_DIR`. For a prepared web host, `MUI_WEB_DIR` points to the directory
-containing `mui-dev.js` and `mui_dev.wasm`. If the runtime is unavailable, report
-static/type/template verification only; emitted source or web files are not
-evidence of rendering.
+Use `MOCIDA_RS_DIR` for the Mocida Rust workspace and `MUI_WEB_DIR` for a prepared web host containing `mui-dev.js` and `mui_dev.wasm`. Preserve signal-dependent UI and the real reducer/tick loop; static code generation is not a substitute for a missing host. Plain Mikasa function contracts are not annotations for a `view` or click handler.
 
-- For a `Stack`, `align` controls the cross axis and `justify` the main axis.
-  Do not assume CSS property names and values transfer to MocidaUI. Use
-  `TextArea` for multiline input.
-- Keep signal-dependent UI dynamic; do not replace it with a literal just to
-  make static codegen look right. A host-backed `App() { host: "…" }` may need
-  its actual reducer and tick loop, not a generated static imitation.
-- Verify relative assets under the app's root. `mocida://` logical paths
-  require host registration; use real absolute asset paths when registering in
-  a custom host. Apple system symbol icons need a real fallback on non-Apple
-  renderers.
-- Verify the affected view at the actual window size and trigger the changed
-  interaction. For runtime-sensitive work, check both initial render and
-  state updates; for web packages, verify files and then open a matching real
-  host separately.
+For `Stack`, `align` is cross-axis and `justify` is main-axis. Use `TextArea` for multiline input. Verify relative assets from the app root, register `mocida://` logical assets with absolute paths in a custom host, and supply a fallback for Apple system symbols on non-Apple renderers.
+
+For runtime behavior use the intended host at the affected size, trigger the changed interaction and check the resulting state. If only static checks, generation or packaging ran, report exactly that.

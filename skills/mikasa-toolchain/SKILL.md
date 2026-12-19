@@ -1,54 +1,31 @@
 ---
 name: mikasa-toolchain
-description: Maintain the Mikasa/Astra source repository: change compiler, transpiler, VM, language server, or CLI behavior and verify it with focused tests and benchmarks. Use for source-level toolchain contributions, not for merely writing Mikasa apps or building native user programs.
+description: Contribute to the Mikasa/Astra compiler, transpiler, VM, CLI, editor tooling, or backend. Use for implementation changes and focused regression tests, not for ordinary app or UI development.
 ---
 
 # Maintain the Mikasa toolchain
 
-Work in the user's checkout. Identify the failing entry point, reproduce it
-with a minimal fixture, and find the responsible layer before changing shared
-code. Mikasa is the language; Astra VM, Astra native, and the Rust transpiler
-are distinct backends.
+Use the smallest fixture that reproduces the affected entry point. Check the checkout's `AGENTS.md` when present. Keep Astra VM, direct native, JIT and the Rust transpiler distinct.
 
-| Change | Start in the checkout |
+| Layer | Start here |
 | --- | --- |
-| Shared lexical/AST semantics, config, comptime, capability checks | `crates/mikasa-syntax/` |
-| Rust lowering | `crates/mikasa-parser/` |
-| Rust transpilation CLI, dependency resolution, project output | `src/main.rs`, `src/transpiler/` |
-| Astra CLI, interpreter, artifact, Wasm or direct native | `crates/astra-vm/` |
-| Mikasa editor diagnostics or incremental LSP edits | `crates/mikasa-lsp/` |
-| MocidaUI parsing/lowering | `crates/mui-syntax/`, `crates/mui-codegen/` |
+| Shared syntax, source selection, comptime, effect analysis | `crates/mikasa-syntax/` |
+| Rust lowering and CLI | `crates/mikasa-parser/`, `src/main.rs`, `src/transpiler/` |
+| Astra VM, CLI, bytecode, JIT and direct native | `crates/astra-vm/` |
+| Editor diagnostics | `crates/mikasa-lsp/` |
+| MocidaUI parsing and lowering | `crates/mui-syntax/`, `crates/mui-codegen/` |
 
-Keep target selection before import resolution. Preserve source locations
-when masking inactive source or lowering compile-time expressions. Native
-emission must not gain a Cargo/linker fallback or new unsafe code; do not
-conflate its direct machine output with the optional Wasm bridge. Preserve
-historical aliases, public flags, and compatibility environment settings unless
-their migration is part of the request. Keep generated `dist/` and `target/`
-files out of source changes.
+Preserve locations when masking source, resolve active targets before imports, and retain public command/format compatibility unless migration is in scope. Don't add a Cargo or VM fallback to the direct native path. Keep generated outputs out of source changes.
 
-## Verify at the affected boundary
+## Verify the affected route
 
-These commands assume the repository's submodules are initialized and a Rust
-toolchain is available. Use the smallest relevant suite first:
+With Rust and the repository submodule initialized, use the focused test for the changed behavior and then the actual CLI. Examples:
 
 ```sh
 cargo test --locked -p mikasa-syntax -p mikasa-lsp
-cargo test --locked -p mikasa --test transpiler_config --test transpiler_interop --test transpiler_perf
-cargo test --locked -p astra-vm --test native_contract --test native_codegen --test cli_native
-cargo test --locked -p astra-vm --test config_cli --test capability_cli --test developer_tools_cli --test test_services
+cargo test --locked -p mikasa --test mikasa_verify_cli
+cargo test --locked -p astra-vm --test native_contract --test cli_native
+cargo test --locked -p astra-vm --test test_services
 ```
 
-For Rust-bridge changes, install the toolchain's
-`wasm32-unknown-unknown` target if needed and run `cargo_bridge` / `wasm_runtime`
-as applicable. Do not claim a green cross-runtime test when a test skipped for
-missing tooling. Finish cross-cutting changes with
-`cargo test --locked --workspace --no-fail-fast` and run the actual affected CLI.
-
-For performance changes, compare release builds before/after with identical
-inputs and targets. Separate cold/warm CLI wall time, compiler phases, output
-size and generated runtime. Use interleaved runs, medians/tails, and an output
-or diagnostics equivalence check; never present a microbenchmark as an
-end-to-end speedup. For native checked arithmetic include overflow, zero
-division and `i64::MIN / -1` in parity regressions. No Python is needed for the
-commands above.
+Use `cargo test --locked --workspace --no-fail-fast` for cross-cutting changes. State which cases were skipped. For Rust/Wasm bridge changes, use the `wasm32-unknown-unknown` target where applicable. For benchmarks, compare shipped build modes and equivalent inputs and outputs; separate compiler time, artifact size and runtime. A microbenchmark is not end-to-end evidence.

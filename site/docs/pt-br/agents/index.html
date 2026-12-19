@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Agentes de IA na documentação do Mikasa.">
+  <meta name="description" content="Inspecione Mikasa sem executar o programa e conheça as orientações locais para agentes de IA.">
   <title>Agentes de IA | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/agents/">
   <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
@@ -58,7 +58,7 @@ mikasa verify examples/mikasa/verify_damage.mika --function damage_at --format j
       <p>A <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#setting-up-a-crate">checagem com escopo</a> e as <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#proofs">obrigações em aberto</a> do Rattle inspiraram o fluxo. O Mikasa analisa o código-fonte e verifica um subconjunto mais restrito: não usa o AnTT, não prova o programa inteiro e não tem cache incremental de provas.</p>
       <p>Meça essa consulta com <code>node scripts/check-agent-workflow.mjs</code> na raiz do repositório ou indique o caminho do seu executável Mikasa atualizado. O script conta os bytes UTF-8 do exemplo completo e da resposta de <code>inspect</code> para <code>credit</code>. Também confirma um resultado em aberto e outro verificado sem executar o programa. Os bytes medidos nesses exemplos não são tokens nem uma estimativa de economia universal.</p>
       <p><a href="../contracts/">Mais sobre contratos e verificação</a></p>
-      <h2 id="install-skills">Instale em um projeto</h2><p>Com Node.js 20 ou superior, rode o instalador a partir do repositório. Não é necessário instalar dependências npm. O diretório de trabalho determina o projeto; --global instala para o usuário.</p><p>Para outro projeto, abra a pasta desse projeto e execute o instalador pelo caminho completo. --dest PATH permite definir explicitamente o destino.</p><pre id="agents-command"><code data-lang="shell">git clone https://github.com/liy77/mikasa.git
+      <h2 id="install-skills">Instale em um projeto</h2><p>Com Node.js 20 ou superior, rode o instalador a partir do repositório. Não é necessário instalar dependências npm. Os comandos abaixo instalam no próprio repositório Mikasa; <code>--global</code> instala no diretório do usuário.</p><p>Para outro projeto, abra a pasta dele e execute o instalador pelo caminho do checkout do Mikasa. Use <code>--dest PATH</code> para escolher explicitamente a pasta de destino.</p><pre id="agents-command"><code data-lang="shell">git clone https://github.com/liy77/mikasa.git
 cd mikasa
 node scripts/install-skills.mjs --agent codex</code></pre>
 <pre><code data-lang="shell">node scripts/install-skills.mjs --list
@@ -68,12 +68,12 @@ node scripts/install-skills.mjs --help</code></pre>
       <tbody>
       <tr><th scope="row">Codex</th><td><code>--agent codex</code></td><td><code>.agents/skills/</code></td></tr>
       <tr><th scope="row">Claude Code</th><td><code>--agent claude</code></td><td><code>.claude/skills/</code></td></tr>
-      <tr><th scope="row">Cursor / Agents Window</th><td><code>--agent cursor</code></td><td><code>.cursor/skills/</code></td></tr>
+      <tr><th scope="row">Cursor / Grok Build Agents Window</th><td><code>--agent cursor</code></td><td><code>.cursor/skills/</code></td></tr>
       <tr><th scope="row">Grok Build Terminal UI</th><td><code>--agent grok</code></td><td><code>.grok/skills/</code></td></tr>
       <tr><th scope="row">OpenCode</th><td><code>--agent opencode</code></td><td><code>.opencode/skills/</code></td></tr>
       </tbody>
       </table></div><h2 id="skills">Orientações disponíveis</h2><p>mikasa-programming cobre a linguagem; astra-native explica VM e compilação nativa; mikasa-toolchain cobre ferramentas e testes; mocidaui-programming orienta o uso da interface declarativa.</p>
-<h2 id="use">Use no seu editor</h2><p>Peça ao agente a orientação pelo nome. Por exemplo: “Verifique main.mika para Linux x86-64 e explique quais recursos exigem a VM.” O instalador copia instruções, não instala o SDK nem o renderizador.</p></article>
+<h2 id="use">Use no seu editor</h2><p>Peça ao agente a orientação pelo nome. Por exemplo: “Verifique main.mika para Linux x86-64 e explique quais recursos exigem a VM.” O instalador só copia arquivos locais. O cliente precisa ler essa pasta e pode precisar de uma nova sessão. O instalador não configura sua conta nem instala o SDK ou o renderizador.</p></article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">

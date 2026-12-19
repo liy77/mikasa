@@ -10,15 +10,16 @@ From a cloned Mikasa repository, with Node.js 20 or newer:
 node scripts/install-skills.mjs --agent codex
 ```
 
-Project installation targets the current working directory. To install into
-another project, run the installer by its path from that project's root, or pass
-the full skill directory with `--dest`. No npm install is needed.
+This example installs into the Mikasa checkout itself. For another project,
+change into that project's root and run the installer by its path in the Mikasa
+checkout. Use `--dest` only to choose an explicit skill directory. No npm
+install is needed.
 
 | Agent profile | Project | With `--global` |
 | --- | --- | --- |
 | [Codex](https://learn.chatgpt.com/docs/build-skills) (`codex`) | `.agents/skills` | `~/.agents/skills` |
 | [Claude Code](https://code.claude.com/docs/en/skills) (`claude`) | `.claude/skills` | `~/.claude/skills` |
-| [Cursor / Grok Build Agents Window](https://docs.grok.com/build/agents-window/skills) (`cursor`) | `.cursor/skills` | `~/.cursor/skills` |
+| [Cursor](https://cursor.com/changelog/2-4) or [Grok Build Agents Window](https://docs.grok.com/build/agents-window/skills) (`cursor`) | `.cursor/skills` | `~/.cursor/skills` |
 | [Grok Build Terminal UI](https://docs.grok.com/build/agents-window/skills#where-each-surface-looks-for-skills) (`grok`) | `.grok/skills` | `~/.grok/skills` |
 | [OpenCode](https://opencode.ai/docs/skills) (`opencode`) | `.opencode/skills` | `~/.config/opencode/skills` |
 
@@ -40,9 +41,11 @@ than following them: pass a real directory with `--dest` if your normal path is
 an alias. To upgrade a changed skill, review and move the old copy aside before
 re-running; there is no force-overwrite option.
 
-Start an agent session in the target project (or start a new session to refresh
-its skill list), then ask for the skill by name. In Codex, use e.g.
-`$astra-native`. Other agents use their own skill selector.
+Open the project in a local agent client configured to scan that directory; a
+new session may be needed to discover the files. In Codex, ask for a skill by
+name (for example, `$astra-native`). Other clients use their own mechanism.
+Copying local files does not enable a skill on a cloud account or another
+computer.
 
 | Skill | Use it for |
 | --- | --- |

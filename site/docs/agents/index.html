@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Install repo skills for an AI coding agent.">
+  <meta name="description" content="Inspect Mikasa safely without execution, then install optional local coding-agent skills.">
   <title>AI agents | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/agents/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
@@ -59,7 +59,7 @@
         </ol>
       </nav>
       <p class="eyebrow">AI coding agents</p>
-      <h1 id="agents">Install Mikasa skills</h1>
+      <h1 id="agents">Mikasa for AI agents</h1>
       <p class="lead">Give a compatible coding agent the repo’s language and tooling guidance, so it can choose the right backend and verify its work.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#install-skills">Install</a> <a href="#agent-workflow">Workflow</a> <a href="#skills">Included skills</a> <a href="#use">Use a skill</a></nav>
       <h2 id="agent-workflow">A small, read-only workflow</h2>
@@ -78,13 +78,13 @@ mikasa verify examples/mikasa/verify_damage.mika --function damage_at --format j
 cd mikasa
 node scripts/install-skills.mjs --agent codex</code></pre>
       <button class="copy-button" type="button" hidden data-copy="#agents-command">Copy install commands</button>
-      <p>Use the corresponding agent name for another client. Project installation uses the current working directory; to install into a different project, run the script by its path from that project directory. Use <code>--global</code> with an agent to install to its user-wide location, or <code>--dest PATH</code> to choose a destination explicitly.</p>
+      <p>Use the corresponding agent name for another client. These commands install into the cloned Mikasa repository. For a different project, change to that project directory and run the installer by its path in the Mikasa checkout. Use <code>--global</code> with an agent to install to its user-wide location, or <code>--dest PATH</code> to choose a destination explicitly.</p>
       <div class="table-scroll"><table>
       <thead><tr><th scope="col">Agent</th><th scope="col">Option</th><th scope="col">Project directory</th></tr></thead>
       <tbody>
       <tr><th scope="row">Codex</th><td><code>--agent codex</code></td><td><code>.agents/skills/</code></td></tr>
       <tr><th scope="row">Claude Code</th><td><code>--agent claude</code></td><td><code>.claude/skills/</code></td></tr>
-      <tr><th scope="row">Cursor / Agents Window</th><td><code>--agent cursor</code></td><td><code>.cursor/skills/</code></td></tr>
+      <tr><th scope="row">Cursor / Grok Build Agents Window</th><td><code>--agent cursor</code></td><td><code>.cursor/skills/</code></td></tr>
       <tr><th scope="row">Grok Build Terminal UI</th><td><code>--agent grok</code></td><td><code>.grok/skills/</code></td></tr>
       <tr><th scope="row">OpenCode</th><td><code>--agent opencode</code></td><td><code>.opencode/skills/</code></td></tr>
       </tbody>
@@ -100,7 +100,7 @@ node scripts/install-skills.mjs --help</code></pre>
       </dl>
       <h2 id="use">Put the guidance to work</h2>
       <p>Open the project in your agent and request the relevant skill by name where supported. For example: “Use the Astra native skill. Check <code>main.mika</code> for Linux x86-64 and tell me which features need the VM.”</p>
-      <p>The installer copies guidance files. It does not install Mikasa, Astra, an agent client, or the Mocida renderer. <a href="../install/">Install the Mikasa SDK separately</a> to run checks and builds.</p>
+      <p>The installer only copies local guidance files. Your client must scan that directory and may need a new session. It does not configure an agent account or install Mikasa, Astra or the Mocida renderer. <a href="../install/">Install the Mikasa SDK separately</a> to run checks and builds.</p>
       <p id="copy-status" class="sr-only" role="status"></p>
     </article>
   </main>
