@@ -48,15 +48,55 @@
           <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
           <a href="../../../docs/pt-br/classes/">Classes</a></nav>
     </aside>
-    <article class="prose"><p class="eyebrow">Documentação</p><h1>Recursos avançados</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#defer">Execute a limpeza com defer</a> <a href="#guard">Saia cedo com guard</a> <a href="#drop">Associe a limpeza ao tipo com Drop</a> <a href="#compile">Seleção, constantes e efeitos</a> <a href="#ownership">Empreste dados sem transferir a propriedade</a> <a href="#result">Propague erros com ?</a> <a href="#more">Para explorar</a></nav><h2 id="defer">Execute a limpeza com defer</h2><p>Ao atingir defer, o bloco registra uma ação para a saída do escopo. A última ação registrada é a primeira a executar, inclusive em retornos antecipados. Dentro de um laço, a limpeza ocorre a cada iteração. A VM comum e o transpilador Rust oferecem defer geral; VM verificada, nativo e JIT não.</p><pre><code data-lang="mikasa">func void demo() {
-    defer { println!("outer") }
-    defer { println!("inner") }
-    println!("working")
-    return
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Recursos avançados</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#guard">Saia cedo com guard</a> <a href="#defer">Limpeza com defer</a> <a href="#swift-like">Sintaxe parecida com Swift</a> <a href="#drop">Associe a limpeza ao tipo com Drop</a> <a href="#compile">Seleção, constantes e efeitos</a> <a href="#ownership">Empreste dados sem transferir a propriedade</a> <a href="#result">Propague erros com ?</a> <a href="#more">Para explorar</a></nav>
+      <h2 id="guard">Saia cedo com <code>guard</code></h2>
+      <p>Trate as falhas primeiro para deixar o caminho principal sem indentação extra. Em <code>guard condição else { … }</code>, se a condição for verdadeira, o programa pula o <code>else</code>; se for falsa, executa o bloco. O <code>else</code> é obrigatório e precisa sair do escopo relevante: use <code>return</code> para sair da função, ou <code>break</code>/<code>continue</code> dentro de um laço. Ao contrário de um <code>if</code> comum, o caminho de falha não pode seguir para a próxima instrução. Na VM comum do Astra, um bloco inválido pode dar erro só quando o programa entra nele.</p>
+      <p>Na forma <code>guard let Some(nome) = valor else { return … }</code>, o casamento do padrão deixa <code>nome</code> disponível no escopo ao redor, inclusive na próxima linha. O exemplo escreve <code>Some(…)</code> explicitamente; não copie a forma abreviada de vínculo opcional <code>guard let nome = valor</code> do Swift. Compare <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/#Early-Exit">saída antecipada no Swift</a> e <a href="https://doc.rust-lang.org/reference/statements.html#let-statements"><code>let … else</code> no Rust</a>. O transpilador usa <code>let … else</code> para o padrão e <code>if !condição</code> para a forma booleana; Rust oferece essas construções, mas não uma instrução <code>guard</code> própria.</p>
+      <h3 id="guard-example">Experimente uma quantidade válida e duas falhas</h3>
+      <p>No checkout, rode <code>astra run examples/mikasa/guard-and-defer.mika</code> ou, com Cargo disponível, <code>mikasa run examples/mikasa/guard-and-defer.mika</code>. Se o SDK instalado não rodar o exemplo, use Mikasa e Astra atualizados a partir do <a href="../install/#source">código-fonte</a>.</p>
+      <pre><code data-lang="mikasa" id="guard-demo-source">func int quantity_or_error(raw: Option&lt;i64&gt;) {
+    defer { println!("finish request") }
+    defer { println!("record result") }
+    guard let Some(quantity) = raw else {
+        return -1
+    }
+    guard quantity &gt;= 0 else {
+        return -2
+    }
+    defer { println!("release item") }
+    return quantity
 }
 
-demo()</code></pre>
-<h2 id="guard">Saia cedo com guard</h2><p>Use guard condição else { return ... } para tratar a entrada inválida antes do caminho principal. A limpeza já registrada continua valendo.</p>
+func main() {
+    println!("available: {}", quantity_or_error(Some(5)))
+    println!("missing: {}", quantity_or_error(None))
+    println!("negative: {}", quantity_or_error(Some(-3)))
+}</code></pre>
+      <p><code>Some(5)</code> chega ao caminho principal e retorna <samp>5</samp>; <code>None</code> retorna <samp>-1</samp>; <code>Some(-3)</code> casa com o padrão, mas falha na condição booleana e retorna <samp>-2</samp>. As duas primeiras limpezas rodam nos três caminhos, da mais recente para a mais antiga. Só o sucesso registra <samp>release item</samp>.</p>
+      <p>Use <code>guard</code> quando a falha fizer parte do fluxo normal e você quiser escolher como responder. Use <a href="../contracts/#functions"><code>requires</code></a> para declarar uma regra que o chamador precisa cumprir antes do corpo; uma falha de contrato não é um retorno normal escolhido pelo corpo. O comando <a href="../libraries/#guarded-http"><code>astra run-guarded</code></a> não tem relação com essa sintaxe: é um modo da VM com acesso HTTP restrito e explícito.</p>
+      <h2 id="defer">Execute a limpeza ao sair do escopo com <code>defer</code></h2>
+      <p>Quando a execução chega ao <code>defer</code>, ele registra o bloco no escopo atual. Na saída normal, num retorno antecipado ou numa saída de laço que deixa esse escopo, os blocos registrados rodam em ordem inversa. Um <code>defer</code> depois do retorno não chega a ser registrado. No corpo de um laço, pertence àquela iteração. Não dependa dele se o processo for encerrado à força.</p>
+      <p>O <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/errorhandling/#Specifying-Cleanup-Actions"><code>defer</code> do Swift</a> tem a mesma ideia de limpeza na saída. Em Rust, não há essa instrução: <a href="https://doc.rust-lang.org/reference/destructors.html#drop-scopes">recursos ou guardiões que implementam <code>Drop</code></a> ligam a limpeza à vida do valor. O transpilador Mikasa gera um guardião com uma closure <code>move</code>; não suponha que ele vê uma reatribuição posterior da mesma forma que a VM. Prefira valores constantes ou copiados explicitamente se a limpeza precisa usar o mesmo valor nos dois backends.</p>
+      <p>Os exemplos usam a VM comum ou Rust gerado. O <code>defer</code> geral não está disponível no AOT direto do Astra, no modo verificado (<code>--owned</code>) nem no JIT. O exemplo portátil com <code>return</code> não implica suporte a saídas de laço com rótulo em todos os backends.</p>
+      <h2 id="swift-like">Outras conveniências parecidas com Swift</h2>
+      <h3>Acesse um opcional e use um padrão: <code>?.</code> e <code>??</code></h3>
+      <p><code>item?.quantity</code> produz um valor de campo opcional: sem <code>item</code>, o resultado fica vazio. <code>quantity ?? 0</code> usa o valor presente ou substitui por <code>0</code>. Para campos escalares, separe em duas instruções: <code>item?.quantity ?? 0</code> não é portátil para Rust gerado. Prefira um valor padrão sem efeitos, pois o Rust gerado pode avaliá-lo mesmo quando o opcional tem valor.</p>
+      <pre><code data-lang="mikasa" id="optional-demo-source">struct Item {
+    quantity: i64
+}
+
+func int quantity_or_zero(item: Option&lt;Item&gt;) {
+    quantity = item?.quantity
+    return quantity ?? 0
+}
+
+func main() {
+    println!("available: {}", quantity_or_zero(Some(Item { quantity: 5 })))
+    println!("missing: {}", quantity_or_zero(None))
+}</code></pre>
+      <p>A VM comum e o Rust gerado imprimem <samp>available: 5</samp> e <samp>missing: 0</samp>. O Swift tem <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/optionalchaining/">encadeamento opcional</a> e o <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/basicoperators/#Nil-Coalescing-Operator">operador de valor padrão</a>. Em Rust, use <a href="https://doc.rust-lang.org/std/option/enum.Option.html"><code>Option::map</code>/<code>and_then</code> e <code>unwrap_or</code>/<code>unwrap_or_else</code></a> no lugar desses operadores.</p>
+      <h3>Observe mudanças de propriedade com <code>willSet</code> e <code>didSet</code></h3>
+      <p>Num campo de <code>class</code> com observadores, altere o valor pelo setter gerado. <code>willSet</code> vê <code>newValue</code> antes da atribuição; <code>didSet</code> pode consultar <code>oldValue</code> depois. Teste <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/observers.mika"><code>observers.mika</code></a> pelo transpilador Rust, não pela VM. <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/properties/#Property-Observers">O Swift tem sintaxe de observadores</a>; em Rust, coloque esses ganchos num setter explícito.</p>
 <h2 id="drop">Associe a limpeza ao tipo com Drop</h2><p>Os recursos locais com campos escalares podem ter destrutores no subconjunto verificado. A destruição segue a ordem inversa da criação. Após drop explícito, não use o proprietário novamente.</p><pre><code data-lang="mikasa">struct Resource { id: i64, ready: bool }
 impl Drop for Resource {
     func void drop(&amp;mut self) { println("closing {}", self.id) }

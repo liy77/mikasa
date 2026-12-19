@@ -107,3 +107,24 @@ test('Mikasa examples document the canonical return type before the name', () =>
   };
   for (const root of [docs, new URL('../docs/', import.meta.url), new URL('../examples/', import.meta.url)]) scan(root);
 });
+
+
+test('both advanced guides teach guards and embed the same runnable examples', () => {
+  const files = [
+    ['guard-demo-source', 'guard-and-defer.mika'],
+    ['optional-demo-source', 'optional-default.mika'],
+  ];
+  for (const locale of ['', 'pt-br/']) {
+    const page = read(new URL(locale + 'advanced/index.html', docs));
+    assert.ok(page.indexOf('id="guard"') < page.indexOf('id="defer"'), locale + ' guard comes first');
+    assert.match(page, /href="\.\.\/contracts\/#functions"/);
+    assert.match(page, /href="\.\.\/libraries\/#guarded-http"/);
+    for (const [id, name] of files) {
+      const block = page.match(new RegExp('<code data-lang="mikasa" id="' + id + '">([\\s\\S]*?)<\\/code>'));
+      assert.ok(block, locale + ' missing ' + id);
+      const actual = block[1].replaceAll('\r\n', '\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+      const expected = read(new URL('../examples/mikasa/' + name, import.meta.url)).replaceAll('\r\n', '\n').trimEnd();
+      assert.equal(actual, expected, locale + ' ' + name);
+    }
+  }
+});

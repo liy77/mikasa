@@ -1,0 +1,13 @@
+struct Item {
+    quantity: i64
+}
+
+func int quantity_or_zero(item: Option<Item>) {
+    quantity = item?.quantity
+    return quantity ?? 0
+}
+
+func main() {
+    println!("available: {}", quantity_or_zero(Some(Item { quantity: 5 })))
+    println!("missing: {}", quantity_or_zero(None))
+}
