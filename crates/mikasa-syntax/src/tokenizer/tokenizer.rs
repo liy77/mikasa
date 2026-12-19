@@ -393,20 +393,23 @@ impl Tokenizer {
             .zip(tokenizer.source_ranges.unwrap())
     }
 
-    /// Like [Self::source_tokens], but fail on lexer-reported errors. This
-    /// covers lexer validity only; grammar/semantic validation is separate.
-    pub fn checked_source_tokens(
+    /// Like [Self::source_tokens], with the first lexer error if present.
+    /// Callers retaining delimiters can prefer their byte-accurate diagnostic.
+    pub fn source_tokens_with_error(
         source: &str,
-    ) -> Result<impl Iterator<Item = (Token, std::ops::Range<usize>)>, String> {
+    ) -> (
+        impl Iterator<Item = (Token, std::ops::Range<usize>)>,
+        Option<String>,
+    ) {
         let mut tokenizer = Self::new_inner(source.to_owned(), true);
         tokenizer.scan();
-        if let Some(error) = tokenizer.errors.into_iter().next() {
-            return Err(error);
-        }
-        Ok(tokenizer
-            .tokens
-            .into_iter()
-            .zip(tokenizer.source_ranges.unwrap()))
+        (
+            tokenizer
+                .tokens
+                .into_iter()
+                .zip(tokenizer.source_ranges.unwrap()),
+            tokenizer.errors.into_iter().next(),
+        )
     }
 
     fn new_inner(source: String, preserve_offsets: bool) -> Self {

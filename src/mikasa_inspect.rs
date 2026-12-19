@@ -122,9 +122,8 @@ fn lex(source: &str) -> Result<Lexed, String> {
     let mut visible = Vec::new();
     let mut stack = Vec::new();
     let mut top = [("", 0); 4];
-    for (mut token, range) in Tokenizer::checked_source_tokens(source).map_err(|error| {
-        format!("lexer: {}", safe_text(&error.chars().take(160).collect::<String>()))
-    })? {
+    let (source_tokens, lexer_error) = Tokenizer::source_tokens_with_error(source);
+    for (mut token, range) in source_tokens {
         let text = source.get(range.clone()).unwrap_or("");
         let trivia = matches!(
             token.kind,
@@ -177,10 +176,10 @@ fn lex(source: &str) -> Result<Lexed, String> {
                 K::BraceStart => stack.push("}"),
                 K::BracketStart => stack.push("]"),
                 K::ParametersStart | K::ParenthesesStart => stack.push(")"),
-                K::BraceEnd | K::BracketEnd | K::ParametersEnd | K::ParenthesesEnd => {
-                    if stack.pop() != Some(text) {
-                        return Err(error_at(source, range.start, "mismatched delimiters"));
-                    }
+                K::BraceEnd | K::BracketEnd | K::ParametersEnd | K::ParenthesesEnd
+                    if stack.pop() != Some(text) =>
+                {
+                    return Err(error_at(source, range.start, "mismatched delimiters"));
                 }
                 _ => {}
             }
@@ -202,6 +201,15 @@ fn lex(source: &str) -> Result<Lexed, String> {
     }
     if !stack.is_empty() {
         return Err(error_at(source, source.len(), "unclosed delimiter"));
+    }
+    if let Some(error) = lexer_error {
+        // The legacy message may include character-oriented Origin/Line
+        // details which are not the same as the byte-accurate source ranges.
+        let first_line = error.lines().next().unwrap_or("invalid source");
+        return Err(format!(
+            "lexer: {}",
+            safe_text(&first_line.chars().take(160).collect::<String>())
+        ));
     }
     Ok(Lexed { tokens, visible })
 }
