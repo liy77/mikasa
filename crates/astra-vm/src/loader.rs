@@ -513,6 +513,9 @@ pub fn resolve_guarded_source(path: &Path) -> Result<RunInput, String> {
         } = item
         {
             let module = module.trim_matches(['\'', '"']);
+            if crate::stdlib_pqc::is_module(module) {
+                return Err("pqc is not supported in guarded run".into());
+            }
             match kind {
                 ImportKind::Items(names)
                     if !names.is_empty()
@@ -543,6 +546,9 @@ pub fn resolve_owned_source(path: &Path) -> Result<Resolved, String> {
 }
 
 fn owned_resolved(result: Resolved) -> Result<Resolved, String> {
+    if crate::stdlib_pqc::imports(&result.program.items) {
+        return Err("pqc is not supported in checked ownership mode".into());
+    }
     if !result.rs_imports.is_empty() || !result.wasm_modules.is_empty() {
         return Err("checked ownership does not accept foreign Rust or Wasm imports".into());
     }
@@ -832,6 +838,18 @@ fn collect(
                 }
                 // Don't keep the `import("…")` item — contents are already merged.
                 continue;
+            }
+
+            if crate::stdlib_pqc::is_module(module) {
+                if visited.owned_files.is_some() {
+                    return Err("pqc is not supported in checked ownership mode".into());
+                }
+                if visited.target.backend == "native" {
+                    return Err("pqc is not supported by the direct native or JIT backend".into());
+                }
+                if !crate::stdlib_pqc::supported_import(kind) {
+                    return Err("pqc requires named imports of its supported functions".into());
+                }
             }
 
             if is_stdlib(module) {

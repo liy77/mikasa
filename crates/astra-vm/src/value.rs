@@ -2,6 +2,7 @@
 
 use crate::env::Env;
 pub use crate::stdlib_data::json_checked::JsonDocument;
+pub use crate::stdlib_pqc::PqcValue;
 use mikasa_syntax::expr::Expr;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -43,6 +44,8 @@ pub enum Value {
     },
     /// `|x| body` — with captured environment.
     Closure(Rc<ClosureData>),
+    /// An immutable, opaque runtime handle. Never part of a serialized AST.
+    Pqc(PqcValue),
 }
 
 impl PartialEq for Value {
@@ -94,6 +97,7 @@ impl Value {
             Value::Bool(_) => "bool".into(),
             Value::Str(_) => "str".into(),
             Value::JsonDocument(_) => "JsonDocument".into(),
+            Value::Pqc(pqc) => pqc.type_name().into(),
             Value::Unit => "unit".into(),
             Value::Vec(_) => "vec".into(),
             Value::Tuple(_) => "tuple".into(),
@@ -175,6 +179,7 @@ impl Value {
             Value::Bool(b) => write!(f, "{b}"),
             Value::Str(s) => write!(f, "{s}"),
             Value::JsonDocument(doc) => write!(f, "{doc}"),
+            Value::Pqc(pqc) => write!(f, "{pqc}"),
             Value::Unit => write!(f, "()"),
             Value::Vec(items) => {
                 let id = CompositeId::Vec(Rc::as_ptr(items));

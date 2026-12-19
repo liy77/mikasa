@@ -94,6 +94,14 @@ pub(crate) fn has_invariants(items: &[Item]) -> bool {
     })
 }
 
+/// Reject source-only builtins before an artifact build or replay.
+pub fn check_portable_imports(items: &[Item]) -> Result<(), String> {
+    if crate::stdlib_pqc::imports(items) {
+        return Err(crate::stdlib_pqc::SOURCE_ONLY.into());
+    }
+    Ok(())
+}
+
 /// `true` if the bytes start with a known Astra / legacy Alloy artifact magic.
 pub fn is_bytecode(bytes: &[u8]) -> bool {
     bytes.len() >= 8 && (&bytes[..8] == MAGIC || &bytes[..8] == MAGIC_LEGACY)
@@ -131,6 +139,7 @@ pub fn load(bytes: &[u8]) -> Result<(Program, Vec<WasmModule>), String> {
             bincode::deserialize(rest).map_err(|e| format!("corrupted artifact: {e}"))?;
         (payload.items, payload.wasm)
     };
+    check_portable_imports(&items)?;
     if ver < FMT_VERSION && has_invariants(&items) {
         return Err("type invariant metadata requires Astra bytecode format v5".into());
     }

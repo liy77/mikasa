@@ -25,6 +25,7 @@ pub mod script_args;
 pub mod stdlib;
 mod stdlib_data;
 pub mod stdlib_ext;
+mod stdlib_pqc;
 mod stdlib_text_data;
 pub mod terminal;
 pub mod test_services;

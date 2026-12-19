@@ -936,6 +936,11 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
         }
     };
 
+    if let Err(error) = astra_vm::bytecode::check_portable_imports(&resolved.program.items) {
+        terminal::error("astra build", error);
+        return ExitCode::FAILURE;
+    }
+
     // Embed the Rust libraries as Wasm so the artifact needs neither Cargo
     // nor rustc to run.
     let mut modules = resolved.wasm_modules.clone();

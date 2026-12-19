@@ -460,6 +460,12 @@ impl Interpreter {
     /// Run checked source without turning ordinary dynamic VM values into
     /// owners. The private heap is cleared even when execution fails.
     pub fn run_owned_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        if crate::stdlib_pqc::imports(&prog.items) {
+            return Err(RuntimeError::new(
+                "pqc is not supported in checked ownership mode",
+                mikasa_syntax::ast::Span::default(),
+            ));
+        }
         let checked = crate::native_contract::prepare(prog)
             .map_err(|e| RuntimeError::new(e, mikasa_syntax::ast::Span::default()))?;
         self.owned_vectors = Some(crate::native_ir::vector::host::Heap::default());
@@ -469,6 +475,14 @@ impl Interpreter {
     }
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        if (self.guarded_http.is_some() || self.test_services.is_some())
+            && crate::stdlib_pqc::imports(&prog.items)
+        {
+            return Err(RuntimeError::new(
+                "pqc is not supported in guarded or deterministic test execution",
+                mikasa_syntax::ast::Span::default(),
+            ));
+        }
         if let Some(span) = prog.items.iter().find_map(|item| match item {
             Item::Impl {
                 trait_name: Some(name),
@@ -3051,11 +3065,14 @@ fn named_type_matches(name: &str, v: &Value) -> bool {
         "Result" => matches!(v, Value::Enum { ty, .. } if ty == "Result"),
         "Vec" => matches!(v, Value::Vec(_)),
         "json::JsonDocument" => matches!(v, Value::JsonDocument(_)),
+        "pqc::PrivateKey" | "pqc::PublicKey" | "pqc::SharedSecret" => {
+            matches!(v, Value::Pqc(pqc) if pqc.type_name() == name)
+        }
         "JsonDocument" if matches!(v, Value::JsonDocument(_)) => true,
         other => match v {
             Value::Struct { name, .. } => name == other,
             Value::Enum { ty, .. } => ty == other,
-            Value::JsonDocument(_) => false,
+            Value::JsonDocument(_) | Value::Pqc(_) => false,
             _ => true,
         },
     }

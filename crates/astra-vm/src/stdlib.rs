@@ -36,6 +36,9 @@ pub fn dispatch(
     args: &[Value],
     span: Span,
 ) -> Option<Result<Value, RuntimeError>> {
+    if crate::stdlib_pqc::is_module(module) {
+        return Some(crate::stdlib_pqc::dispatch(name, args, span));
+    }
     // `cstd` is special: its logic lives in `std/cstd.crs` (the single source,
     // shared with cforge) and is merged + interpreted by the loader. Only the
     // native-only `cstd` functions (see `CSTD_NATIVE` in loader) are implemented
@@ -81,6 +84,7 @@ pub(crate) fn dispatch_scoped(
         ))
     };
     let result = match module {
+        "pqc" => Err(blocked()),
         "fs" => scoped_fs(services, name, args, span),
         "kv" => Err(blocked()),
         "time" => (|| {
@@ -245,7 +249,7 @@ pub fn handles(module: &str) -> bool {
     mikasa_syntax::ext::is_stdlib(module)
         || matches!(
             module,
-            "fs" | "time" | "url" | "net" | "ws" | "reflect" | "kv"
+            "fs" | "time" | "url" | "net" | "ws" | "reflect" | "kv" | "pqc"
         )
 }
 
