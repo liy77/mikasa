@@ -88,6 +88,7 @@ func main() {
   <tr><th scope="row">Bounded files · <code>fs</code></th><td>Supported with real host paths</td><td>Ordinary VM; supported virtual cases via <code>astra test</code></td><td>Not supported</td><td>Not supported</td></tr>
   <tr><th scope="row">Guarded HTTP · <code>http_guarded</code></th><td>Restricted <code>mikasa run-guarded-rust</code> only</td><td>Only <code>astra run-guarded</code> with an origin grant</td><td>Not supported</td><td>Feature-enabled <code>mikasa jit-guarded</code> only</td></tr>
   <tr><th scope="row">ML-KEM-768 · <code>pqc</code></th><td>Supported via the provider</td><td>Ordinary source VM only</td><td>Not supported</td><td>Not supported</td></tr>
+<tr><th scope="row">Hosted ML-KEM-768, closed profile</th><td>Not this profile</td><td>Not this profile</td><td>Not this profile</td><td>Explicitly authorized <code>astra jit-pqc</code> only</td></tr>
 </tbody>
 </table></div>
 <p>The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.</p>
@@ -255,6 +256,9 @@ func main() {
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika</code></pre>
+<h3 id="hosted-ml-kem">Hosted ML-KEM-768, closed profile</h3>
+<p>The optional <code>astra jit-pqc</code> profile runs a closed local example with explicit authorization for the ML-KEM-768 provider. Private keys and secrets stay in the host; the example does not read or print those values. The profile does not accept external key or ciphertext bytes, enable <code>pqc</code> in ordinary <code>astra jit</code>, or run under standalone AOT. Use the ordinary VM/Rust API for public bytes and ciphertext interoperability. <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit-pqc.md">Profile restrictions</a>.</p>
+<pre><code data-lang="shell">astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika</code></pre>
 <h2 id="vm-utilities">Astra VM utilities</h2>
       <p>These are small Mikasa APIs, not full command-line reimplementations. They do not shell out or require the corresponding Unix tools. Use them with <code>astra run</code> or a VM artifact, not <code>--native</code>.</p>
       <div class="table-scroll"><table>

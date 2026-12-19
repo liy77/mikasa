@@ -19,6 +19,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
 | HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | Não disponível | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
+| ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil | Somente `astra jit-pqc`, com autorização explícita |
 
 A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.
 
@@ -249,4 +250,12 @@ node -e "require('node:http').createServer((_req, res) => { res.setHeader('Conte
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+```
+
+## ML-KEM-768 hospedado, perfil fechado
+
+O perfil opcional `astra jit-pqc` roda um exemplo local e fechado, com autorização explícita para o provedor ML-KEM-768. As chaves privadas e os segredos ficam no processo host; o exemplo não lê nem imprime esses valores. O perfil não aceita bytes externos de chave pública ou texto cifrado, não habilita `pqc` no `astra jit` comum e não funciona no AOT independente. Para usar os bytes públicos ou o texto cifrado em outro sistema, use a API VM/Rust comum. [Restrições do perfil](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit-pqc.md).
+
+```sh
+astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika
 ```

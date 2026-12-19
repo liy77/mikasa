@@ -19,6 +19,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Not supported | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
+| Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Not this profile | Explicitly authorized `astra jit-pqc` only |
 
 The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.
 
@@ -249,4 +250,12 @@ node -e "require('node:http').createServer((_req, res) => { res.setHeader('Conte
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+```
+
+## Hosted ML-KEM-768, closed profile
+
+The optional `astra jit-pqc` profile runs a closed local example with explicit authorization for the ML-KEM-768 provider. Private keys and secrets stay in the host; the example does not read or print those values. The profile does not accept external key or ciphertext bytes, enable `pqc` in ordinary `astra jit`, or run under standalone AOT. Use the ordinary VM/Rust API for public bytes and ciphertext interoperability. [Profile restrictions](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit-pqc.md).
+
+```sh
+astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika
 ```

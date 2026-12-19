@@ -71,6 +71,7 @@ func main() {
   <tr><th scope="row">Arquivos com limites · <code>fs</code></th><td>Disponível com caminhos reais do host</td><td>VM comum; fixtures virtuais suportadas em <code>astra test</code></td><td>Não disponível</td><td>Não disponível</td></tr>
   <tr><th scope="row">HTTP com autorização · <code>http_guarded</code></th><td>Só <code>mikasa run-guarded-rust</code>, subconjunto restrito</td><td>Apenas <code>astra run-guarded</code> com a origem autorizada</td><td>Não disponível</td><td>Apenas <code>mikasa jit-guarded</code> com <code>jit</code> ativado</td></tr>
   <tr><th scope="row">ML-KEM-768 · <code>pqc</code></th><td>Disponível via provedor</td><td>Apenas VM comum a partir do código-fonte</td><td>Não disponível</td><td>Não disponível</td></tr>
+<tr><th scope="row">ML-KEM-768 hospedado, perfil fechado</th><td>Não se aplica ao perfil</td><td>Não se aplica ao perfil</td><td>Não se aplica ao perfil</td><td>Somente <code>astra jit-pqc</code>, com autorização explícita</td></tr>
 </tbody>
 </table></div>
 <p>A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.</p>
@@ -238,6 +239,9 @@ func main() {
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika</code></pre>
+<h3 id="hosted-ml-kem">ML-KEM-768 hospedado, perfil fechado</h3>
+<p>O perfil opcional <code>astra jit-pqc</code> roda um exemplo local e fechado, com autorização explícita para o provedor ML-KEM-768. As chaves privadas e os segredos ficam no processo host; o exemplo não lê nem imprime esses valores. O perfil não aceita bytes externos de chave pública ou texto cifrado, não habilita <code>pqc</code> no <code>astra jit</code> comum e não funciona no AOT independente. Para usar os bytes públicos ou o texto cifrado em outro sistema, use a API VM/Rust comum. <a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit-pqc.md">Restrições do perfil</a>.</p>
+<pre><code data-lang="shell">astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika</code></pre>
 <h2 id="vm-utilities">Utilitários da VM Astra</h2><p>grep seleciona linhas; awk extrai campos; fd procura nomes; du soma tamanhos lógicos; jq consulta campos e índices JSON. São APIs da VM, não implementações completas dos comandos Unix. Execute o exemplo da raiz do repositório.</p><p>grep_select permite ignorar maiúsculas e inverter a seleção. Em awk, o campo 1 é o primeiro e 0 seleciona a linha inteira. fd_all inclui entradas ocultas. fd e du ignoram links simbólicos. jq aceita índices e expansão como .items[].id; jq_raw decodifica resultados textuais. Nenhum deles executa scripts arbitrários de AWK ou jq.</p><pre><code data-lang="shell">astra run examples/mikasa/astra-utilities.mika</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/tree/main/std">std</a></li></ul></article>
   </main>
   <footer class="site-footer">
