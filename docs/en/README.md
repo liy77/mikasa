@@ -42,4 +42,5 @@ Installation, language, backends, tooling, and benchmark references.
 - [UTF-8 text and small dictionaries](portable-utf8-map.md)
 - [Project commands and configuration](project-cli.md)
 
+- [Workflow for AI agents](agent-workflow.md)
 - [Classes](classes.md)

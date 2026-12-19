@@ -51,5 +51,7 @@ its skill list), then ask for the skill by name. In Codex, use e.g.
 | [`mikasa-toolchain`](mikasa-toolchain/SKILL.md) | Changes to the compiler, CLI, language tooling or backend |
 | [`mocidaui-programming`](mocidaui-programming/SKILL.md) | Declarative views, host/runtime choices, and UI verification |
 
+For a narrow, read-only repair loop, start with the [agent workflow](../docs/en/agent-workflow.md) / [fluxo para agentes](../docs/pt-br/agent-workflow.md).
+
 For installer checks run `node --test scripts/test-install-skills.mjs`. The test
 suite installs only into temporary directories.

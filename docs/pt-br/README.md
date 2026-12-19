@@ -42,4 +42,5 @@ Guias de instalação, ferramentas, linguagem e backends.
 - [Texto UTF-8 e pequenos dicionários](portable-utf8-map.md)
 - [Comandos e configuração de projeto](project-cli.md)
 
+- [Fluxo de trabalho para agentes](agent-workflow.md)
 - [Classes](classes.md)
