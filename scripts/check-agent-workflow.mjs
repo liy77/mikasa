@@ -1,7 +1,7 @@
 // Reproduce the documented bounded agent workflow without executing Mikasa.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ const tool = binary.includes('/') || binary.includes('\\') || isAbsolute(binary)
   : binary;
 const root = fileURLToPath(new URL('../', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'mikasa-agent-workflow-'));
+const draft = join(temp, 'repair_demo.mika');
 
 function call(args, status) {
   const out = spawnSync(tool, args, {
@@ -43,7 +44,6 @@ try {
   const original = readFileSync(join(root, example));
   const broken = original.toString('utf8').replace(' && divisor > 0', '');
   assert.notEqual(broken, original.toString('utf8'));
-  const draft = join(temp, 'repair_demo.mika');
   writeFileSync(draft, broken, 'utf8');
 
   const scan = file => ['verify', file, '--function', 'damage_at', '--format', 'json'];
@@ -77,5 +77,6 @@ try {
     },
   }, null, 2));
 } finally {
-  rmSync(temp, { recursive: true, force: true });
+  try { unlinkSync(draft); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  rmdirSync(temp);
 }
