@@ -12,7 +12,7 @@ use std::rc::Rc;
 pub fn handles(module: &str) -> bool {
     matches!(
         module,
-        "crypto" | "json" | "http" | "zlib_bytes" | "csv_text"
+        "crypto" | "json" | "http" | "zlib_bytes" | "csv_text" | "text_data"
     )
 }
 
@@ -29,6 +29,7 @@ pub fn dispatch(
         }
         "csv_text" => crate::stdlib_data::csv(name, args, span),
         "http" => http(name, args, span),
+        "text_data" => crate::stdlib_text_data::dispatch(name, args, span),
         "zlib_bytes" => zlib_bytes(name, args, span),
         _ => return None,
     };

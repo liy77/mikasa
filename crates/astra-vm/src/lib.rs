@@ -24,8 +24,11 @@ pub mod script_args;
 pub mod stdlib;
 mod stdlib_data;
 pub mod stdlib_ext;
+mod stdlib_text_data;
 pub mod terminal;
 pub mod test_services;
+#[path = "../../../std/text_data.rs"]
+mod text_data;
 pub mod value;
 pub mod wasm;
 pub mod watch;

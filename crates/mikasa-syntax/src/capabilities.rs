@@ -537,7 +537,12 @@ fn imported(module: &str, name: &str) -> Option<u8> {
             | "hmac_sha256",
         )
         | ("url", "encode" | "encode_component" | "decode" | "join" | "query2")
-        | ("csv_text", "parse" | "stringify") => Some(0),
+        | ("csv_text", "parse" | "stringify")
+        | (
+            "text_data",
+            "scalar_count" | "scalar_slice" | "utf8_to_bytes" | "utf8_from_bytes"
+            | "stable_unique_ints",
+        ) => Some(0),
         _ => None,
     }
 }

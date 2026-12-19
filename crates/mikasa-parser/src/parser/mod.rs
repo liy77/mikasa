@@ -31,6 +31,7 @@ const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
 const WS_SOURCE: &str = include_str!("../../../../std/ws.mika");
 const REFLECT_SOURCE: &str = include_str!("../../../../std/reflect.mika");
+const TEXT_DATA_NATIVE: &str = include_str!("../../../../std/text_data.rs");
 const ZLIB_BYTES_NATIVE: &str = include_str!("../../../../std/zlib_bytes.rs");
 mod async_sugar;
 mod autoborrow;
@@ -5499,6 +5500,7 @@ impl Parser {
                 | "ws"
                 | "reflect"
                 | "kv"
+                | "text_data"
                 | "zlib_bytes"
                 | "csv_text"
         )
@@ -5513,6 +5515,7 @@ impl Parser {
             "json" => Some((JSON_SOURCE, CHECKED_JSON)),
             "csv_text" => Some(("", CSV_TEXT)),
             "kv" => Some(("", KV_NATIVE)),
+            "text_data" => Some(("", TEXT_DATA_NATIVE)),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),
             "time" => Some((TIME_SOURCE, "")),
