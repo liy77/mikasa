@@ -12,6 +12,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Not supported |
 | Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Not supported |
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
+| Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | This return type not yet verified |
 | Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
@@ -121,7 +122,7 @@ mikasa run examples/mikasa/stdlib-csv.mika
 
 ### Portable data checks, not the full buffered APIs
 
-The `portable_data` module checks immutable text and returns `Result<int,int>`. Inputs are already UTF-8 text; this is not a raw UTF-8 byte validator. The functions do not allocate rows, new strings or files. Use them where a count or a validation result is enough; keep `json`, `csv_text`, `text_data` and `fs` for richer values on the backends that provide them.
+The count and validation helpers in `portable_data` take UTF-8 text and return `Result<int,int>`. They do not validate arbitrary byte buffers or allocate CSV fields, files, or new strings. Use them for counting or validation; keep `json`, `csv_text`, `text_data` and `fs` for richer values on the backends that provide them.
 
 - `portable_scalar_count(text)` counts Unicode scalar values, not bytes or grapheme clusters. `Err(-1)` means the input exceeded 65,536 UTF-8 bytes.
 - `portable_csv_row_count(text)` validates the buffered CSV grammar and counts records, without returning their fields. `Err(-1)` means the 256 KiB, 4,096-record or 16,384-field bound was exceeded. Other errors report the zero-based UTF-8 byte offset, including EOF for an unclosed quote.
@@ -130,6 +131,16 @@ The `portable_data` module checks immutable text and returns `Result<int,int>`. 
 The x86-64 Windows PE and the x86-64 Linux ELF (Ubuntu on WSL) were executed and matched the reference output.
 
 Use `from portable_data` with explicit names in ordinary programs. For locked AOT builds or to serialize an owned artifact, copy `std/portable_data.mika` into the project and use `import("portable_data.mika")` so the source is recorded. The feature-enabled Windows JIT also executed the same output with the named import.
+
+### Portable UTF-8 byte extraction
+
+Import `portable_utf8_to_bytes` and `portable_scalar_slice_bytes` from `portable_data`. Both return `Result<Vec<int>,int>`: each integer from 0 to 255 represents a byte. The first returns all bytes; the second takes a half-open Unicode scalar range `[start, end)`, not byte or grapheme indices. Inputs over 65,536 UTF-8 bytes return `Err(-1)`; invalid ranges return `Err(-2)`. A valid empty range returns `Ok([])`.
+
+Direct AOT now also accepts the checked `Result<Vec<int>, int|bool>` shape; it does not add owned strings, nested CSV rows or JSON objects. Use an explicit `match` for the result in the ordinary VM. [Executed fixture](https://github.com/liy77/mikasa/blob/main/tests/fixtures/owned_vector_result.mika).
+
+```sh
+cargo test --locked -p astra-vm --test owned_vector_result_cli
+```
 
 ### Portable JSON scalar slice
 

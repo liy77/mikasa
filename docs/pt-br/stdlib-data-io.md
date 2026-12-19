@@ -12,6 +12,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Não disponível |
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Não disponível |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
+| Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | Ainda não verificado para este retorno |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
@@ -121,7 +122,7 @@ mikasa run examples/mikasa/stdlib-csv.mika
 
 ### Checagens de dados portáteis, sem APIs completas em memória
 
-O módulo `portable_data` confere texto imutável e devolve `Result<int,int>`. A entrada já é um texto UTF-8; o módulo não valida vetores de bytes brutos. As funções não constroem registros, strings novas ou arquivos. Use quando uma contagem ou o resultado da validação for suficiente. Para obter valores completos, continue usando `json`, `csv_text`, `text_data` e `fs` nas rotas que oferecem essas APIs.
+Os auxiliares de contagem e validação em `portable_data` recebem texto UTF-8 e retornam `Result<int,int>`. Não validam um buffer de bytes arbitrário nem alocam campos de CSV, arquivos ou novas strings. Use essas funções quando bastar contar ou validar; mantenha `json`, `csv_text`, `text_data` e `fs` quando precisar dos valores completos nas rotas disponíveis.
 
 - `portable_scalar_count(text)` conta valores escalares Unicode, não bytes nem grafemas. `Err(-1)` significa que o texto passou de 65.536 bytes UTF-8.
 - `portable_csv_row_count(text)` valida as regras do CSV em memória e conta os registros, sem devolver seus campos. `Err(-1)` indica um dos limites: 256 KiB, 4.096 registros ou 16.384 campos. Outros erros indicam o deslocamento em bytes UTF-8 a partir de zero, inclusive o fim da entrada quando faltam aspas de fechamento.
@@ -130,6 +131,16 @@ O módulo `portable_data` confere texto imutável e devolve `Result<int,int>`. A
 O PE para Windows x86-64 e o ELF para Linux x86-64 (Ubuntu no WSL) executaram e bateram com a saída de referência.
 
 Use `from portable_data` com os nomes explícitos em programas comuns. Para builds AOT com lock e para gravar artefatos de ownership, copie `std/portable_data.mika` para o projeto e use `import("portable_data.mika")`; assim o arquivo entra no conjunto de fontes registradas. O JIT ativado no Windows também executou a mesma saída com o import nomeado.
+
+### Conversão portátil para bytes UTF-8
+
+Importe `portable_utf8_to_bytes` e `portable_scalar_slice_bytes` de `portable_data`. As duas funções retornam `Result<Vec<int>,int>`: cada inteiro de 0 a 255 representa um byte. A primeira retorna todos os bytes; a segunda recebe um intervalo de escalares Unicode `[início, fim)`, não bytes nem grafemas. Entrada acima de 65.536 bytes UTF-8 retorna `Err(-1)`; intervalo inválido retorna `Err(-2)`. Um intervalo vazio válido retorna `Ok([])`.
+
+A alteração no nativo direto também permite a forma verificada `Result<Vec<int>, int|bool>`, mas não torna disponíveis strings próprias, linhas de CSV aninhadas nem objetos JSON. Use `match` para o resultado na VM comum. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/owned_vector_result.mika).
+
+```sh
+cargo test --locked -p astra-vm --test owned_vector_result_cli
+```
 
 ### Subconjunto portátil de escalares JSON
 
