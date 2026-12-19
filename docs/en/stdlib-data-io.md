@@ -18,7 +18,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Hosted scalar JSON lookups · `hosted_json` | Not available | Not available | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not available |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
-| Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
+| Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Feature-enabled `astra jit-hosted-file` only |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Windows PE and Linux ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
 | Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Windows PE and Linux ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
@@ -248,6 +248,13 @@ The separate `astra native-hosted-file` profile reads one regular file chosen by
 
 ```sh
 astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --trace
+```
+
+With the `jit` feature, `astra jit-hosted-file` runs the same closed profile as Cranelift machine code. The host checks and compiles the source before reading its one granted path. The guest receives fixed UTF-8 bytes for that invocation and cannot open more files, list or write. Output is capped at 64 KiB and released only on success. It does not use the VM or WSL, extend ordinary JIT filesystems, or provide an OS sandbox.
+
+```sh
+astra jit-hosted-file tests/fixtures/hosted_file_main.mika --allow-read examples/mikasa/portable-fs-a.txt --trace
+cargo test --locked -p astra-vm --features jit --test jit_hosted_file_cli
 ```
 
 ## 3. Make an HTTP request only with an explicit grant

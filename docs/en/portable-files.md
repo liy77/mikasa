@@ -31,3 +31,24 @@ From the repository root, run:
 The sample lists a.txt before z.txt, reports both bounds, and replaces the virtual z.txt with replacement. The fixture files on disk are unchanged. Do not run the mutation in a real directory unless you intend to replace the file. The companion integration test exercises both real backends in disposable directories:
 
     python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
+
+## Explicitly granted read-only JIT profile
+
+The ordinary JIT still does not dispatch the `fs` functions above. With an
+Astra binary built with the optional `jit` feature on Windows or Linux x86-64,
+the separate closed `hosted_file` profile accepts exactly one host-selected
+regular UTF-8 file:
+
+```sh
+astra jit-hosted-file tests/fixtures/hosted_file_main.mika --allow-read examples/mikasa/portable-fs-a.txt --trace
+```
+
+The launcher checks the source and compiles it to native Cranelift machine
+code before reading the granted file. The source supplies a literal cap
+from 0 to 65,536 bytes, never a path. The guest receives one invocation-local
+snapshot and can count bytes/scalars, inspect indexed bytes or compare a
+literal. It cannot open another file, list directories, write, or run other
+programs. The UTF-8, size, and regular-file checks and numeric errors match the
+native hosted file profile. Output is capped at 64 KiB and released only
+after successful execution. No interpreter fallback or file contents in the
+trace; this is not a general OS sandbox.

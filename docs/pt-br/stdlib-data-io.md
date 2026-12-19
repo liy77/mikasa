@@ -18,7 +18,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Consultas escalares JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
-| Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível nesse perfil |
+| Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
 | HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | PE Windows ou ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
 | ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | PE Windows ou ELF Linux x86-64; `native-hosted-pqc` com autorização | Somente `astra jit-pqc`, com autorização explícita |
@@ -248,6 +248,13 @@ A chamada `hosted_file.read_text_limit` recebe um limite literal de até 65.536 
 
 ```sh
 astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --trace
+```
+
+Com o recurso `jit`, `astra jit-hosted-file` executa o mesmo subconjunto fechado em código de máquina gerado por Cranelift. O host confere e compila a fonte antes de ler o único caminho autorizado. O programa recebe um conjunto fixo de bytes UTF-8 para a execução; não pode abrir outros arquivos, listar ou escrever. A saída tem limite de 64 KiB e só é entregue após sucesso. Não usa VM ou WSL, não amplia o `fs` do JIT comum e não é uma sandbox.
+
+```sh
+astra jit-hosted-file tests/fixtures/hosted_file_main.mika --allow-read examples/mikasa/portable-fs-a.txt --trace
+cargo test --locked -p astra-vm --features jit --test jit_hosted_file_cli
 ```
 
 ## 3. Autorize explicitamente a origem da requisição HTTP

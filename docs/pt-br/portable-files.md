@@ -31,3 +31,13 @@ A partir da raiz do repositório:
 O exemplo lista a.txt antes de z.txt, informa os dois limites rejeitados e substitui z.txt pelo texto replacement no ambiente virtual. Não altera as fontes dos arquivos de teste no disco. Não rode a mutação num diretório real se não quiser substituir o arquivo. O teste de integração roda os dois backends reais em diretórios descartáveis:
 
     python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
+
+## Perfil JIT de leitura com autorização explícita
+
+Com o recurso `jit`, `astra jit-hosted-file` executa o mesmo subconjunto fechado em código de máquina gerado por Cranelift. O host confere e compila a fonte antes de ler o único caminho autorizado. O programa recebe um conjunto fixo de bytes UTF-8 para a execução; não pode abrir outros arquivos, listar ou escrever. A saída tem limite de 64 KiB e só é entregue após sucesso. Não usa VM ou WSL, não amplia o `fs` do JIT comum e não é uma sandbox.
+
+```sh
+astra jit-hosted-file tests/fixtures/hosted_file_main.mika --allow-read examples/mikasa/portable-fs-a.txt --trace
+```
+
+O limite fica no código como um literal de 0 a 65.536 bytes; o convidado não fornece caminho. Os códigos de erro são os mesmos do perfil nativo hospedado. O log identifica o caminho de execução sem imprimir o conteúdo do arquivo.
