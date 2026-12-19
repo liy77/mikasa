@@ -1,0 +1,89 @@
+import { portable_utf8_to_bytes, portable_scalar_slice_bytes } from portable_data
+
+func Result<Vec<int>,int> make(n: int) {
+    if n < 0 { return Err(n) }
+    if n == 0 { return Ok([]) }
+    data: Vec<int> = [n]
+    return Ok(data)
+}
+
+func Result<Vec<int>,int> add_item(n: int) {
+    mut data = make(n)?;
+    data.push(99)
+    return Ok(data)
+}
+
+func Result<int,int> first(n: int) {
+    data = make(n)?;
+    if data.len() == 0 { return Ok(0) }
+    return Ok(data[0])
+}
+
+func Result<Vec<int>,int> widen(n: int) {
+    value = first(n)?;
+    return Ok([value])
+}
+
+func Result<Vec<int>,bool> bool_error(ok: bool) {
+    if ok { return Ok([4]) }
+    return Err(false)
+}
+
+func void show_slice(text: &str, start: int, end: int) {
+    match portable_scalar_slice_bytes(text,start,end) {
+        Ok(bytes) => {
+            if bytes.len() == 0 { println("slice empty") }
+            else { println("slice {} {} {}", bytes.len(), bytes[0], bytes[bytes.len() - 1]) }
+        },
+        Err(code) => println("slice error {}", code),
+    }
+}
+
+func main() {
+    owner = make(0)
+    moved = owner
+    match moved {
+        Ok(data) => println("empty {}", data.len()),
+        Err(code) => println("unexpected {}", code),
+    }
+    match add_item(2) {
+        Ok(data) => println("move {} {} {}", data.len(), data[0], data[1]),
+        Err(code) => println("unexpected {}", code),
+    }
+    match add_item(-8) {
+        Ok(_) => println("unexpected"),
+        Err(code) => println("vector error {}", code),
+    }
+    match first(-9) {
+        Ok(_) => println("unexpected"),
+        Err(code) => println("scalar error {}", code),
+    }
+    match widen(-10) {
+        Ok(_) => println("unexpected"),
+        Err(code) => println("widen error {}", code),
+    }
+    match widen(6) {
+        Ok(data) => println("widen {}", data[0]),
+        Err(code) => println("unexpected {}", code),
+    }
+    match bool_error(false) {
+        Ok(_) => println("unexpected"),
+        Err(flag) => println("flag {}", flag),
+    }
+    match portable_utf8_to_bytes("é\0🦜") {
+        Ok(bytes) => println("utf8 {} {} {}", bytes.len(), bytes[2], bytes[6]),
+        Err(code) => println("unexpected {}", code),
+    }
+    show_slice("é\0🦜é",2,3)
+    show_slice("é\0🦜é",5,5)
+    show_slice("é\0🦜é",6,6)
+
+    // Repeated discarded owners must not exhaust the native arena.
+    for n in 1..17000 {
+        match make(n) {
+            Ok(_) => {},
+            Err(_) => println("unexpected"),
+        };
+    }
+    println("reclaimed")
+}

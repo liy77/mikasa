@@ -188,3 +188,18 @@ fn portable_data_named_module_yields_the_same_rust_results() {
         include_str!("fixtures/portable_data.expected").replace("\r\n", "\n")
     );
 }
+
+#[test]
+fn owned_vector_result_and_portable_utf8_match_checked_native() {
+    let (_, output) = transpile_and_run(
+        include_str!("fixtures/owned_vector_result.mika"),
+        "owned-vector-result",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        include_str!("fixtures/owned_vector_result.expected").replace("\r\n", "\n")
+    );
+}

@@ -1,5 +1,7 @@
-//! Result's checked source ABI is a private owned pair [discriminant, payload].
-//! Keep the full i64 lane; no sentinels, truncation, or host-side error flag.
+//! Scalar Results keep their private pair [tag, payload] and its full i64 lane.
+//! An owning Vec<int> success instead uses a private nested owner: Ok is
+//! [[0], moved_value] and Err is [[1, error]]. No handle masquerades as an
+//! integer, no absent payload is read, and extraction removes the only owner.
 //! Lower `?` to a normal Return *before* either ownership pass inserts drops.
 use super::{
     error, AssignOp, BinOp, Block, Check, Expr, ExprKind as E, Item, Literal, Pattern, Program,
@@ -8,10 +10,42 @@ use super::{
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Pair {
-    ok_bool: bool,
-    err_bool: bool,
+enum Lane {
+    Int,
+    Bool,
+    IntVector,
 }
+
+impl Lane {
+    fn ty(self) -> Type {
+        match self {
+            Self::Int => Type::Int,
+            Self::Bool => Type::Bool,
+            Self::IntVector => Type::Vec(Box::new(Type::Int)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Pair {
+    ok: Lane,
+    err: Lane,
+}
+
+impl Pair {
+    fn owns_payload(self) -> bool {
+        self.ok == Lane::IntVector
+    }
+
+    fn storage_type(self) -> Type {
+        if self.owns_payload() {
+            Type::Vec(Box::new(Lane::IntVector.ty()))
+        } else {
+            Lane::IntVector.ty()
+        }
+    }
+}
+
 fn pair(t: Option<&Type>, span: Span) -> Check<Option<Pair>> {
     let Some(Type::Named(n, _)) = t else {
         return Ok(None);
@@ -20,20 +54,26 @@ fn pair(t: Option<&Type>, span: Span) -> Check<Option<Pair>> {
     let Some(args) = n.strip_prefix("Result<").and_then(|s| s.strip_suffix('>')) else {
         return Ok(None);
     };
-    let fail = || error(span, "checked Result requires Result<int|bool, int|bool>");
+    let fail = || {
+        error(
+            span,
+            "checked Result requires Result<int|bool|Vec<int>, int|bool>",
+        )
+    };
     let (a, b) = args.split_once(',').ok_or_else(fail)?;
-    let lane = |s| match s {
-        "i64" | "int" => Ok(false),
-        "bool" => Ok(true),
+    let scalar = |s| match s {
+        "i64" | "int" => Ok(Lane::Int),
+        "bool" => Ok(Lane::Bool),
         _ => Err(fail()),
     };
+    let ok = match a {
+        "Vec<int>" | "Vec<i64>" => Lane::IntVector,
+        _ => scalar(a)?,
+    };
     Ok(Some(Pair {
-        ok_bool: lane(a)?,
-        err_bool: lane(b)?,
+        ok,
+        err: scalar(b)?,
     }))
-}
-fn vec_ty() -> Type {
-    Type::Vec(Box::new(Type::Int))
 }
 fn ident(s: &str, at: Span) -> Expr {
     Expr::new(E::Ident(s.into()), at)
@@ -51,13 +91,43 @@ fn bind(s: &str, t: Type, v: Expr, at: Span) -> Stmt {
     }
 }
 fn index(s: &str, i: i64, at: Span) -> Expr {
+    index_expr(ident(s, at), i, at)
+}
+fn index_expr(base: Expr, i: i64, at: Span) -> Expr {
     Expr::new(
         E::Index {
-            base: Box::new(ident(s, at)),
+            base: Box::new(base),
             index: Box::new(int(i, at)),
         },
         at,
     )
+}
+fn method(base: Expr, name: &str, at: Span) -> Expr {
+    let member = Expr::new(
+        E::Member {
+            base: Box::new(base),
+            field: name.into(),
+            optional: false,
+        },
+        at,
+    );
+    Expr::new(
+        E::Call {
+            callee: Box::new(member),
+            args: Vec::new(),
+            turbofish: None,
+        },
+        at,
+    )
+}
+fn storage_bind(s: &str, pair: Pair, value: Expr, at: Span, take: bool) -> Stmt {
+    Stmt::Let {
+        name: s.into(),
+        ty: Some(pair.storage_type()),
+        value: Some(value),
+        mutable: take && pair.owns_payload(),
+        span: at,
+    }
 }
 fn truth(x: Expr, at: Span) -> Expr {
     Expr::new(
@@ -69,9 +139,26 @@ fn truth(x: Expr, at: Span) -> Expr {
         at,
     )
 }
-fn payload(s: &str, b: bool, at: Span) -> Expr {
-    let v = index(s, 1, at);
-    if b {
+fn tag(s: &str, pair: Pair, at: Span) -> Expr {
+    let tag = index(s, 0, at);
+    if pair.owns_payload() {
+        index_expr(tag, 0, at)
+    } else {
+        tag
+    }
+}
+fn payload(s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
+    if lane == Lane::IntVector {
+        // Only generated Ok branches can extract the child. Removing it
+        // transfers ownership; recursive drop now sees just the header.
+        return method(method(ident(s, at), "pop", at), "unwrap", at);
+    }
+    let v = if pair.owns_payload() {
+        index_expr(index(s, 0, at), 1, at)
+    } else {
+        index(s, 1, at)
+    };
+    if lane == Lane::Bool {
         truth(v, at)
     } else {
         v
@@ -150,9 +237,9 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
         } = item
         {
             let result = sigs.get(name).copied();
-            if result.is_some() {
+            if let Some(pair) = result {
                 *name = hidden(name);
-                *return_type = Some(vec_ty())
+                *return_type = Some(pair.storage_type())
             }
             let mut l = Lower {
                 sigs: &sigs,
@@ -192,10 +279,15 @@ impl Lower<'_> {
             for scope in self.locals.iter().rev() {
                 if let Some((s, p)) = scope.get(n) {
                     // Scalar Results are Copy, unlike their private storage.
-                    *e = Expr::new(
-                        E::Array(vec![index(s, 0, e.span), index(s, 1, e.span)]),
-                        e.span,
-                    );
+                    // An owning Result must move the entire private owner.
+                    *e = if p.owns_payload() {
+                        ident(s, e.span)
+                    } else {
+                        Expr::new(
+                            E::Array(vec![index(s, 0, e.span), index(s, 1, e.span)]),
+                            e.span,
+                        )
+                    };
                     return Some(*p);
                 }
             }
@@ -213,7 +305,7 @@ impl Lower<'_> {
         if let Some(q) = self.value(&mut e) {
             return if p == q {
                 let slot = self.temp();
-                out.push(bind(&slot, vec_ty(), e, at));
+                out.push(storage_bind(&slot, p, e, at, false));
                 Ok(ident(&slot, at))
             } else {
                 Err(error(at, "Result type mismatch"))
@@ -235,12 +327,16 @@ impl Lower<'_> {
         if args.len() != 1 {
             return Err(error(at, "Result constructor requires one payload"));
         }
-        let b = if err { p.err_bool } else { p.ok_bool };
-        let n = self.temp();
         let mut arg = args.pop().unwrap();
         self.try_binding(&mut arg, out)?;
-        out.push(bind(&n, if b { Type::Bool } else { Type::Int }, arg, at));
-        let v = if b {
+        Ok(self.pack(p, err, arg, out, at))
+    }
+
+    fn pack(&mut self, p: Pair, err: bool, arg: Expr, out: &mut Vec<Stmt>, at: Span) -> Expr {
+        let lane = if err { p.err } else { p.ok };
+        let n = self.temp();
+        out.push(bind(&n, lane.ty(), arg, at));
+        let v = if lane == Lane::Bool {
             Expr::new(
                 E::If {
                     cond: Box::new(ident(&n, at)),
@@ -252,14 +348,21 @@ impl Lower<'_> {
         } else {
             ident(&n, at)
         };
+        let tag = int(i64::from(err), at);
+        let members = match (p.owns_payload(), err) {
+            (false, _) => vec![tag, v],
+            (true, true) => vec![Expr::new(E::Array(vec![tag, v]), at)],
+            (true, false) => vec![Expr::new(E::Array(vec![tag]), at), v],
+        };
         let slot = self.temp();
-        out.push(bind(
+        out.push(storage_bind(
             &slot,
-            vec_ty(),
-            Expr::new(E::Array(vec![int(i64::from(err), at), v]), at),
+            p,
+            Expr::new(E::Array(members), at),
             at,
+            false,
         ));
-        Ok(ident(&slot, at))
+        ident(&slot, at)
     }
     fn try_binding(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
         let at = e.span;
@@ -340,22 +443,37 @@ impl Lower<'_> {
         let p = self
             .value(expr)
             .ok_or_else(|| error(at, "? requires a typed Result"))?;
-        if self.result.is_none_or(|r| r.err_bool != p.err_bool) {
-            return Err(error(
+        let result = self.result.filter(|r| r.err == p.err).ok_or_else(|| {
+            error(
                 at,
                 "? requires an enclosing Result with the same error type",
-            ));
-        }
+            )
+        })?;
         let n = self.temp();
-        out.push(bind(&n, vec_ty(), *expr.clone(), at));
+        out.push(storage_bind(&n, p, *expr.clone(), at, true));
+        let mut failure = Vec::new();
+        let error_value = if result.owns_payload() == p.owns_payload() {
+            ident(&n, at)
+        } else {
+            self.pack(result, true, payload(&n, p, p.err, at), &mut failure, at)
+        };
+        failure.push(ret(error_value, at));
         out.push(Stmt::If {
-            cond: truth(index(&n, 0, at), at),
+            cond: truth(tag(&n, p, at), at),
             let_pattern: None,
-            then: block(vec![ret(ident(&n, at), at)], at),
+            then: block(failure, at),
             els: None,
             span: at,
         });
-        *e = payload(&n, p.ok_bool, at);
+        if p.owns_payload() {
+            // A take must occur in a typed owner initializer, not as an
+            // untyped inline expression. Later use moves this fresh owner.
+            let value = self.temp();
+            out.push(bind(&value, p.ok.ty(), payload(&n, p, p.ok, at), at));
+            *e = ident(&value, at);
+        } else {
+            *e = payload(&n, p, p.ok, at);
+        }
         Ok(())
     }
     fn block(&mut self, b: &mut Block, function: bool) -> Check<()> {
@@ -391,7 +509,7 @@ impl Lower<'_> {
                 };
                 if let Some(p) = self.value(scrutinee) {
                     let n = self.temp();
-                    out.push(bind(&n, vec_ty(), *scrutinee.clone(), at));
+                    out.push(storage_bind(&n, p, *scrutinee.clone(), at, true));
                     let mut branches = [None, None];
                     for a in arms {
                         let Pattern::TupleStruct { name, elems } = &a.pattern else {
@@ -409,15 +527,12 @@ impl Lower<'_> {
                             ));
                         }
                         let mut body = vec![];
-                        let b = if i == 1 { p.err_bool } else { p.ok_bool };
+                        let lane = if i == 1 { p.err } else { p.ok };
                         match &elems[0] {
                             Pattern::Wildcard => {}
-                            Pattern::Ident(v) => body.push(bind(
-                                v,
-                                if b { Type::Bool } else { Type::Int },
-                                payload(&n, b, at),
-                                at,
-                            )),
+                            Pattern::Ident(v) => {
+                                body.push(bind(v, lane.ty(), payload(&n, p, lane, at), at))
+                            }
                             _ => return Err(error(at, "expected payload binding")),
                         };
                         body.push(if returns {
@@ -433,7 +548,7 @@ impl Lower<'_> {
                         return Err(error(at, "non-exhaustive Result match"));
                     };
                     out.push(Stmt::If {
-                        cond: truth(index(&n, 0, at), at),
+                        cond: truth(tag(&n, p, at), at),
                         let_pattern: None,
                         then: err,
                         els: Some(Box::new(Stmt::BlockStmt(ok))),
@@ -465,7 +580,7 @@ impl Lower<'_> {
                         .unwrap()
                         .insert(name.clone(), (n.clone(), p));
                     *name = n;
-                    *ty = Some(vec_ty());
+                    *ty = Some(p.storage_type());
                 } else if let Some(p) = decl {
                     if *mutable {
                         return Err(error(at, "Result binding must be immutable"));
@@ -477,7 +592,7 @@ impl Lower<'_> {
                         .unwrap()
                         .insert(name.clone(), (n.clone(), p));
                     *name = n;
-                    *ty = Some(vec_ty())
+                    *ty = Some(p.storage_type())
                 }
                 if original != *name {
                     if self.scalars.contains(&original) || !self.results.insert(original) {

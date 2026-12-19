@@ -1,0 +1,12 @@
+empty 0
+move 2 2 99
+vector error -8
+scalar error -9
+widen error -10
+widen 6
+flag false
+utf8 7 0 156
+slice 4 240 156
+slice empty
+slice error -2
+reclaimed

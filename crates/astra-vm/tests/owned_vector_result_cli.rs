@@ -1,0 +1,161 @@
+#![cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const SOURCE: &str = include_str!("../../../tests/fixtures/owned_vector_result.mika");
+const EXPECTED: &str = include_str!("../../../tests/fixtures/owned_vector_result.expected");
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(data: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let dir = std::env::temp_dir().join(format!(
+                "astra-own-result-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => {
+                    fs::write(dir.join("main.mika"), data).unwrap();
+                    return Self(dir);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("scratch test directory: {e}"),
+            }
+        }
+    }
+
+    fn command(&self, exe: impl AsRef<Path>) -> Command {
+        let mut command = Command::new(exe.as_ref());
+        command
+            .current_dir(&self.0)
+            .env("PATH", self.0.join("no-tools"))
+            .env_remove("RUSTC")
+            .env_remove("CARGO");
+        command
+    }
+
+    fn astra(&self, args: &[&str]) -> Output {
+        self.command(env!("CARGO_BIN_EXE_astra"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn windows_or_linux(&self) -> Output {
+        let (target, name) = if cfg!(windows) {
+            ("windows-x86_64", "check.exe")
+        } else {
+            ("linux-x86_64", "check")
+        };
+        success(self.astra(&["native", "--target", target, "main.mika", "-o", name]));
+        self.command(self.0.join(name)).output().unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn success(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+#[test]
+fn owned_result_moves_out_the_payload_and_reclaims_discarded_results() {
+    let s = Scratch::new(SOURCE);
+    let expected = EXPECTED.replace("\r\n", "\n");
+    assert_eq!(success(s.astra(&["run", "--owned", "main.mika"])), expected);
+    assert_eq!(success(s.windows_or_linux()), expected);
+    #[cfg(feature = "jit")]
+    assert_eq!(success(s.astra(&["jit", "main.mika"])), expected);
+}
+
+#[test]
+fn checked_result_cannot_reuse_moved_results_or_forge_payload_kinds() {
+    let reused = r#"
+func Result<Vec<int>,int> make() { return Ok([1]) }
+func main() {
+    result = make()
+    moved = result
+    match moved { Ok(data) => println(data[0]), Err(_) => {} }
+    match result { Ok(data) => println(data[0]), Err(_) => {} }
+}
+"#;
+    for (source, diagnostic) in [
+        (reused, "moved"),
+        (
+            "func Result<Vec<int>,int> make() { return Ok([true]) }\nfunc main() {}",
+            "requires Int, got Bool",
+        ),
+        (
+            "func Result<Vec<int>,Vec<int>> make() { return Err([]) }\nfunc main() {}",
+            "checked Result requires",
+        ),
+        (
+            "func Result<Vec<Vec<int>>,int> make() { return Ok([]) }\nfunc main() {}",
+            "checked Result requires",
+        ),
+    ] {
+        let s = Scratch::new(source);
+        let out = s.astra(&[
+            "check",
+            "--native",
+            "--target",
+            "windows-x86_64",
+            "main.mika",
+        ]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains(diagnostic),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn byte_vector_result_checks_the_bound_before_producing_output() {
+    // Keep this a real immutable UTF-8 input, not a native-only test hook.
+    let source = format!(
+        r#"
+import {{ portable_utf8_to_bytes, portable_scalar_slice_bytes }} from portable_data
+func main() {{
+    match portable_utf8_to_bytes("{}") {{
+        Ok(bytes) => println(bytes.len(), bytes[0], bytes[bytes.len() - 1]),
+        Err(code) => println("unexpected {{}}", code),
+    }}
+    match portable_utf8_to_bytes("{}") {{
+        Ok(_) => println("unexpected"),
+        Err(code) => println("{{}}", code),
+    }}
+    match portable_scalar_slice_bytes("{}", 0, 0) {{
+        Ok(_) => println("unexpected"),
+        Err(code) => println("{{}}", code),
+    }}
+}}
+"#,
+        "x".repeat(65_536),
+        "x".repeat(65_537),
+        "x".repeat(65_537),
+    );
+    let s = Scratch::new(&source);
+    let expected = "65536 120 120\n-1\n-1\n";
+    assert_eq!(success(s.astra(&["run", "main.mika"])), expected);
+    assert_eq!(success(s.windows_or_linux()), expected);
+}

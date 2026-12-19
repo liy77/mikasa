@@ -103,3 +103,47 @@ func Result<int,int> portable_relative_segments(path: &str, windows: bool) {
     if count == 0 { return Err(-2) }
     return Ok(count)
 }
+
+// Return a bounded owned buffer with one integer in 0..255 per UTF-8 byte.
+// The source never changes. -1 means the 65,536-byte input cap was exceeded.
+func Result<Vec<int>,int> portable_utf8_to_bytes(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(-1) }
+    mut buffer: Vec<int> = []
+    for offset in 0..size {
+        buffer.push(text.byte_at(offset))
+    }
+    return Ok(buffer)
+}
+
+// Copy a half-open range of Unicode scalar indices into an owned byte buffer.
+// Err(-1): input exceeds 65,536 UTF-8 bytes; Err(-2): invalid scalar range.
+// Empty valid intervals produce Ok([]), including at the end of the input.
+// Validate both endpoints before allocating any output bytes.
+func Result<Vec<int>,int> portable_scalar_slice_bytes(text: &str, start: int, end: int) {
+    size = text.byte_len()
+    if size > 65536 { return Err(-1) }
+    if start < 0 || end < start || end > size { return Err(-2) }
+    mut first = -1
+    mut after = -1
+    mut index = 0
+    mut cursor = 0
+    while cursor <= size {
+        byte = text.byte_at(cursor)
+        if cursor == size || byte < 128 || byte >= 192 {
+            if index == start { first = cursor }
+            if index == end {
+                after = cursor
+                break
+            }
+            index += 1
+        }
+        cursor += 1
+    }
+    if first < 0 || after < 0 { return Err(-2) }
+    mut buffer: Vec<int> = []
+    for offset in first..after {
+        buffer.push(text.byte_at(offset))
+    }
+    return Ok(buffer)
+}
