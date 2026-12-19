@@ -1,8 +1,8 @@
 # Astra native-hosted-json (experimental)
 
-This **Linux x86-64 AOT** profile compiles the scalar instructions from the
-program into an ELF using Astra's direct code generator. A separate trusted
-Astra process brokers only the named JSON operations. The ELF receives a
+This **x86-64 AOT** profile compiles the scalar instructions into a Windows
+PE or Linux ELF using Astra's direct code generator. A separate trusted
+Astra process brokers only the named JSON operations. The native child receives a
 typed outcome and performs the arithmetic, branches and output itself.
 No VM, JIT or Rust program transpiler executes the guest. The existing
 freestanding `astra native` command still rejects this host library.
@@ -15,8 +15,9 @@ From the repository root, with the matching Astra CLI:
 astra native-hosted-json tests/fixtures/hosted_json_main.mika --trace
 ```
 
-On Windows x64, append `--wsl` to explicitly launch the Linux ELF in the
-Ubuntu WSL distribution. That is Linux ELF execution, not Windows PE support.
+Windows x86-64 defaults to a native PE child, and Linux x86-64 to ELF.
+On Windows, append `--wsl` only to explicitly select a Linux ELF in
+Ubuntu WSL.
 No runnable package/foreign artifact is accepted by this command.
 
 The source profile takes an explicit regular UTF-8 `.mika` file, one

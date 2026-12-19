@@ -15,13 +15,13 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
-| Hosted scalar JSON lookups · `hosted_json` | Not available | Not available | Hosted Linux x86-64 ELF only | Not available |
+| Hosted scalar JSON lookups · `hosted_json` | Not available | Not available | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not available |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
 | Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Linux x86-64 ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
-| Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Linux x86-64 ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
+| Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Windows PE and Linux ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
 
 The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.
 
@@ -192,9 +192,9 @@ python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra 
 
 ### Hosted scalar JSON lookups
 
-The experimental `astra native-hosted-json` profile compiles logic into a Linux x86-64 ELF. A trusted Astra process brokers the lookup and returns a scalar outcome; the ELF performs the arithmetic and branches. `hosted_json` provides `int_at`, `bool_at` and `kind_at`. Each call takes literal JSON and a literal JSON Pointer in an exhaustive match. It distinguishes an absent value, a wrong type and malformed input, but does not return a whole document.
+The experimental `astra native-hosted-json` profile compiles logic into a Windows PE or Linux ELF (x86-64). A trusted Astra process brokers the lookup and returns a scalar outcome; the native child performs the arithmetic and branches. `hosted_json` provides `int_at`, `bool_at` and `kind_at`. Each call takes literal JSON and a literal JSON Pointer in an exhaustive match. It distinguishes an absent value, a wrong type and malformed input, but does not return a whole document.
 
-On Windows x86-64, add `--wsl` to run the ELF in Ubuntu WSL; it is not a Windows PE executable. This does not add `json.decode` to standalone AOT, produce a self-contained program, or sandbox arbitrary native code. [Profile limits and errors](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-json.md).
+Windows x86-64 defaults to native PE and Linux x86-64 to ELF. From Windows, add `--wsl` only to launch the ELF in Ubuntu WSL. This does not add `json.decode` to standalone AOT, produce a self-contained program, or sandbox arbitrary native code. [Profile limits and errors](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-json.md).
 
 ```sh
 astra native-hosted-json tests/fixtures/hosted_json_main.mika --trace
@@ -303,8 +303,8 @@ The optional `astra jit-pqc` profile runs a closed local example with explicit a
 astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika
 ```
 
-The separate `astra native-hosted-pqc` profile uses Astra's direct emitter to produce a Linux x86-64 ELF, while the provider and all key material stay in the host. On Windows x86-64, use Ubuntu WSL (`--wsl`); on Linux x86-64, omit the option. It does not produce Windows PE, accept external wire bytes, or enable `pqc` in standalone AOT. [Hosted ELF profile](https://github.com/liy77/mikasa/blob/main/docs/en/astra-hosted-native-pqc.md).
+The separate `astra native-hosted-pqc` profile uses Astra's direct emitter to produce a Windows PE or Linux ELF (x86-64), while the provider and all key material stay in the host. Windows defaults to native PE and Linux to ELF; on Windows, `--wsl` explicitly chooses the Linux ELF in Ubuntu WSL. The profile does not accept external wire bytes or enable `pqc` in standalone AOT. [Hosted native profile](https://github.com/liy77/mikasa/blob/main/docs/en/astra-hosted-native-pqc.md).
 
 ```sh
-astra native-hosted-pqc --allow-ml-kem768 --wsl --trace examples/mikasa/ml-kem-768-hosted-aot.mika
+astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hosted-aot.mika
 ```
