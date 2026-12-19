@@ -187,7 +187,7 @@ pub fn read_at(tokens: &[Token], start: usize) -> Check<Option<(Spec, usize)>> {
             let delim = next(tokens, cursor + 1);
             let previous = tokens[..cursor].iter().rfind(|t| !trivia(t));
             if (at(tokens, delim, "{") || at(tokens, delim, "("))
-                && !previous.is_some_and(|t| t.value == ":")
+                && previous.is_none_or(|t| t.value != ":")
             {
                 if !at(tokens, delim, "{") {
                     return fail(

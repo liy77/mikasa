@@ -127,8 +127,8 @@ pub(super) fn rewrite(tokens: Vec<Token>) -> (Vec<Token>, Vec<String>) {
         if let Some(ty) = locals.last().unwrap().get(&t.value) {
             if value(&tokens, i + 1) == "."
                 && value(&tokens, i + 3) == "="
-                && !i.checked_sub(1).is_some_and(|p| {
-                    matches!(value(&tokens, p), "." | "?." | "::" | "*" | "&" | "&mut")
+                && i.checked_sub(1).is_none_or(|p| {
+                    !matches!(value(&tokens, p), "." | "?." | "::" | "*" | "&" | "&mut")
                 })
             {
                 let field = value(&tokens, i + 2);
@@ -155,8 +155,8 @@ pub(super) fn rewrite(tokens: Vec<Token>) -> (Vec<Token>, Vec<String>) {
             && tokens
                 .get(i + 1)
                 .is_some_and(|b| b.kind == K::BraceStart && b.struct_brace)
-            && !i.checked_sub(1).is_some_and(|p| {
-                matches!(value(&tokens, p), "::" | "." | "impl" | "for" | "->" | ">")
+            && i.checked_sub(1).is_none_or(|p| {
+                !matches!(value(&tokens, p), "::" | "." | "impl" | "for" | "->" | ">")
             })
         {
             if let Some(end) = invariants::close(&tokens, i + 1) {

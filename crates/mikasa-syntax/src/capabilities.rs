@@ -239,7 +239,7 @@ pub fn strip_declarations(
                 } else {
                     i
                 };
-                if !tokens.get(head).is_some_and(|t| t.0.value == "func") {
+                if tokens.get(head).is_none_or(|t| t.0.value != "func") {
                     return Err(CapabilityError::at(
                         range,
                         "needs must annotate a top-level Mikasa func",

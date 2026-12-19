@@ -269,7 +269,10 @@ pub(super) fn take(mut tokens: Vec<Token>) -> (Vec<Token>, Plans) {
             while ranges.peek().is_some_and(|range| range.end <= index) {
                 ranges.next();
             }
-            (!ranges.peek().is_some_and(|range| range.contains(&index))).then_some(token)
+            ranges
+                .peek()
+                .is_none_or(|range| !range.contains(&index))
+                .then_some(token)
         })
         .collect();
     (without_contracts, plans)

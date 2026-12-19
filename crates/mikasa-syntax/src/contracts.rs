@@ -530,7 +530,7 @@ pub fn read_header_with_fields(
                     ));
                 }
                 let equal = skip_trivia(tokens, value_at + 1);
-                if equal >= end || !tokens.get(equal).is_some_and(|t| t.value == "=") {
+                if equal >= end || tokens.get(equal).is_none_or(|t| t.value != "=") {
                     return Err(err(tokens.get(equal), "ghost expects `name = expression`"));
                 }
                 value_at = skip_trivia(tokens, equal + 1);
