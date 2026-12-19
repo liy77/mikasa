@@ -17,6 +17,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Hosted scalar JSON lookups · `hosted_json` | Not available | Not available | Hosted Linux x86-64 ELF only | Not available |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
+| Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Linux x86-64 ELF only | Not this profile |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Linux x86-64 ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
 | Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Not this profile | Explicitly authorized `astra jit-pqc` only |
@@ -208,6 +209,16 @@ The path example only joins text. It does not create, read or replace a real fil
 ```sh
 astra run examples/mikasa/stdlib-paths.mika
 mikasa run examples/mikasa/stdlib-paths.mika
+```
+
+### Hosted read of one UTF-8 file
+
+The separate `astra native-hosted-file` profile reads one regular file chosen by the host with `--allow-read`. The program does not choose the path. With `--wsl`, the path belongs to the Windows filesystem; only the ELF runs in Ubuntu WSL. This is neither a Windows PE executable nor an OS sandbox.
+
+`hosted_file.read_text_limit` takes a literal limit up to 65,536 UTF-8 bytes and returns a byte length or an error code. The ELF can index bytes, count Unicode scalars and compare literal text, but receives no `String` and does not open files itself. It does not list or write and does not replace `fs`. To try the fixture, create `granted.txt` with up to five UTF-8 bytes; on Linux x86-64, omit `--wsl`. [Limits, permissions and errors](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md).
+
+```sh
+astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --wsl --trace
 ```
 
 ## 3. Make an HTTP request only with an explicit grant

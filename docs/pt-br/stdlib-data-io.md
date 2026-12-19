@@ -17,6 +17,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Consultas escalares JSON com host · `hosted_json` | Não disponível | Não disponível | Apenas ELF x86-64 do Linux, com host | Não disponível |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
+| Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | Somente ELF Linux x86-64 hospedado | Não disponível nesse perfil |
 | HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
 | ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil | Somente `astra jit-pqc`, com autorização explícita |
@@ -208,6 +209,16 @@ O exemplo de caminhos só combina texto. Não cria, não lê e não substitui ne
 ```sh
 astra run examples/mikasa/stdlib-paths.mika
 mikasa run examples/mikasa/stdlib-paths.mika
+```
+
+### Leitura hospedada de um arquivo UTF-8
+
+O perfil separado `astra native-hosted-file` lê um arquivo regular escolhido pelo host com `--allow-read`. O programa não escolhe esse caminho. Com `--wsl`, o caminho pertence ao sistema de arquivos do Windows; só o ELF executa no Ubuntu WSL. A leitura não é um executável PE nem uma sandbox.
+
+A chamada `hosted_file.read_text_limit` recebe um limite literal de até 65.536 bytes UTF-8 e retorna o comprimento em bytes ou um código de erro. O ELF pode indexar bytes, contar escalares Unicode e comparar com texto literal, sem receber uma `String` ou ler arquivos sozinho. Não lista, não escreve e não substitui o módulo `fs`. Para testar, crie `granted.txt` com até cinco bytes UTF-8; no Linux x86-64, omita `--wsl`. [Limites, permissões e erros](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md).
+
+```sh
+astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --wsl --trace
 ```
 
 ## 3. Autorize explicitamente a origem da requisição HTTP
