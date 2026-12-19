@@ -9,7 +9,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
 | JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Subconjunto testado, sem `as_float` nem `object_keys` |
-| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Não disponível |
+| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | Somente ELF Linux x86-64 hospedado | Não se aplica ao perfil |
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
@@ -123,6 +123,14 @@ astra run examples/mikasa/stdlib-typed-json.mika
 mikasa run examples/mikasa/stdlib-typed-json.mika
 astra run examples/mikasa/stdlib-csv.mika
 mikasa run examples/mikasa/stdlib-csv.mika
+```
+
+### CSV em memória no subconjunto JIT
+
+O JIT habilitado aceita as chamadas nomeadas `csv_text.parse` e `csv_text.stringify` com `.unwrap()` imediato ou um `match` sem guardas de `Ok` e `Err`. As tabelas analisadas são somente leitura: consulte `.len()` da tabela e de cada registro, leia uma célula com `rows[i][j]` e serialize uma tabela já analisada. Esse subconjunto não cria nem altera vetores aninhados arbitrários. Cada execução aceita até 16 tabelas e 1 MiB de peso acumulado dos bytes de entrada, além dos limites do parser e das instruções disponíveis ao JIT. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_csv_text.mika).
+
+```sh
+cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 ```
 
 ### Consulta hospedada de uma célula CSV literal
