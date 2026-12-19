@@ -20,6 +20,8 @@ pub mod native_contract;
 mod native_ir;
 mod native_lock;
 mod owned_artifact;
+#[cfg(feature = "jit")]
+pub mod pqc_jit;
 pub mod project_config;
 pub mod reflect;
 pub mod script_args;

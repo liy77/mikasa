@@ -98,6 +98,13 @@ pub fn decapsulate(key: &PrivateKey, wire: Vec<i64>) -> Result<SharedSecret, Str
 /// Explicit application bridge. The raw KEM secret never leaves the provider.
 /// The returned ordinary vector is sensitive and is not automatically wiped.
 pub fn derive_key_bytes(secret: &SharedSecret, context: &str) -> Result<Vec<i64>, String> {
+    derive_key_material(secret, context).map(|bytes| wire_bytes(bytes.as_ref()))
+}
+
+pub(crate) fn derive_key_material(
+    secret: &SharedSecret,
+    context: &str,
+) -> Result<Zeroizing<[u8; DERIVED_KEY_BYTES]>, String> {
     if context.is_empty() || context.len() > CONTEXT_LIMIT {
         return Err("pqc_invalid_context".into());
     }
@@ -110,7 +117,7 @@ pub fn derive_key_bytes(secret: &SharedSecret, context: &str) -> Result<Vec<i64>
     let mut bytes = Zeroizing::new([0; DERIVED_KEY_BYTES]);
     okm.fill(bytes.as_mut())
         .map_err(|_| "pqc_derivation_failed")?;
-    Ok(wire_bytes(bytes.as_ref()))
+    Ok(bytes)
 }
 
 #[cfg(test)]

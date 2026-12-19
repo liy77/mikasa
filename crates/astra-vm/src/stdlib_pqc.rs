@@ -6,7 +6,7 @@ use mikasa_syntax::{
 use std::{cell::RefCell, fmt, rc::Rc};
 
 #[path = "../../../std/pqc.rs"]
-mod provider;
+pub(crate) mod provider;
 
 pub const MODULE: &str = "pqc";
 pub const SOURCE_ONLY: &str = "pqc requires ordinary source execution (no Astra artifacts)";

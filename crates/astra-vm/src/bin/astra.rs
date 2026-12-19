@@ -136,6 +136,17 @@ enum Cmd {
         #[arg(long)]
         timings: bool,
     },
+    /// Compile a closed ML-KEM-768 source profile with the Cranelift JIT.
+    JitPqc {
+        /// Authorize the fixed AWS-LC provider for this invocation.
+        #[arg(long)]
+        allow_ml_kem768: bool,
+        /// Native JIT fuel for this single bounded invocation.
+        #[arg(long, default_value_t = 10_000, value_parser = clap::value_parser!(u64).range(1..=1_000_000))]
+        fuel: u64,
+        /// Explicit .mika source; this command does not load projects or artifacts.
+        file: PathBuf,
+    },
     /// Recheck native Mikasa on source changes, reusing verified contracts.
     #[command(display_order = 5)]
     Watch {
@@ -480,6 +491,23 @@ fn main() -> ExitCode {
         #[cfg(not(feature = "jit"))]
         Cmd::Jit { .. } => {
             terminal::error("astra jit", "this binary was built without JIT support; rebuild with cargo build --release -p astra-vm --features jit");
+            ExitCode::FAILURE
+        }
+        #[cfg(feature = "jit")]
+        Cmd::JitPqc {
+            file,
+            allow_ml_kem768,
+            fuel,
+        } => match astra_vm::pqc_jit::run(&file, allow_ml_kem768, fuel) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                terminal::error("astra jit-pqc", error);
+                ExitCode::FAILURE
+            }
+        },
+        #[cfg(not(feature = "jit"))]
+        Cmd::JitPqc { .. } => {
+            terminal::error("astra jit-pqc", "this binary was built without JIT support");
             ExitCode::FAILURE
         }
         Cmd::Watch {
