@@ -136,6 +136,20 @@ enum Cmd {
         #[arg(long)]
         timings: bool,
     },
+    /// Run a closed ML-KEM-768 source profile as a brokered Linux ELF.
+    NativeHostedPqc {
+        /// Authorize the fixed AWS-LC provider for this invocation.
+        #[arg(long)]
+        allow_ml_kem768: bool,
+        /// On Windows x64, explicitly launch the Linux ELF via Ubuntu WSL.
+        #[arg(long)]
+        wsl: bool,
+        /// Report the executed target and protocol after a successful run.
+        #[arg(long)]
+        trace: bool,
+        /// Explicit plain .mika source; no prebuilt programs are accepted.
+        file: PathBuf,
+    },
     /// Compile a closed ML-KEM-768 source profile with the Cranelift JIT.
     JitPqc {
         /// Authorize the fixed AWS-LC provider for this invocation.
@@ -518,6 +532,18 @@ fn main() -> ExitCode {
             terminal::error("astra jit", "this binary was built without JIT support; rebuild with cargo build --release -p astra-vm --features jit");
             ExitCode::FAILURE
         }
+        Cmd::NativeHostedPqc {
+            file,
+            wsl,
+            trace,
+            allow_ml_kem768,
+        } => match astra_vm::hosted_pqc::run(&file, allow_ml_kem768, wsl, trace) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                terminal::error("astra native-hosted-pqc", error);
+                ExitCode::FAILURE
+            }
+        },
         #[cfg(feature = "jit")]
         Cmd::JitPqc {
             file,

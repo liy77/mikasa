@@ -1,0 +1,25 @@
+// Private generated Linux native adapter: one versioned opaque-handle
+// stream. User source cannot name a native intrinsic or this adapter.
+func int __astra_pqc_frame(slot: int, a: int, b: int) {
+    native_byte_set(0, 1)
+    native_byte_set(1, slot)
+    native_byte_set(2, a)
+    native_byte_set(3, b)
+    native_write(0, 4)
+    mut received = 0
+    while received < 2 {
+        got = native_read(received, 2 - received)
+        if got == 0 { native_exit(74) }
+        received += got
+    }
+    if native_byte_get(0) != 1 { native_exit(74) }
+    return native_byte_get(1)
+}
+
+func void __astra_pqc_finish() {
+    native_byte_set(0, 1)
+    native_byte_set(1, 255)
+    native_byte_set(2, 0)
+    native_byte_set(3, 0)
+    native_write(0, 4)
+}

@@ -9,6 +9,7 @@ mod generics;
 pub mod guarded_http;
 pub mod hosted_file;
 pub mod hosted_json;
+pub mod hosted_pqc;
 pub mod interp;
 pub mod intrinsics;
 #[cfg(feature = "jit")]
@@ -23,6 +24,7 @@ mod native_lock;
 mod owned_artifact;
 #[cfg(feature = "jit")]
 pub mod pqc_jit;
+mod pqc_profile;
 pub mod project_config;
 pub mod reflect;
 pub mod script_args;

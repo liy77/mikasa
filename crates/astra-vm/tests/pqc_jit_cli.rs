@@ -127,7 +127,7 @@ fn the_profile_has_no_secret_output_or_generic_host_calls() {
         let file = temp.write(&source);
         reject(
             run(&["jit-pqc", "--allow-ml-kem768"], &file),
-            "unsupported JIT PQC source",
+            "unsupported hosted PQC source",
         );
     }
 }
