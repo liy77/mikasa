@@ -93,7 +93,7 @@ func main() {
 <ul>
 <li>Use the same source, inputs, and expected output on each requested route. Include malformed input and cap/permission failures; unsupported imports must fail before writing an artifact or silently using another backend.</li>
 <li>For generated Rust, verify the CLI generated and built its Rust project; <code>mikasa run</code> can use the VM if Cargo is unavailable. Explicit VM is <code>astra run</code>. For direct native, use <code>astra build --native --target …</code> and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.</li>
-<li>For JIT, install or build Astra with <code>--features jit</code> and run <code>astra jit</code>. Passing without this feature only exercises an unavailable-route diagnostic, not JIT behavior. Use the <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md">JIT guide</a> for the supported runtime profile.</li>
+<li>The standard tagged SDK does not enable JIT. On x86-64 Linux or Windows, build Astra from the same source revision with <code>--features jit</code> and run that binary's <code>astra jit</code>. A disabled-feature diagnostic is not a JIT test. Use the <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md">JIT guide</a> for the supported runtime profile.</li>
 <li>Guarded HTTP tests use a disposable loopback responder, deny before opening a socket, allow only a single approved origin, and verify deadline, body limits and no redirects. The test does not authorize real remote requests. Provider tests exercise local functional agreement and error cases without logging private, shared or derived material.</li>
 </ul>
 </details>
