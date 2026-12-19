@@ -66,7 +66,9 @@ def main():
                 (cwd / "properties.kson").write_text('name = "files_example"\nversion = "0.1.0"\nedition = 2021\n',
                                                      encoding="utf-8")
             child = run(cwd, exe, *command)
-            assert "running via Astra" not in (child.stdout + child.stderr)
+            assert "running via astra" not in (child.stdout + child.stderr).lower()
+            if label == "transpiled":
+                assert any(cwd.glob("**/__mikasa__/std/fs/src/lib.rs")), child.stdout
             output(child)
             assert sub.joinpath("z.txt").read_bytes() == b"replacement"
             assert sorted(p.name for p in sub.iterdir()) == ["a.txt", "z.txt"]
