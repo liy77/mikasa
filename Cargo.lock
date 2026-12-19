@@ -126,15 +126,20 @@ dependencies = [
  "hmac",
  "mikasa-syntax",
  "miniz_oxide",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
  "toml",
  "ureq",
+ "url",
  "wasm-encoder 0.252.0",
  "wasmi",
  "wasmtime",
  "wat",
+ "webpki-roots 1.0.8",
 ]
 
 [[package]]

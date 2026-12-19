@@ -12,7 +12,7 @@ use std::rc::Rc;
 pub fn handles(module: &str) -> bool {
     matches!(
         module,
-        "crypto" | "json" | "http" | "zlib_bytes" | "csv_text" | "text_data"
+        "crypto" | "json" | "http" | "http_guarded" | "zlib_bytes" | "csv_text" | "text_data"
     )
 }
 

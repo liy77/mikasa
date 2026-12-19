@@ -492,6 +492,51 @@ pub fn resolve_run_input(path: &Path) -> Result<RunInput, String> {
     resolve_input(path, ConfigTarget::host("vm"), true)
 }
 
+/// Reject artifact input even if it was renamed with a .mika extension.
+pub fn resolve_guarded_source(path: &Path) -> Result<RunInput, String> {
+    let bytes = owned_artifact::read_for_run(path)?;
+    if bytecode::is_bytecode(&bytes) {
+        return Err("guarded run requires source, not an Astra artifact".into());
+    }
+    let source = source_utf8(path, bytes)?;
+    let target = ConfigTarget::host("vm");
+    let source = configured(&source, path.display(), target)?;
+    if mikasa_syntax::ext::source_is_mui(&source) {
+        return Ok(RunInput::MocidaUi);
+    }
+    let mut visited = Visited::new(path, target);
+    let mut program = visited.parse_user_source(&source, path)?;
+    // Check imports before consulting the filesystem or invoking any bridge.
+    for item in &program.items {
+        if let Item::Import {
+            path: module, kind, ..
+        } = item
+        {
+            let module = module.trim_matches(['\'', '"']);
+            match kind {
+                ImportKind::Items(names)
+                    if !names.is_empty()
+                        && names.iter().all(|name| {
+                            (module == "http_guarded" && name == "get_text")
+                                || crate::guarded_http::builtin_allowed(module, name)
+                        }) => {}
+                _ => {
+                    return Err(
+                        "host builtin denied or external import unavailable in guarded run".into(),
+                    )
+                }
+            }
+        }
+    }
+    visited.check_capabilities(&program, path)?;
+    crate::generics::expand(&mut program)?;
+    Ok(RunInput::Program(Resolved {
+        program,
+        rs_imports: Vec::new(),
+        wasm_modules: Vec::new(),
+    }))
+}
+
 /// Resolve current source for the ownership checker, not ordinary bytecode.
 pub fn resolve_owned_source(path: &Path) -> Result<Resolved, String> {
     owned_resolved(resolve_native_source(path, ConfigTarget::host("vm"))?)

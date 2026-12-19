@@ -6,6 +6,7 @@ pub use mikasa_syntax::ext as source_ext;
 pub mod env;
 pub mod error;
 mod generics;
+pub mod guarded_http;
 pub mod interp;
 pub mod intrinsics;
 #[cfg(feature = "jit")]

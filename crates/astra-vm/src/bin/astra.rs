@@ -98,6 +98,18 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Run explicit .mika source without legacy host network or process calls.
+    #[command(display_order = 12)]
+    RunGuarded {
+        /// Explicit HTTP origin granted by the host (default: no network).
+        #[arg(long)]
+        allow_http_origin: Option<String>,
+        /// Pin a named HTTPS origin to this IP; the VM does not resolve DNS.
+        #[arg(long, requires = "allow_http_origin")]
+        http_connect_ip: Option<std::net::IpAddr>,
+        /// Explicit Mikasa .mika source; artifacts and external UI are rejected.
+        file: PathBuf,
+    },
     /// Compile and execute checked scalar Mikasa in process with Cranelift.
     #[command(display_order = 4)]
     Jit {
@@ -406,8 +418,30 @@ fn main() -> ExitCode {
         Cmd::Jq(args) => args.run(),
         Cmd::Run { file, args, owned } => with_entry(file, |file| {
             astra_vm::script_args::set(args);
-            run(file, None, owned)
+            run(file, None, owned, None)
         }),
+        Cmd::RunGuarded {
+            file,
+            allow_http_origin,
+            http_connect_ip,
+        } => {
+            if file.extension().and_then(|ext| ext.to_str()) != Some("mika") {
+                terminal::error("astra run-guarded", "an explicit .mika source is required");
+                return ExitCode::FAILURE;
+            }
+            let grant = match allow_http_origin
+                .map(|origin| astra_vm::guarded_http::HttpGrant::new(&origin, http_connect_ip))
+                .transpose()
+            {
+                Ok(grant) => grant,
+                Err(code) => {
+                    terminal::error("astra run-guarded", code);
+                    return ExitCode::FAILURE;
+                }
+            };
+            astra_vm::script_args::set(Vec::new());
+            run(&file, None, false, Some(grant))
+        }
         #[cfg(feature = "jit")]
         Cmd::Jit {
             file,
@@ -448,7 +482,7 @@ fn main() -> ExitCode {
         } => with_entry(file, |file| match test_services(time_ms, &fixtures) {
             Ok(services) => {
                 astra_vm::script_args::set(Vec::new());
-                run(file, Some(services), false)
+                run(file, Some(services), false, None)
             }
             Err(error) => {
                 terminal::error("astra test", error);
@@ -647,8 +681,14 @@ fn test_services(time_ms: i64, fixtures: &[String]) -> Result<TestServices, Stri
     Ok(services)
 }
 
-fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
+fn run(
+    file: &Path,
+    services: Option<TestServices>,
+    owned: bool,
+    guarded_grant: Option<Option<astra_vm::guarded_http::HttpGrant>>,
+) -> ExitCode {
     let testing = services.is_some();
+    let guarded = guarded_grant.is_some();
     // `.crs` and `.loy` still run; tell the user the recommended names once.
     if let Some(ext) = file.extension().and_then(|e| e.to_str()) {
         if let Some(note) = astra_vm::source_ext::legacy_note(ext) {
@@ -659,11 +699,20 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
     // or resolving imports. Binary artifacts retain their build-time choices.
     let resolved = match if owned {
         loader::resolve_owned_input(file).map(loader::RunInput::Program)
+    } else if guarded {
+        loader::resolve_guarded_source(file)
     } else {
         loader::resolve_run_input(file)
     } {
         Ok(loader::RunInput::Program(program)) => program,
-        Ok(loader::RunInput::MocidaUi) if !testing => return run_mui(file),
+        Ok(loader::RunInput::MocidaUi) if !testing && !guarded => return run_mui(file),
+        Ok(loader::RunInput::MocidaUi) if guarded => {
+            terminal::error(
+                "astra run-guarded",
+                "the external MocidaUI host is not supported",
+            );
+            return ExitCode::FAILURE;
+        }
         Ok(loader::RunInput::MocidaUi) => {
             terminal::error("astra test", "the external MocidaUI host is not supported");
             return ExitCode::FAILURE;
@@ -679,14 +728,23 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
         }
     }
 
-    if testing && (!resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty()) {
+    if (testing || guarded)
+        && (!resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty())
+    {
         terminal::error(
-            "astra test",
+            if guarded {
+                "astra run-guarded"
+            } else {
+                "astra test"
+            },
             "Rust, Cargo, and embedded Wasm imports are not supported",
         );
         return ExitCode::FAILURE;
     }
     let mut interp = Interpreter::new();
+    if let Some(grant) = guarded_grant {
+        interp.set_guarded_http(grant);
+    }
     if let Some(services) = services {
         interp.set_test_services(services);
     }
@@ -695,7 +753,7 @@ fn run(file: &Path, services: Option<TestServices>, owned: bool) -> ExitCode {
     // run on those lines and prints each stop. This is the line-level
     // breakpoint the interpreter grew; the editor drives the same API.
     let bp_file = file.with_extension("breakpoints");
-    let breakpoint_text = if testing {
+    let breakpoint_text = if testing || guarded {
         None
     } else {
         std::fs::read_to_string(&bp_file).ok()

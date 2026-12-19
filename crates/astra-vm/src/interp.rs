@@ -75,6 +75,8 @@ pub struct Interpreter {
     out: Sink,
     /// Overrides only the test-covered services, for this interpreter.
     test_services: Option<crate::test_services::TestServices>,
+    // Some(None) restricts the run but grants no network capability.
+    guarded_http: Option<Option<crate::guarded_http::HttpGrant>>,
     /// `defer` bodies registered in the scopes currently executing, outermost
     /// first. Each frame is one scope; within a frame, later entries run
     /// first (LIFO). A scope pushes a frame on entry and drains it — running
@@ -131,6 +133,13 @@ impl Interpreter {
     /// The state survives `run_program` calls until explicitly replaced/taken.
     pub fn set_test_services(&mut self, services: crate::test_services::TestServices) {
         self.test_services = Some(services);
+    }
+
+    /// Activate the tree-walk profile for this interpreter. Grants are never
+    /// loaded from a program or serialized; the host supplies a fresh one.
+    pub fn set_guarded_http(&mut self, grant: Option<crate::guarded_http::HttpGrant>) {
+        self.guarded_http = Some(grant);
+        self.wasm.clear();
     }
 
     pub fn test_services(&self) -> Option<&crate::test_services::TestServices> {
@@ -698,6 +707,12 @@ impl Interpreter {
             None => {
                 // Imported Rust (`.rs`) runs via embedded wasm.
                 if let Some(rt) = self.wasm.get(name).cloned() {
+                    if self.guarded_http.is_some() {
+                        return Err(RuntimeError::new(
+                            "external bridge denied in guarded run",
+                            span,
+                        ));
+                    }
                     return self.call_wasm(&rt, name, args, span);
                 }
                 return Err(RuntimeError::new(
@@ -1426,6 +1441,23 @@ impl Interpreter {
                         }
                         // Imported stdlib function?
                         if let Some(module) = self.imports.get(&name).cloned() {
+                            let normalized = module.trim_matches(['\'', '"']);
+                            if normalized == "http_guarded" {
+                                return crate::guarded_http::call(
+                                    self.guarded_http.as_ref().and_then(Option::as_ref),
+                                    &name,
+                                    &arg_vals,
+                                    expr.span,
+                                );
+                            }
+                            if self.guarded_http.is_some()
+                                && !crate::guarded_http::builtin_allowed(normalized, &name)
+                            {
+                                return Err(RuntimeError::new(
+                                    "host builtin denied in guarded run",
+                                    expr.span,
+                                ));
+                            }
                             if let Some(services) = &mut self.test_services {
                                 if let Some(res) = crate::stdlib::dispatch_scoped(
                                     services,
@@ -1460,6 +1492,12 @@ impl Interpreter {
                         // find the binding to mutate — handle before the receiver
                         // (a stdin handle we don't otherwise need) is evaluated.
                         if field == "read_line" {
+                            if self.guarded_http.is_some() {
+                                return Err(RuntimeError::new(
+                                    "input denied in guarded run",
+                                    expr.span,
+                                ));
+                            }
                             return self.intrinsic_read_line(args, env);
                         }
                         let recv = self.eval_expr(base, env)?;
@@ -1935,6 +1973,11 @@ impl Interpreter {
             return res;
         }
         // Native std handle methods (`__Path.exists()`, `__Duration.as_millis()`…).
+        if self.guarded_http.is_some()
+            && matches!(&recv, Value::Struct { name, .. } if name.starts_with("__"))
+        {
+            return Err(RuntimeError::new("host handle denied in guarded run", span));
+        }
         if let Some(res) = crate::intrinsics::call_method_with_services(
             &recv,
             name,
@@ -1962,7 +2005,13 @@ impl Interpreter {
         args: Vec<Value>,
         span: mikasa_syntax::ast::Span,
     ) -> Result<Value, RuntimeError> {
-        // Native `std::...` / `String::new` / `Vec::new` intrinsics first.
+        if self.guarded_http.is_some() && segments.first().is_some_and(|module| module == "std") {
+            return Err(RuntimeError::new(
+                "host intrinsic denied in guarded run",
+                span,
+            ));
+        }
+        // Native std paths and pure constructors precede user paths.
         if let Some(res) = crate::intrinsics::call_path_with_services(
             segments,
             &args,

@@ -24,6 +24,12 @@ sha2 = "0.10"
 hmac = "0.12"
 miniz_oxide = "=0.8.9"
 ureq = "2"
+url = "2"
+# Guarded HTTP needs cancellable async timeouts, including TLS handshake.
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+tokio = { version = "1.52.3", features = ["rt", "net", "time", "macros"] }
 wasmi = "1.1.0"
 
 [dev-dependencies]

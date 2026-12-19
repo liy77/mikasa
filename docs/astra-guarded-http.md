@@ -1,0 +1,61 @@
+# Guarded HTTP in the Astra VM
+
+Use this profile when a host intentionally gives a Mikasa script one HTTP origin.
+It does not change the behavior of older network and process APIs in ordinary
+Astra or Mikasa runs. Legacy APIs are **not** automatically protected: use an
+independent execution policy for scripts you do not trust.
+
+This is not an OS sandbox or a general CPU, memory, output, filesystem or process
+quota. The loader reads one host-selected source file and admits only named
+imports from selected data-only modules and the guarded HTTP function. It does
+not resolve script-selected source files, packages or bridges. It rejects
+external MocidaUI and compiled artifacts instead of launching them. Top-level `std::` host
+intrinsics, host handles, and input are not available in this mode.
+
+## Grant and call
+
+The trusted launcher, not the script, chooses one origin. For a local fixture:
+```sh
+astra run-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
+```
+Run only against a local fixture you control. The example's address must match
+the CLI grant. Omit the grant to receive a recoverable `http_denied` with no
+request. `#[needs(net)]` is static metadata, never a grant. A plain
+`astra run` cannot grant `http_guarded`.
+
+`get_text(url, timeout_ms, max_bytes)` returns `Result<Response, String>`.
+A successful transport returns the status, success flag, and UTF‑8 body
+(including non-2xx except for 3xx, which are refused). The path and query may
+vary inside the granted origin. Requests are GET-only; scripts cannot supply
+headers, credentials, a proxy, a resolver, or a different TLS policy. Every
+3xx response is refused before reading its body. Legacy HTTP and process
+functions are not alternatives in this guarded route.
+
+- The exact scheme, canonical hostname and effective port must match. A grant
+  cannot have a path other than `/`, a query, fragment, or credentials. Numeric
+  loopback is the only permitted plain HTTP destination.
+- HTTPS validates certificates and host identity with Rustls and bundled public
+  roots (no operating-system certificate retrieval and no private CA override).
+  Named HTTPS origins require the
+  host to supply an IP with `--http-connect-ip`. The URL hostname is still used
+  for TLS identity; no system DNS fallback occurs. The host remains responsible
+  for verifying that the chosen address is appropriate to grant.
+- Redirects, automatic retries, proxies and automatic decompression are disabled;
+  a server that sends compressed content anyway is refused.
+- Request limits are 1–30,000 ms, 1–1,048,576 bytes of accumulated response
+  body, a 4,096-byte input URL, and 16 attempts per host grant. A body over
+  the limit is never returned partially. These are per-request and per-grant
+  limits, not a sandbox or whole-program wall-clock bound.
+- The async transport has one timeout covering the connection, handshake,
+  response headers and body. An embedding host can set `HttpGrant::cancellation_flag()`
+  to drop an outstanding HTTP future. The caller checks cancellation before
+  work and polls during I/O, not a guarantee of instant process interruption.
+  This synchronous VM path rejects use from inside an already-entered Tokio runtime.
+
+Common errors are `http_denied`, `http_invalid_limits`, `http_deadline`,
+`http_body_limit`, `http_redirect`, `http_cancelled`, `http_transport`,
+`http_unsupported_encoding`, `http_invalid_utf8` and `http_request_budget`.
+Error strings do not include credentials, request URLs or server content.
+
+Currently this is an **Astra tree-walk VM** profile. Do not substitute
+`mikasa run`, native AOT, JIT or the owned artifact route for it.

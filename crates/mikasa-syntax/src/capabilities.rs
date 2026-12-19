@@ -481,6 +481,7 @@ fn imported(module: &str, name: &str) -> Option<u8> {
         // These exact entry points only transform a bounded byte vector. An
         // arbitrary import or a new function under this name is still opaque.
         ("zlib_bytes", "zlib_compress_bytes" | "zlib_decompress_bytes") => Some(0),
+        ("http_guarded", "get_text") => Some(Net as u8),
         ("http", "download") => Some(Net as u8 | Fs as u8),
         (
             "http",
