@@ -93,28 +93,52 @@ async function renderWebBrand(stage) {
   const outline = await readFile(join(assets, 'mikasa-bird-mask.svg'), 'utf8');
   const path = /\sd="([MLZ0-9 .-]+)"/.exec(outline)?.[1];
   if (!path) throw new Error('Cannot read the Mikasa logo outline.');
-  // Keep the original pixels in the web logo. Clip the paper backdrop and
-  // cover only the X under the eye, leaving the eye and scarf untouched.
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <clipPath id="bird"><path d="${path}"/></clipPath>
+  // Preserve the original art and use its contour to knock out only the
+  // paper-colored fringe. A 2.5-unit stroke cuts 1.25 source pixels inside
+  // the existing 1024-unit contour; the white plumage stays opaque.
+  const art = `  <defs>
+    <path id="silhouette" d="${path}"/>
+    <clipPath id="bird"><use xlink:href="#silhouette"/></clipPath>
+    <mask id="matte" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024" style="mask-type:luminance">
+      <use xlink:href="#silhouette" fill="#fff" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>
+    </mask>
     <linearGradient id="cheek" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
       <stop stop-color="#fefdfd"/><stop offset="1" stop-color="#fbfbfb"/>
     </linearGradient>
   </defs>
-  <g clip-path="url(#bird)">
+  <g clip-path="url(#bird)" mask="url(#matte)">
     <image width="1024" height="1024" xlink:href="data:image/png;base64,${png.toString('base64')}"/>
     <rect x="773" y="457" width="42" height="38" rx="5" fill="url(#cheek)"/>
-  </g>
+  </g>`;
+  // Crop to the same bird at favicon sizes while retaining the original
+  // root viewport for the page logo. The #tab-icon view shares the SVG
+  // payload and has no background or other artwork.
+  const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <view id="tab-icon" viewBox="126 70 804 804"/>
+${art}
 </svg>
 `;
   const digest = value => createHash('sha256').update(value).digest('hex').slice(0, 10);
-  const logo = `mikasa-bird-web-${digest(svg)}.svg`;
+  const logo = `mikasa-bird-web-${digest(logoSvg)}.svg`;
+  const favicon = logo + '#tab-icon';
   const cssVersion = digest(await readFile(join(assets, 'mikasa.css')));
-  await writeFile(join(assets, logo), svg, { flag: 'wx' });
+  const jsVersion = pages.some(({ html }) => /\bsrc=["'][^"']*\/mikasa\.js(?:\?[^"']*)?["']/.test(html))
+    ? digest(await readFile(join(assets, 'mikasa.js')))
+    : null;
+  await writeFile(join(assets, logo), logoSvg, { flag: 'wx' });
   await Promise.all(pages.map(async ({ file, html }) => {
     const rendered = html.replace(original, (_, start, prefix = '') => start + prefix + logo)
-      .replace(/(href=["'][^"']*\/mikasa\.css)(?:\?[^"']*)?(?=["'])/g, `$1?v=${cssVersion}`);
+      .replace(/<link\b[^>]*>/gi, tag => {
+        if (!/\brel=["'](?:shortcut )?icon["']/i.test(tag)
+            || !/\bhref=["'][^"']*mikasa-bird\.png(?:\?[^"']*)?["']/i.test(tag)) return tag;
+        const next = tag
+          .replace(/(\bhref=["'])([^"']*\/)?mikasa-bird\.png(?:\?[^"']*)?(?=["'])/i,
+            (_, start, prefix = '') => start + prefix + favicon)
+          .replace(/\btype=(["'])image\/png\1/i, 'type=$1image/svg+xml$1');
+        return /\bsizes=/.test(next) ? next : next.replace(/\/?>$/, ' sizes="any">');
+      })
+      .replace(/(href=["'][^"']*\/mikasa\.css)(?:\?[^"']*)?(?=["'])/g, `$1?v=${cssVersion}`)
+      .replace(/(src=["'][^"']*\/mikasa\.js)(?:\?[^"']*)?(?=["'])/g, `$1?v=${jsVersion}`);
     if (rendered !== html) await writeFile(file, rendered);
   }));
 }

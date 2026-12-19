@@ -76,13 +76,17 @@ test('reports the source path for missing and unsupported code languages', async
   }
 });
 
-test('stages a cache-versioned transparent web logo from an untouched original', async t => {
+test('stages the original bird without paper edges and hashes the favicon, CSS and JS', async t => {
   const dir = await fixture(t);
   const page = join(dir, 'index.html');
+  const nested = join(dir, 'docs', 'index.html');
   const assets = join(dir, 'assets');
-  const source = '<link rel="stylesheet" href="./assets/mikasa.css"><img src="./assets/mikasa-bird.png" alt="">';
+  const source = '<link rel="stylesheet" href="./assets/mikasa.css"><script defer src="./assets/mikasa.js?v=old"></script><link rel="icon" href="./assets/mikasa-bird.png" type="image/png"><img src="./assets/mikasa-bird.png" alt="">';
   await writeFile(page, source);
+  await writeFile(nested, '<main id="start"><link type="image/png" href="../assets/mikasa-bird.png?v=old" rel="icon"></main>');
+  await writeFile(join(dir, '404.html'), '<link rel="icon" href="/mikasa/assets/mikasa-bird.png" type="image/png">');
   await writeFile(join(assets, 'mikasa.css'), 'body { color: white }');
+  await writeFile(join(assets, 'mikasa.js'), 'void "new behavior";');
   for (const name of ['mikasa-bird.png', 'mikasa-bird-mask.svg']) {
     await cp(new URL(`./assets/${name}`, import.meta.url), join(assets, name));
   }
@@ -90,13 +94,25 @@ test('stages a cache-versioned transparent web logo from an untouched original',
   const result = run(dir, '--out', out);
   assert.equal(result.status, 0, result.stderr);
   const artifact = await readFile(join(out, 'index.html'), 'utf8');
+  const nestedArtifact = await readFile(join(out, 'docs', 'index.html'), 'utf8');
+  const missingArtifact = await readFile(join(out, '404.html'), 'utf8');
   assert.match(artifact, /mikasa\.css\?v=[a-f0-9]{10}/);
+  assert.match(artifact, /mikasa\.js\?v=[a-f0-9]{10}/);
+  assert.doesNotMatch(artifact, /\?v=old|rel="icon"[^>]*image\/png/);
   const logo = artifact.match(/(mikasa-bird-web-[a-f0-9]{10}\.svg)/)?.[1];
-  assert.ok(logo);
-  const svg = await readFile(join(out, 'assets', logo), 'utf8');
-  assert.match(svg, /<clipPath id="bird">/);
-  assert.match(svg, /<rect x="773" y="457"/);
-  const embedded = svg.match(/data:image\/png;base64,([^"]+)/)?.[1];
+  const favicon = artifact.match(/(mikasa-bird-web-[a-f0-9]{10}\.svg#tab-icon)/)?.[1];
+  assert.ok(logo && favicon);
+  assert.equal(favicon, logo + "#tab-icon");
+  assert.ok(nestedArtifact.includes('../assets/' + favicon));
+  assert.ok(missingArtifact.includes('/mikasa/assets/' + favicon));
+  assert.match(artifact, /type="image\/svg\+xml" sizes="any"/);
+  const logoSvg = await readFile(join(out, 'assets', logo), 'utf8');
+  assert.match(logoSvg, /<clipPath id="bird">/);
+  assert.match(logoSvg, /<mask id="matte"/);
+  assert.match(logoSvg, /fill="#fff" stroke="#000" stroke-width="2\.5"/);
+  assert.match(logoSvg, /<rect x="773" y="457"/);
+  assert.match(logoSvg, /<view id="tab-icon" viewBox="126 70 804 804"\/>/);
+  const embedded = logoSvg.match(/data:image\/png;base64,([^"]+)/)?.[1];
   assert.deepEqual(Buffer.from(embedded, 'base64'), await readFile(join(assets, 'mikasa-bird.png')));
   assert.equal(await readFile(page, 'utf8'), source);
 });
