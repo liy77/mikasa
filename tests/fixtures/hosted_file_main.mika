@@ -1,0 +1,7 @@
+import { read_text_limit, file_byte_at, file_matches, file_scalar_count } from hosted_file
+func main() {
+    match read_text_limit(5) {
+        Ok(length) => println(length, file_scalar_count(), file_byte_at(0), file_byte_at(3), file_byte_at(4), file_matches("é\0Z"), file_matches("")),
+        Err(code) => println("error {}", code),
+    }
+}

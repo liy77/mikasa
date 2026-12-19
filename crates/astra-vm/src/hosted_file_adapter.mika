@@ -1,0 +1,50 @@
+// Only injected after the caller's closed source profile has been checked.
+func void __astra_file_exact(offset: int, size: int) {
+    mut read = 0
+    while read < size {
+        got = native_read(offset + read, size - read)
+        if got == 0 { native_exit(74) }
+        read += got
+    }
+}
+
+func int __astra_file_size() {
+    return native_byte_get(1) + native_byte_get(2) * 256 + native_byte_get(3) * 65536 + native_byte_get(4) * 16777216
+}
+
+func int __astra_file_receive(limit: int) {
+    __astra_file_exact(0, 5)
+    code = native_byte_get(0)
+    size = __astra_file_size()
+    if code > 5 || size > limit || (code != 0 && size != 0) { native_exit(74) }
+    if code == 0 { __astra_file_exact(5, size) }
+    return code
+}
+
+func int __astra_file_byte_at(index: int) {
+    if index < 0 || index >= __astra_file_size() { return -1 }
+    return native_byte_get(5 + index)
+}
+
+func int __astra_file_scalar_count() {
+    size = __astra_file_size()
+    mut count = 0
+    mut offset = 0
+    while offset < size {
+        byte = native_byte_get(5 + offset)
+        if byte < 128 || byte >= 192 { count += 1 }
+        offset += 1
+    }
+    return count
+}
+
+func bool __astra_file_matches(text: &str) {
+    size = __astra_file_size()
+    if size != text.byte_len() { return false }
+    mut offset = 0
+    while offset < size {
+        if native_byte_get(5 + offset) != text.byte_at(offset) { return false }
+        offset += 1
+    }
+    return true
+}

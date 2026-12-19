@@ -161,6 +161,20 @@ enum Cmd {
         #[arg(long)]
         once: bool,
     },
+    /// Execute a checked file profile as Linux machine code with one read grant.
+    NativeHostedFile {
+        /// Explicit .mika source with named imports from hosted_file.
+        file: PathBuf,
+        /// Exactly one regular file read on the launcher host, not by the ELF.
+        #[arg(long)]
+        allow_read: PathBuf,
+        /// Explicitly run the Linux ELF in Ubuntu WSL on Windows x64.
+        #[arg(long)]
+        wsl: bool,
+        /// Report the machine-code route on stderr, without paths or contents.
+        #[arg(long)]
+        trace: bool,
+    },
     /// Run a test program in the VM with in-memory files and a deterministic clock.
     #[command(display_order = 6)]
     Test {
@@ -523,6 +537,18 @@ fn main() -> ExitCode {
                 once,
             ))
         }),
+        Cmd::NativeHostedFile {
+            file,
+            allow_read,
+            wsl,
+            trace,
+        } => match astra_vm::hosted_file::run(&file, &allow_read, wsl, trace) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                terminal::error("astra native-hosted-file", error);
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Test {
             file,
             time_ms,
