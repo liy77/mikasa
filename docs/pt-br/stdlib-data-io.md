@@ -13,7 +13,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Não disponível |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
-| HTTP com autorização · `http_guarded` | Não disponível | Apenas `astra run-guarded` com a origem autorizada | Não disponível | Não disponível |
+| HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | Não disponível | Não disponível |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
 
 A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.
@@ -161,6 +161,8 @@ mikasa run examples/mikasa/stdlib-paths.mika
 
 Use `http_guarded.get_text(url, timeout_ms, max_bytes)` com `run-guarded` na VM comum do Astra. É um cliente separado do módulo legado `http`, não uma chave de permissões para todo o programa. Começa sem permissão; conceda só a origem que a requisição autorizada precisa.
 
+Use `astra run-guarded` para a VM. A rota separada `mikasa run-guarded-rust` só compila um subconjunto fechado de uma requisição literal com limites e usa o mesmo launcher para intermediar a chamada. Não equivale a `mikasa run` comum, transpilação Rust geral, AOT ou JIT do Astra, um executável HTTP independente ou uma sandbox do sistema. A autorização fica com o launcher; o exemplo compilado recebe apenas o resultado limitado. Use compilador e linker Rust confiáveis nessa rota.
+
 Use um servidor local de loopback no exemplo. Autorize a origem exata (esquema, host e porta), limite o tempo e o tamanho do corpo e trate tanto `Err(code)` quanto uma resposta HTTP concluída. Em resposta, `status` é o código HTTP, `ok` indica 2xx e `body` é texto. Um HTTP 404 não é, por si só, erro de transporte.
 
 Só há GET: HTTP sem TLS aceita apenas um destino numérico de loopback; um hostname HTTPS exige um IP passado pelo host com `--http-connect-ip`. A validação TLS continua ativa. Por autorização, até 16 requisições iniciadas; cada chamada exige 1–30.000 ms e 1–1.048.576 bytes. O prazo cobre conexão, negociação TLS, cabeçalhos e corpo. Uma resposta 3xx é recusada como `http_redirect`; só respostas de texto UTF-8 sem compressão são aceitas.
@@ -191,4 +193,5 @@ Em um terminal, inicie o servidor descartável de loopback abaixo. No outro, rod
 ```sh
 node -e "require('node:http').createServer((_req, res) => { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 ```

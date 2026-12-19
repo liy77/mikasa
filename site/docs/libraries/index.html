@@ -82,7 +82,7 @@ func main() {
   <tr><th scope="row">Owned text and collection helpers · <code>text_data</code></th><td>Supported</td><td>Ordinary VM</td><td>Not supported</td><td>Not supported</td></tr>
   <tr><th scope="row">Portable UTF-8 slice · <code>std/utf8.mika</code> source import</th><td>Supported</td><td>Ordinary VM</td><td>See <a href="https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md">portable subset and target limits</a></td><td>See <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md">checked JIT subset</a>; do not assume every buffer helper</td></tr>
   <tr><th scope="row">Bounded files · <code>fs</code></th><td>Supported with real host paths</td><td>Ordinary VM; supported virtual cases via <code>astra test</code></td><td>Not supported</td><td>Not supported</td></tr>
-  <tr><th scope="row">Guarded HTTP · <code>http_guarded</code></th><td>Not supported</td><td>Only <code>astra run-guarded</code> with an origin grant</td><td>Not supported</td><td>Not supported</td></tr>
+  <tr><th scope="row">Guarded HTTP · <code>http_guarded</code></th><td>Restricted <code>mikasa run-guarded-rust</code> only</td><td>Only <code>astra run-guarded</code> with an origin grant</td><td>Not supported</td><td>Not supported</td></tr>
   <tr><th scope="row">ML-KEM-768 · <code>pqc</code></th><td>Supported via the provider</td><td>Ordinary source VM only</td><td>Not supported</td><td>Not supported</td></tr>
 </tbody>
 </table></div>
@@ -209,6 +209,7 @@ func main() {
 mikasa run examples/mikasa/stdlib-paths.mika</code></pre>
 <h2 id="guarded-http">3. Make an HTTP request only with an explicit grant</h2>
 <p>Use <code>http_guarded.get_text(url, timeout_ms, max_bytes)</code> from the ordinary Astra VM's <code>run-guarded</code> entry point. This is a separate client from the legacy <code>http</code> module, not a global permission toggle. It starts denied; grant only the origin required by an authorized request.</p>
+<p>Use <code>astra run-guarded</code> for the VM. The separate <code>mikasa run-guarded-rust</code> route compiles only a closed one-request example with a literal URL and limits, then brokers the request through the same guarded launcher. It is not ordinary <code>mikasa run</code>, general Rust transpilation, Astra AOT or JIT, a standalone HTTP executable, or an OS sandbox. The launcher retains the grant; the compiled example receives only the bounded result. Use a trusted Rust compiler and linker for this route.</p>
 <p>Use a local loopback test server for the example. Grant its exact origin (scheme, host and port), set an explicit deadline and limit, and handle both <code>Err(code)</code> and a completed HTTP response. On success <code>status</code> is the HTTP code, <code>ok</code> indicates 2xx, and <code>body</code> is text. An HTTP 404 is not itself a transport error.</p>
 <p>Only GET is supported. Plain HTTP accepts only numeric loopback; an HTTPS hostname requires a host-selected IP via <code>--http-connect-ip</code>. TLS validation stays enabled. A grant permits up to 16 started requests, and each call needs 1–30,000 ms and 1–1,048,576 bytes. The deadline covers connection, TLS, headers and body. A 3xx response is rejected as <code>http_redirect</code>; only uncompressed UTF-8 bodies are accepted.</p>
 <p>No implicit redirects, cookies, credentials, proxies or DNS. The guarded CLI is not a process sandbox; filters and host limits apply to its supported routes. A returned deadline or cancellation error does not imply the remote server never received the request.</p>
@@ -225,7 +226,8 @@ func main() {
 <p>The guarded launcher reads one bounded source entry. It does not follow local source imports or load a native/GUI bridge or VM artifact. Only its allowlisted named imports and the granted HTTP client are available; the legacy network and process APIs are not a fallback.</p>
 <p>In one terminal, run this disposable loopback responder. In another, run the guarded client. Stop the responder with Ctrl+C when finished.</p>
 <pre><code data-lang="shell">node -e "require('node:http').createServer((_req, res) =&gt; { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
-astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika</code></pre>
+astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika</code></pre>
 <h2 id="vm-utilities">Astra VM utilities</h2>
       <p>These are small Mikasa APIs, not full command-line reimplementations. They do not shell out or require the corresponding Unix tools. Use them with <code>astra run</code> or a VM artifact, not <code>--native</code>.</p>
       <div class="table-scroll"><table>

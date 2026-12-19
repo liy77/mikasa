@@ -13,7 +13,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Not supported |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
-| Guarded HTTP · `http_guarded` | Not supported | Only `astra run-guarded` with an origin grant | Not supported | Not supported |
+| Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Not supported | Not supported |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
 
 The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.
@@ -161,6 +161,8 @@ mikasa run examples/mikasa/stdlib-paths.mika
 
 Use `http_guarded.get_text(url, timeout_ms, max_bytes)` from the ordinary Astra VM's `run-guarded` entry point. This is a separate client from the legacy `http` module, not a global permission toggle. It starts denied; grant only the origin required by an authorized request.
 
+Use `astra run-guarded` for the VM. The separate `mikasa run-guarded-rust` route compiles only a closed one-request example with a literal URL and limits, then brokers the request through the same guarded launcher. It is not ordinary `mikasa run`, general Rust transpilation, Astra AOT or JIT, a standalone HTTP executable, or an OS sandbox. The launcher retains the grant; the compiled example receives only the bounded result. Use a trusted Rust compiler and linker for this route.
+
 Use a local loopback test server for the example. Grant its exact origin (scheme, host and port), set an explicit deadline and limit, and handle both `Err(code)` and a completed HTTP response. On success `status` is the HTTP code, `ok` indicates 2xx, and `body` is text. An HTTP 404 is not itself a transport error.
 
 Only GET is supported. Plain HTTP accepts only numeric loopback; an HTTPS hostname requires a host-selected IP via `--http-connect-ip`. TLS validation stays enabled. A grant permits up to 16 started requests, and each call needs 1–30,000 ms and 1–1,048,576 bytes. The deadline covers connection, TLS, headers and body. A 3xx response is rejected as `http_redirect`; only uncompressed UTF-8 bodies are accepted.
@@ -191,4 +193,5 @@ In one terminal, run this disposable loopback responder. In another, run the gua
 ```sh
 node -e "require('node:http').createServer((_req, res) => { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 ```

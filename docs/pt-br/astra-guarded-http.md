@@ -66,5 +66,14 @@ Erros comuns incluem `http_denied`, `http_invalid_limits`, `http_deadline`,
 As mensagens de erro não incluem credenciais, URLs de requisição nem conteúdo
 do servidor.
 
-O perfil é da **VM de interpretação direta do Astra**. Não substitua a rota
-por `mikasa run`, AOT direto, JIT ou artefato com ownership verificado.
+Scripts da VM podem usar `astra run-guarded`. O perfil separado de Rust gerado aceita um subconjunto deliberadamente menor:
+
+```sh
+mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
+```
+
+Aceita um arquivo-fonte com apenas o import nomeado de get_text, uma função main sem argumentos e um único match com URL, timeout e tamanho literais. As alternativas Ok e Err sem condições só imprimem literais suportados, campos da resposta ou o texto do erro, com marcadores {} opcionais. Outro código é recusado antes de iniciar rustc ou fazer uma requisição. A rota não consulta o transpilador geral, configuração de projeto, hooks do Cargo, pacotes externos ou funções legadas de processo e rede. A compilação precisa de compilador e linker Rust confiáveis no PATH.
+
+O processo nativo de Rust fica sem autorização própria ou biblioteca HTTP. Ele informa a solicitação ao Mikasa que o lançou, e esse processo intermedeia a mesma requisição limitada e devolve só o resultado. Omitir a autorização devolve http_denied sem rede. A autorização não vai para o código gerado nem para o ambiente dele. Não é um executável HTTP independente nem uma sandbox do sistema operacional.
+
+Não substitua essa rota por mikasa run comum, AOT direto, JIT ou artefatos com ownership verificado.
