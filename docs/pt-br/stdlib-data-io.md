@@ -1,0 +1,163 @@
+# Biblioteca padrão: dados, arquivos e HTTP
+
+[English](../en/stdlib-data-io.md)
+
+## Escolha a API pelo backend
+
+| Família de APIs | Mikasa (Rust) | VM do Astra | Nativo direto / JIT |
+| --- | --- | --- | --- |
+| JSON tipado, CSV e texto em memória | Compatível | VM comum | Não disponíveis; CSV nativo de fluxo é separado |
+| Auxiliares de bytes UTF-8 | Importação de fonte Mikasa | Importação de fonte Mikasa | Use o subconjunto portátil documentado; não é uma String nativa geral |
+| Arquivos com limites | Compatível com o sistema de arquivos do host | VM comum; modo de testes com fixtures suportadas | Estas funções não são compatíveis |
+| HTTP com autorização | Não disponível | Só por run-guarded | Não disponível |
+
+## 1. Leia dados tipados e caracteres UTF-8 completos
+
+Prefira as APIs de JSON e CSV que retornam Result quando uma entrada inválida precisa ser relatada, e não confundida com um valor vazio válido. Elas não leem arquivos nem fazem requisições: passe o texto já disponível.
+
+**JSON:** `json.decode` rejeita entrada malformada. `json.lookup` usa JSON Pointer: `""` seleciona a raiz, `/items/0` seleciona um item, `~1` representa uma barra e `~0` um til. `Ok(None)` quer dizer que o item não existe; `Ok(Some(node))` pode conter o valor JSON `null`. Confira com `kind` ou um leitor tipado como `as_int`. Erro de tipo não vira zero, falso nem texto vazio. Use os atalhos antigos que convertem tipos só quando quiser esse comportamento.
+
+```mika
+import { decode, lookup, kind, as_int } from json
+
+func main() {
+    match decode("{\"a/b\":null,\"items\":[7]}") {
+        Ok(doc) => {
+            match lookup(&doc, "/a~1b") {
+                Ok(Some(node)) => { println("present: {}", kind(&node)) },
+                Ok(None) => { println("unexpected missing key") },
+                Err(code) => { println("lookup error: {}", code) },
+            }
+            match lookup(&doc, "/absent") {
+                Ok(Some(_)) => { println("unexpected key") },
+                Ok(None) => { println("absent: missing") },
+                Err(code) => { println("lookup error: {}", code) },
+            }
+            match lookup(&doc, "/items/0") {
+                Ok(Some(node)) => {
+                    match as_int(&node) {
+                        Ok(value) => { println("first item: {}", value) },
+                        Err(code) => { println("type error: {}", code) },
+                    }
+                },
+                Ok(None) => { println("unexpected missing index") },
+                Err(code) => { println("lookup error: {}", code) },
+            }
+        },
+        Err(code) => { println("parse error: {}", code) },
+    }
+}
+```
+
+[Exemplo completo: stdlib-typed-json.mika](../../examples/mikasa/stdlib-typed-json.mika)
+
+O documento JSON tem limite de 256 KiB e cada ponteiro aceita até 4.096 bytes e 128 segmentos. `object_keys` devolve as chaves ordenadas; `array_len` informa o tamanho de um array. `as_float` não converte inteiros. Para tratar erros, use o código retornado: `json_invalid` é sintaxe, `json_pointer` é ponteiro malformado, `json_index` é índice textual inválido, `json_type` é tipo incompatível, `json_integer_range` é inteiro fora da faixa suportada e `json_limit` é limite excedido.
+
+**CSV:** `csv.parse` lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. `csv.stringify` coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna `Err`, sem devolver registros parciais.
+
+```mika
+import { parse, stringify } from csv_text
+
+func main() {
+    match parse("name,\"city,state\"\r\nAda,\"North, NE\"\r\n") {
+        Ok(rows) => {
+            match stringify(&rows) {
+                Ok(encoded) => {
+                    match parse(&encoded) {
+                        Ok(reparsed) => { println("records after round trip: {}", reparsed.len()) },
+                        Err(code) => { println("parse error: {}", code) },
+                    }
+                },
+                Err(code) => { println("encode error: {}", code) },
+            }
+        },
+        Err(code) => { println("parse error: {}", code) },
+    }
+}
+```
+
+[Exemplo completo: stdlib-csv.mika](../../examples/mikasa/stdlib-csv.mika)
+
+O módulo de texto em memória se chama `csv_text`. Entrada vazia gera zero registros; uma linha em branco contém um campo vazio. Limites: 256 KiB de texto, 4.096 registros e 16.384 campos no total. Os erros incluem `csv_syntax:<offset>` (posição em bytes começando em zero), `csv_limit` e `csv_empty_row` (tentativa de gravar um registro sem campos). O [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) tem outra API.
+
+**UTF-8:** Deslocamento em bytes não é índice de caractere. `utf8_bytes_first_invalid` retorna o deslocamento, a partir de zero, onde começa a sequência inválida (inclusive se faltar um byte de continuação ou ele for inválido). Retorna `-1` para um vetor válido. Entrada vazia e byte NUL são válidos. A função de anexar bytes não mudou: use `utf8_can_append_bytes` se precisar de um booleano e mantenha o destino válido e separado. Valores escalares não são caracteres visíveis.
+
+**Texto em memória:** `text_data` oferece contagem e fatia por escalares Unicode (início inclusivo, fim exclusivo), conversão entre texto e bytes UTF-8 e remoção de inteiros duplicados em ordem da primeira ocorrência. Limite de 65.536 bytes ou itens conforme o argumento. A conversão recusa bytes fora de 0–255 e relata UTF-8 malformado pelo deslocamento em bytes. Para exemplos, veja a [referência de texto e vetores](https://github.com/liy77/mikasa/blob/main/docs/pt-br/text-data.md).
+
+```sh
+astra run examples/mikasa/stdlib-typed-json.mika
+mikasa run examples/mikasa/stdlib-typed-json.mika
+astra run examples/mikasa/stdlib-csv.mika
+mikasa run examples/mikasa/stdlib-csv.mika
+```
+
+## 2. Limite a leitura e substitua arquivos inteiros
+
+Importe `join_path`, `read_text_bounded`, `list_sorted` e `write_text_atomic` de `fs`. Prefira essas versões com Result quando um arquivo vazio, um diretório vazio e uma falha de leitura não devem ser confundidos. Os atalhos antigos conservam o comportamento.
+
+`join_path(base, child, style)` combina texto nos estilos `posix`, `windows` ou `host`. Recusa um segundo caminho enraizado, com prefixo de unidade ou com `..`. É uma operação textual: não resolve links simbólicos nem assegura que o alvo esteja dentro de uma pasta. Autorize os caminhos reais separadamente.
+
+`read_text_bounded(path, max_bytes)` recebe um limite de 0 a 16 MiB e recusa UTF-8 inválido ou conteúdo grande demais sem devolver um pedaço. `list_sorted(path, max_entries)` devolve nomes UTF-8 ordenados do diretório imediato, sem recursão e com limites de entradas e tamanho total. Uma falha ao listar não é um diretório vazio.
+
+`write_text_atomic(path, text)` cria uma pasta temporária única ao lado do destino, grava e sincroniza o arquivo novo dentro dela e faz uma única substituição no mesmo sistema de arquivos. Uma falha antes da substituição mantém o destino anterior. Isso não é um lock entre processos, preservação de metadados, nem garantia de que a entrada no diretório sobreviva a uma queda de energia.
+
+A listagem aceita até 4.096 entradas e 1 MiB no total dos nomes. Códigos como `not_found`, `byte_limit_exceeded`, `entry_limit_exceeded` e `invalid_utf8` permitem tratar a diferença. Veja o [exemplo de leitura, listagem e troca](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-files.md) com arquivos virtuais.
+
+Ao declarar efeitos, indique `#[needs(fs)]` nas operações de arquivo e acrescente `io` se imprimir. A anotação não dá permissões do sistema nem isola o acesso. Escreva em uma pasta descartável ou use `astra test` com os arquivos virtuais suportados.
+
+```mika
+import { join_path } from fs
+
+func main() {
+    match join_path("examples/mikasa", "notes.txt", "posix") {
+        Ok(path) => { println("path: {}", path) },
+        Err(code) => { println("path error: {}", code) },
+    }
+    match join_path("examples/mikasa", "../notes.txt", "posix") {
+        Ok(_) => { println("unexpected unsafe child") },
+        Err(code) => { println("rejected: {}", code) },
+    }
+}
+```
+
+[Exemplo completo: stdlib-paths.mika](../../examples/mikasa/stdlib-paths.mika)
+
+O exemplo de caminhos só combina texto. Não cria, não lê e não substitui nenhum arquivo.
+
+```sh
+astra run examples/mikasa/stdlib-paths.mika
+mikasa run examples/mikasa/stdlib-paths.mika
+```
+
+## 3. Autorize explicitamente a origem da requisição HTTP
+
+Use `http_guarded.get_text(url, timeout_ms, max_bytes)` com `run-guarded` na VM comum do Astra. É um cliente separado do módulo legado `http`, não uma chave de permissões para todo o programa. Começa sem permissão; conceda só a origem que a requisição autorizada precisa.
+
+Use um servidor local de loopback no exemplo. Autorize a origem exata (esquema, host e porta), limite o tempo e o tamanho do corpo e trate tanto `Err(code)` quanto uma resposta HTTP concluída. Em resposta, `status` é o código HTTP, `ok` indica 2xx e `body` é texto. Um HTTP 404 não é, por si só, erro de transporte.
+
+Só há GET: HTTP sem TLS aceita apenas um destino numérico de loopback; um hostname HTTPS exige um IP passado pelo host com `--http-connect-ip`. A validação TLS continua ativa. Por autorização, até 16 requisições iniciadas; cada chamada exige 1–30.000 ms e 1–1.048.576 bytes. O prazo cobre conexão, negociação TLS, cabeçalhos e corpo. Uma resposta 3xx é recusada como `http_redirect`; só respostas de texto UTF-8 sem compressão são aceitas.
+
+Não há redirecionamentos, cookies, credenciais, proxies ou DNS implícitos. A CLI com autorização não é uma sandbox do processo: os filtros e limites valem para os caminhos suportados. Uma falha por prazo ou cancelamento não quer dizer que o servidor não tenha recebido a requisição.
+
+Sem autorização válida, a chamada retorna `http_denied`. Outras falhas incluem `http_deadline`, `http_body_limit`, `http_invalid_utf8` e `http_cancelled`. Um host incorporado confiável pode sinalizar cancelamento durante a E/S; o processo verifica o sinal periodicamente. Interromper a CLI encerra o processo, não desfaz ações no servidor.
+
+```mika
+import { get_text } from http_guarded
+
+#[needs(net, io)]
+func main() {
+    match get_text("http://127.0.0.1:8089/", 1500, 4096) {
+        Ok(response) => { println("{} {}", response.status, response.body) },
+        Err(code) => { println("request error: {}", code) },
+    }
+}
+```
+
+[Exemplo completo: stdlib-http-guarded.mika](../../examples/mikasa/stdlib-http-guarded.mika)
+
+Em um terminal, inicie o servidor descartável de loopback abaixo. No outro, rode o cliente. Encerre o servidor com Ctrl+C ao terminar.
+
+```sh
+node -e "require('node:http').createServer((_req, res) => { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
+astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+```

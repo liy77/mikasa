@@ -43,4 +43,5 @@ Installation, language, backends, tooling, and benchmark references.
 - [Project commands and configuration](project-cli.md)
 
 - [Workflow for AI agents](agent-workflow.md)
+- [Standard library: data, files and HTTP](stdlib-data-io.md)
 - [Classes](classes.md)

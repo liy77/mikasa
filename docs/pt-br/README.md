@@ -43,4 +43,5 @@ Guias de instalação, ferramentas, linguagem e backends.
 - [Comandos e configuração de projeto](project-cli.md)
 
 - [Fluxo de trabalho para agentes](agent-workflow.md)
+- [Biblioteca padrão: dados, arquivos e HTTP](stdlib-data-io.md)
 - [Classes](classes.md)

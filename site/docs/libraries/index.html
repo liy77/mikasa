@@ -61,17 +61,123 @@
       <p class="eyebrow">Libraries</p>
       <h1 id="libraries">Mikasa libraries</h1>
       <p class="lead">Import what you use. The available modules depend on the execution backend.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#imports">Imports</a> <a href="#text">Text helpers</a> <a href="#vm-utilities">VM utilities</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#imports">Imports</a> <a href="#text">Text helpers</a> <a href="#stdlib-matrix">Choose the API for your backend</a> <a href="#typed-data">1. Read typed data and complete UTF-8 characters</a> <a href="#checked-files">2. Bound file operations and replace a complete file</a> <a href="#guarded-http">3. Make an HTTP request only with an explicit grant</a> <a href="#vm-utilities">VM utilities</a></nav>
       <h2 id="imports">Import built-in or local modules</h2>
       <pre><code data-lang="mikasa">import { read_file } from mika
 
 func main() {
     println(read_file("notes.txt"))
 }</code></pre>
-      <p><code>mika</code> is the standard module name; you may see the older <code>cstd</code> name in existing code. Local imports can also include a source file with <code>import("other.mika")</code>. See the <a href="https://github.com/liy77/mikasa/tree/main/std">library source directory</a> for exact functions, or <a href="../interop/">the Rust guide</a> for external libraries. Filesystem and network functions are not available in Astra’s direct native subset.</p>
+      <p><code>mika</code> is the standard module name; you may see the older <code>cstd</code> name in existing code. Local imports can also include a source file with <code>import("other.mika")</code>. See the <a href="https://github.com/liy77/mikasa/tree/main/std">library source directory</a> for exact functions, or <a href="../interop/">the Rust guide</a> for external libraries. VM and Rust filesystem/network modules are not automatically available in direct native builds. The matrix below distinguishes the supported paths.</p>
       <h2 id="text">Split and trim text without guessing</h2>
       <p>Import <code>split_once</code>, <code>split_words</code>, <code>strip_prefix</code>, and <code>strip_suffix</code> from <code>mika</code>. These helpers work in the Rust transpiler and the Astra VM. <code>split_once</code> returns an optional pair and splits at the first literal separator. <code>split_words</code> uses Unicode whitespace. The two <code>strip_*</code> helpers return <code>None</code> when the requested prefix or suffix is absent.</p>
-      <h2 id="vm-utilities">Astra VM utilities</h2>
+
+<h2 id="stdlib-matrix">Choose the API for your backend</h2>
+<div class="table-scroll"><table><thead><tr><th scope="col">API family</th><th scope="col">Mikasa (Rust)</th><th scope="col">Astra VM</th><th scope="col">Direct native / JIT</th></tr></thead><tbody><tr><th scope="row">Typed JSON, buffered CSV and text</th><td>Supported</td><td>Ordinary VM</td><td>Not supported; native stream CSV is separate</td></tr><tr><th scope="row">UTF-8 byte helpers</th><td>Mikasa source import</td><td>Mikasa source import</td><td>Select the documented portable slice; not a general native String</td></tr><tr><th scope="row">Bounded filesystem helpers</th><td>Supported with host filesystem</td><td>Ordinary VM; supported fixtures in test mode</td><td>These helpers are not supported</td></tr><tr><th scope="row">Guarded HTTP</th><td>Not supported</td><td>Only through run-guarded</td><td>Not supported</td></tr></tbody></table></div>
+<h2 id="typed-data">1. Read typed data and complete UTF-8 characters</h2>
+<p>Choose the Result-returning JSON and CSV APIs when an invalid input must be reported rather than mistaken for a valid empty answer. These functions do not read files or make requests; pass them text you already have.</p>
+<p><strong>JSON:</strong> <code>json.decode</code> rejects malformed input. <code>json.lookup</code> takes a JSON Pointer: <code>""</code> selects the root, <code>/items/0</code> selects an array item, <code>~1</code> escapes a slash and <code>~0</code> escapes a tilde. <code>Ok(None)</code> means missing; <code>Ok(Some(node))</code> can still be the JSON value <code>null</code>. Inspect with <code>kind</code> or a typed reader such as <code>as_int</code>. A type error is not coerced into zero, false, or empty text. Keep older coercing helpers only where their behavior is deliberate.</p>
+<pre><code data-lang="mikasa">import { decode, lookup, kind, as_int } from json
+
+func main() {
+    match decode("{\"a/b\":null,\"items\":[7]}") {
+        Ok(doc) =&gt; {
+            match lookup(&amp;doc, "/a~1b") {
+                Ok(Some(node)) =&gt; { println("present: {}", kind(&amp;node)) },
+                Ok(None) =&gt; { println("unexpected missing key") },
+                Err(code) =&gt; { println("lookup error: {}", code) },
+            }
+            match lookup(&amp;doc, "/absent") {
+                Ok(Some(_)) =&gt; { println("unexpected key") },
+                Ok(None) =&gt; { println("absent: missing") },
+                Err(code) =&gt; { println("lookup error: {}", code) },
+            }
+            match lookup(&amp;doc, "/items/0") {
+                Ok(Some(node)) =&gt; {
+                    match as_int(&amp;node) {
+                        Ok(value) =&gt; { println("first item: {}", value) },
+                        Err(code) =&gt; { println("type error: {}", code) },
+                    }
+                },
+                Ok(None) =&gt; { println("unexpected missing index") },
+                Err(code) =&gt; { println("lookup error: {}", code) },
+            }
+        },
+        Err(code) =&gt; { println("parse error: {}", code) },
+    }
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-typed-json.mika">Full example: <code>stdlib-typed-json.mika</code></a></p>
+<p>A JSON document is capped at 256 KiB and each pointer at 4,096 bytes and 128 segments. <code>object_keys</code> returns sorted keys; <code>array_len</code> reports the length of an array. <code>as_float</code> does not coerce integers. Handle the returned error code: <code>json_invalid</code> is invalid syntax, <code>json_pointer</code> a malformed pointer, <code>json_index</code> invalid index notation, <code>json_type</code> a mismatched type, <code>json_integer_range</code> an integer outside the supported range, and <code>json_limit</code> a tripped limit.</p>
+<p><strong>CSV:</strong> <code>csv.parse</code> accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. <code>csv.stringify</code> emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return <code>Err</code> for invalid or oversized requests instead of returning partial rows.</p>
+<pre><code data-lang="mikasa">import { parse, stringify } from csv_text
+
+func main() {
+    match parse("name,\"city,state\"\r\nAda,\"North, NE\"\r\n") {
+        Ok(rows) =&gt; {
+            match stringify(&amp;rows) {
+                Ok(encoded) =&gt; {
+                    match parse(&amp;encoded) {
+                        Ok(reparsed) =&gt; { println("records after round trip: {}", reparsed.len()) },
+                        Err(code) =&gt; { println("parse error: {}", code) },
+                    }
+                },
+                Err(code) =&gt; { println("encode error: {}", code) },
+            }
+        },
+        Err(code) =&gt; { println("parse error: {}", code) },
+    }
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-csv.mika">Full example: <code>stdlib-csv.mika</code></a></p>
+<p>The buffered module is <code>csv_text</code>. Empty input produces zero records; a blank line contains one empty field. Limits are 256 KiB of text, 4,096 records and 16,384 total fields. Errors include <code>csv_syntax:&lt;offset&gt;</code> (a zero-based byte position), <code>csv_limit</code> and <code>csv_empty_row</code> (trying to encode a record with no fields). The <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md">native streaming CSV</a> uses a different API.</p>
+<p><strong>UTF-8:</strong> A byte offset is not a character index. <code>utf8_bytes_first_invalid</code> returns the zero-based offset at which a malformed sequence begins (including when a continuation is missing or malformed), or <code>-1</code> for a valid vector. Empty input and NUL are valid. The existing append helper is unchanged: check appendability with <code>utf8_can_append_bytes</code> when you need a boolean, and keep the destination valid and distinct. A scalar count is not a count of user-visible characters.</p>
+<p><strong>Buffered text:</strong> <code>text_data</code> counts or slices Unicode scalars (start inclusive, end exclusive), converts between text and UTF-8 bytes, and removes duplicate integers in first-occurrence order. The limit is 65,536 bytes or items as applicable. UTF-8 decoding rejects integers outside 0–255 and reports malformed input by byte offset. For examples, see the <a href="https://github.com/liy77/mikasa/blob/main/docs/en/text-data.md">text and vectors reference</a>.</p>
+<pre><code data-lang="shell">astra run examples/mikasa/stdlib-typed-json.mika
+mikasa run examples/mikasa/stdlib-typed-json.mika
+astra run examples/mikasa/stdlib-csv.mika
+mikasa run examples/mikasa/stdlib-csv.mika</code></pre>
+<h2 id="checked-files">2. Bound file operations and replace a complete file</h2>
+<p>Import <code>join_path</code>, <code>read_text_bounded</code>, <code>list_sorted</code> and <code>write_text_atomic</code> from <code>fs</code>. Use these Result-returning forms where an empty file, an empty directory and a failed read must stay distinct. Legacy convenience APIs keep their earlier behavior.</p>
+<p><code>join_path(base, child, style)</code> joins text for <code>posix</code>, <code>windows</code> or <code>host</code>. A rooted child, drive prefix or <code>..</code> is rejected. This is lexical only: it does not resolve symlinks or prove confinement to a directory. Authorize real filesystem paths separately.</p>
+<p><code>read_text_bounded(path, max_bytes)</code> requires a limit from 0 through 16 MiB and rejects invalid UTF-8 or over-limit content without returning partial text. <code>list_sorted(path, max_entries)</code> returns sorted immediate UTF-8 names, not a recursive listing, with limits on entries and total names. A failed listing is not treated as an empty directory.</p>
+<p><code>write_text_atomic(path, text)</code> creates a unique scratch directory beside the target, writes and syncs the staged file inside it, then replaces the destination in one operation on the same filesystem. A failure before replacement leaves the prior destination alone. This is not an interprocess lock, a promise that metadata is preserved, or a guarantee that the directory entry survives sudden power loss.</p>
+<p>A listing is limited to 4,096 entries and 1 MiB total name bytes. Distinguish failures such as <code>not_found</code>, <code>byte_limit_exceeded</code>, <code>entry_limit_exceeded</code> and <code>invalid_utf8</code>. Try the <a href="https://github.com/liy77/mikasa/blob/main/docs/en/portable-files.md">read, list and replace example</a> using virtual files.</p>
+<p>Track reads and writes with <code>#[needs(fs)]</code> when declaring effects; printing requires <code>io</code> too. The annotation does not grant OS permissions or isolate filesystem access. Use a disposable directory for a real write and <code>astra test</code> for supported virtual file fixtures.</p>
+<pre><code data-lang="mikasa">import { join_path } from fs
+
+func main() {
+    match join_path("examples/mikasa", "notes.txt", "posix") {
+        Ok(path) =&gt; { println("path: {}", path) },
+        Err(code) =&gt; { println("path error: {}", code) },
+    }
+    match join_path("examples/mikasa", "../notes.txt", "posix") {
+        Ok(_) =&gt; { println("unexpected unsafe child") },
+        Err(code) =&gt; { println("rejected: {}", code) },
+    }
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-paths.mika">Full example: <code>stdlib-paths.mika</code></a></p>
+<p>The path example only joins text. It does not create, read or replace a real file.</p>
+<pre><code data-lang="shell">astra run examples/mikasa/stdlib-paths.mika
+mikasa run examples/mikasa/stdlib-paths.mika</code></pre>
+<h2 id="guarded-http">3. Make an HTTP request only with an explicit grant</h2>
+<p>Use <code>http_guarded.get_text(url, timeout_ms, max_bytes)</code> from the ordinary Astra VM's <code>run-guarded</code> entry point. This is a separate client from the legacy <code>http</code> module, not a global permission toggle. It starts denied; grant only the origin required by an authorized request.</p>
+<p>Use a local loopback test server for the example. Grant its exact origin (scheme, host and port), set an explicit deadline and limit, and handle both <code>Err(code)</code> and a completed HTTP response. On success <code>status</code> is the HTTP code, <code>ok</code> indicates 2xx, and <code>body</code> is text. An HTTP 404 is not itself a transport error.</p>
+<p>Only GET is supported. Plain HTTP accepts only numeric loopback; an HTTPS hostname requires a host-selected IP via <code>--http-connect-ip</code>. TLS validation stays enabled. A grant permits up to 16 started requests, and each call needs 1–30,000 ms and 1–1,048,576 bytes. The deadline covers connection, TLS, headers and body. A 3xx response is rejected as <code>http_redirect</code>; only uncompressed UTF-8 bodies are accepted.</p>
+<p>No implicit redirects, cookies, credentials, proxies or DNS. The guarded CLI is not a process sandbox; filters and host limits apply to its supported routes. A returned deadline or cancellation error does not imply the remote server never received the request.</p>
+<p>Without a valid grant the call returns <code>http_denied</code>. Other failures include <code>http_deadline</code>, <code>http_body_limit</code>, <code>http_invalid_utf8</code> and <code>http_cancelled</code>. A trusted embedding host can set a cancellation flag during I/O; the loop checks it periodically. Interrupting the CLI stops the process, not actions already performed by the server.</p>
+<pre><code data-lang="mikasa">import { get_text } from http_guarded
+
+#[needs(net, io)]
+func main() {
+    match get_text("http://127.0.0.1:8089/", 1500, 4096) {
+        Ok(response) =&gt; { println("{} {}", response.status, response.body) },
+        Err(code) =&gt; { println("request error: {}", code) },
+    }
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-http-guarded.mika">Full example: <code>stdlib-http-guarded.mika</code></a></p>
+<p>In one terminal, run this disposable loopback responder. In another, run the guarded client. Stop the responder with Ctrl+C when finished.</p>
+<pre><code data-lang="shell">node -e "require('node:http').createServer((_req, res) =&gt; { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
+astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika</code></pre>
+<h2 id="vm-utilities">Astra VM utilities</h2>
       <p>These are small Mikasa APIs, not full command-line reimplementations. They do not shell out or require the corresponding Unix tools. Use them with <code>astra run</code> or a VM artifact, not <code>--native</code>.</p>
       <div class="table-scroll"><table>
       <thead><tr><th scope="col">Module</th><th scope="col">What it does</th></tr></thead>

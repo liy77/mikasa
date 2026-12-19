@@ -52,6 +52,21 @@ test('both contracts guides embed the exact runnable source examples', () => {
   }
 });
 
+test('both standard library guides embed the exact runnable examples', () => {
+  const sources = [
+    'stdlib-typed-json.mika',
+    'stdlib-csv.mika',
+    'stdlib-paths.mika',
+    'stdlib-http-guarded.mika',
+  ].map(name => read(new URL('../examples/mikasa/' + name, import.meta.url)).replaceAll('\r\n', '\n').trimEnd());
+  for (const locale of ['', 'pt-br/']) {
+    const page = read(new URL(locale + 'libraries/index.html', docs));
+    const examples = [...page.matchAll(/<code data-lang="mikasa">([\s\S]*?)<\/code>/g)]
+      .map(m => m[1].replaceAll('\r\n', '\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
+    assert.deepEqual(examples.slice(-sources.length), sources, locale + ' std library examples');
+  }
+});
+
 test('Mikasa examples document the canonical return type before the name', () => {
   const scan = root => {
     for (const entry of readdirSync(root, {withFileTypes: true})) {

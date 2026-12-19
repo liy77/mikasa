@@ -10,6 +10,8 @@ Para criar um buffer mutável, `utf8_copy_span(text,start,end)` copia um interva
 
 Em dados próprios, `utf8_bytes_scalar_at(&bytes,i)` decodifica a sequência no índice de byte i (usize) ou retorna -1, sem validar o restante. Já `utf8_bytes_scalar_count(&bytes)` valida o vetor inteiro e devolve a contagem de escalares Unicode, zero para vazio ou -1 na primeira sequência inválida. Nenhuma das operações aloca memória nem limita a leitura a 64 KiB. São rejeitados inteiros fora da faixa de bytes, continuações isoladas, sequências truncadas, codificações excessivamente longas, substitutos e valores acima de U+10FFFF. NUL é válido.
 
+Para identificar onde o UTF-8 deixa de ser válido, use `utf8_bytes_first_invalid(&bytes)`. O retorno é o deslocamento em bytes, contado a partir de zero, onde a primeira sequência malformada inicia, inclusive se o problema for um byte de continuação que falta ou não é válido. `-1` significa que o vetor é válido, inclusive se estiver vazio ou contiver NUL.
+
 `utf8_append_bytes(&mut dst,&src)` acrescenta todo o buffer de origem, distinto do destino. Nada muda se a origem for inválida ou o resultado exceder 65.536 bytes. A origem é validada antes da escrita; o destino existente **não** é revalidado. Comece com destino válido ou valide-o antes. Para testar o sucesso antes da mutação, use `utf8_can_append_bytes(&dst,&src)`. Para acrescentar parte de um texto imutável, copie primeiro com `utf8_copy_span`.
 
 Após importar o módulo:

@@ -1,0 +1,29 @@
+import { decode, lookup, kind, as_int } from json
+
+func main() {
+    match decode("{\"a/b\":null,\"items\":[7]}") {
+        Ok(doc) => {
+            match lookup(&doc, "/a~1b") {
+                Ok(Some(node)) => { println("present: {}", kind(&node)) },
+                Ok(None) => { println("unexpected missing key") },
+                Err(code) => { println("lookup error: {}", code) },
+            }
+            match lookup(&doc, "/absent") {
+                Ok(Some(_)) => { println("unexpected key") },
+                Ok(None) => { println("absent: missing") },
+                Err(code) => { println("lookup error: {}", code) },
+            }
+            match lookup(&doc, "/items/0") {
+                Ok(Some(node)) => {
+                    match as_int(&node) {
+                        Ok(value) => { println("first item: {}", value) },
+                        Err(code) => { println("type error: {}", code) },
+                    }
+                },
+                Ok(None) => { println("unexpected missing index") },
+                Err(code) => { println("lookup error: {}", code) },
+            }
+        },
+        Err(code) => { println("parse error: {}", code) },
+    }
+}

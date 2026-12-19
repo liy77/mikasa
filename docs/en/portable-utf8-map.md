@@ -28,6 +28,8 @@ sequence. Neither operation allocates or imposes a 64 KiB reading limit.
 Validation rejects non-byte integers, stray continuations, truncation,
 overlong encodings, surrogates and values above U+10FFFF. NUL is valid.
 
+For diagnostics, `utf8_bytes_first_invalid(&bytes)` returns the zero-based byte offset where the first malformed sequence starts, including when a continuation byte is missing or malformed. `-1` means the vector is valid, including if it is empty or contains NUL.
+
 `utf8_append_bytes(&mut dst,&src)` appends all of a distinct source
 buffer or does nothing if the source is malformed or the resulting
 destination would exceed 65,536 bytes. It validates the source before

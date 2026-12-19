@@ -1,0 +1,12 @@
+import { join_path } from fs
+
+func main() {
+    match join_path("examples/mikasa", "notes.txt", "posix") {
+        Ok(path) => { println("path: {}", path) },
+        Err(code) => { println("path error: {}", code) },
+    }
+    match join_path("examples/mikasa", "../notes.txt", "posix") {
+        Ok(_) => { println("unexpected unsafe child") },
+        Err(code) => { println("rejected: {}", code) },
+    }
+}
