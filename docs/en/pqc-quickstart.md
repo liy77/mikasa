@@ -10,7 +10,7 @@ ML-KEM establishes a shared secret. It does not encrypt a file or application me
 
 Use the Mikasa and Astra binaries from the same revision as this guide, built with the bundled provider. An older CLI that does not recognize `pqc` needs a matching SDK; do not replace the import with legacy cryptography or a hand-written algorithm. `mikasa run` exercises the generated Rust route when Cargo is available.
 
-For the Windows x64 generated-Rust build, have Cargo, MSVC Build Tools and CMake available; see the [provider’s Windows requirements](https://aws.github.io/aws-lc-rs/requirements/windows.html) for other build configurations. A compatible prebuilt Astra can run the source VM example without Cargo.
+For the Windows x64 generated-Rust build, have Cargo and the MSVC C/C++ Build Tools. The x86-64 build can use the provider’s bundled NASM objects when local NASM is unavailable. See the [provider’s Windows requirements](https://aws.github.io/aws-lc-rs/requirements/windows.html) for other build configurations. A compatible prebuilt Astra can run the source VM example without Cargo.
 
 [ml-kem-768.mika](../../examples/mikasa/ml-kem-768.mika)
 
