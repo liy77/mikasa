@@ -45,6 +45,7 @@ fn accept(l: &TcpListener) -> TcpStream {
     loop {
         match l.accept() {
             Ok((s, _)) => {
+                s.set_nonblocking(false).unwrap();
                 s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 return s;
             }
