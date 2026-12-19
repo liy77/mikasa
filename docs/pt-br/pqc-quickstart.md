@@ -10,6 +10,8 @@ O ML-KEM estabelece um segredo compartilhado. Não cifra arquivos ou mensagens d
 
 Use executáveis do Mikasa e do Astra da mesma revisão deste guia, compilados com o provedor incluído. Se uma CLI antiga não reconhecer `pqc`, use o SDK correspondente; não troque pelo módulo legado nem por conta própria implemente o algoritmo. Com Cargo disponível, `mikasa run` usa o Rust gerado.
 
+Para compilar o Rust gerado no Windows x64, tenha Cargo, MSVC Build Tools e CMake disponíveis; consulte os [requisitos do provedor no Windows](https://aws.github.io/aws-lc-rs/requirements/windows.html) para outras configurações. Um Astra pré-compilado compatível pode rodar o exemplo na VM sem Cargo.
+
 [ml-kem-768.mika](../../examples/mikasa/ml-kem-768.mika)
 
 ```mika
