@@ -100,6 +100,8 @@ fn authority_and_fuel_are_independent_of_source() {
         "derive_key_bytes(&receiver_secret, label)",
         "derive_key_bytes(&receiver_secret, \"example/other/v1\")",
     );
+    // Even already-executed literal output is buffered until successful return.
+    let different = different.replace("func main() {", "func main() {\n    println(\"partial\")");
     let file = temp.write(&different);
     reject(
         run(&["jit-pqc", "--allow-ml-kem768"], &file),
