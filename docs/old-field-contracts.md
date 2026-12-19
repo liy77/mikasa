@@ -26,7 +26,8 @@ contract and declare the field as an `int`/`i64`, `float`/`f64`, or `bool`.
 There is no object cloning, getter, indexing, optional access, nested field
 path, dereference expression, or implicit conversion inside a predicate.
 Mutate the field rather than rebinding the whole observed parameter. Field
-observations are for `ensures` only.
+observations are for `ensures` only. Invariant-bearing structures are not
+supported as direct field-contract roots. A failed postcondition stops the call; it does not roll back changes made by the body.
 
 Both Mikasa's Rust backend and ordinary Astra enforce these runtime checks.
 This is not formal verification or a new borrow checker. Astra still uses

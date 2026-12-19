@@ -130,3 +130,22 @@ fn unsupported_field_shapes_fail_during_transpile() {
         );
     }
 }
+
+#[test]
+fn field_observations_do_not_bypass_an_invariant_wrapper() {
+    let named_field = transpile_invariant_fixture("invariant: int");
+    assert!(!named_field.contains("compile_error!"), "{named_field}");
+    let checked_struct = transpile_invariant_fixture("invariant { balance >= 0 }");
+    assert!(
+        checked_struct.contains("compile_error!")
+            && checked_struct
+                .contains("field contracts on invariant-bearing structures are not supported"),
+        "{checked_struct}"
+    );
+}
+
+fn transpile_invariant_fixture(member: &str) -> String {
+    transpile(&format!(
+        "struct Account {{ balance: int, {member} }}\nfunc int f(a: &mut Account) ensures {{ a.balance == old(a.balance) }} {{ return a.balance }}"
+    ))
+}

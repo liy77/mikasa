@@ -202,6 +202,7 @@ pub fn field_roots_for_params(params: &[crate::program::Param]) -> FieldRoots {
 #[derive(Default)]
 pub struct FieldSchemas {
     fields: BTreeMap<String, BTreeSet<String>>,
+    invariant_structs: BTreeSet<String>,
 }
 
 impl FieldSchemas {
@@ -210,6 +211,7 @@ impl FieldSchemas {
             return Self::default();
         }
         let mut schemas = BTreeMap::new();
+        let mut invariant_structs = BTreeSet::new();
         let mut depth = 0usize;
         for (at, tok) in tokens.iter().enumerate() {
             match tok.kind {
@@ -233,6 +235,17 @@ impl FieldSchemas {
                     let mut member = open + 1;
                     let mut nested = 0usize;
                     for (end, part) in tokens.iter().enumerate().skip(open + 1) {
+                        // An invariant-bearing declaration may be represented
+                        // by a wrapper, not a directly destructurable struct.
+                        // A field simply named `invariant:` stays ordinary.
+                        if nested == 0
+                            && part.value == "invariant"
+                            && tokens
+                                .get(skip_trivia(tokens, end + 1))
+                                .is_some_and(|next| next.kind == TokenKind::BraceStart)
+                        {
+                            invariant_structs.insert(name.value.clone());
+                        }
                         let close = part.kind == TokenKind::BraceEnd && nested == 0;
                         let separator = nested == 0
                             && (close
@@ -289,7 +302,10 @@ impl FieldSchemas {
                 _ => {}
             }
         }
-        Self { fields: schemas }
+        Self {
+            fields: schemas,
+            invariant_structs,
+        }
     }
 
     pub fn contains(&self, structure: &str, field: &str) -> bool {
@@ -395,6 +411,9 @@ fn validate_field(
     let root = roots
         .get(parameter)
         .ok_or("contract field needs a plain `parameter: &mut Struct`")?;
+    if schemas.invariant_structs.contains(root) {
+        return Err("field contracts on invariant-bearing structures are not supported");
+    }
     if !schemas.contains(root, field) {
         return Err("contract field must be a declared int, float or bool field of a nongeneric struct in this source file");
     }
