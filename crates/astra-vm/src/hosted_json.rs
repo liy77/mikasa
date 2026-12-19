@@ -343,7 +343,7 @@ fn binding_stmt(name: String, ty: Type, value: Expr, span: Span) -> Stmt {
     }
 }
 
-fn prepare(text: &str) -> Result<Prepared> {
+fn prepare_for(text: &str, target: native::Target) -> Result<Prepared> {
     let (tokens, lexical_error) = Tokenizer::source_tokens_with_error(text);
     if lexical_error.is_some() || mikasa_syntax::ext::source_is_mui(text) {
         return Err(shape());
@@ -434,7 +434,7 @@ fn prepare(text: &str) -> Result<Prepared> {
     }
     parsed.items.remove(0);
     parsed.items.append(&mut adapter.items);
-    let image = native::compile_owned(parsed, native::Target::LinuxX64)?;
+    let image = native::compile_hosted_stream(parsed, target)?;
     Ok(Prepared {
         image,
         slots: lower.slots,
@@ -531,8 +531,12 @@ impl Scratch {
         Err("could not create a unique hosted JSON scratch".into())
     }
 
-    fn image(&self, bytes: &[u8]) -> Result<PathBuf> {
-        let path = self.0.join("guest.elf");
+    fn image(&self, bytes: &[u8], target: native::Target) -> Result<PathBuf> {
+        let path = self.0.join(if target == native::Target::WindowsX64 {
+            "guest.exe"
+        } else {
+            "guest.elf"
+        });
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -543,7 +547,7 @@ impl Scratch {
         options
             .open(&path)
             .and_then(|mut file| file.write_all(bytes))
-            .map_err(|_| "could not write hosted JSON ELF")?;
+            .map_err(|_| "could not write the hosted JSON executable")?;
         Ok(path)
     }
 }
@@ -551,15 +555,21 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.0.join("guest.elf"));
+        let _ = fs::remove_file(self.0.join("guest.exe"));
         let _ = fs::remove_dir(&self.0);
     }
 }
 
 fn child(image: &Path, wsl: bool) -> Result<Child> {
     let mut command;
-    if cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl {
+    if !wsl {
         command = Command::new(image);
         command.current_dir(image.parent().ok_or(PROTOCOL)?);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
     } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl {
         // Explicit first-party Windows WSL launcher, never a path, command, or
         // distro chosen by the Mikasa source.
@@ -579,21 +589,19 @@ fn child(image: &Path, wsl: bool) -> Result<Child> {
             command.creation_flags(0x08000000);
         }
     } else {
-        return Err(
-            "hosted native JSON requires Linux x86-64 or explicit --wsl on Windows x64".into(),
-        );
+        return Err("--wsl is only available for hosted JSON on Windows x64".into());
     }
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| "could not launch hosted JSON ELF".into())
+        .map_err(|_| "could not launch the hosted JSON executable".into())
 }
 
-fn execute(prepared: Prepared, wsl: bool, trace: bool) -> Result<()> {
+fn execute(prepared: Prepared, target: native::Target, wsl: bool, trace: bool) -> Result<()> {
     let scratch = Scratch::new()?;
-    let image = scratch.image(&prepared.image)?;
+    let image = scratch.image(&prepared.image, target)?;
     let mut child = child(&image, wsl)?;
     let stdin = child.stdin.take().ok_or(PROTOCOL)?;
     let stdout = child.stdout.take().ok_or(PROTOCOL)?;
@@ -627,7 +635,9 @@ fn execute(prepared: Prepared, wsl: bool, trace: bool) -> Result<()> {
                 let _ = child.wait();
                 // A failed or timed-out proxy may release its pipes later.
                 // No partial output is relayed in this case.
-                return Err("hosted JSON ELF stopped before completing its bounded run".into());
+                return Err(
+                    "hosted JSON executable stopped before completing its bounded run".into(),
+                );
             }
         }
     };
@@ -638,10 +648,14 @@ fn execute(prepared: Prepared, wsl: bool, trace: bool) -> Result<()> {
         .recv_timeout(TIME_LIMIT.saturating_sub(start.elapsed()))
         .map_err(|_| PROTOCOL)??;
     if !status.success() {
-        return Err("hosted JSON ELF failed without returning output".into());
+        return Err("hosted JSON executable failed without returning output".into());
     }
     if trace {
-        eprintln!("astra native-hosted-json: target=linux-x86_64 execution=elf-child broker=json-scalar requests={requests}");
+        let route = match target {
+            native::Target::LinuxX64 => "target=linux-x86_64 execution=elf-child",
+            native::Target::WindowsX64 => "target=windows-x86_64 execution=pe-child",
+        };
+        eprintln!("astra native-hosted-json: {route} broker=json-scalar requests={requests}");
     }
     io::stdout()
         .write_all(&bytes)
@@ -651,13 +665,17 @@ fn execute(prepared: Prepared, wsl: bool, trace: bool) -> Result<()> {
 /// Read one bounded, explicitly selected Mikasa source. No project config,
 /// packages, external source imports, or precompiled binaries are consulted.
 pub fn run(path: &Path, wsl: bool, trace: bool) -> Result<()> {
-    if !(cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl
-        || cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl)
+    let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) && !wsl {
+        native::Target::WindowsX64
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl
+        || cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl
     {
+        native::Target::LinuxX64
+    } else {
         return Err(
-            "hosted native JSON requires Linux x86-64 or explicit --wsl on Windows x64".into(),
+            "hosted native JSON requires Windows or Linux x86-64; --wsl selects Linux ELF on Windows".into(),
         );
-    }
+    };
     if path.extension().and_then(|ext| ext.to_str()) != Some("mika")
         || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
     {
@@ -672,12 +690,16 @@ pub fn run(path: &Path, wsl: bool, trace: bool) -> Result<()> {
     if source.len() as u64 > INPUT_LIMIT {
         return Err("hosted JSON source exceeds 64 KiB".into());
     }
-    execute(prepare(&source)?, wsl, trace)
+    execute(prepare_for(&source, target)?, target, wsl, trace)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn prepare(text: &str) -> Result<Prepared> {
+        prepare_for(text, native::Target::LinuxX64)
+    }
 
     fn project(body: &str) -> String {
         format!("import {{ int_at }} from hosted_json\nfunc main() {{ {body} }}\n")
