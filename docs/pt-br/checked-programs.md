@@ -6,7 +6,7 @@ Deixe explícitas as condições de entrada, as mudanças de estado e as verific
 
 ## Use um compilador que entenda contratos
 
-A versão `v0.26.6` é anterior a essa sintaxe. Compile `mikasa` e `astra` seguindo as [instruções de build para contratos](INSTALL.md). Num checkout que tenha os exemplos, rode os comandos abaixo com os executáveis novos. Se você compilou numa revisão fixada anterior aos exemplos, copie os trechos daqui para arquivos `.mika` separados. Confira se o PATH não está puxando outro executável já instalado.
+A versão `v0.26.6` é anterior a essa sintaxe. Compile `mikasa` e `astra` seguindo as [instruções de build para contratos](INSTALL.md). No checkout atual da branch main, rode os comandos abaixo com os executáveis novos. Se você compilou a partir de uma revisão anterior sem os exemplos, copie os trechos daqui para arquivos `.mika` separados. Confira se o PATH não está puxando outro executável já instalado.
 
 ## Contratos de função: requires, ensures e ghost
 
@@ -76,7 +76,7 @@ astra run examples/mikasa/contracts-score-bug.mika
 mikasa run --release examples/mikasa/contracts-score-bug.mika
 ```
 
-No exemplo separado abaixo, um `- 1` colocado de propósito faz o corpo calcular `11` quando o contrato espera `12`. Você vê `body entered` antes do erro de `ensures`. Quem chamou a função não recebe `11`, e o que o corpo já imprimiu continua na saída.
+No exemplo separado, um `- 1` colocado de propósito faz o corpo calcular `11` quando o contrato espera `12`. Você vê `body entered` antes do erro de `ensures`. Quem chamou a função não recebe `11`, e o que o corpo já imprimiu continua na saída.
 
 A ideia veio do [Rattle](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts). No Rattle, o material ghost serve às provas formais e não é executado como parte do programa. No Mikasa, a expressão ghost roda para alimentar os contratos, mas fica fora do alcance do corpo. O [`mikasa verify`](mikasa-verify.md) opcional analisa um conjunto separado e limitado de condições estáticas sobre inteiros. Não prova essas pós-condições, o programa todo nem que todos os chamadores respeitam as precondições.
 

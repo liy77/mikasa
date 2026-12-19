@@ -6,7 +6,7 @@ Make input assumptions, state changes and safety checks visible in the code.
 
 ## Use a compiler that supports contracts
 
-The release `v0.26.6` predates this syntax. Build `mikasa` and `astra` from the [source instructions for contracts](INSTALL.md). From a repository checkout containing the examples, run the commands below with the new binaries. If you built a pinned earlier toolchain checkout, copy the snippets here into separate `.mika` files first. A different installed binary can still be ahead of the new one on PATH.
+The release `v0.26.6` predates this syntax. Build `mikasa` and `astra` from the [source instructions for contracts](INSTALL.md). From the current main checkout, run the commands below with the new binaries. If you used an earlier source checkout without the examples, copy the snippets here into separate `.mika` files first. A different installed binary can still be ahead of the new one on PATH.
 
 ## Function contracts: requires, ensures and ghost
 
@@ -76,7 +76,7 @@ astra run examples/mikasa/contracts-score-bug.mika
 mikasa run --release examples/mikasa/contracts-score-bug.mika
 ```
 
-In the separate example below, a deliberate `- 1` makes the body produce `11` when the contract expects `12`. You see `body entered` before the `ensures` error. The caller does not receive `11`, and the body's earlier output is not rolled back.
+In the separate example, a deliberate `- 1` makes the body produce `11` when the contract expects `12`. You see `body entered` before the `ensures` error. The caller does not receive `11`, and the body's earlier output is not rolled back.
 
 This feature takes inspiration from [Rattle](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts). Rattle's ghost material exists for formal proofs and is not executed as part of the program. A Mikasa ghost expression runs to supply its contracts, but is hidden from the body. The optional [`mikasa verify`](mikasa-verify.md) checks a separate, limited set of static integer obligations. It does not prove these postconditions, the entire program, or that all callers meet their requirements.
 
