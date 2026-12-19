@@ -210,6 +210,60 @@ impl TestServices {
         Ok(output)
     }
 
+    pub(crate) fn read_text_bounded(&self, raw: &str, max_bytes: i64) -> Result<String, String> {
+        use crate::stdlib::fs_portable::{bounded_utf8, safe_shape, text_limit};
+        let max = text_limit(max_bytes)?;
+        safe_shape(raw)?;
+        let key = normalize(raw).map_err(|_| "invalid_path")?;
+        match self.files.get(&key) {
+            Some(Entry::File(bytes)) => bounded_utf8(bytes, max).map(str::to_owned),
+            Some(Entry::Dir) => Err("not_regular_file".into()),
+            None => Err("not_found".into()),
+        }
+    }
+
+    pub(crate) fn list_sorted(&self, raw: &str, max_entries: i64) -> Result<Vec<String>, String> {
+        use crate::stdlib::fs_portable::{add_name, list_limit, safe_shape};
+        let max = list_limit(max_entries)?;
+        safe_shape(raw)?;
+        let path = normalize(raw).map_err(|_| "invalid_path")?;
+        match self.files.get(&path) {
+            Some(Entry::Dir) => {}
+            Some(Entry::File(_)) => return Err("not_directory".into()),
+            None => return Err("not_found".into()),
+        }
+        let mut names = Vec::new();
+        let mut bytes = 0;
+        for key in self
+            .files
+            .keys()
+            .filter(|key| *key != &path && parent(key) == path)
+        {
+            let name = key.rsplit('/').next().expect("normalized path");
+            add_name(&mut names, &mut bytes, max, name)?;
+        }
+        // All candidates have the same prefix; BTreeMap iteration is already lexical.
+        Ok(names)
+    }
+
+    pub(crate) fn write_text_atomic(&mut self, raw: &str, text: &str) -> Result<(), String> {
+        use crate::stdlib::fs_portable::{atomic_payload, safe_shape};
+        let bytes = atomic_payload(text)?;
+        if raw.is_empty() || raw.ends_with(['/', '\\']) {
+            return Err("invalid_path".into());
+        }
+        safe_shape(raw)?;
+        let key = normalize(raw).map_err(|_| "invalid_path")?;
+        if matches!(self.files.get(&key), Some(Entry::Dir)) {
+            return Err("not_regular_file".into());
+        }
+        if !matches!(self.files.get(parent(&key)), Some(Entry::Dir)) {
+            return Err("not_found".into());
+        }
+        self.files.insert(key, Entry::File(bytes.to_vec()));
+        Ok(())
+    }
+
     pub(crate) fn wall(&self, ns_per_unit: i128) -> Result<i64, String> {
         let epoch = i128::from(self.epoch_ms) * NS_PER_MS;
         let now = epoch

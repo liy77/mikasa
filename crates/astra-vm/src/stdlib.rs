@@ -22,6 +22,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 
+#[path = "../../../std/fs_portable.rs"]
+pub(crate) mod fs_portable;
 mod kv;
 #[path = "../../../std/path_lookup.rs"]
 mod path_lookup;
@@ -144,6 +146,49 @@ pub(crate) fn dispatch_scoped(
     Some(result)
 }
 
+/// Shared pure functions are callable during tests; effectful paths use the fixture
+/// when one is active. A scoped error is final and never falls through to the host.
+fn portable_fs(
+    services: Option<&mut crate::test_services::TestServices>,
+    name: &str,
+    args: &[Value],
+    span: Span,
+) -> Option<Result<Value, RuntimeError>> {
+    use Value::{Int, Str, Unit};
+
+    let expected = |args| {
+        Err(RuntimeError::new(
+            format!("fs::{name} expects {args}"),
+            span,
+        ))
+    };
+    let result = match (name, args) {
+        ("join_path", [Str(base), Str(relative), Str(style)]) => {
+            fs_portable::join_path(base, relative, style).map(Str)
+        }
+        ("read_text_bounded", [Str(path), Int(max)]) => match services {
+            Some(svc) => svc.read_text_bounded(path, *max).map(Str),
+            None => fs_portable::read_text_bounded(path, *max).map(Str),
+        },
+        ("list_sorted", [Str(path), Int(max)]) => match services {
+            Some(svc) => svc.list_sorted(path, *max).map(vec_of_strings),
+            None => fs_portable::list_sorted(path, *max).map(vec_of_strings),
+        },
+        ("write_text_atomic", [Str(path), Str(text)]) => match services {
+            Some(svc) => svc.write_text_atomic(path, text).map(|()| Unit),
+            None => fs_portable::write_text_atomic(path, text).map(|()| Unit),
+        },
+        ("join_path", _) => return Some(expected("(string, string, string)")),
+        ("read_text_bounded" | "list_sorted", _) => return Some(expected("(string, int)")),
+        ("write_text_atomic", _) => return Some(expected("(string, string)")),
+        _ => return None,
+    };
+    Some(Ok(match result {
+        Ok(value) => Value::ok(value),
+        Err(code) => Value::err(Str(code)),
+    }))
+}
+
 fn scoped_fs(
     services: &mut crate::test_services::TestServices,
     name: &str,
@@ -151,6 +196,9 @@ fn scoped_fs(
     span: Span,
 ) -> Result<Value, RuntimeError> {
     let path = |i| arg_str(args, i, span);
+    if let Some(result) = portable_fs(Some(services), name, args, span) {
+        return result;
+    }
     let err = |detail| RuntimeError::new(detail, span);
     Ok(match name {
         "read" | "read_lines" => Value::Str(services.text(&path(0)?).unwrap_or_default()),
@@ -600,6 +648,9 @@ fn cstd_text(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeErr
 // ===========================================================================
 
 fn fs(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
+    if let Some(result) = portable_fs(None, name, args, span) {
+        return result;
+    }
     let path = |i| arg_str(args, i, span);
     match name {
         // Strict OS primitives for std/walk.mika. Unlike the historical

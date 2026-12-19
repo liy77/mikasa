@@ -1,0 +1,25 @@
+import { join_path, read_text_bounded, list_sorted, write_text_atomic } from fs
+
+#[needs()]
+func String example_path() {
+    return join_path("C:/assets", "ui/inventory.mui", "windows").unwrap()
+}
+
+#[needs(fs, io)]
+func main() {
+    println(example_path())
+    println(read_text_bounded("fixture/z.txt", 16).unwrap())
+    println(match read_text_bounded("fixture/z.txt", 1) {
+        Ok(_) => "unexpected",
+        Err(code) => code
+    })
+    entries = list_sorted("fixture", 2).unwrap()
+    println(entries[0])
+    println(entries[1])
+    println(match list_sorted("fixture", 1) {
+        Ok(_) => "unexpected",
+        Err(code) => code
+    })
+    write_text_atomic("fixture/z.txt", "replacement").unwrap()
+    println(read_text_bounded("fixture/z.txt", 16).unwrap())
+}

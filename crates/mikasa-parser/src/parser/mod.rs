@@ -29,6 +29,7 @@ const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
 const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
 const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
+const FS_PORTABLE: &str = include_str!("../../../../std/fs_portable.rs");
 const WS_SOURCE: &str = include_str!("../../../../std/ws.mika");
 const REFLECT_SOURCE: &str = include_str!("../../../../std/reflect.mika");
 const TEXT_DATA_NATIVE: &str = include_str!("../../../../std/text_data.rs");
@@ -5519,7 +5520,7 @@ impl Parser {
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),
             "time" => Some((TIME_SOURCE, "")),
-            "fs" => Some((FS_SOURCE, "")),
+            "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
             _ => None,

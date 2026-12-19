@@ -470,11 +470,12 @@ fn builtin(name: &str) -> Option<u8> {
 
 fn imported(module: &str, name: &str) -> Option<u8> {
     match (module, name) {
+        ("fs", "join_path") => Some(0),
         (
             "fs",
             "read" | "write" | "append" | "exists" | "is_file" | "is_dir" | "mkdir" | "remove_file"
             | "remove_dir" | "copy" | "rename" | "size" | "list" | "read_lines" | "fs_entry"
-            | "fs_children",
+            | "fs_children" | "read_text_bounded" | "list_sorted" | "write_text_atomic",
         ) => Some(Fs as u8),
         ("kv", "get" | "put" | "put_many" | "delete" | "compare_exchange") => Some(Fs as u8),
         // These exact entry points only transform a bounded byte vector. An
