@@ -14,6 +14,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | This return type not yet verified |
 | Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
+| Hosted scalar JSON lookups · `hosted_json` | Not available | Not available | Hosted Linux x86-64 ELF only | Not available |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Not supported | Feature-enabled `mikasa jit-guarded` only |
@@ -156,6 +157,16 @@ Repeat the portable subset checks
 ```sh
 cargo test --locked -p astra-vm --features jit --test portable_data_cli
 python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra --jit-astra path-to-enabled-astra
+```
+
+### Hosted scalar JSON lookups
+
+The experimental `astra native-hosted-json` profile compiles logic into a Linux x86-64 ELF. A trusted Astra process brokers the lookup and returns a scalar outcome; the ELF performs the arithmetic and branches. `hosted_json` provides `int_at`, `bool_at` and `kind_at`. Each call takes literal JSON and a literal JSON Pointer in an exhaustive match. It distinguishes an absent value, a wrong type and malformed input, but does not return a whole document.
+
+On Windows x86-64, add `--wsl` to run the ELF in Ubuntu WSL; it is not a Windows PE executable. This does not add `json.decode` to standalone AOT, produce a self-contained program, or sandbox arbitrary native code. [Profile limits and errors](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-json.md).
+
+```sh
+astra native-hosted-json tests/fixtures/hosted_json_main.mika --trace
 ```
 
 ## 2. Bound file operations and replace a complete file
