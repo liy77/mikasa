@@ -55,7 +55,7 @@ Private keys and raw shared secrets are opaque handles, not wire data. The sampl
 
 If your established protocol can use this interface, `derive_key_bytes(&secret, context)` uses the provider's HKDF-SHA-256 with the module's fixed domain separator and a 1–128 byte UTF-8 context. Both sides must agree on the exact context; different purposes should have different agreed labels. The result is 32 bytes of secret key material, not a public fingerprint. These bytes live in an ordinary caller-managed vector: do not log, transmit or assume they are wiped from memory.
 
-This fixed local example uses `unwrap()` to keep the steps readable. In application code branch on `Result`; for example, handle `pqc_invalid_public_key` `pqc_invalid_ciphertext` and `pqc_invalid_context` without dumping input bytes, and stop the operation if the provider returns an error.
+This fixed local example uses `unwrap()` to keep the steps readable. In application code branch on `Result`; for example, handle `pqc_invalid_public_key`, `pqc_invalid_ciphertext` and `pqc_invalid_context` without dumping input bytes, and stop the operation if the provider returns an error.
 
 ## Backend support
 
