@@ -29,6 +29,7 @@ pub mod ext;
 pub mod file_import;
 pub mod invariants;
 pub mod lexicon;
+pub mod portable_data;
 pub mod program;
 pub mod tokenizer;
 pub mod utils;

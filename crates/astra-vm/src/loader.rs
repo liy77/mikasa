@@ -16,7 +16,10 @@ use mikasa_syntax::capabilities::{
     check_program, check_program_with_builtins, parse_for_check, strip_declarations, CapabilityDecl,
 };
 use mikasa_syntax::config::{filter_source, ConfigTarget};
-use mikasa_syntax::program::{parse_program, ImportKind, Item, Program};
+use mikasa_syntax::{
+    portable_data,
+    program::{parse_program, ImportKind, Item, Program},
+};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
@@ -28,7 +31,7 @@ struct Visited<'target> {
     generic_exports: HashMap<PathBuf, Vec<String>>,
     root_generics: Vec<String>,
     bundled: HashMap<&'static str, BundledModule>,
-    bundled_native: Vec<&'static str>,
+    bundled_sources: Vec<&'static str>,
     bundled_walk: bool,
     cstd: Option<Vec<Option<Item>>>,
     target: ConfigTarget<'target>,
@@ -53,7 +56,7 @@ impl<'target> Visited<'target> {
             generic_exports: HashMap::new(),
             root_generics: Vec::new(),
             bundled: HashMap::new(),
-            bundled_native: Vec::new(),
+            bundled_sources: Vec::new(),
             bundled_walk: false,
             cstd: None,
             target,
@@ -172,9 +175,9 @@ impl<'target> Visited<'target> {
         // when its functions are merged. Keep an import in the strict graph
         // if the same name survives anywhere (e.g. a local shadow from a
         // different directory). This never grants trust to opaque aliases.
-        if !self.bundled_native.is_empty() {
+        if !self.bundled_sources.is_empty() {
             let inlined: Vec<_> = self
-                .bundled_native
+                .bundled_sources
                 .iter()
                 .copied()
                 .filter(|module| {
@@ -250,7 +253,7 @@ struct BundledModule {
     exports: HashSet<String>,
 }
 
-struct NativeModule {
+struct SourceModule {
     name: &'static str,
     label: &'static str,
     source: &'static str,
@@ -259,20 +262,20 @@ struct NativeModule {
 
 // Library code is compiled from Mikasa alongside the program. The entries
 // are deliberately separate from VM utilities and checked for the AOT target.
-const NATIVE_MODULES: &[NativeModule] = &[
-    NativeModule {
+const NATIVE_MODULES: &[SourceModule] = &[
+    SourceModule {
         name: "csv",
         label: "bundled std/native/csv.mika",
         source: include_str!("../../../std/native/csv.mika"),
         exports: &["csv_rewrite"],
     },
-    NativeModule {
+    SourceModule {
         name: "native_base64",
         label: "bundled std/native/base64.mika",
         source: include_str!("../../../std/native/base64.mika"),
         exports: &["base64_encode_stream", "base64_decode_stream"],
     },
-    NativeModule {
+    SourceModule {
         name: "zlib",
         label: "bundled std/native/zlib.mika",
         source: include_str!("../../../std/native/zlib.mika"),
@@ -297,17 +300,38 @@ fn merge_native_utility(
     {
         return Err(format!("{module} requires native Linux x86-64"));
     }
+    merge_source_library(library, kind, out, visited)?;
+    Ok(true)
+}
+
+const PORTABLE_DATA_MODULE: SourceModule = SourceModule {
+    name: portable_data::NAME,
+    label: "bundled std/portable_data.mika",
+    source: portable_data::SOURCE,
+    exports: portable_data::EXPORTS,
+};
+
+fn merge_source_library(
+    library: &SourceModule,
+    kind: &ImportKind,
+    out: &mut Vec<Item>,
+    visited: &mut Visited<'_>,
+) -> Result<(), String> {
+    let module = library.name;
     let ImportKind::Items(names) = kind else {
         return Err(format!(
             "import named functions from {module}, not a glob or alias"
         ));
     };
+    if names.is_empty() {
+        return Err(format!("import named functions from {module}"));
+    }
     for name in names {
         if !library.exports.contains(&name.as_str()) {
             return Err(format!("{module} does not export `{name}`"));
         }
     }
-    if !visited.bundled_native.contains(&library.name) {
+    if !visited.bundled_sources.contains(&library.name) {
         let path = Path::new(library.label);
         let source = configured(library.source, library.label, visited.target)?;
         let program = visited.parse_user_source(&source, path)?;
@@ -315,9 +339,9 @@ fn merge_native_utility(
             .imported_sources
             .push((path.to_path_buf(), program.source));
         out.extend(program.items);
-        visited.bundled_native.push(library.name);
+        visited.bundled_sources.push(library.name);
     }
-    Ok(true)
+    Ok(())
 }
 
 // These libraries are real Mikasa, not host commands. Resolve only bare names
@@ -837,6 +861,16 @@ fn collect(
                     return Ok(Some(rs));
                 }
                 // Don't keep the `import("…")` item — contents are already merged.
+                continue;
+            }
+
+            // A reserved bare name has the same identity in VM, AOT, and JIT.
+            // Explicit paths can still select a project-owned copy.
+            if module == portable_data::NAME {
+                if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                    return Err("portable_data in an owned artifact or native source lock requires a project-local copy and an explicit file import".into());
+                }
+                merge_source_library(&PORTABLE_DATA_MODULE, kind, out, visited)?;
                 continue;
             }
 

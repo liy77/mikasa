@@ -1,3 +1,4 @@
+use mikasa_syntax::portable_data;
 use mikasa_syntax::tokenizer::{
     interpolation,
     kind::TokenKind,
@@ -2402,6 +2403,19 @@ impl Parser {
                     }
                 } else if Self::is_native_std_module(root) {
                     self.result.mark_std_module(root);
+                    if root == portable_data::NAME
+                        && (module != root
+                            || !self.is_import_list
+                            || self.current_import_vars.is_empty()
+                            || self
+                                .current_import_vars
+                                .iter()
+                                .any(|name| !portable_data::EXPORTS.contains(&name.as_str())))
+                    {
+                        self.result.prepend_value(
+                            "\n::core::compile_error!(\"import named public functions from portable_data\");\n",
+                        );
+                    }
                     // `http`'s `Response::json()` returns a serde_json::Value;
                     // mark json usage so the main project gets the native
                     // `json`/`JsonValue` alias + serde_json dep and can use the
@@ -5504,6 +5518,7 @@ impl Parser {
                 | "reflect"
                 | "kv"
                 | "text_data"
+                | "portable_data"
                 | "zlib_bytes"
                 | "csv_text"
         )
@@ -5519,6 +5534,7 @@ impl Parser {
             "csv_text" => Some(("", CSV_TEXT)),
             "kv" => Some(("", KV_NATIVE)),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
+            portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),
             "pqc" => Some(("", PQC_NATIVE)),
@@ -5535,10 +5551,9 @@ impl Parser {
     /// `pub mod <mod_name> { ... }`.
     /// Transpile a std module's `.crs` into the **crate-root** Rust source for
     /// a standalone library crate (no `pub mod` wrapper). cforge writes this as
-    /// `__mikasa__/std/<name>/src/lib.rs`. `mod_name` is accepted for symmetry
-    /// with the registry but not embedded (the crate itself is the module).
+    /// `__mikasa__/std/<name>/src/lib.rs`. Most std modules export their
+    /// functions automatically, while portable_data uses the shared allowlist.
     fn transpile_std_module_lib(mod_name: &str, crs_source: &str, native: &str) -> String {
-        let _ = mod_name;
         let mut tk = Tokenizer::new(crs_source.to_string());
         let tokens = tk.tokenize();
         let mut sub = Parser::new(tokens);
@@ -5560,6 +5575,15 @@ impl Parser {
         const OTHER: u8 = 0;
         const NO_PROMOTE: u8 = 1;
         const STRUCT: u8 = 2;
+        let expose_fn = |line: &str| {
+            mod_name != portable_data::NAME
+                || line.strip_prefix("fn ").is_some_and(|function| {
+                    function
+                        .split('(')
+                        .next()
+                        .is_some_and(|name| portable_data::EXPORTS.contains(&name.trim()))
+                })
+        };
         let mut stack: Vec<u8> = Vec::new();
         let promoted = body
             .lines()
@@ -5578,7 +5602,7 @@ impl Parser {
                 let promote = if trimmed.starts_with("pub ") {
                     false
                 } else if trimmed.starts_with("fn ") {
-                    !in_no_promote
+                    !in_no_promote && expose_fn(trimmed)
                 } else if innermost_is_struct {
                     // A field line (`name: Type,`); not the closing brace.
                     trimmed.contains(':') && !trimmed.starts_with('}')

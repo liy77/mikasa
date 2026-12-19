@@ -196,3 +196,79 @@ fn cross_check_the_same_csv_grammar_and_budget_against_buffered_parse() {
         expected
     );
 }
+
+const NAMED_IMPORT: &str = "import { portable_scalar_count, portable_csv_row_count, portable_relative_segments } from portable_data\n";
+
+fn named_source(scratch: &Scratch, source: &str) -> PathBuf {
+    let file = scratch.0.join("main.mika");
+    fs::write(&file, source).unwrap();
+    file
+}
+
+#[test]
+fn named_data_does_not_resolve_a_local_shadow_and_links_in_vm_and_native() {
+    let scratch = Scratch::new();
+    let input = named_source(&scratch, &format!("{NAMED_IMPORT}{MAIN}"));
+    fs::write(
+        scratch.0.join("portable_data.mika"),
+        "not a Mikasa module @",
+    )
+    .unwrap();
+    let golden = GOLDEN.replace("\r\n", "\n");
+    assert_eq!(checked(scratch.astra(&["run"], &input, None)), golden);
+    let (target, filename) = if cfg!(windows) {
+        ("windows-x86_64", "data.exe")
+    } else {
+        ("linux-x86_64", "data")
+    };
+    assert_eq!(
+        scratch.execute(&scratch.native(&input, target, filename)),
+        golden
+    );
+}
+
+#[test]
+fn named_data_refuses_private_and_unknown_names_and_owned_source_without_closure() {
+    let scratch = Scratch::new();
+    for name in ["portable_path_sep", "portable_undefined"] {
+        let input = named_source(
+            &scratch,
+            &format!("import {{ {name} }} from portable_data\nprintln(7)"),
+        );
+        let refusal = scratch.astra(&["run"], &input, None);
+        assert!(!refusal.status.success(), "{refusal:?}");
+        assert!(refusal.stdout.is_empty(), "{refusal:?}");
+        assert!(String::from_utf8_lossy(&refusal.stderr).contains("does not export"));
+    }
+    let input = named_source(&scratch, &format!("{NAMED_IMPORT}{MAIN}"));
+    for args in [&["run", "--owned"][..], &["lock"][..]] {
+        let refusal = scratch.astra(args, &input, None);
+        assert!(!refusal.status.success(), "{refusal:?}");
+        assert!(refusal.stdout.is_empty(), "{refusal:?}");
+        assert!(
+            String::from_utf8_lossy(&refusal.stderr).contains("explicit file import"),
+            "{refusal:?}"
+        );
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn named_data_jit_matches_golden_repeatedly_and_uses_fuel() {
+    let scratch = Scratch::new();
+    let input = named_source(&scratch, &format!("{NAMED_IMPORT}{MAIN}"));
+    let out = scratch.astra(&["jit", "--repeat", "2", "--timings"], &input, None);
+    let timing = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        timing.contains("astra jit: compile_us=") && timing.contains("repeats=2"),
+        "{out:?}"
+    );
+    assert_eq!(checked(out), GOLDEN.replace("\r\n", "\n").repeat(2));
+    let refusal = scratch.astra(&["jit", "--fuel", "1"], &input, None);
+    assert!(!refusal.status.success(), "{refusal:?}");
+    assert!(refusal.stdout.is_empty(), "{refusal:?}");
+    assert!(
+        String::from_utf8_lossy(&refusal.stderr).contains("fuel exhausted"),
+        "{refusal:?}"
+    );
+}
