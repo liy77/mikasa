@@ -10,7 +10,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | --- | --- | --- | --- | --- |
 | Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | Not supported | Tested subset, no `as_float` or `object_keys` |
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Parses and stringifies read-only tables; no matrix construction |
-| Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Linux x86-64 ELF only | Not this profile |
+| Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
 | Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Five functions; direct call with `.unwrap()` or restricted `match` |
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
@@ -18,7 +18,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Hosted scalar JSON lookups · `hosted_json` | Not available | Not available | Hosted Linux x86-64 ELF only | Not available |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
-| Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Linux x86-64 ELF only | Not this profile |
+| Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Linux x86-64 ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
 | Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Linux x86-64 ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
@@ -135,12 +135,12 @@ cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 
 ### Hosted lookup of one literal CSV cell
 
-The separate `astra native-hosted-csv` profile checks literal CSV with the buffered parser and gives one cell to the Linux x86-64 ELF. `hosted_csv.csv_cell` takes three literals: the CSV, a nonnegative zero-based row and a nonnegative zero-based column. Success returns its byte length: zero is a valid empty cell, and `null` remains ordinary text.
+The separate `astra native-hosted-csv` profile checks literal CSV with the buffered parser and gives one cell to the native x86-64 child. `hosted_csv.csv_cell` takes three literals: the CSV, a nonnegative zero-based row and a nonnegative zero-based column. Success returns its byte length: zero is a valid empty cell, and `null` remains ordinary text.
 
-Inside the `Ok` branch, the ELF can index bytes, count Unicode scalars, or compare the cell to literal text. Errors distinguish malformed CSV (`-1`), an absent cell (`-2`) and a limit (`-3`). It does not read files or return nested rows or a `String`. Use `--wsl` from Windows x86-64 with Ubuntu WSL; omit it on Linux x86-64. This is not Windows PE or complete `csv_text` in standalone AOT. [Limits and tests](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md#literal-csv-cell-profile).
+Inside the `Ok` branch, the native program can index bytes, count Unicode scalars, or compare the cell to literal text. Errors distinguish malformed CSV (`-1`), an absent cell (`-2`) and a limit (`-3`). It does not read files or return nested rows or a `String`. Windows x86-64 defaults to native PE; `--wsl` selects the ELF in Ubuntu WSL. Linux x86-64 defaults to ELF. Neither enables complete `csv_text` in standalone AOT. [Limits and tests](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md#literal-csv-cell-profile).
 
 ```sh
-astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --wsl --trace
+astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --trace
 ```
 
 ### Typed JSON in the JIT subset
@@ -242,12 +242,12 @@ mikasa run examples/mikasa/stdlib-paths.mika
 
 ### Hosted read of one UTF-8 file
 
-The separate `astra native-hosted-file` profile reads one regular file chosen by the host with `--allow-read`. The program does not choose the path. With `--wsl`, the path belongs to the Windows filesystem; only the ELF runs in Ubuntu WSL. This is neither a Windows PE executable nor an OS sandbox.
+The separate `astra native-hosted-file` profile reads one regular file chosen by the host with `--allow-read`. The program does not choose the path. On Windows x86-64 it runs a native PE by default or a Linux ELF using `--wsl`; either way, the path belongs to the Windows filesystem. On Linux x86-64 it runs an ELF. This profile is not an OS sandbox.
 
-`hosted_file.read_text_limit` takes a literal limit up to 65,536 UTF-8 bytes and returns a byte length or an error code. The ELF can index bytes, count Unicode scalars and compare literal text, but receives no `String` and does not open files itself. It does not list or write and does not replace `fs`. To try the fixture, create `granted.txt` with up to five UTF-8 bytes; on Linux x86-64, omit `--wsl`. [Limits, permissions and errors](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md).
+`hosted_file.read_text_limit` takes a literal limit up to 65,536 UTF-8 bytes and returns a byte length or an error code. The native program can index bytes, count Unicode scalars and compare literal text, but receives no `String` and does not open files itself. It does not list or write and does not replace `fs`. To try the fixture, create `granted.txt` with up to five UTF-8 bytes. [Limits, permissions and errors](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md).
 
 ```sh
-astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --wsl --trace
+astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --trace
 ```
 
 ## 3. Make an HTTP request only with an explicit grant
