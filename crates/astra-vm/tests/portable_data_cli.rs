@@ -228,7 +228,7 @@ fn named_data_does_not_resolve_a_local_shadow_and_links_in_vm_and_native() {
 }
 
 #[test]
-fn named_data_refuses_private_and_unknown_names_and_owned_source_without_closure() {
+fn named_data_refuses_private_and_unknown_names_and_owned_artifact_without_closure() {
     let scratch = Scratch::new();
     for name in ["portable_path_sep", "portable_undefined"] {
         let input = named_source(
@@ -254,8 +254,12 @@ fn named_data_refuses_private_and_unknown_names_and_owned_source_without_closure
         "{refuse:?}"
     );
     let input = named_source(&scratch, &format!("{NAMED_IMPORT}{MAIN}"));
-    for args in [&["run", "--owned"][..], &["lock"][..]] {
-        let refusal = scratch.astra(args, &input, None);
+    let artifact = scratch.0.join("owned.ast");
+    for (args, output) in [
+        (&["build", "--owned"][..], Some(artifact.as_path())),
+        (&["lock"][..], None),
+    ] {
+        let refusal = scratch.astra(args, &input, output);
         assert!(!refusal.status.success(), "{refusal:?}");
         assert!(refusal.stdout.is_empty(), "{refusal:?}");
         assert!(
@@ -263,6 +267,7 @@ fn named_data_refuses_private_and_unknown_names_and_owned_source_without_closure
             "{refusal:?}"
         );
     }
+    assert!(!artifact.exists());
 }
 
 #[cfg(feature = "jit")]
