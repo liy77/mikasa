@@ -15,10 +15,10 @@ func main() {
         Ok(text) => text,
         Err(code) => code
     })
-    println(match read_text_bounded("fixture/z.txt", 1) {
-        Ok(_) => "unexpected",
-        Err(code) => code
-    })
+    match read_text_bounded("fixture/z.txt", 1) {
+        Ok(_) => { println("unexpected") },
+        Err(code) => { println(code) }
+    }
     match list_sorted("fixture", 2) {
         Ok(entries) => {
             println(entries[0])
@@ -26,10 +26,10 @@ func main() {
         },
         Err(code) => { println(code) }
     }
-    println(match list_sorted("fixture", 1) {
-        Ok(_) => "unexpected",
-        Err(code) => code
-    })
+    match list_sorted("fixture", 1) {
+        Ok(_) => { println("unexpected") },
+        Err(code) => { println(code) }
+    }
     match write_text_atomic("fixture/z.txt", "replacement") {
         Ok(_) => {},
         Err(code) => { println(code) }
