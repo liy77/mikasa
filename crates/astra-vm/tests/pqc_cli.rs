@@ -65,10 +65,22 @@ func main() {
 
     mut not_bytes = export_public_key(&peer).unwrap()
     not_bytes[0] = 256
-    println(import_public_key([]).unwrap_err())
-    println(import_public_key(not_bytes).unwrap_err())
-    println(decapsulate(&private_key, []).unwrap_err())
-    println(derive_key_bytes(&receiver, "").unwrap_err())
+    match import_public_key([]) {
+        Err(error) => println(error),
+        Ok(_) => println("unexpected accepted short public key"),
+    }
+    match import_public_key(not_bytes) {
+        Err(error) => println(error),
+        Ok(_) => println("unexpected accepted non-byte public key"),
+    }
+    match decapsulate(&private_key, []) {
+        Err(error) => println(error),
+        Ok(_) => println("unexpected accepted short ciphertext"),
+    }
+    match derive_key_bytes(&receiver, "") {
+        Err(error) => println(error),
+        Ok(_) => println("unexpected accepted empty context"),
+    }
 }
 "#);
     let got = scratch.astra(&["run", "main.mika"]);

@@ -234,6 +234,9 @@ pub(crate) fn prepare_with_cache(
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
     }
+    if crate::stdlib_pqc::imports(&program.items) {
+        return Err("pqc is not supported in Astra native, JIT or checked ownership mode".into());
+    }
     // Native, JIT and checked ownership currently do not execute the
     // ordinary VM's function contracts. Refuse before transforming bodies,
     // consulting cached proofs, or emitting an executable/source bundle.
