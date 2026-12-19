@@ -20,6 +20,8 @@ Common stable errors include invalid_path, invalid_byte_limit, byte_limit_exceed
 
 The last three operations require the fs effect in code annotated with needs; join_path is pure. The effect annotation is not an operating system grant. OS calls run with the process's ordinary authority. Checks on the final entry are not a defense against races in attacker-controlled ancestry or a replacement for OS isolation.
 
+Relative paths follow the process working directory. Astra starts from the invocation directory; generated Rust launched by Mikasa normally starts under `dist/rust`. For matching host behavior, pass the same authorized absolute paths. Astra test fixtures keep their own virtual paths.
+
 ## Try a virtual filesystem example
 
 From the repository root, run:

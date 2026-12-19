@@ -20,6 +20,8 @@ Os códigos incluem `invalid_path`, `invalid_byte_limit`, `byte_limit_exceeded`,
 
 As três últimas funções requerem o efeito `fs` quando o código declara `needs`; `join_path` é pura. A anotação não concede permissões do sistema. As chamadas operam com a autoridade normal do processo. Verificar o componente final não impede corridas nas pastas acima dele nem substitui isolamento do sistema operacional.
 
+Caminhos relativos seguem o diretório de trabalho do processo. O Astra começa na pasta da chamada; o Rust gerado e executado pelo Mikasa normalmente começa em `dist/rust`. Para comparar os backends no sistema real, use os mesmos caminhos absolutos autorizados. Arquivos de teste do Astra mantêm caminhos virtuais próprios.
+
 ## Teste com arquivos virtuais
 
 A partir da raiz do repositório:

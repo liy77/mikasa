@@ -122,6 +122,8 @@ func main() {
 
 [Full example: stdlib-paths.mika](../../examples/mikasa/stdlib-paths.mika)
 
+Relative paths follow the process working directory. Astra starts from the invocation directory; generated Rust launched by Mikasa normally starts under `dist/rust`. For matching host behavior, pass the same authorized absolute paths. Astra test fixtures keep their own virtual paths.
+
 The path example only joins text. It does not create, read or replace a real file.
 
 ```sh

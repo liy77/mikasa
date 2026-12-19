@@ -122,6 +122,8 @@ func main() {
 
 [Exemplo completo: stdlib-paths.mika](../../examples/mikasa/stdlib-paths.mika)
 
+Caminhos relativos seguem o diretório de trabalho do processo. O Astra começa na pasta da chamada; o Rust gerado e executado pelo Mikasa normalmente começa em `dist/rust`. Para comparar os backends no sistema real, use os mesmos caminhos absolutos autorizados. Arquivos de teste do Astra mantêm caminhos virtuais próprios.
+
 O exemplo de caminhos só combina texto. Não cria, não lê e não substitui nenhum arquivo.
 
 ```sh
