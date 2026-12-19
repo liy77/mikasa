@@ -167,7 +167,6 @@ mikasa run examples/mikasa/stdlib-paths.mika</code></pre>
 <p>Without a valid grant the call returns <code>http_denied</code>. Other failures include <code>http_deadline</code>, <code>http_body_limit</code>, <code>http_invalid_utf8</code> and <code>http_cancelled</code>. A trusted embedding host can set a cancellation flag during I/O; the loop checks it periodically. Interrupting the CLI stops the process, not actions already performed by the server.</p>
 <pre><code data-lang="mikasa">import { get_text } from http_guarded
 
-#[needs(net, io)]
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {
         Ok(response) =&gt; { println("{} {}", response.status, response.body) },

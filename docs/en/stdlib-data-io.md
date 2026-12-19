@@ -146,7 +146,6 @@ Without a valid grant the call returns `http_denied`. Other failures include `ht
 ```mika
 import { get_text } from http_guarded
 
-#[needs(net, io)]
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {
         Ok(response) => { println("{} {}", response.status, response.body) },
@@ -156,6 +155,8 @@ func main() {
 ```
 
 [Full example: stdlib-http-guarded.mika](../../examples/mikasa/stdlib-http-guarded.mika)
+
+The example leaves the response-printing function unannotated because member access is outside the current static `needs` subset. The explicit host grant is still required.
 
 The guarded launcher reads one bounded source entry. It does not follow local source imports or load a native/GUI bridge or VM artifact. Only its allowlisted named imports and the granted HTTP client are available; the legacy network and process APIs are not a fallback.
 

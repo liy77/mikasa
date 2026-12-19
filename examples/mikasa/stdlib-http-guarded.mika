@@ -1,6 +1,5 @@
 import { get_text } from http_guarded
 
-#[needs(net, io)]
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {
         Ok(response) => { println("{} {}", response.status, response.body) },

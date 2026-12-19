@@ -146,7 +146,6 @@ Sem autorização válida, a chamada retorna `http_denied`. Outras falhas inclue
 ```mika
 import { get_text } from http_guarded
 
-#[needs(net, io)]
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {
         Ok(response) => { println("{} {}", response.status, response.body) },
@@ -156,6 +155,8 @@ func main() {
 ```
 
 [Exemplo completo: stdlib-http-guarded.mika](../../examples/mikasa/stdlib-http-guarded.mika)
+
+O exemplo deixa a função que imprime a resposta sem anotação porque o acesso a membros está fora do subconjunto estático atual de `needs`. A permissão explícita do host continua obrigatória.
 
 O launcher com autorização lê um único arquivo de entrada com limite de tamanho. Não segue importações de arquivos locais nem carrega bridges nativas/gráficas ou artefatos da VM. Só estão disponíveis os imports nomeados permitidos e o cliente HTTP autorizado; as APIs legadas de rede e processo não servem como alternativa.
 
