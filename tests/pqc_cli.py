@@ -67,4 +67,3 @@ if __name__ == "__main__":
     parser.add_argument("--astra", type=Path)
     args = parser.parse_args()
     test(args.mikasa.resolve(), args.astra.resolve() if args.astra else None)
-
