@@ -101,6 +101,7 @@ jobs:
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: |
           cargo test --locked -p astra-vm --features jit --lib --test jit_cli --test generics_cli --test native_heap_cli --test heap_ownership --test heap_boundary --test tuple_vectors --test vec_mutations_cli --test nested_vector_ownership --test lifetimes_cli --test resource_drop_cli --test owned_artifact --test named_adt --test slice_cli
+          cargo test --locked -p astra-vm --features jit --test jit_json_cli --test jit_csv_cli --test jit_text_data_cli --test jit_hosted_file_cli --test pqc_jit_cli
           cargo test --locked -p mikasa --features jit --test mikasa_jit_cli --test scene_header_cli
 
       - name: Run a real JSON-to-native-grep pipeline
