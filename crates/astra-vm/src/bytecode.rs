@@ -9,7 +9,7 @@
 //! (`.rs`) compiled to `wasm32`, so the artifact is self-contained and needs no
 //! rustc to run. Data only (no native code) → the same file runs everywhere.
 //! The separate v3 checked package embeds source, not a trusted ownership proof.
-//! v4 extends the v2 AST with an append-only contract statement.
+//! v4 extends the v2 AST with an append-only contract statement, v5 with type invariants.
 //!
 //! Magic: new artifacts write `ASTRABC\0`. Older `ALLOYBC\0` files still load.
 
@@ -22,8 +22,9 @@ pub const MAGIC: &[u8; 8] = b"ASTRABC\0";
 /// Legacy magic from when the product was branded Alloy — still accepted by [`load`].
 pub const MAGIC_LEGACY: &[u8; 8] = b"ALLOYBC\0";
 /// Highest format version supported. v1 = AST only; v2 = AST + embedded
-/// wasm modules; v3 = checked ownership source envelope; v4 = contracts.
-pub const FMT_VERSION: u16 = 4;
+/// wasm modules; v3 = checked ownership source envelope; v4 = contracts; v5 = type invariants.
+const CONTRACT_VERSION: u16 = 4;
+pub const FMT_VERSION: u16 = 5;
 
 const ASTRA_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -46,7 +47,13 @@ struct Payload {
 pub fn compile(items: &[Item], wasm: &[WasmModule]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
-    let version = if has_contracts(items) { FMT_VERSION } else { 2 };
+    let version: u16 = if has_invariants(items) {
+        FMT_VERSION
+    } else if has_contracts(items) {
+        CONTRACT_VERSION
+    } else {
+        2
+    };
     out.extend_from_slice(&version.to_le_bytes());
     let ver = bincode::serialize(ASTRA_VERSION).unwrap_or_default();
     out.extend_from_slice(&ver);
@@ -75,6 +82,14 @@ pub(crate) fn has_contracts(items: &[Item]) -> bool {
             ClassMember::Field(_) => false,
         }),
         Item::Stmt(Stmt::Contracts { .. }) => true,
+        _ => false,
+    })
+}
+
+pub(crate) fn has_invariants(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::InvariantStruct(_) => true,
+        Item::Impl { items, .. } | Item::Trait { items, .. } => has_invariants(items),
         _ => false,
     })
 }
@@ -116,7 +131,10 @@ pub fn load(bytes: &[u8]) -> Result<(Program, Vec<WasmModule>), String> {
             bincode::deserialize(rest).map_err(|e| format!("corrupted artifact: {e}"))?;
         (payload.items, payload.wasm)
     };
-    if ver < FMT_VERSION && has_contracts(&items) {
+    if ver < FMT_VERSION && has_invariants(&items) {
+        return Err("type invariant metadata requires Astra bytecode format v5".into());
+    }
+    if ver < CONTRACT_VERSION && has_contracts(&items) {
         return Err("contract metadata requires Astra bytecode format v4".into());
     }
     Ok((

@@ -212,6 +212,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
             | Item::Class { name, .. }
             | Item::Enum { name, .. }
             | Item::Trait { name, .. } => Some(name.clone()),
+            Item::InvariantStruct(spec) => Some(spec.name.clone()),
             _ => None,
         })
         .collect();

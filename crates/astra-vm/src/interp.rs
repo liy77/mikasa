@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 mod owned_vector;
+mod type_invariants;
 
 /// Internal result of executing a sequence of statements.
 enum Outcome {
@@ -29,6 +30,7 @@ struct FuncDef {
     params: Vec<String>,
     contract_field_roots: FieldRoots,
     generic_params: Option<Vec<Option<mikasa_syntax::expr::Type>>>,
+    invariant_params: Vec<(String, String)>,
     body: Block,
     /// Declared return type (`func <ret> name(...)`), for return-type checking.
     return_type: Option<mikasa_syntax::expr::Type>,
@@ -58,6 +60,8 @@ pub struct Interpreter {
     methods: HashMap<String, HashMap<String, Rc<FuncDef>>>,
     // None means multiple merged declarations of an otherwise named type.
     contract_struct_fields: HashMap<String, Option<HashMap<String, Type>>>,
+    invariant_types: HashMap<String, Rc<mikasa_syntax::invariants::Spec>>,
+    invariant_error: Option<RuntimeError>,
     /// imported symbol -> source module (e.g. "input" -> "cstd").
     imports: HashMap<String, String>,
     /// classes that have a constructor (`Class::new` creates the instance and runs the body).
@@ -283,6 +287,14 @@ impl Interpreter {
 
     pub fn load_program(&mut self, prog: &Program) {
         use mikasa_syntax::program::ClassMember;
+        self.invariant_error = prog
+            .errors
+            .first()
+            .map(|e| RuntimeError::new(e.message.clone(), e.span))
+            .or_else(|| self.register_invariant_types(prog).err());
+        if self.invariant_error.is_some() {
+            return;
+        }
         for item in &prog.items {
             match item {
                 Item::Function {
@@ -303,6 +315,10 @@ impl Interpreter {
                                         matches!(p.ty, Some(mikasa_syntax::expr::Type::Vec(_)))
                                     })))
                             .then(|| params.iter().map(|p| p.ty.clone()).collect()),
+                            invariant_params: Self::invariant_parameters(
+                                &self.invariant_types,
+                                params,
+                            ),
                             body: body.clone(),
                             return_type: return_type.clone(),
                             name: name.clone(),
@@ -310,6 +326,7 @@ impl Interpreter {
                     );
                 }
                 Item::Impl { target, items, .. } => {
+                    let invariant_types = &self.invariant_types;
                     let table = self.methods.entry(target.clone()).or_default();
                     for it in items {
                         if let Item::Function {
@@ -326,6 +343,10 @@ impl Interpreter {
                                     params: params.iter().map(|p| p.name.clone()).collect(),
                                     contract_field_roots: FieldRoots::new(),
                                     generic_params: None,
+                                    invariant_params: Self::invariant_parameters(
+                                        invariant_types,
+                                        params,
+                                    ),
                                     body: body.clone(),
                                     return_type: return_type.clone(),
                                     name: name.clone(),
@@ -335,6 +356,7 @@ impl Interpreter {
                     }
                 }
                 Item::Class { name, members, .. } => {
+                    let invariant_types = &self.invariant_types;
                     let table = self.methods.entry(name.clone()).or_default();
                     for m in members {
                         match m {
@@ -351,6 +373,10 @@ impl Interpreter {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
                                         contract_field_roots: FieldRoots::new(),
                                         generic_params: None,
+                                        invariant_params: Self::invariant_parameters(
+                                            invariant_types,
+                                            params,
+                                        ),
                                         body: body.clone(),
                                         return_type: return_type.clone(),
                                         name: mname.clone(),
@@ -366,6 +392,10 @@ impl Interpreter {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
                                         contract_field_roots: FieldRoots::new(),
                                         generic_params: None,
+                                        invariant_params: Self::invariant_parameters(
+                                            invariant_types,
+                                            params,
+                                        ),
                                         body: body.clone(),
                                         return_type: None,
                                         name: format!("{name}::new"),
@@ -459,7 +489,11 @@ impl Interpreter {
         self.constructors.clear();
         self.nullary_variants.clear();
         self.defers.clear();
+        self.invariant_types.clear();
         self.load_program(prog);
+        if let Some(err) = self.invariant_error.clone() {
+            return Err(err);
+        }
         let globals = Env::new();
         self.globals = Some(Rc::clone(&globals));
         let mut last = Value::Unit;
@@ -642,6 +676,9 @@ impl Interpreter {
 
     /// Call a loaded function by name (e.g. GUI host → `gui_on` / `gui_poll`).
     pub fn call_fn(&mut self, name: &str, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        if let Some(err) = self.invariant_error.clone() {
+            return Err(err);
+        }
         self.call_user(name, args, mikasa_syntax::ast::Span::default())
     }
 
@@ -716,6 +753,11 @@ impl Interpreter {
         span: Span,
         checked_owned: bool,
     ) -> Result<Value, RuntimeError> {
+        for (arg, name) in &def.invariant_params {
+            let value = scope.borrow().get(arg).unwrap_or(Value::Unit);
+            self.check_invariant_value(name, &value, span)
+                .map_err(|e| e.in_call(&def.name))?;
+        }
         let contracts = match def.body.stmts.first() {
             Some(Stmt::Contracts { clauses, span }) => Some((clauses.as_slice(), *span)),
             _ => None,
@@ -765,6 +807,10 @@ impl Interpreter {
             }
         };
         check_return_type(def, &ret, span, checked_owned)?;
+        if let Some(name) = def.return_type.as_ref().and_then(Self::invariant_type_name) {
+            self.check_invariant_value(name, &ret, span)
+                .map_err(|e| e.in_call(&def.name))?;
+        }
         if let Some((entry, checks, clauses, fields, contract_span)) = checks {
             for ((parameter, field), usage) in fields {
                 let original = entry.borrow().get(parameter);
@@ -816,6 +862,11 @@ impl Interpreter {
             .contract_field_roots
             .get(parameter)
             .ok_or_else(|| reject("expected a declared mutable struct parameter"))?;
+        if self.invariant_types.contains_key(expected) {
+            return Err(reject(
+                "field contracts are not supported on invariant-bearing struct wrappers",
+            ));
+        }
         let field_type = self
             .contract_struct_fields
             .get(expected)
@@ -970,6 +1021,9 @@ impl Interpreter {
         expr: &Expr,
         env: &Rc<RefCell<Env>>,
     ) -> Result<Value, RuntimeError> {
+        if let Some(err) = self.invariant_error.clone() {
+            return Err(err);
+        }
         match &expr.kind {
             ExprKind::Literal(lit) => self.eval_literal(lit, env),
             ExprKind::Ident(name) => {
@@ -986,6 +1040,23 @@ impl Interpreter {
                 }
             }
             ExprKind::Unary { op, expr: inner } => {
+                if let (
+                    UnOp::RefMut,
+                    ExprKind::Member {
+                        base,
+                        field,
+                        optional,
+                    },
+                ) = (op, &inner.kind)
+                {
+                    let recv = self.eval_expr(base, env)?;
+                    if matches!(&recv, Value::Struct { name, .. } if self.invariant_types.contains_key(name))
+                    {
+                        return Err(RuntimeError::new("mutable field references are not supported on invariant types; use a checked setter", expr.span));
+                    }
+                    let value = self.member_value(recv, field, *optional, inner.span)?;
+                    return self.eval_unary(*op, value, expr.span);
+                }
                 let v = self.eval_expr(inner, env)?;
                 self.eval_unary(*op, v, expr.span)
             }
@@ -1111,7 +1182,19 @@ impl Interpreter {
                     // `obj.field = v` / `self.field = v`.
                     ExprKind::Member { base, field, .. } => {
                         let recv = self.eval_expr(base, env)?;
-                        if let Value::Struct { fields, .. } = recv {
+                        if let Value::Struct { name, fields } = recv {
+                            if let Some(spec) = self.invariant_types.get(&name) {
+                                if !matches!(op, AssignOp::Plain) {
+                                    return Err(RuntimeError::new("use a plain assignment or checked setter for invariant fields", target.span));
+                                }
+                                return if self
+                                    .invariant_update(spec, &fields, field, rhs, expr.span)?
+                                {
+                                    Ok(Value::Unit)
+                                } else {
+                                    Err(Self::invariant_failure(&name, expr.span))
+                                };
+                            }
                             let cur = fields.borrow().get(field).cloned().unwrap_or(Value::Unit);
                             let nv = compound(self, cur, expr.span)?;
                             fields.borrow_mut().insert(field.clone(), nv);
@@ -1179,15 +1262,33 @@ impl Interpreter {
                 let b = self.eval_expr(base, env)?;
                 self.member_value(b, field, *optional, expr.span)
             }
-            ExprKind::StructLit { name, fields, .. } => {
+            ExprKind::StructLit {
+                name,
+                fields,
+                spread,
+            } => {
                 let mut map = HashMap::new();
+                if self.invariant_types.contains_key(name) {
+                    if spread.is_some() {
+                        return Err(RuntimeError::new(
+                            "struct spread is not supported on invariant types",
+                            expr.span,
+                        ));
+                    }
+                    let mut named = std::collections::HashSet::new();
+                    for (field, _) in fields {
+                        if !named.insert(field) {
+                            return Err(RuntimeError::new(
+                                format!("duplicate invariant field {name}.{field}"),
+                                expr.span,
+                            ));
+                        }
+                    }
+                }
                 for (fname, fexpr) in fields {
                     map.insert(fname.clone(), self.eval_expr(fexpr, env)?);
                 }
-                Ok(Value::Struct {
-                    name: name.clone(),
-                    fields: Rc::new(RefCell::new(map)),
-                })
+                self.invariant_construct(name, map, expr.span)
             }
             // `as` cast: in the interpreter we treat it as identity (no static
             // type checking), except for obvious numeric conversions.
@@ -1670,6 +1771,32 @@ impl Interpreter {
         args: Vec<Value>,
         span: mikasa_syntax::ast::Span,
     ) -> Result<Value, RuntimeError> {
+        if let Value::Struct { name: ty, fields } = &recv {
+            if let Some(spec) = self.invariant_types.get(ty) {
+                let checked = name
+                    .strip_prefix("try_set_")
+                    .map(|field| (true, field))
+                    .or_else(|| name.strip_prefix("set_").map(|field| (false, field)));
+                if let Some((fallible, field)) = checked {
+                    if spec.fields.iter().any(|(key, _)| key == field) {
+                        let [value] = args.as_slice() else {
+                            return Err(RuntimeError::new(
+                                "checked setter expects exactly one argument",
+                                span,
+                            ));
+                        };
+                        let ok = self.invariant_update(spec, fields, field, value.clone(), span)?;
+                        return if fallible {
+                            Ok(Value::Bool(ok))
+                        } else if ok {
+                            Ok(Value::Unit)
+                        } else {
+                            Err(Self::invariant_failure(ty, span))
+                        };
+                    }
+                }
+            }
+        }
         // Closure iterator adapters (need the interpreter).
         if let Value::Vec(items) = &recv {
             if let Some(Value::Closure(cl)) = args.first() {
@@ -1857,6 +1984,21 @@ impl Interpreter {
         }
         if segments.len() == 2 {
             let (ty, name) = (&segments[0], &segments[1]);
+            if let Some(spec) = self.invariant_types.get(ty).filter(|_| name == "new") {
+                if args.len() != spec.fields.len() {
+                    return Err(RuntimeError::new(
+                        format!("{ty}::new expects {} fields", spec.fields.len()),
+                        span,
+                    ));
+                }
+                let fields = spec
+                    .fields
+                    .iter()
+                    .map(|(key, _)| key.clone())
+                    .zip(args)
+                    .collect();
+                return self.invariant_construct(ty, fields, span);
+            }
             // Class constructor: creates the instance, runs the body (which does
             // `self.field = ...`) and returns the instance.
             if name == "new" && self.constructors.contains(ty) {
@@ -1873,6 +2015,12 @@ impl Interpreter {
                 return self.invoke(&def, None, args, span);
             }
             // Not a known associated function → enum variant.
+            if self.invariant_types.contains_key(ty) {
+                return Err(RuntimeError::new(
+                    format!("no associated function {ty}::{name} on invariant type"),
+                    span,
+                ));
+            }
             return Ok(Value::Enum {
                 ty: ty.clone(),
                 variant: name.clone(),

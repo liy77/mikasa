@@ -1,0 +1,22 @@
+// An inventory may be changed only if its new state still satisfies every rule.
+struct Inventory {
+    quantity: int,
+    capacity: int,
+    invariant { quantity >= 0 && quantity <= capacity }
+}
+
+struct Plain {
+    quantity: int,
+}
+
+func main() {
+    mut inventory = Inventory { quantity: 3, capacity: 5 }
+    println("{}", inventory.try_set_quantity(-1))
+    println("{}", inventory.quantity)
+    inventory.quantity = 4
+    println("{}", inventory.quantity)
+
+    mut plain = Plain { quantity: 7 }
+    plain.quantity = 99
+    println("{}", plain.quantity)
+}

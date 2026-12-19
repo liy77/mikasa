@@ -93,6 +93,9 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
             | Item::Trait { name, .. } => {
                 globals.insert(name.clone());
             }
+            Item::InvariantStruct(spec) => {
+                globals.insert(spec.name.clone());
+            }
             Item::Import { kind, .. } => match kind {
                 ImportKind::Items(items) => {
                     for i in items {

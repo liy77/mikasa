@@ -33,6 +33,7 @@ const ZLIB_BYTES_NATIVE: &str = include_str!("../../../../std/zlib_bytes.rs");
 mod async_sugar;
 mod autoborrow;
 mod contracts;
+mod invariants;
 mod mika_sugar;
 mod phantom;
 pub mod result;
@@ -492,7 +493,11 @@ impl Parser {
         // so the chain lowers as one expression instead of three broken
         // statements. The tokenizer only suppresses the `;` when a line
         // *ends* with `.`/operator; this catches the leading-dot form.
-        let (mut filtered, contracts) = contracts::take(filtered);
+        // Read contract types against the authored declarations, before
+        // invariant wrappers translate struct literals and writes.
+        let (filtered, mut contracts) = contracts::take(filtered);
+        let (mut filtered, invariant_errors) = invariants::rewrite(filtered);
+        contracts.errors.extend(invariant_errors);
         type_args::lower(&mut filtered);
         let joined = join_chain_continuations(filtered);
         let stripped = strip_expr_block_tail_semicolons(joined);
@@ -3864,6 +3869,28 @@ impl Parser {
     // Parses native struct definition
     pub fn parse_struct_definition(&mut self) -> Consumed {
         if self.value() == "struct" && self.kind() == TokenKind::Struct {
+            match mikasa_syntax::invariants::read_at(&self.tokens, self.current) {
+                Ok(Some((spec, end))) => {
+                    let vis = std::mem::take(&mut self.pending_pub);
+                    let supported =
+                        !std::mem::take(&mut self.pending_codable) && !self.has_preceding_derive();
+                    let rust = if supported {
+                        invariants::emit(&spec, vis)
+                    } else {
+                        "\n::core::compile_error!(\"codable and derives are not supported on invariant structs\");\n".into()
+                    };
+                    self.append(&rust, AppendMode::ForceAppendWithSpace);
+                    return Consumed::consume((end - self.current) as isize);
+                }
+                Err(err) => {
+                    self.append(
+                        &format!("\n::core::compile_error!({:?});\n", err.message),
+                        AppendMode::ForceAppendWithSpace,
+                    );
+                    return Consumed::consume(1);
+                }
+                Ok(None) => {}
+            }
             return self.parse_struct_or_class_fields(false);
         }
         Consumed::consume(0)

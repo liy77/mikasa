@@ -1,0 +1,30 @@
+// An entry snapshot on a plain struct can coexist with a checked type.
+struct Account {
+    balance: int
+}
+
+struct Inventory {
+    quantity: int,
+    capacity: int,
+    invariant { quantity >= 0 && quantity <= capacity }
+}
+
+func int credit(account: &mut Account, amount: int)
+    requires { amount >= 0 }
+    ensures { account.balance == old(account.balance) + amount }
+    ensures { result == account.balance }
+{
+    account.balance = account.balance + amount
+    return account.balance
+}
+
+func main() {
+    mut account = Account { balance: 7 }
+    println("{}", credit(&mut account, 5))
+
+    mut inventory = Inventory::new(3, 5)
+    println("{}", inventory.try_set_quantity(-1))
+    println("{}", inventory.quantity)
+    inventory.quantity = 4
+    println("{}", inventory.quantity)
+}

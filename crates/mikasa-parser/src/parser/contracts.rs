@@ -545,3 +545,22 @@ fn emit_expr_with_fields(
         _ => unreachable!("shared contract validation"),
     }
 }
+
+pub(super) fn emit_invariant_check(spec: &mikasa_syntax::invariants::Spec) -> String {
+    let mut out = String::new();
+    let math = "__mikasa_invariant_math";
+    checked_math(&mut out, math);
+    let bindings = spec
+        .fields
+        .iter()
+        .map(|(field, _)| (field.clone(), format!("__mikasa_value.{field}")))
+        .collect();
+    let predicate = spec
+        .predicates
+        .iter()
+        .map(|expr| emit_expr(expr, &bindings, "", "", math))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    out.push_str(&predicate);
+    out
+}

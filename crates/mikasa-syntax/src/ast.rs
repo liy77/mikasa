@@ -550,7 +550,10 @@ impl Builder {
         };
 
         let params = self.consume_param_list();
-        let param_names = params.iter().map(|param| param.name.clone()).collect::<Vec<_>>();
+        let param_names = params
+            .iter()
+            .map(|param| param.name.clone())
+            .collect::<Vec<_>>();
         match crate::contracts::read_header(&self.tokens, self.cursor, &param_names) {
             Ok(Some((_, body))) => self.cursor = body,
             Ok(None) => {}
@@ -577,6 +580,38 @@ impl Builder {
     }
 
     fn parse_struct(&mut self) -> bool {
+        match crate::invariants::read_at(&self.tokens, self.cursor) {
+            Ok(Some((spec, end))) => {
+                let fields = spec
+                    .fields
+                    .into_iter()
+                    .map(|(name, ty)| {
+                        let span = self.tokens[self.cursor..end]
+                            .windows(2)
+                            .find(|pair| pair[0].value == name && pair[1].value == ":")
+                            .map_or(spec.span, |pair| span_of(&pair[0]));
+                        Param {
+                            name,
+                            type_name: Some(ty.rust().to_owned()),
+                            span,
+                        }
+                    })
+                    .collect();
+                self.cursor = end;
+                self.out.nodes.push(AstNode::Struct {
+                    name: spec.name,
+                    fields,
+                    span: spec.span,
+                });
+                return true;
+            }
+            Err(error) => self.out.errors.push(SyntaxError {
+                span: error.span,
+                message: error.message,
+                kind: SyntaxErrorKind::UnexpectedToken,
+            }),
+            Ok(None) => {}
+        }
         let start = span_of(&self.tokens[self.cursor]).start;
         self.cursor += 1;
         let name = match self.tokens.get(self.cursor) {
@@ -1312,14 +1347,22 @@ mod tests {
         let source = "func int next(x: int)\n requires { x > 0 }\n ghost { before = x }\n ensures { result > before }\n { return x + 1 }\n";
         let parsed = parse(source);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
-        let AstNode::Function { body: Some(body), .. } = &parsed.nodes[0] else {
+        let AstNode::Function {
+            body: Some(body), ..
+        } = &parsed.nodes[0]
+        else {
             panic!("expected a function with a body");
         };
-        assert_eq!(&source[body.start as usize..body.end as usize], "{ return x + 1 }");
+        assert_eq!(
+            &source[body.start as usize..body.end as usize],
+            "{ return x + 1 }"
+        );
         let bad = parse("func int next(x: int) ensures { effect(x) } { return x }");
-        assert!(bad.errors.iter().any(|err| err.message.contains("calls are not allowed")));
+        assert!(bad
+            .errors
+            .iter()
+            .any(|err| err.message.contains("calls are not allowed")));
     }
-
 
     #[test]
     fn parses_function_with_generic_return() {

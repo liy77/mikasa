@@ -164,6 +164,8 @@ pub enum Item {
         value: Type,
         span: Span,
     },
+    /// A sealed named struct. Appended for legacy bytecode compatibility.
+    InvariantStruct(crate::invariants::Spec),
 }
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
@@ -702,6 +704,19 @@ impl ItemParser {
 
     // --- struct -----------------------------------------------------------
     fn parse_struct(&mut self) -> Option<Item> {
+        match crate::invariants::read_at(&self.toks, self.pos) {
+            Ok(Some((spec, end))) => {
+                self.pos = end;
+                return Some(Item::InvariantStruct(spec));
+            }
+            Err(err) => {
+                self.errors.push(ProgramError {
+                    span: err.span,
+                    message: err.message,
+                });
+            }
+            Ok(None) => {}
+        }
         let start = self.cur_span();
         self.bump(); // struct
         let name = self.expect_ident("struct name");
@@ -758,6 +773,12 @@ impl ItemParser {
 
     // --- class ------------------------------------------------------------
     fn parse_class(&mut self) -> Option<Item> {
+        if let Err(err) = crate::invariants::read_at(&self.toks, self.pos) {
+            self.errors.push(ProgramError {
+                span: err.span,
+                message: err.message,
+            });
+        }
         let start = self.cur_span();
         self.bump(); // class
         let name = self.expect_ident("class name");
