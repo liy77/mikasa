@@ -19,6 +19,7 @@ mod liveness;
 mod named_adt;
 pub(crate) mod owned_heap;
 mod reference_calls;
+mod reserved_libraries;
 mod resource_drop;
 mod result;
 mod tuple_vector;
@@ -237,6 +238,7 @@ pub(crate) fn prepare_with_cache(
     if crate::stdlib_pqc::imports(&program.items) {
         return Err("pqc is not supported in Astra native, JIT or checked ownership mode".into());
     }
+    reserved_libraries::reject_unsupported_imports(&program.items)?;
     // Native, JIT and checked ownership currently do not execute the
     // ordinary VM's function contracts. Refuse before transforming bodies,
     // consulting cached proofs, or emitting an executable/source bundle.
