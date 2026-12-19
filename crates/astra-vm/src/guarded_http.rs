@@ -20,6 +20,12 @@ const MAX_BODY_BYTES: i64 = 1_048_576;
 const MAX_URL_BYTES: usize = 4096;
 const MAX_REQUESTS: u8 = 16;
 
+/// HTTP data returned to an explicitly granted host caller.
+pub struct HttpTextResponse {
+    pub status: u16,
+    pub body: String,
+}
+
 /// One origin and one destination address minted by the embedding host, not by a script.
 pub struct HttpGrant {
     origin: Origin,
@@ -114,7 +120,13 @@ impl HttpGrant {
         Ok(())
     }
 
-    fn get(&self, url: &str, timeout_ms: i64, max_bytes: i64) -> Result<Value, &'static str> {
+    /// Execute one bounded request on behalf of a trusted host.
+    pub fn get_text(
+        &self,
+        url: &str,
+        timeout_ms: i64,
+        max_bytes: i64,
+    ) -> Result<HttpTextResponse, &'static str> {
         self.check_cancelled()?;
         if !(1..=MAX_TIMEOUT_MS).contains(&timeout_ms) || !(1..=MAX_BODY_BYTES).contains(&max_bytes)
         {
@@ -146,6 +158,11 @@ impl HttpGrant {
             }
         })?;
         self.check_cancelled()?;
+        Ok(HttpTextResponse { status, body })
+    }
+
+    fn get(&self, url: &str, timeout_ms: i64, max_bytes: i64) -> Result<Value, &'static str> {
+        let HttpTextResponse { status, body } = self.get_text(url, timeout_ms, max_bytes)?;
         Ok(Value::Struct {
             name: "Response".into(),
             fields: Rc::new(RefCell::new(HashMap::from([

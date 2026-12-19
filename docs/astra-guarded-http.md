@@ -57,5 +57,27 @@ Common errors are `http_denied`, `http_invalid_limits`, `http_deadline`,
 `http_unsupported_encoding`, `http_invalid_utf8` and `http_request_budget`.
 Error strings do not include credentials, request URLs or server content.
 
-Currently this is an **Astra tree-walk VM** profile. Do not substitute
-`mikasa run`, native AOT, JIT or the owned artifact route for it.
+Currently VM scripts can use `astra run-guarded`. The separate generated-Rust
+profile supports a deliberately smaller, explicit subset:
+
+```sh
+mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
+```
+
+It accepts one source file with exactly the named `get_text` import, an
+argument-free `main`, and a single match on a literal URL, timeout and size.
+Each unguarded `Ok`/`Err` arm prints supported literals, the response fields,
+or the error text, optionally using ordinary `{}` placeholders.
+Other code is rejected before starting `rustc` or making a request;
+the full Rust transpiler, project config, Cargo hooks, external packages and
+legacy process/network functions are not consulted. Compiling this profile
+requires a trusted host Rust compiler and linker on `PATH`.
+
+The resulting native Rust process has no grant or HTTP library. It sends a
+fixed request marker to the launching Mikasa process, which brokers the same
+bounded request and sends back only the result. Omitting the grant sends
+`http_denied` without network I/O. The grant is never serialized or exposed
+in the generated code or its environment. This is not a standalone
+network-enabled executable or an OS sandbox.
+Do not substitute ordinary `mikasa run`, direct Astra AOT, JIT or owned
+artifacts for this route.

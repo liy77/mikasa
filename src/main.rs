@@ -18,6 +18,7 @@
 )]
 
 mod cli_project;
+mod mikasa_guarded_rust;
 mod mikasa_inspect;
 mod mikasa_verify;
 pub mod transpiler;
@@ -118,6 +119,13 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 program_args_flag(),
             ])
         )
+        .subcommand(ClapCommand::new("run-guarded-rust")
+            .about("Compile and run one guarded HTTP expression as native Rust (restricted subset)")
+            .arg(Arg::new("input").required(true).value_name("FILE")
+                .value_parser(clap::value_parser!(path::PathBuf)))
+            .arg(Arg::new("allow-http-origin").long("allow-http-origin").value_name("ORIGIN"))
+            .arg(Arg::new("http-connect-ip").long("http-connect-ip").value_name("IP")
+                .requires("allow-http-origin").value_parser(clap::value_parser!(std::net::IpAddr))))
         .subcommand(ClapCommand::new("config")
             .about("Show the current project settings")
             .subcommand(ClapCommand::new("init")
@@ -917,6 +925,13 @@ async fn main() {
             return;
         }
         Some(("doctor", _)) => std::process::exit(doctor()),
+        Some(("run-guarded-rust", args)) => std::process::exit(mikasa_guarded_rust::run(
+            args.get_one::<path::PathBuf>("input")
+                .expect("required by clap")
+                .clone(),
+            args.get_one::<String>("allow-http-origin").cloned(),
+            args.get_one::<std::net::IpAddr>("http-connect-ip").copied(),
+        )),
         Some(("verify", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
             let selected = args.get_one::<String>("function").map(String::as_str);

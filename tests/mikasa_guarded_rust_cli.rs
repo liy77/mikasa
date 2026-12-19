@@ -1,0 +1,175 @@
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Fixture(PathBuf);
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "mikasa-guard-cli-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+    fn write(&self, source: &str) -> PathBuf {
+        let path = self.0.join("entry.mika");
+        fs::write(&path, source).unwrap();
+        path
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.0.join("entry.mika"));
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+fn listener() -> TcpListener {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    l.set_nonblocking(true).unwrap();
+    l
+}
+
+fn accept(l: &TcpListener) -> TcpStream {
+    let start = Instant::now();
+    loop {
+        match l.accept() {
+            Ok((s, _)) => {
+                s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                return s;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
+fn no_request(l: &TcpListener) {
+    assert!(matches!(l.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+}
+
+fn origin(l: &TcpListener) -> String {
+    format!("http://{}", l.local_addr().unwrap())
+}
+
+fn source(url: &str, bytes: i64) -> String {
+    format!(
+        r#"import {{ get_text }} from http_guarded
+func main() {{
+    match get_text("{url}/fixture", 500, {bytes}) {{
+        Ok(response) => println(response.status, response.body),
+        Err(reason) => println(reason)
+    }}
+}}
+"#
+    )
+}
+
+fn run(file: &Path, allow: Option<&str>, proxy: Option<&str>, rust: bool) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mikasa"));
+    cmd.arg("run-guarded-rust");
+    if let Some(origin) = allow {
+        cmd.args(["--allow-http-origin", origin]);
+    }
+    if let Some(proxy) = proxy {
+        cmd.env("HTTP_PROXY", proxy)
+            .env("ALL_PROXY", proxy)
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+    }
+    if !rust {
+        cmd.env("PATH", "");
+    }
+    cmd.arg(file).output().unwrap()
+}
+
+fn stdout(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn rust_generated_guarded_http_uses_explicit_host_grant() {
+    let fixture = Fixture::new();
+    let wanted = listener();
+    let proxy = listener();
+    let allowed = origin(&wanted);
+    let path = fixture.write(&source(&allowed, 6));
+    assert_eq!(stdout(run(&path, None, None, true)).trim(), "http_denied");
+    assert_eq!(
+        stdout(run(&path, Some(&origin(&proxy)), None, true)).trim(),
+        "http_denied"
+    );
+    no_request(&wanted);
+    no_request(&proxy);
+    let responder = thread::spawn(move || {
+        let mut s = accept(&wanted);
+        let mut header = Vec::new();
+        let mut byte = [0];
+        while !header.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut byte).unwrap();
+            header.push(byte[0]);
+            assert!(header.len() < 4_096);
+        }
+        assert!(header.starts_with(b"GET /fixture HTTP/1.1\r\n"));
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhello!")
+            .unwrap();
+    });
+    assert_eq!(
+        stdout(run(&path, Some(&allowed), Some(&origin(&proxy)), true)).trim(),
+        "200 hello!"
+    );
+    no_request(&proxy);
+    responder.join().unwrap();
+}
+
+#[test]
+fn rust_guard_rejects_code_outside_projection_before_compiler_or_http() {
+    let fixture = Fixture::new();
+    let wanted = listener();
+    let url = origin(&wanted);
+    let ordinary = source(&url, 6);
+    let scripts = [
+        ordinary.replacen("func main() {", "func main() { std::process::exit(0);", 1),
+        ordinary.replacen(
+            "func main() {",
+            "import { run } from mika\nfunc main() {",
+            1,
+        ),
+        ordinary.replacen("func main() {", "import(\"other.mika\")\nfunc main() {", 1),
+        ordinary.replacen(
+            "Err(reason) => println(reason)",
+            "Err(reason) => std::fs::write(\"marker\", reason)",
+            1,
+        ),
+        format!("{ordinary}\n}}\nfunc ignored() {{ println(\"bad\") }}"),
+    ];
+    for script in scripts {
+        let path = fixture.write(&script);
+        let out = run(&path, Some(&url), None, false);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            !err.contains("could not start rustc") && err.contains("guarded"),
+            "{out:?}"
+        );
+        no_request(&wanted);
+    }
+}
