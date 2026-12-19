@@ -167,3 +167,21 @@ fn narrow_integer_types_and_unsupported_syntax_do_not_prove() {
         "outside the checked subset",
     );
 }
+
+#[test]
+fn opaque_effect_does_not_leave_array_length_facts_available() {
+    let f = Fixture::new();
+    expect(
+        f.run(
+            r#"
+func int damage() {
+    damage = [12, 24]
+    return unknown_call(damage) + damage[1]
+}
+"#,
+            &[],
+        ),
+        1,
+        "0 obligation(s) proved",
+    );
+}

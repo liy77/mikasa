@@ -168,7 +168,11 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Index { base, index } => {
+                let open_before = self.report.issues.len();
                 let base = self.expr(base);
+                if self.report.issues.len() != open_before {
+                    return Value::Unknown;
+                }
                 let i = self.expr(index).int();
                 if let (Value::Array { len, elements }, Some(r)) = (base, i) {
                     let in_bounds =
@@ -186,8 +190,16 @@ impl Checker<'_> {
                 Value::Unknown
             }
             ExprKind::Binary { op, lhs, rhs } => {
+                let open_before = self.report.issues.len();
                 let a = self.expr(lhs);
+                // An unsupported left operand could have changed local facts.
+                if self.report.issues.len() != open_before {
+                    return Value::Unknown;
+                }
                 let b = self.expr(rhs);
+                if self.report.issues.len() != open_before {
+                    return Value::Unknown;
+                }
                 match op {
                     BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
                         if a.int().is_some() && b.int().is_some() =>
@@ -312,14 +324,12 @@ impl Checker<'_> {
 
     fn body(&mut self, body: &Block) {
         // Refine only from supported pure preconditions before traversing the
-        // body. If any precondition is opaque, simulate the unrefined inputs.
+        // body. An opaque or contradictory precondition leaves this body open.
         if let Some(Stmt::Contracts { clauses, .. }) = body.stmts.first() {
-            let unrefined = self.values.clone();
             for clause in clauses.iter().filter(|c| c.kind == ClauseKind::Requires) {
                 if let Err(reason) = self.assumption(&clause.expr) {
                     self.open(clause.span, reason);
-                    self.values = unrefined;
-                    break;
+                    return;
                 }
             }
         }
