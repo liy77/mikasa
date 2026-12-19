@@ -10,6 +10,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | --- | --- | --- | --- | --- |
 | JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Subconjunto testado, sem `as_float` nem `object_keys` |
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Não disponível |
+| Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | Somente ELF Linux x86-64 hospedado | Não se aplica ao perfil |
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
@@ -122,6 +123,16 @@ astra run examples/mikasa/stdlib-typed-json.mika
 mikasa run examples/mikasa/stdlib-typed-json.mika
 astra run examples/mikasa/stdlib-csv.mika
 mikasa run examples/mikasa/stdlib-csv.mika
+```
+
+### Consulta hospedada de uma célula CSV literal
+
+O perfil separado `astra native-hosted-csv` valida um CSV literal com o parser em memória e entrega uma célula ao ELF Linux x86-64. `hosted_csv.csv_cell` recebe três literais: o CSV, a linha e a coluna não negativas, com índices começando em zero. O resultado de sucesso é o tamanho em bytes: zero é uma célula vazia válida, e `null` continua sendo texto comum.
+
+Dentro do ramo `Ok`, o ELF pode indexar bytes, contar escalares Unicode ou comparar a célula com texto literal. Erros distinguem CSV inválido (`-1`), célula ausente (`-2`) e limite (`-3`). Não lê arquivos nem retorna linhas aninhadas ou `String`. Para Windows x86-64 com Ubuntu WSL use `--wsl`; no Linux x86-64, omita a opção. Não é PE nem `csv_text` completo no AOT independente. [Limites e testes](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-file.md#literal-csv-cell-profile).
+
+```sh
+astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --wsl --trace
 ```
 
 ### JSON tipado no subconjunto JIT
