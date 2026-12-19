@@ -960,7 +960,10 @@ impl Walker<'_, '_> {
             Stmt::Loop { body, .. } | Stmt::Defer { body, .. } | Stmt::BlockStmt(body) => {
                 self.block(body)
             }
-            Stmt::Break { .. } | Stmt::Continue { .. } => Ok(()),
+            // The contract parser admits only read-only scalar operators
+            // and a parameter snapshot, not calls or runtime assignments.
+            // Ghost names aren't real locals of the checked function body.
+            Stmt::Contracts { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => Ok(()),
         }
     }
 

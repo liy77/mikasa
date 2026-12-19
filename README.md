@@ -276,6 +276,10 @@ See [the performance notes](./docs/performance-mikasa.md) for reproducible
 benchmarks of parsing, native code generation, LSP edits, and Wasm calls.
 They measure separate stages, not a single end-to-end speed claim.
 
+## Function contracts
+
+Use `requires`, `ensures`, `ghost` and `old(parameter)` for runtime contracts in Mikasa and the Astra VM. See [the contract guide](./docs/contracts.md) for syntax, examples and limits.
+
 ## Repository map
 
 See the [architecture guide](./docs/architecture.md) for subsystem boundaries.

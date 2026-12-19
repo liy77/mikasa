@@ -32,6 +32,7 @@ const REFLECT_SOURCE: &str = include_str!("../../../../std/reflect.mika");
 const ZLIB_BYTES_NATIVE: &str = include_str!("../../../../std/zlib_bytes.rs");
 mod async_sugar;
 mod autoborrow;
+mod contracts;
 mod mika_sugar;
 mod phantom;
 pub mod result;
@@ -125,6 +126,7 @@ pub enum AppendMode {
 }
 
 pub struct Parser {
+    contracts: contracts::Plans,
     tokens: Vec<Token>,
     current: usize,
     result: Result,
@@ -480,7 +482,7 @@ fn strip_expr_block_tail_semicolons(mut tokens: Vec<Token>) -> Vec<Token> {
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        let mut filtered: Vec<Token> = tokens
+        let filtered: Vec<Token> = tokens
             .into_iter()
             .filter(|t| t.kind != TokenKind::Whitespace && t.kind != TokenKind::Comment)
             .collect();
@@ -490,6 +492,7 @@ impl Parser {
         // so the chain lowers as one expression instead of three broken
         // statements. The tokenizer only suppresses the `;` when a line
         // *ends* with `.`/operator; this catches the leading-dot form.
+        let (mut filtered, contracts) = contracts::take(filtered);
         type_args::lower(&mut filtered);
         let joined = join_chain_continuations(filtered);
         let stripped = strip_expr_block_tail_semicolons(joined);
@@ -540,6 +543,7 @@ impl Parser {
             result.mark_async_usage();
         }
         Self {
+            contracts,
             tokens: lowered,
             current: 0,
             result,
@@ -2281,6 +2285,22 @@ impl Parser {
                 self.function_brace_depth += 1;
             }
             self.append(&self.value(), AppendMode::Append);
+            if let Some(at) = self.current().and_then(contracts::offset) {
+                if let Some(contract) = self.contracts.start.remove(&at) {
+                    self.append(&contract.prefix, AppendMode::Append);
+                    if let Some(slot) = contract.return_slot {
+                        let ty = if self.result.return_type.is_empty() {
+                            "()"
+                        } else {
+                            &self.result.return_type
+                        };
+                        self.append(
+                            &format!("let {slot} = (|| -> {ty} {{\n"),
+                            AppendMode::Append,
+                        );
+                    }
+                }
+            }
             consumed += 1;
         }
         if self.value() == "}"
@@ -2288,6 +2308,11 @@ impl Parser {
             && !self.seen_import
             && !self.is_inside_class
         {
+            if let Some(at) = self.current().and_then(contracts::offset) {
+                if let Some(finish) = self.contracts.finish.remove(&at) {
+                    self.append(&finish, AppendMode::Append);
+                }
+            }
             self.append(&self.value(), AppendMode::Append);
             if self.result.is_inside_function {
                 if self.function_brace_depth > 1 {
@@ -5830,6 +5855,14 @@ impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
     }
 
     fn parse_impl(&mut self, format: bool) -> String {
+        if !self.contracts.errors.is_empty() {
+            return self
+                .contracts
+                .errors
+                .iter()
+                .map(|error| format!("::core::compile_error!({error:?});\n"))
+                .collect();
+        }
         loop {
             if self.eof {
                 // Always emit the data-type aliases (`use serde_json::{json,
@@ -5848,6 +5881,9 @@ impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
                 self.prepend_used_std_modules();
                 self.result.append_codable_impls();
                 self.result.write_main_function();
+                if !self.contracts.start.is_empty() || !self.contracts.finish.is_empty() {
+                    self.result.value.push_str("\n::core::compile_error!(\"could not apply all Mikasa function contracts\");\n");
+                }
                 break if format {
                     self.result.get().expect("Format Error")
                 } else {
@@ -6220,6 +6256,9 @@ impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
                 self.prepend_used_std_modules();
                 self.result.append_codable_impls();
                 self.result.write_main_function();
+                if !self.contracts.start.is_empty() || !self.contracts.finish.is_empty() {
+                    self.result.value.push_str("\n::core::compile_error!(\"could not apply all Mikasa function contracts\");\n");
+                }
                 break self.result.get().expect("Format Error");
             }
 

@@ -9,19 +9,21 @@
 //! (`.rs`) compiled to `wasm32`, so the artifact is self-contained and needs no
 //! rustc to run. Data only (no native code) → the same file runs everywhere.
 //! The separate v3 checked package embeds source, not a trusted ownership proof.
+//! v4 extends the v2 AST with an append-only contract statement.
 //!
 //! Magic: new artifacts write `ASTRABC\0`. Older `ALLOYBC\0` files still load.
 
-use mikasa_syntax::program::{Item, Program};
+use mikasa_syntax::expr::Stmt;
+use mikasa_syntax::program::{ClassMember, Item, Program};
 use serde::{Deserialize, Serialize};
 
 /// Magic written by current `astra build`.
 pub const MAGIC: &[u8; 8] = b"ASTRABC\0";
 /// Legacy magic from when the product was branded Alloy — still accepted by [`load`].
 pub const MAGIC_LEGACY: &[u8; 8] = b"ALLOYBC\0";
-/// Format version. v1 = AST only; v2 = AST + embedded wasm modules. Increment
-/// when the AST shape or payload changes in an incompatible way.
-pub const FMT_VERSION: u16 = 2;
+/// Highest format version supported. v1 = AST only; v2 = AST + embedded
+/// wasm modules; v3 = checked ownership source envelope; v4 = contracts.
+pub const FMT_VERSION: u16 = 4;
 
 const ASTRA_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -44,7 +46,8 @@ struct Payload {
 pub fn compile(items: &[Item], wasm: &[WasmModule]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&FMT_VERSION.to_le_bytes());
+    let version = if has_contracts(items) { FMT_VERSION } else { 2 };
+    out.extend_from_slice(&version.to_le_bytes());
     let ver = bincode::serialize(ASTRA_VERSION).unwrap_or_default();
     out.extend_from_slice(&ver);
     let payload = Payload {
@@ -54,6 +57,26 @@ pub fn compile(items: &[Item], wasm: &[WasmModule]) -> Vec<u8> {
     let body = bincode::serialize(&payload).unwrap_or_default();
     out.extend_from_slice(&body);
     out
+}
+
+pub(crate) fn has_contracts(items: &[Item]) -> bool {
+    let has_metadata = |body: &mikasa_syntax::expr::Block| {
+        body.stmts
+            .iter()
+            .any(|s| matches!(s, Stmt::Contracts { .. }))
+    };
+    items.iter().any(|item| match item {
+        Item::Function { body, .. } | Item::GenericFunction { body, .. } => has_metadata(body),
+        Item::Impl { items, .. } | Item::Trait { items, .. } => has_contracts(items),
+        Item::Class { members, .. } => members.iter().any(|member| match member {
+            ClassMember::Method { body, .. } | ClassMember::Constructor { body, .. } => {
+                has_metadata(body)
+            }
+            ClassMember::Field(_) => false,
+        }),
+        Item::Stmt(Stmt::Contracts { .. }) => true,
+        _ => false,
+    })
 }
 
 /// `true` if the bytes start with a known Astra / legacy Alloy artifact magic.
@@ -93,6 +116,9 @@ pub fn load(bytes: &[u8]) -> Result<(Program, Vec<WasmModule>), String> {
             bincode::deserialize(rest).map_err(|e| format!("corrupted artifact: {e}"))?;
         (payload.items, payload.wasm)
     };
+    if ver < FMT_VERSION && has_contracts(&items) {
+        return Err("contract metadata requires Astra bytecode format v4".into());
+    }
     Ok((
         Program {
             items,
@@ -135,6 +161,47 @@ mod tests {
         let (loaded, wasm) = load(&bytes).expect("load ok");
         assert_eq!(loaded.items.len(), prog.items.len());
         assert!(wasm.is_empty());
+    }
+
+    #[test]
+    fn only_contract_artifacts_use_v4() {
+        let ordinary = parse_program("func int id(x: int) { return x }");
+        assert!(ordinary.errors.is_empty());
+        let v2 = compile(&ordinary.items, &[]);
+        assert_eq!(&v2[8..10], &2u16.to_le_bytes());
+        load(&v2).expect("ordinary v2 still loads");
+
+        let checked =
+            parse_program("func int id(x: int) ensures { result == old(x) } { return x }");
+        assert!(checked.errors.is_empty(), "{:?}", checked.errors);
+        let mut v4 = compile(&checked.items, &[]);
+        assert_eq!(&v4[8..10], &4u16.to_le_bytes());
+        load(&v4).expect("contract metadata survives v4 round trip");
+        let mut looks_owned = v4.clone();
+        looks_owned[8..10].copy_from_slice(&3u16.to_le_bytes());
+        assert!(load(&looks_owned).unwrap_err().contains("run --owned"));
+        v4[8..10].copy_from_slice(&2u16.to_le_bytes());
+        assert!(load(&v4)
+            .unwrap_err()
+            .contains("requires Astra bytecode format v4"));
+    }
+
+    #[test]
+    fn still_executes_v1_legacy_loy() {
+        let source = parse_program("func int main() { return 19 }");
+        assert!(source.errors.is_empty());
+        let mut bytes = MAGIC_LEGACY.to_vec();
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend(bincode::serialize(ASTRA_VERSION).unwrap());
+        bytes.extend(bincode::serialize(&source.items).unwrap());
+        let (prog, wasm) = load(&bytes).expect("v1 legacy AST should still decode");
+        assert!(wasm.is_empty());
+        assert_eq!(
+            crate::interp::Interpreter::new()
+                .run_program(&prog)
+                .unwrap(),
+            crate::value::Value::Int(19)
+        );
     }
 
     #[test]

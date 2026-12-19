@@ -234,6 +234,12 @@ pub(crate) fn prepare_with_cache(
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
     }
+    // Native, JIT and checked ownership currently do not execute the
+    // ordinary VM's function contracts. Refuse before transforming bodies,
+    // consulting cached proofs, or emitting an executable/source bundle.
+    if crate::bytecode::has_contracts(&program.items) {
+        return Err("requires/ensures/ghost are not supported in Astra native, JIT or checked ownership mode; use ordinary Astra run or the Mikasa Rust backend".into());
+    }
     crate::generics::expand(&mut program)?;
     let checked_results = result::lower(&mut program)?;
     resource_drop::lower(&mut program)?;

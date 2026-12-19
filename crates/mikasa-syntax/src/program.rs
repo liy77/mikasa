@@ -16,6 +16,7 @@
 //! grammar and cannot drift from each other.
 
 use crate::ast::Span;
+use crate::contracts::{self, Clause};
 use crate::expr::{self, Block, Type};
 use crate::tokenizer::kind::TokenKind;
 use crate::tokenizer::tokenizer::Tokenizer;
@@ -200,6 +201,7 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool) -> Program {
         pos: 0,
         errors: Vec::new(),
         check_effects,
+        nested_items: 0,
     };
     let items = p.parse_items(usize::MAX);
     Program {
@@ -214,6 +216,7 @@ struct ItemParser {
     pos: usize,
     errors: Vec<ProgramError>,
     check_effects: bool,
+    nested_items: usize,
 }
 
 impl ItemParser {
@@ -330,6 +333,20 @@ impl ItemParser {
         let item = match self.peek_val() {
             Some("import") | Some("use") => self.parse_import(),
             Some("func") => self.parse_function(false),
+            // Visibility has no runtime meaning in the current Astra AST,
+            // but a public function still owns its declaration and clauses.
+            Some("pub") if self.at(self.pos + 1).is_some_and(|t| t.value == "func") => {
+                self.bump();
+                self.parse_function(false)
+            }
+            Some("pub")
+                if self.at(self.pos + 1).is_some_and(|t| t.value == "unsafe")
+                    && self.at(self.pos + 2).is_some_and(|t| t.value == "func") =>
+            {
+                self.bump();
+                self.bump();
+                self.parse_function(true)
+            }
             Some("unsafe") if self.at(self.pos + 1).map(|t| t.value.as_str()) == Some("func") => {
                 self.bump(); // unsafe
                 self.parse_function(true)
@@ -467,7 +484,14 @@ impl ItemParser {
         {
             self.bump(); // -
             self.bump(); // >
-            return_type = Some(self.parse_type_until(&["{", "="]));
+            let end = contracts::arrow_type_end(&self.toks, self.pos);
+            let ty: String = self.toks[self.pos..end]
+                .iter()
+                .filter(|t| t.kind != TokenKind::Newline)
+                .map(|t| t.value.as_str())
+                .collect();
+            self.pos = end;
+            return_type = Some(expr::type_from_source(&ty));
         }
         // A brace on the next line still belongs to the function. Only
         // consume intervening newlines if there is a braced body to attach.
@@ -481,6 +505,14 @@ impl ItemParser {
         if self.at(after_newlines).is_some_and(|t| t.value == "{") {
             self.pos = after_newlines;
         }
+        let clauses = self.contract_header(&params);
+        if !clauses.is_empty() && type_params.is_some() {
+            self.err("requires/ensures/ghost are not supported on generic functions");
+        }
+        if !clauses.is_empty() && self.nested_items > 0 {
+            self.err("contracts are supported on free functions only");
+        }
+        let body_start = self.pos;
         let mut body = if self.peek_val() == Some("=")
             && self.at(self.pos + 1).map(|t| t.value.as_str()) == Some(">")
         {
@@ -522,6 +554,17 @@ impl ItemParser {
         } else {
             self.parse_braced_block()
         };
+        if let (Some(first), Some(last)) = (clauses.first(), clauses.last()) {
+            let span = Span::merge(first.span, last.span);
+            if let Err(err) = contracts::check_body(&self.toks[body_start..self.pos], &clauses) {
+                self.errors.push(ProgramError {
+                    span: err.span,
+                    message: err.message,
+                });
+            }
+            body.stmts
+                .insert(0, expr::Stmt::Contracts { clauses, span });
+        }
         let span = Span::merge(start, self.prev_end_span());
         if self.check_effects {
             if let Some(reason) = crate::capabilities::opaque_function_tokens(
@@ -550,6 +593,24 @@ impl ItemParser {
                 span,
             }
         })
+    }
+
+    fn contract_header(&mut self, params: &[Param]) -> Vec<Clause> {
+        let names: Vec<_> = params.iter().map(|p| p.name.clone()).collect();
+        match contracts::read_header(&self.toks, self.pos, &names) {
+            Ok(Some((clauses, end))) => {
+                self.pos = end;
+                clauses
+            }
+            Ok(None) => Vec::new(),
+            Err(err) => {
+                self.errors.push(ProgramError {
+                    span: err.span,
+                    message: err.message,
+                });
+                Vec::new()
+            }
+        }
     }
 
     /// Parse `( ... )` parameters: `name: Type` comma-separated. Tolerates
@@ -730,6 +791,9 @@ impl ItemParser {
         {
             self.bump(); // class name
             let params = self.parse_params();
+            if !self.contract_header(&params).is_empty() {
+                self.err("contracts are supported on free functions only");
+            }
             let body = self.parse_braced_block();
             return Some(ClassMember::Constructor {
                 params,
@@ -747,6 +811,9 @@ impl ItemParser {
             let return_type = Some(expr::type_from_source(&self.bump().unwrap().value));
             let name = self.bump().unwrap().value;
             let params = self.parse_params();
+            if !self.contract_header(&params).is_empty() {
+                self.err("contracts are supported on free functions only");
+            }
             let body = self.parse_braced_block();
             return Some(ClassMember::Method {
                 name,
@@ -991,7 +1058,9 @@ impl ItemParser {
             return Vec::new();
         }
         let close = self.matching_brace(self.pos);
+        self.nested_items += 1;
         let items = self.parse_items(close);
+        self.nested_items -= 1;
         self.pos = close.max(self.pos);
         self.eat("}");
         items
@@ -1125,6 +1194,22 @@ fn span_of(t: &Token) -> Span {
 mod tests {
     use super::*;
     use crate::expr::Stmt;
+
+    #[test]
+    fn contextual_contract_words_are_valid_arrow_type_names() {
+        for ty in ["ghost", "ensures", "requires"] {
+            let parsed = parse_program(&format!("func identity(x: {ty}) -> {ty} {{ return x }}"));
+            assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+            let Item::Function {
+                return_type, body, ..
+            } = &parsed.items[0]
+            else {
+                panic!("expected function");
+            };
+            assert_eq!(*return_type, Some(Type::Named(ty.into(), Vec::new())));
+            assert!(!matches!(body.stmts.first(), Some(Stmt::Contracts { .. })));
+        }
+    }
 
     #[test]
     fn parses_function_with_body() {

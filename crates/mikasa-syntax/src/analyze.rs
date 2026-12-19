@@ -301,6 +301,20 @@ fn walk_stmt(
             }
             walk_block(els, scope, globals, out);
         }
+        Stmt::Contracts { clauses, span } => {
+            // Ghosts are visible only to later clauses. A parameter read here
+            // still counts as used.
+            scope.push();
+            scope.bind("old".into(), *span, true);
+            scope.bind("result".into(), *span, true);
+            for clause in clauses {
+                walk_expr(&clause.expr, scope, globals, out);
+                if let crate::contracts::ClauseKind::Ghost(name) = &clause.kind {
+                    scope.bind(name.clone(), clause.span, true);
+                }
+            }
+            let _ = scope.pop();
+        }
         Stmt::BlockStmt(b) => walk_block(b, scope, globals, out),
         Stmt::Expr(e) => walk_expr(e, scope, globals, out),
     }

@@ -550,6 +550,16 @@ impl Builder {
         };
 
         let params = self.consume_param_list();
+        let param_names = params.iter().map(|param| param.name.clone()).collect::<Vec<_>>();
+        match crate::contracts::read_header(&self.tokens, self.cursor, &param_names) {
+            Ok(Some((_, body))) => self.cursor = body,
+            Ok(None) => {}
+            Err(err) => self.out.errors.push(SyntaxError {
+                span: err.span,
+                message: err.message,
+                kind: SyntaxErrorKind::UnexpectedToken,
+            }),
+        }
         let body = self.consume_braced_span();
 
         let end = body
@@ -1296,6 +1306,20 @@ mod tests {
             other => panic!("expected function, got {:?}", other),
         }
     }
+
+    #[test]
+    fn contracted_function_uses_the_real_body_span() {
+        let source = "func int next(x: int)\n requires { x > 0 }\n ghost { before = x }\n ensures { result > before }\n { return x + 1 }\n";
+        let parsed = parse(source);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let AstNode::Function { body: Some(body), .. } = &parsed.nodes[0] else {
+            panic!("expected a function with a body");
+        };
+        assert_eq!(&source[body.start as usize..body.end as usize], "{ return x + 1 }");
+        let bad = parse("func int next(x: int) ensures { effect(x) } { return x }");
+        assert!(bad.errors.iter().any(|err| err.message.contains("calls are not allowed")));
+    }
+
 
     #[test]
     fn parses_function_with_generic_return() {

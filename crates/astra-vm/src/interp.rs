@@ -4,6 +4,8 @@ use crate::env::Env;
 use crate::error::RuntimeError;
 use crate::native_ir::vector::pair::{Lane, Row};
 use crate::value::Value;
+use mikasa_syntax::ast::Span;
+use mikasa_syntax::contracts::{old_argument, Clause, ClauseKind};
 use mikasa_syntax::expr::{
     AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp,
 };
@@ -671,17 +673,171 @@ impl Interpreter {
         for (p, a) in def.params.iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
+        self.invoke_bound(&def, &scope, span, self.owned_vectors.is_some())
+    }
+
+    fn invoke_bound(
+        &mut self,
+        def: &FuncDef,
+        scope: &Rc<RefCell<Env>>,
+        span: Span,
+        checked_owned: bool,
+    ) -> Result<Value, RuntimeError> {
+        let contracts = match def.body.stmts.first() {
+            Some(Stmt::Contracts { clauses, .. }) => Some(clauses.as_slice()),
+            _ => None,
+        };
+        let checks = if let Some(clauses) = contracts {
+            let entry = Env::new();
+            for param in &def.params {
+                if let Some(value) = scope.borrow().get(param) {
+                    entry.borrow_mut().define(param.clone(), value);
+                }
+            }
+            let checks = Env::child(&entry);
+            for clause in clauses {
+                match &clause.kind {
+                    ClauseKind::Ghost(name) => {
+                        let value = self
+                            .contract_value(&clause.expr, &checks, None)
+                            .map_err(|e| e.in_call(&def.name))?;
+                        checks.borrow_mut().define(name.clone(), value);
+                    }
+                    ClauseKind::Requires => self.check_clause(def, clause, &checks, None)?,
+                    ClauseKind::Ensures => {}
+                }
+            }
+            Some((entry, checks, clauses))
+        } else {
+            None
+        };
         let ret = match self
-            .run_block_in(&def.body, &scope)
-            .map_err(|e| e.in_call(name))?
+            .run_block_in_after(&def.body, scope, usize::from(checks.is_some()))
+            .map_err(|e| e.in_call(&def.name))?
         {
             Outcome::Return(v) | Outcome::Normal(v) => v,
             Outcome::Break | Outcome::Continue => {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
             }
         };
-        check_return_type(&def, &ret, span, self.owned_vectors.is_some())?;
+        check_return_type(def, &ret, span, checked_owned)?;
+        if let Some((entry, checks, clauses)) = checks {
+            checks.borrow_mut().define("result", ret.clone());
+            for clause in clauses {
+                if matches!(clause.kind, ClauseKind::Ensures) {
+                    self.check_clause(def, clause, &checks, Some(&entry))?;
+                }
+            }
+        }
         Ok(ret)
+    }
+
+    fn check_clause(
+        &self,
+        def: &FuncDef,
+        clause: &Clause,
+        scope: &Rc<RefCell<Env>>,
+        entry: Option<&Rc<RefCell<Env>>>,
+    ) -> Result<(), RuntimeError> {
+        let kind = if entry.is_some() {
+            "ensures"
+        } else {
+            "requires"
+        };
+        let condition = self
+            .contract_value(&clause.expr, scope, entry)
+            .map_err(|e| e.in_call(&def.name))?;
+        match condition {
+            Value::Bool(true) => Ok(()),
+            Value::Bool(false) => Err(RuntimeError::new(
+                format!("contract {kind} failed in `{}`", def.name),
+                clause.span,
+            )
+            .in_call(&def.name)),
+            _ => Err(RuntimeError::new(
+                format!("contract {kind} in `{}` must be boolean", def.name),
+                clause.span,
+            )
+            .in_call(&def.name)),
+        }
+    }
+
+    // Keep this evaluator read-only even for ASTs loaded from bytecode. Normal
+    // eval_expr can execute user/native calls and assign through references.
+    fn contract_value(
+        &self,
+        expr: &Expr,
+        scope: &Rc<RefCell<Env>>,
+        entry: Option<&Rc<RefCell<Env>>>,
+    ) -> Result<Value, RuntimeError> {
+        let invalid = |message: &str| RuntimeError::new(message, expr.span);
+        let scalar = |value: Option<Value>| match value {
+            Some(v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) => Ok(v),
+            Some(_) => Err(invalid(
+                "contract values must be scalar numbers or booleans",
+            )),
+            None => Err(invalid("contract name is not available")),
+        };
+        match &expr.kind {
+            ExprKind::Literal(Literal::Int(v)) => Ok(Value::Int(*v)),
+            ExprKind::Literal(Literal::Float(v)) => Ok(Value::Float(*v)),
+            ExprKind::Literal(Literal::Bool(v)) => Ok(Value::Bool(*v)),
+            ExprKind::Ident(name) => scalar(scope.borrow().get(name)),
+            ExprKind::Unary {
+                op: op @ (UnOp::Neg | UnOp::Not),
+                expr: inner,
+            } => {
+                let value = self.contract_value(inner, scope, entry)?;
+                self.eval_unary(*op, value, expr.span)
+            }
+            ExprKind::Binary { op, lhs, rhs } => {
+                let left = self.contract_value(lhs, scope, entry)?;
+                if matches!(op, BinOp::And | BinOp::Or) {
+                    let left = left
+                        .as_bool()
+                        .ok_or_else(|| invalid("contract logical operands must be boolean"))?;
+                    if (matches!(op, BinOp::And) && !left) || (matches!(op, BinOp::Or) && left) {
+                        return Ok(Value::Bool(left));
+                    }
+                }
+                let right = self.contract_value(rhs, scope, entry)?;
+                if std::mem::discriminant(&left) != std::mem::discriminant(&right) {
+                    return Err(invalid(
+                        "contract operands must have compatible scalar types",
+                    ));
+                }
+                // Contract expressions use native scalar comparisons, also
+                // covering float relations not yet in Astra's general evaluator.
+                match (*op, &left, &right) {
+                    (BinOp::Lt, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a < b)),
+                    (BinOp::Le, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a <= b)),
+                    (BinOp::Gt, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a > b)),
+                    (BinOp::Ge, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a >= b)),
+                    (BinOp::Lt, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(!a && *b)),
+                    (BinOp::Le, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(!a || *b)),
+                    (BinOp::Gt, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(*a && !b)),
+                    (BinOp::Ge, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(*a || !b)),
+                    (BinOp::Rem, Value::Float(a), Value::Float(b)) => Ok(Value::Float(a % b)),
+                    (BinOp::BitAnd, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a & b)),
+                    (BinOp::BitOr, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a | b)),
+                    (BinOp::BitXor, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a ^ b)),
+                    (BinOp::BitAnd, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a & b)),
+                    (BinOp::BitOr, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a | b)),
+                    (BinOp::BitXor, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a ^ b)),
+                    _ => self.eval_binary(*op, left, right, expr.span),
+                }
+            }
+            ExprKind::Call { .. } => {
+                let name = old_argument(expr)
+                    .ok_or_else(|| invalid("only old(parameter) is allowed in contracts"))?;
+                let entry =
+                    entry.ok_or_else(|| invalid("old(parameter) is only allowed in ensures"))?;
+                scalar(entry.borrow().get(name))
+            }
+            _ => Err(invalid(
+                "only read-only scalar expressions are allowed in contracts",
+            )),
+        }
     }
 
     pub fn eval_expr(
@@ -1363,17 +1519,7 @@ impl Interpreter {
         for (p, a) in rest.into_iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        let ret = match self
-            .run_block_in(&def.body, &scope)
-            .map_err(|e| e.in_call(&def.name))?
-        {
-            Outcome::Return(v) | Outcome::Normal(v) => v,
-            Outcome::Break | Outcome::Continue => {
-                return Err(RuntimeError::new("break/continue outside of loop", span))
-            }
-        };
-        check_return_type(def, &ret, span, false)?;
-        Ok(ret)
+        self.invoke_bound(def, &scope, span, false)
     }
 
     /// Applies a closure to arguments.
@@ -1649,8 +1795,17 @@ impl Interpreter {
         block: &Block,
         scope: &Rc<RefCell<Env>>,
     ) -> Result<Outcome, RuntimeError> {
+        self.run_block_in_after(block, scope, 0)
+    }
+
+    fn run_block_in_after(
+        &mut self,
+        block: &Block,
+        scope: &Rc<RefCell<Env>>,
+        start: usize,
+    ) -> Result<Outcome, RuntimeError> {
         self.defers.push(Vec::new());
-        let outcome = self.exec_block_body(block, scope);
+        let outcome = self.exec_block_body_after(block, scope, start);
         self.flush_defers(scope)?;
         outcome
     }
@@ -1661,7 +1816,16 @@ impl Interpreter {
         block: &Block,
         scope: &Rc<RefCell<Env>>,
     ) -> Result<Outcome, RuntimeError> {
-        for stmt in &block.stmts {
+        self.exec_block_body_after(block, scope, 0)
+    }
+
+    fn exec_block_body_after(
+        &mut self,
+        block: &Block,
+        scope: &Rc<RefCell<Env>>,
+        start: usize,
+    ) -> Result<Outcome, RuntimeError> {
+        for stmt in &block.stmts[start..] {
             match self.exec_stmt(stmt, scope)? {
                 Outcome::Normal(_) => {}
                 other => return Ok(other),
@@ -1695,6 +1859,10 @@ impl Interpreter {
     fn exec_stmt(&mut self, stmt: &Stmt, env: &Rc<RefCell<Env>>) -> Result<Outcome, RuntimeError> {
         self.check_break(stmt.span())?;
         match stmt {
+            Stmt::Contracts { span, .. } => Err(RuntimeError::new(
+                "contract metadata must be attached to a function declaration",
+                *span,
+            )),
             Stmt::Let {
                 name,
                 value,
@@ -1979,7 +2147,7 @@ impl Interpreter {
     }
 
     fn eval_unary(
-        &mut self,
+        &self,
         op: UnOp,
         v: Value,
         span: mikasa_syntax::ast::Span,
@@ -2002,7 +2170,7 @@ impl Interpreter {
     }
 
     pub(crate) fn eval_binary(
-        &mut self,
+        &self,
         op: BinOp,
         l: Value,
         r: Value,

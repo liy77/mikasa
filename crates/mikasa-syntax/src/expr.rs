@@ -381,6 +381,12 @@ pub enum Stmt {
     BlockStmt(Block),
     /// An expression in statement position.
     Expr(Expr),
+    /// Contract metadata emitted only at the start of a function body.
+    /// Kept last to preserve the old bytecode discriminants.
+    Contracts {
+        clauses: Vec<crate::contracts::Clause>,
+        span: Span,
+    },
 }
 
 impl Stmt {
@@ -399,7 +405,8 @@ impl Stmt {
             | Stmt::For { span, .. }
             | Stmt::Unsafe { span, .. }
             | Stmt::Guard { span, .. }
-            | Stmt::Defer { span, .. } => *span,
+            | Stmt::Defer { span, .. }
+            | Stmt::Contracts { span, .. } => *span,
             Stmt::BlockStmt(b) => b.span,
             Stmt::Expr(e) => e.span,
         }

@@ -706,7 +706,13 @@ impl Walk<'_> {
             | Stmt::Defer { body, .. }
             | Stmt::Unsafe { body, .. }
             | Stmt::BlockStmt(body) => self.block(body),
-            Stmt::Break { .. } | Stmt::Continue { .. } => Ok(()),
+            Stmt::Contracts { .. } if self.in_template => Err(error(
+                span,
+                "requires/ensures/ghost are not supported on generic functions",
+            )),
+            // Ordinary source passes through generic resolution even when it
+            // uses no templates. Keep checker-validated metadata unchanged.
+            Stmt::Contracts { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => Ok(()),
         }
     }
 

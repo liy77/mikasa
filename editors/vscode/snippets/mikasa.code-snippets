@@ -9,6 +9,19 @@
     "body": ["repeat ${1:3} {", "    ${0}", "}"],
     "description": "Run a block a fixed number of times"
   },
+  "Contracted function": {
+    "prefix": "func-contract",
+    "body": [
+      "func ${1:int} ${2:name}(${3:value}: ${4:int})",
+      "    requires { ${5:value >= 0} }",
+      "    ghost { ${6:before} = ${3:value} }",
+      "    ensures { ${7:result >= before} }",
+      "{",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Declare a function with runtime contracts and a ghost snapshot"
+  },
   "Guard": {
     "prefix": "guard",
     "body": ["guard ${1:condition} else {", "    return ${2}", "}", "${0}"],

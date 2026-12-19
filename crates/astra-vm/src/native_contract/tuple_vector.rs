@@ -420,6 +420,12 @@ impl Lower<'_> {
                 self.expr(cond)?;
                 self.block(els)?;
             }
+            Stmt::Contracts { span, .. } => {
+                return Err(error(
+                    *span,
+                    "requires/ensures/ghost are not supported in native mode",
+                ));
+            }
             Stmt::Break { .. } | Stmt::Continue { .. } => {}
         }
         Ok(())

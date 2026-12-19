@@ -212,9 +212,11 @@ impl Graph {
                 self.expr(iter, again, jump)
             }
             // These forms are rejected by the native checker.
-            Stmt::Unsafe { .. } | Stmt::Yield { .. } | Stmt::Guard { .. } | Stmt::Defer { .. } => {
-                next
-            }
+            Stmt::Unsafe { .. }
+            | Stmt::Yield { .. }
+            | Stmt::Guard { .. }
+            | Stmt::Defer { .. }
+            | Stmt::Contracts { .. } => next,
         }
     }
 
