@@ -1,5 +1,5 @@
 //! Explicit hosted native compile-and-run for a closed JSON source profile.
-//! Compiles a real ELF; no VM, JIT, or Rust source generation for the program.
+//! Compiles a real PE or ELF; no VM, JIT, or Rust source generation for the program.
 #![forbid(unsafe_code)]
 
 use crate::{native, stdlib_data::json_checked as json};
@@ -25,10 +25,13 @@ use std::{
 const INPUT_LIMIT: u64 = 64 * 1024;
 const OUTPUT_LIMIT: u64 = 64 * 1024;
 const MAX_SLOTS: usize = 16;
+const SLOT_BYTES: usize = 65_536;
+const HEADER: usize = 9;
+const PAYLOAD_LIMIT: usize = SLOT_BYTES - HEADER;
 const POINTER_LIMIT: usize = 4096;
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 const ADAPTER: &str = include_str!("hosted_json_adapter.mika");
-const PROFILE: &str = "hosted JSON expects one non-generic main, a hosted_json named import and straight-line scalar operations";
+const PROFILE: &str = "hosted JSON expects one non-generic main, a hosted_json named import and straight-line operations";
 const PROTOCOL: &str = "hosted JSON child violated the broker protocol";
 
 type Result<T> = std::result::Result<T, String>;
@@ -38,6 +41,16 @@ enum Op {
     Int,
     Bool,
     Kind,
+    Decode,
+    Lookup,
+    AsInt,
+    AsBool,
+    DocumentKind,
+    AsFloat,
+    AsString,
+    ObjectKeys,
+    ArrayLen,
+    Encode,
 }
 
 impl Op {
@@ -46,14 +59,60 @@ impl Op {
             "int_at" => Some(Self::Int),
             "bool_at" => Some(Self::Bool),
             "kind_at" => Some(Self::Kind),
+            "decode" => Some(Self::Decode),
+            "lookup" => Some(Self::Lookup),
+            "as_int" => Some(Self::AsInt),
+            "as_bool" => Some(Self::AsBool),
+            "kind" => Some(Self::DocumentKind),
+            "as_float" => Some(Self::AsFloat),
+            "as_string" => Some(Self::AsString),
+            "object_keys" => Some(Self::ObjectKeys),
+            "array_len" => Some(Self::ArrayLen),
+            "encode" => Some(Self::Encode),
             _ => None,
         }
     }
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Handle {
+    Document,
+    Float,
+    Text,
+    Keys,
+}
+
+impl Op {
+    fn handle(self) -> Option<Handle> {
+        match self {
+            Self::Decode | Self::Lookup => Some(Handle::Document),
+            Self::AsFloat => Some(Handle::Float),
+            Self::AsString | Self::Encode => Some(Handle::Text),
+            Self::ObjectKeys => Some(Handle::Keys),
+            _ => None,
+        }
+    }
+}
+
+const ACCESSORS: &[(&str, Handle, usize)] = &[
+    ("json_float_bits", Handle::Float, 0),
+    ("json_text_len", Handle::Text, 0),
+    ("json_text_byte_at", Handle::Text, 1),
+    ("json_text_matches", Handle::Text, 1),
+    ("json_key_count", Handle::Keys, 0),
+    ("json_key_len", Handle::Keys, 1),
+    ("json_key_byte_at", Handle::Keys, 2),
+    ("json_key_matches", Handle::Keys, 2),
+];
+
+enum Input {
+    Literal(String),
+    Document(usize),
+}
+
 struct Request {
     op: Op,
-    text: String,
+    input: Input,
     pointer: String,
 }
 
@@ -69,7 +128,7 @@ fn shape() -> String {
 fn name_ok(name: &str) -> bool {
     !name.starts_with("native_")
         && !name.starts_with("__astra_hosted_")
-        && Op::named(name).is_none()
+        && !matches!(name, "int_at" | "bool_at" | "kind_at")
 }
 
 fn literal(expr: &Expr) -> Result<String> {
@@ -89,9 +148,30 @@ fn literal(expr: &Expr) -> Result<String> {
 struct Lower {
     allow: Vec<Op>,
     slots: Vec<Request>,
+    bindings: Vec<(String, Handle, usize)>,
+    accessors: Vec<String>,
 }
 
 impl Lower {
+    fn handle(&self, expr: &Expr, expected: Handle) -> Result<usize> {
+        let ExprKind::Ident(name) = &expr.kind else {
+            return Err("hosted JSON expects an opaque binding from a successful match".into());
+        };
+        self.bindings
+            .iter()
+            .rev()
+            .find(|(binding, ty, _)| name == binding && *ty == expected)
+            .map(|(_, _, slot)| *slot)
+            .ok_or_else(|| "hosted JSON expects an opaque binding of the required type".into())
+    }
+
+    fn scalar_name(&self, name: &str) -> bool {
+        name_ok(name)
+            && !Op::named(name).is_some_and(|op| self.allow.contains(&op))
+            && !self.accessors.iter().any(|accessor| accessor == name)
+            && !self.bindings.iter().any(|(handle, _, _)| handle == name)
+    }
+
     fn block(&mut self, block: &mut Block) -> Result<()> {
         for stmt in &mut block.stmts {
             self.statement(stmt)?;
@@ -104,7 +184,7 @@ impl Lower {
 
     fn statement(&mut self, stmt: &mut Stmt) -> Result<()> {
         match stmt {
-            Stmt::Let { name, value, .. } if name_ok(name) => {
+            Stmt::Let { name, value, .. } if self.scalar_name(name) => {
                 self.expr(value.as_mut().ok_or_else(shape)?)
             }
             Stmt::Return { value: None, .. } => Ok(()),
@@ -149,23 +229,38 @@ impl Lower {
         if !self.allow.contains(&op) {
             return Err("hosted JSON operation has no named import".into());
         }
-        if args.len() != 2 || arms.len() != 2 || self.slots.len() == MAX_SLOTS {
+        let expected_args = match op {
+            Op::Int | Op::Bool | Op::Kind | Op::Lookup => 2,
+            _ => 1,
+        };
+        let expected_arms = if op == Op::Lookup { 3 } else { 2 };
+        if args.len() != expected_args
+            || arms.len() != expected_arms
+            || self.slots.len() == MAX_SLOTS
+        {
             return Err(
-                "hosted JSON needs two literal arguments, exhaustive Ok/Err, and at most 16 calls"
+                "hosted JSON requires exact arguments, exhaustive patterns, and at most 16 calls"
                     .into(),
             );
         }
-        let text = literal(&args[0])?;
-        let pointer = literal(&args[1])?;
+        let input = match op {
+            Op::Int | Op::Bool | Op::Kind | Op::Decode => Input::Literal(literal(&args[0])?),
+            _ => Input::Document(self.handle(&args[0], Handle::Document)?),
+        };
+        let pointer = if expected_args == 2 {
+            literal(&args[1])?
+        } else {
+            String::new()
+        };
         if pointer.len() > POINTER_LIMIT {
             return Err("hosted JSON pointer exceeds 4096 UTF-8 bytes".into());
         }
         let slot = self.slots.len();
-        self.slots.push(Request { op, text, pointer });
+        self.slots.push(Request { op, input, pointer });
 
         let status = format!("__astra_hosted_status_{slot}");
         let value = format!("__astra_hosted_value_{slot}");
-        let mut branches = [None, None];
+        let mut branches = [None, None, None];
         for mut arm in arms {
             if arm.guard.is_some() {
                 return Err(shape());
@@ -173,30 +268,45 @@ impl Lower {
             let Pattern::TupleStruct { name, elems } = arm.pattern else {
                 return Err(shape());
             };
-            let index = match name.as_str() {
-                "Ok" => 0,
-                "Err" => 1,
+            let (index, pattern) = match (name.as_str(), elems.as_slice()) {
+                ("Ok", [Pattern::TupleStruct { name, elems }])
+                    if op == Op::Lookup && name == "Some" && elems.len() == 1 =>
+                {
+                    (0, &elems[0])
+                }
+                ("Ok", [Pattern::Ident(name)]) if op == Op::Lookup && name == "None" => {
+                    (2, &Pattern::Wildcard)
+                }
+                ("Ok", [pattern]) if op != Op::Lookup => (0, pattern),
+                ("Err", [pattern]) => (1, pattern),
                 _ => return Err(shape()),
             };
             if branches[index].is_some() {
                 return Err(shape());
             }
             let mut stmts = Vec::new();
-            match elems.as_slice() {
-                [Pattern::Wildcard] => {}
-                [Pattern::Ident(binding)] if name_ok(binding) => {
-                    let mut payload = identifier(&value, span);
-                    let ty = if index == 0 && op == Op::Bool {
-                        payload = comparison(BinOp::Ne, payload, integer(0, span), span);
-                        Type::Bool
+            let bound_count = self.bindings.len();
+            match pattern {
+                Pattern::Wildcard => {}
+                Pattern::Ident(binding) if self.scalar_name(binding) => {
+                    let typed = if index == 0 { op.handle() } else { None };
+                    if let Some(handle) = typed {
+                        self.bindings.push((binding.clone(), handle, slot));
                     } else {
-                        Type::Int
-                    };
-                    stmts.push(binding_stmt(binding.clone(), ty, payload, span));
+                        let mut payload = identifier(&value, span);
+                        let ty = if index == 0 && matches!(op, Op::Bool | Op::AsBool) {
+                            payload = comparison(BinOp::Ne, payload, integer(0, span), span);
+                            Type::Bool
+                        } else {
+                            Type::Int
+                        };
+                        stmts.push(binding_stmt(binding.clone(), ty, payload, span));
+                    }
                 }
                 _ => return Err(shape()),
             }
             self.expr(&mut arm.body)?;
+            self.bindings.truncate(bound_count);
             stmts.push(Stmt::Expr(arm.body));
             branches[index] = Some(Box::new(Expr::new(
                 ExprKind::Block(Block {
@@ -207,15 +317,43 @@ impl Lower {
                 span,
             )));
         }
-        let [Some(ok), Some(error)] = branches else {
+        let [Some(ok), Some(mut error), absent] = branches else {
             return Err(shape());
         };
+        if let Some(absent) = absent {
+            error = Box::new(Expr::new(
+                ExprKind::If {
+                    cond: Box::new(comparison(
+                        BinOp::Eq,
+                        identifier(&status, span),
+                        integer(2, span),
+                        span,
+                    )),
+                    then: absent,
+                    els: Some(error),
+                },
+                span,
+            ));
+        }
         let request = helper(
             "__astra_hosted_request",
+            vec![
+                integer(slot as i64, span),
+                Expr::new(
+                    ExprKind::Literal(Literal::Bool(matches!(
+                        op.handle(),
+                        Some(Handle::Text | Handle::Keys)
+                    ))),
+                    span,
+                ),
+            ],
+            span,
+        );
+        let payload = helper(
+            "__astra_hosted_payload",
             vec![integer(slot as i64, span)],
             span,
         );
-        let payload = helper("__astra_hosted_payload", Vec::new(), span);
         let cond = comparison(BinOp::Eq, identifier(&status, span), integer(0, span), span);
         expr.kind = ExprKind::Block(Block {
             stmts: vec![
@@ -246,7 +384,7 @@ impl Lower {
                 }
                 Ok(())
             }
-            ExprKind::Ident(name) if name_ok(name) => Ok(()),
+            ExprKind::Ident(name) if self.scalar_name(name) => Ok(()),
             ExprKind::Unary {
                 op: UnOp::Neg | UnOp::Not,
                 expr,
@@ -256,7 +394,7 @@ impl Lower {
                 self.expr(rhs)
             }
             ExprKind::Assign { target, value, .. } => {
-                if !matches!(&target.kind, ExprKind::Ident(name) if name_ok(name)) {
+                if !matches!(&target.kind, ExprKind::Ident(name) if self.scalar_name(name)) {
                     return Err(shape());
                 }
                 self.expr(value)
@@ -285,7 +423,25 @@ impl Lower {
                             .into(),
                     );
                 }
-                // In the generated ELF stdout belongs only to the broker.
+                if let Some((_, kind, arity)) = ACCESSORS
+                    .iter()
+                    .find(|(accessor, _, _)| *accessor == name.as_str())
+                {
+                    if !self.accessors.contains(name) || args.len() != arity + 1 {
+                        return Err(shape());
+                    }
+                    let slot = self.handle(&args[0], *kind)?;
+                    if name.ends_with("_matches") {
+                        literal(args.last().ok_or_else(shape)?)?;
+                    }
+                    args[0] = integer(slot as i64, expr.span);
+                    *name = format!("__astra_hosted_{name}");
+                    for arg in args.iter_mut().skip(1) {
+                        self.expr(arg)?;
+                    }
+                    return Ok(());
+                }
+                // The generated image's stdout belongs only to the broker.
                 // Normal output is emitted on its separate pipe.
                 *name = match name.as_str() {
                     "print" => "eprint",
@@ -416,13 +572,24 @@ fn prepare_for(text: &str, target: native::Target) -> Result<Prepared> {
     let mut lower = Lower {
         allow: Vec::new(),
         slots: Vec::new(),
+        bindings: Vec::new(),
+        accessors: Vec::new(),
     };
     for name in names {
-        let op = Op::named(name).ok_or_else(shape)?;
-        if lower.allow.contains(&op) {
+        if let Some(op) = Op::named(name) {
+            if lower.allow.contains(&op) {
+                return Err(shape());
+            }
+            lower.allow.push(op);
+        } else if ACCESSORS
+            .iter()
+            .any(|(accessor, _, _)| *accessor == name.as_str())
+            && !lower.accessors.contains(name)
+        {
+            lower.accessors.push(name.clone());
+        } else {
             return Err(shape());
         }
-        lower.allow.push(op);
     }
     lower.block(body)?;
     if lower.slots.is_empty() {
@@ -453,24 +620,75 @@ fn error_code(error: &str) -> i64 {
     }
 }
 
-fn read_json(request: &Request) -> std::result::Result<i64, i64> {
-    let doc = json::decode(&request.text).map_err(|error| error_code(&error))?;
-    let value = json::lookup(&doc, &request.pointer)
-        .map_err(|error| error_code(&error))?
-        .ok_or(-2)?;
+enum Reply {
+    Scalar(i64),
+    Document(json::JsonDocument),
+    Missing,
+    Bytes(Vec<u8>),
+}
+
+fn read_json(
+    request: &Request,
+    documents: &[Option<json::JsonDocument>; MAX_SLOTS],
+) -> std::result::Result<Reply, i64> {
+    let checked = |error: String| error_code(&error);
+    let scalar =
+        |result: std::result::Result<i64, String>| result.map(Reply::Scalar).map_err(checked);
+    let byte_payload = |bytes: Vec<u8>| {
+        if bytes.len() > PAYLOAD_LIMIT {
+            Err(-6)
+        } else {
+            Ok(Reply::Bytes(bytes))
+        }
+    };
+    let doc = match &request.input {
+        Input::Literal(text) => json::decode(text).map_err(checked)?,
+        Input::Document(slot) => documents
+            .get(*slot)
+            .and_then(Option::as_ref)
+            .ok_or(-8)?
+            .clone(),
+    };
+    let value = match request.op {
+        Op::Int | Op::Bool | Op::Kind | Op::Lookup => {
+            match json::lookup(&doc, &request.pointer).map_err(checked)? {
+                Some(value) => value,
+                None if request.op == Op::Lookup => return Ok(Reply::Missing),
+                None => return Err(-2),
+            }
+        }
+        _ => doc,
+    };
     match request.op {
-        Op::Int => json::as_int(&value).map_err(|error| error_code(&error)),
-        Op::Bool => json::as_bool(&value)
-            .map(i64::from)
-            .map_err(|error| error_code(&error)),
-        Op::Kind => match json::kind(&value).as_str() {
-            "null" => Ok(0),
-            "bool" => Ok(1),
-            "integer" => Ok(2),
-            "float" => Ok(3),
-            "string" => Ok(4),
-            "array" => Ok(5),
-            "object" => Ok(6),
+        Op::Decode | Op::Lookup => Ok(Reply::Document(value)),
+        Op::Int | Op::AsInt => scalar(json::as_int(&value)),
+        Op::Bool | Op::AsBool => scalar(json::as_bool(&value).map(i64::from)),
+        Op::AsFloat => {
+            scalar(json::as_float(&value).map(|number| i64::from_ne_bytes(number.to_ne_bytes())))
+        }
+        Op::ArrayLen => scalar(json::array_len(&value)),
+        Op::AsString => byte_payload(json::as_string(&value).map_err(checked)?.into_bytes()),
+        Op::Encode => byte_payload(json::encode(&value).into_bytes()),
+        Op::ObjectKeys => {
+            let keys = json::object_keys(&value).map_err(checked)?;
+            let mut bytes = (keys.len() as u32).to_le_bytes().to_vec();
+            for key in keys {
+                if bytes.len() + key.len() + 4 > PAYLOAD_LIMIT {
+                    return Err(-6);
+                }
+                bytes.extend((key.len() as u32).to_le_bytes());
+                bytes.extend(key.as_bytes());
+            }
+            byte_payload(bytes)
+        }
+        Op::Kind | Op::DocumentKind => match json::kind(&value).as_str() {
+            "null" => Ok(Reply::Scalar(0)),
+            "bool" => Ok(Reply::Scalar(1)),
+            "integer" => Ok(Reply::Scalar(2)),
+            "float" => Ok(Reply::Scalar(3)),
+            "string" => Ok(Reply::Scalar(4)),
+            "array" => Ok(Reply::Scalar(5)),
+            "object" => Ok(Reply::Scalar(6)),
             _ => Err(-8),
         },
     }
@@ -478,6 +696,7 @@ fn read_json(request: &Request) -> std::result::Result<i64, i64> {
 
 fn broker(slots: Vec<Request>, mut incoming: impl Read, mut outgoing: impl Write) -> Result<usize> {
     let mut used = [false; MAX_SLOTS];
+    let mut documents = std::array::from_fn(|_| None);
     let mut requests = 0;
     let mut packet = [0; 1];
     loop {
@@ -493,14 +712,30 @@ fn broker(slots: Vec<Request>, mut incoming: impl Read, mut outgoing: impl Write
         }
         used[slot] = true;
         requests += 1;
-        let (status, value) = match read_json(request) {
-            Ok(value) => (0, value),
-            Err(code) => (1, code),
+        // A follow-up cannot run until its immutable source document has
+        // been created by an earlier successful request in this session.
+        if let Input::Document(parent) = &request.input {
+            if documents.get(*parent).and_then(Option::as_ref).is_none() {
+                return Err(PROTOCOL.into());
+            }
+        }
+        let (status, value, bytes) = match read_json(request, &documents) {
+            Ok(Reply::Document(doc)) => {
+                documents[slot] = Some(doc);
+                (0, 0, None)
+            }
+            Ok(Reply::Missing) => (2, 0, None),
+            Ok(Reply::Scalar(value)) => (0, value, None),
+            Ok(Reply::Bytes(bytes)) => (0, bytes.len() as i64, Some(bytes)),
+            Err(code) => (1, code, None),
         };
-        let mut reply = [0; 9];
+        let mut reply = [0; HEADER];
         reply[0] = status;
         reply[1..].copy_from_slice(&value.to_le_bytes());
         outgoing.write_all(&reply).map_err(|_| PROTOCOL)?;
+        if let Some(bytes) = bytes {
+            outgoing.write_all(&bytes).map_err(|_| PROTOCOL)?;
+        }
     }
 }
 
@@ -606,6 +841,10 @@ fn execute(prepared: Prepared, target: native::Target, wsl: bool, trace: bool) -
     let stdin = child.stdin.take().ok_or(PROTOCOL)?;
     let stdout = child.stdout.take().ok_or(PROTOCOL)?;
     let stderr = child.stderr.take().ok_or(PROTOCOL)?;
+    let typed = prepared
+        .slots
+        .iter()
+        .any(|slot| !matches!(slot.op, Op::Int | Op::Bool | Op::Kind));
     let start = Instant::now();
     let (broker_send, broker_done) = mpsc::sync_channel(1);
     thread::spawn(move || {
@@ -655,7 +894,8 @@ fn execute(prepared: Prepared, target: native::Target, wsl: bool, trace: bool) -
             native::Target::LinuxX64 => "target=linux-x86_64 execution=elf-child",
             native::Target::WindowsX64 => "target=windows-x86_64 execution=pe-child",
         };
-        eprintln!("astra native-hosted-json: {route} broker=json-scalar requests={requests}");
+        let broker = if typed { "json-typed" } else { "json-scalar" };
+        eprintln!("astra native-hosted-json: {route} broker={broker} requests={requests}");
     }
     io::stdout()
         .write_all(&bytes)
@@ -717,6 +957,20 @@ mod tests {
     }
 
     #[test]
+    fn typed_objects_compile_only_through_the_hosted_profile() {
+        let source = include_str!("../../../tests/fixtures/hosted_json_objects.mika");
+        for (target, magic) in [
+            (native::Target::LinuxX64, b"\x7fELF".as_slice()),
+            (native::Target::WindowsX64, b"MZ".as_slice()),
+        ] {
+            let built = prepare_for(source, target).unwrap();
+            assert!(built.image.starts_with(magic));
+            assert_eq!(built.slots.len(), 14);
+            assert!(native::compile_owned(program::parse_program(source), target).is_err());
+        }
+    }
+
+    #[test]
     fn blocks_ambient_operations_before_build() {
         for body in [
             "native_open_arg(0)",
@@ -737,7 +991,7 @@ mod tests {
     fn broker_distinguishes_missing_type_and_range_without_widening_the_wire() {
         let request = |text: &str, pointer: &str| Request {
             op: Op::Int,
-            text: text.into(),
+            input: Input::Literal(text.into()),
             pointer: pointer.into(),
         };
         let mut output = Vec::new();
@@ -765,5 +1019,52 @@ mod tests {
         assert_eq!(unpack(2), (1, -2));
         assert!(broker(vec![request("1", "")], &[1][..], Vec::new()).is_err());
         assert!(broker(vec![request("1", "")], &[0, 0][..], Vec::new()).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_opaque_handle_uses_and_incomplete_lookup() {
+        for body in [
+            r#"match decode("{}") { Ok(doc) => { println("{}", doc) }, Err(_) => {} }"#,
+            r#"match decode("{}") { Ok(doc) => { doc = 0 }, Err(_) => {} }"#,
+            r#"match decode("{}") { Ok(doc) => { println("{}", json_key_count(doc)) }, Err(_) => {} }"#,
+            r#"match decode("{}") { Ok(doc) => { match lookup(doc, "/") { Ok(Some(_)) => {}, Err(_) => {} } }, Err(_) => {} }"#,
+            r#"match decode("{}") { Ok(doc) => {}, Err(_) => {} }; match encode(doc) { Ok(_) => {}, Err(_) => {} }"#,
+        ] {
+            let project = format!("import {{ decode, lookup, encode, json_key_count }} from hosted_json\nfunc main() {{ {body} }}\n");
+            assert!(prepare(&project).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn broker_checks_handle_order_and_preserves_payload_limit_without_truncation() {
+        for (size, expected_status) in [(PAYLOAD_LIMIT, 0), (PAYLOAD_LIMIT + 1, 1)] {
+            let slots = || {
+                vec![
+                    Request {
+                        op: Op::Decode,
+                        input: Input::Literal(format!(r#""{}""#, "a".repeat(size))),
+                        pointer: String::new(),
+                    },
+                    Request {
+                        op: Op::AsString,
+                        input: Input::Document(0),
+                        pointer: String::new(),
+                    },
+                ]
+            };
+            assert!(broker(slots(), &[1][..], Vec::new()).is_err());
+            let mut wire = Vec::new();
+            assert_eq!(broker(slots(), &[0, 1][..], &mut wire), Ok(2));
+            assert_eq!(wire[HEADER], expected_status);
+            let value = i64::from_le_bytes(wire[HEADER + 1..HEADER * 2].try_into().unwrap());
+            if expected_status == 0 {
+                assert_eq!(value, size as i64);
+                assert_eq!(wire.len(), HEADER * 2 + size);
+                assert!(wire[HEADER * 2..].iter().all(|byte| *byte == b'a'));
+            } else {
+                assert_eq!(value, -6);
+                assert_eq!(wire.len(), HEADER * 2);
+            }
+        }
     }
 }

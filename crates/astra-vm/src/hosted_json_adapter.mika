@@ -1,26 +1,108 @@
-// Private injected Linux AOT broker adapter. User source cannot name any of
-// these functions or the native I/O calls.
-func int __astra_hosted_request(slot: int) {
-    native_byte_set(0, slot)
-    native_write(0, 1)
+// Private injected AOT broker adapter, admitted only after the closed source
+// is checked. Slots never alias: 16 * 65536 = one 1 MiB native byte bank.
+func void __astra_hosted_exact(offset: int, size: int) {
     mut received = 0
-    while received < 9 {
-        got = native_read(received, 9 - received)
+    while received < size {
+        got = native_read(offset + received, size - received)
         if got == 0 { native_exit(74) }
         received += got
     }
-    code = native_byte_get(0)
-    if code != 0 && code != 1 { native_exit(74) }
-    return code
 }
 
-func int __astra_hosted_payload() {
-    mut value = native_byte_get(8)
+func int __astra_hosted_payload(slot: int) {
+    base = slot * 65536
+    mut value = native_byte_get(base + 8)
     if value >= 128 { value -= 256 }
     mut i = 7
     while i >= 1 {
-        value = value * 256 + native_byte_get(i)
+        value = value * 256 + native_byte_get(base + i)
         i -= 1
     }
     return value
+}
+
+func int __astra_hosted_request(slot: int, has_body: bool) {
+    base = slot * 65536
+    native_byte_set(base, slot)
+    native_write(base, 1)
+    __astra_hosted_exact(base, 9)
+    code = native_byte_get(base)
+    if code > 2 { native_exit(74) }
+    if code == 0 && has_body {
+        size = __astra_hosted_payload(slot)
+        if size < 0 || size > 65527 { native_exit(74) }
+        __astra_hosted_exact(base + 9, size)
+    }
+    return code
+}
+
+func int __astra_hosted_json_float_bits(slot: int) {
+    return __astra_hosted_payload(slot)
+}
+
+func int __astra_hosted_json_text_len(slot: int) {
+    return __astra_hosted_payload(slot)
+}
+
+func int __astra_hosted_json_text_byte_at(slot: int, index: int) {
+    if index < 0 || index >= __astra_hosted_payload(slot) { return -1 }
+    return native_byte_get(slot * 65536 + 9 + index)
+}
+
+func bool __astra_hosted_matches_at(offset: int, size: int, text: &str) {
+    if size < 0 || size != text.byte_len() { return false }
+    mut index = 0
+    while index < size {
+        if native_byte_get(offset + index) != text.byte_at(index) { return false }
+        index += 1
+    }
+    return true
+}
+
+func bool __astra_hosted_json_text_matches(slot: int, text: &str) {
+    return __astra_hosted_matches_at(slot * 65536 + 9, __astra_hosted_payload(slot), text)
+}
+
+func int __astra_hosted_u32(offset: int) {
+    return native_byte_get(offset) + native_byte_get(offset + 1) * 256 + native_byte_get(offset + 2) * 65536 + native_byte_get(offset + 3) * 16777216
+}
+
+func int __astra_hosted_json_key_count(slot: int) {
+    if __astra_hosted_payload(slot) < 4 { native_exit(74) }
+    return __astra_hosted_u32(slot * 65536 + 9)
+}
+
+func int __astra_hosted_key_offset(slot: int, key: int) {
+    if key < 0 || key >= __astra_hosted_json_key_count(slot) { return -1 }
+    base = slot * 65536 + 9
+    end = base + __astra_hosted_payload(slot)
+    mut at = base + 4
+    mut i = 0
+    while i <= key {
+        if end - at < 4 { native_exit(74) }
+        size = __astra_hosted_u32(at)
+        if size > end - at - 4 { native_exit(74) }
+        if i == key { return at }
+        at += size + 4
+        i += 1
+    }
+    return -1
+}
+
+func int __astra_hosted_json_key_len(slot: int, key: int) {
+    offset = __astra_hosted_key_offset(slot, key)
+    if offset < 0 { return -1 }
+    return __astra_hosted_u32(offset)
+}
+
+func int __astra_hosted_json_key_byte_at(slot: int, key: int, index: int) {
+    offset = __astra_hosted_key_offset(slot, key)
+    if offset < 0 || index < 0 || index >= __astra_hosted_u32(offset) { return -1 }
+    return native_byte_get(offset + 4 + index)
+}
+
+func bool __astra_hosted_json_key_matches(slot: int, key: int, text: &str) {
+    offset = __astra_hosted_key_offset(slot, key)
+    if offset < 0 { return false }
+    return __astra_hosted_matches_at(offset + 4, __astra_hosted_u32(offset), text)
 }

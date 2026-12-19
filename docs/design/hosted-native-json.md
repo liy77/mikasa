@@ -1,68 +1,86 @@
 # Astra native-hosted-json (experimental)
 
-This **x86-64 AOT** profile compiles the scalar instructions into a Windows
-PE or Linux ELF using Astra's direct code generator. A separate trusted
-Astra process brokers only the named JSON operations. The native child receives a
-typed outcome and performs the arithmetic, branches and output itself.
-No VM, JIT or Rust program transpiler executes the guest. The existing
-freestanding `astra native` command still rejects this host library.
+This x86-64 hosted AOT profile compiles the guest into a Windows PE or Linux
+ELF with Astra's direct emitter. The launcher brokers checked JSON operations;
+the native child performs branching, arithmetic, payload inspection and output.
+No VM, JIT or generated Rust guest executes the program. Freestanding
+`astra native` still rejects this host-only library.
 
 ## Run
 
-From the repository root, with the matching Astra CLI:
-
 ```sh
-astra native-hosted-json tests/fixtures/hosted_json_main.mika --trace
+astra native-hosted-json tests/fixtures/hosted_json_objects.mika --trace
 ```
 
-Windows x86-64 defaults to a native PE child, and Linux x86-64 to ELF.
-On Windows, append `--wsl` only to explicitly select a Linux ELF in
-Ubuntu WSL.
-No runnable package/foreign artifact is accepted by this command.
+Windows x86-64 defaults to PE; Linux x86-64 defaults to ELF. On Windows, add
+`--wsl` only to explicitly launch an ELF under Ubuntu WSL. Trace reports the
+target, image kind, broker profile and count of reached call sites.
 
-The source profile takes an explicit regular UTF-8 `.mika` file, one
-non-generic `func main()`, and named imports from `hosted_json`. Calls must
-appear directly in an exhaustive unguarded `match` with `Ok` and `Err` arms.
-Both arguments are string literals: a complete JSON input and an RFC 6901
-pointer (empty string selects the whole value). Straight-line scalar
-expressions, branches, bindings and output are supported. There are no
-extra file/package imports, user loop/recursion, process or network calls,
-foreign artifacts, source-provided executable path, or untyped host handles.
+Use an explicit regular UTF-8 `.mika` file with one non-generic `func main()`
+and named imports from `hosted_json`. Calls must appear directly in exhaustive,
+unguarded matches. This closed profile permits straight-line scalar
+expressions, branches and output, but no additional imports, user loops,
+user functions, foreign artifacts, or filesystem, network or process calls.
 
 ```mika
-import { int_at } from hosted_json
+import { decode, lookup, array_len } from hosted_json
 
 func main() {
-    match int_at("{\"score\":[35,null]}", "/score/0") {
-        Ok(value) => { println("{}", value * 2 + 1) },
+    match decode("{\"scores\":[35,null]}") {
+        Ok(doc) => {
+            match lookup(doc, "/scores") {
+                Ok(Some(scores)) => {
+                    match array_len(scores) {
+                        Ok(n) => { println("{}", n) },
+                        Err(code) => { println("JSON error {}", code) },
+                    }
+                },
+                Ok(None) => { println("missing") },
+                Err(code) => { println("JSON error {}", code) },
+            }
+        },
         Err(code) => { println("JSON error {}", code) },
     }
 }
 ```
 
-This prints `71` after the native guest evaluates the returned value. The
-trusted host uses the same checked parser and pointer implementation as the
-buffered Mikasa/Astra VM JSON library; this profile does not implement its
-whole document or dynamic-value API.
-
-| Operation | Success value |
+| Operation | Hosted result |
 | --- | --- |
-| `int_at` | A signed 64-bit integer, without float coercion. |
-| `bool_at` | An actual boolean, without integer coercion. |
-| `kind_at` | 0 null, 1 bool, 2 integer, 3 float, 4 string, 5 array, 6 object. |
+| `decode(json_literal)` | `Ok(document)` / `Err(code)`. |
+| `lookup(document, pointer_literal)` | `Ok(Some(document))` / `Ok(None)` / `Err(code)`. RFC 6901 object keys and array indexes, with empty pointer selecting the current value. Present null is not missing. |
+| `as_int(document)`, `as_bool(document)`, `array_len(document)` | Exact signed integer, boolean or array length on success. No coercions. |
+| `kind(document)` | 0 null, 1 bool, 2 integer, 3 float, 4 string, 5 array, 6 object. |
+| `as_float(document)` | Opaque exact IEEE-754 float as parsed by the checked provider; `json_float_bits(f)` exposes its signed 64-bit bit pattern, not native float arithmetic. |
+| `as_string(document)`, `encode(document)` | UTF-8 or compact JSON text (sorted object keys) accessed with `json_text_len(text)`, `json_text_byte_at(text, index)`, and `json_text_matches(text, literal)`. |
+| `object_keys(document)` | Sorted UTF-8 keys accessed with `json_key_count(keys)`, `json_key_len(keys, index)`, `json_key_byte_at(keys, key_index, byte_index)`, and `json_key_matches(keys, key_index, literal)`. |
 
-The numeric error codes distinguish invalid JSON (-1), absent pointer (-2),
-wrong type (-3), invalid array index (-4), invalid pointer syntax (-5),
-limit (-6), integer range (-7), and other provider failure (-8).
+Accessors must also be named imports. Indexes are zero-based and bounds
+misses return `-1` or `false` for comparisons. Document, float, text and key
+bindings are immutable and only usable by their named consumers within
+their success arm. They are not interchangeable with ordinary native
+`String`, `Vec<String>`, pointers or generic runtime values. The shared encoder does not preserve source whitespace or original object
+ordering and does not claim RFC 8785 canonicalization.
+
+Legacy `int_at(json_literal, pointer_literal)`, `bool_at(...)`, and
+`kind_at(...)` remain available; they return a scalar or `Err(code)`. Errors
+are invalid JSON (-1), absent pointer (-2, legacy only), wrong type (-3),
+invalid array index (-4), invalid pointer syntax (-5), limit (-6), integer
+range (-7), and other provider failure (-8). All document operations share
+the buffered checked JSON parser and pointer rules used by Mikasa/Astra.
 
 ## Boundaries
 
-The 64 KiB source/4 KiB pointer limits and 16 statically identified call sites
-bound admission. The closed protocol sends a one-byte operation slot and
-receives a nine-byte response (status and signed little-endian i64); an
-invalid or repeated slot fails the run. User output travels on a separate
-pipe and is capped at 64 KiB. A 15-second child deadline bounds the hosted
-run. Failed runs do not relay partial guest output. This is a trusted
-compiler-generated program profile, not a sandbox for arbitrary native code.
-It does not change the normal interpreter, JIT, or freestanding AOT's
-library allowlist.
+The 64 KiB source/4 KiB pointer limits and 16 static operation slots bound
+admission. JSON input and pointers are source literals. The native child
+sends a one-byte slot, and the host responds with a status and signed
+little-endian 64-bit value. Successful text/key replies append bounded bytes
+(65,527 maximum per slot); the native child keeps each slot in a distinct
+64 KiB partition. The key frame contains a little-endian u32 count followed
+by u32 lengths and raw UTF-8 for each key. Repeated slots, invalid slots and
+use before a parent document exists fail the run. No host object pointer is
+sent to native code.
+
+Guest output uses a separate pipe, capped at 64 KiB. The child deadline is
+15 seconds; failed runs do not relay partial output. This is a profile for
+trusted compiler-generated native images, not a sandbox for arbitrary native
+code. It does not add hosts or capabilities to ordinary VM/JIT/AOT routes.

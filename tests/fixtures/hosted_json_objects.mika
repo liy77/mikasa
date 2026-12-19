@@ -1,0 +1,76 @@
+import { decode, lookup, array_len, kind, as_float, object_keys, as_string, encode, json_float_bits, json_key_count, json_key_len, json_key_matches, json_key_byte_at, json_text_len, json_text_matches, json_text_byte_at } from hosted_json
+
+func main() {
+    match decode("{\"z\":\"\",\"é\":\"雪\",\"a/b\":[null,-1.25]}") {
+        Ok(doc) => {
+            match object_keys(doc) {
+                Ok(keys) => {
+                    println("keys {} {} {} {} {}", json_key_count(keys), json_key_matches(keys, 0, "a/b"), json_key_matches(keys, 1, "z"), json_key_len(keys, 2), json_key_byte_at(keys, 2, 0))
+                    match encode(doc) {
+                        Ok(encoded) => {
+                            println("encode {} {}", json_text_matches(encoded, "{\"a/b\":[null,-1.25],\"z\":\"\",\"é\":\"雪\"}"), json_text_byte_at(encoded, -1))
+                            println("keys remain {} {}", json_key_matches(keys, 2, "é"), json_key_len(keys, 3))
+                        },
+                        Err(e) => { println("bad {}", e) },
+                    }
+                },
+                Err(e) => { println("bad {}", e) },
+            }
+            match lookup(doc, "/a~1b") {
+                Ok(Some(array)) => {
+                    match array_len(array) {
+                        Ok(n) => { println("array {}", n) },
+                        Err(e) => { println("bad {}", e) },
+                    }
+                    match lookup(array, "/1") {
+                        Ok(Some(item)) => {
+                            match as_float(item) {
+                                Ok(f) => { println("float bits {}", json_float_bits(f)) },
+                                Err(e) => { println("bad {}", e) },
+                            }
+                        },
+                        Ok(None) => { println("bad missing") },
+                        Err(e) => { println("bad {}", e) },
+                    }
+                    match lookup(array, "/0") {
+                        Ok(Some(item)) => {
+                            match kind(item) {
+                                Ok(tag) => { println("null {}", tag) },
+                                Err(e) => { println("bad {}", e) },
+                            }
+                        },
+                        Ok(None) => { println("bad missing") },
+                        Err(e) => { println("bad {}", e) },
+                    }
+                    match lookup(array, "/01") {
+                        Ok(Some(_)) => { println("bad index") },
+                        Ok(None) => { println("bad missing") },
+                        Err(e) => { println("index {}", e) },
+                    }
+                },
+                Ok(None) => { println("bad missing") },
+                Err(e) => { println("bad {}", e) },
+            }
+            match lookup(doc, "/missing") {
+                Ok(Some(_)) => { println("bad missing") },
+                Ok(None) => { println("missing") },
+                Err(e) => { println("bad {}", e) },
+            }
+            match lookup(doc, "/z") {
+                Ok(Some(item)) => {
+                    match as_string(item) {
+                        Ok(text) => { println("empty {} {}", json_text_len(text), json_text_matches(text, "")) },
+                        Err(e) => { println("bad {}", e) },
+                    }
+                    match as_float(item) {
+                        Ok(_) => { println("bad coercion") },
+                        Err(e) => { println("type {}", e) },
+                    }
+                },
+                Ok(None) => { println("bad missing") },
+                Err(e) => { println("bad {}", e) },
+            }
+        },
+        Err(e) => { println("bad {}", e) },
+    }
+}
