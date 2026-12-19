@@ -77,8 +77,38 @@ enum Kind {
     Derived,
 }
 
+/// A private checked plan independent of machine-code format. Operand indices
+/// and their static kinds have already been checked by the source admission
+/// pass. They are not an externally readable/writable artifact or FFI table.
+#[derive(Clone, Copy)]
+enum Operand {
+    Literal(i64),
+    Local(u32),
+}
+
+impl Operand {
+    fn wasm(self) -> I<'static> {
+        match self {
+            Self::Literal(value) => I::I64Const(value),
+            Self::Local(index) => I::LocalGet(index),
+        }
+    }
+}
+
+struct Step {
+    op: Op,
+    a: Operand,
+    b: Operand,
+    destination: Option<u32>,
+}
+
+struct Plan {
+    steps: Vec<Step>,
+    strings: Vec<String>,
+}
+
 struct Lower {
-    f: Function,
+    steps: Vec<Step>,
     locals: BTreeMap<String, (u32, Kind)>,
     strings: Vec<String>,
     texts: BTreeMap<String, i64>,
@@ -127,43 +157,50 @@ impl Lower {
         self.local(expr, kind)
     }
 
-    fn emit(&mut self, op: Op, a: I<'_>, b: I<'_>) {
-        self.f.instruction(&I::I32Const(op as i32));
-        self.f.instruction(&a);
-        self.f.instruction(&b);
-        self.f.instruction(&I::Call(0));
+    fn emit(&mut self, op: Op, a: Operand, b: Operand, destination: Option<u32>) {
+        self.steps.push(Step {
+            op,
+            a,
+            b,
+            destination,
+        });
     }
 
-    fn value(&mut self, expr: &Expr) -> Check<Kind> {
+    fn value(&mut self, expr: &Expr, destination: u32) -> Check<Kind> {
         let (name, args) = call(unwrap(expr)?)?;
         if !self.imports.contains(name) {
             return Err("JIT PQC call requires its exact named import");
         }
         use Kind::*;
         let (op, a, b, out) = match (name, args) {
-            ("keygen", []) => (Op::Keygen, I::I64Const(0), I::I64Const(0), Private),
+            ("keygen", []) => (
+                Op::Keygen,
+                Operand::Literal(0),
+                Operand::Literal(0),
+                Private,
+            ),
             ("public_key", [a]) => (
                 Op::Public,
-                I::LocalGet(self.borrowed(a, Private)?),
-                I::I64Const(0),
+                Operand::Local(self.borrowed(a, Private)?),
+                Operand::Literal(0),
                 Public,
             ),
             ("export_public_key", [a]) => (
                 Op::Export,
-                I::LocalGet(self.borrowed(a, Public)?),
-                I::I64Const(0),
+                Operand::Local(self.borrowed(a, Public)?),
+                Operand::Literal(0),
                 PublicWire,
             ),
             ("import_public_key", [a]) => (
                 Op::Import,
-                I::LocalGet(self.local(a, PublicWire)?),
-                I::I64Const(0),
+                Operand::Local(self.local(a, PublicWire)?),
+                Operand::Literal(0),
                 Public,
             ),
             ("encapsulate", [a]) => (
                 Op::Encapsulate,
-                I::LocalGet(self.borrowed(a, Public)?),
-                I::I64Const(0),
+                Operand::Local(self.borrowed(a, Public)?),
+                Operand::Literal(0),
                 Encapsulated,
             ),
             ("decapsulate", [a, b]) => {
@@ -171,8 +208,8 @@ impl Lower {
                 let ciphertext = self.part(b, "0", Op::Ciphertext)?;
                 (
                     Op::Decapsulate,
-                    I::LocalGet(private),
-                    I::LocalGet(ciphertext),
+                    Operand::Local(private),
+                    Operand::Local(ciphertext),
                     Secret,
                 )
             }
@@ -191,14 +228,14 @@ impl Lower {
                 };
                 (
                     Op::Derive,
-                    I::LocalGet(secret),
-                    I::I64Const(self.text(b)?),
+                    Operand::Local(secret),
+                    Operand::Literal(self.text(b)?),
                     Derived,
                 )
             }
             _ => return Err(SHAPE),
         };
-        self.emit(op, a, b);
+        self.emit(op, a, b, Some(destination));
         Ok(out)
     }
 
@@ -215,9 +252,13 @@ impl Lower {
             return Err(SHAPE);
         }
         let tuple = self.local(base, Kind::Encapsulated)?;
-        self.emit(op, I::LocalGet(tuple), I::I64Const(0));
         let scratch = MAX_STMTS as u32;
-        self.f.instruction(&I::LocalSet(scratch));
+        self.emit(
+            op,
+            Operand::Local(tuple),
+            Operand::Literal(0),
+            Some(scratch),
+        );
         Ok(scratch)
     }
 
@@ -242,9 +283,8 @@ impl Lower {
                     self.texts.insert(name.clone(), text);
                     return Ok(());
                 }
-                let kind = self.value(expr)?;
                 let index = self.locals.len() as u32;
-                self.f.instruction(&I::LocalSet(index));
+                let kind = self.value(expr, index)?;
                 self.locals.insert(name.clone(), (index, kind));
                 self.admitted += 1;
                 Ok(())
@@ -259,16 +299,15 @@ impl Lower {
         match (name, args) {
             ("println", [arg]) if matches!(arg.kind, ExprKind::Literal(Literal::Str(_))) => {
                 let text = self.text(arg)?;
-                self.emit(Op::Print, I::I64Const(text), I::I64Const(0));
+                self.emit(Op::Print, Operand::Literal(text), Operand::Literal(0), None);
             }
             ("assert_keys_equal", [a, b]) => {
                 let a = self.borrowed(a, Kind::Derived)?;
                 let b = self.borrowed(b, Kind::Derived)?;
-                self.emit(Op::CheckEqual, I::LocalGet(a), I::LocalGet(b));
+                self.emit(Op::CheckEqual, Operand::Local(a), Operand::Local(b), None);
             }
             _ => return Err(SHAPE),
         }
-        self.f.instruction(&I::Drop);
         Ok(())
     }
 }
@@ -310,7 +349,7 @@ fn unwrap(expr: &Expr) -> Check<&Expr> {
     }
 }
 
-fn lower(source: &str) -> Check<(Vec<u8>, Vec<String>)> {
+fn lower(source: &str) -> Check<Plan> {
     if source.len() as u64 > MAX_SOURCE || mikasa_syntax::ext::source_is_mui(source) {
         return Err("JIT PQC requires bounded plain Mikasa source");
     }
@@ -393,7 +432,7 @@ fn lower(source: &str) -> Check<(Vec<u8>, Vec<String>)> {
         return Err(SHAPE);
     }
     let mut lower = Lower {
-        f: Function::new([(MAX_STMTS as u32 + 1, ValType::I64)]),
+        steps: Vec::new(),
         locals: BTreeMap::new(),
         strings: Vec::new(),
         texts: BTreeMap::new(),
@@ -412,7 +451,25 @@ fn lower(source: &str) -> Check<(Vec<u8>, Vec<String>)> {
     if let Some(tail) = &body.tail {
         lower.effect(tail)?;
     }
-    lower.f.instruction(&I::End);
+    Ok(Plan {
+        steps: lower.steps,
+        strings: lower.strings,
+    })
+}
+
+fn wasm(plan: &Plan) -> Vec<u8> {
+    let mut function = Function::new([(MAX_STMTS as u32 + 1, ValType::I64)]);
+    for step in &plan.steps {
+        function.instruction(&I::I32Const(step.op as i32));
+        function.instruction(&step.a.wasm());
+        function.instruction(&step.b.wasm());
+        function.instruction(&I::Call(0));
+        match step.destination {
+            Some(index) => function.instruction(&I::LocalSet(index)),
+            None => function.instruction(&I::Drop),
+        };
+    }
+    function.instruction(&I::End);
     let mut types = TypeSection::new();
     types
         .ty()
@@ -425,7 +482,7 @@ fn lower(source: &str) -> Check<(Vec<u8>, Vec<String>)> {
     let mut exports = ExportSection::new();
     exports.export("run", ExportKind::Func, 1);
     let mut code = CodeSection::new();
-    code.function(&lower.f);
+    code.function(&function);
     let mut module = Wasm::new();
     module
         .section(&types)
@@ -433,7 +490,7 @@ fn lower(source: &str) -> Check<(Vec<u8>, Vec<String>)> {
         .section(&funcs)
         .section(&exports)
         .section(&code);
-    Ok((module.finish(), lower.strings))
+    module.finish()
 }
 
 enum Value {
@@ -549,7 +606,9 @@ fn execute(source: &str, fuel: u64) -> Result<Vec<String>, String> {
     if !(1..=MAX_FUEL).contains(&fuel) {
         return Err("JIT PQC fuel must be in 1..=1000000".into());
     }
-    let (wasm, literals) = lower(source)?;
+    let plan = lower(source)?;
+    let wasm = wasm(&plan);
+    let literals = plan.strings;
     let mut config = Config::new();
     config.strategy(Strategy::Cranelift).consume_fuel(true);
     let error = |e| format!("JIT PQC machine-code engine: {e}");
