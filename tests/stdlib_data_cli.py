@@ -52,7 +52,10 @@ def test(mikasa, astra):
             exe = root / f"{module}.exe"
             out = run(astra, "build", probe, "--native", "--target", "windows-x86_64", "-o", exe)
             assert out.returncode != 0 and not exe.exists(), out.stderr + out.stdout
-            assert module in out.stderr + out.stdout, out.stderr + out.stdout
+            diagnostic = out.stderr + out.stdout
+            assert "native" in diagnostic.lower() and (
+                module in diagnostic or f"unknown native function `{fn}`" in diagnostic
+            ), diagnostic
         print("Data stdlib: Rust + VM + AST parity; explicit native refuses host values")
 
 if __name__ == "__main__":
