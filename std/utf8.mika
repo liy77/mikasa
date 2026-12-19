@@ -130,8 +130,8 @@ func int utf8_bytes_scalar_count(bytes: &Vec<int>) {
 // or -1 if the whole buffer is valid UTF-8. A truncated multi-byte sequence
 // is reported at its start, not at the end. Zero is a valid byte and scalar.
 func int utf8_bytes_first_invalid(bytes: &Vec<int>) {
-    mut byte_offset: int = 0
-    mut remaining: usize = 0
+    mut byte_offset = 0
+    mut remaining = 0
     for offset in 0..bytes.len() {
         if remaining == 0 {
             scalar = utf8_bytes_scalar_at(bytes,offset)
