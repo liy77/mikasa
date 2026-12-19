@@ -52,6 +52,12 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     let utf8 = types.len();
     types.ty().function([I64, I32, I64], [I64]);
     imports.import("astra", "utf8", EntityType::Function(utf8));
+    let text_data = program.has_text_data.then(|| {
+        let index = types.len();
+        types.ty().function([I32, I64, I64, I64], [I64]);
+        imports.import("astra", "text_data", EntityType::Function(index));
+        index
+    });
     let first_function = types.len();
     let mut functions = FunctionSection::new();
     // Leave room for both the output import and the entry wrapper.
@@ -74,11 +80,11 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     let mut strings = Strings::default();
     let mut code = CodeSection::new();
     for function in &program.functions {
-        let mut lower = Lower::new(&mut strings, function, first_function)?;
+        let mut lower = Lower::new(&mut strings, function, first_function, utf8, text_data)?;
         lower.block(&function.body)?;
         code.function(&lower.finish());
     }
-    let mut entry = Lower::new(&mut strings, &program.top, first_function)?;
+    let mut entry = Lower::new(&mut strings, &program.top, first_function, utf8, text_data)?;
     for stmt in &program.top.body.stmts {
         entry.stmt(stmt)?;
     }
@@ -114,6 +120,8 @@ struct Lower<'a> {
     loops: Vec<Labels>,
     params: u32,
     first_function: u32,
+    utf8: u32,
+    text_data: Option<u32>,
     scratch: u32,
     next_local: u32,
     peak_local: u32,
@@ -126,6 +134,8 @@ impl<'a> Lower<'a> {
         strings: &'a mut Strings,
         function: &CheckedFunction<'_>,
         first_function: u32,
+        utf8: u32,
+        text_data: Option<u32>,
     ) -> Check<Self> {
         let next_local = function
             .locals
@@ -137,6 +147,8 @@ impl<'a> Lower<'a> {
             loops: Vec::new(),
             params: function.params,
             first_function,
+            utf8,
+            text_data,
             // Checked arithmetic touches these three scratch slots only
             // after both operands have been evaluated.
             scratch: function.locals,
@@ -336,7 +348,7 @@ impl<'a> Lower<'a> {
                 } else {
                     self.emit(I::I64Const(0));
                 }
-                self.emit(I::Call(self.first_function - 1));
+                self.emit(I::Call(self.utf8));
             }
             N::Get(id) => self.emit(I::LocalGet(id.0)),
             N::Neg(expr) => {
@@ -351,7 +363,15 @@ impl<'a> Lower<'a> {
             }
             N::Binary(op, lhs, rhs) => {
                 self.expr(lhs)?;
-                if matches!(op, BinOp::And | BinOp::Or) {
+                if lhs.ty == Scalar::Str && matches!(op, BinOp::Eq | BinOp::Ne) {
+                    self.emit(I::I32Const(2));
+                    self.expr(rhs)?;
+                    self.emit(I::Call(self.utf8));
+                    if *op == BinOp::Ne {
+                        self.emit(I::I64Eqz);
+                        self.emit(I::I64ExtendI32U);
+                    }
+                } else if matches!(op, BinOp::And | BinOp::Or) {
                     self.emit(I::I32WrapI64);
                     self.open(I::If(BlockType::Result(ValType::I64)));
                     if *op == BinOp::And {
@@ -407,6 +427,16 @@ impl<'a> Lower<'a> {
                     self.expr(arg)?;
                 }
                 self.emit(I::Call(function_index(*id, self.first_function)));
+            }
+            N::TextData(op, args) => {
+                self.emit(I::I32Const(*op as i32));
+                for arg in args {
+                    self.expr(arg)?;
+                }
+                for _ in args.len()..3 {
+                    self.emit(I::I64Const(0));
+                }
+                self.emit(I::Call(self.text_data.ok_or("missing JIT text binding")?));
             }
             N::Vector(op, owner, args) => {
                 // The owner place has no evaluation side effects. Read its

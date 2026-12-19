@@ -1,0 +1,21 @@
+import { scalar_count, scalar_slice } from text_data
+
+func String middle() {
+    return scalar_slice("é🦀ex", 1, 3).unwrap()
+}
+
+func main() {
+    value = middle()
+    println("slice {}", value)
+    println("scalar count {}", scalar_count("é🦀e").unwrap())
+    println("UTF-8 bytes {} {}", value.byte_len(), value.byte_at(0))
+    println("content equal {} {}", value == "🦀e", value != "🦀e")
+    match scalar_slice("é", 2, 2) {
+        Ok(text) => println("unexpected {}", text),
+        Err(error) => println("reject {}", error),
+    }
+    match scalar_count("é") {
+        Ok(n) => println("match count {}", n),
+        Err(_) => println("unexpected count failure"),
+    }
+}

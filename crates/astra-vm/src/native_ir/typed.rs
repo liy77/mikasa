@@ -15,6 +15,7 @@ pub(crate) struct Program<'ast> {
     pub(crate) top: Function<'ast>,
     pub(crate) main: Option<FunctionId>,
     pub(crate) has_vectors: bool,
+    pub(crate) has_text_data: bool,
 }
 
 pub(crate) struct Function<'ast> {
@@ -76,9 +77,51 @@ pub(crate) enum ExprNode<'ast> {
     Assign(LocalId, Option<BinOp>, Box<Expr<'ast>>),
     Call(FunctionId, Vec<Expr<'ast>>),
     Vector(VecOp, LocalId, Vec<Expr<'ast>>),
+    TextData(TextOp, Vec<Expr<'ast>>),
     Output(Emission<'ast>),
     Choice(Box<Expr<'ast>>, Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
     Block(Block<'ast>),
+}
+
+/// Sealed, JIT-only operations. These names cannot be produced by the source lexer.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TextOp {
+    Count,
+    Slice,
+    IsOk,
+    TakeCount,
+    TakeText,
+    TakeError,
+    Discard,
+}
+
+impl TextOp {
+    pub(crate) const ALL: &[Self] = &[
+        Self::Count,
+        Self::Slice,
+        Self::IsOk,
+        Self::TakeCount,
+        Self::TakeText,
+        Self::TakeError,
+        Self::Discard,
+    ];
+
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Count => "<jit text count>",
+            Self::Slice => "<jit text slice>",
+            Self::IsOk => "<jit text is ok>",
+            Self::TakeCount => "<jit text take count>",
+            Self::TakeText => "<jit text take text>",
+            Self::TakeError => "<jit text take error>",
+            Self::Discard => "<jit text discard>",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|op| op.symbol() == name)
+    }
 }
 
 pub(crate) struct Emission<'ast> {
@@ -109,6 +152,7 @@ struct Lower<'layout, 'ast> {
     value_depth: usize,
     result: Option<Scalar>,
     has_vectors: bool,
+    has_text_data: bool,
 }
 
 impl<'ast> Program<'ast> {
@@ -141,6 +185,7 @@ impl<'ast> Program<'ast> {
             top,
             main: layout.main,
             has_vectors: lower.has_vectors,
+            has_text_data: lower.has_text_data,
         })
     }
 }
@@ -155,6 +200,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             value_depth: 0,
             result: None,
             has_vectors: false,
+            has_text_data: false,
         }
     }
 
@@ -541,7 +587,12 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                             )
                         })
                         .collect::<Check<_>>()?;
-                    (f.result, N::Call(id, args))
+                    if let Some(op) = TextOp::named(name) {
+                        self.has_text_data = true;
+                        (f.result, N::TextData(op, args))
+                    } else {
+                        (f.result, N::Call(id, args))
+                    }
                 }
             }
             ExprKind::Ternary { cond, then, els } => return self.choice(cond, then, Some(els)),

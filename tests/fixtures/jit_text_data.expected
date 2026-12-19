@@ -1,0 +1,6 @@
+slice 🦀e
+scalar count 3
+UTF-8 bytes 5 240
+content equal true false
+reject text_data: scalar interval is out of range
+match count 1

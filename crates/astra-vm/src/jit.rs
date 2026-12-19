@@ -1,6 +1,6 @@
 //! Checked Mikasa source -> in-memory Wasm -> native Cranelift machine code.
 //!
-//! Host imports are scalar output and checked vector storage. No WASI, dynamic host symbols,
+//! Host imports are checked output, UTF-8 data, and vector storage. No WASI, dynamic host symbols,
 //! serialized native code, guest memory, threads or interpreter fallback.
 //! Wasmtime owns the executable mappings. Project code calls only its safe API.
 
@@ -8,14 +8,15 @@
 
 mod bounds;
 mod lower;
+mod text;
 
 use crate::native_ir::vector::host::Heap;
 use crate::{loader, native_cli, native_contract, native_ir};
 use std::{io::Write, path::Path, time::Instant};
 use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Strategy, Trap, TypedFunc};
 
-/// A machine-code module, instantiated once. The host vector heap is scoped
-/// to an invocation; only immutable string literals persist across runs.
+/// A machine-code module, instantiated once. Owned text, checked result slots,
+/// and vector storage are invocation-local. Only string literals persist.
 pub struct JitProgram {
     store: Store<Host>,
     entry: TypedFunc<(), i64>,
@@ -24,6 +25,7 @@ pub struct JitProgram {
 struct Host {
     strings: Vec<String>,
     vectors: Heap,
+    text: text::Arena,
 }
 
 impl JitProgram {
@@ -31,10 +33,11 @@ impl JitProgram {
         // Use the native contract and scalar rules without generating an
         // AOT image or invoking the x86 emitter to validate the source.
         let target = native_cli::target(None)?;
-        let resolved = loader::resolve_native_source(path, native_cli::config(path, target)?)?;
+        let mut resolved = loader::resolve_native_source(path, native_cli::config(path, target)?)?;
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("foreign Rust/Wasm imports are not supported by the JIT".into());
         }
+        text::prepare(&mut resolved.program)?;
         let checked = native_contract::prepare_owned(resolved.program)?;
         Self::compile_checked(&checked)
     }
@@ -61,6 +64,7 @@ impl JitProgram {
             Host {
                 strings,
                 vectors: Heap::default(),
+                text: text::Arena::default(),
             },
         );
         let mut linker = Linker::new(&engine);
@@ -71,26 +75,37 @@ impl JitProgram {
             .func_wrap(
                 "astra",
                 "utf8",
-                |caller: Caller<'_, Host>,
+                |mut caller: Caller<'_, Host>,
                  id: i64,
-                 indexed: i32,
+                 mode: i32,
                  i: i64|
                  -> wasmtime::Result<i64> {
-                    let text = usize::try_from(id)
-                        .ok()
-                        .and_then(|n| caller.data().strings.get(n))
-                        .ok_or_else(|| wasmtime::format_err!("invalid UTF-8 string id"))?;
-                    Ok(if indexed == 0 {
-                        text.len() as i64
-                    } else {
-                        usize::try_from(i)
+                    if mode == 2 {
+                        let bytes = text::get(caller.data(), id)?
+                            .len()
+                            .min(text::get(caller.data(), i)?.len());
+                        text::charge(&mut caller, bytes)?;
+                        return Ok(i64::from(
+                            text::get(caller.data(), id)? == text::get(caller.data(), i)?,
+                        ));
+                    }
+                    let text = text::get(caller.data(), id)?;
+                    match mode {
+                        0 => Ok(text.len() as i64),
+                        1 => Ok(usize::try_from(i)
                             .ok()
                             .and_then(|n| text.as_bytes().get(n))
-                            .map_or(-1, |b| i64::from(*b))
-                    })
+                            .map_or(-1, |b| i64::from(*b))),
+                        _ => wasmtime::bail!("invalid JIT UTF-8 operation"),
+                    }
                 },
             )
             .map_err(|e| format!("JIT UTF-8 binding: {e:#}"))?;
+        if ir.has_text_data {
+            linker
+                .func_wrap("astra", "text_data", text::host_call)
+                .map_err(|e| format!("JIT text binding: {e:#}"))?;
+        }
         if ir.has_vectors {
             linker
                 .func_wrap("astra", "vector", vector_call)
@@ -115,6 +130,7 @@ impl JitProgram {
         // This also handles unwinding from guest traps or a depleted fuel
         // budget. Subsequent executions cannot observe a failed run's heap.
         self.store.data_mut().vectors = Heap::default();
+        self.store.data_mut().text = text::Arena::default();
         output.map_err(|e| {
             match e.downcast_ref::<Trap>() {
                 Some(Trap::OutOfFuel) => "execution fuel exhausted".into(),
@@ -154,7 +170,7 @@ pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), Str
     Ok(())
 }
 
-fn emit(caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> wasmtime::Result<()> {
+fn emit(mut caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> wasmtime::Result<()> {
     let out: &mut dyn Write = match stream {
         1 => &mut std::io::stdout(),
         2 => &mut std::io::stderr(),
@@ -164,11 +180,11 @@ fn emit(caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> wasmtim
         0 => write!(out, "{value}"),
         1 if matches!(value, 0 | 1) => write!(out, "{}", value == 1),
         2 => {
-            let text = usize::try_from(value)
-                .ok()
-                .and_then(|index| caller.data().strings.get(index))
-                .ok_or_else(|| wasmtime::format_err!("invalid JIT string literal"))?;
-            out.write_all(text.as_bytes())
+            if value < 0 {
+                let bytes = text::get(caller.data(), value)?.len();
+                text::charge(&mut caller, bytes)?;
+            }
+            out.write_all(text::get(caller.data(), value)?.as_bytes())
         }
         3 => out.write_all(b"()"),
         _ => wasmtime::bail!("invalid JIT output kind"),
