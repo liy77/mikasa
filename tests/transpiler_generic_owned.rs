@@ -148,3 +148,25 @@ fn utf8_validation_and_append_report_the_same_result_in_transpiled_rust() {
         include_str!("fixtures/utf8_validation.expected").replace("\r\n", "\n")
     );
 }
+
+#[test]
+fn portable_data_source_matches_rust_for_the_same_text_csv_and_paths() {
+    let (_, result) = transpile_and_run_with_module(
+        concat!(
+            "import(\"portable_data.mika\")\n",
+            include_str!("fixtures/portable_data_main.mika")
+        ),
+        "portable-data",
+        Some((
+            "portable_data.mika",
+            include_str!("../std/portable_data.mika"),
+        )),
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        include_str!("fixtures/portable_data.expected").replace("\r\n", "\n")
+    );
+}

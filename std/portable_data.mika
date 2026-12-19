@@ -1,0 +1,105 @@
+// Data checks without materializing rows or new strings. These helpers take
+// immutable UTF-8 text and return only scalar Result lanes, so the same code
+// can be file-imported by direct AOT, JIT, Astra VM, and the Rust transpiler.
+// No filesystem access, external provider, or backend switch is involved.
+
+// Count Unicode scalars (not grapheme clusters); Err(-1) means >65,536 bytes.
+func Result<int,int> portable_scalar_count(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(-1) }
+    mut offset = 0
+    mut count = 0
+    while offset < size {
+        byte = text.byte_at(offset)
+        if byte < 128 || byte >= 192 { count += 1 }
+        offset += 1
+    }
+    return Ok(count)
+}
+
+// Count records without materializing their fields. Same grammar and limits
+// as buffered csv_text.parse: quoted fields, doubled quotes, LF or CRLF
+// records, including LF/CR inside quotes. Err(-1) means a byte (256 KiB),
+// record (4,096) or field (16,384) limit. Other errors report the zero-based
+// UTF-8 byte offset; an unclosed quote reports EOF. No partial result.
+func Result<int,int> portable_csv_row_count(text: &str) {
+    size = text.byte_len()
+    if size > 262144 { return Err(-1) }
+    mut i = 0
+    mut rows = 0
+    mut fields = 0
+    // 0 = initial field; 1 = bare; 2 = quoted; 3 = after a closing quote.
+    mut state = 0
+    mut trailing_comma = false
+    while i < size {
+        byte = text.byte_at(i)
+        if state == 2 {
+            if byte == 34 { state = 3 }
+        } else if byte == 34 {
+            if state == 0 || state == 3 { state = 2 }
+            else { return Err(i) }
+        } else if byte == 44 {
+            fields += 1
+            if fields > 16384 { return Err(-1) }
+            state = 0
+            trailing_comma = true
+        } else if byte == 13 || byte == 10 {
+            if byte == 13 {
+                if text.byte_at(i + 1) != 10 { return Err(i) }
+                i += 1
+            }
+            fields += 1
+            rows += 1
+            if fields > 16384 || rows > 4096 { return Err(-1) }
+            state = 0
+            trailing_comma = false
+        } else if state == 3 {
+            return Err(i)
+        } else {
+            state = 1
+        }
+        i += 1
+    }
+    if state == 2 { return Err(size) }
+    if trailing_comma || state != 0 {
+        fields += 1
+        rows += 1
+        if fields > 16384 || rows > 4096 { return Err(-1) }
+    }
+    return Ok(rows)
+}
+
+func bool portable_path_sep(byte: int, windows: bool) {
+    return byte == 47 || (windows && byte == 92)
+}
+
+// Count non-empty, non-dot components in a lexical child path. This is a
+// text check only: no join, lookup, OS validation, symlink resolution, or
+// confinement. Err(-1): >4096 bytes; -2: empty/rooted/no component or Windows
+// colon; -3: parent component; -4: NUL. No partial result.
+func Result<int,int> portable_relative_segments(path: &str, windows: bool) {
+    length = path.byte_len()
+    if length > 4096 { return Err(-1) }
+    if length == 0 || portable_path_sep(path.byte_at(0), windows) { return Err(-2) }
+    mut offset = 0
+    mut start = 0
+    mut count = 0
+    while offset <= length {
+        byte = path.byte_at(offset)
+        if byte == 0 { return Err(-4) }
+        if windows && byte == 58 { return Err(-2) }
+        if offset == length || portable_path_sep(byte, windows) {
+            width = offset - start
+            if width == 2 && path.byte_at(start) == 46 && path.byte_at(start + 1) == 46 {
+                return Err(-3)
+            }
+            if width > 0 && !(width == 1 && path.byte_at(start) == 46) {
+                count += 1
+            }
+            start = offset + 1
+        }
+        offset += 1
+    }
+    if count == 0 { return Err(-2) }
+    return Ok(count)
+}

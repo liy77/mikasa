@@ -1,0 +1,43 @@
+func void show_scalars(text: &str) {
+    match portable_scalar_count(text) {
+        Ok(n) => println("text ok {}", n),
+        Err(code) => println("text error {}", code),
+    }
+}
+
+func void show_csv(text: &str) {
+    match portable_csv_row_count(text) {
+        Ok(n) => println("csv ok {}", n),
+        Err(code) => println("csv error {}", code),
+    }
+}
+
+func void show_path(text: &str, windows: bool) {
+    match portable_relative_segments(text, windows) {
+        Ok(n) => println("path ok {}", n),
+        Err(code) => println("path error {}", code),
+    }
+}
+
+func main() {
+    show_scalars("")
+    show_scalars("é🦜é\0")
+    show_csv("")
+    show_csv("\n")
+    show_csv("a,")
+    show_csv("a,\n\n")
+    show_csv("header,city\r\n\"José, N\",\"line\rbreak\nline\"\n\"x\"\"y\",0\r\n")
+    show_csv("\"CR\ronly\",x")
+    show_csv("a\0,b")
+    show_csv("a\rb")
+    show_csv("a\"b")
+    show_csv("\"é\"x")
+    show_csv("\"line")
+    show_path("one\\two/./three", true)
+    show_path("one\\two/./three", false)
+    show_path("C:\\a", true)
+    show_path("/a", false)
+    show_path("a/../b", false)
+    show_path("a\0b", false)
+    show_path("././", false)
+}
