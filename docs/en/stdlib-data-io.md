@@ -11,6 +11,8 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | Not supported | Not supported |
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Not supported |
 | Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Not supported |
+| Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
+| Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Not supported | Not supported |
@@ -115,6 +117,33 @@ astra run examples/mikasa/stdlib-typed-json.mika
 mikasa run examples/mikasa/stdlib-typed-json.mika
 astra run examples/mikasa/stdlib-csv.mika
 mikasa run examples/mikasa/stdlib-csv.mika
+```
+
+### Portable data checks, not the full buffered APIs
+
+The `portable_data` module checks immutable text and returns `Result<int,int>`. Inputs are already UTF-8 text; this is not a raw UTF-8 byte validator. The functions do not allocate rows, new strings or files. Use them where a count or a validation result is enough; keep `json`, `csv_text`, `text_data` and `fs` for richer values on the backends that provide them.
+
+- `portable_scalar_count(text)` counts Unicode scalar values, not bytes or grapheme clusters. `Err(-1)` means the input exceeded 65,536 UTF-8 bytes.
+- `portable_csv_row_count(text)` validates the buffered CSV grammar and counts records, without returning their fields. `Err(-1)` means the 256 KiB, 4,096-record or 16,384-field bound was exceeded. Other errors report the zero-based UTF-8 byte offset, including EOF for an unclosed quote.
+- `portable_relative_segments(path, windows)` counts relative path components, ignoring empty and `.` segments. Its `Err` codes are `-1` for more than 4,096 bytes, `-2` for an empty/rooted path, no components, or a Windows-style colon, `-3` for `..`, and `-4` for a NUL byte. `windows: true` recognizes both slashes. This is not a path join, file read, OS filename validator, or containment check.
+
+The x86-64 Windows PE and the x86-64 Linux ELF (Ubuntu on WSL) were executed and matched the reference output.
+
+Use `from portable_data` with explicit names in ordinary programs. For locked AOT builds or to serialize an owned artifact, copy `std/portable_data.mika` into the project and use `import("portable_data.mika")` so the source is recorded. The feature-enabled Windows JIT also executed the same output with the named import.
+
+### Portable JSON scalar slice
+
+`std/portable_json.mika` is an explicit local source import. It checks a whole input containing only JSON `null`, a boolean or a signed 64-bit integer. `portable_json_atom_kind` returns `Ok(0)` for null, `Ok(1)` for booleans and `Ok(2)` for integers. `portable_json_integer` and `portable_json_bool` return their corresponding typed values.
+
+Codes are `Err(-1)` for invalid input or a value outside this subset, `Err(-2)` for the wrong supported type, `Err(-3)` for an integer out of range, and `Err(-4)` for input over 4,096 UTF-8 bytes. A string, array, object, decimal, or exponent can be valid JSON and still be rejected here. This is not a JSON document parser or a substitute for `json.decode` and `lookup`.
+
+Copy `std/portable_json.mika` alongside the program and use `import("portable_json.mika")`. The checks compared VM, release Rust, Windows PE, Linux ELF in WSL, and feature-enabled JIT. The JIT repeated all 24 results, including 4,096/4,097 bytes and the limits of `i64`. On Windows with Ubuntu WSL, add `--wsl` to the Python test to run the ELF; this is not implied by a successful cross-build.
+
+Repeat the portable subset checks
+
+```sh
+cargo test --locked -p astra-vm --features jit --test portable_data_cli
+python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra --jit-astra path-to-enabled-astra
 ```
 
 ## 2. Bound file operations and replace a complete file
