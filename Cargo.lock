@@ -121,6 +121,7 @@ name = "astra-vm"
 version = "0.1.0"
 dependencies = [
  "anstream",
+ "aws-lc-rs",
  "bincode",
  "clap",
  "hmac",
@@ -140,6 +141,7 @@ dependencies = [
  "wasmtime",
  "wat",
  "webpki-roots 1.0.8",
+ "zeroize",
 ]
 
 [[package]]

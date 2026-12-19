@@ -242,3 +242,19 @@ fn time_fs_ws_are_std_only_crates() {
         );
     }
 }
+
+#[test]
+fn pqc_generates_a_separate_provider_crate_with_minimal_features() {
+    let output = transpile("import { keygen } from pqc\nx = keygen()\n");
+    assert!(output.rust.contains("use mikasa_pqc as pqc;"));
+    assert!(output.lib("pqc").unwrap().contains("pub fn keygen("));
+    assert!(output
+        .lib("pqc")
+        .unwrap()
+        .contains("pub fn derive_key_bytes("));
+    assert_eq!(
+        Parser::std_module_crate_dependencies("pqc"),
+        &["aws-lc-rs@!=1.17.0+non-fips", "zeroize@=1.9.0"]
+    );
+    assert!(output.main_deps.is_empty(), "{:?}", output.main_deps);
+}

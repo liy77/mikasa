@@ -25,6 +25,7 @@ const URL_SOURCE: &str = include_str!("../../../../std/url.mika");
 const JSON_SOURCE: &str = include_str!("../../../../std/json.mika");
 const CHECKED_JSON: &str = include_str!("../../../../std/json_checked.rs");
 const CSV_TEXT: &str = include_str!("../../../../std/csv_text.rs");
+const PQC_NATIVE: &str = include_str!("../../../../std/pqc.rs");
 const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
 const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
 const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
@@ -5496,6 +5497,7 @@ impl Parser {
                 | "url"
                 | "json"
                 | "crypto"
+                | "pqc"
                 | "time"
                 | "fs"
                 | "ws"
@@ -5519,6 +5521,7 @@ impl Parser {
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),
+            "pqc" => Some(("", PQC_NATIVE)),
             "time" => Some((TIME_SOURCE, "")),
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
@@ -5630,6 +5633,7 @@ impl Parser {
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
             "crypto" => &["sha2@0.10", "hmac@0.12"],
+            "pqc" => &["aws-lc-rs@!=1.17.0+non-fips", "zeroize@=1.9.0"],
             "zlib_bytes" => &["miniz_oxide@=0.8.9"],
             _ => &[],
         }

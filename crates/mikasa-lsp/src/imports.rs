@@ -209,7 +209,7 @@ fn resolve_inner(
         }
         "cstd" | "mika" => return Resolution::Cstd,
         "fs" | "net" | "ws" | "http" | "time" | "url" | "json" | "crypto" | "reflect" | "fd"
-        | "du" | "grep" | "awk" | "jq" | "csv_text" | "text_data" | "zlib_bytes" => {
+        | "du" | "grep" | "awk" | "jq" | "csv_text" | "text_data" | "zlib_bytes" | "pqc" => {
             return Resolution::Stdlib
         }
         _ => {}
