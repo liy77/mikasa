@@ -182,5 +182,9 @@ fn malformed_import_and_checked_effects_do_not_enable_host_randomness() {
     scratch.source("import { keygen } from pqc\n#[needs()]\nfunc main() { keygen() }\n");
     let got = scratch.astra(&["run", "main.mika"]);
     assert!(!got.status.success(), "{got:?}");
-    assert!(String::from_utf8_lossy(&got.stderr).contains("capabilit"));
+    let stderr = String::from_utf8_lossy(&got.stderr);
+    assert!(
+        stderr.contains("needs @") && stderr.contains("keygen"),
+        "{stderr}"
+    );
 }
