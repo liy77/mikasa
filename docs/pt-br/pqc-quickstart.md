@@ -67,4 +67,6 @@ O exemplo local usa `unwrap()` para mostrar só os passos essenciais. Em aplicat
 | VM comum do Astra a partir do fonte | Disponível por astra run em um .mika puro. |
 | Artefatos Astra, AOT direto, JIT, ownership verificado, modo com autorização ou teste determinístico | Não disponível. Não há troca automática de provedor ou backend. |
 
+Esta primeira versão não modela a fonte de aleatoriedade do provedor nos efeitos de `#[needs(...)]`. Uma função anotada que chama o módulo ainda é recusada; isso não é um sinal para afrouxar exigências de efeitos do projeto.
+
 [Recomendações do NIST sobre encapsulamento de chaves](https://csrc.nist.gov/pubs/sp/800/227/final).

@@ -67,4 +67,6 @@ This fixed local example uses `unwrap()` to keep the steps readable. In applicat
 | Astra ordinary source VM | Supported via astra run on plain .mika. |
 | Astra artifacts, direct native AOT, JIT, checked ownership, guarded or deterministic test mode | Not supported. No alternative provider or backend is selected. |
 
+This first version does not model the provider’s randomness source in `#[needs(...)]`. Annotated callers still reject this module; do not weaken a project’s effect requirements to work around that.
+
 [NIST guidance on key-encapsulation mechanisms](https://csrc.nist.gov/pubs/sp/800/227/final).
