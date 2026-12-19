@@ -55,7 +55,10 @@ def run_tests(mikasa, astra, jit_astra, check_wsl):
             elf = root / "portable.elf"
             run(astra, "native", path, "--target", "linux-x86_64", "-o", elf)
             assert elf.read_bytes()[:4] == b"\x7fELF"
-            assert run("wsl.exe", "-d", "Ubuntu", "--cd", root, "--", "./portable.elf") == expected
+            # Use an absolute Linux path with a neutral working directory.
+            # WSL can hold a Windows working-directory handle after exit.
+            linux_elf = run("wsl.exe", "-d", "Ubuntu", "--cd", "/", "--", "wslpath", "-u", elf.as_posix()).strip()
+            assert run("wsl.exe", "-d", "Ubuntu", "--cd", "/", "--", linux_elf) == expected
         if jit_astra:
             assert run(jit_astra, "jit", path, "--repeat", "2", "--fuel", "10000000") == expected * 2
     print("Portable JSON atoms matched bounds, errors, and values in the selected actual backends")
