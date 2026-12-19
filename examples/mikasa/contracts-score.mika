@@ -1,0 +1,14 @@
+func int add_points(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
+{
+    println("body entered")
+    if earned == 0 { return score }
+    return score + earned
+}
+
+func main() {
+    println("{}", add_points(7, 5))
+    println("{}", add_points(7, 0))
+}

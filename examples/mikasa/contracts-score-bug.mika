@@ -1,0 +1,12 @@
+func int add_points_with_bug(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
+{
+    println("body entered")
+    return score + earned - 1
+}
+
+func main() {
+    println("{}", add_points_with_bug(7, 5))
+}

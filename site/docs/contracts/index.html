@@ -54,30 +54,58 @@
 <p class="eyebrow">Language guide</p>
 <h1 id="contracts">Contracts, invariants and verification</h1>
 <p class="lead">Make input assumptions, state changes and safety checks visible in the code.</p>
-<nav class="docs-toc" aria-label="On this page"><a href="#quickstart">Start here</a> <a href="#functions">Function contracts: requires, ensures and ghost</a> <a href="#old-field">Compare a mutable field before and after</a> <a href="#invariants">Invariants: protect valid state</a> <a href="#verify">mikasa verify: check selected code without running it</a> <a href="#mocidaui">MocidaUI example: inventory preview</a> <a href="#compatibility">Backend and .ast compatibility</a></nav>
-<h2 id="quickstart">Start here</h2>
-<p>Read the function contract first, then try a state invariant and the static checker. Use a current build from main; older releases may not contain these features. Run these commands from the repository root after installing the <a href="../install/">Mikasa and Astra tools</a>.</p>
-<pre><code data-lang="shell">astra run examples/mikasa/contracts.mika
-mikasa run examples/mikasa/contracts.mika</code></pre>
-
-<p>Both runs print <code>12</code>. With Cargo on your PATH, <code>mikasa run</code> exercises the Rust-transpiled path; <code>mikasa vm run</code> explicitly selects the VM.</p>
+<nav class="docs-toc" aria-label="On this page"><a href="#quickstart">Start here</a> <a href="#functions">Function contracts: requires, ensures and ghost</a> <a href="#contract-flow">Follow the call, in order</a> <a href="#old-field">Compare a mutable field before and after</a> <a href="#invariants">Invariants: protect valid state</a> <a href="#verify">mikasa verify: check selected code without running it</a> <a href="#mocidaui">MocidaUI example: inventory preview</a> <a href="#compatibility">Backend and .ast compatibility</a></nav>
+<h2 id="quickstart">Use a compiler that supports contracts</h2>
+<p>The release <code>v0.26.6</code> predates this syntax. Build <code>mikasa</code> and <code>astra</code> from the <a href="../install/#contract-tools">source instructions for contracts</a>. From a repository checkout containing the examples, run the commands below with the new binaries. If you built a pinned earlier toolchain checkout, copy the snippets here into separate <code>.mika</code> files first. A different installed binary can still be ahead of the new one on PATH.</p>
 <h2 id="functions">Function contracts: requires, ensures and ghost</h2>
-<p>Use <code>requires</code> for assumptions a caller must satisfy, <code>ensures</code> for guarantees on every normal return (including early returns), and <code>ghost</code> to name values used only by other contract clauses. They are runtime checks, including in release builds.</p>
-<pre><code data-lang="mikasa">func int credit(balance: int, amount: int)
-    requires { balance &gt;= 0 &amp;&amp; amount &gt;= 0 }
-    ghost { before = balance }
-    ensures { result &gt;= before &amp;&amp; result - old(balance) == amount }
+<p>A contract puts a function's input requirements and promises beside its signature. Mikasa checks these rules while the program runs, including in release builds. If a rule fails, the call fails rather than returning a normal result.</p>
+<h2 id="contract-flow">Follow the call, in order</h2>
+<ol class="contract-flow" data-contract-flow>
+  <li><strong>Before the body</strong> <code>requires { score &gt;= 0 &amp;&amp; earned &gt;= 0 }</code> checks the inputs. If it is false, the body never starts. In this example, the next clause computes the helper <code>expected</code>.</li>
+  <li><strong>In the body</strong> The usual function code runs. It can read its arguments, not a ghost helper. Either an early <code>return</code> or the final return supplies the candidate result.</li>
+  <li><strong>Before returning to the caller</strong> <code>ensures { result == expected }</code> checks the candidate value on every normal return. A failure stops the call. Any output or other side effects already produced by the body are not undone.</li>
+</ol>
+<h3 id="ghost">What ghost actually does</h3>
+<p><code>ghost { expected = score + earned }</code> names an immutable value for later contract clauses. It is computed once per call as an entry check; it is not a variable in the body or at the call site. Put it after the preconditions that make its calculation valid and before clauses that use it. In the example it names the expected score without making the implementation depend on the contract.</p>
+<p>Use curly braces as shown on synchronous, non-generic free functions with named parameters. <code>requires</code> and <code>ensures</code> take boolean expressions. Contract expressions use a limited set of pure scalar operators: they cannot call arbitrary helpers, print, do I/O or mutate state. Inside a postcondition <code>result</code> names the returned value; <code>old(parameter)</code> reads the entry snapshot, and a bare scalar parameter also denotes its entry value. The body cannot expose its locals to a clause. Integer arithmetic in a contract (including <code>ghost</code>) still checks overflow in release mode.</p>
+<h3 id="contracts-example">Try a passing call and two failures</h3>
+<pre><code data-lang="mikasa">func int add_points(score: int, earned: int)
+    requires { score &gt;= 0 &amp;&amp; earned &gt;= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
 {
-    if amount == 0 { return balance }
-    return balance + amount
+    println("body entered")
+    if earned == 0 { return score }
+    return score + earned
 }
 
 func main() {
-    println("{}", credit(7, 5))
+    println("{}", add_points(7, 5))
+    println("{}", add_points(7, 0))
 }</code></pre>
-<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts.mika">View source: <code>contracts.mika</code></a></p>
-<p><code>result</code> is the return value. In a contract, bare scalar arguments and <code>old(parameter)</code> refer to entry values; use <code>old</code> in <code>ensures</code>. The body cannot see ghost bindings, and contracts cannot see body locals. A failed precondition prevents the body from running. A failed postcondition stops the call after the body and does <strong>not</strong> undo its effects.</p>
-<p>Use this for synchronous, non-generic free functions with named parameters and pure scalar expressions (integers, floats and booleans). Arbitrary calls, I/O and mutation are not allowed inside clauses. Integer operations in contracts reject overflow even in optimized builds. These semantics were inspired by the <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts">Rattle contracts guide</a>; Mikasa does not invoke AnTT or prove these clauses.</p>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-score.mika">See the full source file: <code>contracts-score.mika</code></a></p>
+<pre><code data-lang="shell">astra run examples/mikasa/contracts-score.mika
+mikasa run --release examples/mikasa/contracts-score.mika</code></pre>
+<p><code>add_points(7, 5)</code> prints <code>body entered</code> and returns <code>12</code>. <code>add_points(7, 0)</code> returns early with <code>7</code>; the postcondition still runs.</p>
+<p>In a disposable copy, replace the first call with <code>add_points(7, -1)</code> and rerun it. The diagnostic says <code>requires</code> failed; this time there is no <code>body entered</code> and no score is returned.</p>
+<pre><code data-lang="mikasa">func int add_points_with_bug(score: int, earned: int)
+    requires { score &gt;= 0 &amp;&amp; earned &gt;= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
+{
+    println("body entered")
+    return score + earned - 1
+}
+
+func main() {
+    println("{}", add_points_with_bug(7, 5))
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-score-bug.mika">See the full source file: <code>contracts-score-bug.mika</code></a></p>
+<pre><code data-lang="shell">astra run examples/mikasa/contracts-score-bug.mika
+mikasa run --release examples/mikasa/contracts-score-bug.mika</code></pre>
+<p>In the separate example below, a deliberate <code>- 1</code> makes the body produce <code>11</code> when the contract expects <code>12</code>. You see <code>body entered</code> before the <code>ensures</code> error. The caller does not receive <code>11</code>, and the body's earlier output is not rolled back.</p>
+<p>This feature takes inspiration from <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts">Rattle</a>. Rattle's ghost material exists for formal proofs and is not executed as part of the program. A Mikasa ghost expression runs to supply its contracts, but is hidden from the body. The optional <a href="#verify"><code>mikasa verify</code></a> checks a separate, limited set of static integer obligations. It does not prove these postconditions, the entire program, or that all callers meet their requirements.</p>
+<p>Use the ordinary Astra VM or the Rust-transpiled path. Specialized Astra modes are listed in <a href="#compatibility">backend compatibility</a>.</p>
 <h2 id="old-field">Compare a mutable field before and after</h2>
 <p>Use a field snapshot when a function changes a score, account balance, or other scalar field and you want to verify the exact change.</p>
 <pre><code data-lang="mikasa">struct Account { balance: int }

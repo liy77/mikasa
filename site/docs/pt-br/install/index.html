@@ -56,6 +56,12 @@ cargo build --locked --release -p mikasa -p astra-vm -p mikasa-lsp</code></pre>
 <pre><code data-lang="shell">cargo install --locked --path . --bin mikasa
 cargo install --locked --path crates/astra-vm --bin astra
 cargo install --locked --path crates/mikasa-lsp --bin mikasa-lsp</code></pre>
+<h2 id="contract-tools">Compilação para os exemplos de contratos</h2>
+<p>A versão <code>v0.26.6</code> antecede <code>requires</code>, <code>ensures</code> e <code>ghost</code>. Num checkout novo, compile a revisão fixada abaixo ou uma revisão mais recente que inclua o suporte, em vez de usar o binário antigo.</p>
+<pre><code data-lang="shell">git checkout ed694ebcf24d6b0d74ca4fb19953e396e0eca8c3
+git submodule update --init --recursive
+cargo build --locked --release -p mikasa -p astra-vm</code></pre>
+<p>Use os executáveis em <code>target/release</code> deste checkout; no Windows, selecione <code>.exe</code>. Se usar o PATH, use <code>mikasa --version</code> e confirme a origem dos dois executáveis (no PowerShell, <code>Get-Command mikasa,astra -All</code>). Os exemplos novos do guia podem ser copiados para um projeto separado.</p>
 <h2 id="first-program">Execute o primeiro programa</h2><p>Crie um projeto, substitua main.mika pelo exemplo e execute com Astra. A saída esperada é 42.</p><pre><code data-lang="shell">mkdir hello-mikasa
 cd hello-mikasa
 mikasa init</code></pre>

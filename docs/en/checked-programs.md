@@ -4,41 +4,83 @@
 
 Make input assumptions, state changes and safety checks visible in the code.
 
-## Start here
+## Use a compiler that supports contracts
 
-Read the function contract first, then try a state invariant and the static checker. Use a current build from main; older releases may not contain these features. Run these commands from the repository root after installing the [Mikasa and Astra tools](INSTALL.md).
-
-```sh
-astra run examples/mikasa/contracts.mika
-mikasa run examples/mikasa/contracts.mika
-```
-
-Both runs print `12`. With Cargo on your PATH, `mikasa run` exercises the Rust-transpiled path; `mikasa vm run` explicitly selects the VM.
+The release `v0.26.6` predates this syntax. Build `mikasa` and `astra` from the [source instructions for contracts](INSTALL.md). From a repository checkout containing the examples, run the commands below with the new binaries. If you built a pinned earlier toolchain checkout, copy the snippets here into separate `.mika` files first. A different installed binary can still be ahead of the new one on PATH.
 
 ## Function contracts: requires, ensures and ghost
 
-Use `requires` for assumptions a caller must satisfy, `ensures` for guarantees on every normal return (including early returns), and `ghost` to name values used only by other contract clauses. They are runtime checks, including in release builds.
+A contract puts a function's input requirements and promises beside its signature. Mikasa checks these rules while the program runs, including in release builds. If a rule fails, the call fails rather than returning a normal result.
+
+### Follow the call, in order
+
+1. **Before the body** `requires { score >= 0 && earned >= 0 }` checks the inputs. If it is false, the body never starts. In this example, the next clause computes the helper `expected`.
+2. **In the body** The usual function code runs. It can read its arguments, not a ghost helper. Either an early `return` or the final return supplies the candidate result.
+3. **Before returning to the caller** `ensures { result == expected }` checks the candidate value on every normal return. A failure stops the call. Any output or other side effects already produced by the body are not undone.
+
+### What ghost actually does
+
+`ghost { expected = score + earned }` names an immutable value for later contract clauses. It is computed once per call as an entry check; it is not a variable in the body or at the call site. Put it after the preconditions that make its calculation valid and before clauses that use it. In the example it names the expected score without making the implementation depend on the contract.
+
+Use curly braces as shown on synchronous, non-generic free functions with named parameters. `requires` and `ensures` take boolean expressions. Contract expressions use a limited set of pure scalar operators: they cannot call arbitrary helpers, print, do I/O or mutate state. Inside a postcondition `result` names the returned value; `old(parameter)` reads the entry snapshot, and a bare scalar parameter also denotes its entry value. The body cannot expose its locals to a clause. Integer arithmetic in a contract (including `ghost`) still checks overflow in release mode.
+
+### Try a passing call and two failures
 
 ```mika
-func int credit(balance: int, amount: int)
-    requires { balance >= 0 && amount >= 0 }
-    ghost { before = balance }
-    ensures { result >= before && result - old(balance) == amount }
+func int add_points(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
 {
-    if amount == 0 { return balance }
-    return balance + amount
+    println("body entered")
+    if earned == 0 { return score }
+    return score + earned
 }
 
 func main() {
-    println("{}", credit(7, 5))
+    println("{}", add_points(7, 5))
+    println("{}", add_points(7, 0))
 }
 ```
 
-[View source: contracts.mika](../../examples/mikasa/contracts.mika)
+[See the full source file: contracts-score.mika](../../examples/mikasa/contracts-score.mika)
 
-`result` is the return value. In a contract, bare scalar arguments and `old(parameter)` refer to entry values; use `old` in `ensures`. The body cannot see ghost bindings, and contracts cannot see body locals. A failed precondition prevents the body from running. A failed postcondition stops the call after the body and does **not** undo its effects.
+```sh
+astra run examples/mikasa/contracts-score.mika
+mikasa run --release examples/mikasa/contracts-score.mika
+```
 
-Use this for synchronous, non-generic free functions with named parameters and pure scalar expressions (integers, floats and booleans). Arbitrary calls, I/O and mutation are not allowed inside clauses. Integer operations in contracts reject overflow even in optimized builds. These semantics were inspired by the [Rattle contracts guide](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts); Mikasa does not invoke AnTT or prove these clauses.
+`add_points(7, 5)` prints `body entered` and returns `12`. `add_points(7, 0)` returns early with `7`; the postcondition still runs.
+
+In a disposable copy, replace the first call with `add_points(7, -1)` and rerun it. The diagnostic says `requires` failed; this time there is no `body entered` and no score is returned.
+
+```mika
+func int add_points_with_bug(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
+{
+    println("body entered")
+    return score + earned - 1
+}
+
+func main() {
+    println("{}", add_points_with_bug(7, 5))
+}
+```
+
+[See the full source file: contracts-score-bug.mika](../../examples/mikasa/contracts-score-bug.mika)
+
+```sh
+astra run examples/mikasa/contracts-score-bug.mika
+mikasa run --release examples/mikasa/contracts-score-bug.mika
+```
+
+In the separate example below, a deliberate `- 1` makes the body produce `11` when the contract expects `12`. You see `body entered` before the `ensures` error. The caller does not receive `11`, and the body's earlier output is not rolled back.
+
+This feature takes inspiration from [Rattle](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts). Rattle's ghost material exists for formal proofs and is not executed as part of the program. A Mikasa ghost expression runs to supply its contracts, but is hidden from the body. The optional [`mikasa verify`](mikasa-verify.md) checks a separate, limited set of static integer obligations. It does not prove these postconditions, the entire program, or that all callers meet their requirements.
+
+Use the ordinary Astra VM or the Rust-transpiled path. Specialized Astra modes are listed in [backend compatibility](#backend-and-ast-compatibility).
 
 ## Compare a mutable field before and after
 

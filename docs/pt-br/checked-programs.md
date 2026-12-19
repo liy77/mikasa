@@ -4,41 +4,83 @@
 
 Deixe explícitas as condições de entrada, as mudanças de estado e as verificações do código.
 
-## Por onde começar
+## Use um compilador que entenda contratos
 
-Comece pelos contratos de função. Depois, experimente invariantes de tipos e o verificador estático. Use uma compilação recente da `main`; versões mais antigas podem não ter esses recursos. Depois de [instalar o Mikasa e o Astra](INSTALL.md), rode os comandos na raiz do repositório.
-
-```sh
-astra run examples/mikasa/contracts.mika
-mikasa run examples/mikasa/contracts.mika
-```
-
-As duas execuções imprimem `12`. Com o Cargo no PATH, `mikasa run` transpila para Rust; para escolher explicitamente a VM, use `mikasa vm run`.
+A versão `v0.26.6` é anterior a essa sintaxe. Compile `mikasa` e `astra` seguindo as [instruções de build para contratos](INSTALL.md). Num checkout que tenha os exemplos, rode os comandos abaixo com os executáveis novos. Se você compilou numa revisão fixada anterior aos exemplos, copie os trechos daqui para arquivos `.mika` separados. Confira se o PATH não está puxando outro executável já instalado.
 
 ## Contratos de função: requires, ensures e ghost
 
-Use `requires` para dizer o que quem chama a função precisa garantir, `ensures` para declarar o que vale após cada retorno normal (mesmo um retorno antecipado) e `ghost` para dar nome a valores usados só nos contratos. São verificações em tempo de execução, inclusive em modo release.
+Um contrato põe as condições de entrada e as promessas da função ao lado da assinatura. O Mikasa confere essas regras enquanto o programa roda, inclusive no modo release. Se uma delas falhar, a chamada falha em vez de retornar um valor normalmente.
+
+### Acompanhe a ordem da chamada
+
+1. **Antes do corpo** `requires { score >= 0 && earned >= 0 }` confere a entrada. Se for falso, o corpo nem começa. Neste exemplo, a cláusula seguinte calcula o auxiliar `expected`.
+2. **Durante o corpo** Roda o código normal da função. Ele pode ler os argumentos, mas não o auxiliar ghost. Um `return` antecipado ou no fim produz o resultado que será conferido.
+3. **Antes de devolver ao chamador** `ensures { result == expected }` confere o valor em todo retorno normal. Se falhar, a chamada para. Saídas ou outros efeitos que o corpo já produziu não são desfeitos.
+
+### O que ghost faz de verdade
+
+`ghost { expected = score + earned }` dá um nome imutável a um valor usado nas cláusulas seguintes. Ele é calculado uma vez na entrada da chamada, mas não existe como variável no corpo nem no local que chamou a função. Coloque a declaração depois das precondições que tornam o cálculo válido e antes de usá-la em outra cláusula. No exemplo, ela dá um nome ao placar esperado sem tornar a implementação dependente do contrato.
+
+Use a sintaxe com chaves, como nos exemplos, em funções livres, síncronas e não genéricas com parâmetros nomeados. `requires` e `ensures` recebem expressões booleanas. As cláusulas usam um conjunto limitado de operadores escalares puros: não permitem chamadas arbitrárias, impressão, I/O nem mutação. Na pós-condição, `result` é o valor retornado; `old(parâmetro)` lê a cópia da entrada, que também é o significado de um parâmetro escalar lido direto no contrato. As cláusulas não veem variáveis locais do corpo. A aritmética inteira do contrato (inclusive em `ghost`) detecta overflow até em release.
+
+### Experimente uma chamada válida e duas falhas
 
 ```mika
-func int credit(balance: int, amount: int)
-    requires { balance >= 0 && amount >= 0 }
-    ghost { before = balance }
-    ensures { result >= before && result - old(balance) == amount }
+func int add_points(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
 {
-    if amount == 0 { return balance }
-    return balance + amount
+    println("body entered")
+    if earned == 0 { return score }
+    return score + earned
 }
 
 func main() {
-    println("{}", credit(7, 5))
+    println("{}", add_points(7, 5))
+    println("{}", add_points(7, 0))
 }
 ```
 
-[Veja o código-fonte: contracts.mika](../../examples/mikasa/contracts.mika)
+[Veja o arquivo completo: contracts-score.mika](../../examples/mikasa/contracts-score.mika)
 
-`result` é o valor retornado. Nos contratos, parâmetros escalares usados pelo próprio nome e `old(parâmetro)` representam o valor de entrada; use `old` em `ensures`. O corpo não enxerga nomes `ghost` e o contrato não enxerga as variáveis locais do corpo. Se a precondição falhar, o corpo não roda. Se a pós-condição falhar, a execução para **sem desfazer** efeitos já produzidos.
+```sh
+astra run examples/mikasa/contracts-score.mika
+mikasa run --release examples/mikasa/contracts-score.mika
+```
 
-Use em funções livres, síncronas e não genéricas, com parâmetros nomeados e expressões escalares puras (inteiros, floats e booleanos). As cláusulas não podem fazer chamadas arbitrárias, I/O ou mutações. Operações inteiras no contrato rejeitam overflow até em modo otimizado. A ideia vem do [guia do Rattle](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts), mas o Mikasa não usa o AnTT nem prova essas cláusulas.
+`add_points(7, 5)` imprime `body entered` e retorna `12`. `add_points(7, 0)` retorna `7` antes do fim da função; mesmo assim, a pós-condição é conferida.
+
+Numa cópia descartável, troque a primeira chamada por `add_points(7, -1)` e rode de novo. O diagnóstico indica falha em `requires`. Dessa vez não aparece `body entered` e nenhum placar é devolvido.
+
+```mika
+func int add_points_with_bug(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
+{
+    println("body entered")
+    return score + earned - 1
+}
+
+func main() {
+    println("{}", add_points_with_bug(7, 5))
+}
+```
+
+[Veja o arquivo completo: contracts-score-bug.mika](../../examples/mikasa/contracts-score-bug.mika)
+
+```sh
+astra run examples/mikasa/contracts-score-bug.mika
+mikasa run --release examples/mikasa/contracts-score-bug.mika
+```
+
+No exemplo separado abaixo, um `- 1` colocado de propósito faz o corpo calcular `11` quando o contrato espera `12`. Você vê `body entered` antes do erro de `ensures`. Quem chamou a função não recebe `11`, e o que o corpo já imprimiu continua na saída.
+
+A ideia veio do [Rattle](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts). No Rattle, o material ghost serve às provas formais e não é executado como parte do programa. No Mikasa, a expressão ghost roda para alimentar os contratos, mas fica fora do alcance do corpo. O [`mikasa verify`](mikasa-verify.md) opcional analisa um conjunto separado e limitado de condições estáticas sobre inteiros. Não prova essas pós-condições, o programa todo nem que todos os chamadores respeitam as precondições.
+
+Use a VM comum do Astra ou o Rust gerado pelo Mikasa. As outras rotas estão listadas em [compatibilidade de backends](#backends-e-compatibilidade-ast).
 
 ## Compare um campo mutável antes e depois
 

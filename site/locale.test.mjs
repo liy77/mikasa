@@ -38,7 +38,8 @@ test('repository references have two languages and keep runnable examples unchan
 
 test('both contracts guides embed the exact runnable source examples', () => {
   const originals = [
-    'examples/mikasa/contracts.mika',
+    'examples/mikasa/contracts-score.mika',
+    'examples/mikasa/contracts-score-bug.mika',
     'examples/mikasa/contracts-old-field.mika',
     'examples/mikasa/type_invariants.mika',
     'examples/mikasa/verify_damage.mika',
@@ -46,6 +47,10 @@ test('both contracts guides embed the exact runnable source examples', () => {
   ].map(path => read(new URL('../' + path, import.meta.url)).replaceAll('\r\n', '\n').trimEnd());
   for (const locale of ['', 'pt-br/']) {
     const page = read(new URL(locale + 'contracts/index.html', docs));
+    const flow = page.match(/<ol class="contract-flow" data-contract-flow>([\s\S]*?)<\/ol>/);
+    assert.ok(flow, locale + ' static contract flow');
+    assert.equal((flow[1].match(/<li>/g) || []).length, 3, locale + ' contract flow has three stages');
+    assert.doesNotMatch(flow[1], /\bhidden\b/, locale + ' content must work without animation');
     const examples = [...page.matchAll(/<code data-lang="mikasa">([\s\S]*?)<\/code>/g)]
       .map(m => m[1].replaceAll('\r\n', '\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
     assert.deepEqual(examples, originals, locale + ' code examples');
