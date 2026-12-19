@@ -242,3 +242,94 @@ fn jit_guard_rejects_foreign_or_effectful_code_before_grant_use() {
     assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
     no_request(&wanted);
 }
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+fn hosted_aot(file: &Path, allow: Option<&str>) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mikasa"));
+    cmd.arg("aot-guarded").env("PATH", "");
+    #[cfg(windows)]
+    cmd.arg("--wsl");
+    if let Some(origin) = allow {
+        cmd.args(["--allow-http-origin", origin]);
+    }
+    cmd.arg(file).output().unwrap()
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+#[test]
+#[cfg_attr(windows, ignore = "requires Ubuntu WSL")]
+fn hosted_elf_preserves_multiline_text_nul_and_full_one_mebibyte_without_rustc() {
+    let fixture = Fixture::new();
+    let wanted = listener();
+    let other = listener();
+    let allowed = origin(&wanted);
+    let path = fixture.write(&source(&allowed, 1_048_576).replace(", 500, ", ", 4000, "));
+    assert_eq!(stdout(hosted_aot(&path, None)).trim(), "http_denied");
+    assert_eq!(
+        stdout(hosted_aot(&path, Some(&origin(&other)))).trim(),
+        "http_denied"
+    );
+    no_request(&wanted);
+    no_request(&other);
+    let small = "café\nzero\0tail".as_bytes().to_vec();
+    let mut full = vec![b'x'; 1_048_576];
+    *full.last_mut().unwrap() = b'Z';
+    let data = [small.clone(), full.clone()];
+    let responder = thread::spawn(move || {
+        for body in data {
+            let mut s = accept(&wanted);
+            let mut header = Vec::new();
+            let mut byte = [0];
+            while !header.ends_with(b"\r\n\r\n") {
+                s.read_exact(&mut byte).unwrap();
+                header.push(byte[0]);
+                assert!(header.len() < 4_096);
+            }
+            assert!(header.starts_with(b"GET /fixture HTTP/1.1\r\n"));
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            s.write_all(header.as_bytes()).unwrap();
+            s.write_all(&body).unwrap();
+        }
+    });
+    for expected in [small, full] {
+        let data = stdout(hosted_aot(&path, Some(&allowed))).into_bytes();
+        assert!(data.starts_with(b"200 "));
+        assert_eq!(data.last(), Some(&b'\n'));
+        assert_eq!(&data[4..data.len() - 1], expected);
+    }
+    no_request(&other);
+    responder.join().unwrap();
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+#[test]
+#[cfg_attr(windows, ignore = "requires Ubuntu WSL")]
+fn hosted_aot_rejects_external_import_before_starting_elf_or_request() {
+    let fixture = Fixture::new();
+    let wanted = listener();
+    let url = origin(&wanted);
+    let source = source(&url, 6).replacen(
+        "func main() {",
+        "import { run } from mika\nfunc main() {",
+        1,
+    );
+    let file = fixture.write(&source);
+    let result = hosted_aot(&file, Some(&url));
+    assert!(
+        !result.status.success() && result.stdout.is_empty(),
+        "{result:?}"
+    );
+    no_request(&wanted);
+}

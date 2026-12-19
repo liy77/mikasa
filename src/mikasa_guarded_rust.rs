@@ -19,6 +19,18 @@ use std::{
 const MAX_SOURCE: u64 = 16 * 1024;
 const MAX_WIRE: usize = 1_048_576;
 const READY: &[u8; 8] = b"MIKAHTTP";
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+#[path = "mikasa_guarded_aot.rs"]
+mod aot;
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+pub(crate) use aot::run as run_aot;
+
 const SHAPE: &str = "expected one main matching get_text(literal_url, literal_timeout, literal_bytes) with one println in each Ok/Err arm";
 type Error = &'static str;
 type Result<T> = std::result::Result<T, Error>;
@@ -415,14 +427,18 @@ fn execute(file: &Path, origin: Option<&str>, ip: Option<IpAddr>) -> Result<()> 
     if !compile.success() {
         return Err("rustc could not compile the guarded Rust program");
     }
-    let mut child = Command::new(&binary)
-        .env_clear()
-        .current_dir(&temp.0)
+    let mut child = Command::new(&binary);
+    child.current_dir(&temp.0).env_clear();
+    run_broker(&mut child, &plan, grant.as_ref())
+}
+
+fn run_broker(command: &mut Command, plan: &Plan, grant: Option<&HttpGrant>) -> Result<()> {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|_| "could not start the generated Rust program")?;
-    let protocol = (|| -> Result<()> {
+        .map_err(|_| "could not start the generated guarded program")?;
+    let protocol = (|| -> Result<Vec<u8>> {
         let mut ready = [0; 8];
         let stdout = child.stdout.as_mut().ok_or("missing guarded output pipe")?;
         stdout
@@ -431,7 +447,7 @@ fn execute(file: &Path, origin: Option<&str>, ip: Option<IpAddr>) -> Result<()> 
         if &ready != READY {
             return Err("unexpected guarded request marker");
         }
-        let output = match &grant {
+        let output = match grant {
             Some(grant) => grant.get_text(&plan.url, plan.timeout_ms, plan.max_bytes),
             None => Err("http_denied"),
         };
@@ -452,21 +468,21 @@ fn execute(file: &Path, origin: Option<&str>, ip: Option<IpAddr>) -> Result<()> 
         if text.len() >= MAX_WIRE + 2048 {
             return Err("generated output exceeded guarded limit");
         }
-        std::io::stdout()
-            .write_all(&text)
-            .map_err(|_| "guarded program output could not be written")
+        Ok(text)
     })();
     if protocol.is_err() {
         let _ = child.kill();
     }
     let status = child
         .wait()
-        .map_err(|_| "could not wait for the generated Rust program")?;
-    protocol?;
+        .map_err(|_| "could not wait for the generated guarded program")?;
+    let output = protocol?;
     if !status.success() {
-        return Err("generated Rust program failed");
+        return Err("generated guarded program failed");
     }
-    Ok(())
+    std::io::stdout()
+        .write_all(&output)
+        .map_err(|_| "guarded program output could not be written")
 }
 
 fn write_wire(sink: &mut impl Write, header: [u8; 3], text: &str) -> Result<()> {
@@ -502,6 +518,7 @@ impl Drop for Scratch {
                 .join(format!("guarded{}", std::env::consts::EXE_SUFFIX)),
         );
         let _ = fs::remove_file(self.0.join("guarded.pdb"));
+        let _ = fs::remove_file(self.0.join("guarded-guest.elf"));
         let _ = fs::remove_dir(&self.0);
     }
 }

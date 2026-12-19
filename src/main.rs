@@ -133,6 +133,15 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("allow-http-origin").long("allow-http-origin").value_name("ORIGIN"))
             .arg(Arg::new("http-connect-ip").long("http-connect-ip").value_name("IP")
                 .requires("allow-http-origin").value_parser(clap::value_parser!(std::net::IpAddr))))
+        .subcommand(ClapCommand::new("aot-guarded")
+            .about("Run the guarded HTTP expression subset in a freestanding hosted Linux x86-64 ELF")
+            .arg(Arg::new("wsl").long("wsl").action(clap::ArgAction::SetTrue)
+                .help("Explicitly launch the ELF under Ubuntu WSL on Windows x86-64"))
+            .arg(Arg::new("input").required(true).value_name("FILE")
+                .value_parser(clap::value_parser!(path::PathBuf)))
+            .arg(Arg::new("allow-http-origin").long("allow-http-origin").value_name("ORIGIN"))
+            .arg(Arg::new("http-connect-ip").long("http-connect-ip").value_name("IP")
+                .requires("allow-http-origin").value_parser(clap::value_parser!(std::net::IpAddr))))
         .subcommand(ClapCommand::new("config")
             .about("Show the current project settings")
             .subcommand(ClapCommand::new("init")
@@ -952,6 +961,29 @@ async fn main() {
             {
                 let _ = args;
                 eprintln!("mikasa jit-guarded: this binary was built without JIT support");
+                std::process::exit(1);
+            }
+        }
+        Some(("aot-guarded", args)) => {
+            #[cfg(all(
+                any(target_os = "linux", target_os = "windows"),
+                target_arch = "x86_64"
+            ))]
+            std::process::exit(mikasa_guarded_rust::run_aot(
+                args.get_one::<path::PathBuf>("input")
+                    .expect("required by clap")
+                    .clone(),
+                args.get_one::<String>("allow-http-origin").cloned(),
+                args.get_one::<std::net::IpAddr>("http-connect-ip").copied(),
+                args.get_flag("wsl"),
+            ));
+            #[cfg(not(all(
+                any(target_os = "linux", target_os = "windows"),
+                target_arch = "x86_64"
+            )))]
+            {
+                let _ = args;
+                eprintln!("mikasa aot-guarded: hosted AOT requires Linux x86-64 or explicit --wsl on Windows x86-64");
                 std::process::exit(1);
             }
         }
