@@ -36,3 +36,24 @@ if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") 
     });
   }
 }
+
+// The accent travels once through the already-visible contract steps.
+// Skip this optional enhancement when observers are unavailable or motion is reduced.
+if (typeof IntersectionObserver === "function" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+  const flows = document.querySelectorAll("[data-contract-flow]");
+  if (flows.length) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        target.parentElement.setAttribute("data-animated", "");
+        observer.unobserve(target);
+      }
+    }, { threshold: 0.3 });
+
+    for (const flow of flows) {
+      if (flow.firstElementChild) observer.observe(flow.firstElementChild);
+    }
+  }
+}

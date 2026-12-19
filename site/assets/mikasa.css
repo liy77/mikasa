@@ -725,3 +725,75 @@ code[data-lang] .tok-operator { color: var(--code-operator); }
   .theme-toggle, .copy-button, .button { border-color: ButtonText; }
   .docs-sidebar a[aria-current] { border-inline-start-color: LinkText; }
 }
+
+
+/* Contract order remains visible and meaningful without animation or JavaScript. */
+.prose .contract-flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding-inline-start: 0;
+}
+
+.contract-flow > li {
+  position: relative;
+  min-inline-size: 0;
+  padding: 0.8rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--surface);
+  list-style-position: inside;
+  overflow-wrap: anywhere;
+}
+
+.prose .contract-flow > li + li { margin-block-start: 0; }
+.contract-flow > li::marker { color: var(--accent-strong); font-weight: 700; }
+
+@media (max-width: 47rem) {
+  .prose .contract-flow { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Decorative motion is opt-in through the system setting. Neither labels nor
+   controls start hidden. Transforming decorations keeps the layout stable. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero .scarlet-dash {
+    transform-origin: left center;
+    animation: mikasa-dash-in 440ms cubic-bezier(0.2, 0.65, 0.3, 1) 1;
+  }
+
+  .hero .sample-mast img {
+    animation: mikasa-bird-settle 760ms cubic-bezier(0.2, 0.65, 0.3, 1) 1;
+  }
+
+  .contract-flow[data-animated] > li::after {
+    content: "";
+    position: absolute;
+    inset: 0.23rem 0.5rem auto;
+    block-size: 2px;
+    background: var(--accent);
+    border-radius: 100vw;
+    pointer-events: none;
+    transform-origin: left center;
+    animation: mikasa-step-highlight 600ms ease-out var(--contract-step-delay, 0ms) 1 both;
+  }
+
+  .contract-flow[data-animated] > li:nth-child(2) { --contract-step-delay: 220ms; }
+  .contract-flow[data-animated] > li:nth-child(3) { --contract-step-delay: 440ms; }
+}
+
+@keyframes mikasa-dash-in {
+  from { transform: scaleX(0.28); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes mikasa-bird-settle {
+  from { transform: translateY(5px) rotate(-2deg); }
+  72% { transform: translateY(-2px) rotate(0.7deg); }
+  to { transform: none; }
+}
+
+@keyframes mikasa-step-highlight {
+  from { transform: scaleX(0); opacity: 0; }
+  45% { transform: scaleX(1); opacity: 0.9; }
+  to { transform: scaleX(1); opacity: 0; }
+}
