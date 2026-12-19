@@ -82,7 +82,7 @@ impl PartialEq for Value {
                     payload: p2,
                 },
             ) => t1 == t2 && v1 == v2 && p1 == p2,
-            // Closures are never equal.
+            // Closures and opaque PQC handles never compare equal.
             _ => false,
         }
     }

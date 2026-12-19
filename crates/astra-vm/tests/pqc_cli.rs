@@ -89,18 +89,20 @@ func main() {
         "{}",
         String::from_utf8_lossy(&got.stderr)
     );
-    // Deliberately never log, assert_debug, or snapshot derived bytes.
-    assert_eq!(
-        String::from_utf8(got.stdout).unwrap().replace("\r\n", "\n"),
-        concat!(
-            "1184 1088 32\n",
-            "true true\n",
-            "<pqc::PrivateKey: opaque> <pqc::SharedSecret: opaque> 0 0\n",
-            "pqc_invalid_public_key\n",
-            "pqc_invalid_public_key\n",
-            "pqc_invalid_ciphertext\n",
-            "pqc_invalid_context\n",
-        )
+    // Never echo actual stdout if handle redaction regresses.
+    let expected = concat!(
+        "1184 1088 32\n",
+        "true true\n",
+        "<pqc::PrivateKey: opaque> <pqc::SharedSecret: opaque> 0 0\n",
+        "pqc_invalid_public_key\n",
+        "pqc_invalid_public_key\n",
+        "pqc_invalid_ciphertext\n",
+        "pqc_invalid_context\n",
+    );
+    let output = std::str::from_utf8(&got.stdout).expect("valid UTF-8 test output");
+    assert!(
+        output.replace("\r\n", "\n") == expected,
+        "PQC roundtrip, error, or opaque display markers differed"
     );
 }
 
