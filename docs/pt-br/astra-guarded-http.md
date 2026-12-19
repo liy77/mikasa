@@ -86,4 +86,16 @@ mikasa jit-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/gua
 
 A fonte conferida é traduzida em Wasm e compilada em código de máquina por Wasmtime/Cranelift. O programa gerado faz uma requisição autorizada e escolhe os trechos de saída de acordo com o resultado. O código gerado só recebe a operação limitada e saída com limite; não acessa rede diretamente, processos, bibliotecas arbitrárias ou WASI. O processo host fica com a autorização, preserva o prazo, o limite de bytes e a origem dos perfis VM e Rust. Não usa interpretador, Cargo ou compilador Rust. Sem o recurso JIT, o binário recusa esse comando, sem fallback.
 
+## Perfil AOT nativo hospedado explícito
+
+No Linux x86-64, o mesmo código fechado pode rodar em um ELF gerado pelo emissor direto do Astra:
+
+```sh
+mikasa aot-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
+```
+
+No Windows x86-64, acrescente `--wsl` para iniciar o **ELF Linux** no Ubuntu WSL instalado. O perfil não emite nem executa um PE do Windows, e não faz fallback se o alvo ou o WSL não estiver disponível.
+
+O ELF temporário se comunica por um pipe; não é um executável HTTP independente. Ele não tem autorização, URL, chamadas de rede, runtime Rust ou Wasmtime. O processo Mikasa que o lança faz a requisição autorizada. O ELF recebe o status e o corpo UTF-8 em um buffer verificado de até 1 MiB e executa o ramo correspondente. Preserva quebras de linha e bytes NUL.
+
 Não substitua os perfis explícitos por `mikasa run` comum, `mikasa jit` sem autorização, AOT independente ou artefatos de ownership.
