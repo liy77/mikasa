@@ -1,0 +1,52 @@
+import { int_at, bool_at, kind_at } from hosted_json
+
+func main() {
+    match int_at("{\"a/b\":[35,null]}", "/a~1b/0") {
+        Ok(n) => { println("guest computed {}", n * 2 + 1) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match bool_at("{\"flag\":true}", "/flag") {
+        Ok(value) => {
+            if value { println("guest branch true") } else { println("bad false") }
+        },
+        Err(e) => { println("bad {}", e) },
+    }
+    match kind_at("{\"value\":null}", "/value") {
+        Ok(kind) => { println("null kind {}", kind) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match int_at("{\"a\":1}", "/missing") {
+        Ok(n) => { println("bad {}", n) },
+        Err(e) => { println("absent {}", e) },
+    }
+    match int_at("{\"a\":null}", "/a") {
+        Ok(n) => { println("bad {}", n) },
+        Err(e) => { println("type {}", e) },
+    }
+    match int_at("{malformed}", "") {
+        Ok(n) => { println("bad {}", n) },
+        Err(e) => { println("input {}", e) },
+    }
+    match int_at("[1]", "/01") {
+        Ok(n) => { println("bad {}", n) },
+        Err(e) => { println("index {}", e) },
+    }
+    match int_at("{}", "/~2") {
+        Ok(n) => { println("bad {}", n) },
+        Err(e) => { println("pointer {}", e) },
+    }
+    match int_at("9223372036854775808", "") {
+        Ok(n) => { println("bad {}", n) },
+        Err(e) => { println("range {}", e) },
+    }
+    match int_at("-9223372036854775808", "") {
+        Ok(n) => { println("i64 min {}", n) },
+        Err(e) => { println("bad {}", e) },
+    }
+    if false {
+        match kind_at("[]", "") {
+            Ok(kind) => { println("bad {}", kind) },
+            Err(e) => { println("bad {}", e) },
+        }
+    }
+}

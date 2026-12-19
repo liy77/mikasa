@@ -7,6 +7,7 @@ pub mod env;
 pub mod error;
 mod generics;
 pub mod guarded_http;
+pub mod hosted_json;
 pub mod interp;
 pub mod intrinsics;
 #[cfg(feature = "jit")]

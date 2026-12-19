@@ -98,6 +98,17 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Execute a checked JSON profile as Linux machine code with a typed broker.
+    NativeHostedJson {
+        /// Explicit .mika source with named imports from hosted_json.
+        file: PathBuf,
+        /// On Windows x64, explicitly run the generated ELF in Ubuntu WSL.
+        #[arg(long)]
+        wsl: bool,
+        /// Report the machine-code route and number of broker calls on stderr.
+        #[arg(long)]
+        trace: bool,
+    },
     /// Run explicit .mika source without legacy host network or process calls.
     #[command(display_order = 12)]
     RunGuarded {
@@ -416,6 +427,15 @@ fn main() -> ExitCode {
         Cmd::Fd(args) => args.run(),
         Cmd::Du(args) => args.run(),
         Cmd::Jq(args) => args.run(),
+        Cmd::NativeHostedJson { file, wsl, trace } => {
+            match astra_vm::hosted_json::run(&file, wsl, trace) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    terminal::error("astra native-hosted-json", error);
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Cmd::Run { file, args, owned } => with_entry(file, |file| {
             astra_vm::script_args::set(args);
             run(file, None, owned, None)
