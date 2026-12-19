@@ -132,7 +132,14 @@ pub(crate) fn dispatch(name: &str, args: &[Value], span: Span) -> Result<Value, 
             )
         }
         ("derive_key_bytes", [Pqc(Secret(secret)), Str(context)]) => {
-            result(provider::derive_key_bytes(secret, context), bytes)
+            result(provider::derive_key_bytes(secret, context), |derived| {
+                // The final VM vector is caller-managed; wipe the intermediate
+                // provider output buffer used to marshal it.
+                let derived = zeroize::Zeroizing::new(derived);
+                Vector(Rc::new(RefCell::new(
+                    derived.iter().copied().map(Value::Int).collect(),
+                )))
+            })
         }
         _ => {
             return Err(RuntimeError::new(

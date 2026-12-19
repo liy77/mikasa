@@ -386,6 +386,10 @@ fn run_vm(sub: &str, p: &path::Path, output: Option<&path::Path>, args: Vec<Stri
                 return 1;
             }
         };
+        if let Err(error) = astra_vm::bytecode::check_portable_imports(&resolved.program.items) {
+            eprintln!("mikasa vm build: {error}");
+            return 1;
+        }
         // Compile each imported `.rs` to wasm and embed it in the `.loy`.
         let mut modules = resolved.wasm_modules.clone();
         for imp in &resolved.rs_imports {

@@ -22,7 +22,7 @@ toml = { version = "1.1.2", default-features = false, features = ["std", "serde"
 bincode = "1"
 sha2 = "0.10"
 hmac = "0.12"
-aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips"] }
+aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm"] }
 zeroize = "=1.9.0"
 miniz_oxide = "=0.8.9"
 ureq = "2"

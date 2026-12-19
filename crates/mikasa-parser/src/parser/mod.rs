@@ -5633,7 +5633,10 @@ impl Parser {
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
             "crypto" => &["sha2@0.10", "hmac@0.12"],
-            "pqc" => &["aws-lc-rs@!=1.17.0+non-fips", "zeroize@=1.9.0"],
+            "pqc" => &[
+                "aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm",
+                "zeroize@=1.9.0",
+            ],
             "zlib_bytes" => &["miniz_oxide@=0.8.9"],
             _ => &[],
         }

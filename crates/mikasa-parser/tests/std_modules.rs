@@ -254,7 +254,10 @@ fn pqc_generates_a_separate_provider_crate_with_minimal_features() {
         .contains("pub fn derive_key_bytes("));
     assert_eq!(
         Parser::std_module_crate_dependencies("pqc"),
-        &["aws-lc-rs@!=1.17.0+non-fips", "zeroize@=1.9.0"]
+        &[
+            "aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm",
+            "zeroize@=1.9.0"
+        ]
     );
     assert!(output.main_deps.is_empty(), "{:?}", output.main_deps);
 }
