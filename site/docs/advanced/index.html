@@ -62,21 +62,56 @@
       <p class="eyebrow">Language</p>
       <h1>Advanced Mikasa</h1>
       <p class="lead">When should cleanup live in a block, and when should it belong to a type? Start with the behavior you need, then choose a backend that implements it.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#defer">Defer</a> <a href="#guard">Guard</a> <a href="#drop">Drop</a> <a href="#compile">Compile-time checks</a> <a href="#ownership">Ownership and collections</a> <a href="#result">Result</a> <a href="#more">More to try</a></nav>
-      <h2 id="defer">Schedule work at scope exit with <code>defer</code></h2>
-      <p>A reached declaration registers its block in the current scope. Normal fallthrough, early return, and loop exits run the registered blocks of the scopes being left, newest first. A declaration after an early return never registers.</p>
-      <pre><code data-lang="mikasa">func void demo() {
-    defer { println!("outer") }
-    defer { println!("inner") }
-    println!("working")
-    return
+      <nav class="docs-toc" aria-label="On this page"><a href="#guard">Guard</a> <a href="#defer">Defer</a> <a href="#swift-like">Swift-like syntax</a> <a href="#drop">Drop</a> <a href="#compile">Compile-time checks</a> <a href="#ownership">Ownership and collections</a> <a href="#result">Result</a> <a href="#more">More to try</a></nav>
+
+      <h2 id="guard">Exit early with <code>guard</code></h2>
+      <p>Put the failure cases first so the success path can stay unindented. With <code>guard condition else { … }</code>, a true condition skips the <code>else</code>; a false condition runs it. The <code>else</code> is required and must leave the relevant scope: use <code>return</code> to leave the function, or <code>break</code>/<code>continue</code> when the guard is inside a loop. Unlike an ordinary <code>if</code>, the failure path must not fall through into the next statement. In the ordinary Astra VM, an invalid block may be reported only when that path runs.</p>
+      <p>With <code>guard let Some(name) = value else { return … }</code>, a successful pattern match binds <code>name</code> in the surrounding scope, so the next line can use it. This example writes <code>Some(…)</code> explicitly: do not copy Swift's <code>guard let name = value</code> optional-binding shorthand into Mikasa. See <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/#Early-Exit">Swift's early exit</a> and <a href="https://doc.rust-lang.org/reference/statements.html#let-statements">Rust's <code>let … else</code></a>. The Rust backend lowers the pattern form to <code>let … else</code> and the Boolean form to <code>if !condition</code>; Rust has those building blocks but no standalone <code>guard</code> statement.</p>
+      <h3 id="guard-example">Try a valid quantity and two failures</h3>
+      <p>Run <code>astra run examples/mikasa/guard-and-defer.mika</code> from the checkout, or <code>mikasa run examples/mikasa/guard-and-defer.mika</code> with Cargo available. Use current source-built Mikasa/Astra if your installed SDK does not run the example; see <a href="../install/#source">build from source</a>.</p>
+      <pre tabindex="0" role="region" aria-label="Guard and defer example"><code data-lang="mikasa" id="guard-demo-source">func int quantity_or_error(raw: Option&lt;i64&gt;) {
+    defer { println!("finish request") }
+    defer { println!("record result") }
+    guard let Some(quantity) = raw else {
+        return -1
+    }
+    guard quantity &gt;= 0 else {
+        return -2
+    }
+    defer { println!("release item") }
+    return quantity
 }
 
-demo()</code></pre>
-      <p>The output is <samp>working</samp>, then <samp>inner</samp>, then <samp>outer</samp>. A defer inside a loop body runs when that iteration ends, not just when the entire function finishes. Try <code>astra run examples/mikasa/defer.mika</code> for a trace of nested blocks and early exits.</p>
-      <p>The ordinary VM executes defer blocks; the Rust transpiler lowers them to scope guards. The checked VM (<code>--owned</code>) and native contract do not accept general defer statements. The JIT uses the checked subset, not the ordinary interpreter. When porting between the ordinary VM and generated Rust, avoid relying on a deferred block observing later mutation: the generated Rust uses a move closure, which captures values when the defer is registered. See the <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/defer.mika">complete defer example</a> and <a href="https://github.com/liy77/mikasa/blob/main/crates/mikasa-parser/src/parser/sugar.rs">Rust lowering</a>.</p>
-      <h2 id="guard">Exit early with <code>guard</code></h2>
-      <p>Read <code>guard condition else { return ... }</code> as “continue only if this condition holds.” Keep the ordinary path unindented and handle bad input in the <code>else</code> block. The <a href="../pt-br/#defer">runnable guard and defer example</a> shows that cleanup registered before the guard still runs on the early return.</p>
+func main() {
+    println!("available: {}", quantity_or_error(Some(5)))
+    println!("missing: {}", quantity_or_error(None))
+    println!("negative: {}", quantity_or_error(Some(-3)))
+}</code></pre>
+      <p><code>Some(5)</code> reaches the success path and returns <samp>5</samp>; <code>None</code> returns <samp>-1</samp>; <code>Some(-3)</code> matches the pattern but fails the Boolean guard and returns <samp>-2</samp>. The first two cleanup actions run on all three paths, newest first. Only the success path registers <samp>release item</samp>.</p>
+      <p>Use <code>guard</code> when failure is part of normal control flow and you want to choose the response. Use <a href="../contracts/#functions"><code>requires</code></a> to state a contract that the caller must satisfy before the body starts; a contract failure is not a normal return chosen by the body. The <a href="../libraries/#guarded-http"><code>astra run-guarded</code></a> command is an unrelated VM execution mode for restricted, explicit HTTP access.</p>
+      <h2 id="defer">Run cleanup when a scope ends with <code>defer</code></h2>
+      <p>A reached <code>defer</code> registers its block for the current scope. On normal exit, early return, or a loop exit that leaves that scope, it runs the registered blocks in reverse order. A defer declared after an early return never registers. A defer in a loop body belongs to that iteration. Don't rely on it after a forced process termination.</p>
+      <p><a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/errorhandling/#Specifying-Cleanup-Actions">Swift's <code>defer</code></a> expresses the same scope-exit intent. Rust has no <code>defer</code> statement: a <a href="https://doc.rust-lang.org/reference/destructors.html#drop-scopes">resource or scope guard using <code>Drop</code></a> ties cleanup to a value's lifetime. Mikasa's Rust lowering uses a scope guard with a <code>move</code> closure; don't assume it observes a later reassignment the same way the VM does. Prefer a constant message or an explicit snapshot when the cleanup needs the same value across backends.</p>
+      <p>The examples here use the ordinary Astra VM or generated Rust. General <code>defer</code> is not supported in direct Astra native AOT, checked ownership (<code>--owned</code>), or JIT. Don't infer support for labeled loop exits from the portable <code>return</code> example.</p>
+      <h2 id="swift-like">Other Swift-like conveniences</h2>
+      <h3>Read an optional and use a default: <code>?.</code> and <code>??</code></h3>
+      <p><code>item?.quantity</code> produces an optional field value: an absent <code>item</code> leaves it empty. Use <code>quantity ?? 0</code> to take the value or substitute <code>0</code>. Use these as two statements for scalar fields: the combined <code>item?.quantity ?? 0</code> is not portable to generated Rust. Keep the fallback free of side effects: the Rust route may evaluate it even when a value exists.</p>
+      <pre tabindex="0" role="region" aria-label="Optional chaining example"><code data-lang="mikasa" id="optional-demo-source">struct Item {
+    quantity: i64
+}
+
+func int quantity_or_zero(item: Option&lt;Item&gt;) {
+    quantity = item?.quantity
+    return quantity ?? 0
+}
+
+func main() {
+    println!("available: {}", quantity_or_zero(Some(Item { quantity: 5 })))
+    println!("missing: {}", quantity_or_zero(None))
+}</code></pre>
+      <p>Both ordinary Astra and generated Rust print <samp>available: 5</samp> and <samp>missing: 0</samp> for this example. Swift has <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/optionalchaining/">optional chaining</a> and <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/basicoperators/#Nil-Coalescing-Operator">nil coalescing</a>; Rust uses <a href="https://doc.rust-lang.org/std/option/enum.Option.html"><code>Option::map</code>/<code>and_then</code> and <code>unwrap_or</code>/<code>unwrap_or_else</code></a> instead of those operators.</p>
+      <h3>Observe a property with <code>willSet</code> and <code>didSet</code></h3>
+      <p>On a Mikasa <code>class</code> field with observers, change it through its generated setter. <code>willSet</code> sees <code>newValue</code> before assignment; <code>didSet</code> can read <code>oldValue</code> after the assignment. Try <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/observers.mika"><code>observers.mika</code></a> via the Rust transpiler, not Astra VM. <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/properties/#Property-Observers">Swift has property observer syntax</a>; in Rust, put those hooks in an explicit setter.</p>
       <h2 id="drop">Put cleanup on a resource with <code>Drop</code></h2>
       <p>Use defer for an action specific to one scope. Use Drop when every instance of a type should clean itself up. The checked VM, native compiler and JIT support local scalar-field resources; Rust output uses Rust’s Drop.</p>
       <pre><code data-lang="mikasa">struct Resource { id: i64, ready: bool }

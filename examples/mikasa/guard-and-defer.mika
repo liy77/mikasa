@@ -1,0 +1,18 @@
+func int quantity_or_error(raw: Option<i64>) {
+    defer { println!("finish request") }
+    defer { println!("record result") }
+    guard let Some(quantity) = raw else {
+        return -1
+    }
+    guard quantity >= 0 else {
+        return -2
+    }
+    defer { println!("release item") }
+    return quantity
+}
+
+func main() {
+    println!("available: {}", quantity_or_error(Some(5)))
+    println!("missing: {}", quantity_or_error(None))
+    println!("negative: {}", quantity_or_error(Some(-3)))
+}
