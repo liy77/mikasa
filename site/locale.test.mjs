@@ -67,6 +67,20 @@ test('both standard library guides embed the exact runnable examples', () => {
   }
 });
 
+test('both library guides use the same local ML-KEM example without key output', () => {
+  const sample = read(new URL('../examples/mikasa/ml-kem-768.mika', import.meta.url))
+    .replaceAll('\r\n', '\n').trimEnd();
+  assert.deepEqual([...sample.matchAll(/^\s*(println\(.*\))$/gm)].map(m => m[1]), [
+    'println("ML-KEM-768 exchange complete")',
+  ]);
+  for (const locale of ['', 'pt-br/']) {
+    const page = read(new URL(locale + 'libraries/index.html', docs));
+    const text = [...page.matchAll(/<code data-lang="mikasa">([\s\S]*?)<\/code>/g)]
+      .map(m => m[1].replaceAll('\r\n', '\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
+    assert.ok(text.includes(sample), locale + ' ML-KEM example');
+  }
+});
+
 test('Mikasa examples document the canonical return type before the name', () => {
   const scan = root => {
     for (const entry of readdirSync(root, {withFileTypes: true})) {

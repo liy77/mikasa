@@ -1,0 +1,14 @@
+import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from pqc
+
+func main() {
+    recipient = keygen().unwrap()
+    recipient_public = public_key(&recipient).unwrap()
+    public_wire = export_public_key(&recipient_public).unwrap()
+    sender_key = import_public_key(public_wire).unwrap()
+    outgoing = encapsulate(&sender_key).unwrap()
+    label = "mikasa-local-example"
+    sender_bytes = derive_key_bytes(&outgoing.1, label).unwrap()
+    receiver_secret = decapsulate(&recipient, outgoing.0).unwrap()
+    receiver_bytes = derive_key_bytes(&receiver_secret, label).unwrap()
+    println("ML-KEM-768 exchange complete")
+}

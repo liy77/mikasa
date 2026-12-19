@@ -44,4 +44,5 @@ Installation, language, backends, tooling, and benchmark references.
 
 - [Workflow for AI agents](agent-workflow.md)
 - [Standard library: data, files and HTTP](stdlib-data-io.md)
+- [Post-quantum keys](pqc-quickstart.md)
 - [Classes](classes.md)

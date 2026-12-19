@@ -44,4 +44,5 @@ Guias de instalação, ferramentas, linguagem e backends.
 
 - [Fluxo de trabalho para agentes](agent-workflow.md)
 - [Biblioteca padrão: dados, arquivos e HTTP](stdlib-data-io.md)
+- [Chaves pós-quânticas](pqc-quickstart.md)
 - [Classes](classes.md)
