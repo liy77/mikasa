@@ -318,12 +318,11 @@ fn lower(source: &str) -> Check<(Vec<u8>, Vec<String>)> {
     if error.is_some() {
         return Err(SHAPE);
     }
-    let mut tokens = tokens.into_iter();
     let mut nesting: Vec<u8> = Vec::new();
     let mut blocks = 0;
     let mut count = 0;
     let mut plain = Vec::new();
-    for (mut token, range) in tokens.by_ref() {
+    for (mut token, range) in tokens {
         use TokenKind::*;
         match token.kind {
             Whitespace | Comment | DocComment | Newline | Eof => {}

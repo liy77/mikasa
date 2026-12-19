@@ -83,6 +83,11 @@ fn authority_and_fuel_are_independent_of_source() {
     let temp = Temp::new();
     let file = temp.write(DEMO);
     reject(run(&["jit-pqc"], &file), "JIT PQC not authorized");
+    // Authorization is checked before source lookup, parsing, or provider work.
+    reject(
+        run(&["jit-pqc"], &temp.0.join("not-present.mika")),
+        "JIT PQC not authorized",
+    );
     reject(run(&["jit"], &file), "pqc");
     reject(
         run(&["jit-pqc", "--allow-ml-kem768", "--fuel", "1"], &file),
