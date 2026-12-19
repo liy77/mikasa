@@ -1,5 +1,5 @@
-//! Closed PQC profile compiled to actual Linux x86-64 machine code.
-//! The ELF child receives only byte-sized, typed opaque handles. The
+//! Closed PQC profile compiled to actual Windows or Linux x86-64 machine code.
+//! The generated child receives only byte-sized, typed opaque handles. The
 //! AWS-LC provider, key material and literal pool stay in the trusted host.
 #![forbid(unsafe_code)]
 
@@ -25,7 +25,8 @@ const END_SLOT: u8 = 255;
 const MAX_STEPS: usize = MAX_STMTS * 2 + 1;
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 const PROTOCOL: &str = "hosted native PQC child violated its bounded protocol";
-const TARGET: &str = "hosted native PQC requires Linux x86-64 or explicit --wsl on Windows x64";
+const TARGET: &str =
+    "hosted native PQC requires Windows or Linux x86-64; --wsl selects Linux ELF on Windows";
 const RUNTIME: &str = include_str!("hosted_pqc_adapter.mika");
 
 fn scalar(op: Operand, aliases: &[Option<usize>; MAX_STMTS + 1]) -> Result<String, String> {
@@ -40,7 +41,7 @@ fn scalar(op: Operand, aliases: &[Option<usize>; MAX_STMTS + 1]) -> Result<Strin
     }
 }
 
-fn prepare(plan: &Plan) -> Result<Vec<u8>, String> {
+fn prepare(plan: &Plan, target: native::Target) -> Result<Vec<u8>, String> {
     if plan.steps.is_empty() || plan.steps.len() > MAX_STEPS {
         return Err(PROTOCOL.into());
     }
@@ -66,10 +67,14 @@ fn prepare(plan: &Plan) -> Result<Vec<u8>, String> {
     if !program.errors.is_empty() {
         return Err("hosted native PQC internal emitter produced invalid source".into());
     }
-    let image = native::compile_owned(program, native::Target::LinuxX64)
-        .map_err(|_| "hosted native PQC direct ELF compilation failed".to_owned())?;
-    if !image.starts_with(b"\x7fELF\x02\x01") {
-        return Err("hosted native PQC direct compiler did not emit an ELF64 image".into());
+    let image = native::compile_hosted_stream(program, target)
+        .map_err(|_| "hosted native PQC direct compilation failed".to_owned())?;
+    let expected: &[u8] = match target {
+        native::Target::LinuxX64 => b"\x7fELF\x02\x01",
+        native::Target::WindowsX64 => b"MZ",
+    };
+    if !image.starts_with(expected) {
+        return Err("hosted native PQC direct compiler emitted the wrong image format".into());
     }
     Ok(image)
 }
@@ -149,8 +154,12 @@ impl Scratch {
         Err("could not create unique hosted PQC scratch".into())
     }
 
-    fn write_elf(&self, image: &[u8]) -> Result<PathBuf, String> {
-        let path = self.0.join("guest.elf");
+    fn write_image(&self, image: &[u8], target: native::Target) -> Result<PathBuf, String> {
+        let path = self.0.join(if target == native::Target::WindowsX64 {
+            "guest.exe"
+        } else {
+            "guest.elf"
+        });
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -161,7 +170,7 @@ impl Scratch {
         options
             .open(&path)
             .and_then(|mut file| file.write_all(image))
-            .map_err(|_| "could not write the private hosted PQC ELF")?;
+            .map_err(|_| "could not write the private hosted PQC executable")?;
         Ok(path)
     }
 }
@@ -169,6 +178,7 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.0.join("guest.elf"));
+        let _ = fs::remove_file(self.0.join("guest.exe"));
         let _ = fs::remove_dir(&self.0);
     }
 }
@@ -192,6 +202,11 @@ fn spawn(image: &Path, wsl: bool) -> Result<Child, String> {
     } else {
         let mut cmd = Command::new(image);
         cmd.current_dir(dir);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
         cmd
     };
     cmd.stdin(Stdio::piped())
@@ -200,14 +215,20 @@ fn spawn(image: &Path, wsl: bool) -> Result<Child, String> {
         // stream is forwarded or permitted to fill a pipe.
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "could not launch generated hosted PQC ELF".into())
+        .map_err(|_| "could not launch generated hosted PQC executable".into())
 }
 
-fn execute(plan: Plan, image: &[u8], wsl: bool, trace: bool) -> Result<(), String> {
+fn execute(
+    plan: Plan,
+    image: &[u8],
+    target: native::Target,
+    wsl: bool,
+    trace: bool,
+) -> Result<(), String> {
     let steps = plan.steps.len();
     let scratch = Scratch::new()?;
-    let elf = scratch.write_elf(image)?;
-    let mut child = spawn(&elf, wsl)?;
+    let executable = scratch.write_image(image, target)?;
+    let mut child = spawn(&executable, wsl)?;
     let stop = |child: &mut Child| {
         let _ = child.kill();
         let _ = child.wait();
@@ -218,7 +239,7 @@ fn execute(plan: Plan, image: &[u8], wsl: bool, trace: bool) -> Result<(), Strin
     };
     let (send, receive) = mpsc::sync_channel(1);
     if thread::Builder::new()
-        .name("astra-pqc-elf".into())
+        .name("astra-pqc-native".into())
         .spawn(move || {
             let _ = send.send(broker(plan, incoming, outgoing));
         })
@@ -256,10 +277,14 @@ fn execute(plan: Plan, image: &[u8], wsl: bool, trace: bool) -> Result<(), Strin
         }
         if let (Some(status), Some(lines)) = (status, &output) {
             if !status.success() {
-                return Err("hosted PQC ELF failed without returning output".into());
+                return Err("hosted PQC executable failed without returning output".into());
             }
             if trace {
-                eprintln!("astra native-hosted-pqc: target=linux-x86_64 execution=elf-child broker=pqc-handles-v1 steps={steps}");
+                let route = match target {
+                    native::Target::LinuxX64 => "target=linux-x86_64 execution=elf-child",
+                    native::Target::WindowsX64 => "target=windows-x86_64 execution=pe-child",
+                };
+                eprintln!("astra native-hosted-pqc: {route} broker=pqc-handles-v1 steps={steps}");
             }
             let mut out = io::stdout().lock();
             for line in lines {
@@ -270,7 +295,7 @@ fn execute(plan: Plan, image: &[u8], wsl: bool, trace: bool) -> Result<(), Strin
         thread::sleep(Duration::from_millis(4));
     }
     stop(&mut child);
-    Err("hosted PQC ELF stopped before completing its bounded run".into())
+    Err("hosted PQC executable stopped before completing its bounded run".into())
 }
 
 /// Compile and run only the checked profile. An explicit host authorization
@@ -279,14 +304,18 @@ pub fn run(path: &Path, allow_ml_kem768: bool, wsl: bool, trace: bool) -> Result
     if !allow_ml_kem768 {
         return Err("hosted native PQC not authorized; pass --allow-ml-kem768".into());
     }
-    if !(cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl
-        || cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl)
+    let target = if cfg!(all(target_os = "windows", target_arch = "x86_64")) && !wsl {
+        native::Target::WindowsX64
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl
+        || cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl
     {
+        native::Target::LinuxX64
+    } else {
         return Err(TARGET.into());
-    }
+    };
     let plan = pqc_profile::lower(&pqc_profile::read_source(path)?)?;
-    let image = prepare(&plan)?;
-    execute(plan, &image, wsl, trace)
+    let image = prepare(&plan, target)?;
+    execute(plan, &image, target, wsl, trace)
 }
 
 #[cfg(test)]
@@ -296,7 +325,11 @@ mod tests {
     #[test]
     fn wrong_slot_operand_and_version_stop_before_operations() {
         let sample = include_str!("../../../examples/mikasa/ml-kem-768-jit.mika");
-        let image = prepare(&pqc_profile::lower(sample).unwrap()).unwrap();
+        let image = prepare(
+            &pqc_profile::lower(sample).unwrap(),
+            native::Target::LinuxX64,
+        )
+        .unwrap();
         assert!(image.starts_with(b"\x7fELF\x02\x01"));
         // No literal label or output is shipped to the ELF, much less key bytes.
         assert!(!image.windows(20).any(|p| p == b"mikasa-local-example"));

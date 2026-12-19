@@ -58,7 +58,8 @@ fn reject(output: Output, marker: &str) {
     );
 }
 
-fn backend() -> Option<Vec<&'static str>> {
+#[cfg(windows)]
+fn wsl_backend() -> Option<Vec<&'static str>> {
     #[cfg(windows)]
     {
         let mut wsl = Command::new("wsl.exe");
@@ -79,42 +80,62 @@ fn backend() -> Option<Vec<&'static str>> {
             "--wsl",
         ])
     }
-    #[cfg(not(windows))]
-    Some(vec!["native-hosted-pqc", "--allow-ml-kem768", "--trace"])
 }
+
+const LOCAL: &[&str] = &["native-hosted-pqc", "--allow-ml-kem768", "--trace"];
 
 #[test]
 fn grant_is_checked_before_path_lookup() {
     let scratch = Scratch::new();
     let file = scratch.0.join("missing.mika");
     reject(run(&["native-hosted-pqc"], &file), "not authorized");
-    #[cfg(windows)]
     reject(
         run(&["native-hosted-pqc", "--allow-ml-kem768"], &file),
-        "explicit --wsl",
+        "regular .mika",
     );
 }
 
-#[test]
-fn fresh_elf_owns_control_flow_not_provider_objects() {
-    let Some(args) = backend() else { return };
+fn fresh_worker_owns_control_flow_not_provider_objects(args: &[&str], route: &str) {
     let scratch = Scratch::new();
     let file = scratch.write(DEMO);
-    let output = run(&args, &file);
+    let output = run(args, &file);
     assert!(
         output.status.success(),
-        "hosted provider ELF failed: {}",
+        "hosted provider executable failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, b"Hosted ML-KEM-768 exchange complete\n");
-    assert!(String::from_utf8_lossy(&output.stderr)
-        .contains("target=linux-x86_64 execution=elf-child broker=pqc-handles-v1"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(route));
+    assert!(stderr.contains("broker=pqc-handles-v1"));
     reject(run(&["native"], &file), "pqc");
 }
 
 #[test]
+fn fresh_native_worker_owns_control_flow_not_provider_objects() {
+    let route = if cfg!(windows) {
+        "target=windows-x86_64 execution=pe-child"
+    } else {
+        "target=linux-x86_64 execution=elf-child"
+    };
+    fresh_worker_owns_control_flow_not_provider_objects(LOCAL, route);
+}
+
+#[cfg(windows)]
+#[test]
+fn explicit_wsl_also_runs_the_pqc_hosted_linux_elf() {
+    if std::env::var_os("MIKASA_TEST_WSL").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        let args = wsl_backend().expect("MIKASA_TEST_WSL=1 requires Ubuntu WSL");
+        fresh_worker_owns_control_flow_not_provider_objects(
+            &args,
+            "target=linux-x86_64 execution=elf-child",
+        );
+    }
+}
+
+#[test]
 fn failed_provider_assertion_does_not_flush_prior_literal_output() {
-    let Some(args) = backend() else { return };
+    let args = LOCAL;
     let scratch = Scratch::new();
     let mismatch = DEMO
         .replace(
@@ -123,10 +144,10 @@ fn failed_provider_assertion_does_not_flush_prior_literal_output() {
         )
         .replace("func main() {", "func main() {\n    println(\"partial\")");
     let file = scratch.write(&mismatch);
-    reject(run(&args, &file), "pqc_derived_keys_differ");
+    reject(run(args, &file), "pqc_derived_keys_differ");
     let file = scratch.write(&DEMO.replace(
         "println(\"Hosted ML-KEM-768 exchange complete\")",
         "println(sender_key_handle)",
     ));
-    reject(run(&args, &file), "unsupported hosted PQC source");
+    reject(run(args, &file), "unsupported hosted PQC source");
 }
