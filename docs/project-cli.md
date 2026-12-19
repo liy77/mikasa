@@ -26,6 +26,7 @@ toolchain. Os comandos de inspeção não instalam dependências.
 | Executar explicitamente na VM | `astra run` ou `mikasa vm run` |
 | Gerar Rust sem executar o programa | `mikasa build` |
 | Verificar as fontes sem invocar Cargo | `mikasa check` |
+| Tentar provar limites de índices e divisões inteiras | [`mikasa verify`](mikasa-verify.md) |
 | Gerar um artefato portátil `.ast` | `astra build` |
 | Gerar um executável do subconjunto nativo | `astra native` |
 | Travar as fontes de um build nativo para usar em CI | [`astra lock` e `astra native --locked`](astra-native-lock.md) |

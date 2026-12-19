@@ -18,6 +18,7 @@
 )]
 
 mod cli_project;
+mod mikasa_verify;
 pub mod transpiler;
 pub mod utils;
 
@@ -131,6 +132,12 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Maximum guest fuel per call"))
             .arg(Arg::new("timings").long("timings")
                 .action(clap::ArgAction::SetTrue).help("Print preparation and execution time to stderr")))
+        .subcommand(ClapCommand::new("verify")
+            .about("Prove selected straight-line integer checks without executing the program")
+            .arg(Arg::new("input").value_name("FILE").index(1)
+                .help("Mikasa source file (default: project entry or main.mika)"))
+            .arg(Arg::new("function").long("function").value_name("NAME")
+                .help("Check only this top-level free function")))
         .subcommand(ClapCommand::new("doctor")
             .about("Check the project, Cargo and rustc without changing files"))
         .subcommand(ClapCommand::new("c-lib")
@@ -887,6 +894,16 @@ async fn main() {
             return;
         }
         Some(("doctor", _)) => std::process::exit(doctor()),
+        Some(("verify", args)) => {
+            let explicit = args.get_one::<String>("input").map(path::Path::new);
+            let project = cli_project::Project::locate(explicit).unwrap_or_else(|error| {
+                eprintln!("verify: {error}");
+                std::process::exit(2);
+            });
+            let input = project.input(explicit, "main.mika");
+            let selected = args.get_one::<String>("function").map(String::as_str);
+            std::process::exit(mikasa_verify::run(&input, selected));
+        }
         Some(("c-lib", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
             let project = project(explicit);
