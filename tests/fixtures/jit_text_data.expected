@@ -4,3 +4,7 @@ UTF-8 bytes 5 240
 content equal true false
 reject text_data: scalar interval is out of range
 match count 1
+encoded 3 195 169
+decoded Aé
+reject text_data: invalid UTF-8 at byte 1
+unique 3 -1 0

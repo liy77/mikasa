@@ -89,10 +89,14 @@ pub(crate) enum ExprNode<'ast> {
 pub(crate) enum TextOp {
     Count,
     Slice,
+    Encode,
+    Decode,
+    StableUnique,
     IsOk,
     TakeCount,
     TakeText,
     TakeError,
+    TakeVector,
     Discard,
 }
 
@@ -100,10 +104,14 @@ impl TextOp {
     pub(crate) const ALL: &[Self] = &[
         Self::Count,
         Self::Slice,
+        Self::Encode,
+        Self::Decode,
+        Self::StableUnique,
         Self::IsOk,
         Self::TakeCount,
         Self::TakeText,
         Self::TakeError,
+        Self::TakeVector,
         Self::Discard,
     ];
 
@@ -111,10 +119,14 @@ impl TextOp {
         match self {
             Self::Count => "<jit text count>",
             Self::Slice => "<jit text slice>",
+            Self::Encode => "<jit UTF-8 encode>",
+            Self::Decode => "<jit UTF-8 decode>",
+            Self::StableUnique => "<jit stable unique ints>",
             Self::IsOk => "<jit text is ok>",
             Self::TakeCount => "<jit text take count>",
             Self::TakeText => "<jit text take text>",
             Self::TakeError => "<jit text take error>",
+            Self::TakeVector => "<jit text take vector>",
             Self::Discard => "<jit text discard>",
         }
     }

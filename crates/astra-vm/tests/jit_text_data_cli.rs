@@ -98,8 +98,8 @@ fn both_explicit_host_fuel_and_owned_arena_limits_fail_closed() {
 fn exact_surface_refuses_unknown_raw_result_and_local_shadow() {
     for (source, message) in [
         (
-            "import { utf8_from_bytes } from text_data\nprintln(9)",
-            "JIT text_data supports only",
+            "import { made_up_function } from text_data\nprintln(9)",
+            "unknown JIT text_data import",
         ),
         (
             "import { scalar_count } from text_data\nprintln(scalar_count(\"x\"))",
@@ -122,4 +122,20 @@ fn exact_surface_refuses_unknown_raw_result_and_local_shadow() {
         assert!(!output.status.success() && output.stdout.is_empty(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains(message), "{output:?}");
     }
+}
+
+#[test]
+fn input_vector_is_moved_by_text_conversion_and_not_reusable() {
+    let project = Project::with(
+        "import { utf8_from_bytes } from text_data\nfunc main() { bytes: Vec<int> = [65]; text = utf8_from_bytes(bytes).unwrap(); println(bytes.len()); println(text) }",
+    );
+    let result = project.run("jit", &[]);
+    assert!(
+        !result.status.success() && result.stdout.is_empty(),
+        "{result:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("moved"),
+        "{result:?}"
+    );
 }

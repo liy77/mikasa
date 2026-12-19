@@ -301,6 +301,45 @@ impl Heap {
             .ok_or("invalid vector handle")
     }
 
+    /// The checked JIT bridge can move a flat integer owner out of guest storage.
+    /// The type has already been checked; this additionally guards generation
+    /// and rejects non-root or nested handles.
+    #[cfg(feature = "jit")]
+    pub(crate) fn owned_ints_len(&self, handle: i64) -> Result<usize> {
+        self.root(handle, false)?;
+        if handle == 0 {
+            Ok(0)
+        } else {
+            Ok(self.lookup(handle)?.values.len())
+        }
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn take_owned_ints(&mut self, handle: i64) -> Result<Vec<i64>> {
+        self.root(handle, false)?;
+        if handle == 0 {
+            return Ok(Vec::new());
+        }
+        let values = std::mem::take(&mut self.lookup_mut(handle)?.values);
+        self.release(handle)?;
+        Ok(values)
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn insert_owned_ints(&mut self, values: Vec<i64>) -> Result<i64> {
+        let mut handle = 0;
+        for value in values {
+            match self.push(handle, value) {
+                Ok(next) => handle = next,
+                Err(error) => {
+                    self.release(handle)?;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(handle)
+    }
+
     fn push(&mut self, handle: i64, element: i64) -> Result<i64> {
         self.push_level(handle, element, false)
     }
@@ -384,6 +423,23 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "jit")]
+    #[test]
+    fn owned_int_transfer_retires_old_key_and_keeps_page_budget() {
+        let mut heap = Heap::default();
+        let handle = heap.insert_owned_ints(vec![1, -2, 3]).unwrap();
+        assert_eq!(heap.owned_ints_len(handle), Ok(3));
+        assert_eq!(heap.take_owned_ints(handle), Ok(vec![1, -2, 3]));
+        assert_eq!(heap.owned_ints_len(handle), Err("stale vector handle"));
+        assert_eq!(heap.bytes, 0);
+        let next = heap.insert_owned_ints(vec![4]).unwrap();
+        assert_ne!(next, handle);
+        let outer = heap.run(VecOp::NestedPush as i32, 0, next, 0).unwrap();
+        assert!(heap.take_owned_ints(next).is_err());
+        assert!(heap.take_owned_ints(outer).is_err());
+        assert_eq!(heap.take_owned_ints(0), Ok(vec![]));
+    }
 
     #[test]
     fn child_keys_cannot_be_attached_twice_or_released_while_owned() {

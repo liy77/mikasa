@@ -17,7 +17,7 @@ use wasmtime::{Caller, Trap};
 
 const MAX_OWNED_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STRINGS: usize = 4_096;
-const MAX_PENDING_RESULTS: usize = 256;
+const MAX_PENDING_RESULTS: usize = 16;
 
 #[derive(Default)]
 pub(super) struct Arena {
@@ -29,6 +29,7 @@ pub(super) struct Arena {
 enum TextResult {
     Count(Result<i64, String>),
     Text(Result<String, String>),
+    Vector(Result<Vec<i64>, String>),
 }
 
 impl Arena {
@@ -114,39 +115,78 @@ pub(super) fn host_call(
         .and_then(|id| TextOp::ALL.get(id).copied())
         .ok_or_else(|| wasmtime::format_err!("invalid JIT text operation"))?;
     match op {
-        TextOp::Count | TextOp::Slice => {
+        TextOp::Count | TextOp::Slice | TextOp::Encode => {
             let bytes = get(caller.data(), first)?.len();
             charge(&mut caller, bytes.min(crate::text_data::MAX_TEXT_BYTES))?;
             let value = get(caller.data(), first)?;
-            let result = if op == TextOp::Count {
-                TextResult::Count(crate::text_data::scalar_count(value))
+            let result = match op {
+                TextOp::Count => TextResult::Count(crate::text_data::scalar_count(value)),
+                TextOp::Slice => {
+                    TextResult::Text(crate::text_data::scalar_slice(value, second, third))
+                }
+                TextOp::Encode => TextResult::Vector(crate::text_data::utf8_to_bytes(value)),
+                _ => unreachable!("string input operations already selected"),
+            };
+            caller.data_mut().text.save_result(result)
+        }
+        TextOp::Decode | TextOp::StableUnique => {
+            let count = caller
+                .data()
+                .vectors
+                .owned_ints_len(first)
+                .map_err(|error| wasmtime::format_err!("{error}"))?;
+            let per_item = if op == TextOp::StableUnique { 16 } else { 1 };
+            charge(
+                &mut caller,
+                count.min(crate::text_data::MAX_ITEMS) * per_item,
+            )?;
+            let values = caller
+                .data_mut()
+                .vectors
+                .take_owned_ints(first)
+                .map_err(|error| wasmtime::format_err!("{error}"))?;
+            let result = if op == TextOp::Decode {
+                TextResult::Text(crate::text_data::utf8_from_bytes(values))
             } else {
-                TextResult::Text(crate::text_data::scalar_slice(value, second, third))
+                TextResult::Vector(crate::text_data::stable_unique_ints(values))
             };
             caller.data_mut().text.save_result(result)
         }
         TextOp::IsOk => Ok(i64::from(match caller.data().text.result(first)? {
             TextResult::Count(result) => result.is_ok(),
             TextResult::Text(result) => result.is_ok(),
+            TextResult::Vector(result) => result.is_ok(),
         })),
         TextOp::Discard => {
             caller.data_mut().text.take_result(first)?;
             Ok(0)
         }
-        TextOp::TakeCount | TextOp::TakeText | TextOp::TakeError => {
+        TextOp::TakeCount | TextOp::TakeText | TextOp::TakeError | TextOp::TakeVector => {
             let result = caller.data_mut().text.take_result(first)?;
             match (op, result) {
                 (TextOp::TakeCount, TextResult::Count(Ok(value))) => Ok(value),
                 (TextOp::TakeText, TextResult::Text(Ok(value))) => {
                     caller.data_mut().text.own(value)
                 }
+                (TextOp::TakeVector, TextResult::Vector(Ok(values))) => {
+                    charge(&mut caller, values.len())?;
+                    caller
+                        .data_mut()
+                        .vectors
+                        .insert_owned_ints(values)
+                        .map_err(|error| wasmtime::format_err!("{error}"))
+                }
                 (
                     TextOp::TakeError,
-                    TextResult::Count(Err(error)) | TextResult::Text(Err(error)),
+                    TextResult::Count(Err(error))
+                    | TextResult::Text(Err(error))
+                    | TextResult::Vector(Err(error)),
                 ) => caller.data_mut().text.own(error),
                 (
-                    TextOp::TakeCount | TextOp::TakeText,
-                    TextResult::Count(Err(error)) | TextResult::Text(Err(error)),
+                    TextOp::TakeCount | TextOp::TakeText | TextOp::TakeVector,
+                    TextResult::Count(Err(error))
+                    | TextResult::Text(Err(error))
+                    | TextResult::Vector(Err(error)),
                 ) => {
                     wasmtime::bail!("{error}")
                 }
@@ -160,6 +200,9 @@ fn source_op(name: &str) -> Option<TextOp> {
     match name {
         "scalar_count" => Some(TextOp::Count),
         "scalar_slice" => Some(TextOp::Slice),
+        "utf8_to_bytes" => Some(TextOp::Encode),
+        "utf8_from_bytes" => Some(TextOp::Decode),
+        "stable_unique_ints" => Some(TextOp::StableUnique),
         _ => None,
     }
 }
@@ -172,12 +215,10 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
         if let Item::Import { path, kind, .. } = item {
             if path.trim_matches(['\'', '"']) == "text_data" {
                 let ImportKind::Items(names) = kind else {
-                    return Err(
-                        "JIT text_data requires named scalar_count/scalar_slice imports".into(),
-                    );
+                    return Err("JIT text_data requires named imports".into());
                 };
                 if names.is_empty() || names.iter().any(|name| source_op(name).is_none()) {
-                    return Err("JIT text_data supports only scalar_count and scalar_slice".into());
+                    return Err("unknown JIT text_data import; choose scalar_count, scalar_slice, utf8_to_bytes, utf8_from_bytes, or stable_unique_ints".into());
                 }
                 imports.extend(names.iter().cloned());
             }
@@ -205,9 +246,21 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
             _ => {} // Other item forms still face the ordinary native checker.
         }
     }
-    program
-        .items
-        .extend(TextOp::ALL.iter().copied().map(declaration));
+    let exposed: Vec<_> = rewrite
+        .imports
+        .iter()
+        .filter_map(|name| source_op(name))
+        .collect();
+    program.items.extend(
+        TextOp::ALL
+            .iter()
+            .copied()
+            .filter(|op| {
+                matches!(op, TextOp::TakeError | TextOp::Discard | TextOp::IsOk)
+                    || exposed.iter().any(|raw| *raw == *op || take(*raw) == *op)
+            })
+            .map(declaration),
+    );
     Ok(())
 }
 
@@ -216,8 +269,9 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
 fn declaration(op: TextOp) -> Item {
     let span = Span::default();
     let params = match op {
-        TextOp::Count => vec![Type::Str],
+        TextOp::Count | TextOp::Encode => vec![Type::Str],
         TextOp::Slice => vec![Type::Str, Type::Int, Type::Int],
+        TextOp::Decode | TextOp::StableUnique => vec![Type::Vec(Box::new(Type::Int))],
         _ => vec![Type::Int],
     }
     .into_iter()
@@ -228,16 +282,21 @@ fn declaration(op: TextOp) -> Item {
         span,
     })
     .collect();
+    let literal = |value| Some(Box::new(Expr::new(E::Literal(value), span)));
     let (ret, body) = match op {
-        TextOp::IsOk => (Type::Bool, Some(Literal::Bool(false))),
+        TextOp::IsOk => (Type::Bool, literal(Literal::Bool(false))),
         TextOp::TakeText | TextOp::TakeError => (
             Type::Str,
-            Some(Literal::Str(StrTemplate {
+            literal(Literal::Str(StrTemplate {
                 parts: vec![StrPart::Lit(String::new())],
             })),
         ),
+        TextOp::TakeVector => (
+            Type::Vec(Box::new(Type::Int)),
+            Some(Box::new(Expr::new(E::Array(vec![]), span))),
+        ),
         TextOp::Discard => (Type::Unit, None),
-        _ => (Type::Int, Some(Literal::Int(0))),
+        _ => (Type::Int, literal(Literal::Int(0))),
     };
     Item::Function {
         name: op.symbol().into(),
@@ -246,7 +305,7 @@ fn declaration(op: TextOp) -> Item {
         is_unsafe: false,
         body: Block {
             stmts: vec![],
-            tail: body.map(|v| Box::new(Expr::new(E::Literal(v), span))),
+            tail: body,
             span,
         },
         span,
@@ -507,10 +566,11 @@ impl Rewrite {
 }
 
 fn take(op: TextOp) -> TextOp {
-    if op == TextOp::Count {
-        TextOp::TakeCount
-    } else {
-        TextOp::TakeText
+    match op {
+        TextOp::Count => TextOp::TakeCount,
+        TextOp::Slice | TextOp::Decode => TextOp::TakeText,
+        TextOp::Encode | TextOp::StableUnique => TextOp::TakeVector,
+        _ => unreachable!("only exposed text data calls have a result type"),
     }
 }
 
