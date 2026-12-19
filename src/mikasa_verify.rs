@@ -173,7 +173,7 @@ impl Checker<'_> {
                 if self.report.issues.len() != open_before {
                     return Value::Unknown;
                 }
-                let i = self.expr(index).int();
+                let i = self.expr(index_before_usize_cast(self.source, index)).int();
                 if let (Value::Array { len, elements }, Some(r)) = (base, i) {
                     let in_bounds =
                         r.lo >= 0 && u128::try_from(r.hi).is_ok_and(|end| end < len as u128);
@@ -379,6 +379,23 @@ impl Checker<'_> {
             self.expr(value);
         }
     }
+}
+
+// The usual Rust-target spelling for a variable index is 'i as usize'.
+// Prove bounds on the original value, so a narrowing cast cannot help the
+// proof. General casts (including a usize cast outside [] ) remain opaque.
+fn index_before_usize_cast<'a>(source: &str, index: &'a Expr) -> &'a Expr {
+    if let ExprKind::Cast {
+        expr,
+        ty: Type::Int,
+    } = &index.kind
+    {
+        let suffix = source.get(expr.span.end as usize..index.span.end as usize);
+        if suffix.is_some_and(|text| text.split_whitespace().eq(["as", "usize"])) {
+            return expr;
+        }
+    }
+    index
 }
 
 fn literal_int(expr: &Expr) -> Option<i64> {

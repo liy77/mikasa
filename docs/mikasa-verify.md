@@ -18,7 +18,7 @@ func int damage_at(index: int, divisor: int)
     requires { index >= 0 && index < 3 && divisor > 0 }
 {
     damage = [12, 24, 36]
-    return damage[index] / divisor
+    return damage[index as usize] / divisor
 }
 ```
 

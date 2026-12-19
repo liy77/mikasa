@@ -67,7 +67,7 @@ func int damage_at(index: int, divisor: int)
     requires { 0 <= index && index < 3 && divisor != 0 }
 {
     damage = [12, 24, 36]
-    return damage[index] / divisor
+    return damage[index as usize] / divisor
 }
 func main() {
     println("not executed")
@@ -122,6 +122,10 @@ fn open_or_empty_cases_never_succeed() {
             "outside the checked subset",
         ),
         ("func int damage() { return 7 }", "no supported obligations"),
+        (
+            "func int damage(i: int) requires { i == -1 } { return [12, 24][i as usize] }",
+            "index may be out of bounds",
+        ),
     ] {
         expect(f.run(source, &[]), 1, issue);
     }
