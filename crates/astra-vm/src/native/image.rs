@@ -82,6 +82,8 @@ pub(super) fn pe(
     mut code: Code,
     imports: [Label; WIN_IMPORT_COUNT],
     vector_budget: Option<Label>,
+    stream: Option<(Label, u32)>,
+    stream_reads: bool,
 ) -> Result<Vec<u8>, String> {
     if code.len() > i32::MAX as usize - 2 * PAGE {
         return Err("native image exceeds 2 GiB".into());
@@ -97,12 +99,15 @@ pub(super) fn pe(
         "WriteFile",
         "VirtualAlloc",
         "VirtualFree",
+        "ReadFile",
+        "GetLastError",
     ];
-    let count = if vector_budget.is_some() {
-        WIN_IMPORT_COUNT
-    } else {
-        3
+    let needed = |index: usize| match index {
+        0..=2 => true,
+        3..=4 => vector_budget.is_some(),
+        _ => stream_reads,
     };
+    let count = (0..WIN_IMPORT_COUNT).filter(|&index| needed(index)).count();
     let thunk_bytes = (count + 1) * 8;
     let iat_offset = 40 + thunk_bytes;
     let mut data = vec![0; iat_offset + thunk_bytes];
@@ -111,7 +116,12 @@ pub(super) fn pe(
     u32_at(&mut data, 12, dll_rva as u32);
     u32_at(&mut data, 16, (data_rva + iat_offset) as u32);
     data.extend_from_slice(b"KERNEL32.dll\0");
-    for (idx, name) in import_names[..count].iter().enumerate() {
+    for (idx, (import, name)) in import_names
+        .iter()
+        .enumerate()
+        .filter(|(import, _)| needed(*import))
+        .enumerate()
+    {
         data.resize(data.len().next_multiple_of(2), 0);
         let name_rva = (data_rva + data.len()) as u64;
         data.extend_from_slice(&[0, 0]); // import hint
@@ -120,7 +130,7 @@ pub(super) fn pe(
         let slot = iat_offset + idx * 8;
         u64_at(&mut data, 40 + idx * 8, name_rva);
         u64_at(&mut data, slot, name_rva);
-        code.bind_at(imports[idx], data_rva - PAGE + slot);
+        code.bind_at(imports[import], data_rva - PAGE + slot);
     }
     // A valid base-relocation block containing only no-ops. The image has
     // no fixups but should still be relocatable under mandatory ASLR.
@@ -135,18 +145,29 @@ pub(super) fn pe(
         code.bind_at(label, data_rva - PAGE + budget);
     }
 
+    let raw_imports = data.len().next_multiple_of(FILE_ALIGN);
+    let bss_rva = (data_rva + data.len().max(raw_imports)).next_multiple_of(PAGE);
+    let bank_size = if let Some((label, size)) = stream {
+        code.bind_at(label, bss_rva - PAGE);
+        size as usize
+    } else {
+        0
+    };
+    let image_size = (bss_rva + bank_size).next_multiple_of(PAGE);
+
     let mut out = vec![0; FILE_ALIGN];
     out[..2].copy_from_slice(b"MZ");
     u32_at(&mut out, 0x3c, 0x80);
     out[0x80..0x84].copy_from_slice(b"PE\0\0");
     u16_at(&mut out, 0x84, 0x8664); // AMD64
-    u16_at(&mut out, 0x86, 2); // section count
+    u16_at(&mut out, 0x86, 2 + u16::from(bank_size != 0)); // section count
     u16_at(&mut out, 0x94, 240); // optional header size
     u16_at(&mut out, 0x96, 0x22); // executable, large-address-aware
     let opt = &mut out[0x98..0x98 + 240];
     u16_at(opt, 0, 0x20b); // PE32+
     u32_at(opt, 4, raw_text as u32);
-    u32_at(opt, 8, FILE_ALIGN as u32);
+    u32_at(opt, 8, raw_imports as u32);
+    u32_at(opt, 12, bank_size as u32);
     u32_at(opt, 16, PAGE as u32); // entry point
     u32_at(opt, 20, PAGE as u32); // code base
     u64_at(opt, 24, 0x140000000);
@@ -154,7 +175,7 @@ pub(super) fn pe(
     u32_at(opt, 36, FILE_ALIGN as u32);
     u16_at(opt, 40, 6); // OS minimum 6.0
     u16_at(opt, 48, 6); // subsystem 6.0
-    u32_at(opt, 56, (data_rva + PAGE) as u32);
+    u32_at(opt, 56, image_size as u32);
     u32_at(opt, 60, FILE_ALIGN as u32);
     u16_at(opt, 68, 3); // IMAGE_SUBSYSTEM_WINDOWS_CUI
     u16_at(opt, 70, 0x160); // high entropy, dynamic base, NX compatible
@@ -181,13 +202,22 @@ pub(super) fn pe(
     idata[..6].copy_from_slice(b".idata");
     u32_at(idata, 8, data.len() as u32);
     u32_at(idata, 12, data_rva as u32);
-    u32_at(idata, 16, FILE_ALIGN as u32);
+    u32_at(idata, 16, raw_imports as u32);
     u32_at(idata, 20, raw_data as u32);
     u32_at(idata, 36, 0xc0000040); // initialized data RW, no execute
+
+    if bank_size != 0 {
+        let bss = &mut out[0x188 + 80..0x188 + 120];
+        bss[..4].copy_from_slice(b".bss");
+        u32_at(bss, 8, bank_size as u32);
+        u32_at(bss, 12, bss_rva as u32);
+        // No file bytes, zero-filled private bank with write/read but never execute.
+        u32_at(bss, 36, 0xc0000080);
+    }
 
     out.extend_from_slice(&code.link()?);
     out.resize(raw_data, 0);
     out.extend_from_slice(&data);
-    out.resize(raw_data + FILE_ALIGN, 0);
+    out.resize(raw_data + raw_imports, 0);
     Ok(out)
 }

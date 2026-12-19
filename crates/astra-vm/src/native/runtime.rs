@@ -15,10 +15,13 @@ use vector::Heap;
 
 const WIN_ALLOC: usize = 3;
 const WIN_FREE: usize = 4;
-pub(super) const WIN_IMPORT_COUNT: usize = 5;
+const WIN_READ: usize = 5;
+const WIN_LAST_ERROR: usize = 6;
+pub(super) const WIN_IMPORT_COUNT: usize = 7;
 
 pub(super) struct Runtime {
     target: Target,
+    hosted_stream: bool,
     pub imports: [Label; WIN_IMPORT_COUNT],
     pub arithmetic_error: Label,
     pub stack_error: Label,
@@ -30,10 +33,11 @@ pub(super) struct Runtime {
 }
 
 impl Runtime {
-    pub fn new(c: &mut Code, target: Target) -> Self {
+    pub fn new(c: &mut Code, target: Target, hosted_stream: bool) -> Self {
         Self {
             target,
-            imports: [c.label(), c.label(), c.label(), c.label(), c.label()],
+            hosted_stream,
+            imports: std::array::from_fn(|_| c.label()),
             arithmetic_error: c.label(),
             stack_error: c.label(),
             number: c.label(),
@@ -61,8 +65,17 @@ impl Runtime {
     }
 
     fn ensure_stream(&mut self, c: &mut Code, op: StreamOp) -> Result<&mut Stream, String> {
-        if self.target != Target::LinuxX64 {
-            return Err(format!("`{}` requires native Linux x86-64", op.name()));
+        if self.hosted_stream && !op.hosted_stdio() {
+            return Err(format!(
+                "`{}` is not allowed in hosted stdin/stdout",
+                op.name()
+            ));
+        }
+        if self.target != Target::LinuxX64 && !self.hosted_stream {
+            return Err(format!(
+                "`{}` requires native Linux x86-64 (or a closed hosted adapter)",
+                op.name()
+            ));
         }
         Ok(self.stream.get_or_insert_with(|| Stream::new(c)))
     }
@@ -79,14 +92,21 @@ impl Runtime {
         start: Label,
         start_pos: usize,
     ) -> Option<(Label, u32)> {
-        if let Some(stream) = &self.stream {
-            c.bind(entry);
-            stream.emit_entry(c, start);
-            Some(stream.data())
-        } else {
-            c.bind_at(entry, start_pos);
-            None
+        match &self.stream {
+            Some(stream) if self.target == Target::LinuxX64 => {
+                c.bind(entry);
+                stream.emit_entry(c, start);
+                Some(stream.data())
+            }
+            stream => {
+                c.bind_at(entry, start_pos);
+                stream.as_ref().map(Stream::data)
+            }
         }
+    }
+
+    pub fn stream_reads(&self) -> bool {
+        self.stream.as_ref().is_some_and(Stream::reads)
     }
 
     pub fn entry(&self, c: &mut Code, start: Label) {

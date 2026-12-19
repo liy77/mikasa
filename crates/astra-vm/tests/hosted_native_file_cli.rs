@@ -67,11 +67,9 @@ fn enabled_wsl() -> bool {
 }
 
 #[test]
-fn elf_reads_only_the_host_grant_and_computes_on_the_utf8_bytes() {
+fn native_image_reads_only_the_host_grant_and_computes_on_the_utf8_bytes() {
     let wsl = enabled_wsl();
-    if cfg!(windows) && !wsl {
-        return;
-    }
+
     let fixture = Scratch::new();
     let src = fixture.text("main.mika", SOURCE);
     let file = fixture.0.join("granted.txt");
@@ -86,7 +84,11 @@ fn elf_reads_only_the_host_grant_and_computes_on_the_utf8_bytes() {
         let stderr = String::from_utf8_lossy(&got.stderr);
         assert!(got.status.success(), "{stderr}");
         assert!(
-            stderr.contains("execution=elf-child access=single-read"),
+            stderr.contains(if cfg!(windows) && !wsl {
+                "target=windows-x86_64 execution=pe-child access=single-read"
+            } else {
+                "target=linux-x86_64 execution=elf-child access=single-read"
+            }),
             "{stderr}"
         );
         assert_eq!(
@@ -161,9 +163,7 @@ fn deny_unapproved_reads_and_raw_syscalls_before_launch() {
     assert!(!base.with_extension("native").exists());
 
     let wsl = enabled_wsl();
-    if cfg!(windows) && !wsl {
-        return;
-    }
+
     for bad in [
         SOURCE.replace("read_text_limit(5)", "read_text_limit(\"different.txt\")"),
         SOURCE.replace("read_text_limit(5)", "read_text_limit(65537)"),
@@ -185,7 +185,7 @@ fn deny_unapproved_reads_and_raw_syscalls_before_launch() {
         assert!(!got.status.success(), "{got:?}");
         assert!(got.stdout.is_empty(), "disallowed program produced output");
         assert!(
-            !String::from_utf8_lossy(&got.stderr).contains("execution=elf-child"),
+            !String::from_utf8_lossy(&got.stderr).contains("execution="),
             "{got:?}"
         );
     }

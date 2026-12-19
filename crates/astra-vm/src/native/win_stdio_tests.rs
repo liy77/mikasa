@@ -1,0 +1,188 @@
+//! Windows x64 machine-code tests for the private closed-profile stream gate.
+use super::{compile_hosted_stream, compile_owned, Target};
+use mikasa_syntax::program::parse_program;
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "astra-hosted-pe-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("scratch: {e}"),
+            }
+        }
+    }
+
+    fn image(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn command(&self, path: &Path) -> Command {
+        let mut command = Command::new(path);
+        command
+            .current_dir(&self.0)
+            .env("PATH", self.0.join("no-tools"));
+        command
+    }
+
+    fn pipe(&self, path: &Path, input: &[u8]) -> Output {
+        let mut process = self
+            .command(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut pipe = process.stdin.take().unwrap();
+        pipe.write_all(input).unwrap();
+        drop(pipe);
+        process.wait_with_output().unwrap()
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn u16_at(image: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes(image[offset..offset + 2].try_into().unwrap())
+}
+
+fn u32_at(image: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap())
+}
+
+fn pe_bank(image: &[u8]) -> Option<&[u8]> {
+    assert!(image.starts_with(b"MZ"));
+    let pe = u32_at(image, 0x3c) as usize;
+    assert_eq!(&image[pe..pe + 4], b"PE\0\0");
+    assert_eq!(u16_at(image, pe + 4), 0x8664);
+    let count = u16_at(image, pe + 6);
+    let sections = pe + 24 + u16_at(image, pe + 20) as usize;
+    image[sections..sections + usize::from(count) * 40]
+        .chunks_exact(40)
+        .find(|header| header.starts_with(b".bss\0"))
+}
+
+fn hosted(source: &str) -> Vec<u8> {
+    compile_hosted_stream(parse_program(source), Target::WindowsX64).unwrap()
+}
+
+#[test]
+fn private_windows_pe_uses_inherited_pipes_and_closes_cleanly() {
+    let source = r#"
+func main() {
+    if native_byte_get(1048575) != 0 { native_exit(7) }
+    if native_read(1048576,0) != 0 { native_exit(8) }
+    native_write(1048576,0)
+    while true {
+        n = native_read(1048574,2)
+        if n == 0 { break }
+        native_move(0,1048574,n)
+        native_write(0,n)
+    }
+    eprintln("read-complete")
+}
+"#;
+    let bytes = hosted(source);
+    let bank = pe_bank(&bytes).expect("private zero-filled bank");
+    assert!(u32_at(bank, 8) >= 1048576);
+    assert_eq!(u32_at(bank, 16), 0); // raw bank bytes, not a large PE file
+    assert_eq!(u32_at(bank, 36), 0xc0000080); // RW, NX, uninitialized data
+    assert!(bytes
+        .windows(b"ReadFile\0".len())
+        .any(|s| s == b"ReadFile\0"));
+    assert!(bytes
+        .windows(b"GetLastError\0".len())
+        .any(|s| s == b"GetLastError\0"));
+    assert!(!bytes
+        .windows(b"CreateFile".len())
+        .any(|s| s == b"CreateFile"));
+
+    let scratch = Scratch::new();
+    let executable = scratch.image("echo.exe", &bytes);
+    for input in [b"".as_slice(), b"\0\xffA\r\n\0Z".as_slice()] {
+        let got = scratch.pipe(&executable, input);
+        assert!(got.status.success(), "{got:?}");
+        assert_eq!(got.stdout, input);
+        assert_eq!(got.stderr, b"read-complete\n");
+    }
+
+    // ERROR_ACCESS_DENIED is not EOF. A write-only inherited handle cannot
+    // be read; unlike a disconnected input pipe, this must fail closed.
+    let write_only = fs::File::create(scratch.0.join("write-only")).unwrap();
+    let got = scratch
+        .command(&executable)
+        .stdin(Stdio::from(write_only))
+        .output()
+        .unwrap();
+    assert_eq!(got.status.code(), Some(2), "{got:?}");
+    assert!(got.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&got.stderr).contains("native input read failed"));
+}
+
+#[test]
+fn private_windows_pe_checks_entire_ranges_before_os_calls_and_default_stays_closed() {
+    let scratch = Scratch::new();
+    for (i, operation) in [
+        "native_read(1048576,1)",
+        "native_write(1048575,2)",
+        "native_read(-1,0)",
+        "native_read(0,-1)",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let source = format!("func main() {{ {operation}; }}");
+        let executable = scratch.image(&format!("bounded-{i}.exe"), &hosted(&source));
+        let got = scratch.pipe(&executable, b"");
+        assert_eq!(got.status.code(), Some(2), "{got:?}");
+        assert!(got.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&got.stderr).contains("byte bank range out of bounds"));
+    }
+
+    let exit_image = scratch.image("exit.exe", &hosted("func main() { native_exit(17); }"));
+    let exit = scratch.pipe(&exit_image, b"");
+    assert_eq!(exit.status.code(), Some(17), "{exit:?}");
+    assert!(exit.stdout.is_empty() && exit.stderr.is_empty());
+    let plain = compile_owned(
+        parse_program("func main() { println(42) }"),
+        Target::WindowsX64,
+    )
+    .unwrap();
+    assert!(pe_bank(&plain).is_none());
+    assert!(!plain
+        .windows(b"ReadFile\0".len())
+        .any(|s| s == b"ReadFile\0"));
+    assert!(compile_owned(
+        parse_program("func main() { native_read(0,1); }"),
+        Target::WindowsX64
+    )
+    .unwrap_err()
+    .contains("requires native Linux"));
+    for target in [Target::LinuxX64, Target::WindowsX64] {
+        assert!(compile_hosted_stream(
+            parse_program("func main() { native_open_arg(0); }"),
+            target
+        )
+        .unwrap_err()
+        .contains("not allowed in hosted stdin/stdout"));
+    }
+}

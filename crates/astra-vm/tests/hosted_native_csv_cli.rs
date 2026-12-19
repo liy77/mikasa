@@ -34,7 +34,7 @@ impl Scratch {
         command
             .current_dir(&self.0)
             .args(["native-hosted-csv", "query.mika", "--trace"]);
-        if cfg!(windows) {
+        if use_wsl() {
             command.arg("--wsl");
         }
         command.args(options).output().unwrap()
@@ -46,8 +46,8 @@ impl Drop for Scratch {
     }
 }
 
-fn enabled() -> bool {
-    cfg!(target_os = "linux") || std::env::var_os("MIKASA_TEST_WSL_HOSTED_CSV").is_some()
+fn use_wsl() -> bool {
+    cfg!(windows) && std::env::var_os("MIKASA_TEST_WSL_HOSTED_CSV").is_some()
 }
 
 fn literal(text: &str) -> String {
@@ -78,7 +78,11 @@ fn checked(output: Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("execution=elf-child access=literal-csv-cell"),
+        stderr.contains(if cfg!(windows) && !use_wsl() {
+            "target=windows-x86_64 execution=pe-child access=literal-csv-cell"
+        } else {
+            "target=linux-x86_64 execution=elf-child access=literal-csv-cell"
+        }),
         "{stderr}"
     );
     String::from_utf8(output.stdout)
@@ -87,10 +91,7 @@ fn checked(output: Output) -> String {
 }
 
 #[test]
-fn real_elf_observes_only_the_selected_utf8_cell() {
-    if !enabled() {
-        return;
-    }
+fn native_image_observes_only_the_selected_utf8_cell() {
     let fixture = Scratch::new();
     assert_eq!(checked(fixture.run(EXAMPLE, &[])), "7 3 195 44 true\n");
     for (text, row, column, expected) in [
@@ -118,9 +119,6 @@ fn real_elf_observes_only_the_selected_utf8_cell() {
 
 #[test]
 fn csv_profile_refuses_file_grants_undeclared_operations_and_invalid_query_shapes() {
-    if !enabled() {
-        return;
-    }
     let fixture = Scratch::new();
     let revoked = fixture.run(EXAMPLE, &["--allow-read", "no.txt"]);
     assert!(!revoked.status.success());
@@ -136,7 +134,7 @@ fn csv_profile_refuses_file_grants_undeclared_operations_and_invalid_query_shape
         let got = fixture.run(&code, &[]);
         assert!(!got.status.success() && got.stdout.is_empty(), "{got:?}");
         assert!(
-            !String::from_utf8_lossy(&got.stderr).contains("execution=elf-child"),
+            !String::from_utf8_lossy(&got.stderr).contains("execution="),
             "{got:?}"
         );
     }

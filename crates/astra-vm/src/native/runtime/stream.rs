@@ -1,9 +1,9 @@
-//! Linux x86-64 byte streams. Programs see a single process-private, initially
+//! Native byte streams. Programs see a single process-private, initially
 //! zeroed memory bank of bytes, never pointers, borrowed addresses or arbitrary
 //! file descriptors. Every access (including kernel copies) checks its range
 //! with unsigned comparisons before adding an offset to the bank base.
 use super::{Code, Cond, Label, Runtime};
-use crate::native::Ty;
+use crate::native::{Target, Ty};
 use mikasa_syntax::capabilities::Capability;
 
 /// A closed set of Linux native operations. Every operation has IO effects,
@@ -50,6 +50,13 @@ impl StreamOp {
             "native_exit" => Self::Exit,
             _ => return None,
         })
+    }
+
+    pub(super) fn hosted_stdio(self) -> bool {
+        matches!(
+            self,
+            Self::Read | Self::ByteGet | Self::ByteSet | Self::Move | Self::Write | Self::Exit
+        )
     }
 
     pub(crate) fn name(self) -> &'static str {
@@ -129,6 +136,10 @@ impl Stream {
         *self.op[op as usize].get_or_insert_with(|| c.label())
     }
 
+    pub(super) fn reads(&self) -> bool {
+        self.op[StreamOp::Read as usize].is_some()
+    }
+
     pub(super) fn data(&self) -> (Label, u32) {
         (self.data, u32::from(BANK) + StreamOp::CAPACITY)
     }
@@ -202,7 +213,10 @@ impl Stream {
                 }
                 StreamOp::ArgLoad => self.emit_arg_load(c),
                 StreamOp::OpenArg => self.emit_open(c),
-                StreamOp::Read => self.emit_read(c),
+                StreamOp::Read => match rt.target {
+                    Target::LinuxX64 => self.emit_read(c),
+                    Target::WindowsX64 => self.emit_windows_read(c, rt),
+                },
                 StreamOp::ByteGet => self.emit_byte_get(c),
                 StreamOp::ByteSet => {
                     self.byte_offset(c);
@@ -222,7 +236,16 @@ impl Stream {
                 StreamOp::Exit => {
                     c.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
                     self.checked_byte(c, self.bad_status);
-                    c.emit(&[0x89, 0xc7, 0xb8, 60, 0, 0, 0, 0x0f, 0x05, 0x0f, 0x0b]);
+                    match rt.target {
+                        Target::LinuxX64 => c.emit(&[0x89, 0xc7, 0xb8, 60, 0, 0, 0, 0x0f, 0x05]),
+                        Target::WindowsX64 => {
+                            // ECX already holds the checked 0..=255 status.
+                            // 32-byte Win64 home area, plus 8 for alignment.
+                            c.emit(&[0x48, 0x83, 0xec, 40]);
+                            c.call_import(rt.imports[0]); // ExitProcess
+                        }
+                    }
+                    c.emit(&[0x0f, 0x0b]); // neither exit may fall through
                     continue;
                 }
             }
@@ -325,6 +348,53 @@ impl Stream {
         c.emit(&[0xff, 0xcf, 0xb8, 3, 0, 0, 0, 0x0f, 0x05]); // SYS_close(previous fd)
         c.bind(done);
         c.emit(&[0x31, 0xc0]); // Unit
+    }
+
+    fn emit_windows_read(&self, c: &mut Code, rt: &Runtime) {
+        self.base(c);
+        self.range(c);
+        let empty = c.label();
+        let success = c.label();
+        let eof = c.label();
+        let done = c.label();
+        c.emit(&[0x48, 0x85, 0xd2]); // test rdx,rdx; zero length is valid at bank end
+        c.branch(Cond::Equal, empty);
+
+        // The private call arrived with RSP 8 mod 16. Win64 homes 0..32,
+        // fifth arg at 32, bytes-read DWORD at 40, pointer at 48, count at 56.
+        c.emit(&[0x48, 0x83, 0xec, 72]);
+        c.emit(&[0x48, 0x89, 0x74, 0x24, 48, 0x48, 0x89, 0x54, 0x24, 56]);
+        c.emit(&[0xb9, 0xf6, 0xff, 0xff, 0xff]); // ecx = STD_INPUT_HANDLE (-10)
+        c.call_import(rt.imports[1]); // GetStdHandle
+        c.emit(&[0x48, 0x85, 0xc0]); // NULL: no inherited handle
+        c.branch(Cond::Equal, self.read_error);
+        c.emit(&[0x48, 0x83, 0xf8, 0xff]); // INVALID_HANDLE_VALUE
+        c.branch(Cond::Equal, self.read_error);
+        c.emit(&[0x48, 0x89, 0xc1, 0x48, 0x8b, 0x54, 0x24, 48]); // rcx=handle, rdx=buffer
+        c.emit(&[0x44, 0x8b, 0x44, 0x24, 56, 0x4c, 0x8d, 0x4c, 0x24, 40]); // r8d=len, r9=&n
+        c.emit(&[0xc7, 0x44, 0x24, 40, 0, 0, 0, 0]); // bytes-read DWORD initially zero
+        c.emit(&[0x48, 0xc7, 0x44, 0x24, 32, 0, 0, 0, 0]); // OVERLAPPED = null
+        c.call_import(rt.imports[super::WIN_READ]); // ReadFile
+        c.emit(&[0x85, 0xc0]); // Win32 BOOL
+        c.branch(Cond::NotEqual, success);
+        c.call_import(rt.imports[super::WIN_LAST_ERROR]);
+        c.emit(&[0x83, 0xf8, 109]); // ERROR_BROKEN_PIPE
+        c.branch(Cond::Equal, eof);
+        c.emit(&[0x83, 0xf8, 38]); // ERROR_HANDLE_EOF
+        c.branch(Cond::NotEqual, self.read_error);
+        c.bind(eof);
+        c.emit(&[0x31, 0xc0]); // return EOF (0), same as successful zero-byte read
+        c.jump(done);
+        c.bind(success);
+        c.emit(&[0x8b, 0x44, 0x24, 40, 0x3b, 0x44, 0x24, 56]); // u32 actual <= requested
+        c.branch(Cond::Above, self.read_error);
+        c.bind(done);
+        c.emit(&[0x48, 0x83, 0xc4, 72]);
+        let returned = c.label();
+        c.jump(returned);
+        c.bind(empty);
+        c.emit(&[0x31, 0xc0]);
+        c.bind(returned);
     }
 
     fn emit_read(&self, c: &mut Code) {

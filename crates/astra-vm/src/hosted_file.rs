@@ -1,5 +1,5 @@
 //! Prepare one explicitly selected UTF-8 value on the launcher host, then perform
-//! bounded operations on its contents in a real Linux x86-64 ELF.
+//! bounded operations on its contents in a real native Windows PE or Linux ELF.
 #![forbid(unsafe_code)]
 
 use crate::{native, stdlib::fs_portable, stdlib_data::csv_text};
@@ -29,7 +29,7 @@ const TIME_LIMIT: Duration = Duration::from_secs(15);
 const ADAPTER: &str = include_str!("hosted_file_adapter.mika");
 const PROFILE: &str =
     "hosted data expects exact named imports and one exhaustive match of the literal operation in main";
-const PROTOCOL: &str = "hosted file ELF did not complete its bounded execution";
+const PROTOCOL: &str = "hosted data image did not complete its bounded execution";
 type Result<T> = std::result::Result<T, String>;
 
 enum ReadError {
@@ -400,7 +400,7 @@ struct Prepared {
     query: Query,
 }
 
-fn prepare(text: &str, profile: Profile) -> Result<Prepared> {
+fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepared> {
     // This profile uses ordinary format arguments, not source string
     // interpolation. Keep nested interpolation out before the AST parser.
     if text.contains('$') {
@@ -559,7 +559,7 @@ fn prepare(text: &str, profile: Profile) -> Result<Prepared> {
     }
     program.items.remove(0);
     program.items.append(&mut adapter.items);
-    let image = native::compile_owned(program, native::Target::LinuxX64)?;
+    let image = native::compile_hosted_stream(program, target)?;
     Ok(Prepared { image, query })
 }
 
@@ -589,8 +589,12 @@ impl Scratch {
         Err("could not create unique hosted-file scratch".into())
     }
 
-    fn image(&self, bytes: &[u8]) -> Result<PathBuf> {
-        let path = self.0.join("guest.elf");
+    fn image(&self, bytes: &[u8], target: native::Target) -> Result<PathBuf> {
+        let path = self.0.join(if target == native::Target::WindowsX64 {
+            "guest.exe"
+        } else {
+            "guest.elf"
+        });
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -601,13 +605,14 @@ impl Scratch {
         options
             .open(&path)
             .and_then(|mut file| file.write_all(bytes))
-            .map_err(|_| "could not write hosted-file ELF")?;
+            .map_err(|_| "could not write hosted native image")?;
         Ok(path)
     }
 }
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.0.join("guest.elf"));
+        let _ = fs::remove_file(self.0.join("guest.exe"));
         let _ = fs::remove_dir(&self.0);
     }
 }
@@ -635,29 +640,29 @@ fn launch(image: &Path, wsl: bool) -> Result<Guest> {
             .args(["-d", "Ubuntu", "--cd"])
             .arg(directory)
             .args(["--exec", "./guest.elf"]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
         command
     } else {
         let mut command = Command::new(image);
         command.current_dir(directory).env_clear();
         command
     };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map(Guest)
-        .map_err(|_| "could not launch hosted-file ELF".into())
+        .map_err(|_| "could not launch hosted native image".into())
 }
 
-fn execute(image: Vec<u8>, packet: Vec<u8>, wsl: bool) -> Result<Vec<u8>> {
+fn execute(image: Vec<u8>, packet: Vec<u8>, target: native::Target, wsl: bool) -> Result<Vec<u8>> {
     let scratch = Scratch::new()?;
-    let image = scratch.image(&image)?;
+    let image = scratch.image(&image, target)?;
     let mut guest = launch(&image, wsl)?;
     let mut stdin = guest.0.stdin.take().ok_or(PROTOCOL)?;
     let stdout = guest.0.stdout.take().ok_or(PROTOCOL)?;
@@ -698,14 +703,28 @@ fn execute(image: Vec<u8>, packet: Vec<u8>, wsl: bool) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn source_text(source: &Path, wsl: bool) -> Result<String> {
-    if !(cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl
-        || cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl)
-    {
-        return Err(
-            "native-hosted data requires Linux x86-64 or explicit --wsl on Windows x64".into(),
-        );
+fn select_target(wsl: bool) -> Result<native::Target> {
+    if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Ok(if wsl {
+            native::Target::LinuxX64
+        } else {
+            native::Target::WindowsX64
+        })
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl {
+        Ok(native::Target::LinuxX64)
+    } else {
+        Err("native-hosted data requires Windows x64 or Linux x86-64 (--wsl is only for Windows x64)".into())
     }
+}
+
+fn trace_target(target: native::Target) -> &'static str {
+    match target {
+        native::Target::WindowsX64 => "target=windows-x86_64 execution=pe-child",
+        native::Target::LinuxX64 => "target=linux-x86_64 execution=elf-child",
+    }
+}
+
+fn source_text(source: &Path) -> Result<String> {
     if source.extension().and_then(|ext| ext.to_str()) != Some("mika") {
         return Err("expected explicit regular .mika source".into());
     }
@@ -722,15 +741,19 @@ fn source_text(source: &Path, wsl: bool) -> Result<String> {
 }
 
 pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
-    let prepared = prepare(&source_text(source, wsl)?, Profile::File)?;
+    let target = select_target(wsl)?;
+    let prepared = prepare(&source_text(source)?, Profile::File, target)?;
     let Query::File { limit } = prepared.query else {
         return Err(shape());
     };
     let packet = frame(bounded_payload(file, limit).map_err(|error| error as u8));
-    let output = execute(prepared.image, packet, wsl)?;
+    let output = execute(prepared.image, packet, target, wsl)?;
     if trace {
-        let host = if wsl { "windows" } else { "linux" };
-        eprintln!("astra native-hosted-file: target=linux-x86_64 execution=elf-child access=single-read host-filesystem={host}");
+        let host = if cfg!(windows) { "windows" } else { "linux" };
+        eprintln!(
+            "astra native-hosted-file: {} access=single-read host-filesystem={host}",
+            trace_target(target)
+        );
     }
     io::stdout()
         .write_all(&output)
@@ -752,14 +775,18 @@ fn csv_cell(text: &str, row: usize, column: usize) -> std::result::Result<Vec<u8
 }
 
 pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
-    let prepared = prepare(&source_text(source, wsl)?, Profile::Csv)?;
+    let target = select_target(wsl)?;
+    let prepared = prepare(&source_text(source)?, Profile::Csv, target)?;
     let Query::Csv { text, row, column } = prepared.query else {
         return Err(shape());
     };
     let packet = frame(csv_cell(&text, row, column));
-    let output = execute(prepared.image, packet, wsl)?;
+    let output = execute(prepared.image, packet, target, wsl)?;
     if trace {
-        eprintln!("astra native-hosted-csv: target=linux-x86_64 execution=elf-child access=literal-csv-cell");
+        eprintln!(
+            "astra native-hosted-csv: {} access=literal-csv-cell",
+            trace_target(target)
+        );
     }
     io::stdout()
         .write_all(&output)

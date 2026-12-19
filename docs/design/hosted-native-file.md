@@ -1,14 +1,14 @@
-# Hosted Linux AOT: one bounded UTF-8 file
+# Hosted native AOT: one bounded UTF-8 file
 
 This is an explicit, read-only host profile, distinct from ordinary Astra VM
 `fs.read_text_bounded` and the direct standalone `astra native` command. It
-compiles a real Linux x86-64 ELF with the existing instruction emitter. It
+compiles a real Windows x64 PE or Linux x86-64 ELF with the existing instruction emitter. It
 does not compile the guest through Rust, use the VM or JIT, or invoke an
 external linker.
 
 ```sh
 astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --trace
-# On Windows x64, opt into an installed Ubuntu WSL:
+# Windows x64 runs a PE by default; opt explicitly into an Ubuntu WSL ELF:
 astra native-hosted-file tests/fixtures/hosted_file_main.mika --allow-read ./granted.txt --wsl --trace
 ```
 
@@ -53,14 +53,14 @@ cargo test -p astra-vm --test hosted_native_file_cli
 ## Literal CSV cell profile
 
 `astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --trace` runs the
-same kind of ELF without any `--allow-read` option. Add `--wsl` on Windows
+same native PE/ELF selection without any `--allow-read` option. Add `--wsl` on Windows
 x64 when using Ubuntu WSL. The profile calls the existing bounded buffered
 CSV parser on a literal from the explicit source. The source itself is
 limited to 65,536 bytes, including CSV-literal syntax and the program.
 
 Use a named `csv_cell("literal", row, column)` import from `hosted_csv`
 with zero-based nonnegative integer literals and exhaustive `Ok`/`Err`.
-The launcher sends only the selected unescaped UTF-8 cell to the ELF. On
+The launcher sends only the selected unescaped UTF-8 cell to the native image. On
 success `Ok(length)` is its UTF-8 byte length; the ELF can use named
 `cell_byte_at(index)`, `cell_scalar_count()`, and `cell_matches("literal")`
 for the same bounded operations as the file profile.

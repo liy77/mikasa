@@ -175,7 +175,7 @@ enum Cmd {
         #[arg(long)]
         once: bool,
     },
-    /// Execute a checked file profile as Linux machine code with one read grant.
+    /// Execute a checked native PE/ELF file profile with one read grant.
     NativeHostedFile {
         /// Explicit .mika source with named imports from hosted_file.
         file: PathBuf,
@@ -189,7 +189,7 @@ enum Cmd {
         #[arg(long)]
         trace: bool,
     },
-    /// Select one literal CSV cell and process it in a real Linux ELF.
+    /// Select one literal CSV cell and process it in a native PE or ELF.
     NativeHostedCsv {
         /// Explicit .mika source with named imports from hosted_csv.
         file: PathBuf,

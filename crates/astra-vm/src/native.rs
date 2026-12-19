@@ -14,6 +14,9 @@ mod output;
 mod runtime;
 mod x64;
 
+#[cfg(all(test, windows, target_arch = "x86_64"))]
+mod win_stdio_tests;
+
 use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use mikasa_syntax::program::{Param, Program};
@@ -38,6 +41,20 @@ pub fn compile(program: &Program, target: Target) -> Result<Vec<u8>, String> {
 
 /// Like [`compile`], but reuses the AST when the caller owns it.
 pub fn compile_owned(program: Program, target: Target) -> Result<Vec<u8>, String> {
+    compile_source(program, target, false)
+}
+
+/// Only closed hosted frontends can enable inherited stdin/stdout on PE.
+/// The caller must have preflighted user AST before injecting its adapter.
+pub(crate) fn compile_hosted_stream(program: Program, target: Target) -> Result<Vec<u8>, String> {
+    compile_source(program, target, true)
+}
+
+fn compile_source(
+    program: Program,
+    target: Target,
+    hosted_stream: bool,
+) -> Result<Vec<u8>, String> {
     if let Some(error) = program.errors.first() {
         return Err(format!(
             "syntax error at {}: {}",
@@ -45,11 +62,15 @@ pub fn compile_owned(program: Program, target: Target) -> Result<Vec<u8>, String
         ));
     }
     let checked = crate::native_contract::prepare_owned(program)?;
-    compile_checked(&checked, target)
+    if hosted_stream {
+        Compiler::new(Layout::new(&checked)?, target, true).build(target)
+    } else {
+        compile_checked(&checked, target)
+    }
 }
 
 pub(crate) fn compile_checked(program: &Program, target: Target) -> Result<Vec<u8>, String> {
-    Compiler::new(Layout::new(program)?, target).build(target)
+    Compiler::new(Layout::new(program)?, target, false).build(target)
 }
 
 #[derive(Clone, Copy)]
@@ -134,9 +155,9 @@ struct Compiler<'ast> {
 }
 
 impl<'ast> Compiler<'ast> {
-    fn new(layout: Layout<'ast>, target: Target) -> Self {
+    fn new(layout: Layout<'ast>, target: Target, hosted_stream: bool) -> Self {
         let mut code = Code::default();
-        let rt = Runtime::new(&mut code, target);
+        let rt = Runtime::new(&mut code, target, hosted_stream);
         let entries = layout.functions.iter().map(|_| code.label()).collect();
         Self {
             layout,
@@ -179,7 +200,13 @@ impl<'ast> Compiler<'ast> {
         self.code.finish_pool()?;
         match target {
             Target::LinuxX64 => image::elf(self.code, stream, self.rt.vector_data()),
-            Target::WindowsX64 => image::pe(self.code, self.rt.imports, self.rt.vector_data()),
+            Target::WindowsX64 => image::pe(
+                self.code,
+                self.rt.imports,
+                self.rt.vector_data(),
+                stream,
+                self.rt.stream_reads(),
+            ),
         }
     }
 
