@@ -17,6 +17,14 @@ impl Drop for Project {
 }
 
 fn transpile_and_run(source: &str, label: &str) -> (String, Output) {
+    transpile_and_run_with_module(source, label, None)
+}
+
+fn transpile_and_run_with_module(
+    source: &str,
+    label: &str,
+    module: Option<(&str, &str)>,
+) -> (String, Output) {
     let root = std::env::temp_dir().join(format!(
         "mikasa-owned-generic-{label}-{}",
         std::process::id()
@@ -29,6 +37,9 @@ fn transpile_and_run(source: &str, label: &str) -> (String, Output) {
     )
     .unwrap();
     fs::write(project.0.join("main.mika"), source).unwrap();
+    if let Some((name, source)) = module {
+        fs::write(project.0.join(name), source).unwrap();
+    }
     let compiler = Command::new(env!("CARGO_BIN_EXE_mikasa"))
         .args(["build", "main.mika"])
         .current_dir(&project.0)
@@ -116,5 +127,24 @@ fn owned_utf8_buffer_generated_rust_matches_checked_backends() {
             .unwrap()
             .replace("\r\n", "\n"),
         include_str!("fixtures/utf8_buffer.expected").replace("\r\n", "\n")
+    );
+}
+
+#[test]
+fn utf8_validation_and_append_report_the_same_result_in_transpiled_rust() {
+    let (_, result) = transpile_and_run_with_module(
+        concat!(
+            "import(\"utf8.mika\")\n",
+            include_str!("fixtures/utf8_validation_main.mika")
+        ),
+        "utf8-validation",
+        Some(("utf8.mika", include_str!("../std/utf8.mika"))),
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        include_str!("fixtures/utf8_validation.expected").replace("\r\n", "\n")
     );
 }

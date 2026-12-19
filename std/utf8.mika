@@ -126,6 +126,24 @@ func int utf8_bytes_scalar_count(bytes: &Vec<int>) {
     return count
 }
 
+// Return the byte offset of the first malformed scalar's leading position,
+// or -1 if the whole buffer is valid UTF-8. A truncated multi-byte sequence
+// is reported at its start, not at the end. Zero is a valid byte and scalar.
+func int utf8_bytes_first_invalid(bytes: &Vec<int>) {
+    mut byte_offset: int = 0
+    mut remaining: usize = 0
+    for offset in 0..bytes.len() {
+        if remaining == 0 {
+            scalar = utf8_bytes_scalar_at(bytes,offset)
+            if scalar < 0 { return byte_offset }
+            remaining = utf8_scalar_width(scalar)
+        }
+        remaining -= 1
+        byte_offset += 1
+    }
+    return -1
+}
+
 // Validate the entire incoming buffer before modifying the destination.
 // A valid destination stays valid. Existing destination bytes are not rescanned.
 func bool utf8_can_append_bytes(bytes: &Vec<int>, incoming: &Vec<int>) {

@@ -504,3 +504,50 @@ fn utf8_buffer_is_atomic_at_the_byte_limit() {
     success(&out);
     assert_eq!(out.stdout, expected);
 }
+
+#[test]
+fn utf8_validation_and_append_report_the_same_result_in_vm_owned_and_aot() {
+    let d = Scratch::new();
+    d.program("utf8.mika", include_str!("../../../std/utf8.mika"));
+    let src = d.program(
+        "utf8-validation.mika",
+        concat!(
+            "import(\"utf8.mika\")\n",
+            include_str!("../../../tests/fixtures/utf8_validation_main.mika")
+        ),
+    );
+    let expected =
+        include_str!("../../../tests/fixtures/utf8_validation.expected").replace("\r\n", "\n");
+    for args in [&["run"][..], &["run", "--owned"][..]] {
+        let out = d.astra(args, &src, None);
+        success(&out);
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    #[cfg(feature = "jit")]
+    {
+        let out = d.astra(&["jit"], &src, None);
+        success(&out);
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    for (target, suffix, magic, host) in [
+        (
+            "linux-x86_64",
+            "native",
+            b"\x7fELF".as_slice(),
+            cfg!(target_os = "linux"),
+        ),
+        ("windows-x86_64", "exe", b"MZ".as_slice(), cfg!(windows)),
+    ] {
+        let exe = d.0.join(format!("utf8-validation.{suffix}"));
+        success(&d.astra(&["native", "--target", target], &src, Some(&exe)));
+        assert!(fs::read(&exe).unwrap().starts_with(magic), "{target}");
+        if host {
+            let out = Command::new(&exe)
+                .env("PATH", d.0.join("no-external-tools"))
+                .output()
+                .unwrap();
+            success(&out);
+            assert_eq!(out.stdout, expected.as_bytes());
+        }
+    }
+}

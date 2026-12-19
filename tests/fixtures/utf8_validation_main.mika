@@ -1,0 +1,36 @@
+func main() {
+    empty: Vec<int> = []
+    valid = utf8_copy_span("A\0é🦜",0,8)
+    stray: Vec<int> = [128]
+    truncated: Vec<int> = [65, 0, 240, 144, 128]
+    wrong_continuation: Vec<int> = [195, 169, 226, 40, 161]
+    overlong: Vec<int> = [65, 224, 159, 191]
+    surrogate: Vec<int> = [237, 160, 128]
+    beyond_unicode: Vec<int> = [65, 244, 144, 128, 128]
+    not_a_byte: Vec<int> = [65, 0, 256]
+    println(utf8_bytes_first_invalid(&empty), utf8_bytes_first_invalid(&valid), utf8_bytes_first_invalid(&stray))
+    println(utf8_bytes_first_invalid(&truncated), utf8_bytes_first_invalid(&wrong_continuation), utf8_bytes_first_invalid(&overlong))
+    println(utf8_bytes_first_invalid(&surrogate), utf8_bytes_first_invalid(&beyond_unicode), utf8_bytes_first_invalid(&not_a_byte))
+
+    mut dst: Vec<int> = [33]
+    good = utf8_can_append_bytes(&dst,&valid)
+    utf8_append_bytes(&mut dst,&valid)
+    no = utf8_can_append_bytes(&dst,&wrong_continuation)
+    utf8_append_bytes(&mut dst,&wrong_continuation)
+    noop = utf8_can_append_bytes(&dst,&empty)
+    utf8_append_bytes(&mut dst,&empty)
+    println(good, no, noop, dst.len(), dst[0], dst[2], dst[8])
+
+    mut full: Vec<int> = []
+    for _i in 0..65535 { full.push(0) }
+    two = utf8_copy_span("é",0,2)
+    too_big = utf8_can_append_bytes(&full,&two)
+    utf8_append_bytes(&mut full,&two)
+    one: Vec<int> = [90]
+    fits = utf8_can_append_bytes(&full,&one)
+    utf8_append_bytes(&mut full,&one)
+    empty_fits = utf8_can_append_bytes(&full,&empty)
+    println(too_big, fits, empty_fits, full.len(), full[65534], full[65535])
+    full.push(0)
+    println(utf8_can_append_bytes(&full,&empty), full.len(), utf8_bytes_first_invalid(&full))
+}
