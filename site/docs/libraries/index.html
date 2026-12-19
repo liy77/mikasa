@@ -92,7 +92,7 @@ func main() {
 <details id="backend-checks"><summary>How to check each route</summary>
 <ul>
 <li>Use the same source, inputs, and expected output on each requested route. Include malformed input and cap/permission failures; unsupported imports must fail before writing an artifact or silently using another backend.</li>
-<li>For generated Rust, verify the CLI generated and built its Rust project; <code>mikasa run</code> can use the VM if Cargo is unavailable. Explicit VM is <code>astra run</code>. For direct native, use <code>astra build --native --target …</code> and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.</li>
+<li>For generated Rust, verify the CLI generated and built its Rust project; <code>mikasa run</code> can use the VM if Cargo is unavailable. Explicit VM is <code>astra run</code>. For direct native, use <code>astra build --native main.mika --target linux-x86_64 -o main</code> and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.</li>
 <li>The standard tagged SDK does not enable JIT. On x86-64 Linux or Windows, build Astra from the same source revision with <code>--features jit</code> and run that binary's <code>astra jit</code>. A disabled-feature diagnostic is not a JIT test. Use the <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md">JIT guide</a> for the supported runtime profile.</li>
 <li>Guarded HTTP tests use a disposable loopback responder, deny before opening a socket, allow only a single approved origin, and verify deadline, body limits and no redirects. The test does not authorize real remote requests. Provider tests exercise local functional agreement and error cases without logging private, shared or derived material.</li>
 </ul>
@@ -158,7 +158,7 @@ func main() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-typed-json.mika">Full example: <code>stdlib-typed-json.mika</code></a></p>
 <p>A JSON document is capped at 256 KiB and each pointer at 4,096 bytes and 128 segments. <code>object_keys</code> returns sorted keys; <code>array_len</code> reports the length of an array. <code>as_float</code> does not coerce integers. Handle the returned error code: <code>json_invalid</code> is invalid syntax, <code>json_pointer</code> a malformed pointer, <code>json_index</code> invalid index notation, <code>json_type</code> a mismatched type, <code>json_integer_range</code> an integer outside the supported range, and <code>json_limit</code> a tripped limit.</p>
-<p><strong>CSV:</strong> <code>csv.parse</code> accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. <code>csv.stringify</code> emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return <code>Err</code> for invalid or oversized requests instead of returning partial rows.</p>
+<p><strong>CSV:</strong> <code>csv_text.parse</code> accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. <code>csv_text.stringify</code> emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return <code>Err</code> for invalid or oversized requests instead of returning partial rows.</p>
 <pre><code data-lang="mikasa">import { parse, stringify } from csv_text
 
 func main() {

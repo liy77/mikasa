@@ -23,7 +23,7 @@ The matrix refers to the named APIs, not analogous replacements. A link to a nar
 ### Verify compatibility at its actual entry point
 
 - Use the same source, inputs, and expected output on each requested route. Include malformed input and cap/permission failures; unsupported imports must fail before writing an artifact or silently using another backend.
-- For generated Rust, verify the CLI generated and built its Rust project; `mikasa run` can use the VM if Cargo is unavailable. Explicit VM is `astra run`. For direct native, use `astra build --native --target …` and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.
+- For generated Rust, verify the CLI generated and built its Rust project; `mikasa run` can use the VM if Cargo is unavailable. Explicit VM is `astra run`. For direct native, use `astra build --native main.mika --target linux-x86_64 -o main` and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.
 - The standard tagged SDK does not enable JIT. On x86-64 Linux or Windows, build Astra from the same source revision with `--features jit` and run that binary's `astra jit`. A disabled-feature diagnostic is not a JIT test. Use the [JIT guide](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md) for the supported runtime profile.
 - Guarded HTTP tests use a disposable loopback responder, deny before opening a socket, allow only a single approved origin, and verify deadline, body limits and no redirects. The test does not authorize real remote requests. Provider tests exercise local functional agreement and error cases without logging private, shared or derived material.
 
@@ -81,7 +81,7 @@ func main() {
 
 A JSON document is capped at 256 KiB and each pointer at 4,096 bytes and 128 segments. `object_keys` returns sorted keys; `array_len` reports the length of an array. `as_float` does not coerce integers. Handle the returned error code: `json_invalid` is invalid syntax, `json_pointer` a malformed pointer, `json_index` invalid index notation, `json_type` a mismatched type, `json_integer_range` an integer outside the supported range, and `json_limit` a tripped limit.
 
-**CSV:** `csv.parse` accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. `csv.stringify` emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return `Err` for invalid or oversized requests instead of returning partial rows.
+**CSV:** `csv_text.parse` accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. `csv_text.stringify` emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return `Err` for invalid or oversized requests instead of returning partial rows.
 
 ```mika
 import { parse, stringify } from csv_text

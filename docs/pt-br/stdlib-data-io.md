@@ -23,7 +23,7 @@ A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nati
 ### Verifique a compatibilidade na rota que vai usar
 
 - Use o mesmo código-fonte, entradas e saídas esperadas em cada rota solicitada. Inclua entradas inválidas, limites e permissões negadas. Um import incompatível deve ser recusado sem emitir um artefato nem trocar de backend silenciosamente.
-- Para o Rust gerado, confirme que a CLI gerou e compilou o projeto Rust; `mikasa run` pode cair na VM se não encontrar Cargo. A VM explícita é `astra run`. Para o nativo direto, use `astra build --native --target …` e execute o artefato no sistema-alvo. Gerar para outro sistema ou ler o cabeçalho do binário não equivale a executá-lo.
+- Para o Rust gerado, confirme que a CLI gerou e compilou o projeto Rust; `mikasa run` pode cair na VM se não encontrar Cargo. A VM explícita é `astra run`. Para o nativo direto, use `astra build --native main.mika --target linux-x86_64 -o main` e execute o artefato no sistema-alvo. Gerar para outro sistema ou ler o cabeçalho do binário não equivale a executá-lo.
 - O SDK padrão publicado por tag não habilita o JIT. No Linux ou Windows x86-64, compile o Astra na mesma revisão do código com `--features jit` e rode `astra jit` com esse binário. O diagnóstico de recurso desativado não conta como teste do JIT. Consulte o [guia do JIT](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md) para saber o que esse perfil aceita.
 - Os testes do HTTP com autorização usam um servidor de loopback descartável, recusam antes de abrir um socket, aceitam só uma origem aprovada e conferem prazo, limite do corpo e recusa de redirecionamentos. Isso não autoriza requisições remotas. Os testes do provedor verificam a troca local e erros sem registrar chaves privadas, compartilhadas ou derivadas.
 
@@ -81,7 +81,7 @@ func main() {
 
 O documento JSON tem limite de 256 KiB e cada ponteiro aceita até 4.096 bytes e 128 segmentos. `object_keys` devolve as chaves ordenadas; `array_len` informa o tamanho de um array. `as_float` não converte inteiros. Para tratar erros, use o código retornado: `json_invalid` é sintaxe, `json_pointer` é ponteiro malformado, `json_index` é índice textual inválido, `json_type` é tipo incompatível, `json_integer_range` é inteiro fora da faixa suportada e `json_limit` é limite excedido.
 
-**CSV:** `csv.parse` lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. `csv.stringify` coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna `Err`, sem devolver registros parciais.
+**CSV:** `csv_text.parse` lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. `csv_text.stringify` coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna `Err`, sem devolver registros parciais.
 
 ```mika
 import { parse, stringify } from csv_text
