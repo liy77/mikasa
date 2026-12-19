@@ -212,3 +212,150 @@ fn default_input_uses_project_entry_without_a_toolchain() {
     expect(result, 0, "2 obligation(s) proved");
     assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
 }
+
+fn machine(result: Output, exit: i32, status: &str) -> serde_json::Value {
+    assert_eq!(result.status.code(), Some(exit), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(result.stdout.iter().filter(|b| **b == b'\n').count(), 1);
+    let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["schema_version"], 1);
+    assert_eq!(value["command"], "mikasa.verify");
+    assert_eq!(value["scope"], "selected_straight_line_integer_checks");
+    assert_eq!(value["status"], status);
+    value
+}
+
+#[test]
+fn machine_reports_stable_goals_and_scoped_proof_basis() {
+    let f = Fixture::new();
+    let source = "func int div(n: int) requires { n > 0 } { return 12 / n }\n\
+        func main() { println(\"must not run\") }";
+    let data = machine(
+        f.run(source, &["--function", "div", "--format", "json"]),
+        0,
+        "proved",
+    );
+    assert_eq!(data["function"], "div");
+    assert_eq!(data["summary"]["proved"], 2);
+    assert_eq!(data["summary"]["open"], 0);
+    assert_eq!(data["summary"]["shown"], 0);
+    assert_eq!(data["summary"]["omitted"], 0);
+    let data = machine(
+        f.run(
+            source,
+            &["--function", "div", "--format", "json", "--show-proved"],
+        ),
+        0,
+        "proved",
+    );
+    assert_eq!(data["findings"][0]["code"], "divisor_nonzero");
+    assert_eq!(data["findings"][0]["status"], "proved");
+    assert_eq!(data["findings"][0]["function"], "div");
+    assert_eq!(data["findings"][0]["location"]["line"], 1);
+    assert_eq!(data["findings"][0]["location"]["column"], 55);
+    assert_eq!(data["findings"][0]["reason"], "divisor range excludes zero");
+    assert_eq!(data["findings"][1]["code"], "division_overflow");
+}
+
+#[test]
+fn machine_distinguishes_open_errors_and_empty_scope() {
+    let f = Fixture::new();
+    for (source, code, exit, status) in [
+        (
+            "func int div(n: int) { return 12 / n }",
+            "divisor_nonzero",
+            1,
+            "open",
+        ),
+        (
+            "func int div() { mystery(); return 12 / 3 }",
+            "unsupported_expression",
+            1,
+            "open",
+        ),
+        (
+            "func int div() { return [3, 9][2] }",
+            "index_bounds",
+            1,
+            "open",
+        ),
+        ("func int div() { return 12 / 3", "syntax_error", 2, "error"),
+        (
+            "view Greeting { Text { text: \"hello\" } }",
+            "unsupported_mocidaui",
+            2,
+            "error",
+        ),
+        (
+            "func int div() { return 7 }",
+            "no_supported_obligations",
+            1,
+            "open",
+        ),
+    ] {
+        let data = machine(f.run(source, &["--format", "json"]), exit, status);
+        if code == "no_supported_obligations" {
+            assert_eq!(data["reason"], code);
+            assert!(data["findings"].as_array().unwrap().is_empty());
+        } else {
+            assert_eq!(data["findings"][0]["status"], status, "{data}");
+            assert_eq!(data["findings"][0]["code"], code, "{data}");
+        }
+    }
+    let data = machine(
+        f.run(
+            "func int div() { return 12 / 3 }",
+            &["--format", "json", "--function", "missing"],
+        ),
+        2,
+        "error",
+    );
+    assert_eq!(data["findings"][0]["code"], "function_not_found");
+}
+
+#[test]
+fn machine_caps_rows_without_dropping_counts_or_prioritizing_proofs() {
+    let f = Fixture::new();
+    let source = (0..30)
+        .map(|n| format!("func int f{n}(d: int) {{ return 12 / d }}\n"))
+        .collect::<String>();
+    let result = f.run(
+        &source,
+        &["--format", "json", "--show-proved", "--max-findings", "2"],
+    );
+    assert!(result.stdout.len() < 1200);
+    let data = machine(result, 1, "open");
+    assert_eq!(
+        data["summary"],
+        serde_json::json!({"open":30, "proved":30, "shown":2, "omitted":58})
+    );
+    assert_eq!(data["findings"][0]["status"], "open");
+    assert_eq!(data["findings"][1]["status"], "open");
+    let data = machine(f.run(&source, &["--format", "json"]), 1, "open");
+    assert_eq!(data["summary"]["shown"], 8);
+    assert_eq!(data["summary"]["omitted"], 22);
+}
+
+#[test]
+fn machine_explicit_source_skips_project_config_and_missing_imports() {
+    let f = Fixture::new();
+    let source = "import { spin } from \"./does-not-exist\"\nfunc int div() { return 12 / 3 }";
+    fs::write(f.0.join("mikasa.toml"), "[intentionally invalid TOML").unwrap();
+    fs::write(f.0.join("main.mika"), source).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(&f.0)
+        .env("PATH", f.0.join("no-tools"))
+        .args([
+            "verify",
+            "main.mika",
+            "--function",
+            "div",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    let data = machine(result, 0, "proved");
+    assert_eq!(data["summary"]["proved"], 2);
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
+}

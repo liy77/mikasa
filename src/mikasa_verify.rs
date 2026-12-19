@@ -10,7 +10,15 @@ use mikasa_syntax::{
     program::Item,
     tokenizer::tokenizer::Tokenizer,
 };
+use serde_json::{json, Value as Json};
 use std::{collections::HashMap, fs, path::Path};
+
+pub(crate) struct Options<'a> {
+    pub selected: Option<&'a str>,
+    pub json: bool,
+    pub max_findings: usize,
+    pub show_proved: bool,
+}
 
 const MAX_SOURCE: u64 = 256 * 1024;
 
@@ -66,6 +74,7 @@ impl Value {
 struct Issue {
     span: Span,
     context: String,
+    code: &'static str,
     reason: &'static str,
 }
 
@@ -73,6 +82,7 @@ struct Issue {
 struct Report {
     proved: usize,
     issues: Vec<Issue>,
+    proved_findings: Option<Vec<Issue>>,
 }
 
 struct Checker<'a> {
@@ -83,19 +93,35 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    fn open(&mut self, span: Span, reason: &'static str) {
+    fn open(&mut self, span: Span, code: &'static str, reason: &'static str) {
         self.report.issues.push(Issue {
             span,
             context: self.context.to_owned(),
+            code,
             reason,
         });
     }
 
-    fn verify(&mut self, cond: bool, span: Span, reason: &'static str) {
+    fn verify(
+        &mut self,
+        cond: bool,
+        span: Span,
+        code: &'static str,
+        reason: &'static str,
+        proof: &'static str,
+    ) {
         if cond {
             self.report.proved += 1;
+            if let Some(findings) = &mut self.report.proved_findings {
+                findings.push(Issue {
+                    span,
+                    context: self.context.to_owned(),
+                    code,
+                    reason: proof,
+                });
+            }
         } else {
-            self.open(span, reason);
+            self.open(span, code, reason);
         }
     }
 
@@ -103,14 +129,17 @@ impl Checker<'_> {
     // Explicit int/i64 inputs keep their actual bounds. Overflows outside the
     // smaller range remain open instead of yielding a wrapping proof.
     fn computed(&mut self, lo: i128, hi: i128, span: Span) -> Value {
-        if lo >= i128::from(i32::MIN) && hi <= i128::from(i32::MAX) {
-            self.report.proved += 1;
+        let fits = lo >= i128::from(i32::MIN) && hi <= i128::from(i32::MAX);
+        self.verify(
+            fits,
+            span,
+            "integer_overflow",
+            "integer arithmetic may overflow (inferred width or range not proved)",
+            "result range fits in a signed 32-bit integer",
+        );
+        if fits {
             Value::Int(Range::new(lo as i64, hi as i64))
         } else {
-            self.open(
-                span,
-                "integer arithmetic may overflow (inferred width or range not proved)",
-            );
             Value::Unknown
         }
     }
@@ -125,7 +154,11 @@ impl Checker<'_> {
             }
             ExprKind::Literal(Literal::Bool(_)) => Value::Bool,
             ExprKind::Ident(name) => self.values.get(name).copied().unwrap_or_else(|| {
-                self.open(node.span, "name is not a known local or parameter");
+                self.open(
+                    node.span,
+                    "unknown_local",
+                    "name is not a known local or parameter",
+                );
                 Value::Unknown
             }),
             ExprKind::Unary {
@@ -135,7 +168,11 @@ impl Checker<'_> {
                 if let Some(r) = self.expr(expr).int() {
                     self.computed(-i128::from(r.hi), -i128::from(r.lo), node.span)
                 } else {
-                    self.open(node.span, "negation needs a proved integer range");
+                    self.open(
+                        node.span,
+                        "unsupported_operand",
+                        "negation needs a proved integer range",
+                    );
                     Value::Unknown
                 }
             }
@@ -144,7 +181,11 @@ impl Checker<'_> {
                 expr,
             } => {
                 if !matches!(self.expr(expr), Value::Bool) {
-                    self.open(node.span, "logical negation requires a boolean");
+                    self.open(
+                        node.span,
+                        "unsupported_operand",
+                        "logical negation requires a boolean",
+                    );
                 }
                 Value::Bool
             }
@@ -155,6 +196,7 @@ impl Checker<'_> {
                     let Some(r) = self.expr(item).int() else {
                         self.open(
                             item.span,
+                            "unsupported_array",
                             "only flat array literals of scalar integers are supported",
                         );
                         return Value::Unknown;
@@ -177,13 +219,20 @@ impl Checker<'_> {
                 if let (Value::Array { len, elements }, Some(r)) = (base, i) {
                     let in_bounds =
                         r.lo >= 0 && u128::try_from(r.hi).is_ok_and(|end| end < len as u128);
-                    self.verify(in_bounds, node.span, "index may be out of bounds");
+                    self.verify(
+                        in_bounds,
+                        node.span,
+                        "index_bounds",
+                        "index may be out of bounds",
+                        "index range fits within this array literal",
+                    );
                     if in_bounds {
                         return Value::Int(elements);
                     }
                 } else {
                     self.open(
                         node.span,
+                        "unsupported_index",
                         "index needs a known array literal length and an integer range",
                     );
                 }
@@ -208,9 +257,13 @@ impl Checker<'_> {
                     }
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
                         match (a.int(), b.int()) {
-                            (Some(a), Some(b)) => self.arithmetic(*op, a, b, node.span),
+                            (Some(a), Some(b)) => self.arithmetic(*op, a, b, node.span, rhs.span),
                             _ => {
-                                self.open(node.span, "arithmetic needs supported integer operands");
+                                self.open(
+                                    node.span,
+                                    "unsupported_operand",
+                                    "arithmetic needs supported integer operands",
+                                );
                                 Value::Unknown
                             }
                         }
@@ -225,6 +278,7 @@ impl Checker<'_> {
                     _ => {
                         self.open(
                             node.span,
+                            "unsupported_operator",
                             "operator or operand type is outside the checked subset",
                         );
                         Value::Unknown
@@ -232,13 +286,17 @@ impl Checker<'_> {
                 }
             }
             _ => {
-                self.open(node.span, "expression is outside the checked subset");
+                self.open(
+                    node.span,
+                    "unsupported_expression",
+                    "expression is outside the checked subset",
+                );
                 Value::Unknown
             }
         }
     }
 
-    fn arithmetic(&mut self, op: BinOp, a: Range, b: Range, span: Span) -> Value {
+    fn arithmetic(&mut self, op: BinOp, a: Range, b: Range, span: Span, divisor: Span) -> Value {
         let (al, ah, bl, bh) = (
             i128::from(a.lo),
             i128::from(a.hi),
@@ -259,8 +317,20 @@ impl Checker<'_> {
             BinOp::Div | BinOp::Rem => {
                 let nonzero = !b.can_be(0);
                 let fits = !b.can_be(-1) || (!a.can_be(i64::MIN) && !a.can_be(i64::from(i32::MIN)));
-                self.verify(nonzero, span, "divisor may be zero");
-                self.verify(fits, span, "signed division or remainder may overflow");
+                self.verify(
+                    nonzero,
+                    divisor,
+                    "divisor_nonzero",
+                    "divisor may be zero",
+                    "divisor range excludes zero",
+                );
+                self.verify(
+                    fits,
+                    span,
+                    "division_overflow",
+                    "signed division or remainder may overflow",
+                    "operand ranges exclude the signed MIN / -1 overflow case",
+                );
                 if !nonzero || !fits {
                     return Value::Unknown;
                 }
@@ -274,13 +344,15 @@ impl Checker<'_> {
         }
     }
 
-    fn assumption(&mut self, expr: &Expr) -> Result<(), &'static str> {
-        let unsupported = "requires assumption is unsupported (use conjunctions of integer parameter comparisons against constants)";
+    fn assumption(&mut self, expr: &Expr) -> Result<(), (&'static str, &'static str)> {
+        let unsupported = ("unsupported_precondition", "requires assumption is unsupported (use conjunctions of integer parameter comparisons against constants)");
+        let contradiction = (
+            "contradictory_precondition",
+            "requires assumptions are contradictory",
+        );
         match &expr.kind {
             ExprKind::Literal(Literal::Bool(true)) => Ok(()),
-            ExprKind::Literal(Literal::Bool(false)) => {
-                Err("requires assumptions are contradictory")
-            }
+            ExprKind::Literal(Literal::Bool(false)) => Err(contradiction),
             ExprKind::Binary {
                 op: BinOp::And,
                 lhs,
@@ -299,7 +371,6 @@ impl Checker<'_> {
                 let Some(Value::Int(r)) = self.values.get_mut(name) else {
                     return Err(unsupported);
                 };
-                let contradiction = "requires assumptions are contradictory";
                 match op {
                     BinOp::Eq => {
                         r.lo = r.lo.max(n);
@@ -327,8 +398,8 @@ impl Checker<'_> {
         // body. An opaque or contradictory precondition leaves this body open.
         if let Some(Stmt::Contracts { clauses, .. }) = body.stmts.first() {
             for clause in clauses.iter().filter(|c| c.kind == ClauseKind::Requires) {
-                if let Err(reason) = self.assumption(&clause.expr) {
-                    self.open(clause.span, reason);
+                if let Err((code, reason)) = self.assumption(&clause.expr) {
+                    self.open(clause.span, code, reason);
                     return;
                 }
             }
@@ -346,7 +417,11 @@ impl Checker<'_> {
                 } if ty.is_none() || explicit_local_i64(self.source, *span) => {
                     let result = self.expr(value);
                     if ty.is_some() && result.int().is_none() {
-                        self.open(*span, "explicit int binding needs an integer value");
+                        self.open(
+                            *span,
+                            "unsupported_binding",
+                            "explicit int binding needs an integer value",
+                        );
                     }
                     self.values.insert(name.clone(), result);
                 }
@@ -363,6 +438,7 @@ impl Checker<'_> {
                 _ => {
                     self.open(
                         stmt.span(),
+                        "unsupported_statement",
                         "statement or control flow is outside the checked subset",
                     );
                     // An unsupported statement may invalidate all local
@@ -442,7 +518,7 @@ fn explicit_local_i64(source: &str, span: Span) -> bool {
         .is_some_and(|(_, ty)| explicit_i64(ty))
 }
 
-fn check_tokens(source: &str) -> Result<(), String> {
+fn check_tokens(source: &str) -> Result<(), Failure> {
     use mikasa_syntax::tokenizer::kind::TokenKind;
     let mut delimiters = Vec::new();
     let mut last_error = None;
@@ -481,34 +557,48 @@ fn check_tokens(source: &str) -> Result<(), String> {
             }
             _ => None,
         };
-        if let Some(error) = problem.or_else(|| {
+        if let Some((code, error)) = problem.map(|p| ("syntax_error", p)).or_else(|| {
             // Bound recursion in the shared recovering parser (nested syntax
             // and long undelimited chains) for the experimental verifier.
-            (delimiters.len() > 96 || count > 2048)
-                .then_some("verified source exceeds the experimental token or nesting limit")
+            (delimiters.len() > 96 || count > 2048).then_some((
+                "source_limit",
+                "verified source exceeds the experimental token or nesting limit",
+            ))
         }) {
-            last_error = Some((range.start, error));
+            last_error = Some((range.start, code, error));
             break;
         }
     }
-    if let Some((start, message)) = last_error {
-        let (line, col) = line_col(source, Span::empty(start as u32));
-        return Err(format!("{line}:{col}: {message}"));
+    if let Some((start, code, message)) = last_error {
+        return Err(Failure::at(
+            code,
+            message,
+            source,
+            Span::empty(start as u32),
+        ));
     }
     if !delimiters.is_empty() {
-        return Err("unclosed source delimiter".to_string());
+        return Err(Failure::new("syntax_error", "unclosed source delimiter"));
     }
     Ok(())
 }
 
-fn verify_source(source: &str, selected: Option<&str>) -> Result<Report, String> {
+fn verify_source(source: &str, options: &Options<'_>) -> Result<Report, Failure> {
     check_tokens(source)?;
     let parsed = parse_for_check(source);
     if let Some(error) = parsed.errors.first() {
-        let (line, col) = line_col(source, error.span);
-        return Err(format!("{line}:{col}: {}", error.message));
+        return Err(Failure::at(
+            "syntax_error",
+            &error.message,
+            source,
+            error.span,
+        ));
     }
-    let mut report = Report::default();
+    let selected = options.selected;
+    let mut report = Report {
+        proved_findings: options.show_proved.then(Vec::new),
+        ..Report::default()
+    };
     let mut count = 0;
     for item in &parsed.items {
         match item {
@@ -528,7 +618,11 @@ fn verify_source(source: &str, selected: Option<&str>) -> Result<Report, String>
                     report: &mut report,
                 };
                 if *is_unsafe || !supported_return(source, *span, name, return_type.as_ref()) {
-                    checker.open(*span, "unsafe function or unsupported return type");
+                    checker.open(
+                        *span,
+                        "unsupported_function",
+                        "unsafe function or unsupported return type",
+                    );
                     continue;
                 }
                 let mut supported = true;
@@ -543,7 +637,7 @@ fn verify_source(source: &str, selected: Option<&str>) -> Result<Report, String>
                             .insert(p.name.clone(), Value::Int(Range::ANY))
                             .is_some()
                     {
-                        checker.open(p.span, "only uniquely named parameters typed int/i64 without defaults are supported");
+                        checker.open(p.span, "unsupported_parameter", "only uniquely named parameters typed int/i64 without defaults are supported");
                         supported = false;
                     }
                 }
@@ -559,7 +653,11 @@ fn verify_source(source: &str, selected: Option<&str>) -> Result<Report, String>
                     values: HashMap::new(),
                     report: &mut report,
                 }
-                .open(*span, "generic functions are outside the checked subset");
+                .open(
+                    *span,
+                    "unsupported_function",
+                    "generic functions are outside the checked subset",
+                );
             }
             Item::Stmt(stmt) if selected.is_none() => {
                 Checker {
@@ -570,6 +668,7 @@ fn verify_source(source: &str, selected: Option<&str>) -> Result<Report, String>
                 }
                 .open(
                     stmt.span(),
+                    "unsupported_statement",
                     "top-level statements are outside the checked subset",
                 );
             }
@@ -580,8 +679,14 @@ fn verify_source(source: &str, selected: Option<&str>) -> Result<Report, String>
     }
     if let Some(name) = selected {
         if count != 1 {
-            return Err(format!(
-                "expected one free function named '{name}', found {count}"
+            let code = if count == 0 {
+                "function_not_found"
+            } else {
+                "function_ambiguous"
+            };
+            return Err(Failure::new(
+                code,
+                format!("expected one free function named '{name}', found {count}"),
             ));
         }
     }
@@ -620,40 +725,229 @@ fn line_col(source: &str, span: Span) -> (usize, usize) {
     (line, col)
 }
 
-pub(crate) fn run(path: &Path, selected: Option<&str>) -> i32 {
+#[derive(Debug)]
+struct Failure {
+    code: &'static str,
+    reason: String,
+    location: Option<(usize, usize)>,
+}
+
+impl Failure {
+    fn new(code: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            code,
+            reason: reason.into(),
+            location: None,
+        }
+    }
+
+    fn at(code: &'static str, reason: impl Into<String>, source: &str, span: Span) -> Self {
+        let mut result = Self::new(code, reason);
+        result.location = Some(line_col(source, span));
+        result
+    }
+}
+
+// Cap decoded strings as well as row count. Untrusted source, paths and
+// diagnostic text are reported as data (never ANSI terminal controls).
+fn brief(text: &str, max: usize) -> String {
+    let mut chars = text.chars();
+    let mut output: String = chars
+        .by_ref()
+        .take(max)
+        .map(|c| {
+            if c.is_control()
+                || matches!(c,
+                '\u{061c}' | '\u{200e}'..='\u{200f}' |
+                '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    if chars.next().is_some() {
+        output.push('\u{2026}');
+    }
+    output
+}
+
+fn location(position: Option<(usize, usize)>) -> Json {
+    position.map_or(
+        Json::Null,
+        |(line, column)| json!({ "line": line, "column": column }),
+    )
+}
+
+fn summary(proved: usize, open: usize, shown: usize, omitted: usize) -> Json {
+    json!({ "proved": proved, "open": open, "shown": shown, "omitted": omitted })
+}
+
+fn print_json(
+    path: Option<&Path>,
+    options: &Options<'_>,
+    status: &str,
+    reason: &str,
+    summary: Json,
+    findings: Vec<Json>,
+) {
+    println!(
+        "{}",
+        json!({
+            "schema_version": 1,
+            "command": "mikasa.verify",
+            "scope": "selected_straight_line_integer_checks",
+            "path": path.map(|p| brief(&p.to_string_lossy(), 192)),
+            "function": options.selected.map(|s| brief(s, 72)),
+            "status": status,
+            "reason": reason,
+            "summary": summary,
+            "findings": findings,
+        })
+    );
+}
+
+fn fail(path: Option<&Path>, options: &Options<'_>, failure: Failure) -> i32 {
+    if options.json {
+        print_json(
+            path,
+            options,
+            "error",
+            failure.code,
+            summary(0, 0, 1, 0),
+            vec![json!({
+                "status": "error",
+                "code": failure.code,
+                "function": options.selected.map(|s| brief(s, 72)),
+                "reason": brief(&failure.reason, 160),
+                "location": location(failure.location),
+            })],
+        );
+    } else if let Some(path) = path {
+        if let Some((line, col)) = failure.location {
+            eprintln!("{}:{line}:{col}: {}", path.display(), failure.reason);
+        } else {
+            eprintln!("{}: {}", path.display(), failure.reason);
+        }
+    } else {
+        eprintln!("verify: {}", failure.reason);
+    }
+    2
+}
+
+fn make_finding(source: &str, issue: &Issue, status: &str) -> Json {
+    json!({
+        "status": status,
+        "code": issue.code,
+        "function": (issue.context != "top level").then(|| brief(&issue.context, 72)),
+        "reason": brief(issue.reason, 160),
+        "location": location(Some(line_col(source, issue.span))),
+    })
+}
+
+pub(crate) fn run(explicit: Option<&Path>, options: Options<'_>) -> i32 {
+    // An explicit file in machine mode doesn't need to read a second file
+    // for project configuration. The default input path works as before.
+    if let (true, Some(path)) = (options.json, explicit) {
+        return run_file(path, &options);
+    }
+    let project = match crate::cli_project::Project::locate(explicit) {
+        Ok(project) => project,
+        Err(error) => return fail(None, &options, Failure::new("project_error", error)),
+    };
+    let path = project.input(explicit, "main.mika");
+    run_file(&path, &options)
+}
+
+fn run_file(path: &Path, options: &Options<'_>) -> i32 {
     let result = (|| {
         if !path
             .extension()
             .and_then(|v| v.to_str())
             .is_some_and(ext::is_source)
         {
-            return Err("expected a Mikasa source file (.mika or .crs)".to_owned());
+            return Err(Failure::new(
+                "unsupported_file",
+                "expected a Mikasa source file (.mika or .crs)",
+            ));
         }
-        let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
-        if !metadata.is_file() || metadata.len() > MAX_SOURCE {
-            return Err("expected a regular file of at most 256 KiB".to_owned());
+        let io_error = |e: std::io::Error| Failure::new("source_io", e.to_string());
+        let metadata = fs::metadata(path).map_err(io_error)?;
+        if !metadata.is_file() {
+            return Err(Failure::new(
+                "unsupported_file",
+                "expected a regular file of at most 256 KiB",
+            ));
+        }
+        if metadata.len() > MAX_SOURCE {
+            return Err(Failure::new(
+                "source_limit",
+                "expected a regular file of at most 256 KiB",
+            ));
         }
         use std::io::Read;
         let mut source = String::new();
         fs::File::open(path)
             .and_then(|file| file.take(MAX_SOURCE + 1).read_to_string(&mut source))
-            .map_err(|e| e.to_string())?;
+            .map_err(io_error)?;
         if source.len() as u64 > MAX_SOURCE {
-            return Err("expected a file of at most 256 KiB".to_owned());
+            return Err(Failure::new(
+                "source_limit",
+                "expected a file of at most 256 KiB",
+            ));
         }
         if ext::source_is_mui(&source) {
-            return Err("MocidaUI documents are outside the checked subset".to_owned());
+            return Err(Failure::new(
+                "unsupported_mocidaui",
+                "MocidaUI documents are outside the checked subset",
+            ));
         }
-        let report = verify_source(&source, selected)?;
+        let report = verify_source(&source, options)?;
         Ok((source, report))
     })();
     let (source, report) = match result {
         Ok(result) => result,
-        Err(error) => {
-            eprintln!("{}: {error}", path.display());
-            return 2;
-        }
+        Err(error) => return fail(Some(path), options, error),
     };
+
+    let has_open = !report.issues.is_empty();
+    let no_checks = report.proved == 0 && !has_open;
+    let exit = i32::from(report.proved == 0 || has_open);
+    if options.json {
+        let proved = report.proved_findings.as_deref().unwrap_or(&[]);
+        let findings: Vec<_> = report
+            .issues
+            .iter()
+            .map(|i| (i, "open"))
+            .chain(proved.iter().map(|i| (i, "proved")))
+            .take(options.max_findings)
+            .map(|(issue, status)| make_finding(&source, issue, status))
+            .collect();
+        let shown = findings.len();
+        let eligible_rows = report.issues.len() + proved.len();
+        print_json(
+            Some(path),
+            options,
+            if exit == 0 { "proved" } else { "open" },
+            if no_checks {
+                "no_supported_obligations"
+            } else if has_open {
+                "open_findings"
+            } else {
+                "all_selected_obligations_proved"
+            },
+            summary(
+                report.proved,
+                report.issues.len(),
+                shown,
+                eligible_rows - shown,
+            ),
+            findings,
+        );
+        return exit;
+    }
+
     for issue in &report.issues {
         let (line, col) = line_col(&source, issue.span);
         eprintln!(
@@ -665,10 +959,10 @@ pub(crate) fn run(path: &Path, selected: Option<&str>) -> i32 {
     }
     println!(
         "verify: {} obligation(s) proved, {} open finding(s) in {}; limited straight-line integer checks only, not a proof of the program",
-        report.proved, report.issues.len(), selected.unwrap_or("top-level free functions in this file")
+        report.proved, report.issues.len(), options.selected.unwrap_or("top-level free functions in this file")
     );
-    if report.proved == 0 && report.issues.is_empty() {
+    if no_checks {
         eprintln!("verify: no supported obligations found");
     }
-    i32::from(report.proved == 0 || !report.issues.is_empty())
+    exit
 }

@@ -138,7 +138,16 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("input").value_name("FILE").index(1)
                 .help("Mikasa source file (default: project entry or main.mika)"))
             .arg(Arg::new("function").long("function").value_name("NAME")
-                .help("Check only this top-level free function")))
+                .help("Check only this top-level free function"))
+            .arg(Arg::new("format").long("format").value_name("FORMAT")
+                .value_parser(["text", "json"]).default_value("text")
+                .help("Select human text or one compact JSON report"))
+            .arg(Arg::new("max-findings").long("max-findings").value_name("N")
+                .value_parser(clap::value_parser!(u8).range(1..=32))
+                .help("Maximum findings in the JSON report (default: 8)"))
+            .arg(Arg::new("show-proved").long("show-proved")
+                .action(clap::ArgAction::SetTrue)
+                .help("Include proved goals after open findings in JSON")))
         .subcommand(ClapCommand::new("inspect")
             .about("Summarize one Mikasa source file without executing or resolving imports")
             .arg(Arg::new("input").value_name("FILE").required(true).index(1)
@@ -906,13 +915,25 @@ async fn main() {
         Some(("doctor", _)) => std::process::exit(doctor()),
         Some(("verify", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
-            let project = cli_project::Project::locate(explicit).unwrap_or_else(|error| {
-                eprintln!("verify: {error}");
-                std::process::exit(2);
-            });
-            let input = project.input(explicit, "main.mika");
             let selected = args.get_one::<String>("function").map(String::as_str);
-            std::process::exit(mikasa_verify::run(&input, selected));
+            let json = args
+                .get_one::<String>("format")
+                .is_some_and(|s| s == "json");
+            let max_findings = args.get_one::<u8>("max-findings").copied();
+            let show_proved = args.get_flag("show-proved");
+            if !json && (max_findings.is_some() || show_proved) {
+                eprintln!("verify: --max-findings and --show-proved require --format json");
+                std::process::exit(2);
+            }
+            std::process::exit(mikasa_verify::run(
+                explicit,
+                mikasa_verify::Options {
+                    selected,
+                    json,
+                    max_findings: usize::from(max_findings.unwrap_or(8)),
+                    show_proved,
+                },
+            ));
         }
         Some(("inspect", args)) => {
             let input = args
