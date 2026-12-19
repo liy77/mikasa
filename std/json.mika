@@ -9,7 +9,7 @@
 
 // ── Value API ──────────────────────────────────────────────────────────────
 
-func json parse(s: &str) {
+func JsonValue parse(s: &str) {
     return serde_json::from_str::<JsonValue>(s).unwrap_or(JsonValue::Null)
 }
 
@@ -21,36 +21,36 @@ func String stringify_pretty(v: &json) {
     return serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
-func json object() {
+func JsonValue object() {
     return json!({})
 }
 
-func json array() {
+func JsonValue array() {
     return json!([])
 }
 
-func json null() {
+func JsonValue null() {
     return JsonValue::Null
 }
 
-func json from_int(n: int) {
+func JsonValue from_int(n: int) {
     return JsonValue::from(n)
 }
 
-func json from_float(n: f64) {
+func JsonValue from_float(n: f64) {
     return JsonValue::from(n)
 }
 
-func json from_bool(b: bool) {
+func JsonValue from_bool(b: bool) {
     return JsonValue::from(b)
 }
 
-func json from_str(s: &str) {
+func JsonValue from_str(s: &str) {
     return JsonValue::String(s.to_string())
 }
 
 /// Dotted path on a value (`"user.name"`, `"tags.0"`). Missing → `Null`.
-func json at(v: &json, path: &str) {
+func JsonValue at(v: &json, path: &str) {
     if path.is_empty() {
         return v.clone()
     }

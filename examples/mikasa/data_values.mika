@@ -1,4 +1,4 @@
-import { decode, lookup, kind, as_int, as_float, as_bool, as_string, object_keys, array_len, encode } from json
+import { decode, lookup, kind, as_int, as_float, as_bool, as_string, object_keys, array_len, encode, get_int } from json
 import { parse, stringify } from csv_text
 
 func String int_result(value: Result<int, String>) {
@@ -23,6 +23,7 @@ func main() {
     println("{}", encode(&wide))
     println("{}", object_keys(&doc).unwrap().len())
     println("{}", array_len(&lookup(&doc, "/flags").unwrap().unwrap()).unwrap())
+    println("{}", get_int("{\"score\":8}", "score"))
     println("{}", decode("[").is_err())
     println("{}", decode("18446744073709551616").is_err())
     println("{}", lookup(&doc, "/n/inside").is_err())

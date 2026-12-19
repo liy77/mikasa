@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 expected = [
     "null", "true", "json_type", "7", "1.25", "true", "Ana",
-    "json_integer_range", "18446744073709551615", "6", "1",
+    "json_integer_range", "18446744073709551615", "6", "1", "8",
     "true", "true", "true", "outra, coluna", 'uma"citação', "true", "true",
 ]
 
