@@ -98,7 +98,7 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Execute a checked JSON profile as Linux machine code with a typed broker.
+    /// Execute checked JSON on Windows PE or Linux ELF with a typed broker.
     NativeHostedJson {
         /// Explicit .mika source with named imports from hosted_json.
         file: PathBuf,
@@ -136,7 +136,7 @@ enum Cmd {
         #[arg(long)]
         timings: bool,
     },
-    /// Run a closed ML-KEM-768 source profile as a brokered Linux ELF.
+    /// Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF.
     NativeHostedPqc {
         /// Authorize the fixed AWS-LC provider for this invocation.
         #[arg(long)]

@@ -247,11 +247,12 @@ fn jit_guard_rejects_foreign_or_effectful_code_before_grant_use() {
     any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
-fn hosted_aot(file: &Path, allow: Option<&str>) -> Output {
+fn hosted_aot(file: &Path, allow: Option<&str>, wsl: bool) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mikasa"));
     cmd.arg("aot-guarded").env("PATH", "");
-    #[cfg(windows)]
-    cmd.arg("--wsl");
+    if wsl {
+        cmd.arg("--wsl");
+    }
     if let Some(origin) = allow {
         cmd.args(["--allow-http-origin", origin]);
     }
@@ -263,16 +264,30 @@ fn hosted_aot(file: &Path, allow: Option<&str>) -> Output {
     target_arch = "x86_64"
 ))]
 #[test]
-#[cfg_attr(windows, ignore = "requires Ubuntu WSL")]
-fn hosted_elf_preserves_multiline_text_nul_and_full_one_mebibyte_without_rustc() {
+fn hosted_aot_executes_with_no_rustc_and_preserves_multiline_nul_and_one_mebibyte() {
+    check_hosted_text_without_rustc(false);
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires Ubuntu WSL"]
+fn hosted_aot_can_also_run_ubuntu_wsl_when_explicitly_requested() {
+    check_hosted_text_without_rustc(true);
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+fn check_hosted_text_without_rustc(wsl: bool) {
     let fixture = Fixture::new();
     let wanted = listener();
     let other = listener();
     let allowed = origin(&wanted);
     let path = fixture.write(&source(&allowed, 1_048_576).replace(", 500, ", ", 4000, "));
-    assert_eq!(stdout(hosted_aot(&path, None)).trim(), "http_denied");
+    assert_eq!(stdout(hosted_aot(&path, None, wsl)).trim(), "http_denied");
     assert_eq!(
-        stdout(hosted_aot(&path, Some(&origin(&other)))).trim(),
+        stdout(hosted_aot(&path, Some(&origin(&other)), wsl)).trim(),
         "http_denied"
     );
     no_request(&wanted);
@@ -301,7 +316,7 @@ fn hosted_elf_preserves_multiline_text_nul_and_full_one_mebibyte_without_rustc()
         }
     });
     for expected in [small, full] {
-        let data = stdout(hosted_aot(&path, Some(&allowed))).into_bytes();
+        let data = stdout(hosted_aot(&path, Some(&allowed), wsl)).into_bytes();
         assert!(data.starts_with(b"200 "));
         assert_eq!(data.last(), Some(&b'\n'));
         assert_eq!(&data[4..data.len() - 1], expected);
@@ -315,8 +330,7 @@ fn hosted_elf_preserves_multiline_text_nul_and_full_one_mebibyte_without_rustc()
     target_arch = "x86_64"
 ))]
 #[test]
-#[cfg_attr(windows, ignore = "requires Ubuntu WSL")]
-fn hosted_aot_rejects_external_import_before_starting_elf_or_request() {
+fn hosted_aot_rejects_external_import_before_starting_native_guest_or_request() {
     let fixture = Fixture::new();
     let wanted = listener();
     let url = origin(&wanted);
@@ -326,7 +340,7 @@ fn hosted_aot_rejects_external_import_before_starting_elf_or_request() {
         1,
     );
     let file = fixture.write(&source);
-    let result = hosted_aot(&file, Some(&url));
+    let result = hosted_aot(&file, Some(&url), false);
     assert!(
         !result.status.success() && result.stdout.is_empty(),
         "{result:?}"

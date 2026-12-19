@@ -24,7 +24,10 @@ const MAX_REQUESTS: u8 = 16;
 #[path = "guarded_http_jit.rs"]
 pub mod jit;
 
-/// Checked print fragments shared by the two compiled guarded frontends.
+#[path = "guarded_http_aot.rs"]
+pub mod aot;
+
+/// Checked print fragments shared by the compiled guarded frontends.
 #[derive(Debug)]
 pub enum PrintPart {
     Literal(String),

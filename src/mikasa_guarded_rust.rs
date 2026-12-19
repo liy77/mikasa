@@ -519,6 +519,7 @@ impl Drop for Scratch {
         );
         let _ = fs::remove_file(self.0.join("guarded.pdb"));
         let _ = fs::remove_file(self.0.join("guarded-guest.elf"));
+        let _ = fs::remove_file(self.0.join("guarded-guest.exe"));
         let _ = fs::remove_dir(&self.0);
     }
 }
