@@ -126,6 +126,13 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("allow-http-origin").long("allow-http-origin").value_name("ORIGIN"))
             .arg(Arg::new("http-connect-ip").long("http-connect-ip").value_name("IP")
                 .requires("allow-http-origin").value_parser(clap::value_parser!(std::net::IpAddr))))
+        .subcommand(ClapCommand::new("jit-guarded")
+            .about("Run the guarded HTTP expression subset as native Cranelift code (optional jit feature)")
+            .arg(Arg::new("input").required(true).value_name("FILE")
+                .value_parser(clap::value_parser!(path::PathBuf)))
+            .arg(Arg::new("allow-http-origin").long("allow-http-origin").value_name("ORIGIN"))
+            .arg(Arg::new("http-connect-ip").long("http-connect-ip").value_name("IP")
+                .requires("allow-http-origin").value_parser(clap::value_parser!(std::net::IpAddr))))
         .subcommand(ClapCommand::new("config")
             .about("Show the current project settings")
             .subcommand(ClapCommand::new("init")
@@ -932,6 +939,22 @@ async fn main() {
             args.get_one::<String>("allow-http-origin").cloned(),
             args.get_one::<std::net::IpAddr>("http-connect-ip").copied(),
         )),
+        Some(("jit-guarded", args)) => {
+            #[cfg(feature = "jit")]
+            std::process::exit(mikasa_guarded_rust::run_jit(
+                args.get_one::<path::PathBuf>("input")
+                    .expect("required by clap")
+                    .clone(),
+                args.get_one::<String>("allow-http-origin").cloned(),
+                args.get_one::<std::net::IpAddr>("http-connect-ip").copied(),
+            ));
+            #[cfg(not(feature = "jit"))]
+            {
+                let _ = args;
+                eprintln!("mikasa jit-guarded: this binary was built without JIT support");
+                std::process::exit(1);
+            }
+        }
         Some(("verify", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
             let selected = args.get_one::<String>("function").map(String::as_str);

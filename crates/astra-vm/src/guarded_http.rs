@@ -20,6 +20,20 @@ const MAX_BODY_BYTES: i64 = 1_048_576;
 const MAX_URL_BYTES: usize = 4096;
 const MAX_REQUESTS: u8 = 16;
 
+#[cfg(feature = "jit")]
+#[path = "guarded_http_jit.rs"]
+pub mod jit;
+
+/// Checked print fragments shared by the two compiled guarded frontends.
+#[derive(Debug)]
+pub enum PrintPart {
+    Literal(String),
+    Status,
+    Success,
+    Body,
+    Error,
+}
+
 /// HTTP data returned to an explicitly granted host caller.
 pub struct HttpTextResponse {
     pub status: u16,

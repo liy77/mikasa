@@ -1,11 +1,12 @@
 //! Closed, AST-only Rust codegen for a single guarded HTTP call.
-use astra_vm::guarded_http::HttpGrant;
+use astra_vm::guarded_http::{HttpGrant, PrintPart};
 use mikasa_syntax::{
     expr::{Block, Expr, ExprKind, Literal, MatchArm, Pattern, Stmt, StrPart, Type},
     program::{self, ImportKind, Item},
     tokenizer::{kind::TokenKind, tokenizer::Tokenizer},
 };
 use std::{
+    fmt::Write as _,
     fs::{self, File},
     io::{Read, Write},
     net::IpAddr,
@@ -26,7 +27,8 @@ struct Plan {
     url: String,
     timeout_ms: i64,
     max_bytes: i64,
-    code: String,
+    success: Vec<PrintPart>,
+    failure: Vec<PrintPart>,
 }
 
 pub fn run(file: PathBuf, origin: Option<String>, ip: Option<IpAddr>) -> i32 {
@@ -151,14 +153,12 @@ fn plan(source: &str) -> Result<Plan> {
         ("Err", "Ok") => (second, first),
         _ => return Err(SHAPE),
     };
-    let success = emit_print(ok, true)?;
-    let failure = emit_print(err, false)?;
-    let code = format!("{CHILD_PRELUDE}\nfn main() -> std::io::Result<()> {{\n    match broker()? {{\n        Ok((status, body)) => {{ {success} }},\n        Err(reason) => {{ {failure} }},\n    }}\n    Ok(())\n}}\n");
     Ok(Plan {
         url: url.to_owned(),
         timeout_ms,
         max_bytes,
-        code,
+        success: print_plan(ok, true)?,
+        failure: print_plan(err, false)?,
     })
 }
 
@@ -213,7 +213,7 @@ fn variant(arm: &MatchArm) -> Result<&str> {
     }
 }
 
-fn emit_print(arm: &MatchArm, ok: bool) -> Result<String> {
+fn print_plan(arm: &MatchArm, ok: bool) -> Result<Vec<PrintPart>> {
     let Pattern::TupleStruct { elems, .. } = &arm.pattern else {
         return Err(SHAPE);
     };
@@ -235,18 +235,18 @@ fn emit_print(arm: &MatchArm, ok: bool) -> Result<String> {
     let mut body_seen = false;
     for (i, arg) in args.iter().enumerate() {
         let code = match &arg.kind {
-            ExprKind::Ident(id) if !ok && binding == Some(id) => "reason".to_owned(),
+            ExprKind::Ident(id) if !ok && binding == Some(id) => PrintPart::Error,
             ExprKind::Member {
                 base,
                 field,
                 optional: false,
             } if ok && matches!(&base.kind, ExprKind::Ident(id) if binding == Some(id)) => {
                 match field.as_str() {
-                    "status" => "status".to_owned(),
-                    "ok" => "(200..300).contains(&status)".to_owned(),
+                    "status" => PrintPart::Status,
+                    "ok" => PrintPart::Success,
                     "body" if !body_seen => {
                         body_seen = true;
-                        "body".to_owned()
+                        PrintPart::Body
                     }
                     _ => return Err(SHAPE),
                 }
@@ -257,40 +257,107 @@ fn emit_print(arm: &MatchArm, ok: bool) -> Result<String> {
                     return Err(SHAPE);
                 }
                 if i == 0 && args.len() > 1 && text.contains('{') {
-                    let mut chars = text.chars();
-                    let mut slots = 0;
-                    while let Some(ch) = chars.next() {
-                        match (ch, chars.clone().next()) {
-                            ('{', Some('}')) => {
-                                chars.next();
-                                slots += 1;
-                            }
-                            ('{', Some('{')) | ('}', Some('}')) => {
-                                chars.next();
-                            }
-                            ('{' | '}', _) => return Err(SHAPE),
-                            _ => {}
-                        }
-                    }
-                    if slots != args.len() - 1 {
-                        return Err(SHAPE);
-                    }
                     format_template = Some(text);
                     continue;
                 }
-                format!("{text:?}")
+                PrintPart::Literal(text.into())
             }
-            ExprKind::Literal(Literal::Int(n)) => format!("{n}_i64"),
+            ExprKind::Literal(Literal::Int(n)) => PrintPart::Literal(n.to_string()),
             _ => return Err(SHAPE),
         };
         values.push(code);
     }
-    let default = vec!["{}"; values.len()].join(" ");
-    let template = format_template.unwrap_or(&default);
-    if values.is_empty() {
-        Ok("println!();".into())
+    let mut parts = Vec::new();
+    if let Some(template) = format_template {
+        let mut chars = template.chars().peekable();
+        let mut remaining = values.into_iter();
+        let mut literal = String::new();
+        while let Some(ch) = chars.next() {
+            match (ch, chars.peek()) {
+                ('{', Some('}')) => {
+                    chars.next();
+                    if !literal.is_empty() {
+                        parts.push(PrintPart::Literal(std::mem::take(&mut literal)));
+                    }
+                    parts.push(remaining.next().ok_or(SHAPE)?);
+                }
+                ('{', Some('{')) | ('}', Some('}')) => {
+                    chars.next();
+                    literal.push(ch);
+                }
+                ('{' | '}', _) => return Err(SHAPE),
+                _ => literal.push(ch),
+            }
+        }
+        if remaining.next().is_some() {
+            return Err(SHAPE);
+        }
+        if !literal.is_empty() {
+            parts.push(PrintPart::Literal(literal));
+        }
     } else {
-        Ok(format!("println!({template:?}, {});", values.join(", ")))
+        for (i, part) in values.into_iter().enumerate() {
+            if i > 0 {
+                parts.push(PrintPart::Literal(" ".into()));
+            }
+            parts.push(part);
+        }
+    }
+    Ok(parts)
+}
+
+fn rust_display(parts: &[PrintPart]) -> String {
+    let mut generated = String::new();
+    for part in parts {
+        match part {
+            PrintPart::Literal(value) => {
+                // Debug-quoted string literals are data, never Rust syntax from Mikasa.
+                let _ = write!(generated, "print!(\"{{}}\", {value:?}); ");
+            }
+            PrintPart::Status => generated.push_str("print!(\"{}\", status); "),
+            PrintPart::Success => {
+                generated.push_str("print!(\"{}\", (200..300).contains(&status)); ")
+            }
+            PrintPart::Body => generated.push_str("print!(\"{}\", body); "),
+            PrintPart::Error => generated.push_str("print!(\"{}\", reason); "),
+        }
+    }
+    generated.push_str("println!();");
+    generated
+}
+
+fn rust_code(plan: &Plan) -> String {
+    let success = rust_display(&plan.success);
+    let failure = rust_display(&plan.failure);
+    format!("{CHILD_PRELUDE}\nfn main() -> std::io::Result<()> {{\n    match broker()? {{\n        Ok((status, body)) => {{ {success} }},\n        Err(reason) => {{ {failure} }},\n    }}\n    Ok(())\n}}\n")
+}
+
+#[cfg(feature = "jit")]
+pub fn run_jit(file: PathBuf, origin: Option<String>, ip: Option<IpAddr>) -> i32 {
+    let result = std::thread::spawn(move || -> Result<()> {
+        let plan = plan(&read_source(&file)?)?;
+        let grant = origin
+            .as_deref()
+            .map(|value| HttpGrant::new(value, ip))
+            .transpose()?;
+        let request = astra_vm::guarded_http::jit::Request {
+            url: plan.url,
+            timeout_ms: plan.timeout_ms,
+            max_bytes: plan.max_bytes,
+        };
+        let output = astra_vm::guarded_http::jit::run(grant, request, plan.success, plan.failure)?;
+        std::io::stdout()
+            .write_all(output.as_bytes())
+            .map_err(|_| "guarded JIT output could not be written")
+    })
+    .join()
+    .unwrap_or(Err("guarded JIT worker failed"));
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("mikasa jit-guarded: {error}");
+            1
+        }
     }
 }
 
@@ -327,7 +394,7 @@ fn execute(file: &Path, origin: Option<&str>, ip: Option<IpAddr>) -> Result<()> 
     let binary = temp
         .0
         .join(format!("guarded{}", std::env::consts::EXE_SUFFIX));
-    fs::write(&source, &plan.code).map_err(|_| "could not write generated Rust source")?;
+    fs::write(&source, rust_code(&plan)).map_err(|_| "could not write generated Rust source")?;
     // Fixed rustc inputs: no Cargo manifests, build scripts, user flags, or
     // project-driven executable paths. The launching host's Rust toolchain
     // and linker (PATH/MSVC setup) must be trusted.

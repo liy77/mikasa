@@ -173,3 +173,71 @@ fn rust_guard_rejects_code_outside_projection_before_compiler_or_http() {
         no_request(&wanted);
     }
 }
+
+#[cfg(feature = "jit")]
+fn jit(file: &Path, allow: Option<&str>) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mikasa"));
+    cmd.arg("jit-guarded").env("PATH", "");
+    if let Some(origin) = allow {
+        cmd.args(["--allow-http-origin", origin]);
+    }
+    cmd.arg(file).output().unwrap()
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn jit_generated_guarded_http_runs_cranelift_without_rustc_and_keeps_host_limits() {
+    let fixture = Fixture::new();
+    let wanted = listener();
+    let redirect = listener();
+    let allowed = origin(&wanted);
+    let path = fixture.write(&source(&allowed, 6));
+    assert_eq!(stdout(jit(&path, None)).trim(), "http_denied");
+    assert_eq!(
+        stdout(jit(&path, Some(&origin(&redirect)))).trim(),
+        "http_denied"
+    );
+    no_request(&wanted);
+    no_request(&redirect);
+
+    let target = origin(&redirect);
+    let responder = thread::spawn(move || {
+        for message in [
+            "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhello!".to_string(),
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n7\r\ntoolong\r\n0\r\n\r\n".to_string(),
+            format!("HTTP/1.1 302 Found\r\nLocation: {target}/follow\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+        ] {
+            let mut s = accept(&wanted);
+            let mut header = Vec::new();
+            let mut byte = [0];
+            while !header.ends_with(b"\r\n\r\n") {
+                s.read_exact(&mut byte).unwrap();
+                header.push(byte[0]);
+                assert!(header.len() < 4_096);
+            }
+            assert!(header.starts_with(b"GET /fixture HTTP/1.1\r\n"));
+            s.write_all(message.as_bytes()).unwrap();
+        }
+    });
+    assert_eq!(stdout(jit(&path, Some(&allowed))).trim(), "200 hello!");
+    assert_eq!(stdout(jit(&path, Some(&allowed))).trim(), "http_body_limit");
+    assert_eq!(stdout(jit(&path, Some(&allowed))).trim(), "http_redirect");
+    no_request(&redirect);
+    responder.join().unwrap();
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn jit_guard_rejects_foreign_or_effectful_code_before_grant_use() {
+    let fixture = Fixture::new();
+    let wanted = listener();
+    let url = origin(&wanted);
+    let path = fixture.write(&source(&url, 6).replacen(
+        "func main() {",
+        "import { run } from mika\nfunc main() {",
+        1,
+    ));
+    let out = jit(&path, Some(&url));
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    no_request(&wanted);
+}

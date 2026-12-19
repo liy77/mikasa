@@ -79,5 +79,24 @@ bounded request and sends back only the result. Omitting the grant sends
 `http_denied` without network I/O. The grant is never serialized or exposed
 in the generated code or its environment. This is not a standalone
 network-enabled executable or an OS sandbox.
-Do not substitute ordinary `mikasa run`, direct Astra AOT, JIT or owned
-artifacts for this route.
+## Explicit guarded JIT profile
+
+With a Mikasa binary built with the optional `jit` feature, use the same
+single-call source:
+
+```sh
+mikasa jit-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
+```
+
+The checked source is translated to fresh Wasm and compiled to machine code
+with Wasmtime/Cranelift. The generated program branches on the single
+guarded request and selects the corresponding print fragments. The only
+guest imports are that request and bounded output; there is no guest import
+of networking, processes, arbitrary libraries, or WASI. The launching host
+holds the grant and uses the same timeout, byte cap and origin policy as
+the VM and generated Rust profiles. No interpreter, Cargo, or Rust compiler
+is invoked. An installed binary missing the optional JIT feature refuses
+the command, rather than falling back.
+
+Do not substitute ordinary `mikasa run`, unguarded `mikasa jit`, standalone
+Astra AOT, or owned artifacts for these explicit profiles.
