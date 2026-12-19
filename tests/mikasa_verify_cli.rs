@@ -185,3 +185,26 @@ func int damage() {
         "0 obligation(s) proved",
     );
 }
+
+#[test]
+fn default_input_uses_project_entry_without_a_toolchain() {
+    let f = Fixture::new();
+    fs::write(
+        f.0.join("mikasa.toml"),
+        "[project]\nentry = \"damage.mika\"\n",
+    )
+    .unwrap();
+    fs::write(
+        f.0.join("damage.mika"),
+        "func int damage() { return 28 / 2 }",
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(&f.0)
+        .env("PATH", f.0.join("no-tools"))
+        .args(["verify", "--function", "damage"])
+        .output()
+        .unwrap();
+    expect(result, 0, "2 obligation(s) proved");
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
+}
