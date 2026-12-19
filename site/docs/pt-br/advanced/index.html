@@ -54,7 +54,7 @@
       <p>Na forma <code>guard let Some(nome) = valor else { return … }</code>, o casamento do padrão deixa <code>nome</code> disponível no escopo ao redor, inclusive na próxima linha. O exemplo escreve <code>Some(…)</code> explicitamente; não copie a forma abreviada de vínculo opcional <code>guard let nome = valor</code> do Swift. Compare <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/#Early-Exit">saída antecipada no Swift</a> e <a href="https://doc.rust-lang.org/reference/statements.html#let-statements"><code>let … else</code> no Rust</a>. O transpilador usa <code>let … else</code> para o padrão e <code>if !condição</code> para a forma booleana; Rust oferece essas construções, mas não uma instrução <code>guard</code> própria.</p>
       <h3 id="guard-example">Experimente uma quantidade válida e duas falhas</h3>
       <p>No checkout, rode <code>astra run examples/mikasa/guard-and-defer.mika</code> ou, com Cargo disponível, <code>mikasa run examples/mikasa/guard-and-defer.mika</code>. Se o SDK instalado não rodar o exemplo, use Mikasa e Astra atualizados a partir do <a href="../install/#source">código-fonte</a>.</p>
-      <pre><code data-lang="mikasa" id="guard-demo-source">func int quantity_or_error(raw: Option&lt;i64&gt;) {
+      <pre tabindex="0" role="region" aria-label="Exemplo de guard e defer"><code data-lang="mikasa" id="guard-demo-source">func int quantity_or_error(raw: Option&lt;i64&gt;) {
     defer { println!("finish request") }
     defer { println!("record result") }
     guard let Some(quantity) = raw else {
@@ -81,7 +81,7 @@ func main() {
       <h2 id="swift-like">Outras conveniências parecidas com Swift</h2>
       <h3>Acesse um opcional e use um padrão: <code>?.</code> e <code>??</code></h3>
       <p><code>item?.quantity</code> produz um valor de campo opcional: sem <code>item</code>, o resultado fica vazio. <code>quantity ?? 0</code> usa o valor presente ou substitui por <code>0</code>. Para campos escalares, separe em duas instruções: <code>item?.quantity ?? 0</code> não é portátil para Rust gerado. Prefira um valor padrão sem efeitos, pois o Rust gerado pode avaliá-lo mesmo quando o opcional tem valor.</p>
-      <pre><code data-lang="mikasa" id="optional-demo-source">struct Item {
+      <pre tabindex="0" role="region" aria-label="Exemplo de encadeamento opcional"><code data-lang="mikasa" id="optional-demo-source">struct Item {
     quantity: i64
 }
 

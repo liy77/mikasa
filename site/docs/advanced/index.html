@@ -69,7 +69,7 @@
       <p>With <code>guard let Some(name) = value else { return … }</code>, a successful pattern match binds <code>name</code> in the surrounding scope, so the next line can use it. This example writes <code>Some(…)</code> explicitly: do not copy Swift's <code>guard let name = value</code> optional-binding shorthand into Mikasa. See <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/#Early-Exit">Swift's early exit</a> and <a href="https://doc.rust-lang.org/reference/statements.html#let-statements">Rust's <code>let … else</code></a>. The Rust backend lowers the pattern form to <code>let … else</code> and the Boolean form to <code>if !condition</code>; Rust has those building blocks but no standalone <code>guard</code> statement.</p>
       <h3 id="guard-example">Try a valid quantity and two failures</h3>
       <p>Run <code>astra run examples/mikasa/guard-and-defer.mika</code> from the checkout, or <code>mikasa run examples/mikasa/guard-and-defer.mika</code> with Cargo available. Use current source-built Mikasa/Astra if your installed SDK does not run the example; see <a href="../install/#source">build from source</a>.</p>
-      <pre><code data-lang="mikasa" id="guard-demo-source">func int quantity_or_error(raw: Option&lt;i64&gt;) {
+      <pre tabindex="0" role="region" aria-label="Guard and defer example"><code data-lang="mikasa" id="guard-demo-source">func int quantity_or_error(raw: Option&lt;i64&gt;) {
     defer { println!("finish request") }
     defer { println!("record result") }
     guard let Some(quantity) = raw else {
@@ -96,7 +96,7 @@ func main() {
       <h2 id="swift-like">Other Swift-like conveniences</h2>
       <h3>Read an optional and use a default: <code>?.</code> and <code>??</code></h3>
       <p><code>item?.quantity</code> produces an optional field value: an absent <code>item</code> leaves it empty. Use <code>quantity ?? 0</code> to take the value or substitute <code>0</code>. Use these as two statements for scalar fields: the combined <code>item?.quantity ?? 0</code> is not portable to generated Rust. Keep the fallback free of side effects: the Rust route may evaluate it even when a value exists.</p>
-      <pre><code data-lang="mikasa" id="optional-demo-source">struct Item {
+      <pre tabindex="0" role="region" aria-label="Optional chaining example"><code data-lang="mikasa" id="optional-demo-source">struct Item {
     quantity: i64
 }
 
