@@ -16,7 +16,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
-| HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | Não disponível | Não disponível |
+| HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | Não disponível | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
 
 A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.
@@ -36,6 +36,7 @@ node scripts/check-text-data.mjs path-to-mikasa path-to-astra
 python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
 cargo test --locked -p astra-vm --test native_heap_cli utf8_validation
 cargo test --locked -p astra-vm --test guarded_http_cli
+cargo test --locked -p mikasa --features jit --test mikasa_guarded_rust_cli
 cargo test --locked -p astra-vm --features jit --test jit_cli
 python tests/pqc_cli.py --mikasa path-to-mikasa --astra path-to-astra
 ```
@@ -201,7 +202,9 @@ mikasa run examples/mikasa/stdlib-paths.mika
 
 Use `http_guarded.get_text(url, timeout_ms, max_bytes)` com `run-guarded` na VM comum do Astra. É um cliente separado do módulo legado `http`, não uma chave de permissões para todo o programa. Começa sem permissão; conceda só a origem que a requisição autorizada precisa.
 
-Use `astra run-guarded` para a VM. A rota separada `mikasa run-guarded-rust` só compila um subconjunto fechado de uma requisição literal com limites e usa o mesmo launcher para intermediar a chamada. Não equivale a `mikasa run` comum, transpilação Rust geral, AOT ou JIT do Astra, um executável HTTP independente ou uma sandbox do sistema. A autorização fica com o launcher; o exemplo compilado recebe apenas o resultado limitado. Use compilador e linker Rust confiáveis nessa rota.
+Use `astra run-guarded` para a VM. A rota separada `mikasa run-guarded-rust` só compila um subconjunto fechado de uma requisição literal com limites e usa o mesmo launcher para intermediar a chamada. Não equivale a `mikasa run` comum, transpilação Rust geral, AOT independente ou JIT comum do Astra, um executável HTTP independente ou uma sandbox do sistema. A autorização fica com o launcher; o exemplo compilado recebe apenas o resultado limitado. Use compilador e linker Rust confiáveis nessa rota.
+
+Para a rota JIT, use `mikasa jit-guarded` com o recurso `jit` habilitado. Os perfis Rust e JIT aceitam o mesmo subconjunto fechado: uma chamada com URL e limites literais. O JIT compila para Wasm e roda código de máquina por Cranelift, com a autorização e a rede mantidas no processo host. Não usa interpretador, Cargo ou compilador Rust, e não muda `mikasa jit` comum nem o AOT independente. Omitir a autorização devolve `http_denied` sem conexão.
 
 Use um servidor local de loopback no exemplo. Autorize a origem exata (esquema, host e porta), limite o tempo e o tamanho do corpo e trate tanto `Err(code)` quanto uma resposta HTTP concluída. Em resposta, `status` é o código HTTP, `ok` indica 2xx e `body` é texto. Um HTTP 404 não é, por si só, erro de transporte.
 
@@ -234,4 +237,5 @@ Em um terminal, inicie o servidor descartável de loopback abaixo. No outro, rod
 node -e "require('node:http').createServer((_req, res) => { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 ```

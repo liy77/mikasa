@@ -76,4 +76,14 @@ Aceita um arquivo-fonte com apenas o import nomeado de get_text, uma função ma
 
 O processo nativo de Rust fica sem autorização própria ou biblioteca HTTP. Ele informa a solicitação ao Mikasa que o lançou, e esse processo intermedeia a mesma requisição limitada e devolve só o resultado. Omitir a autorização devolve http_denied sem rede. A autorização não vai para o código gerado nem para o ambiente dele. Não é um executável HTTP independente nem uma sandbox do sistema operacional.
 
-Não substitua essa rota por mikasa run comum, AOT direto, JIT ou artefatos com ownership verificado.
+## Perfil JIT explícito com autorização
+
+Com um binário Mikasa compilado com a opção `jit`, use o mesmo arquivo de uma única chamada:
+
+```sh
+mikasa jit-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
+```
+
+A fonte conferida é traduzida em Wasm e compilada em código de máquina por Wasmtime/Cranelift. O programa gerado faz uma requisição autorizada e escolhe os trechos de saída de acordo com o resultado. O código gerado só recebe a operação limitada e saída com limite; não acessa rede diretamente, processos, bibliotecas arbitrárias ou WASI. O processo host fica com a autorização, preserva o prazo, o limite de bytes e a origem dos perfis VM e Rust. Não usa interpretador, Cargo ou compilador Rust. Sem o recurso JIT, o binário recusa esse comando, sem fallback.
+
+Não substitua os perfis explícitos por `mikasa run` comum, `mikasa jit` sem autorização, AOT independente ou artefatos de ownership.
