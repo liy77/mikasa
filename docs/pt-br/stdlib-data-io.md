@@ -15,7 +15,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
-| Consultas escalares JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
+| Documentos JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
@@ -190,14 +190,14 @@ cargo test --locked -p astra-vm --features jit --test portable_data_cli
 python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra --jit-astra path-to-enabled-astra
 ```
 
-### Consultas escalares JSON com host
+### Documentos JSON com host
 
-O perfil experimental `astra native-hosted-json` compila a lógica em PE Windows ou ELF Linux x86-64. Um processo Astra confiável intermediário recebe a consulta e devolve um resultado escalar; o processo nativo executa os cálculos e os desvios. `hosted_json` oferece `int_at`, `bool_at` e `kind_at`. Cada chamada usa JSON e JSON Pointer literais em um `match` exaustivo. Retorna códigos distintos para valor ausente, tipo incorreto e entrada inválida; não retorna o documento inteiro.
+O perfil experimental `astra native-hosted-json` executa um processo PE no Windows ou ELF no Linux x86-64, sem VM nem JIT. Use o módulo próprio `hosted_json` para analisar um documento, navegar por objetos e arrays com JSON Pointers literais, ler chaves ordenadas ou obter JSON canônico. Os `match` exaustivos distinguem caminho ausente, `null` presente e ponteiro inválido. O executável consulta textos e chaves por funções limitadas. `as_float` expõe os bits exatos do número, sem aritmética de ponto flutuante no AOT. Não é a API comum `json` nem um runtime genérico para `String` ou `Vec<String>`.
 
 No Windows x86-64, o padrão é PE nativo e, no Linux x86-64, ELF. No Windows, acrescente `--wsl` só para executar o ELF no Ubuntu WSL. Não adiciona `json.decode` ao AOT independente, não é um programa autônomo e não é uma sandbox de código nativo. [Limites e erros do perfil](https://github.com/liy77/mikasa/blob/main/docs/design/hosted-native-json.md).
 
 ```sh
-astra native-hosted-json tests/fixtures/hosted_json_main.mika --trace
+astra native-hosted-json tests/fixtures/hosted_json_objects.mika --trace
 ```
 
 ## 2. Limite a leitura e substitua arquivos inteiros
