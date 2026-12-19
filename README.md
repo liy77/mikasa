@@ -10,6 +10,8 @@ package it for the VM, or compile a supported subset directly to machine code.
 
 Repository documentation: [English](./docs/en/) · [Português (Brasil)](./docs/pt-br/).
 
+[Contracts, invariants and verification](https://liy77.github.io/mikasa/docs/contracts/) · [Contratos e verificação (PT-BR)](https://liy77.github.io/mikasa/docs/pt-br/contracts/).
+
 ## Install
 
 Download the `mikasa` and `astra` binaries for your OS from

@@ -44,6 +44,7 @@
           <a href="../../docs/tooling/">Developer tools</a>
           <a href="../../docs/libraries/">Libraries</a>
           <a href="../../docs/interop/">Rust &amp; Cargo</a>
+          <a href="../../docs/contracts/">Contracts &amp; verification</a>
           <a href="../../docs/mocidaui/">MocidaUI</a>
           <a href="../../docs/agents/">AI agents</a>
           <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
@@ -88,7 +89,8 @@ astra build --native --target linux-x86_64 main.mika -o hello
       <p>The experimental native backend supports checked <code>int</code> arithmetic, booleans, UTF-8 string literals, direct function calls, common control flow, and text output. It does not currently support floats, the VM’s filesystem and networking APIs, or Rust, Cargo, and WebAssembly imports. Unsupported source is rejected rather than silently run on another backend.</p>
       <p>The native checker can verify inclusive integer-range refinements, simple local borrows that do not escape the block, and I/O effects. These checks are not heap ownership, a full Rust borrow checker, or a sandbox. For native-only syntax and examples, see the <a href="https://github.com/liy77/mikasa/tree/main/crates/astra-vm#compilação-nativa-experimental">Astra native reference</a>.</p>
       <p>Native emission does not launch Rust, Cargo, an external linker, or a VM. The Astra compiler binary itself is built with Rust and Cargo. AOT writes an executable before it runs; it is not a JIT.</p>
-    </article>
+    <p><a href="../contracts/#compatibility">Contracts &amp; verification</a>: See the examples, supported backends, and limitations.</p>
+</article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">

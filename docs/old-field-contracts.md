@@ -1,5 +1,7 @@
 # Snapshot a struct field in a contract
 
+[English](en/old-field-contracts.md) · [Português (Brasil)](pt-br/old-field-contracts.md)
+
 In a synchronous free function with a typed mutable struct argument, an
 `ensures` clause can compare `old(account.balance)` with
 `account.balance`. The former is a copy of the field before the body starts.

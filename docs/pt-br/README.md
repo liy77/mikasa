@@ -5,6 +5,7 @@
 Guias de instalação, ferramentas, linguagem e backends.
 
 - [Instalação do Mikasa](INSTALL.md)
+- [Contratos, invariantes, verificador e exemplo de UI](checked-programs.md)
 - [Arquitetura do repositório](architecture.md)
 - [Mikasa × Rust × C: rodada de 17/12/2026](astra-benchmark-2026-12-17.md)
 - [Astra: otimizações de resto assinado e JIT](astra-benchmark-speed-follow.md)

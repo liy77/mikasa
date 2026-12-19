@@ -1,5 +1,7 @@
 # Invariantes de tipos no Mikasa
 
+[English](en/type-invariants.md) · [Português (Brasil)](pt-br/type-invariants.md)
+
 Uma struct nomeada e não genérica pode declarar uma ou mais cláusulas
 `invariant { condição }`. Cada cláusula deve ser uma expressão booleana pura
 sobre seus campos `i64` (ou `int`), `f64` (ou `float`) e `bool`. Chamadas,

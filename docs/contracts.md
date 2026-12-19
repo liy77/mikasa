@@ -1,9 +1,13 @@
 # Function contracts
 
+[English](en/contracts.md) · [Português (Brasil)](pt-br/contracts.md)
+
 Mikasa can check a function's assumptions and guarantees without mixing those
 checks into its body. Contracts are **runtime checks**, including in release
 builds. They are inspired by [Rattle](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md);
-Mikasa does not run Rattle's proof system or prove contracts at compile time.
+Mikasa does not run Rattle's proof system or statically prove these clauses.
+The optional [`mikasa verify`](mikasa-verify.md) command checks a separate,
+limited set of integer operations and can use simple preconditions as assumptions.
 
 ```mika
 func int credit(balance: int, amount: int)
@@ -39,8 +43,9 @@ functions without contract clauses behave as before.
 The Astra VM and the Rust-transpiled Mikasa backend execute these checks.
 The specialized Astra native, JIT, and checked ownership modes reject
 contract-bearing programs; use the regular VM or Mikasa instead. Astra
-bytecode containing contracts uses format v4. Ordinary v2 bytecode and
-the separate v3 ownership format are unchanged.
+bytecode with function contracts uses format v4, and a file containing
+any type invariants uses v5. Ordinary v2 bytecode and the separate v3
+ownership format are unchanged.
 
 Try the [example](../examples/mikasa/contracts.mika):
 

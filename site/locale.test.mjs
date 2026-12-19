@@ -36,6 +36,22 @@ test('repository references have two languages and keep runnable examples unchan
   }
 });
 
+test('both contracts guides embed the exact runnable source examples', () => {
+  const originals = [
+    'examples/mikasa/contracts.mika',
+    'examples/mikasa/contracts-old-field.mika',
+    'examples/mikasa/type_invariants.mika',
+    'examples/mikasa/verify_damage.mika',
+    'examples/mui/inventory/inventory.mui',
+  ].map(path => read(new URL('../' + path, import.meta.url)).replaceAll('\r\n', '\n').trimEnd());
+  for (const locale of ['', 'pt-br/']) {
+    const page = read(new URL(locale + 'contracts/index.html', docs));
+    const examples = [...page.matchAll(/<code data-lang="mikasa">([\s\S]*?)<\/code>/g)]
+      .map(m => m[1].replaceAll('\r\n', '\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
+    assert.deepEqual(examples, originals, locale + ' code examples');
+  }
+});
+
 test('Mikasa examples document the canonical return type before the name', () => {
   const scan = root => {
     for (const entry of readdirSync(root, {withFileTypes: true})) {

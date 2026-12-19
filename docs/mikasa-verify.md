@@ -1,5 +1,7 @@
 # Mikasa: verificação estática experimental
 
+[English](en/mikasa-verify.md) · [Português (Brasil)](pt-br/mikasa-verify.md)
+
 Para checar operações inteiras em uma função pouco complexa sem executar o
 programa:
 

@@ -1,0 +1,18 @@
+App() {
+    name: "Inventory preview"
+    width: 480
+    height: 300
+    mainContent: InventoryPreview
+}
+
+view InventoryPreview() {
+    mut quantity = signal(3)
+
+    Stack(orientation: vertical, gap: 12, padding: 24) {
+        Text("Quantity: ${quantity}", size: 24)
+        Stack(orientation: horizontal, gap: 8) {
+            Button("-", onClick: { if quantity > 0 { quantity = quantity - 1 } })
+            Button("+", onClick: { if quantity < 5 { quantity = quantity + 1 } })
+        }
+    }
+}

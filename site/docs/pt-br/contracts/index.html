@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Deixe explícitas as condições de entrada, as mudanças de estado e as verificações do código.">
+  <title>Contratos, invariantes e verificação | Mikasa</title>
+  <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/contracts/">
+  <link rel="icon" type="image/png" href="../../../assets/mikasa-bird.png">
+  <script src="../../../assets/theme.js"></script>
+  <link rel="stylesheet" href="../../../assets/mikasa.css">
+  <link rel="stylesheet" href="../../../docs/docs.css">
+  <script defer src="../../../assets/mikasa.js"></script>
+<link rel="alternate" hreflang="en" href="../../../docs/contracts/"><link rel="alternate" hreflang="pt-BR" href="../../../docs/pt-br/contracts/">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="../../../docs/pt-br/">Documentação</a>
+        <a href="../../../#examples">Exemplos</a>
+        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+      </nav>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/contracts/">English</a>
+        <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell docs-layout" id="main-content" tabindex="-1">
+    <aside class="docs-sidebar">
+      <p class="docs-nav-label">Documentação</p>
+      <nav aria-label="Guias">
+<a href="../../../docs/pt-br/">Visão geral</a>
+          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
+          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
+          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
+          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
+          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
+          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/contracts/" aria-current="page">Contratos e verificação</a>
+          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
+          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+          <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
+          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+    </aside>
+    <article class="prose">
+<p class="eyebrow">Guia da linguagem</p>
+<h1 id="contracts">Contratos, invariantes e verificação</h1>
+<p class="lead">Deixe explícitas as condições de entrada, as mudanças de estado e as verificações do código.</p>
+<nav class="docs-toc" aria-label="Nesta página"><a href="#quickstart">Por onde começar</a> <a href="#functions">Contratos de função: requires, ensures e ghost</a> <a href="#old-field">Compare um campo mutável antes e depois</a> <a href="#invariants">Invariantes: proteja os estados válidos</a> <a href="#verify">mikasa verify: verifique um trecho sem executá-lo</a> <a href="#mocidaui">Exemplo MocidaUI: prévia de estoque</a> <a href="#compatibility">Backends e compatibilidade .ast</a></nav>
+<h2 id="quickstart">Por onde começar</h2>
+<p>Comece pelos contratos de função. Depois, experimente invariantes de tipos e o verificador estático. Use uma compilação recente da <code>main</code>; versões mais antigas podem não ter esses recursos. Depois de <a href="../install/">instalar o Mikasa e o Astra</a>, rode os comandos na raiz do repositório.</p>
+<pre><code data-lang="shell">astra run examples/mikasa/contracts.mika
+mikasa run examples/mikasa/contracts.mika</code></pre>
+
+<p>As duas execuções imprimem <code>12</code>. Com o Cargo no PATH, <code>mikasa run</code> transpila para Rust; para escolher explicitamente a VM, use <code>mikasa vm run</code>.</p>
+<h2 id="functions">Contratos de função: requires, ensures e ghost</h2>
+<p>Use <code>requires</code> para dizer o que quem chama a função precisa garantir, <code>ensures</code> para declarar o que vale após cada retorno normal (mesmo um retorno antecipado) e <code>ghost</code> para dar nome a valores usados só nos contratos. São verificações em tempo de execução, inclusive em modo release.</p>
+<pre><code data-lang="mikasa">func int credit(balance: int, amount: int)
+    requires { balance &gt;= 0 &amp;&amp; amount &gt;= 0 }
+    ghost { before = balance }
+    ensures { result &gt;= before &amp;&amp; result - old(balance) == amount }
+{
+    if amount == 0 { return balance }
+    return balance + amount
+}
+
+func main() {
+    println("{}", credit(7, 5))
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts.mika">Veja o código-fonte: <code>contracts.mika</code></a></p>
+<p><code>result</code> é o valor retornado. Nos contratos, parâmetros escalares usados pelo próprio nome e <code>old(parâmetro)</code> representam o valor de entrada; use <code>old</code> em <code>ensures</code>. O corpo não enxerga nomes <code>ghost</code> e o contrato não enxerga as variáveis locais do corpo. Se a precondição falhar, o corpo não roda. Se a pós-condição falhar, a execução para <strong>sem desfazer</strong> efeitos já produzidos.</p>
+<p>Use em funções livres, síncronas e não genéricas, com parâmetros nomeados e expressões escalares puras (inteiros, floats e booleanos). As cláusulas não podem fazer chamadas arbitrárias, I/O ou mutações. Operações inteiras no contrato rejeitam overflow até em modo otimizado. A ideia vem do <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts">guia do Rattle</a>, mas o Mikasa não usa o AnTT nem prova essas cláusulas.</p>
+<h2 id="old-field">Compare um campo mutável antes e depois</h2>
+<p>Use a captura de um campo quando a função altera um placar, um saldo ou outro valor escalar e você quer verificar quanto mudou.</p>
+<pre><code data-lang="mikasa">struct Account { balance: int }
+
+func int credit(account: &amp;mut Account, amount: int)
+    requires { amount &gt;= 0 }
+    ensures { account.balance == old(account.balance) + amount }
+    ensures { result == account.balance }
+{
+    account.balance = account.balance + amount
+    return account.balance
+}
+
+func main() {
+    mut account = Account { balance: 7 }
+    println("{}", credit(&amp;mut account, 5))
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-old-field.mika">Veja o código-fonte: <code>contracts-old-field.mika</code></a></p>
+<p>Em <code>ensures</code>, <code>old(account.balance)</code> é uma cópia feita na entrada. Já <code>account.balance</code> lê o estado do mesmo objeto após o retorno, inclusive após a limpeza adiada. Nesta versão, use um parâmetro tipado como <code>&amp;mut</code> de uma struct comum, não genérica e declarada no mesmo arquivo, com um campo direto <code>int</code>/<code>i64</code>, <code>float</code>/<code>f64</code> ou <code>bool</code>. Não aceita caminhos aninhados, índices, getters, acesso opcional, troca do objeto inteiro nem campos de structs com <code>invariant</code>. Se <code>ensures</code> falhar depois de uma escrita, ela não é desfeita.</p>
+<h2 id="invariants">Invariantes: proteja os estados válidos</h2>
+<p>Use <code>invariant</code> quando a regra pertence ao tipo, não a uma única função. Neste estoque, a quantidade deve ficar entre zero e a capacidade. A construção e as escritas suportadas verificam o novo estado completo antes de aplicar a alteração.</p>
+<pre><code data-lang="mikasa">// An inventory may be changed only if its new state still satisfies every rule.
+struct Inventory {
+    quantity: int,
+    capacity: int,
+    invariant { quantity &gt;= 0 &amp;&amp; quantity &lt;= capacity }
+}
+
+struct Plain {
+    quantity: int,
+}
+
+func main() {
+    mut inventory = Inventory { quantity: 3, capacity: 5 }
+    println("{}", inventory.try_set_quantity(-1))
+    println("{}", inventory.quantity)
+    inventory.quantity = 4
+    println("{}", inventory.quantity)
+
+    mut plain = Plain { quantity: 7 }
+    plain.quantity = 99
+    println("{}", plain.quantity)
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/type_invariants.mika">Veja o código-fonte: <code>type_invariants.mika</code></a></p>
+<p>Use um literal local com todos os campos ou o <code>Inventory::new</code> gerado, na ordem da declaração. Atribuição simples a um campo de uma variável local conhecida é permitida. <code>set_quantity</code> é a forma explícita e falha se a regra for falsa. <code>try_set_quantity</code> retorna <code>false</code> e mantém o estado anterior se a regra for falsa; erros de tipo e de aritmética não são ocultados. Se dois campos precisarem mudar juntos, construa outro valor completo, sem passar por um estado inválido.</p>
+<p>Esta versão aceita predicados booleanos puros sobre campos escalares nomeados. Aliases mutáveis de campos, atribuições compostas, espalhamento de campos, construtores personalizados e desserialização que poderia pular as verificações não são suportados. Os nomes gerados <code>new</code>, <code>set_&lt;campo&gt;</code> e <code>try_set_&lt;campo&gt;</code> são reservados no tipo verificado.</p>
+<h2 id="verify">mikasa verify: verifique um trecho sem executá-lo</h2>
+<p>Use o verificador experimental para investigar divisão por zero, overflow de inteiros e índices de arrays literais. A função selecionada usa condições simples de <code>requires</code> para limitar os intervalos do índice e do divisor.</p>
+<pre><code data-lang="mikasa">func int damage_at(index: int, divisor: int)
+    requires { index &gt;= 0 &amp;&amp; index &lt; 3 &amp;&amp; divisor &gt; 0 }
+{
+    damage = [12, 24, 36]
+    return damage[index as usize] / divisor
+}
+
+func main() {
+    println("{}", damage_at(1, 2))
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/verify_damage.mika">Veja o código-fonte: <code>verify_damage.mika</code></a></p>
+<pre><code data-lang="shell">mikasa verify examples/mikasa/verify_damage.mika --function damage_at</code></pre>
+
+<p>O exemplo relata <strong>3 obrigações provadas e 0 em aberto</strong>. Remova <code>&amp;&amp; divisor &gt; 0</code> e rode de novo para ver a divisão por zero ficar em aberto. O verificador pode rodar antes da compilação ou no CI: não executa a função, não gera código, não baixa dependências nem substitui os contratos em execução.</p>
+<p>Ele só analisa um subconjunto de código linear: funções livres não genéricas, bindings imutáveis e retornos diretos. Usa uma faixa conservadora de inteiros de 32 bits em várias operações, mesmo quando a execução permite valores maiores. Não prova o programa inteiro, a validade de quem chama, <code>ensures</code>, laços, UI, imports nem mutações. Sem <code>--function</code>, analisa as funções livres do arquivo; sem arquivo, usa a entrada configurada ou <code>main.mika</code>. Saída <code>0</code>: pelo menos uma obrigação e nenhuma em aberto; <code>1</code>: em aberto, fora do subconjunto ou sem obrigações; <code>2</code>: erro de uso ou entrada inválida.</p>
+<h2 id="mocidaui">Exemplo MocidaUI: prévia de estoque</h2>
+<p>Um documento <code>.mui</code> descreve janela, view, estado reativo com <code>signal</code> e cliques. Nesta prévia, condições nos botões mantêm o número exibido entre 0 e 5. O exemplo separado de estoque em <code>.mika</code> mostra a mesma regra de negócio protegida pelo tipo.</p>
+<pre><code data-lang="mikasa">App() {
+    name: "Inventory preview"
+    width: 480
+    height: 300
+    mainContent: InventoryPreview
+}
+
+view InventoryPreview() {
+    mut quantity = signal(3)
+
+    Stack(orientation: vertical, gap: 12, padding: 24) {
+        Text("Quantity: ${quantity}", size: 24)
+        Stack(orientation: horizontal, gap: 8) {
+            Button("-", onClick: { if quantity &gt; 0 { quantity = quantity - 1 } })
+            Button("+", onClick: { if quantity &lt; 5 { quantity = quantity + 1 } })
+        }
+    }
+}</code></pre>
+<p><a href="https://github.com/liy77/mikasa/blob/main/examples/mui/inventory/inventory.mui">Veja o código-fonte: <code>inventory.mui</code></a></p>
+<pre><code data-lang="shell">mikasa check examples/mui/inventory/inventory.mui
+mikasa run examples/mui/inventory/inventory.mui</code></pre>
+
+<p><code>mikasa check</code> valida a sintaxe sem abrir uma janela. <code>mikasa run</code> precisa de um host <code>mui-dev</code> compatível; aponte <code>MUI_DEV_BIN</code> para o executável se não for encontrado. Os dois exemplos são independentes: <code>requires</code>, <code>ensures</code>, <code>invariant</code> e <code>mikasa verify</code> se aplicam ao Mikasa puro neste guia, não à <code>view</code> nem ao manipulador de clique. Um aplicativo com host próprio pode encaminhar ações ao modelo por meio de uma integração implementada à parte. Veja o <a href="../mocidaui/">guia MocidaUI</a> para configurar o host e o editor.</p>
+<h2 id="compatibility">Backends e compatibilidade .ast</h2>
+<table><thead><tr><th scope="col">Caminho ou formato</th><th scope="col">O que esperar</th></tr></thead><tbody><tr><th scope="row">Mikasa com Cargo</th><td>Executa contratos, capturas de campos e invariantes por meio do Rust gerado.</td></tr><tr><th scope="row">VM comum do Astra</th><td>Executa as verificações, lê v1 legado e v2 comum. Grava v4 para contratos de função (incluindo capturas de campos) e v5 quando houver invariantes. Use um Astra atualizado se o leitor antigo não reconhecer a sintaxe nova.</td></tr><tr><th scope="row">Astra <code>--owned</code> / formato v3</th><td>É um pacote de código-fonte com ownership verificado, não bytecode comum. Recusa esses recursos.</td></tr><tr><th scope="row">Astra Native e JIT</th><td>A preparação do código recusa esses recursos em vez de ignorar as verificações.</td></tr></tbody></table>
+<pre><code data-lang="shell">astra build examples/mikasa/contracts-combined.mika -o checked.ast
+astra run checked.ast</code></pre>
+
+<p>Se um modo otimizado do Astra recusar o programa, use <code>astra run</code> comum ou <code>mikasa run</code> com o Cargo. Se um <code>.ast</code> não for reconhecido ou estiver com versão incompatível, gere-o de novo a partir do código-fonte com o Astra atual; não mude manualmente o cabeçalho. Se uma regra falhar, confira a função ou operação indicada, os valores de entrada e, no caso de <code>invariant</code>, o estado completo proposto.</p>
+<h2 id="references">Documentação de referência</h2>
+<ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/contracts.md">Sintaxe dos contratos de função</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/old-field-contracts.md">Captura de campos mutáveis</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/type-invariants.md">Sintaxe das invariantes de tipos</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-verify.md">Limites da verificação estática</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/mui.md">Host e runtime da MocidaUI</a></li></ul>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="../../../">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+    </div>
+  </footer>
+</body>
+</html>
