@@ -88,14 +88,14 @@ A fonte conferida é traduzida em Wasm e compilada em código de máquina por Wa
 
 ## Perfil AOT nativo hospedado explícito
 
-No Linux x86-64, o mesmo código fechado pode rodar em um ELF gerado pelo emissor direto do Astra:
+No Windows ou Linux x86-64, o mesmo código fechado pode rodar com o emissor direto do Astra:
 
 ```sh
 mikasa aot-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
 ```
 
-No Windows x86-64, acrescente `--wsl` para iniciar o **ELF Linux** no Ubuntu WSL instalado. O perfil não emite nem executa um PE do Windows, e não faz fallback se o alvo ou o WSL não estiver disponível.
+O processo nativo padrão é um PE no Windows e um ELF no Linux, ambos x86-64. No Windows, use `--wsl` só se quiser executar o ELF Linux no Ubuntu WSL instalado. Não há fallback se o alvo ou o WSL não estiver disponível.
 
-O ELF temporário se comunica por um pipe; não é um executável HTTP independente. Ele não tem autorização, URL, chamadas de rede, runtime Rust ou Wasmtime. O processo Mikasa que o lança faz a requisição autorizada. O ELF recebe o status e o corpo UTF-8 em um buffer verificado de até 1 MiB e executa o ramo correspondente. Preserva quebras de linha e bytes NUL.
+O processo temporário se comunica por um pipe; não é um executável HTTP independente. Ele não tem autorização, URL, acesso à rede, runtime Rust ou Wasmtime. O processo Mikasa que o lança faz a requisição autorizada. O processo nativo recebe o status e o corpo UTF-8 em um buffer verificado de até 1 MiB e executa o ramo correspondente. Preserva quebras de linha e bytes NUL.
 
 Não substitua os perfis explícitos por `mikasa run` comum, `mikasa jit` sem autorização, AOT independente ou artefatos de ownership.

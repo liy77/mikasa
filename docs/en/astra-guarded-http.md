@@ -103,19 +103,20 @@ the command, rather than falling back.
 
 ## Explicit hosted native AOT profile
 
-On Linux x86-64, the same closed source can also run through the freestanding
-Astra machine-code emitter:
+On Windows or Linux x86-64, the same closed source can also run through
+Astra's direct machine-code emitter:
 
 ```sh
 mikasa aot-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
 ```
 
-On Windows x86-64, add `--wsl` to explicitly launch that **Linux ELF** in
-the installed Ubuntu WSL distro. This does not emit or run a Windows PE
-program; unsupported targets or missing WSL do not fall back.
+The default child is a native Windows PE on Windows or a Linux ELF on
+Linux, both x86-64. From Windows, pass `--wsl` only to explicitly select a
+Linux ELF in the installed Ubuntu WSL distro. An unavailable target or WSL
+does not silently fall back.
 
-The generated ELF is a temporary pipe worker, not a standalone HTTP
-executable. It has no grant, URL, network syscall, Rust runtime or Wasmtime:
+The generated process is a temporary pipe worker, not a standalone HTTP
+executable. It has no grant, URL, network access, Rust runtime or Wasmtime:
 the launching Mikasa process makes the one authorized request. The native
 program consumes status and UTF-8 body through the existing checked 1 MiB
 byte bank, then runs the selected branch. Multiline bodies and embedded NUL

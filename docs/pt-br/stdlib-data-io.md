@@ -19,7 +19,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível nesse perfil |
-| HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
+| HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | PE Windows ou ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
 | ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | PE Windows ou ELF Linux x86-64; `native-hosted-pqc` com autorização | Somente `astra jit-pqc`, com autorização explícita |
 
@@ -258,7 +258,7 @@ Use `astra run-guarded` para a VM. A rota separada `mikasa run-guarded-rust` só
 
 Para a rota JIT, use `mikasa jit-guarded` com o recurso `jit` habilitado. Os perfis Rust e JIT aceitam o mesmo subconjunto fechado: uma chamada com URL e limites literais. O JIT compila para Wasm e roda código de máquina por Cranelift, com a autorização e a rede mantidas no processo host. Não usa interpretador, Cargo ou compilador Rust, e não muda `mikasa jit` comum nem o AOT independente. Omitir a autorização devolve `http_denied` sem conexão.
 
-Para AOT, o perfil experimental `mikasa aot-guarded` compila o mesmo fonte fechado para um ELF Linux x86-64. O processo Mikasa que o inicia mantém a autorização, faz a requisição e entrega apenas o resultado limitado ao ELF. No Windows x86-64, use `--wsl` com Ubuntu WSL; o servidor de teste continua no Windows. No Linux x86-64, omita `--wsl`. Isso não gera PE, não dá rede ao executável nem altera o AOT independente.
+Para AOT, o perfil experimental `mikasa aot-guarded` compila o mesmo fonte fechado para PE Windows ou ELF Linux x86-64. O processo Mikasa que o inicia mantém a autorização, faz a requisição e entrega apenas o resultado limitado ao processo nativo. No Windows x86-64, o padrão é um PE nativo. Use `--wsl` para iniciar um ELF Linux no Ubuntu, com o servidor de teste ainda no Windows. No Linux x86-64, o padrão é ELF. Isso não dá rede ao processo nativo nem altera o AOT independente.
 
 Use um servidor local de loopback no exemplo. Autorize a origem exata (esquema, host e porta), limite o tempo e o tamanho do corpo e trate tanto `Err(code)` quanto uma resposta HTTP concluída. Em resposta, `status` é o código HTTP, `ok` indica 2xx e `body` é texto. Um HTTP 404 não é, por si só, erro de transporte.
 
@@ -292,7 +292,7 @@ node -e "require('node:http').createServer((_req, res) => { res.setHeader('Conte
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
-mikasa aot-guarded --wsl --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+mikasa aot-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 ```
 
 ## ML-KEM-768 hospedado, perfil fechado

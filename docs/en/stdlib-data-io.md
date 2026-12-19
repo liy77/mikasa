@@ -19,7 +19,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
 | Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
-| Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Linux x86-64 ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
+| Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Windows PE and Linux ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
 | Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Windows PE and Linux ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
 
@@ -258,7 +258,7 @@ Use `astra run-guarded` for the VM. The separate `mikasa run-guarded-rust` route
 
 For JIT, use `mikasa jit-guarded` with the `jit` feature enabled. The Rust and JIT profiles accept the same closed subset: one call with a literal URL and limits. The JIT compiles to Wasm and executes Cranelift machine code, with the grant and network held by the host. It does not use an interpreter, Cargo, or a Rust compiler, and does not change ordinary `mikasa jit` or standalone AOT. Without a grant it returns `http_denied` without connecting.
 
-For AOT, the experimental `mikasa aot-guarded` profile compiles the same closed source into a Linux x86-64 ELF. The Mikasa launcher owns the grant, makes the request, and gives the ELF only the bounded result. On Windows x86-64, use `--wsl` with Ubuntu WSL; the test server stays on Windows. On Linux x86-64, omit `--wsl`. This does not produce a Windows PE, give the executable network access, or change standalone AOT.
+For AOT, the experimental `mikasa aot-guarded` profile compiles the same closed source into a Windows PE or Linux ELF (x86-64). The Mikasa launcher owns the grant, makes the request, and gives the native child only the bounded result. Windows x86-64 defaults to a native PE; `--wsl` explicitly launches the Linux ELF under Ubuntu, with the test server still on Windows. Linux x86-64 defaults to ELF. This never grants network access to the child or changes standalone AOT.
 
 Use a local loopback test server for the example. Grant its exact origin (scheme, host and port), set an explicit deadline and limit, and handle both `Err(code)` and a completed HTTP response. On success `status` is the HTTP code, `ok` indicates 2xx, and `body` is text. An HTTP 404 is not itself a transport error.
 
@@ -292,7 +292,7 @@ node -e "require('node:http').createServer((_req, res) => { res.setHeader('Conte
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa run-guarded-rust --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 mikasa jit-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
-mikasa aot-guarded --wsl --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
+mikasa aot-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika
 ```
 
 ## Hosted ML-KEM-768, closed profile
