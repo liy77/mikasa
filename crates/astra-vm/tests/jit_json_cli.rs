@@ -122,7 +122,7 @@ fn typed_key_lists_keep_bounds_and_cap_retained_projections() {
         ),
         (
             "keys = object_keys(&doc).unwrap(); keys[0] = \"wrong\"",
-            "native",
+            "expected a local or a dereferenced local loan",
         ),
         (
             "keys = object_keys(&doc).unwrap(); println(keys)",
@@ -138,7 +138,7 @@ fn typed_key_lists_keep_bounds_and_cap_retained_projections() {
             "requires JitJsonDocument",
         ),
     ] {
-        let source = format!("import {{decode, object_keys, as_float}} from json\nfunc main() {{ doc = decode(\"{{\\\"x\\\":1}}\").unwrap(); {commands} }}");
+        let source = format!("import {{ decode, object_keys, as_float }} from json\nfunc main() {{ doc = decode(\"{{\\\"x\\\":1}}\").unwrap(); {commands} }}");
         let out = Project::with(&source).run("jit", &[]);
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
         assert!(
