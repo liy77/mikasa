@@ -8,7 +8,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 
 | API family | Mikasa · generated Rust | Astra · VM | Astra · direct native (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
-| Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | Not supported | Tested subset, no `as_float` or `object_keys` |
+| Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | Not supported | Named read operations, including `as_float` and `object_keys` |
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Parses and stringifies read-only tables; no matrix construction |
 | Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
 | Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Five functions; direct call with `.unwrap()` or restricted `match` |
@@ -145,7 +145,7 @@ astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --trace
 
 ### Typed JSON in the JIT subset
 
-Feature-enabled JIT accepts named `json` imports for `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` and `encode`. It does not support `as_float`, `object_keys` or general `Result`/`Option` values in this profile. The inferred `JsonDocument` is opaque and invocation-local.
+Feature-enabled JIT accepts `decode`, `lookup`, `kind`, `as_int`, `as_float`, `as_bool`, `as_string`, `array_len`, `object_keys` and `encode` from `json`. The document is opaque and belongs to one execution. `as_float(&doc).unwrap()` returns a floating-point number and rejects JSON integers. Use `object_keys(&doc).unwrap()` on an object, then `keys.len()` or `keys[0]` to read its sorted keys. Check the length before indexing. The list is read-only; this profile does not expose general-purpose `Vec<String>`, `Result` or `Option` values.
 
 Consume `decode` and fallible projections with an immediate `.unwrap()` or simple exhaustive `Ok`/`Err` match. For `lookup`, use `.unwrap().unwrap()` when a value is known to exist, or an unguarded `match` with `Ok(Some(x))`, `Ok(None)` and `Err(e)`. Each invocation retains up to 32 documents and 1 MiB of aggregate input-byte weight, conservatively charging root size for subtrees. This is not a measurement of allocations. Parsing and copying also charge guest fuel. [Executed fixture](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
 

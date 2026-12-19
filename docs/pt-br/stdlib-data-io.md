@@ -8,7 +8,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
-| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Subconjunto testado, sem `as_float` nem `object_keys` |
+| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
@@ -145,7 +145,7 @@ astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --trace
 
 ### JSON tipado no subconjunto JIT
 
-No JIT habilitado, o módulo nomeado `json` aceita `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` e `encode`. Não aceita `as_float`, `object_keys` ou valores `Result`/`Option` genéricos nesse perfil. O `JsonDocument` é opaco, inferido e restrito à execução.
+Com o JIT habilitado, `json` oferece `decode`, `lookup`, `kind`, `as_int`, `as_float`, `as_bool`, `as_string`, `array_len`, `object_keys` e `encode`. O documento é opaco e pertence a uma só execução. `as_float(&doc).unwrap()` retorna um número de ponto flutuante e rejeita inteiros JSON. Use `object_keys(&doc).unwrap()` num objeto e depois `keys.len()` ou `keys[0]` para ler as chaves ordenadas. Confira o tamanho antes de indexar. A lista é somente leitura; esse perfil não expõe `Vec<String>`, `Result` ou `Option` de uso geral.
 
 Consuma `decode` e as projeções falíveis com `.unwrap()` imediato ou `match` simples de `Ok` e `Err`. Para `lookup`, use `.unwrap().unwrap()` se souber que o valor existe, ou `match` sem guardas com `Ok(Some(x))`, `Ok(None)` e `Err(e)`. Cada execução retém até 32 documentos e 1 MiB de peso agregado calculado pelo tamanho da entrada, incluindo a cobrança conservadora da raiz em subárvores. Não é uma medida de alocação. A análise e as cópias também consomem as instruções disponíveis para a execução. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
 
