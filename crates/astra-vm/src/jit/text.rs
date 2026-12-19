@@ -9,10 +9,13 @@ use super::Host;
 use crate::native_ir::typed::TextOp;
 use mikasa_syntax::{
     ast::Span,
-    expr::{Block, Expr, ExprKind as E, Literal, Pattern, Stmt, StrPart, StrTemplate, Type},
+    expr::{
+        Block, Expr, ExprKind as E, Literal, MatchArm, Pattern, Stmt, StrPart, StrTemplate, Type,
+        UnOp,
+    },
     program::{ImportKind, Item, Param, Program},
 };
-use std::collections::HashSet;
+use std::collections::HashMap;
 use wasmtime::{Caller, Trap};
 
 const MAX_OWNED_BYTES: usize = 2 * 1024 * 1024;
@@ -26,14 +29,17 @@ pub(super) struct Arena {
     results: Vec<Option<TextResult>>,
 }
 
-enum TextResult {
+pub(super) enum TextResult {
     Count(Result<i64, String>),
     Text(Result<String, String>),
     Vector(Result<Vec<i64>, String>),
+    Doc(Result<super::json::Document, String>),
+    DocOption(Result<Option<super::json::Document>, String>),
+    Bool(Result<bool, String>),
 }
 
 impl Arena {
-    fn save_result(&mut self, result: TextResult) -> wasmtime::Result<i64> {
+    pub(super) fn save_result(&mut self, result: TextResult) -> wasmtime::Result<i64> {
         if self.results.len() >= MAX_PENDING_RESULTS {
             wasmtime::bail!("JIT text result arena is full");
         }
@@ -62,7 +68,7 @@ impl Arena {
         Ok(value)
     }
 
-    fn own(&mut self, value: String) -> wasmtime::Result<i64> {
+    pub(super) fn own(&mut self, value: String) -> wasmtime::Result<i64> {
         let bytes = self
             .bytes
             .checked_add(value.len())
@@ -115,6 +121,14 @@ pub(super) fn host_call(
         .and_then(|id| TextOp::ALL.get(id).copied())
         .ok_or_else(|| wasmtime::format_err!("invalid JIT text operation"))?;
     match op {
+        TextOp::JsonDecode
+        | TextOp::JsonLookup
+        | TextOp::JsonKind
+        | TextOp::JsonInt
+        | TextOp::JsonString
+        | TextOp::JsonBool
+        | TextOp::JsonLen
+        | TextOp::JsonEncode => super::json::call(caller, op, first, second),
         TextOp::Count | TextOp::Slice | TextOp::Encode => {
             let bytes = get(caller.data(), first)?.len();
             charge(&mut caller, bytes.min(crate::text_data::MAX_TEXT_BYTES))?;
@@ -156,15 +170,35 @@ pub(super) fn host_call(
             TextResult::Count(result) => result.is_ok(),
             TextResult::Text(result) => result.is_ok(),
             TextResult::Vector(result) => result.is_ok(),
+            TextResult::Doc(result) => result.is_ok(),
+            TextResult::DocOption(result) => result.is_ok(),
+            TextResult::Bool(result) => result.is_ok(),
         })),
+        TextOp::JsonSome => match caller.data().text.result(first)? {
+            TextResult::DocOption(Ok(value)) => Ok(i64::from(value.is_some())),
+            _ => wasmtime::bail!("invalid JIT JSON lookup result"),
+        },
         TextOp::Discard => {
             caller.data_mut().text.take_result(first)?;
             Ok(0)
         }
-        TextOp::TakeCount | TextOp::TakeText | TextOp::TakeError | TextOp::TakeVector => {
+        TextOp::TakeCount
+        | TextOp::TakeText
+        | TextOp::TakeError
+        | TextOp::TakeVector
+        | TextOp::TakeJson
+        | TextOp::TakeJsonBool => {
             let result = caller.data_mut().text.take_result(first)?;
             match (op, result) {
                 (TextOp::TakeCount, TextResult::Count(Ok(value))) => Ok(value),
+                (TextOp::TakeJsonBool, TextResult::Bool(Ok(value))) => Ok(i64::from(value)),
+                (
+                    TextOp::TakeJson,
+                    TextResult::Doc(Ok(value)) | TextResult::DocOption(Ok(Some(value))),
+                ) => caller.data_mut().docs.own(value),
+                (TextOp::TakeJson, TextResult::DocOption(Ok(None))) => {
+                    wasmtime::bail!("cannot unwrap missing JSON document")
+                }
                 (TextOp::TakeText, TextResult::Text(Ok(value))) => {
                     caller.data_mut().text.own(value)
                 }
@@ -180,13 +214,23 @@ pub(super) fn host_call(
                     TextOp::TakeError,
                     TextResult::Count(Err(error))
                     | TextResult::Text(Err(error))
-                    | TextResult::Vector(Err(error)),
+                    | TextResult::Vector(Err(error))
+                    | TextResult::Doc(Err(error))
+                    | TextResult::DocOption(Err(error))
+                    | TextResult::Bool(Err(error)),
                 ) => caller.data_mut().text.own(error),
                 (
-                    TextOp::TakeCount | TextOp::TakeText | TextOp::TakeVector,
+                    TextOp::TakeCount
+                    | TextOp::TakeText
+                    | TextOp::TakeVector
+                    | TextOp::TakeJson
+                    | TextOp::TakeJsonBool,
                     TextResult::Count(Err(error))
                     | TextResult::Text(Err(error))
-                    | TextResult::Vector(Err(error)),
+                    | TextResult::Vector(Err(error))
+                    | TextResult::Doc(Err(error))
+                    | TextResult::DocOption(Err(error))
+                    | TextResult::Bool(Err(error)),
                 ) => {
                     wasmtime::bail!("{error}")
                 }
@@ -196,31 +240,59 @@ pub(super) fn host_call(
     }
 }
 
-fn source_op(name: &str) -> Option<TextOp> {
-    match name {
-        "scalar_count" => Some(TextOp::Count),
-        "scalar_slice" => Some(TextOp::Slice),
-        "utf8_to_bytes" => Some(TextOp::Encode),
-        "utf8_from_bytes" => Some(TextOp::Decode),
-        "stable_unique_ints" => Some(TextOp::StableUnique),
-        _ => None,
-    }
+fn source_op(module: &str, name: &str) -> Option<TextOp> {
+    use TextOp::*;
+    Some(match (module, name) {
+        ("text_data", "scalar_count") => Count,
+        ("text_data", "scalar_slice") => Slice,
+        ("text_data", "utf8_to_bytes") => Encode,
+        ("text_data", "utf8_from_bytes") => Decode,
+        ("text_data", "stable_unique_ints") => StableUnique,
+        ("json", "decode") => JsonDecode,
+        ("json", "lookup") => JsonLookup,
+        ("json", "kind") => JsonKind,
+        ("json", "as_int") => JsonInt,
+        ("json", "as_bool") => JsonBool,
+        ("json", "as_string") => JsonString,
+        ("json", "array_len") => JsonLen,
+        ("json", "encode") => JsonEncode,
+        _ => return None,
+    })
+}
+
+fn supported_module(module: &str) -> bool {
+    matches!(module, "text_data" | "json")
+}
+
+fn direct_value(op: TextOp) -> bool {
+    matches!(op, TextOp::JsonKind | TextOp::JsonEncode)
 }
 
 /// Preparation is called only by JitProgram, before the ordinary native
 /// checker. AOT/owned execution keep rejecting this host module.
 pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
-    let mut imports = HashSet::new();
+    let mut imports = HashMap::new();
     for item in &program.items {
         if let Item::Import { path, kind, .. } = item {
-            if path.trim_matches(['\'', '"']) == "text_data" {
-                let ImportKind::Items(names) = kind else {
-                    return Err("JIT text_data requires named imports".into());
-                };
-                if names.is_empty() || names.iter().any(|name| source_op(name).is_none()) {
-                    return Err("unknown JIT text_data import; choose scalar_count, scalar_slice, utf8_to_bytes, utf8_from_bytes, or stable_unique_ints".into());
+            let module = path.trim_matches(['\'', '"']);
+            if !supported_module(module) {
+                continue;
+            }
+            let ImportKind::Items(names) = kind else {
+                return Err(format!("JIT {module} requires named imports"));
+            };
+            if names.is_empty() {
+                return Err(format!("JIT {module} requires named imports"));
+            }
+            for name in names {
+                let op = source_op(module, name)
+                    .ok_or_else(|| format!("unknown JIT {module} import {name:?}"))?;
+                if imports
+                    .insert(name.clone(), op)
+                    .is_some_and(|previous| previous != op)
+                {
+                    return Err(format!("ambiguous JIT data import {name:?}"));
                 }
-                imports.extend(names.iter().cloned());
             }
         }
     }
@@ -229,14 +301,20 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
     }
     for item in &program.items {
         if let Item::Function { name, .. } = item {
-            if imports.contains(name) {
-                return Err(format!("cannot shadow JIT text_data import `{name}`"));
+            if imports.contains_key(name) {
+                let module = imports[name].symbol();
+                let category = if module.starts_with("<jit json ") {
+                    "json"
+                } else {
+                    "text_data"
+                };
+                return Err(format!("cannot shadow JIT {category} import `{name}`"));
             }
         }
     }
     program.items.retain(|item| {
         !matches!(item, Item::Import { path, kind: ImportKind::Items(_), .. }
-            if path.trim_matches(['\'', '"']) == "text_data")
+            if supported_module(path.trim_matches(['\'', '"'])))
     });
     let mut rewrite = Rewrite { imports, next: 0 };
     for item in &mut program.items {
@@ -246,17 +324,14 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
             _ => {} // Other item forms still face the ordinary native checker.
         }
     }
-    let exposed: Vec<_> = rewrite
-        .imports
-        .iter()
-        .filter_map(|name| source_op(name))
-        .collect();
+    let exposed: Vec<_> = rewrite.imports.values().copied().collect();
     program.items.extend(
         TextOp::ALL
             .iter()
             .copied()
             .filter(|op| {
                 matches!(op, TextOp::TakeError | TextOp::Discard | TextOp::IsOk)
+                    || (*op == TextOp::JsonSome && exposed.contains(&TextOp::JsonLookup))
                     || exposed.iter().any(|raw| *raw == *op || take(*raw) == *op)
             })
             .map(declaration),
@@ -268,8 +343,16 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
 /// that injects these unspellable symbols lowers them to fixed Wasm imports.
 fn declaration(op: TextOp) -> Item {
     let span = Span::default();
+    let document = || Type::Named("\0jit-json-document".into(), vec![]);
     let params = match op {
-        TextOp::Count | TextOp::Encode => vec![Type::Str],
+        TextOp::Count | TextOp::Encode | TextOp::JsonDecode => vec![Type::Str],
+        TextOp::JsonLookup => vec![document(), Type::Str],
+        TextOp::JsonKind
+        | TextOp::JsonInt
+        | TextOp::JsonString
+        | TextOp::JsonBool
+        | TextOp::JsonLen
+        | TextOp::JsonEncode => vec![document()],
         TextOp::Slice => vec![Type::Str, Type::Int, Type::Int],
         TextOp::Decode | TextOp::StableUnique => vec![Type::Vec(Box::new(Type::Int))],
         _ => vec![Type::Int],
@@ -284,8 +367,18 @@ fn declaration(op: TextOp) -> Item {
     .collect();
     let literal = |value| Some(Box::new(Expr::new(E::Literal(value), span)));
     let (ret, body) = match op {
-        TextOp::IsOk => (Type::Bool, literal(Literal::Bool(false))),
-        TextOp::TakeText | TextOp::TakeError => (
+        TextOp::IsOk | TextOp::JsonSome | TextOp::TakeJsonBool => {
+            (Type::Bool, literal(Literal::Bool(false)))
+        }
+        TextOp::TakeJson => (
+            document(),
+            Some(Box::new(call(
+                TextOp::TakeJson,
+                vec![Expr::new(E::Literal(Literal::Int(0)), span)],
+                span,
+            ))),
+        ),
+        TextOp::TakeText | TextOp::TakeError | TextOp::JsonKind | TextOp::JsonEncode => (
             Type::Str,
             literal(Literal::Str(StrTemplate {
                 parts: vec![StrPart::Lit(String::new())],
@@ -313,7 +406,7 @@ fn declaration(op: TextOp) -> Item {
 }
 
 struct Rewrite {
-    imports: HashSet<String>,
+    imports: HashMap<String, TextOp>,
     next: usize,
 }
 
@@ -326,9 +419,7 @@ impl Rewrite {
         } = &value.kind
         {
             if let E::Ident(name) = &callee.kind {
-                if self.imports.contains(name) {
-                    return source_op(name);
-                }
+                return self.imports.get(name).copied();
             }
         }
         None
@@ -386,16 +477,141 @@ impl Rewrite {
             unreachable!()
         };
         let mut args = std::mem::take(args);
+        if matches!(
+            op,
+            TextOp::JsonDecode
+                | TextOp::JsonLookup
+                | TextOp::JsonKind
+                | TextOp::JsonInt
+                | TextOp::JsonBool
+                | TextOp::JsonString
+                | TextOp::JsonLen
+                | TextOp::JsonEncode
+        ) {
+            for arg in &mut args {
+                if let E::Unary {
+                    op: UnOp::Ref,
+                    expr,
+                } = &arg.kind
+                {
+                    *arg = *expr.clone();
+                }
+            }
+        }
         for arg in &mut args {
             self.expr(arg)?;
         }
         Ok(call(op, args, value.span))
     }
 
+    fn lookup_match(
+        &mut self,
+        value: &mut Expr,
+        arms: &mut [MatchArm],
+        at: Span,
+    ) -> Result<Expr, String> {
+        let invalid = || {
+            "JIT json lookup match needs unguarded Ok(Some(value)), Ok(None), and Err(error)"
+                .to_owned()
+        };
+        if arms.len() != 3 || arms.iter().any(|arm| arm.guard.is_some()) {
+            return Err(invalid());
+        }
+        let raw = self.lifted(value, TextOp::JsonLookup)?;
+        self.next += 1;
+        let slot = format!("<jit json lookup {}>", self.next);
+        let mut some = None;
+        let mut none = None;
+        let mut err = None;
+        for arm in arms {
+            let Pattern::TupleStruct { name, elems } = &arm.pattern else {
+                return Err(invalid());
+            };
+            let (dest, binding, op) = match (name.as_str(), elems.as_slice()) {
+                ("Ok", [Pattern::TupleStruct { name, elems }]) if name == "Some" => {
+                    let [binding @ (Pattern::Ident(_) | Pattern::Wildcard)] = elems.as_slice()
+                    else {
+                        return Err(invalid());
+                    };
+                    (&mut some, binding.clone(), TextOp::TakeJson)
+                }
+                ("Ok", [Pattern::Ident(name)]) if name == "None" => {
+                    (&mut none, Pattern::Wildcard, TextOp::Discard)
+                }
+                ("Ok", [Pattern::TupleStruct { name, elems }])
+                    if name == "None" && elems.is_empty() =>
+                {
+                    (&mut none, Pattern::Wildcard, TextOp::Discard)
+                }
+                ("Err", [binding @ (Pattern::Ident(_) | Pattern::Wildcard)]) => {
+                    (&mut err, binding.clone(), TextOp::TakeError)
+                }
+                _ => return Err(invalid()),
+            };
+            if dest.is_some() {
+                return Err(invalid());
+            }
+            self.expr(&mut arm.body)?;
+            let body = std::mem::replace(&mut arm.body, Expr::new(E::Literal(Literal::Int(0)), at));
+            let first = match binding {
+                Pattern::Ident(name) => bind(&name, call(op, vec![ident(&slot, at)], at), at),
+                _ => Stmt::Expr(call(TextOp::Discard, vec![ident(&slot, at)], at)),
+            };
+            *dest = Some(Box::new(Expr::new(
+                E::Block(Block {
+                    stmts: vec![first],
+                    tail: Some(Box::new(body)),
+                    span: at,
+                }),
+                at,
+            )));
+        }
+        let (Some(some), Some(none), Some(err)) = (some, none, err) else {
+            return Err(invalid());
+        };
+        let option = Expr::new(
+            E::If {
+                cond: Box::new(call(TextOp::JsonSome, vec![ident(&slot, at)], at)),
+                then: some,
+                els: Some(none),
+            },
+            at,
+        );
+        let result = Expr::new(
+            E::If {
+                cond: Box::new(call(TextOp::IsOk, vec![ident(&slot, at)], at)),
+                then: Box::new(option),
+                els: Some(err),
+            },
+            at,
+        );
+        Ok(Expr::new(
+            E::Block(Block {
+                stmts: vec![bind(&slot, raw, at)],
+                tail: Some(Box::new(result)),
+                span: at,
+            }),
+            at,
+        ))
+    }
+
     fn expr(&mut self, value: &mut Expr) -> Result<(), String> {
         use E::*;
         let at = value.span;
-        if self.direct(value).is_some() {
+        if let Some(single) = unwrap_operand(value) {
+            if let Some(double) = unwrap_operand(single) {
+                if self.direct(double) == Some(TextOp::JsonLookup) {
+                    let raw = self.lifted(double, TextOp::JsonLookup)?;
+                    *value = call(TextOp::TakeJson, vec![raw], at);
+                    return Ok(());
+                }
+            }
+        }
+        if let Some(op) = self.direct(value) {
+            if direct_value(op) {
+                *value = self.lifted(value, op)?;
+                return Ok(());
+            }
             return Err(
                 "JIT text_data results require a direct .unwrap() or exhaustive Ok/Err match"
                     .into(),
@@ -416,11 +632,24 @@ impl Rewrite {
                     unreachable!()
                 };
                 let op = self.direct(base).expect("guarded direct call");
+                if op == TextOp::JsonLookup {
+                    return Err("JIT json lookup requires .unwrap().unwrap() or an exhaustive Ok(Some/None)/Err match".into());
+                }
+                if direct_value(op) {
+                    return Err("JIT json kind and encode return text directly".into());
+                }
                 let raw = self.lifted(base, op)?;
                 *value = call(take(op), vec![raw], at);
             }
             Match { scrutinee, arms } if self.direct(scrutinee).is_some() => {
                 let op = self.direct(scrutinee).expect("guarded direct call");
+                if op == TextOp::JsonLookup {
+                    *value = self.lookup_match(scrutinee, arms, at)?;
+                    return Ok(());
+                }
+                if direct_value(op) {
+                    return Err("JIT json kind and encode return text, not Result".into());
+                }
                 if arms.len() != 2 || arms.iter().any(|arm| arm.guard.is_some()) {
                     return Err(
                         "JIT text_data match requires unguarded Ok(value) and Err(error) arms"
@@ -565,10 +794,33 @@ impl Rewrite {
     }
 }
 
+fn unwrap_operand(value: &mut Expr) -> Option<&mut Expr> {
+    let E::Call {
+        callee,
+        args,
+        turbofish: None,
+    } = &mut value.kind
+    else {
+        return None;
+    };
+    let E::Member {
+        base,
+        field,
+        optional: false,
+    } = &mut callee.kind
+    else {
+        return None;
+    };
+    (field == "unwrap" && args.is_empty()).then_some(base.as_mut())
+}
+
 fn take(op: TextOp) -> TextOp {
     match op {
-        TextOp::Count => TextOp::TakeCount,
-        TextOp::Slice | TextOp::Decode => TextOp::TakeText,
+        TextOp::Count | TextOp::JsonInt | TextOp::JsonLen => TextOp::TakeCount,
+        TextOp::Slice | TextOp::Decode | TextOp::JsonString => TextOp::TakeText,
+        TextOp::JsonDecode | TextOp::JsonLookup => TextOp::TakeJson,
+        TextOp::JsonBool => TextOp::TakeJsonBool,
+        TextOp::JsonKind | TextOp::JsonEncode => op,
         TextOp::Encode | TextOp::StableUnique => TextOp::TakeVector,
         _ => unreachable!("only exposed text data calls have a result type"),
     }

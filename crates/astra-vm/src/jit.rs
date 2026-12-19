@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod bounds;
+mod json;
 mod lower;
 mod text;
 
@@ -26,6 +27,7 @@ struct Host {
     strings: Vec<String>,
     vectors: Heap,
     text: text::Arena,
+    docs: json::Documents,
 }
 
 impl JitProgram {
@@ -43,7 +45,7 @@ impl JitProgram {
     }
 
     fn compile_checked(checked: &mikasa_syntax::program::Program) -> Result<Self, String> {
-        let layout = native_ir::Layout::new(checked)?;
+        let layout = native_ir::Layout::new_jit(checked)?;
         let ir = native_ir::typed::Program::check(&layout)?;
         let (bytes, strings) = lower::module(&ir)?;
 
@@ -65,6 +67,7 @@ impl JitProgram {
                 strings,
                 vectors: Heap::default(),
                 text: text::Arena::default(),
+                docs: json::Documents::default(),
             },
         );
         let mut linker = Linker::new(&engine);
@@ -131,6 +134,7 @@ impl JitProgram {
         // budget. Subsequent executions cannot observe a failed run's heap.
         self.store.data_mut().vectors = Heap::default();
         self.store.data_mut().text = text::Arena::default();
+        self.store.data_mut().docs = json::Documents::default();
         output.map_err(|e| {
             match e.downcast_ref::<Trap>() {
                 Some(Trap::OutOfFuel) => "execution fuel exhausted".into(),

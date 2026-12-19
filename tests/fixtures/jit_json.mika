@@ -1,0 +1,31 @@
+import { decode, lookup, kind, as_int, as_bool, as_string, array_len, encode } from json
+
+func main() {
+    root = decode("{\"n\":5,\"null\":null,\"a\":[true],\"text\":\"olá\"}").unwrap()
+    match lookup(&root, "/null") {
+        Ok(Some(doc)) => println("present {}", kind(&doc)),
+        Ok(None) => println("unexpected missing"),
+        Err(error) => println("unexpected {}", error),
+    }
+    match lookup(&root, "/missing") {
+        Ok(None) => println("missing"),
+        Ok(Some(_)) => println("unexpected present"),
+        Err(error) => println("unexpected {}", error),
+    }
+    match lookup(&root, "/missing/~2") {
+        Ok(Some(_)) => println("unexpected present"),
+        Ok(None) => println("unexpected missing"),
+        Err(error) => println("pointer {}", error),
+    }
+    number = lookup(&root, "/n").unwrap().unwrap()
+    flag = lookup(&root, "/a/0").unwrap().unwrap()
+    text = lookup(&root, "/text").unwrap().unwrap()
+    array = lookup(&root, "/a").unwrap().unwrap()
+    println("number {} flag {}", as_int(&number).unwrap(), as_bool(&flag).unwrap())
+    println("text {} size {}", as_string(&text).unwrap(), array_len(&array).unwrap())
+    println("canonical {}", encode(&root))
+    match as_int(&text) {
+        Ok(_) => println("unexpected integer"),
+        Err(error) => println("type {}", error),
+    }
+}

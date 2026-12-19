@@ -1,0 +1,7 @@
+present null
+missing
+pointer json_pointer
+number 5 flag true
+text olá size 1
+canonical {"a":[true],"n":5,"null":null,"text":"olá"}
+type json_type

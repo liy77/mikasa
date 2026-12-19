@@ -31,6 +31,8 @@ pub(crate) enum Scalar {
     VecBool,
     VecVecInt,
     VecVecBool,
+    /// Opaque, invocation-owned pointer-free handle; produced only for JIT checked bindings.
+    JitJsonDocument,
 }
 
 impl Scalar {
@@ -91,6 +93,25 @@ pub(crate) struct Layout<'ast> {
 impl<'ast> Layout<'ast> {
     /// Input must have passed native contract checking/loan normalization.
     pub(crate) fn new(program: &'ast Program) -> Result<Self, String> {
+        Self::new_backend(program, false)
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn new_jit(program: &'ast Program) -> Result<Self, String> {
+        Self::new_backend(program, true)
+    }
+
+    fn new_backend(program: &'ast Program, jit: bool) -> Result<Self, String> {
+        let convert = |name: &str, ty: &Type| {
+            if jit
+                && typed::TextOp::named(name).is_some()
+                && matches!(ty, Type::Named(name, args) if name == "\0jit-json-document" && args.is_empty())
+            {
+                Ok(Scalar::JitJsonDocument)
+            } else {
+                Scalar::from_ast(ty)
+            }
+        };
         let mut layout = Self {
             functions: Vec::new(),
             arg_types: Vec::new(),
@@ -127,11 +148,11 @@ impl<'ast> Layout<'ast> {
                             .ty
                             .as_ref()
                             .ok_or_else(|| format!("parameter `{}` needs a type", param.name))?;
-                        layout.arg_types.push(Scalar::from_ast(ty)?);
+                        layout.arg_types.push(convert(name, ty)?);
                     }
                     let result = return_type
                         .as_ref()
-                        .map(Scalar::from_ast)
+                        .map(|ty| convert(name, ty))
                         .transpose()?
                         .unwrap_or(Scalar::Unit);
                     layout.functions.push(Definition {

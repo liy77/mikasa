@@ -98,6 +98,17 @@ pub(crate) enum TextOp {
     TakeError,
     TakeVector,
     Discard,
+    JsonDecode,
+    JsonLookup,
+    JsonKind,
+    JsonInt,
+    JsonString,
+    JsonBool,
+    JsonLen,
+    JsonEncode,
+    JsonSome,
+    TakeJson,
+    TakeJsonBool,
 }
 
 impl TextOp {
@@ -113,6 +124,17 @@ impl TextOp {
         Self::TakeError,
         Self::TakeVector,
         Self::Discard,
+        Self::JsonDecode,
+        Self::JsonLookup,
+        Self::JsonKind,
+        Self::JsonInt,
+        Self::JsonString,
+        Self::JsonBool,
+        Self::JsonLen,
+        Self::JsonEncode,
+        Self::JsonSome,
+        Self::TakeJson,
+        Self::TakeJsonBool,
     ];
 
     pub(crate) fn symbol(self) -> &'static str {
@@ -128,10 +150,21 @@ impl TextOp {
             Self::TakeError => "<jit text take error>",
             Self::TakeVector => "<jit text take vector>",
             Self::Discard => "<jit text discard>",
+            Self::JsonDecode => "<jit json decode>",
+            Self::JsonLookup => "<jit json lookup>",
+            Self::JsonKind => "<jit json kind>",
+            Self::JsonInt => "<jit json int>",
+            Self::JsonString => "<jit json string>",
+            Self::JsonBool => "<jit json bool>",
+            Self::JsonLen => "<jit json len>",
+            Self::JsonEncode => "<jit json encode>",
+            Self::JsonSome => "<jit json some>",
+            Self::TakeJson => "<jit json take document>",
+            Self::TakeJsonBool => "<jit json take boolean>",
         }
     }
 
-    fn named(name: &str) -> Option<Self> {
+    pub(super) fn named(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|op| op.symbol() == name)
     }
 }
@@ -492,6 +525,11 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         if lhs.ty == T::Unit {
                             return Err("cannot compare unit values in native mode".into());
                         }
+                        if lhs.ty == T::JitJsonDocument {
+                            return Err(
+                                "JSON documents are opaque; compare typed projections".into()
+                            );
+                        }
                         if lhs.ty.is_vec() {
                             return Err("cannot compare vector storage handles".into());
                         }
@@ -688,6 +726,9 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             }
         } else {
             let checked = self.expr(expr)?;
+            if checked.ty == Scalar::JitJsonDocument {
+                return Err("JSON documents are opaque; encode them explicitly".into());
+            }
             if checked.ty.is_vec() {
                 return Err(
                     "printing a vector directly is not supported; print its elements".into(),
