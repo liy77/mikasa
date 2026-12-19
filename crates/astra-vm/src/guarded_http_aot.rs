@@ -47,7 +47,7 @@ fn emit(parts: &[PrintPart], out: &mut String) {
             PrintPart::Literal(text) => {
                 // No untrusted literal in the generated language source.
                 for byte in text.bytes() {
-                    let _ = write!(out, "    guarded_emit_byte({byte})\n");
+                    let _ = writeln!(out, "    guarded_emit_byte({byte})");
                 }
             }
             PrintPart::Status => out.push_str("    print(status)\n"),

@@ -552,7 +552,7 @@ impl Host {
             },
             Op::Print => {
                 self.text(a)?;
-                if self.output.len() >= MAX_STMTS + 1 {
+                if self.output.len() > MAX_STMTS {
                     return Err("PQC output capacity exceeded".into());
                 }
                 self.output.push(a as usize);
