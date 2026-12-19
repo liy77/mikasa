@@ -112,10 +112,14 @@ fn actual_jit_declines_same_names_without_running_the_program() {
             .output()
             .unwrap();
         let error = String::from_utf8_lossy(&result.stderr);
-        assert!(
-            !result.status.success() && error.contains(module) && error.contains("host library"),
-            "{error}"
-        );
+        let boundary = if module == "text_data" {
+            // JIT now explicitly admits typed text_data calls, not a local
+            // function with the same spelling as an admitted host operation.
+            error.contains("cannot shadow JIT text_data import")
+        } else {
+            error.contains(module) && error.contains("host library")
+        };
+        assert!(!result.status.success() && boundary, "{error}");
         assert!(result.stdout.is_empty());
     }
 }
