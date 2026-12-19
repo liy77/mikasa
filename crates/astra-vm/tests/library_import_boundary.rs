@@ -112,7 +112,7 @@ fn actual_jit_declines_same_names_without_running_the_program() {
             .output()
             .unwrap();
         let error = String::from_utf8_lossy(&result.stderr);
-        let boundary = if matches!(module, "text_data" | "json") {
+        let boundary = if matches!(module, "text_data" | "json" | "csv_text") {
             // JIT admits typed host calls, not a local function with the
             // same spelling as an admitted host operation.
             error.contains(&format!("cannot shadow JIT {module} import"))
