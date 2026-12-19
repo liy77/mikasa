@@ -151,6 +151,25 @@ impl<'target> Visited<'target> {
     }
 
     fn check_capabilities(&self, program: &Program, root: &Path) -> Result<(), String> {
+        if self.bundled_sources.contains(&portable_data::NAME) {
+            // Astra merges source modules into a flat function namespace.
+            // Reject a colliding declaration rather than let declaration order
+            // silently replace the implementation behind a bundled import.
+            let mut seen = HashSet::new();
+            for item in &program.items {
+                let Item::Function { name, .. } = item else {
+                    continue;
+                };
+                if (portable_data::EXPORTS.contains(&name.as_str())
+                    || portable_data::PRIVATE_HELPERS.contains(&name.as_str()))
+                    && !seen.insert(name.as_str())
+                {
+                    return Err(format!(
+                        "portable_data function {name:?} collides with a project declaration"
+                    ));
+                }
+            }
+        }
         if self.declarations.is_empty() {
             return Ok(());
         }

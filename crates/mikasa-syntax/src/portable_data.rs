@@ -7,3 +7,6 @@ pub const EXPORTS: &[&str] = &[
     "portable_csv_row_count",
     "portable_relative_segments",
 ];
+
+/// Unexported definitions required by the flat Astra AST resolver.
+pub const PRIVATE_HELPERS: &[&str] = &["portable_path_sep"];

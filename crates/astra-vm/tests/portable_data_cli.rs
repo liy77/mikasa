@@ -240,6 +240,19 @@ fn named_data_refuses_private_and_unknown_names_and_owned_source_without_closure
         assert!(refusal.stdout.is_empty(), "{refusal:?}");
         assert!(String::from_utf8_lossy(&refusal.stderr).contains("does not export"));
     }
+    let collision = named_source(
+        &scratch,
+        &format!("{NAMED_IMPORT}func int portable_scalar_count() {{ return 9 }}\nprintln(7)"),
+    );
+    let refuse = scratch.astra(&["run"], &collision, None);
+    assert!(
+        !refuse.status.success() && refuse.stdout.is_empty(),
+        "{refuse:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&refuse.stderr).contains("collides with a project declaration"),
+        "{refuse:?}"
+    );
     let input = named_source(&scratch, &format!("{NAMED_IMPORT}{MAIN}"));
     for args in [&["run", "--owned"][..], &["lock"][..]] {
         let refusal = scratch.astra(args, &input, None);
