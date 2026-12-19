@@ -1,4 +1,4 @@
-# HTTP com autorização na VM do Astra
+# HTTP com autorização no Astra e no Mikasa
 
 [English](../en/astra-guarded-http.md)
 

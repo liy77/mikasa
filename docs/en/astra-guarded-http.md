@@ -1,4 +1,4 @@
-# Guarded HTTP in the Astra VM
+# Guarded HTTP in Astra and Mikasa
 
 [Português (Brasil)](../pt-br/astra-guarded-http.md)
 

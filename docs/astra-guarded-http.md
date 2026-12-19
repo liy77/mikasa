@@ -1,4 +1,4 @@
-# Guarded HTTP in the Astra VM
+# Guarded HTTP in Astra and Mikasa
 
 Use this profile when a host intentionally gives a Mikasa script one HTTP origin.
 It does not change the behavior of older network and process APIs in ordinary
