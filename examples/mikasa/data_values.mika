@@ -1,0 +1,35 @@
+import { decode, lookup, kind, as_int, as_float, as_bool, as_string, object_keys, array_len, encode } from json
+import { parse, stringify } from csv_text
+
+func String int_result(value: Result<int, String>) {
+    return match value {
+        Ok(n) => n.to_string(),
+        Err(reason) => reason,
+    }
+}
+
+func main() {
+    doc = decode("{\"n\":null,\"score\":7,\"pi\":1.25,\"flags\":[true],\"~name/x\":\"Ana\",\"wide\":18446744073709551615}").unwrap()
+    node = lookup(&doc, "/n").unwrap().unwrap()
+    println("{}", kind(&node))
+    println("{}", lookup(&doc, "/missing").unwrap().is_none())
+    println("{}", int_result(as_int(&node)))
+    println("{}", int_result(as_int(&lookup(&doc, "/score").unwrap().unwrap())))
+    println("{}", as_float(&lookup(&doc, "/pi").unwrap().unwrap()).unwrap())
+    println("{}", as_bool(&lookup(&doc, "/flags/0").unwrap().unwrap()).unwrap())
+    println("{}", as_string(&lookup(&doc, "/~0name~1x").unwrap().unwrap()).unwrap())
+    wide = lookup(&doc, "/wide").unwrap().unwrap()
+    println("{}", int_result(as_int(&wide)))
+    println("{}", encode(&wide))
+    println("{}", object_keys(&doc).unwrap().len())
+    println("{}", array_len(&lookup(&doc, "/flags").unwrap().unwrap()).unwrap())
+    println("{}", decode("[").is_err())
+    println("{}", decode("18446744073709551616").is_err())
+    println("{}", lookup(&doc, "/n/inside").is_err())
+
+    rows = parse("nome,\"outra, coluna\"\r\nAna,\"uma\"\"citação\"\n").unwrap()
+    println("{}", rows[0][1])
+    println("{}", rows[1][1])
+    println("{}", parse(&stringify(&rows).unwrap()).unwrap() == rows)
+    println("{}", parse("\"campo\"x").is_err())
+}

@@ -528,14 +528,16 @@ fn imported(module: &str, name: &str) -> Option<u8> {
         | (
             "json",
             "parse" | "stringify" | "pretty" | "minify" | "get" | "get_int" | "get_float"
-            | "get_bool" | "has" | "len" | "keys",
+            | "get_bool" | "has" | "len" | "keys" | "decode" | "lookup" | "kind" | "as_int"
+            | "as_float" | "as_bool" | "as_string" | "encode" | "object_keys" | "array_len",
         )
         | (
             "crypto",
             "base64_encode" | "base64_decode" | "hex_encode" | "crc32" | "sha256" | "sha512"
             | "hmac_sha256",
         )
-        | ("url", "encode" | "encode_component" | "decode" | "join" | "query2") => Some(0),
+        | ("url", "encode" | "encode_component" | "decode" | "join" | "query2")
+        | ("csv_text", "parse" | "stringify") => Some(0),
         _ => None,
     }
 }

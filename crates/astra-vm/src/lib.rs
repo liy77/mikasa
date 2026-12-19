@@ -22,6 +22,7 @@ pub mod project_config;
 pub mod reflect;
 pub mod script_args;
 pub mod stdlib;
+mod stdlib_data;
 pub mod stdlib_ext;
 pub mod terminal;
 pub mod test_services;

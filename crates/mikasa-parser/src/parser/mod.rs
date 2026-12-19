@@ -23,6 +23,8 @@ const NET_SOURCE: &str = include_str!("../../../../std/net.mika");
 const HTTP_SOURCE: &str = include_str!("../../../../std/http.mika");
 const URL_SOURCE: &str = include_str!("../../../../std/url.mika");
 const JSON_SOURCE: &str = include_str!("../../../../std/json.mika");
+const CHECKED_JSON: &str = include_str!("../../../../std/json_checked.rs");
+const CSV_TEXT: &str = include_str!("../../../../std/csv_text.rs");
 const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
 const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
 const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
@@ -5498,6 +5500,7 @@ impl Parser {
                 | "reflect"
                 | "kv"
                 | "zlib_bytes"
+                | "csv_text"
         )
     }
 
@@ -5507,7 +5510,8 @@ impl Parser {
             "net" => Some((NET_SOURCE, "")),
             "http" => Some((HTTP_SOURCE, "")),
             "url" => Some((URL_SOURCE, "")),
-            "json" => Some((JSON_SOURCE, "")),
+            "json" => Some((JSON_SOURCE, CHECKED_JSON)),
+            "csv_text" => Some(("", CSV_TEXT)),
             "kv" => Some(("", KV_NATIVE)),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "crypto" => Some((CRYPTO_SOURCE, "")),

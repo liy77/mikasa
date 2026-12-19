@@ -10,7 +10,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub fn handles(module: &str) -> bool {
-    matches!(module, "crypto" | "json" | "http" | "zlib_bytes")
+    matches!(
+        module,
+        "crypto" | "json" | "http" | "zlib_bytes" | "csv_text"
+    )
 }
 
 pub fn dispatch(
@@ -21,7 +24,10 @@ pub fn dispatch(
 ) -> Option<Result<Value, RuntimeError>> {
     let r = match module {
         "crypto" => crypto(name, args, span),
-        "json" => json(name, args, span),
+        "json" => {
+            crate::stdlib_data::json(name, args, span).unwrap_or_else(|| json(name, args, span))
+        }
+        "csv_text" => crate::stdlib_data::csv(name, args, span),
         "http" => http(name, args, span),
         "zlib_bytes" => zlib_bytes(name, args, span),
         _ => return None,

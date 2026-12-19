@@ -1,6 +1,7 @@
 //! Runtime values of the Astra VM.
 
 use crate::env::Env;
+pub use crate::stdlib_data::json_checked::JsonDocument;
 use mikasa_syntax::expr::Expr;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,6 +22,8 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     Str(String),
+    /// Opaque, immutable, checked JSON handle. The legacy JSON helpers retain their previous values.
+    JsonDocument(JsonDocument),
     Unit,
     /// Vec/array — mutable and shareable.
     Vec(Rc<RefCell<Vec<Value>>>),
@@ -50,6 +53,7 @@ impl PartialEq for Value {
             (Float(a), Float(b)) => a == b,
             (Bool(a), Bool(b)) => a == b,
             (Str(a), Str(b)) => a == b,
+            (JsonDocument(a), JsonDocument(b)) => a == b,
             (Unit, Unit) => true,
             (Vec(a), Vec(b)) => *a.borrow() == *b.borrow(),
             (Tuple(a), Tuple(b)) => a == b,
@@ -89,6 +93,7 @@ impl Value {
             Value::Float(_) => "float".into(),
             Value::Bool(_) => "bool".into(),
             Value::Str(_) => "str".into(),
+            Value::JsonDocument(_) => "JsonDocument".into(),
             Value::Unit => "unit".into(),
             Value::Vec(_) => "vec".into(),
             Value::Tuple(_) => "tuple".into(),
@@ -169,6 +174,7 @@ impl Value {
             Value::Float(x) => write!(f, "{x}"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::Str(s) => write!(f, "{s}"),
+            Value::JsonDocument(doc) => write!(f, "{doc}"),
             Value::Unit => write!(f, "()"),
             Value::Vec(items) => {
                 let id = CompositeId::Vec(Rc::as_ptr(items));

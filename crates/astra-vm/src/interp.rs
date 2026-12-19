@@ -3001,9 +3001,12 @@ fn named_type_matches(name: &str, v: &Value) -> bool {
         "Option" => matches!(v, Value::Enum { ty, .. } if ty == "Option"),
         "Result" => matches!(v, Value::Enum { ty, .. } if ty == "Result"),
         "Vec" => matches!(v, Value::Vec(_)),
+        "json::JsonDocument" => matches!(v, Value::JsonDocument(_)),
+        "JsonDocument" if matches!(v, Value::JsonDocument(_)) => true,
         other => match v {
             Value::Struct { name, .. } => name == other,
             Value::Enum { ty, .. } => ty == other,
+            Value::JsonDocument(_) => false,
             _ => true,
         },
     }
