@@ -157,6 +157,7 @@ func main() {
     }
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-http-guarded.mika">Exemplo completo: <code>stdlib-http-guarded.mika</code></a></p>
+<p>O launcher com autorização lê um único arquivo de entrada com limite de tamanho. Não segue importações de arquivos locais nem carrega bridges nativas/gráficas ou artefatos da VM. Só estão disponíveis os imports nomeados permitidos e o cliente HTTP autorizado; as APIs legadas de rede e processo não servem como alternativa.</p>
 <p>Em um terminal, inicie o servidor descartável de loopback abaixo. No outro, rode o cliente. Encerre o servidor com Ctrl+C ao terminar.</p>
 <pre><code data-lang="shell">node -e "require('node:http').createServer((_req, res) =&gt; { res.setHeader('Content-Type', 'text/plain'); res.end('hello'); }).listen(8089, '127.0.0.1')"
 astra run-guarded --allow-http-origin http://127.0.0.1:8089 examples/mikasa/stdlib-http-guarded.mika</code></pre>

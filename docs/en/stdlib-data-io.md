@@ -155,6 +155,8 @@ func main() {
 
 [Full example: stdlib-http-guarded.mika](../../examples/mikasa/stdlib-http-guarded.mika)
 
+The guarded launcher reads one bounded source entry. It does not follow local source imports or load a native/GUI bridge or VM artifact. Only its allowlisted named imports and the granted HTTP client are available; the legacy network and process APIs are not a fallback.
+
 In one terminal, run this disposable loopback responder. In another, run the guarded client. Stop the responder with Ctrl+C when finished.
 
 ```sh
