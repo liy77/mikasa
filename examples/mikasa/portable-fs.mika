@@ -2,24 +2,40 @@ import { join_path, read_text_bounded, list_sorted, write_text_atomic } from fs
 
 #[needs()]
 func String example_path() {
-    return join_path("C:/assets", "ui/inventory.mui", "windows").unwrap()
+    return match join_path("C:/assets", "ui/inventory.mui", "windows") {
+        Ok(path) => path,
+        Err(code) => code
+    }
 }
 
 #[needs(fs, io)]
 func main() {
     println(example_path())
-    println(read_text_bounded("fixture/z.txt", 16).unwrap())
+    println(match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => text,
+        Err(code) => code
+    })
     println(match read_text_bounded("fixture/z.txt", 1) {
         Ok(_) => "unexpected",
         Err(code) => code
     })
-    entries = list_sorted("fixture", 2).unwrap()
-    println(entries[0])
-    println(entries[1])
+    match list_sorted("fixture", 2) {
+        Ok(entries) => {
+            println(entries[0])
+            println(entries[1])
+        },
+        Err(code) => { println(code) }
+    }
     println(match list_sorted("fixture", 1) {
         Ok(_) => "unexpected",
         Err(code) => code
     })
-    write_text_atomic("fixture/z.txt", "replacement").unwrap()
-    println(read_text_bounded("fixture/z.txt", 16).unwrap())
+    match write_text_atomic("fixture/z.txt", "replacement") {
+        Ok(_) => {},
+        Err(code) => { println(code) }
+    }
+    println(match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => text,
+        Err(code) => code
+    })
 }
