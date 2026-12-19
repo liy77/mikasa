@@ -10,7 +10,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | --- | --- | --- | --- | --- |
 | Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | Not supported | Not supported |
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Not supported |
-| Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Not supported |
+| Owned text and collection helpers · `text_data` | Supported | Ordinary VM | Not supported | Five functions; direct call with `.unwrap()` or restricted `match` |
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | This return type not yet verified |
 | Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |

@@ -62,7 +62,7 @@ func main() {
 <tbody>
   <tr><th scope="row">JSON tipado · <code>json.decode</code>, <code>lookup</code></th><td>Disponível</td><td>VM comum com código-fonte e artefato comum</td><td>Não disponível</td><td>Não disponível</td></tr>
   <tr><th scope="row">CSV em memória · <code>csv_text</code></th><td>Disponível</td><td>VM comum com código-fonte e artefato comum</td><td>Não disponível; o <a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md">CSV nativo de fluxo</a> Linux é separado</td><td>Não disponível</td></tr>
-  <tr><th scope="row">Texto e coleções próprios · <code>text_data</code></th><td>Disponível</td><td>VM comum</td><td>Não disponível</td><td>Não disponível</td></tr>
+  <tr><th scope="row">Texto e coleções próprios · <code>text_data</code></th><td>Disponível</td><td>VM comum</td><td>Não disponível</td><td>Cinco funções; chamadas diretas, <code>.unwrap()</code> ou <code>match</code> restrito</td></tr>
   <tr><th scope="row">Checagens portáteis de texto, CSV e caminhos · <code>portable_data</code></th><td>Verificado</td><td>VM comum verificada</td><td>Windows PE e Linux ELF executados</td><td>JIT ativado no Windows executou</td></tr>
 <tr><th scope="row">Conversão portátil para bytes UTF-8 · <code>portable_data</code></th><td>Verificado</td><td>VM comum, com <code>match</code> explícito</td><td>PE no Windows e ELF no Linux executados</td><td>Ainda não verificado para este retorno</td></tr>
 <tr><th scope="row">Átomos JSON limitados · arquivo <code>portable_json.mika</code></th><td>Verificado</td><td>VM comum verificada</td><td>Windows PE e Linux ELF executados</td><td>JIT ativado no Windows executou</td></tr>

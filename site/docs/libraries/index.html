@@ -79,7 +79,7 @@ func main() {
 <tbody>
   <tr><th scope="row">Typed JSON · <code>json.decode</code>, <code>lookup</code></th><td>Supported</td><td>Ordinary source VM and ordinary VM artifact</td><td>Not supported</td><td>Not supported</td></tr>
   <tr><th scope="row">CSV in memory · <code>csv_text</code></th><td>Supported</td><td>Ordinary source VM and ordinary VM artifact</td><td>Not supported; Linux native <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md">stream CSV</a> is separate</td><td>Not supported</td></tr>
-  <tr><th scope="row">Owned text and collection helpers · <code>text_data</code></th><td>Supported</td><td>Ordinary VM</td><td>Not supported</td><td>Not supported</td></tr>
+  <tr><th scope="row">Owned text and collection helpers · <code>text_data</code></th><td>Supported</td><td>Ordinary VM</td><td>Not supported</td><td>Five functions; direct call with <code>.unwrap()</code> or restricted <code>match</code></td></tr>
   <tr><th scope="row">Portable text, CSV and path checks · <code>portable_data</code></th><td>Verified</td><td>Ordinary VM verified</td><td>Windows PE and Linux ELF executed</td><td>Feature-enabled Windows JIT executed</td></tr>
 <tr><th scope="row">Portable UTF-8 byte extraction · <code>portable_data</code></th><td>Verified</td><td>Ordinary VM, with explicit <code>match</code></td><td>Windows PE and Linux ELF executed</td><td>This return type not yet verified</td></tr>
 <tr><th scope="row">Bounded JSON atoms · <code>portable_json.mika</code> file</th><td>Verified</td><td>Ordinary VM verified</td><td>Windows PE and Linux ELF executed</td><td>Feature-enabled Windows JIT executed</td></tr>

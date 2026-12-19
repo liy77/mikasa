@@ -10,7 +10,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | --- | --- | --- | --- | --- |
 | JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Não disponível |
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Não disponível |
-| Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Não disponível |
+| Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | Ainda não verificado para este retorno |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |

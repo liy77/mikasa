@@ -2,10 +2,7 @@
 
 [Português (Brasil)](../pt-br/text-data.md)
 
-`text_data` is a pure module for Mikasa’s Rust build and the Astra VM.
-It reads no files, starts no processes, and needs no dependency. Direct Astra
-native/JIT support for this module is not provided; for portable byte-level
-operations, see [`std/utf8.mika`](../../std/utf8.mika) and its supported backend examples.
+`text_data` is a pure module for Mikasa generated Rust, the Astra VM, and the JIT subset below. It reads no files, starts no processes, and needs no dependency of its own. Astra direct AOT does not provide this module; see [`std/utf8.mika`](../../std/utf8.mika) for portable byte operations.
 
 | Function | Result |
 | --- | --- |
@@ -26,4 +23,15 @@ from the checkout after building them:
 
 ```sh
 node scripts/check-text-data.mjs path/to/mikasa path/to/astra
+```
+
+## Checked Astra JIT
+
+With Astra built using `--features jit`, all five functions support direct calls immediately followed by `.unwrap()` or consumed in a simple exhaustive `Ok`/`Err` match. The subset allows checked operations on the returned text or vector, not passing arbitrary `Result` values between functions. `.unwrap()` terminates on error; prefer a match for input that can fail. This does not enable the module in direct AOT or the `--owned` profile.
+
+Each JIT invocation allows up to 2 MiB of aggregate generated UTF-8 string data and 4,096 owned string handles. Literals and vectors have separate limits.
+
+```sh
+astra jit tests/fixtures/jit_text_data.mika
+cargo test --locked -p astra-vm --features jit --test jit_text_data_cli
 ```
