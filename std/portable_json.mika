@@ -1,0 +1,105 @@
+// A portable, bounded JSON *atom* subset. This is not the JSON document API:
+// only null, true/false and signed 64-bit integer literals are supported.
+// It deliberately does not accept floats, strings, arrays, objects or prefixes.
+// -1: malformed or unsupported; -2: wrong supported type; -3: integer outside
+// i64; -4: the source exceeds 4096 UTF-8 bytes. No whitespace except JSON's four
+// ASCII whitespace bytes. No backend host operations or fallback.
+
+func bool portable_json_space(byte: int) {
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13
+}
+
+func int portable_json_start(text: &str) {
+    mut i = 0
+    length = text.byte_len()
+    while i < length && portable_json_space(text.byte_at(i)) { i += 1 }
+    return i
+}
+
+func int portable_json_end(text: &str, start: int) {
+    mut i = text.byte_len()
+    while i > start && portable_json_space(text.byte_at(i - 1)) { i -= 1 }
+    return i
+}
+
+func bool portable_json_keyword(text: &str, start: int, end: int, value: &str) {
+    if end - start != value.byte_len() { return false }
+    mut i = 0
+    while start + i < end {
+        if text.byte_at(start + i) != value.byte_at(i) { return false }
+        i += 1
+    }
+    return true
+}
+
+// Validate all characters before arithmetic so trailing junk isn't accepted as
+// an overflowing integer. Accumulate negatively so i64::MIN is representable.
+func Result<int,int> portable_json_integer_at(text: &str, start: int, end: int) {
+    if start == end { return Err(-1) }
+    negative = text.byte_at(start) == 45
+    mut first = start
+    if negative { first += 1 }
+    if first == end { return Err(-1) }
+    if text.byte_at(first) == 48 && end - first != 1 { return Err(-1) }
+    mut digit_at = first
+    while digit_at < end {
+        byte = text.byte_at(digit_at)
+        if byte < 48 || byte > 57 { return Err(-1) }
+        digit_at += 1
+    }
+
+    mut limit = -9223372036854775807
+    if negative { limit -= 1 }
+    minimum_before_shift = -922337203685477580
+    mut value = 0
+    digit_at = first
+    while digit_at < end {
+        digit = text.byte_at(digit_at) - 48
+        if value < minimum_before_shift { return Err(-3) }
+        shifted = value * 10
+        if shifted < limit + digit { return Err(-3) }
+        value = shifted - digit
+        digit_at += 1
+    }
+    if negative { return Ok(value) }
+    return Ok(-value)
+}
+
+// 0 is null; 1 is a boolean; 2 is an i64 integer. Errors above.
+func Result<int,int> portable_json_atom_kind(text: &str) {
+    if text.byte_len() > 4096 { return Err(-4) }
+    start = portable_json_start(text)
+    end = portable_json_end(text, start)
+    if portable_json_keyword(text, start, end, "null") { return Ok(0) }
+    if portable_json_keyword(text, start, end, "true") || portable_json_keyword(text, start, end, "false") { return Ok(1) }
+    mut error = 0
+    match portable_json_integer_at(text, start, end) {
+        Ok(_) => {},
+        Err(code) => { error = code },
+    }
+    if error != 0 { return Err(error) }
+    return Ok(2)
+}
+
+func Result<int,int> portable_json_integer(text: &str) {
+    if text.byte_len() > 4096 { return Err(-4) }
+    start = portable_json_start(text)
+    end = portable_json_end(text, start)
+    if portable_json_keyword(text, start, end, "null") || portable_json_keyword(text, start, end, "true") || portable_json_keyword(text, start, end, "false") { return Err(-2) }
+    return portable_json_integer_at(text, start, end)
+}
+
+func Result<bool,int> portable_json_bool(text: &str) {
+    if text.byte_len() > 4096 { return Err(-4) }
+    start = portable_json_start(text)
+    end = portable_json_end(text, start)
+    if portable_json_keyword(text, start, end, "true") { return Ok(true) }
+    if portable_json_keyword(text, start, end, "false") { return Ok(false) }
+    if portable_json_keyword(text, start, end, "null") { return Err(-2) }
+    mut error = -2
+    match portable_json_integer_at(text, start, end) {
+        Ok(_) => {},
+        Err(code) => { error = code },
+    }
+    return Err(error)
+}

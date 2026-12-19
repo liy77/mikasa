@@ -1,0 +1,47 @@
+import("portable_json.mika")
+
+func print_kind(text: &str) {
+    match portable_json_atom_kind(text) {
+        Ok(value) => { println("kind {}", value) },
+        Err(code) => { println("error {}", code) },
+    }
+}
+
+func print_int(text: &str) {
+    match portable_json_integer(text) {
+        Ok(value) => { println("int {}", value) },
+        Err(code) => { println("error {}", code) },
+    }
+}
+
+func print_bool(text: &str) {
+    match portable_json_bool(text) {
+        Ok(value) => { println("bool {}", value) },
+        Err(code) => { println("error {}", code) },
+    }
+}
+
+func main() {
+    print_kind(" \r\tnull\n ")
+    print_kind("false")
+    print_kind("-0")
+    print_int(" 9223372036854775807 ")
+    print_int(" -9223372036854775808 ")
+    print_int("9223372036854775808")
+    print_int("-9223372036854775809")
+    print_int("999999999999999999999j")
+    print_int("null")
+    print_int("01")
+    print_int("-")
+    print_int("+1")
+    print_int("1.0")
+    print_int("1e3")
+    print_kind("true surplus")
+    print_kind("[]")
+    print_kind(" ")
+    print_bool(" true ")
+    print_bool("false")
+    print_bool("0")
+    print_bool("null")
+    print_bool("TRUE")
+}
