@@ -90,7 +90,7 @@ def main():
 
         proof = run(mikasa, folder, "verify", EXAMPLES / "verify_damage.mika", "--function", "damage_at")
         successful(proof)
-        assert "3 proved" in proof.stdout and "0 open" in proof.stdout, (proof.stdout, proof.stderr)
+        assert "3 obligation(s) proved" in proof.stdout and "0 open finding(s)" in proof.stdout, (proof.stdout, proof.stderr)
 
     print("Combined contract runtime, v4/v5 compatibility, explicit splice refusal, and verifier smoke passed")
 
