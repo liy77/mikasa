@@ -49,3 +49,28 @@ cargo test -p astra-vm --test hosted_native_file_cli
 $env:MIKASA_TEST_WSL_HOSTED_FILE = '1'
 cargo test -p astra-vm --test hosted_native_file_cli
 ```
+
+## Literal CSV cell profile
+
+`astra native-hosted-csv tests/fixtures/hosted_csv_main.mika --trace` runs the
+same kind of ELF without any `--allow-read` option. Add `--wsl` on Windows
+x64 when using Ubuntu WSL. The profile calls the existing bounded buffered
+CSV parser on a literal from the explicit source. The source itself is
+limited to 65,536 bytes, including CSV-literal syntax and the program.
+
+Use a named `csv_cell("literal", row, column)` import from `hosted_csv`
+with zero-based nonnegative integer literals and exhaustive `Ok`/`Err`.
+The launcher sends only the selected unescaped UTF-8 cell to the ELF. On
+success `Ok(length)` is its UTF-8 byte length; the ELF can use named
+`cell_byte_at(index)`, `cell_scalar_count()`, and `cell_matches("literal")`
+for the same bounded operations as the file profile.
+
+A present empty field is `Ok(0)`; a missing row or column is `Err(-2)`.
+`null` is ordinary CSV text, not empty or missing. Malformed CSV returns
+`Err(-1)` and a parser or transfer cap returns `Err(-3)`. No external file,
+network request, dynamic string, or full row collection is granted. This
+does not change the existing `csv_text.parse` and `csv_text.stringify`
+APIs or the freestanding emitter.
+
+Test `cargo test -p astra-vm --test hosted_native_csv_cli`. Set
+`MIKASA_TEST_WSL_HOSTED_CSV=1` on Windows to exercise the WSL ELF.

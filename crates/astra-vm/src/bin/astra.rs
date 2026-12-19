@@ -175,6 +175,17 @@ enum Cmd {
         #[arg(long)]
         trace: bool,
     },
+    /// Select one literal CSV cell and process it in a real Linux ELF.
+    NativeHostedCsv {
+        /// Explicit .mika source with named imports from hosted_csv.
+        file: PathBuf,
+        /// Explicitly run the Linux ELF in Ubuntu WSL on Windows x64.
+        #[arg(long)]
+        wsl: bool,
+        /// Report the machine-code route on stderr, without text.
+        #[arg(long)]
+        trace: bool,
+    },
     /// Run a test program in the VM with in-memory files and a deterministic clock.
     #[command(display_order = 6)]
     Test {
@@ -549,6 +560,15 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Cmd::NativeHostedCsv { file, wsl, trace } => {
+            match astra_vm::hosted_file::run_csv(&file, wsl, trace) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    terminal::error("astra native-hosted-csv", error);
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Cmd::Test {
             file,
             time_ms,

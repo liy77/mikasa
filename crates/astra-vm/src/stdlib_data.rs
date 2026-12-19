@@ -4,7 +4,7 @@ use mikasa_syntax::ast::Span;
 use std::{cell::RefCell, rc::Rc};
 
 #[path = "../../../std/csv_text.rs"]
-mod csv_text;
+pub(crate) mod csv_text;
 #[path = "../../../std/json_checked.rs"]
 pub(crate) mod json_checked;
 

@@ -1,0 +1,7 @@
+import { csv_cell, cell_byte_at, cell_matches, cell_scalar_count } from hosted_csv
+func main() {
+    match csv_cell("name,value\r\nAda,\"é,🦜\"\r\n", 1, 1) {
+        Ok(length) => println(length, cell_scalar_count(), cell_byte_at(0), cell_byte_at(2), cell_matches("é,🦜")),
+        Err(code) => println("error {}", code),
+    }
+}

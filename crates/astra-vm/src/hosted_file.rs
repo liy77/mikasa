@@ -1,8 +1,8 @@
-//! Read one explicitly granted UTF-8 file on the launcher host, then perform
+//! Prepare one explicitly selected UTF-8 value on the launcher host, then perform
 //! bounded operations on its contents in a real Linux x86-64 ELF.
 #![forbid(unsafe_code)]
 
-use crate::{native, stdlib::fs_portable};
+use crate::{native, stdlib::fs_portable, stdlib_data::csv_text};
 use mikasa_syntax::{
     ast::Span,
     expr::{BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, StrPart, Type, UnOp},
@@ -28,7 +28,7 @@ const OUTPUT_LIMIT: u64 = 65_536;
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 const ADAPTER: &str = include_str!("hosted_file_adapter.mika");
 const PROFILE: &str =
-    "hosted file expects named imports and one exhaustive match read_text_limit(literal) in main";
+    "hosted data expects exact named imports and one exhaustive match of the literal operation in main";
 const PROTOCOL: &str = "hosted file ELF did not complete its bounded execution";
 type Result<T> = std::result::Result<T, String>;
 
@@ -120,7 +120,7 @@ fn bounded_payload(path: &Path, limit: i64) -> std::result::Result<Vec<u8>, Read
     Ok(bytes)
 }
 
-fn frame(result: std::result::Result<Vec<u8>, ReadError>) -> Vec<u8> {
+fn frame(result: std::result::Result<Vec<u8>, u8>) -> Vec<u8> {
     match result {
         Ok(bytes) => {
             let mut packet = vec![0];
@@ -128,7 +128,7 @@ fn frame(result: std::result::Result<Vec<u8>, ReadError>) -> Vec<u8> {
             packet.extend_from_slice(&bytes);
             packet
         }
-        Err(error) => vec![error as u8, 0, 0, 0, 0],
+        Err(error) => vec![error, 0, 0, 0, 0],
     }
 }
 
@@ -141,7 +141,14 @@ fn name_ok(name: &str) -> bool {
         && !name.starts_with("__astra_file_")
         && !matches!(
             name,
-            "read_text_limit" | "file_byte_at" | "file_scalar_count" | "file_matches"
+            "read_text_limit"
+                | "file_byte_at"
+                | "file_scalar_count"
+                | "file_matches"
+                | "csv_cell"
+                | "cell_byte_at"
+                | "cell_scalar_count"
+                | "cell_matches"
         )
 }
 
@@ -184,6 +191,27 @@ fn block(stmts: Vec<Stmt>, span: Span) -> Block {
 
 fn literal(expr: &Expr) -> bool {
     matches!(&expr.kind, E::Literal(Literal::Str(text)) if text.parts.iter().all(|part| matches!(part, StrPart::Lit(_))))
+}
+
+fn literal_text(expr: &Expr) -> Result<String> {
+    let E::Literal(Literal::Str(text)) = &expr.kind else {
+        return Err(shape());
+    };
+    let mut result = String::new();
+    for part in &text.parts {
+        match part {
+            StrPart::Lit(fragment) => result.push_str(fragment),
+            StrPart::Expr(_) => return Err(shape()),
+        }
+    }
+    Ok(result)
+}
+
+fn unsigned_literal(expr: &Expr) -> Result<usize> {
+    match expr.kind {
+        E::Literal(Literal::Int(value)) => usize::try_from(value).map_err(|_| shape()),
+        _ => Err(shape()),
+    }
 }
 
 fn safe_block(body: &mut Block, granted: &[String], success: bool) -> Result<()> {
@@ -263,11 +291,15 @@ fn safe_expr(expr: &mut Expr, granted: &[String], success: bool) -> Result<()> {
             let can_read = success && granted.iter().any(|import| import == name);
             let dest = match name.as_str() {
                 "print" | "println" => None,
-                "file_scalar_count" if can_read && args.is_empty() => {
+                "file_scalar_count" | "cell_scalar_count" if can_read && args.is_empty() => {
                     Some("__astra_file_scalar_count")
                 }
-                "file_byte_at" if can_read && args.len() == 1 => Some("__astra_file_byte_at"),
-                "file_matches" if can_read && args.len() == 1 && literal(&args[0]) => {
+                "file_byte_at" | "cell_byte_at" if can_read && args.len() == 1 => {
+                    Some("__astra_file_byte_at")
+                }
+                "file_matches" | "cell_matches"
+                    if can_read && args.len() == 1 && literal(&args[0]) =>
+                {
                     Some("__astra_file_matches")
                 }
                 _ => return Err(shape()),
@@ -284,12 +316,91 @@ fn safe_expr(expr: &mut Expr, granted: &[String], success: bool) -> Result<()> {
     }
 }
 
-struct Prepared {
-    image: Vec<u8>,
-    limit: i64,
+#[derive(Clone, Copy)]
+enum Profile {
+    File,
+    Csv,
 }
 
-fn prepare(text: &str) -> Result<Prepared> {
+impl Profile {
+    fn module(self) -> &'static str {
+        match self {
+            Self::File => "hosted_file",
+            Self::Csv => "hosted_csv",
+        }
+    }
+
+    fn op(self) -> &'static str {
+        match self {
+            Self::File => "read_text_limit",
+            Self::Csv => "csv_cell",
+        }
+    }
+
+    fn imports(self) -> &'static [&'static str] {
+        match self {
+            Self::File => &[
+                "read_text_limit",
+                "file_byte_at",
+                "file_scalar_count",
+                "file_matches",
+            ],
+            Self::Csv => &[
+                "csv_cell",
+                "cell_byte_at",
+                "cell_scalar_count",
+                "cell_matches",
+            ],
+        }
+    }
+
+    fn prepare_query(self, args: &[Expr]) -> Result<Query> {
+        match (self, args) {
+            (Self::File, [limit]) => {
+                let limit = unsigned_literal(limit)?;
+                if limit > MAX_BYTES as usize {
+                    return Err(shape());
+                }
+                Ok(Query::File {
+                    limit: limit as i64,
+                })
+            }
+            (Self::Csv, [text, row, column]) => Ok(Query::Csv {
+                text: literal_text(text)?,
+                row: unsigned_literal(row)?,
+                column: unsigned_literal(column)?,
+            }),
+            _ => Err(shape()),
+        }
+    }
+}
+
+enum Query {
+    File {
+        limit: i64,
+    },
+    Csv {
+        text: String,
+        row: usize,
+        column: usize,
+    },
+}
+
+impl Query {
+    fn limit(&self) -> i64 {
+        match self {
+            Self::File { limit } => *limit,
+            Self::Csv { .. } => MAX_BYTES,
+        }
+    }
+}
+
+struct Prepared {
+    image: Vec<u8>,
+    query: Query,
+}
+
+fn prepare(text: &str, profile: Profile) -> Result<Prepared> {
     // This profile uses ordinary format arguments, not source string
     // interpolation. Keep nested interpolation out before the AST parser.
     if text.contains('$') {
@@ -347,21 +458,17 @@ fn prepare(text: &str) -> Result<Prepared> {
     else {
         return Err(shape());
     };
-    if path.trim_matches(['\'', '"']) != "hosted_file"
+    if path.trim_matches(['\'', '"']) != profile.module()
         || name != "main"
         || !params.is_empty()
         || !matches!(return_type, None | Some(Type::Unit))
-        || !names.iter().any(|name| name == "read_text_limit")
+        || !names.iter().any(|name| name == profile.op())
         || names.iter().enumerate().any(|(i, name)| {
-            !matches!(
-                name.as_str(),
-                "read_text_limit" | "file_byte_at" | "file_scalar_count" | "file_matches"
-            ) || names[..i].contains(name)
+            !profile.imports().contains(&name.as_str()) || names[..i].contains(name)
         })
     {
         return Err(shape());
     }
-
     let expression = match (body.stmts.as_mut_slice(), body.tail.as_deref_mut()) {
         ([], Some(expr)) | ([Stmt::Expr(expr)], None) => expr,
         _ => return Err(shape()),
@@ -378,20 +485,11 @@ fn prepare(text: &str) -> Result<Prepared> {
     else {
         return Err(shape());
     };
-    let [Expr {
-        kind: E::Literal(Literal::Int(limit)),
-        ..
-    }] = args.as_slice()
-    else {
-        return Err(shape());
-    };
-    if !matches!(&callee.kind, E::Ident(name) if name == "read_text_limit")
-        || !(0..=MAX_BYTES).contains(limit)
-        || arms.len() != 2
-    {
+    if !matches!(&callee.kind, E::Ident(name) if name == profile.op()) || arms.len() != 2 {
         return Err(shape());
     }
-    let limit = *limit;
+    let query = profile.prepare_query(args)?;
+    let limit = query.limit();
     let mut branches = [None, None];
     let status = "__astra_file_status";
     for arm in arms {
@@ -462,7 +560,7 @@ fn prepare(text: &str) -> Result<Prepared> {
     program.items.remove(0);
     program.items.append(&mut adapter.items);
     let image = native::compile_owned(program, native::Target::LinuxX64)?;
-    Ok(Prepared { image, limit })
+    Ok(Prepared { image, query })
 }
 
 struct Scratch(PathBuf);
@@ -600,12 +698,12 @@ fn execute(image: Vec<u8>, packet: Vec<u8>, wsl: bool) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
+fn source_text(source: &Path, wsl: bool) -> Result<String> {
     if !(cfg!(all(target_os = "linux", target_arch = "x86_64")) && !wsl
         || cfg!(all(target_os = "windows", target_arch = "x86_64")) && wsl)
     {
         return Err(
-            "native-hosted-file requires Linux x86-64 or explicit --wsl on Windows x64".into(),
+            "native-hosted data requires Linux x86-64 or explicit --wsl on Windows x64".into(),
         );
     }
     if source.extension().and_then(|ext| ext.to_str()) != Some("mika") {
@@ -616,12 +714,19 @@ pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
         .map_err(|_| "could not open explicit regular .mika source")?
         .take(SOURCE_LIMIT + 1)
         .read_to_string(&mut text)
-        .map_err(|_| "could not read hosted-file UTF-8 source")?;
+        .map_err(|_| "could not read hosted UTF-8 source")?;
     if text.len() as u64 > SOURCE_LIMIT {
-        return Err("hosted-file source exceeds 64 KiB".into());
+        return Err("hosted data source exceeds 64 KiB".into());
     }
-    let prepared = prepare(&text)?;
-    let packet = frame(bounded_payload(file, prepared.limit));
+    Ok(text)
+}
+
+pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
+    let prepared = prepare(&source_text(source, wsl)?, Profile::File)?;
+    let Query::File { limit } = prepared.query else {
+        return Err(shape());
+    };
+    let packet = frame(bounded_payload(file, limit).map_err(|error| error as u8));
     let output = execute(prepared.image, packet, wsl)?;
     if trace {
         let host = if wsl { "windows" } else { "linux" };
@@ -630,4 +735,33 @@ pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
     io::stdout()
         .write_all(&output)
         .map_err(|_| "could not deliver hosted-file output".into())
+}
+
+fn csv_cell(text: &str, row: usize, column: usize) -> std::result::Result<Vec<u8>, u8> {
+    let rows =
+        csv_text::parse(text).map_err(|error| if error == "csv_limit" { 3_u8 } else { 1_u8 })?;
+    let cell = rows
+        .into_iter()
+        .nth(row)
+        .and_then(|row| row.into_iter().nth(column))
+        .ok_or(2_u8)?;
+    if cell.len() as i64 > MAX_BYTES {
+        return Err(3);
+    }
+    Ok(cell.into_bytes())
+}
+
+pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
+    let prepared = prepare(&source_text(source, wsl)?, Profile::Csv)?;
+    let Query::Csv { text, row, column } = prepared.query else {
+        return Err(shape());
+    };
+    let packet = frame(csv_cell(&text, row, column));
+    let output = execute(prepared.image, packet, wsl)?;
+    if trace {
+        eprintln!("astra native-hosted-csv: target=linux-x86_64 execution=elf-child access=literal-csv-cell");
+    }
+    io::stdout()
+        .write_all(&output)
+        .map_err(|_| "could not deliver hosted CSV output".into())
 }
