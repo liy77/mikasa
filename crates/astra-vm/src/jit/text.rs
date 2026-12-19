@@ -36,6 +36,7 @@ pub(super) enum TextResult {
     Doc(Result<super::json::Document, String>),
     DocOption(Result<Option<super::json::Document>, String>),
     Bool(Result<bool, String>),
+    Csv(Result<super::csv::Table, String>),
 }
 
 impl Arena {
@@ -121,6 +122,12 @@ pub(super) fn host_call(
         .and_then(|id| TextOp::ALL.get(id).copied())
         .ok_or_else(|| wasmtime::format_err!("invalid JIT text operation"))?;
     match op {
+        TextOp::CsvParse
+        | TextOp::CsvStringify
+        | TextOp::CsvRowsLen
+        | TextOp::CsvRowLen
+        | TextOp::CsvRowGet
+        | TextOp::CsvCellGet => super::csv::call(caller, op, first, second),
         TextOp::JsonDecode
         | TextOp::JsonLookup
         | TextOp::JsonKind
@@ -173,6 +180,7 @@ pub(super) fn host_call(
             TextResult::Doc(result) => result.is_ok(),
             TextResult::DocOption(result) => result.is_ok(),
             TextResult::Bool(result) => result.is_ok(),
+            TextResult::Csv(result) => result.is_ok(),
         })),
         TextOp::JsonSome => match caller.data().text.result(first)? {
             TextResult::DocOption(Ok(value)) => Ok(i64::from(value.is_some())),
@@ -187,11 +195,13 @@ pub(super) fn host_call(
         | TextOp::TakeError
         | TextOp::TakeVector
         | TextOp::TakeJson
-        | TextOp::TakeJsonBool => {
+        | TextOp::TakeJsonBool
+        | TextOp::TakeCsv => {
             let result = caller.data_mut().text.take_result(first)?;
             match (op, result) {
                 (TextOp::TakeCount, TextResult::Count(Ok(value))) => Ok(value),
                 (TextOp::TakeJsonBool, TextResult::Bool(Ok(value))) => Ok(i64::from(value)),
+                (TextOp::TakeCsv, TextResult::Csv(Ok(value))) => caller.data_mut().csv.own(value),
                 (
                     TextOp::TakeJson,
                     TextResult::Doc(Ok(value)) | TextResult::DocOption(Ok(Some(value))),
@@ -217,20 +227,23 @@ pub(super) fn host_call(
                     | TextResult::Vector(Err(error))
                     | TextResult::Doc(Err(error))
                     | TextResult::DocOption(Err(error))
-                    | TextResult::Bool(Err(error)),
+                    | TextResult::Bool(Err(error))
+                    | TextResult::Csv(Err(error)),
                 ) => caller.data_mut().text.own(error),
                 (
                     TextOp::TakeCount
                     | TextOp::TakeText
                     | TextOp::TakeVector
                     | TextOp::TakeJson
-                    | TextOp::TakeJsonBool,
+                    | TextOp::TakeJsonBool
+                    | TextOp::TakeCsv,
                     TextResult::Count(Err(error))
                     | TextResult::Text(Err(error))
                     | TextResult::Vector(Err(error))
                     | TextResult::Doc(Err(error))
                     | TextResult::DocOption(Err(error))
-                    | TextResult::Bool(Err(error)),
+                    | TextResult::Bool(Err(error))
+                    | TextResult::Csv(Err(error)),
                 ) => {
                     wasmtime::bail!("{error}")
                 }
@@ -256,12 +269,14 @@ fn source_op(module: &str, name: &str) -> Option<TextOp> {
         ("json", "as_string") => JsonString,
         ("json", "array_len") => JsonLen,
         ("json", "encode") => JsonEncode,
+        ("csv_text", "parse") => CsvParse,
+        ("csv_text", "stringify") => CsvStringify,
         _ => return None,
     })
 }
 
 fn supported_module(module: &str) -> bool {
-    matches!(module, "text_data" | "json")
+    matches!(module, "text_data" | "json" | "csv_text")
 }
 
 fn direct_value(op: TextOp) -> bool {
@@ -270,7 +285,7 @@ fn direct_value(op: TextOp) -> bool {
 
 /// Preparation is called only by JitProgram, before the ordinary native
 /// checker. AOT/owned execution keep rejecting this host module.
-pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
+pub(super) fn prepare(program: &mut Program) -> Result<bool, String> {
     let mut imports = HashMap::new();
     for item in &program.items {
         if let Item::Import { path, kind, .. } = item {
@@ -297,7 +312,7 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
         }
     }
     if imports.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     for item in &program.items {
         if let Item::Function { name, .. } = item {
@@ -305,6 +320,8 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
                 let module = imports[name].symbol();
                 let category = if module.starts_with("<jit json ") {
                     "json"
+                } else if module.starts_with("<jit csv ") {
+                    "csv_text"
                 } else {
                     "text_data"
                 };
@@ -336,7 +353,7 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
             })
             .map(declaration),
     );
-    Ok(())
+    Ok(exposed.contains(&TextOp::CsvParse))
 }
 
 /// The existing checker sees real, type-safe signatures. The only backend
@@ -344,8 +361,10 @@ pub(super) fn prepare(program: &mut Program) -> Result<(), String> {
 fn declaration(op: TextOp) -> Item {
     let span = Span::default();
     let document = || Type::Named("\0jit-json-document".into(), vec![]);
+    let csv_rows = || Type::Named("\0jit-csv-rows".into(), vec![]);
     let params = match op {
-        TextOp::Count | TextOp::Encode | TextOp::JsonDecode => vec![Type::Str],
+        TextOp::Count | TextOp::Encode | TextOp::JsonDecode | TextOp::CsvParse => vec![Type::Str],
+        TextOp::CsvStringify => vec![csv_rows()],
         TextOp::JsonLookup => vec![document(), Type::Str],
         TextOp::JsonKind
         | TextOp::JsonInt
@@ -370,6 +389,14 @@ fn declaration(op: TextOp) -> Item {
         TextOp::IsOk | TextOp::JsonSome | TextOp::TakeJsonBool => {
             (Type::Bool, literal(Literal::Bool(false)))
         }
+        TextOp::TakeCsv => (
+            csv_rows(),
+            Some(Box::new(call(
+                TextOp::TakeCsv,
+                vec![Expr::new(E::Literal(Literal::Int(0)), span)],
+                span,
+            ))),
+        ),
         TextOp::TakeJson => (
             document(),
             Some(Box::new(call(
@@ -479,7 +506,9 @@ impl Rewrite {
         let mut args = std::mem::take(args);
         if matches!(
             op,
-            TextOp::JsonDecode
+            TextOp::CsvParse
+                | TextOp::CsvStringify
+                | TextOp::JsonDecode
                 | TextOp::JsonLookup
                 | TextOp::JsonKind
                 | TextOp::JsonInt
@@ -817,7 +846,10 @@ fn unwrap_operand(value: &mut Expr) -> Option<&mut Expr> {
 fn take(op: TextOp) -> TextOp {
     match op {
         TextOp::Count | TextOp::JsonInt | TextOp::JsonLen => TextOp::TakeCount,
-        TextOp::Slice | TextOp::Decode | TextOp::JsonString => TextOp::TakeText,
+        TextOp::Slice | TextOp::Decode | TextOp::JsonString | TextOp::CsvStringify => {
+            TextOp::TakeText
+        }
+        TextOp::CsvParse => TextOp::TakeCsv,
         TextOp::JsonDecode | TextOp::JsonLookup => TextOp::TakeJson,
         TextOp::JsonBool => TextOp::TakeJsonBool,
         TextOp::JsonKind | TextOp::JsonEncode => op,

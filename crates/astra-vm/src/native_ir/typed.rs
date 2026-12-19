@@ -109,6 +109,13 @@ pub(crate) enum TextOp {
     JsonSome,
     TakeJson,
     TakeJsonBool,
+    CsvParse,
+    CsvStringify,
+    CsvRowsLen,
+    CsvRowLen,
+    CsvRowGet,
+    CsvCellGet,
+    TakeCsv,
 }
 
 impl TextOp {
@@ -135,6 +142,13 @@ impl TextOp {
         Self::JsonSome,
         Self::TakeJson,
         Self::TakeJsonBool,
+        Self::CsvParse,
+        Self::CsvStringify,
+        Self::CsvRowsLen,
+        Self::CsvRowLen,
+        Self::CsvRowGet,
+        Self::CsvCellGet,
+        Self::TakeCsv,
     ];
 
     pub(crate) fn symbol(self) -> &'static str {
@@ -161,6 +175,13 @@ impl TextOp {
             Self::JsonSome => "<jit json some>",
             Self::TakeJson => "<jit json take document>",
             Self::TakeJsonBool => "<jit json take boolean>",
+            Self::CsvParse => "<jit csv CsvParse >",
+            Self::CsvStringify => "<jit csv CsvStringify >",
+            Self::CsvRowsLen => "<jit csv CsvRowsLen >",
+            Self::CsvRowLen => "<jit csv CsvRowLen >",
+            Self::CsvRowGet => "<jit csv CsvRowGet >",
+            Self::CsvCellGet => "<jit csv CsvCellGet >",
+            Self::TakeCsv => "<jit csv TakeCsv >",
         }
     }
 
@@ -525,6 +546,12 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         if lhs.ty == T::Unit {
                             return Err("cannot compare unit values in native mode".into());
                         }
+                        if matches!(lhs.ty, T::JitCsvRows | T::JitCsvRow) {
+                            return Err(
+                                "CSV storage handles are opaque; compare materialized fields"
+                                    .into(),
+                            );
+                        }
                         if lhs.ty == T::JitJsonDocument {
                             return Err(
                                 "JSON documents are opaque; compare typed projections".into()
@@ -566,6 +593,22 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 }
                 (ty, N::Binary(*op, Box::new(lhs), Box::new(rhs)))
             }
+            ExprKind::Index { base, index } => {
+                let owner = self.expr(base)?;
+                let (ty, op) = match owner.ty {
+                    T::JitCsvRows => (T::JitCsvRow, TextOp::CsvRowGet),
+                    T::JitCsvRow => (T::Str, TextOp::CsvCellGet),
+                    _ => {
+                        return Err(
+                            "unsupported indexed read; expected checked vector or parsed CSV"
+                                .into(),
+                        )
+                    }
+                };
+                let index = self.expect(index, T::Int, "CSV index")?;
+                self.has_text_data = true;
+                (ty, N::TextData(op, vec![owner, index]))
+            }
             ExprKind::Assign { target, value, op } => {
                 let local = self.place(target)?;
                 let bin = compound(*op);
@@ -586,6 +629,19 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if field == "len" && args.is_empty() {
+                        let value = self.expr(base)?;
+                        let op = match value.ty {
+                            T::JitCsvRows => TextOp::CsvRowsLen,
+                            T::JitCsvRow => TextOp::CsvRowLen,
+                            _ => return Err("unsupported length receiver; expected checked vector or parsed CSV".into()),
+                        };
+                        self.has_text_data = true;
+                        return Ok(Expr {
+                            ty: T::Int,
+                            kind: N::TextData(op, vec![value]),
+                        });
+                    }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         let text = self.expect(base, T::Str, "UTF-8 receiver")?;
                         let index = match (field.as_str(), args.as_slice()) {
@@ -726,6 +782,11 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             }
         } else {
             let checked = self.expr(expr)?;
+            if matches!(checked.ty, Scalar::JitCsvRows | Scalar::JitCsvRow) {
+                return Err(
+                    "CSV storage handles are opaque; print a materialized cell or stringify".into(),
+                );
+            }
             if checked.ty == Scalar::JitJsonDocument {
                 return Err("JSON documents are opaque; encode them explicitly".into());
             }

@@ -228,9 +228,25 @@ pub(crate) fn prepare_owned(program: Program) -> Check<Program> {
 }
 
 pub(crate) fn prepare_with_cache(
+    program: Program,
+    cache: Option<&mut ProofCache>,
+    stats: &mut ProofStats,
+) -> Check<Program> {
+    prepare_backend(program, cache, stats, false, false)
+}
+
+#[cfg(feature = "jit")]
+pub(crate) fn prepare_jit(program: Program, csv_reads: bool) -> Check<Program> {
+    // No cached proof carries this JIT-only syntax allowance to AOT/owned.
+    prepare_backend(program, None, &mut ProofStats::default(), true, csv_reads)
+}
+
+fn prepare_backend(
     mut program: Program,
     mut cache: Option<&mut ProofCache>,
     stats: &mut ProofStats,
+    jit: bool,
+    csv_reads: bool,
 ) -> Check<Program> {
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
@@ -306,6 +322,7 @@ pub(crate) fn prepare_with_cache(
     let mut work = VecDeque::new();
     let mut top = Checker::new(&functions, Bounds::ANY);
     top.heap = heap;
+    top.csv_reads = csv_reads;
     top.flow = Liveness::at_top(&program.items);
     for item in &mut program.items {
         match item {
@@ -337,6 +354,7 @@ pub(crate) fn prepare_with_cache(
                 let original = cache.is_some().then(|| body.clone());
                 let mut check = Checker::new(&functions, sig.result);
                 check.heap = heap;
+                check.csv_reads = csv_reads;
                 for (param, &bound) in params.iter().zip(&sig.params) {
                     if check.local(&param.name).is_some() {
                         return Err(error(
@@ -408,7 +426,7 @@ pub(crate) fn prepare_with_cache(
         }
     }
     if named_adts || checked_results {
-        let layout = crate::native_ir::Layout::new(&program)?;
+        let layout = crate::native_ir::Layout::new_backend(&program, jit)?;
         crate::native_ir::typed::Program::check(&layout)?;
     }
     Ok(program)
@@ -436,6 +454,7 @@ struct Checker<'a> {
     loans: Vec<Loan>,
     flow: Option<Liveness>,
     heap: bool,
+    csv_reads: bool,
     output: bool,
     calls: HashSet<String>,
 }
@@ -449,6 +468,7 @@ impl<'a> Checker<'a> {
             loans: vec![],
             flow: None,
             heap: false,
+            csv_reads: false,
             output: false,
             calls: HashSet::new(),
         }
@@ -864,6 +884,12 @@ impl<'a> Checker<'a> {
                     optional: false,
                 } = &mut callee.kind
                 {
+                    if self.csv_reads && field == "len" && args.is_empty() {
+                        // Stage one checks bindings/effects. The typed JIT
+                        // subsequently requires a real CSV row/table value.
+                        self.expr(base)?;
+                        return Ok(Bounds(0, i64::MAX));
+                    }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         let indexed = field == "byte_at";
                         if args.len() != usize::from(indexed) {
@@ -972,6 +998,10 @@ impl<'a> Checker<'a> {
                 let yes = self.branch(cond, true, |s| s.expr(then))?;
                 let no = self.branch(cond, false, |s| s.optional(els.as_deref_mut()))?;
                 return Ok(yes.join(no));
+            }
+            ExprKind::Index { base, index } if self.csv_reads => {
+                self.expr(base)?;
+                self.expr(index)?;
             }
             ExprKind::Block(b) => return Ok(self.block(b)?.0),
             _ => return Err(error(at, "unsupported native expression")),

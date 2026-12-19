@@ -33,6 +33,9 @@ pub(crate) enum Scalar {
     VecVecBool,
     /// Opaque, invocation-owned pointer-free handle; produced only for JIT checked bindings.
     JitJsonDocument,
+    /// Immutable rows and row views, only admitted to the typed JIT.
+    JitCsvRows,
+    JitCsvRow,
 }
 
 impl Scalar {
@@ -101,16 +104,20 @@ impl<'ast> Layout<'ast> {
         Self::new_backend(program, true)
     }
 
-    fn new_backend(program: &'ast Program, jit: bool) -> Result<Self, String> {
+    pub(crate) fn new_backend(program: &'ast Program, jit: bool) -> Result<Self, String> {
         let convert = |name: &str, ty: &Type| {
-            if jit
-                && typed::TextOp::named(name).is_some()
-                && matches!(ty, Type::Named(name, args) if name == "\0jit-json-document" && args.is_empty())
-            {
-                Ok(Scalar::JitJsonDocument)
-            } else {
-                Scalar::from_ast(ty)
+            if jit && typed::TextOp::named(name).is_some() {
+                if let Type::Named(marker, args) = ty {
+                    if args.is_empty() {
+                        match marker.as_str() {
+                            "\0jit-json-document" => return Ok(Scalar::JitJsonDocument),
+                            "\0jit-csv-rows" => return Ok(Scalar::JitCsvRows),
+                            _ => {}
+                        }
+                    }
+                }
             }
+            Scalar::from_ast(ty)
         };
         let mut layout = Self {
             functions: Vec::new(),

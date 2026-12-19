@@ -1,0 +1,16 @@
+import { parse, stringify } from csv_text
+
+func main() {
+    rows = parse("a,\"b,c\"\r\n\"café\nlin\",\"x\"\"y\"\n\n").unwrap()
+    println("rows {} fields {} {}", rows.len(), rows[1].len(), rows[2].len())
+    println("field {} {}", rows[0][1], rows[1][1])
+    println("view {}", rows[1][0])
+    match stringify(&rows) {
+        Ok(encoded) => println("encoded {}", encoded),
+        Err(error) => println("unexpected {}", error),
+    }
+    match parse("\"x\"z") {
+        Ok(_) => println("unexpected success"),
+        Err(error) => println("reject {}", error),
+    }
+}

@@ -1,0 +1,10 @@
+rows 3 fields 2 1
+field b,c x"y
+view café
+lin
+encoded "a","b,c"
+"café
+lin","x""y"
+""
+
+reject csv_syntax:3

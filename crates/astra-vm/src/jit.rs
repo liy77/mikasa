@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod bounds;
+mod csv;
 mod json;
 mod lower;
 mod text;
@@ -28,6 +29,7 @@ struct Host {
     vectors: Heap,
     text: text::Arena,
     docs: json::Documents,
+    csv: csv::Tables,
 }
 
 impl JitProgram {
@@ -39,8 +41,8 @@ impl JitProgram {
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("foreign Rust/Wasm imports are not supported by the JIT".into());
         }
-        text::prepare(&mut resolved.program)?;
-        let checked = native_contract::prepare_owned(resolved.program)?;
+        let allow_csv_reads = text::prepare(&mut resolved.program)?;
+        let checked = native_contract::prepare_jit(resolved.program, allow_csv_reads)?;
         Self::compile_checked(&checked)
     }
 
@@ -68,6 +70,7 @@ impl JitProgram {
                 vectors: Heap::default(),
                 text: text::Arena::default(),
                 docs: json::Documents::default(),
+                csv: csv::Tables::default(),
             },
         );
         let mut linker = Linker::new(&engine);
@@ -135,6 +138,7 @@ impl JitProgram {
         self.store.data_mut().vectors = Heap::default();
         self.store.data_mut().text = text::Arena::default();
         self.store.data_mut().docs = json::Documents::default();
+        self.store.data_mut().csv = csv::Tables::default();
         output.map_err(|e| {
             match e.downcast_ref::<Trap>() {
                 Some(Trap::OutOfFuel) => "execution fuel exhausted".into(),

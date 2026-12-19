@@ -659,6 +659,9 @@ impl<'a> Lower<'a> {
                         Scalar::Str => 2,
                         Scalar::Unit => 3,
                         Scalar::JitJsonDocument => return Err("cannot print JSON handle".into()),
+                        Scalar::JitCsvRows | Scalar::JitCsvRow => {
+                            return Err("cannot print CSV handle".into())
+                        }
                         Scalar::VecInt
                         | Scalar::VecBool
                         | Scalar::VecVecInt
