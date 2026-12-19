@@ -16,6 +16,12 @@ These opt-in functions are available from **fs** in the Mikasa Rust transpiler a
 
 Common stable errors include invalid_path, invalid_byte_limit, byte_limit_exceeded, invalid_entry_limit, entry_limit_exceeded, invalid_utf8, invalid_utf8_name, not_found, not_regular_file, not_directory, permission_denied and io_error. Error values avoid printing the input path or contents. Check the Result; do not rely on a successful write without examining it.
 
+For host files, relative paths use the running process's working directory.
+The Rust runner launches from its generated Cargo directory (normally
+`dist/rust`), whereas an ordinary Astra invocation inherits its launch
+directory. Supply explicit absolute paths when comparing host behavior across
+backends. Astra's virtual test paths are separate from host paths.
+
 The last three operations require the fs effect in code annotated with needs; join_path is pure. The effect annotation is not an operating system grant. OS calls run with the process's ordinary authority. Checks on the final entry are not a defense against races in attacker-controlled ancestry or a replacement for OS isolation.
 
 ## Try a virtual filesystem example

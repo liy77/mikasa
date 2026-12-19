@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check bounded fs using real Astra and Mikasa binaries with disposable files."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,11 +23,16 @@ def run(cwd, *args, ok=True):
     return child
 
 
-def fixture(cwd):
-    (cwd / "main.mika").write_text(EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+def fixture(cwd, *, host_paths=False):
+    source = EXAMPLE.read_text(encoding="utf-8")
+    sub = cwd / "fixture"
+    if host_paths:
+        # Test the same host API regardless of each launcher's process cwd.
+        for relative, path in (("fixture/z.txt", sub / "z.txt"), ("fixture", sub)):
+            source = source.replace(json.dumps(relative), json.dumps(path.as_posix(), ensure_ascii=False))
+    (cwd / "main.mika").write_text(source, encoding="utf-8")
     (cwd / "a.bin").write_bytes(b"x")
     (cwd / "z.bin").write_bytes("ação".encode())
-    sub = cwd / "fixture"
     sub.mkdir()
     (sub / "a.txt").write_bytes(b"x")
     (sub / "z.txt").write_bytes("ação".encode())
@@ -61,7 +67,7 @@ def main():
         ]:
             cwd = base / label
             cwd.mkdir()
-            sub = fixture(cwd)
+            sub = fixture(cwd, host_paths=True)
             if label == "transpiled":
                 (cwd / "properties.kson").write_text('name = "files_example"\nversion = "0.1.0"\nedition = 2021\n',
                                                      encoding="utf-8")
