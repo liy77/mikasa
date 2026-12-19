@@ -42,8 +42,8 @@ impl JitProgram {
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("foreign Rust/Wasm imports are not supported by the JIT".into());
         }
-        let allow_csv_reads = text::prepare(&mut resolved.program)?;
-        let checked = native_contract::prepare_jit(resolved.program, allow_csv_reads)?;
+        let allow_collection_reads = text::prepare(&mut resolved.program)?;
+        let checked = native_contract::prepare_jit(resolved.program, allow_collection_reads)?;
         Self::compile_checked(&checked)
     }
 
@@ -228,6 +228,7 @@ fn emit(mut caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> was
                 output
             }
             3 => "()".to_owned(),
+            4 => f64::from_bits(value as u64).to_string(),
             _ => wasmtime::bail!("invalid hosted JIT output kind"),
         };
         if output.len() > remaining {
@@ -257,6 +258,7 @@ fn emit(mut caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> was
             out.write_all(text::get(caller.data(), value)?.as_bytes())
         }
         3 => out.write_all(b"()"),
+        4 => write!(out, "{}", f64::from_bits(value as u64)),
         _ => wasmtime::bail!("invalid JIT output kind"),
     }
     .map_err(|e| wasmtime::format_err!("JIT output: {e}"))?;

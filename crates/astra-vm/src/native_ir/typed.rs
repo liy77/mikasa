@@ -67,6 +67,7 @@ pub(crate) struct Expr<'ast> {
 
 pub(crate) enum ExprNode<'ast> {
     Int(i64),
+    FloatBits(u64),
     Bool(bool),
     Str(Cow<'ast, str>),
     Utf8(Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
@@ -116,6 +117,12 @@ pub(crate) enum TextOp {
     CsvRowGet,
     CsvCellGet,
     TakeCsv,
+    JsonFloat,
+    TakeJsonFloat,
+    JsonKeys,
+    TakeJsonKeys,
+    JsonKeysLen,
+    JsonKeyGet,
 }
 
 impl TextOp {
@@ -149,6 +156,12 @@ impl TextOp {
         Self::CsvRowGet,
         Self::CsvCellGet,
         Self::TakeCsv,
+        Self::JsonFloat,
+        Self::TakeJsonFloat,
+        Self::JsonKeys,
+        Self::TakeJsonKeys,
+        Self::JsonKeysLen,
+        Self::JsonKeyGet,
     ];
 
     pub(crate) fn symbol(self) -> &'static str {
@@ -182,6 +195,12 @@ impl TextOp {
             Self::CsvRowGet => "<jit csv CsvRowGet >",
             Self::CsvCellGet => "<jit csv CsvCellGet >",
             Self::TakeCsv => "<jit csv TakeCsv >",
+            Self::JsonFloat => "<jit json float>",
+            Self::TakeJsonFloat => "<jit json take float>",
+            Self::JsonKeys => "<jit json object keys>",
+            Self::TakeJsonKeys => "<jit json take object keys>",
+            Self::JsonKeysLen => "<jit json key list length>",
+            Self::JsonKeyGet => "<jit json key at index>",
         }
     }
 
@@ -377,7 +396,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         .ok_or_else(|| format!("`{name}` needs an initializer"))?,
                 )?;
                 if let Some(ty) = ty {
-                    e.ty.expect(Scalar::from_ast(ty)?, "binding annotation")?;
+                    e.ty.expect(self.layout.value_type(ty)?, "binding annotation")?;
                 }
                 let id = if let Some(local) = self.lookup(name) {
                     e.ty.expect(Self::writable(name, local)?.ty, "reassignment")?;
@@ -510,6 +529,10 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
         use Scalar as T;
         let (ty, kind) = match &expr.kind {
             ExprKind::Literal(Literal::Int(n)) => (T::Int, N::Int(*n)),
+            ExprKind::Literal(Literal::Float(n)) => (
+                self.layout.value_type(&ast::Type::Float)?,
+                N::FloatBits(n.to_bits()),
+            ),
             ExprKind::Literal(Literal::Bool(b)) => (T::Bool, N::Bool(*b)),
             ExprKind::Literal(Literal::Str(s)) => {
                 let text =
@@ -524,7 +547,14 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 op: UnOp::Neg,
                 expr,
             } => {
-                let e = self.expect(expr, T::Int, "unary minus")?;
+                let e = self.expr(expr)?;
+                if e.ty == T::JitFloat {
+                    return Ok(Expr {
+                        ty: T::JitFloat,
+                        kind: N::Neg(Box::new(e)),
+                    });
+                }
+                e.ty.expect(T::Int, "unary minus")?;
                 let kind = match e.kind {
                     N::Int(n) if n != i64::MIN => N::Int(-n),
                     _ => N::Neg(Box::new(e)),
@@ -541,6 +571,20 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             ),
             ExprKind::Binary { op, lhs, rhs } => {
                 let lhs = self.expr(lhs)?;
+                if lhs.ty == T::JitFloat {
+                    let ty = match op {
+                        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                            T::Bool
+                        }
+                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => T::JitFloat,
+                        _ => return Err("unsupported float operator in JIT".into()),
+                    };
+                    let rhs = self.expect(rhs, T::JitFloat, "float operands")?;
+                    return Ok(Expr {
+                        ty,
+                        kind: N::Binary(*op, Box::new(lhs), Box::new(rhs)),
+                    });
+                }
                 let ty = match op {
                     BinOp::Eq | BinOp::Ne => {
                         if lhs.ty == T::Unit {
@@ -552,7 +596,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                                     .into(),
                             );
                         }
-                        if lhs.ty == T::JitJsonDocument {
+                        if matches!(lhs.ty, T::JitJsonDocument | T::JitJsonKeys) {
                             return Err(
                                 "JSON documents are opaque; compare typed projections".into()
                             );
@@ -598,14 +642,15 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 let (ty, op) = match owner.ty {
                     T::JitCsvRows => (T::JitCsvRow, TextOp::CsvRowGet),
                     T::JitCsvRow => (T::Str, TextOp::CsvCellGet),
+                    T::JitJsonKeys => (T::Str, TextOp::JsonKeyGet),
                     _ => {
                         return Err(
-                            "unsupported indexed read; expected checked vector or parsed CSV"
+                            "unsupported indexed read; expected checked vector, parsed CSV or JSON key list"
                                 .into(),
                         )
                     }
                 };
-                let index = self.expect(index, T::Int, "CSV index")?;
+                let index = self.expect(index, T::Int, "collection index")?;
                 self.has_text_data = true;
                 (ty, N::TextData(op, vec![owner, index]))
             }
@@ -634,7 +679,8 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         let op = match value.ty {
                             T::JitCsvRows => TextOp::CsvRowsLen,
                             T::JitCsvRow => TextOp::CsvRowLen,
-                            _ => return Err("unsupported length receiver; expected checked vector or parsed CSV".into()),
+                            T::JitJsonKeys => TextOp::JsonKeysLen,
+                            _ => return Err("unsupported length receiver; expected checked vector, parsed CSV or JSON key list".into()),
                         };
                         self.has_text_data = true;
                         return Ok(Expr {
@@ -786,6 +832,9 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 return Err(
                     "CSV storage handles are opaque; print a materialized cell or stringify".into(),
                 );
+            }
+            if checked.ty == Scalar::JitJsonKeys {
+                return Err("JSON key lists are opaque; print a materialized name".into());
             }
             if checked.ty == Scalar::JitJsonDocument {
                 return Err("JSON documents are opaque; encode them explicitly".into());

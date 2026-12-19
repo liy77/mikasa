@@ -33,6 +33,10 @@ pub(crate) enum Scalar {
     VecVecBool,
     /// Opaque, invocation-owned pointer-free handle; produced only for JIT checked bindings.
     JitJsonDocument,
+    /// Immutable, invocation-owned list returned by json::object_keys.
+    JitJsonKeys,
+    /// IEEE f64 bits transported in the JIT's one-word ABI.
+    JitFloat,
     /// Immutable rows and row views, only admitted to the typed JIT.
     JitCsvRows,
     JitCsvRow,
@@ -91,6 +95,7 @@ pub(crate) struct Layout<'ast> {
     pub(crate) top: Vec<&'ast Stmt>,
     pub(crate) main: Option<FunctionId>,
     symbols: HashMap<&'ast str, FunctionId>,
+    jit: bool,
 }
 
 impl<'ast> Layout<'ast> {
@@ -104,6 +109,18 @@ impl<'ast> Layout<'ast> {
         Self::new_backend(program, true)
     }
 
+    pub(crate) fn value_type(&self, ty: &Type) -> Result<Scalar, String> {
+        Self::value_type_on(ty, self.jit)
+    }
+
+    fn value_type_on(ty: &Type, jit: bool) -> Result<Scalar, String> {
+        if jit && *ty == Type::Float {
+            Ok(Scalar::JitFloat)
+        } else {
+            Scalar::from_ast(ty)
+        }
+    }
+
     pub(crate) fn new_backend(program: &'ast Program, jit: bool) -> Result<Self, String> {
         let convert = |name: &str, ty: &Type| {
             if jit && typed::TextOp::named(name).is_some() {
@@ -111,13 +128,14 @@ impl<'ast> Layout<'ast> {
                     if args.is_empty() {
                         match marker.as_str() {
                             "\0jit-json-document" => return Ok(Scalar::JitJsonDocument),
+                            "\0jit-json-keys" => return Ok(Scalar::JitJsonKeys),
                             "\0jit-csv-rows" => return Ok(Scalar::JitCsvRows),
                             _ => {}
                         }
                     }
                 }
             }
-            Scalar::from_ast(ty)
+            Self::value_type_on(ty, jit)
         };
         let mut layout = Self {
             functions: Vec::new(),
@@ -125,6 +143,7 @@ impl<'ast> Layout<'ast> {
             top: Vec::new(),
             main: None,
             symbols: HashMap::new(),
+            jit,
         };
         for item in &program.items {
             match item {

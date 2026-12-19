@@ -335,6 +335,7 @@ impl<'a> Lower<'a> {
         use ExprNode as N;
         match &expr.kind {
             N::Int(n) => self.emit(I::I64Const(*n)),
+            N::FloatBits(bits) => self.emit(I::I64Const(*bits as i64)),
             N::Bool(b) => self.emit(I::I64Const(i64::from(*b))),
             N::Str(text) => {
                 let id = self.strings.intern(text);
@@ -351,6 +352,11 @@ impl<'a> Lower<'a> {
                 self.emit(I::Call(self.utf8));
             }
             N::Get(id) => self.emit(I::LocalGet(id.0)),
+            N::Neg(expr) if expr.ty == Scalar::JitFloat => {
+                self.expr(expr)?;
+                self.emit(I::I64Const(i64::MIN));
+                self.emit(I::I64Xor); // flip the IEEE sign bit, including signed zero
+            }
             N::Neg(expr) => {
                 self.emit(I::I64Const(0));
                 self.expr(expr)?;
@@ -363,7 +369,30 @@ impl<'a> Lower<'a> {
             }
             N::Binary(op, lhs, rhs) => {
                 self.expr(lhs)?;
-                if lhs.ty == Scalar::Str && matches!(op, BinOp::Eq | BinOp::Ne) {
+                if lhs.ty == Scalar::JitFloat {
+                    self.emit(I::F64ReinterpretI64);
+                    self.expr(rhs)?;
+                    self.emit(I::F64ReinterpretI64);
+                    use BinOp::*;
+                    self.emit(match op {
+                        Add => I::F64Add,
+                        Sub => I::F64Sub,
+                        Mul => I::F64Mul,
+                        Div => I::F64Div,
+                        Eq => I::F64Eq,
+                        Ne => I::F64Ne,
+                        Lt => I::F64Lt,
+                        Le => I::F64Le,
+                        Gt => I::F64Gt,
+                        Ge => I::F64Ge,
+                        _ => return Err("unrecognized checked float operation".into()),
+                    });
+                    self.emit(if expr.ty == Scalar::JitFloat {
+                        I::I64ReinterpretF64
+                    } else {
+                        I::I64ExtendI32U
+                    });
+                } else if lhs.ty == Scalar::Str && matches!(op, BinOp::Eq | BinOp::Ne) {
                     self.emit(I::I32Const(2));
                     self.expr(rhs)?;
                     self.emit(I::Call(self.utf8));
@@ -658,6 +687,10 @@ impl<'a> Lower<'a> {
                         Scalar::Bool => 1,
                         Scalar::Str => 2,
                         Scalar::Unit => 3,
+                        Scalar::JitFloat => 4,
+                        Scalar::JitJsonKeys => {
+                            return Err("cannot print JSON key list handle".into())
+                        }
                         Scalar::JitJsonDocument => return Err("cannot print JSON handle".into()),
                         Scalar::JitCsvRows | Scalar::JitCsvRow => {
                             return Err("cannot print CSV handle".into())

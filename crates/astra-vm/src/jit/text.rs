@@ -36,6 +36,8 @@ pub(super) enum TextResult {
     Doc(Result<super::json::Document, String>),
     DocOption(Result<Option<super::json::Document>, String>),
     Bool(Result<bool, String>),
+    Float(Result<f64, String>),
+    Keys(Result<super::json::KeyList, String>),
     Csv(Result<super::csv::Table, String>),
 }
 
@@ -132,6 +134,10 @@ pub(super) fn host_call(
         | TextOp::JsonLookup
         | TextOp::JsonKind
         | TextOp::JsonInt
+        | TextOp::JsonFloat
+        | TextOp::JsonKeys
+        | TextOp::JsonKeysLen
+        | TextOp::JsonKeyGet
         | TextOp::JsonString
         | TextOp::JsonBool
         | TextOp::JsonLen
@@ -180,6 +186,8 @@ pub(super) fn host_call(
             TextResult::Doc(result) => result.is_ok(),
             TextResult::DocOption(result) => result.is_ok(),
             TextResult::Bool(result) => result.is_ok(),
+            TextResult::Float(result) => result.is_ok(),
+            TextResult::Keys(result) => result.is_ok(),
             TextResult::Csv(result) => result.is_ok(),
         })),
         TextOp::JsonSome => match caller.data().text.result(first)? {
@@ -196,11 +204,17 @@ pub(super) fn host_call(
         | TextOp::TakeVector
         | TextOp::TakeJson
         | TextOp::TakeJsonBool
+        | TextOp::TakeJsonFloat
+        | TextOp::TakeJsonKeys
         | TextOp::TakeCsv => {
             let result = caller.data_mut().text.take_result(first)?;
             match (op, result) {
                 (TextOp::TakeCount, TextResult::Count(Ok(value))) => Ok(value),
                 (TextOp::TakeJsonBool, TextResult::Bool(Ok(value))) => Ok(i64::from(value)),
+                (TextOp::TakeJsonFloat, TextResult::Float(Ok(value))) => Ok(value.to_bits() as i64),
+                (TextOp::TakeJsonKeys, TextResult::Keys(Ok(value))) => {
+                    caller.data_mut().docs.own_keys(value)
+                }
                 (TextOp::TakeCsv, TextResult::Csv(Ok(value))) => caller.data_mut().csv.own(value),
                 (
                     TextOp::TakeJson,
@@ -228,6 +242,8 @@ pub(super) fn host_call(
                     | TextResult::Doc(Err(error))
                     | TextResult::DocOption(Err(error))
                     | TextResult::Bool(Err(error))
+                    | TextResult::Float(Err(error))
+                    | TextResult::Keys(Err(error))
                     | TextResult::Csv(Err(error)),
                 ) => caller.data_mut().text.own(error),
                 (
@@ -236,6 +252,8 @@ pub(super) fn host_call(
                     | TextOp::TakeVector
                     | TextOp::TakeJson
                     | TextOp::TakeJsonBool
+                    | TextOp::TakeJsonFloat
+                    | TextOp::TakeJsonKeys
                     | TextOp::TakeCsv,
                     TextResult::Count(Err(error))
                     | TextResult::Text(Err(error))
@@ -243,6 +261,8 @@ pub(super) fn host_call(
                     | TextResult::Doc(Err(error))
                     | TextResult::DocOption(Err(error))
                     | TextResult::Bool(Err(error))
+                    | TextResult::Float(Err(error))
+                    | TextResult::Keys(Err(error))
                     | TextResult::Csv(Err(error)),
                 ) => {
                     wasmtime::bail!("{error}")
@@ -265,6 +285,8 @@ fn source_op(module: &str, name: &str) -> Option<TextOp> {
         ("json", "lookup") => JsonLookup,
         ("json", "kind") => JsonKind,
         ("json", "as_int") => JsonInt,
+        ("json", "as_float") => JsonFloat,
+        ("json", "object_keys") => JsonKeys,
         ("json", "as_bool") => JsonBool,
         ("json", "as_string") => JsonString,
         ("json", "array_len") => JsonLen,
@@ -353,7 +375,7 @@ pub(super) fn prepare(program: &mut Program) -> Result<bool, String> {
             })
             .map(declaration),
     );
-    Ok(exposed.contains(&TextOp::CsvParse))
+    Ok(exposed.contains(&TextOp::CsvParse) || exposed.contains(&TextOp::JsonKeys))
 }
 
 /// The existing checker sees real, type-safe signatures. The only backend
@@ -361,6 +383,7 @@ pub(super) fn prepare(program: &mut Program) -> Result<bool, String> {
 fn declaration(op: TextOp) -> Item {
     let span = Span::default();
     let document = || Type::Named("\0jit-json-document".into(), vec![]);
+    let keys = || Type::Named("\0jit-json-keys".into(), vec![]);
     let csv_rows = || Type::Named("\0jit-csv-rows".into(), vec![]);
     let params = match op {
         TextOp::Count | TextOp::Encode | TextOp::JsonDecode | TextOp::CsvParse => vec![Type::Str],
@@ -368,6 +391,8 @@ fn declaration(op: TextOp) -> Item {
         TextOp::JsonLookup => vec![document(), Type::Str],
         TextOp::JsonKind
         | TextOp::JsonInt
+        | TextOp::JsonFloat
+        | TextOp::JsonKeys
         | TextOp::JsonString
         | TextOp::JsonBool
         | TextOp::JsonLen
@@ -389,6 +414,15 @@ fn declaration(op: TextOp) -> Item {
         TextOp::IsOk | TextOp::JsonSome | TextOp::TakeJsonBool => {
             (Type::Bool, literal(Literal::Bool(false)))
         }
+        TextOp::TakeJsonFloat => (Type::Float, literal(Literal::Float(0.0))),
+        TextOp::TakeJsonKeys => (
+            keys(),
+            Some(Box::new(call(
+                TextOp::TakeJsonKeys,
+                vec![Expr::new(E::Literal(Literal::Int(0)), span)],
+                span,
+            ))),
+        ),
         TextOp::TakeCsv => (
             csv_rows(),
             Some(Box::new(call(
@@ -512,6 +546,8 @@ impl Rewrite {
                 | TextOp::JsonLookup
                 | TextOp::JsonKind
                 | TextOp::JsonInt
+                | TextOp::JsonFloat
+                | TextOp::JsonKeys
                 | TextOp::JsonBool
                 | TextOp::JsonString
                 | TextOp::JsonLen
@@ -852,6 +888,8 @@ fn take(op: TextOp) -> TextOp {
         TextOp::CsvParse => TextOp::TakeCsv,
         TextOp::JsonDecode | TextOp::JsonLookup => TextOp::TakeJson,
         TextOp::JsonBool => TextOp::TakeJsonBool,
+        TextOp::JsonFloat => TextOp::TakeJsonFloat,
+        TextOp::JsonKeys => TextOp::TakeJsonKeys,
         TextOp::JsonKind | TextOp::JsonEncode => op,
         TextOp::Encode | TextOp::StableUnique => TextOp::TakeVector,
         _ => unreachable!("only exposed text data calls have a result type"),

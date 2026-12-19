@@ -1,0 +1,10 @@
+number 2.5
+compare true true true
+signed zero -0 true
+keys 4
+a
+b
+z
+á
+keys json_type
+float json_type

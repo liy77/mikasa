@@ -1,0 +1,29 @@
+import { decode, lookup, as_float, object_keys } from json
+
+func float twice(x: float) {
+    return x * 2.0
+}
+
+func main() {
+    doc = decode("{\"z\":1,\"b\":1.25,\"a\":2,\"á\":3}").unwrap()
+    selected = lookup(&doc, "/b").unwrap().unwrap()
+    f = as_float(&selected).unwrap()
+    println("number {}", twice(f))
+    println("compare {} {} {}", f == 1.25, f < 2.0, -f <= -1.25)
+    zero = decode("-0.0").unwrap()
+    println("signed zero {} {}", as_float(&zero).unwrap(), as_float(&zero).unwrap() == 0.0)
+    keys = object_keys(&doc).unwrap()
+    println("keys {}", keys.len())
+    for i in 0..keys.len() {
+        println(keys[i])
+    }
+    match object_keys(&selected) {
+        Ok(_) => println("unexpected object"),
+        Err(error) => println("keys {}", error),
+    }
+    integer = decode("1").unwrap()
+    match as_float(&integer) {
+        Ok(_) => println("unexpected float"),
+        Err(error) => println("float {}", error),
+    }
+}

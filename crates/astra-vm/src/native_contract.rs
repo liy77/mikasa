@@ -236,9 +236,15 @@ pub(crate) fn prepare_with_cache(
 }
 
 #[cfg(feature = "jit")]
-pub(crate) fn prepare_jit(program: Program, csv_reads: bool) -> Check<Program> {
+pub(crate) fn prepare_jit(program: Program, collection_reads: bool) -> Check<Program> {
     // No cached proof carries this JIT-only syntax allowance to AOT/owned.
-    prepare_backend(program, None, &mut ProofStats::default(), true, csv_reads)
+    prepare_backend(
+        program,
+        None,
+        &mut ProofStats::default(),
+        true,
+        collection_reads,
+    )
 }
 
 fn prepare_backend(
@@ -246,7 +252,7 @@ fn prepare_backend(
     mut cache: Option<&mut ProofCache>,
     stats: &mut ProofStats,
     jit: bool,
-    csv_reads: bool,
+    collection_reads: bool,
 ) -> Check<Program> {
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
@@ -322,7 +328,7 @@ fn prepare_backend(
     let mut work = VecDeque::new();
     let mut top = Checker::new(&functions, Bounds::ANY);
     top.heap = heap;
-    top.csv_reads = csv_reads;
+    top.collection_reads = collection_reads;
     top.flow = Liveness::at_top(&program.items);
     for item in &mut program.items {
         match item {
@@ -354,7 +360,7 @@ fn prepare_backend(
                 let original = cache.is_some().then(|| body.clone());
                 let mut check = Checker::new(&functions, sig.result);
                 check.heap = heap;
-                check.csv_reads = csv_reads;
+                check.collection_reads = collection_reads;
                 for (param, &bound) in params.iter().zip(&sig.params) {
                     if check.local(&param.name).is_some() {
                         return Err(error(
@@ -454,7 +460,7 @@ struct Checker<'a> {
     loans: Vec<Loan>,
     flow: Option<Liveness>,
     heap: bool,
-    csv_reads: bool,
+    collection_reads: bool,
     output: bool,
     calls: HashSet<String>,
 }
@@ -468,7 +474,7 @@ impl<'a> Checker<'a> {
             loans: vec![],
             flow: None,
             heap: false,
-            csv_reads: false,
+            collection_reads: false,
             output: false,
             calls: HashSet::new(),
         }
@@ -884,9 +890,9 @@ impl<'a> Checker<'a> {
                     optional: false,
                 } = &mut callee.kind
                 {
-                    if self.csv_reads && field == "len" && args.is_empty() {
+                    if self.collection_reads && field == "len" && args.is_empty() {
                         // Stage one checks bindings/effects. The typed JIT
-                        // subsequently requires a real CSV row/table value.
+                        // subsequently requires a real CSV row/table or JSON key list.
                         self.expr(base)?;
                         return Ok(Bounds(0, i64::MAX));
                     }
@@ -999,7 +1005,7 @@ impl<'a> Checker<'a> {
                 let no = self.branch(cond, false, |s| s.optional(els.as_deref_mut()))?;
                 return Ok(yes.join(no));
             }
-            ExprKind::Index { base, index } if self.csv_reads => {
+            ExprKind::Index { base, index } if self.collection_reads => {
                 self.expr(base)?;
                 self.expr(index)?;
             }

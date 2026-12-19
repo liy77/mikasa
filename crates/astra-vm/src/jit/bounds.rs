@@ -171,6 +171,6 @@ fn expr(e: &Expr<'_>, l: &[Bounds], out: &mut [Bounds]) {
             }
         }
         E::Block(b) => writes(b, l, out),
-        E::Int(_) | E::Bool(_) | E::Str(_) | E::Get(_) => {}
+        E::Int(_) | E::FloatBits(_) | E::Bool(_) | E::Str(_) | E::Get(_) => {}
     }
 }

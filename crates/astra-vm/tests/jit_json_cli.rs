@@ -77,7 +77,7 @@ fn typed_json_does_not_print_or_accept_forged_document_handles() {
             "requires JitJsonDocument",
         ),
         (
-            "import { as_float } from json\nprintln(2)",
+            "import { imaginary } from json\nprintln(2)",
             "unknown JIT json import",
         ),
         (
@@ -92,6 +92,59 @@ fn typed_json_does_not_print_or_accept_forged_document_handles() {
         let out = Project::with(source).run("jit", &[]);
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains(message), "{out:?}");
+    }
+}
+
+#[test]
+fn float_and_object_keys_are_typed_on_real_jit_and_vm() {
+    let project = Project::with(include_str!(
+        "../../../tests/fixtures/jit_json_projections.mika"
+    ));
+    let gold =
+        include_str!("../../../tests/fixtures/jit_json_projections.expected").replace("\r\n", "\n");
+    assert_eq!(stdout(&project.run("run", &[])), gold);
+    let jit = project.run("jit", &["--repeat", "2", "--timings"]);
+    assert_eq!(stdout(&jit), gold.repeat(2));
+    assert!(String::from_utf8_lossy(&jit.stderr).contains("astra jit: compile_us="));
+    assert!(!project.run("native", &[]).status.success());
+}
+
+#[test]
+fn typed_key_lists_keep_bounds_and_cap_retained_projections() {
+    for (commands, error) in [
+        (
+            "keys = object_keys(&doc).unwrap(); println(keys[-1])",
+            "JSON key index out of bounds",
+        ),
+        (
+            "keys = object_keys(&doc).unwrap(); println(keys[1])",
+            "JSON key index out of bounds",
+        ),
+        (
+            "keys = object_keys(&doc).unwrap(); keys[0] = \"wrong\"",
+            "native",
+        ),
+        (
+            "keys = object_keys(&doc).unwrap(); println(keys)",
+            "JSON key lists are opaque",
+        ),
+        (
+            "for i in 0..33 { object_keys(&doc).unwrap() }; println(1)",
+            "arena exceeds 32 lists",
+        ),
+        ("println(as_float(&doc).unwrap())", "json_type"),
+        (
+            "println(object_keys(0).unwrap().len())",
+            "requires JitJsonDocument",
+        ),
+    ] {
+        let source = format!("import {{decode, object_keys, as_float}} from json\nfunc main() {{ doc = decode(\"{{\\\"x\\\":1}}\").unwrap(); {commands} }}");
+        let out = Project::with(&source).run("jit", &[]);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(error),
+            "{out:?}"
+        );
     }
 }
 

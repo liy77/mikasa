@@ -998,13 +998,9 @@ impl Interpreter {
                         "contract operands must have compatible scalar types",
                     ));
                 }
-                // Contract expressions use native scalar comparisons, also
-                // covering float relations not yet in Astra's general evaluator.
+                // Contract-only operators for scalar values; share standard
+                // numeric comparisons with the ordinary evaluator.
                 match (*op, &left, &right) {
-                    (BinOp::Lt, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a < b)),
-                    (BinOp::Le, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a <= b)),
-                    (BinOp::Gt, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a > b)),
-                    (BinOp::Ge, Value::Float(a), Value::Float(b)) => Ok(Value::Bool(a >= b)),
                     (BinOp::Lt, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(!a && *b)),
                     (BinOp::Le, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(!a || *b)),
                     (BinOp::Gt, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(*a && !b)),
@@ -2546,6 +2542,10 @@ impl Interpreter {
             (Le, Int(a), Int(b)) => Ok(Bool(a <= b)),
             (Gt, Int(a), Int(b)) => Ok(Bool(a > b)),
             (Ge, Int(a), Int(b)) => Ok(Bool(a >= b)),
+            (Lt, Float(a), Float(b)) => Ok(Bool(a < b)),
+            (Le, Float(a), Float(b)) => Ok(Bool(a <= b)),
+            (Gt, Float(a), Float(b)) => Ok(Bool(a > b)),
+            (Ge, Float(a), Float(b)) => Ok(Bool(a >= b)),
             (And, Bool(a), Bool(b)) => Ok(Bool(a && b)),
             (Or, Bool(a), Bool(b)) => Ok(Bool(a || b)),
             (op, a, b) => Err(RuntimeError::new(
