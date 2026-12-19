@@ -86,16 +86,6 @@ func main() {
 
 O documento JSON tem limite de 256 KiB e cada ponteiro aceita até 4.096 bytes e 128 segmentos. `object_keys` devolve as chaves ordenadas; `array_len` informa o tamanho de um array. `as_float` não converte inteiros. Para tratar erros, use o código retornado: `json_invalid` é sintaxe, `json_pointer` é ponteiro malformado, `json_index` é índice textual inválido, `json_type` é tipo incompatível, `json_integer_range` é inteiro fora da faixa suportada e `json_limit` é limite excedido.
 
-### JSON tipado no subconjunto JIT
-
-No JIT habilitado, o módulo nomeado `json` aceita `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` e `encode`. Não aceita `as_float`, `object_keys` ou valores `Result`/`Option` genéricos nesse perfil. O `JsonDocument` é opaco, inferido e restrito à execução.
-
-Consuma `decode` e as projeções falíveis com `.unwrap()` imediato ou `match` simples de `Ok` e `Err`. Para `lookup`, use `.unwrap().unwrap()` se souber que o valor existe, ou `match` sem guardas com `Ok(Some(x))`, `Ok(None)` e `Err(e)`. Cada execução retém até 32 documentos e 1 MiB de peso agregado calculado pelo tamanho da entrada, incluindo a cobrança conservadora da raiz em subárvores. Não é uma medida de alocação. A análise e as cópias também consomem as instruções disponíveis para a execução. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
-
-```sh
-cargo test --locked -p astra-vm --features jit --test jit_json_cli
-```
-
 **CSV:** `csv_text.parse` lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. `csv_text.stringify` coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna `Err`, sem devolver registros parciais.
 
 ```mika
@@ -132,6 +122,16 @@ astra run examples/mikasa/stdlib-typed-json.mika
 mikasa run examples/mikasa/stdlib-typed-json.mika
 astra run examples/mikasa/stdlib-csv.mika
 mikasa run examples/mikasa/stdlib-csv.mika
+```
+
+### JSON tipado no subconjunto JIT
+
+No JIT habilitado, o módulo nomeado `json` aceita `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` e `encode`. Não aceita `as_float`, `object_keys` ou valores `Result`/`Option` genéricos nesse perfil. O `JsonDocument` é opaco, inferido e restrito à execução.
+
+Consuma `decode` e as projeções falíveis com `.unwrap()` imediato ou `match` simples de `Ok` e `Err`. Para `lookup`, use `.unwrap().unwrap()` se souber que o valor existe, ou `match` sem guardas com `Ok(Some(x))`, `Ok(None)` e `Err(e)`. Cada execução retém até 32 documentos e 1 MiB de peso agregado calculado pelo tamanho da entrada, incluindo a cobrança conservadora da raiz em subárvores. Não é uma medida de alocação. A análise e as cópias também consomem as instruções disponíveis para a execução. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
+
+```sh
+cargo test --locked -p astra-vm --features jit --test jit_json_cli
 ```
 
 ### Checagens de dados portáteis, sem APIs completas em memória

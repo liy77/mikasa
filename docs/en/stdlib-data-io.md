@@ -86,16 +86,6 @@ func main() {
 
 A JSON document is capped at 256 KiB and each pointer at 4,096 bytes and 128 segments. `object_keys` returns sorted keys; `array_len` reports the length of an array. `as_float` does not coerce integers. Handle the returned error code: `json_invalid` is invalid syntax, `json_pointer` a malformed pointer, `json_index` invalid index notation, `json_type` a mismatched type, `json_integer_range` an integer outside the supported range, and `json_limit` a tripped limit.
 
-### Typed JSON in the JIT subset
-
-Feature-enabled JIT accepts named `json` imports for `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` and `encode`. It does not support `as_float`, `object_keys` or general `Result`/`Option` values in this profile. The inferred `JsonDocument` is opaque and invocation-local.
-
-Consume `decode` and fallible projections with an immediate `.unwrap()` or simple exhaustive `Ok`/`Err` match. For `lookup`, use `.unwrap().unwrap()` when a value is known to exist, or an unguarded `match` with `Ok(Some(x))`, `Ok(None)` and `Err(e)`. Each invocation retains up to 32 documents and 1 MiB of aggregate input-byte weight, conservatively charging root size for subtrees. This is not a measurement of allocations. Parsing and copying also charge guest fuel. [Executed fixture](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
-
-```sh
-cargo test --locked -p astra-vm --features jit --test jit_json_cli
-```
-
 **CSV:** `csv_text.parse` accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. `csv_text.stringify` emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return `Err` for invalid or oversized requests instead of returning partial rows.
 
 ```mika
@@ -132,6 +122,16 @@ astra run examples/mikasa/stdlib-typed-json.mika
 mikasa run examples/mikasa/stdlib-typed-json.mika
 astra run examples/mikasa/stdlib-csv.mika
 mikasa run examples/mikasa/stdlib-csv.mika
+```
+
+### Typed JSON in the JIT subset
+
+Feature-enabled JIT accepts named `json` imports for `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len` and `encode`. It does not support `as_float`, `object_keys` or general `Result`/`Option` values in this profile. The inferred `JsonDocument` is opaque and invocation-local.
+
+Consume `decode` and fallible projections with an immediate `.unwrap()` or simple exhaustive `Ok`/`Err` match. For `lookup`, use `.unwrap().unwrap()` when a value is known to exist, or an unguarded `match` with `Ok(Some(x))`, `Ok(None)` and `Err(e)`. Each invocation retains up to 32 documents and 1 MiB of aggregate input-byte weight, conservatively charging root size for subtrees. This is not a measurement of allocations. Parsing and copying also charge guest fuel. [Executed fixture](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_json.mika).
+
+```sh
+cargo test --locked -p astra-vm --features jit --test jit_json_cli
 ```
 
 ### Portable data checks, not the full buffered APIs
