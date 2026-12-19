@@ -42,6 +42,7 @@
           <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
           <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
           <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/contracts/">Contratos e verificação</a>
           <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
           <a href="../../../docs/pt-br/tooling/" aria-current="page">Ferramentas de desenvolvimento</a>
           <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
@@ -70,7 +71,8 @@
 <h2 id="watch">Acompanhe alterações</h2><p>astra watch verifica o subconjunto nativo e reaproveita resultados durante a sessão. Alterar uma assinatura ou importação pode invalidar outras funções. O comando não grava executáveis nem mantém cache entre sessões.</p><pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">watch</span> <span class="tok-string">main.mika</span>
 <span class="tok-function">astra</span> <span class="tok-keyword">watch</span> <span class="tok-string">main.mika</span> <span class="tok-property">--once</span> <span class="tok-property">--target</span> linux-x86_64</code></pre>
 <h2 id="virtual-tests">Teste com arquivos e relógio virtuais</h2><p>Execute o exemplo da raiz do repositório. As gravações ficam em memória; arquivos ausentes não são procurados no sistema real. sleep_ms avança o relógio virtual sem esperar.</p><p>Os arquivos indicados em --file alimentam caminhos virtuais. Alterações não atingem os arquivos de origem. Use --time-ms para fixar a hora inicial e repetir os cenários independentemente do relógio real.</p><pre><code data-lang="shell"><span class="tok-function">astra</span> <span class="tok-keyword">test</span> <span class="tok-string">examples/mikasa/dev-tools/services.mika</span> <span class="tok-property">--time-ms</span> <span class="tok-number">1700000000000</span> <span class="tok-property">--file</span> <span class="tok-string">input.txt=examples/mikasa/dev-tools/input.txt</span></code></pre>
-<h2 id="editor">Configure o editor</h2><p>Coloque mikasa-lsp no PATH ou defina mikasa.serverPath no VS Code. O servidor oferece diagnósticos, navegação, sugestões, realce e formatação. Para marcação de interface, use a extensão MUI.</p><p>Para montar a extensão localmente, abra editors/vscode, execute npm install e npm run compile e pressione F5 no VS Code.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project cli.md</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/editors/vscode">vscode</a></li></ul></article>
+<h2 id="editor">Configure o editor</h2><p>Coloque mikasa-lsp no PATH ou defina mikasa.serverPath no VS Code. O servidor oferece diagnósticos, navegação, sugestões, realce e formatação. Para marcação de interface, use a extensão MUI.</p><p>Para montar a extensão localmente, abra editors/vscode, execute npm install e npm run compile e pressione F5 no VS Code.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project cli.md</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/editors/vscode">vscode</a></li></ul><p><a href="../contracts/#verify">Contratos e verificação</a>: Veja exemplos, backends compatíveis e limitações.</p>
+</article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">

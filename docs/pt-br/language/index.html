@@ -42,6 +42,7 @@
           <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
           <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
           <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
+          <a href="../../../docs/pt-br/contracts/">Contratos e verificação</a>
           <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
           <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
           <a href="../../../docs/pt-br/benchmarks/">Medições de desempenho</a>
@@ -86,7 +87,8 @@ result <span class="tok-operator">+=</span> <span class="tok-number">1</span>
 <span class="tok-keyword">func</span> <span class="tok-function">main</span>() { <span class="tok-function">println</span>(<span class="tok-function">next</span>(<span class="tok-number">41</span>)) }</code></pre>
 <h2 id="comptime">Calcule constantes com comptime</h2><p>Após selecionar a configuração, o avaliador calcula expressões escalares com inteiros, booleanos e texto UTF-8. Ele não lê arquivos nem executa funções do usuário.</p><p>Os três backends usam o mesmo avaliador. Overflow, operação inválida ou expressão não suportada interrompe a compilação antes da execução.</p><pre><code data-lang="mikasa"><span class="tok-keyword">func</span> <span class="tok-constant">int</span> <span class="tok-function">answer</span>() {
     <span class="tok-keyword">return</span> <span class="tok-keyword">comptime</span>(<span class="tok-number">6</span> <span class="tok-operator">*</span> <span class="tok-number">7</span>)
-}</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/config">config</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">mikasa</a></li></ul></article>
+}</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa/config">config</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">mikasa</a></li></ul><p><a href="../contracts/">Contratos e verificação</a>: Veja exemplos, backends compatíveis e limitações.</p>
+</article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">
