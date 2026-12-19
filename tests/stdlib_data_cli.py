@@ -37,6 +37,8 @@ def test(mikasa, astra):
         out = run(astra, "build", fixture, "-o", ast)
         assert out.returncode == 0 and ast.is_file(), out.stderr + out.stdout
         check_run(astra, "run", ast)
+        out = run(mikasa, "init")
+        assert out.returncode == 0 and (root / "properties.kson").is_file(), out.stderr + out.stdout
         generated = root / "dist"
         check_run(mikasa, "run", fixture, "-o", generated)
         assert any(generated.glob("**/__mikasa__/std/csv_text/src/lib.rs")), "expected actual generated Rust stdlib"
