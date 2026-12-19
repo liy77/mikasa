@@ -20,7 +20,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | Somente ELF Linux x86-64 hospedado | Não disponível nesse perfil |
 | HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
-| ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil | Somente `astra jit-pqc`, com autorização explícita |
+| ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | ELF Linux x86-64; `native-hosted-pqc` com autorização | Somente `astra jit-pqc`, com autorização explícita |
 
 A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.
 
@@ -282,4 +282,10 @@ O perfil opcional `astra jit-pqc` roda um exemplo local e fechado, com autoriza�
 
 ```sh
 astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika
+```
+
+Há também o perfil separado `astra native-hosted-pqc`: o emissor direto do Astra compila um ELF Linux x86-64 e o processo host mantém o provedor e todo o material de chave. No Windows x86-64, use Ubuntu WSL (`--wsl`); no Linux x86-64, omita a opção. Não gera PE, não aceita bytes externos e não habilita `pqc` no AOT independente. [Perfil ELF hospedado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-hosted-native-pqc.md).
+
+```sh
+astra native-hosted-pqc --allow-ml-kem768 --wsl --trace examples/mikasa/ml-kem-768-hosted-aot.mika
 ```

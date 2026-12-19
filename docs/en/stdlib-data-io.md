@@ -20,7 +20,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Linux x86-64 ELF only | Not this profile |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Linux x86-64 ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
 | ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
-| Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Not this profile | Explicitly authorized `astra jit-pqc` only |
+| Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Linux x86-64 ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
 
 The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.
 
@@ -282,4 +282,10 @@ The optional `astra jit-pqc` profile runs a closed local example with explicit a
 
 ```sh
 astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika
+```
+
+The separate `astra native-hosted-pqc` profile uses Astra's direct emitter to produce a Linux x86-64 ELF, while the provider and all key material stay in the host. On Windows x86-64, use Ubuntu WSL (`--wsl`); on Linux x86-64, omit the option. It does not produce Windows PE, accept external wire bytes, or enable `pqc` in standalone AOT. [Hosted ELF profile](https://github.com/liy77/mikasa/blob/main/docs/en/astra-hosted-native-pqc.md).
+
+```sh
+astra native-hosted-pqc --allow-ml-kem768 --wsl --trace examples/mikasa/ml-kem-768-hosted-aot.mika
 ```

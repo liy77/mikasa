@@ -89,7 +89,7 @@ func main() {
 <tr><th scope="row">Hosted read of one UTF-8 file · <code>hosted_file</code></th><td>Not this profile</td><td>Not this profile</td><td>Hosted Linux x86-64 ELF only</td><td>Not this profile</td></tr>
   <tr><th scope="row">Guarded HTTP · <code>http_guarded</code></th><td>Restricted <code>mikasa run-guarded-rust</code> only</td><td>Only <code>astra run-guarded</code> with an origin grant</td><td>Hosted Linux x86-64 ELF; <code>mikasa aot-guarded</code> only</td><td>Feature-enabled <code>mikasa jit-guarded</code> only</td></tr>
   <tr><th scope="row">ML-KEM-768 · <code>pqc</code></th><td>Supported via the provider</td><td>Ordinary source VM only</td><td>Not supported</td><td>Not supported</td></tr>
-<tr><th scope="row">Hosted ML-KEM-768, closed profile</th><td>Not this profile</td><td>Not this profile</td><td>Not this profile</td><td>Explicitly authorized <code>astra jit-pqc</code> only</td></tr>
+<tr><th scope="row">Hosted ML-KEM-768, closed profile</th><td>Not this profile</td><td>Not this profile</td><td>Linux x86-64 ELF; authorized <code>native-hosted-pqc</code></td><td>Explicitly authorized <code>astra jit-pqc</code> only</td></tr>
 </tbody>
 </table></div>
 <p>The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.</p>
@@ -270,6 +270,8 @@ mikasa aot-guarded --wsl --allow-http-origin http://127.0.0.1:8089 examples/mika
 <h3 id="hosted-ml-kem">Hosted ML-KEM-768, closed profile</h3>
 <p>The optional <code>astra jit-pqc</code> profile runs a closed local example with explicit authorization for the ML-KEM-768 provider. Private keys and secrets stay in the host; the example does not read or print those values. The profile does not accept external key or ciphertext bytes, enable <code>pqc</code> in ordinary <code>astra jit</code>, or run under standalone AOT. Use the ordinary VM/Rust API for public bytes and ciphertext interoperability. <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit-pqc.md">Profile restrictions</a>.</p>
 <pre><code data-lang="shell">astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika</code></pre>
+<p>The separate <code>astra native-hosted-pqc</code> profile uses Astra&#x27;s direct emitter to produce a Linux x86-64 ELF, while the provider and all key material stay in the host. On Windows x86-64, use Ubuntu WSL (<code>--wsl</code>); on Linux x86-64, omit the option. It does not produce Windows PE, accept external wire bytes, or enable <code>pqc</code> in standalone AOT. <a href="https://github.com/liy77/mikasa/blob/main/docs/en/astra-hosted-native-pqc.md">Hosted ELF profile</a>.</p>
+<pre><code data-lang="shell">astra native-hosted-pqc --allow-ml-kem768 --wsl --trace examples/mikasa/ml-kem-768-hosted-aot.mika</code></pre>
 <h2 id="vm-utilities">Astra VM utilities</h2>
       <p>These are small Mikasa APIs, not full command-line reimplementations. They do not shell out or require the corresponding Unix tools. Use them with <code>astra run</code> or a VM artifact, not <code>--native</code>.</p>
       <div class="table-scroll"><table>
