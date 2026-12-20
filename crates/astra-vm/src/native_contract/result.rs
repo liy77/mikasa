@@ -5,7 +5,7 @@
 //! Lower `?` to a normal Return *before* either ownership pass inserts drops.
 use super::{
     error, AssignOp, BinOp, Block, Check, Expr, ExprKind as E, Item, Literal, Pattern, Program,
-    Span, Stmt, Type, UnOp,
+    Span, Stmt, StrPart, Type, UnOp,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +14,7 @@ enum Lane {
     Int,
     Bool,
     IntVector,
+    LiteralText,
 }
 
 impl Lane {
@@ -22,6 +23,7 @@ impl Lane {
             Self::Int => Type::Int,
             Self::Bool => Type::Bool,
             Self::IntVector => Type::Vec(Box::new(Type::Int)),
+            Self::LiteralText => Type::Str,
         }
     }
 }
@@ -33,6 +35,14 @@ struct Pair {
 }
 
 impl Pair {
+    fn error_storage_lane(self) -> Lane {
+        if self.err == Lane::LiteralText {
+            Lane::Int
+        } else {
+            self.err
+        }
+    }
+
     fn owns_payload(self) -> bool {
         self.ok == Lane::IntVector
     }
@@ -57,7 +67,7 @@ fn pair(t: Option<&Type>, span: Span) -> Check<Option<Pair>> {
     let fail = || {
         error(
             span,
-            "checked Result requires Result<int|bool|Vec<int>, int|bool>",
+            "checked Result requires Result<int|bool|Vec<int>, int|bool|literal str>",
         )
     };
     let (a, b) = args.split_once(',').ok_or_else(fail)?;
@@ -72,7 +82,11 @@ fn pair(t: Option<&Type>, span: Span) -> Check<Option<Pair>> {
     };
     Ok(Some(Pair {
         ok,
-        err: scalar(b)?,
+        err: if matches!(b, "str" | "String") {
+            Lane::LiteralText
+        } else {
+            scalar(b)?
+        },
     }))
 }
 fn ident(s: &str, at: Span) -> Expr {
@@ -147,6 +161,19 @@ fn tag(s: &str, pair: Pair, at: Span) -> Expr {
         tag
     }
 }
+const ERROR_TEXT: &str = "<Result literal error text>";
+
+fn invoke(name: &str, args: Vec<Expr>, at: Span) -> Expr {
+    Expr::new(
+        E::Call {
+            callee: Box::new(ident(name, at)),
+            args,
+            turbofish: None,
+        },
+        at,
+    )
+}
+
 fn payload(s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
     if lane == Lane::IntVector {
         // Only generated Ok branches can extract the child. Removing it
@@ -158,10 +185,10 @@ fn payload(s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
     } else {
         index(s, 1, at)
     };
-    if lane == Lane::Bool {
-        truth(v, at)
-    } else {
-        v
+    match lane {
+        Lane::Bool => truth(v, at),
+        Lane::LiteralText => invoke(ERROR_TEXT, vec![v], at),
+        _ => v,
     }
 }
 fn block(stmts: Vec<Stmt>, at: Span) -> Block {
@@ -227,6 +254,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             ));
         }
     }
+    let mut texts = Vec::new();
     for item in &mut p.items {
         if let Item::Function {
             name,
@@ -248,11 +276,63 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                 scalars: params.iter().map(|p| p.name.clone()).collect(),
                 results: HashSet::new(),
                 locals: vec![],
+                texts: &mut texts,
             };
             l.block(body, true)?;
         }
     }
+    if !texts.is_empty() || sigs.values().any(|pair| pair.err == Lane::LiteralText) {
+        p.items.push(text_lookup(texts));
+    }
     Ok(true)
+}
+
+fn text_lookup(texts: Vec<mikasa_syntax::expr::StrTemplate>) -> Item {
+    let at = Span::default();
+    let mut statements = Vec::new();
+    for (id, text) in texts.into_iter().enumerate() {
+        let is_match = Expr::new(
+            E::Binary {
+                op: BinOp::Eq,
+                lhs: Box::new(ident("id", at)),
+                rhs: Box::new(int(id as i64, at)),
+            },
+            at,
+        );
+        statements.push(Stmt::If {
+            cond: is_match,
+            let_pattern: None,
+            then: block(
+                vec![ret(Expr::new(E::Literal(Literal::Str(text)), at), at)],
+                at,
+            ),
+            els: None,
+            span: at,
+        });
+    }
+    // The selector and IDs are emitted only by Result lowering, not the lexer.
+    // An empty fallback also handles Result signatures with no constructible Err.
+    statements.push(ret(
+        Expr::new(
+            E::Literal(Literal::Str(mikasa_syntax::expr::StrTemplate {
+                parts: vec![StrPart::Lit(String::new())],
+            })),
+            at,
+        ),
+        at,
+    ));
+    Item::Function {
+        name: ERROR_TEXT.into(),
+        return_type: Some(Type::Str),
+        is_unsafe: false,
+        params: vec![mikasa_syntax::program::Param {
+            name: "id".into(),
+            ty: Some(Type::Int),
+            span: at,
+        }],
+        body: block(statements, at),
+        span: at,
+    }
 }
 struct Lower<'a> {
     sigs: &'a HashMap<String, Pair>,
@@ -261,6 +341,7 @@ struct Lower<'a> {
     locals: Vec<HashMap<String, (String, Pair)>>,
     scalars: HashSet<String>,
     results: HashSet<String>,
+    texts: &'a mut Vec<mikasa_syntax::expr::StrTemplate>,
 }
 impl Lower<'_> {
     fn scalar(&mut self, name: &str, at: Span) -> Check<()> {
@@ -329,11 +410,39 @@ impl Lower<'_> {
         }
         let mut arg = args.pop().unwrap();
         self.try_binding(&mut arg, out)?;
+        if err && p.err == Lane::LiteralText {
+            let E::Literal(Literal::Str(text)) = arg.kind else {
+                return Err(error(
+                    at,
+                    "checked string Result Err requires a literal without interpolation",
+                ));
+            };
+            if text
+                .parts
+                .iter()
+                .any(|part| matches!(part, StrPart::Expr(_)))
+            {
+                return Err(error(
+                    at,
+                    "checked string Result Err requires a literal without interpolation",
+                ));
+            }
+            let id = self
+                .texts
+                .iter()
+                .position(|known| known == &text)
+                .unwrap_or_else(|| {
+                    let id = self.texts.len();
+                    self.texts.push(text);
+                    id
+                });
+            arg = int(id as i64, at);
+        }
         Ok(self.pack(p, err, arg, out, at))
     }
 
     fn pack(&mut self, p: Pair, err: bool, arg: Expr, out: &mut Vec<Stmt>, at: Span) -> Expr {
-        let lane = if err { p.err } else { p.ok };
+        let lane = if err { p.error_storage_lane() } else { p.ok };
         let n = self.temp();
         out.push(bind(&n, lane.ty(), arg, at));
         let v = if lane == Lane::Bool {
@@ -364,6 +473,63 @@ impl Lower<'_> {
         ));
         ident(&slot, at)
     }
+    fn unwrap_literal_result(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
+        let E::Call {
+            callee,
+            args,
+            turbofish: None,
+        } = &e.kind
+        else {
+            return Ok(());
+        };
+        let E::Member {
+            base,
+            field,
+            optional: false,
+        } = &callee.kind
+        else {
+            return Ok(());
+        };
+        if field != "unwrap" || !args.is_empty() {
+            return Ok(());
+        }
+        let mut value = *base.clone();
+        let Some(p) = self.value(&mut value) else {
+            return Ok(());
+        };
+        if p.err != Lane::LiteralText {
+            return Ok(());
+        }
+        let at = e.span;
+        let n = self.temp();
+        out.push(storage_bind(&n, p, value, at, true));
+        // Print the library diagnostic, then use the checked native arithmetic
+        // trap. Never read or synthesize a success payload on an Err.
+        let trap = Expr::new(
+            E::Binary {
+                op: BinOp::Div,
+                lhs: Box::new(int(1, at)),
+                rhs: Box::new(int(0, at)),
+            },
+            at,
+        );
+        let failure = vec![
+            Stmt::Expr(invoke("eprintln", vec![payload(&n, p, p.err, at)], at)),
+            Stmt::Expr(trap),
+        ];
+        out.push(Stmt::If {
+            cond: truth(tag(&n, p, at), at),
+            let_pattern: None,
+            then: block(failure, at),
+            els: None,
+            span: at,
+        });
+        let success = self.temp();
+        out.push(bind(&success, p.ok.ty(), payload(&n, p, p.ok, at), at));
+        *e = ident(&success, at);
+        Ok(())
+    }
+
     fn try_binding(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
         let at = e.span;
         if let E::Binary { op, lhs, rhs } = &mut e.kind {
@@ -455,7 +621,13 @@ impl Lower<'_> {
         let error_value = if result.owns_payload() == p.owns_payload() {
             ident(&n, at)
         } else {
-            self.pack(result, true, payload(&n, p, p.err, at), &mut failure, at)
+            self.pack(
+                result,
+                true,
+                payload(&n, p, p.error_storage_lane(), at),
+                &mut failure,
+                at,
+            )
         };
         failure.push(ret(error_value, at));
         out.push(Stmt::If {
@@ -565,6 +737,7 @@ impl Lower<'_> {
                 ..
             } => {
                 let original = name.clone();
+                self.unwrap_literal_result(e, out)?;
                 self.try_binding(e, out)?;
                 let decl = pair(ty.as_ref(), at)?;
                 if let Some(p) = self.value(e) {

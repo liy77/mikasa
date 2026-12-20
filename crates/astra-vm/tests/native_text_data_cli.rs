@@ -1,0 +1,174 @@
+#![cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
+
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(source: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "astra-native-text-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("main.mika"), source).unwrap();
+        Self(path)
+    }
+    fn astra(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&self.0)
+            .env("PATH", self.0.join("no-tools"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn native(&self) -> Output {
+        let result = self.astra(&["native", "main.mika", "-o", "native.exe"]);
+        assert!(result.status.success(), "{result:?}");
+        let image = fs::read(self.0.join("native.exe")).unwrap();
+        assert!(image.starts_with(if cfg!(windows) { b"MZ" } else { b"\x7fELF" }));
+        Command::new(self.0.join("native.exe"))
+            .current_dir(&self.0)
+            .env("PATH", self.0.join("no-tools"))
+            .output()
+            .unwrap()
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.0.join("main.mika"));
+        let _ = fs::remove_file(self.0.join("native.exe"));
+        let _ = fs::remove_file(self.0.join("cross.bin"));
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+fn stdout(out: Output) -> String {
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
+}
+
+#[test]
+fn standalone_native_matches_vm_for_same_named_imports() {
+    let source = r#"
+import { scalar_count, utf8_to_bytes, stable_unique_ints } from text_data
+func main() {
+    text = "ç🙂é"
+    count = scalar_count(text).unwrap()
+    bytes = utf8_to_bytes(text).unwrap()
+    println("{} {}", count, bytes.len())
+    for index in 0..bytes.len() { println(bytes[index]) }
+    mut raw: Vec<int> = [7, -2, 9, 7, -2, 1, 9, 7]
+    unique = stable_unique_ints(raw).unwrap()
+    for index in 0..unique.len() { println(unique[index]) }
+    match scalar_count("") {
+        Ok(length) => println("empty {}", length),
+        Err(error) => println(error),
+    }
+}
+"#;
+    let project = Scratch::new(source);
+    let expected = "4 9\n195\n167\n240\n159\n153\n130\n101\n204\n129\n7\n-2\n9\n1\nempty 0\n";
+    assert_eq!(stdout(project.astra(&["run", "main.mika"])), expected);
+    assert_eq!(stdout(project.native()), expected);
+    let target = if cfg!(windows) {
+        "linux-x86_64"
+    } else {
+        "windows-x86_64"
+    };
+    let cross = project.astra(&["native", "main.mika", "--target", target, "-o", "cross.bin"]);
+    assert!(cross.status.success(), "{cross:?}");
+    let bytes = fs::read(project.0.join("cross.bin")).unwrap();
+    assert!(bytes.starts_with(if cfg!(windows) { b"\x7fELF" } else { b"MZ" }));
+}
+
+#[test]
+fn standalone_native_preserves_errors_at_the_utf8_byte_cap() {
+    let input = "é".repeat(32_769);
+    let source = format!(
+        r#"
+import {{ scalar_count, utf8_to_bytes }} from text_data
+func main() {{
+    text = "{input}"
+    match scalar_count(text) {{
+        Ok(_) => println("unexpected"),
+        Err(error) => println(error),
+    }}
+    match utf8_to_bytes(text) {{
+        Ok(_) => println("unexpected"),
+        Err(error) => println(error),
+    }}
+}}
+"#
+    );
+    let project = Scratch::new(&source);
+    let expected = "text_data: text exceeds 65536 UTF-8 bytes\n".repeat(2);
+    assert_eq!(stdout(project.astra(&["run", "main.mika"])), expected);
+    assert_eq!(stdout(project.native()), expected);
+}
+
+#[test]
+fn exact_byte_cap_succeeds_and_unwrap_error_never_runs_the_next_statement() {
+    let text = "é".repeat(32_768);
+    let source = format!(
+        r#"
+import {{ scalar_count, utf8_to_bytes }} from text_data
+func main() {{
+    text = "{text}"
+    n = scalar_count(text).unwrap()
+    bytes = utf8_to_bytes(text).unwrap()
+    println("{{}} {{}} {{}}", n, bytes.len(), bytes[65535])
+}}
+"#
+    );
+    let project = Scratch::new(&source);
+    assert_eq!(stdout(project.native()), "32768 65536 169\n");
+    let text = format!("{text}!");
+    let source = format!(
+        r#"
+import {{ scalar_count }} from text_data
+func main() {{
+    n = scalar_count("{text}").unwrap()
+    println(n)
+}}
+"#
+    );
+    let out = Scratch::new(&source).native();
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("text_data: text exceeds 65536 UTF-8 bytes"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports() {
+    for (source, diagnostic) in [
+        (
+            "import { utf8_from_bytes } from text_data\nfunc main() {}",
+            "does not support",
+        ),
+        (
+            "import { scalar_count } from text_data\nfunc int scalar_count() { return 7 }",
+            "cannot shadow",
+        ),
+        (
+            "func Result<int,str> custom(text: str) { return Err(text) }\nfunc main() {}",
+            "requires a literal",
+        ),
+    ] {
+        let project = Scratch::new(source);
+        let out = project.astra(&["native", "main.mika", "-o", "native.exe"]);
+        assert!(!out.status.success() && !project.0.join("native.exe").exists());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(diagnostic),
+            "{out:?}"
+        );
+    }
+}

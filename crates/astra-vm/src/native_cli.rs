@@ -1,6 +1,8 @@
 //! Native build entry point shared by the Astra and Mikasa command lines.
 #![forbid(unsafe_code)]
 
+mod text_data;
+
 use crate::native::{self, Target};
 use crate::native_lock::{self, Manifest, SourceTrace};
 use mikasa_syntax::config::ConfigTarget;
@@ -64,7 +66,7 @@ fn artifact(
     trace: Option<SourceTrace>,
 ) -> Result<(Vec<u8>, Option<Manifest>), String> {
     let config = config(file, target)?;
-    let (resolved, manifest) = match trace {
+    let (mut resolved, manifest) = match trace {
         Some(trace) => {
             let (resolved, trace) =
                 crate::loader::resolve_locked_native_source(file, config, trace)?;
@@ -75,6 +77,7 @@ fn artifact(
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
+    text_data::link(&mut resolved.program, manifest.is_some())?;
     native::compile_owned(resolved.program, target).map(|bytes| (bytes, manifest))
 }
 

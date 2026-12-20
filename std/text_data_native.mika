@@ -1,0 +1,78 @@
+// Direct-AOT counterparts of bounded text_data operations. Keep result
+// diagnostics and Unicode scalar (not grapheme) semantics identical to text_data.rs.
+func Result<int,str> scalar_count(input: &str) {
+    size = input.byte_len()
+    if size > 65536 { return Err("text_data: text exceeds 65536 UTF-8 bytes") }
+    mut count = 0
+    for cursor in 0..size {
+        byte = input.byte_at(cursor)
+        if byte < 128 || byte >= 192 { count += 1 }
+    }
+    return Ok(count)
+}
+
+func Result<Vec<int>,str> utf8_to_bytes(input: &str) {
+    size = input.byte_len()
+    if size > 65536 { return Err("text_data: text exceeds 65536 UTF-8 bytes") }
+    mut output: Vec<int> = []
+    for cursor in 0..size { output.push(input.byte_at(cursor)) }
+    return Ok(output)
+}
+
+// Heap-sort indices by (value, original position) in O(n log n) worst-case
+// work. Mark only the first original index per value, then emit input order.
+func Result<Vec<int>,str> stable_unique_ints(input: Vec<int>) {
+    size = input.len()
+    if size > 65536 { return Err("text_data: integer vector exceeds 65536 items") }
+    mut index: Vec<int> = []
+    mut keep: Vec<bool> = []
+    for i in 0..size {
+        index.push(i)
+        keep.push(false)
+    }
+    mut bound = size
+    mut build = size / 2
+    while bound > 1 {
+        mut root = 0
+        if build > 0 {
+            build -= 1
+            root = build
+        } else {
+            bound -= 1
+            first = index[0]
+            last = index[bound]
+            index[0] = last
+            index[bound] = first
+        }
+        while root * 2 + 1 < bound {
+            mut child = root * 2 + 1
+            if child + 1 < bound {
+                left = index[child]
+                right = index[child + 1]
+                lv = input[left]
+                rv = input[right]
+                if rv > lv || (rv == lv && right > left) { child += 1 }
+            }
+            parent_index = index[root]
+            child_index = index[child]
+            pv = input[parent_index]
+            cv = input[child_index]
+            if pv > cv || (pv == cv && parent_index > child_index) { break }
+            index[root] = child_index
+            index[child] = parent_index
+            root = child
+        }
+    }
+    mut prev = 0
+    for sorted in 0..size {
+        position = index[sorted]
+        value = input[position]
+        if sorted == 0 || prev != value { keep[position] = true }
+        prev = value
+    }
+    mut output: Vec<int> = []
+    for slot in 0..size {
+        if keep[slot] { output.push(input[slot]) }
+    }
+    return Ok(output)
+}
