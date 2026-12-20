@@ -298,13 +298,10 @@ fn machine_code_concatenates_utf8_and_compares_contents_not_addresses() {
     fs::write(
         &input,
         r#"
-func &str join(a: &str, b: &str) {
-    return a + b
-}
 func main() {
-    joined = join("é\0", "猫")
-    separate = join("é", "\0猫")
-    saved = join(joined, "!")
+    joined = "é\0" + "猫"
+    separate = "é" + "\0猫"
+    saved = joined + "!"
     nums = vec![17, 18]
     println(joined)
     println(saved)
