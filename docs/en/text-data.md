@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/text-data.md)
 
-`text_data` is a pure module for Mikasa generated Rust, the Astra VM, and the JIT subset below. It reads no files, starts no processes, and needs no dependency of its own. Astra direct AOT does not provide this module; see [`std/utf8.mika`](../../std/utf8.mika) for portable byte operations.
+`text_data` is a pure module for Mikasa generated Rust, the Astra VM, standalone Astra AOT, and the JIT subset below. It reads no files, starts no processes, and needs no module-specific dependency.
 
 | Function | Result |
 | --- | --- |
@@ -18,16 +18,25 @@ slice indices are errors; an empty interval at a valid index is allowed.
 Decoding does not insert replacement characters. Its malformed UTF-8 error
 includes the zero-based offset where decoding stopped.
 
-See [the example](../../examples/mikasa/text_data.mika). To validate both CLIs
-from the checkout after building them:
+See [the example](../../examples/mikasa/text_data.mika). After building both CLIs, use the Node checker from the repository root to compare generated Rust and the Astra VM. It does not run AOT or JIT:
 
 ```sh
 node scripts/check-text-data.mjs path/to/mikasa path/to/astra
 ```
 
+## Standalone Astra AOT
+
+On Windows x86-64 (PE) and Linux x86-64 (ELF), `astra native` compiles all five named `text_data` imports without a companion process or VM fallback. Consume the result with an immediate `.unwrap()` or an exhaustive `Ok`/`Err` match; this does not enable general native `Result` support. Newly created strings share a 1 MiB budget per process. The named imports are not supported in `--locked` or `--owned` mode. See [native text limits](stdlib-data-io.md#standalone-aot-text).
+
+On either supported host, run the native execution suite and check that it runs a nonzero number of tests:
+
+```sh
+cargo test --locked -p astra-vm --test native_text_data_cli
+```
+
 ## Checked Astra JIT
 
-With Astra built using `--features jit`, all five functions support direct calls immediately followed by `.unwrap()` or consumed in a simple exhaustive `Ok`/`Err` match. The subset allows checked operations on the returned text or vector, not passing arbitrary `Result` values between functions. `.unwrap()` terminates on error; prefer a match for input that can fail. This does not enable the module in direct AOT or the `--owned` profile.
+With Astra built using `--features jit`, all five functions support direct calls immediately followed by `.unwrap()` or consumed in a simple exhaustive `Ok`/`Err` match. The subset allows checked operations on the returned text or vector, not passing arbitrary `Result` values between functions. `.unwrap()` terminates on error; prefer a match for input that can fail.
 
 Each JIT invocation allows up to 2 MiB of aggregate generated UTF-8 string data and 4,096 owned string handles. Literals and vectors have separate limits.
 
