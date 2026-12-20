@@ -57,3 +57,8 @@ from Windows, set `MIKASA_TEST_WSL_PORTABLE_CSV=1` with Ubuntu WSL:
 ```sh
 cargo test --locked -p astra-vm --test portable_csv_table_cli
 ```
+
+The CSV output cap is independent of the 65,536-item input cap of
+`text_data.utf8_from_bytes`. A valid serialized CSV vector can exceed that
+decoder limit, even when the unquoted source fits. Keep the CSV output as
+bytes or use a consumer sized for the CSV output contract.

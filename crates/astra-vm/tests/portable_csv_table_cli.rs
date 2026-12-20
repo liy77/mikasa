@@ -178,3 +178,85 @@ fn standalone_csv_compiles_and_runs_without_a_host_or_toolchain() {
         assert_eq!(successful(output), vm);
     }
 }
+
+#[test]
+fn standalone_csv_output_can_exceed_the_public_text_decoder_limit() {
+    let scratch = Scratch::new();
+    let source = scratch.source();
+    let exact = "\u{00e9}".repeat(32_766);
+    let over = format!("{exact}a");
+    for (text, size) in [(&exact, 65_536), (&over, 65_537)] {
+        let encoded = reference::stringify(&reference::parse(text).unwrap()).unwrap();
+        assert_eq!(encoded.len(), size);
+        assert_eq!(encoded, format!("\"{text}\"\r\n"));
+    }
+    fs::write(
+        &source,
+        format!(
+            r#"
+import("portable_csv_table.mika")
+import {{ utf8_from_bytes }} from text_data
+
+func void show_encoded(encoded: Vec<int>) {{
+    size = encoded.len()
+    println("{{}} {{}} {{}} {{}} {{}} {{}} {{}} {{}}", size, encoded[0], encoded[1], encoded[2], encoded[size - 4], encoded[size - 3], encoded[size - 2], encoded[size - 1])
+    match utf8_from_bytes(encoded) {{
+        Ok(decoded) => println("text {{}}", decoded.byte_len()),
+        Err(reason) => println("text error {{}}", reason),
+    }}
+}}
+
+func void show_table(table: &Vec<int>) {{
+    match portable_csv_stringify_table(table) {{
+        Ok(encoded) => {{ show_encoded(encoded) }},
+        Err(code) => {{ println("stringify error {{}}", code) }},
+    }}
+}}
+
+func void show(text: &str) {{
+    match portable_csv_parse_table(text) {{
+        Ok(table) => {{ show_table(&table) }},
+        Err(code) => {{ println("parse error {{}}", code) }},
+    }}
+}}
+
+func main() {{
+    show("{exact}")
+    show("{over}")
+}}
+"#
+        ),
+    )
+    .unwrap();
+    let astra = env!("CARGO_BIN_EXE_astra");
+    let vm = successful(
+        scratch
+            .command(astra)
+            .arg("run")
+            .arg(&source)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        vm,
+        b"65536 34 195 169 169 34 13 10\ntext 65536\n65537 34 195 169 97 34 13 10\ntext error text_data: byte vector exceeds 65536 items\n"
+    );
+    let exe = scratch.0.join("boundary.exe");
+    successful(
+        scratch
+            .command(astra)
+            .arg("native")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap(),
+    );
+    let magic = if cfg!(windows) {
+        b"MZ".as_slice()
+    } else {
+        b"\x7fELF".as_slice()
+    };
+    assert!(fs::read(&exe).unwrap().starts_with(magic));
+    assert_eq!(successful(scratch.command(exe).output().unwrap()), vm);
+}
