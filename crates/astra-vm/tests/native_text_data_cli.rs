@@ -256,6 +256,44 @@ func main() {
 }
 
 #[test]
+fn native_decoder_consumes_only_integer_vectors_and_never_leaks_partial_text() {
+    for (source, expected) in [
+        (
+            "import { utf8_from_bytes } from text_data\nfunc main() { mut b: Vec<int> = [65]; t = utf8_from_bytes(b).unwrap(); println(b.len()); println(t) }",
+            "moved",
+        ),
+        (
+            "import { utf8_from_bytes } from text_data\nfunc main() { mut b: Vec<bool> = [true]; t = utf8_from_bytes(b).unwrap(); println(t) }",
+            "vector",
+        ),
+    ] {
+        let project = Scratch::new(source);
+        let result = project.astra(&["native", "main.mika", "-o", "native.exe"]);
+        assert!(!result.status.success() && !project.0.join("native.exe").exists(), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected), "{result:?}");
+    }
+    let project = Scratch::new(
+        r#"
+import { utf8_from_bytes } from text_data
+func main() {
+    mut bytes: Vec<int> = [65, 226, 130]
+    text = utf8_from_bytes(bytes).unwrap()
+    println(text)
+}
+"#,
+    );
+    let result = project.native();
+    assert!(
+        !result.status.success() && result.stdout.is_empty(),
+        "{result:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("text_data: invalid UTF-8 at byte 1"),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports() {
     for (source, diagnostic) in [
         (
