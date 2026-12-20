@@ -18,7 +18,9 @@ mod x64;
 #[cfg(all(test, windows, target_arch = "x86_64"))]
 mod win_stdio_tests;
 
-use crate::native_contract::{NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK};
+use crate::native_contract::{
+    NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
+};
 use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use mikasa_syntax::program::{Param, Program};
@@ -675,7 +677,7 @@ impl<'ast> Compiler<'ast> {
                         )?;
                         return Ok(if pack { Ty::Int } else { Ty::Str });
                     }
-                    "<native text from bytes>" => {
+                    NATIVE_TEXT_FROM_BYTES => {
                         let entry = self.rt.string_from_bytes(&mut self.code);
                         return self.call_fn(name, entry, 1, Ty::Str, args, |_, _| Ty::VecInt);
                     }
