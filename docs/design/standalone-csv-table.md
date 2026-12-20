@@ -1,7 +1,7 @@
 # Standalone CSV byte tables
 
 `std/portable_csv_table.mika` implements bounded CSV parse, validation,
-cell lookup, replacement and serialization as pure Mikasa functions.
+cell lookup, replacement, row append/removal and serialization as pure Mikasa functions.
 Copy it next to the application and use `import("portable_csv_table.mika")`.
 This profile needs no file or network grants or host broker. Select
 `astra native --target windows-x86_64 main.mika -o app.exe` or the
@@ -28,6 +28,13 @@ module, named imports and hosted profiles are unchanged.
   text into bytes, see `portable_utf8_to_bytes` in `std/portable_data.mika`.
   Replacement takes bytes because standalone native functions do not yet
   mix vector-borrow and scalar-reference parameters.
+- `portable_csv_single_cell_row(bytes)` builds one record from a UTF-8
+  byte vector. An empty vector creates one empty cell, not a missing row.
+- `portable_csv_append_table_row(table, row)` adds one record. The second
+  vector must contain exactly one well-formed record, including markers;
+  zero records and multiple records are rejected. It does not mutate inputs.
+- `portable_csv_remove_table_row(table, row)` removes a zero-based record
+  and returns a new table. Missing rows yield -2.
 - `portable_csv_stringify_table(table)` returns owned UTF-8 bytes,
   quotes every field, doubles quote bytes, preserves embedded LF/CRLF,
   and emits CRLF after every record, including the final one.

@@ -211,3 +211,55 @@ func Result<Vec<int>,int> portable_csv_stringify_table(table: &Vec<int>) {
     }
     return Ok(result)
 }
+
+// Build exactly one record containing one cell from a raw UTF-8 byte vector.
+// [] is a valid empty cell and produces [-1, -2].
+func Result<Vec<int>,int> portable_csv_single_cell_row(cell: &Vec<int>) {
+    size = cell.len()
+    if size > 262144 { return Err(-1) }
+    mut result: Vec<int> = []
+    for i in 0..size {
+        byte = cell[i]
+        if byte < 0 || byte > 255 { return Err(-3) }
+        result.push(byte)
+    }
+    result.push(-1)
+    result.push(-2)
+    status = portable_csv_validate_table(&result)
+    if status < 0 { return Err(status) }
+    return Ok(result)
+}
+
+// row is a table containing exactly one record. It can have any number of
+// fields within the standard cap, but zero fields is not a record.
+func Result<Vec<int>,int> portable_csv_append_table_row(table: &Vec<int>, row: &Vec<int>) {
+    before = portable_csv_validate_table(table)
+    if before < 0 { return Err(before) }
+    add = portable_csv_validate_table(row)
+    if add < 0 { return Err(add) }
+    if add != 1 { return Err(-3) }
+    length = table.len()
+    extra = row.len()
+    if before == 4096 || length + extra > 282624 { return Err(-1) }
+    mut result: Vec<int> = []
+    for i in 0..length { result.push(table[i]) }
+    for i in 0..extra { result.push(row[i]) }
+    status = portable_csv_validate_table(&result)
+    if status < 0 { return Err(status) }
+    return Ok(result)
+}
+
+func Result<Vec<int>,int> portable_csv_remove_table_row(table: &Vec<int>, row: int) {
+    count = portable_csv_validate_table(table)
+    if count < 0 { return Err(count) }
+    if row < 0 || row >= count { return Err(-2) }
+    length = table.len()
+    mut record = 0
+    mut result: Vec<int> = []
+    for i in 0..length {
+        byte = table[i]
+        if record != row { result.push(byte) }
+        if byte == -2 { record += 1 }
+    }
+    return Ok(result)
+}

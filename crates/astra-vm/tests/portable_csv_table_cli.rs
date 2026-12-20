@@ -97,6 +97,12 @@ fn check(bytes: &[u8]) {
         lines.collect::<Vec<_>>(),
         [
             "missing -2",
+            "grown 3",
+            "left 2",
+            "last 0",
+            "missing row -2",
+            "empty row -3",
+            "still 2",
             "syntax 5",
             "utf8 -3",
             "empty 0",

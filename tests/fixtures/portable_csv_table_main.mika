@@ -36,9 +36,45 @@ func void csv_show_empty_cell(table: &Vec<int>) {
         Err(e) => { println("bad {}", e) },
     }
 }
+func void csv_after_delete(table: &Vec<int>) {
+    println("left {}", portable_csv_validate_table(table))
+    match portable_csv_table_cell(table, 1, 0) {
+        Ok(cell) => { println("last {}", cell.len()) },
+        Err(e) => { println("bad {}", e) },
+    }
+}
+func void csv_after_append(table: &Vec<int>) {
+    println("grown {}", portable_csv_validate_table(table))
+    match portable_csv_remove_table_row(table, 1) {
+        Ok(left) => { csv_after_delete(&left) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match portable_csv_remove_table_row(table, 3) {
+        Ok(_) => { println("bad missing row") },
+        Err(e) => { println("missing row {}", e) },
+    }
+}
+func void csv_append_blank(table: &Vec<int>, blank: &Vec<int>) {
+    match portable_csv_append_table_row(table, blank) {
+        Ok(grown) => { csv_after_append(&grown) },
+        Err(e) => { println("bad {}", e) },
+    }
+}
+func void csv_structural(table: &Vec<int>) {
+    empty: Vec<int> = []
+    match portable_csv_single_cell_row(&empty) {
+        Ok(blank) => { csv_append_blank(table, &blank) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match portable_csv_append_table_row(table, &empty) {
+        Ok(_) => { println("bad empty row") },
+        Err(e) => { println("empty row {}", e) },
+    }
+    println("still {}", portable_csv_validate_table(table))
+}
 func main() {
     match portable_csv_parse_table(&"id,note\r\né,\"old\nvalue\"\n") {
-        Ok(table) => { csv_show_table(&table) },
+        Ok(table) => { csv_show_table(&table); csv_structural(&table) },
         Err(e) => { println("bad {}", e) },
     }
     match portable_csv_parse_table(&"a,\"x\"z") {
