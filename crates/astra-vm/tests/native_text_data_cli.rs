@@ -182,10 +182,84 @@ func main() {
 }
 
 #[test]
+fn native_utf8_decode_preserves_bytes_errors_offsets_and_precedence() {
+    let project = Scratch::new(
+        r#"
+import { utf8_from_bytes, utf8_to_bytes, scalar_count } from text_data
+func decode_and_report(bytes: Vec<int>) {
+    match utf8_from_bytes(bytes) {
+        Ok(decoded) => {
+            n = scalar_count(&decoded).unwrap()
+            println("{} {}", n, decoded.byte_len())
+        },
+        Err(message) => println(message),
+    }
+}
+func main() {
+    valid: Vec<int> = [65, 0, 195, 169, 240, 159, 153, 130]
+    text = utf8_from_bytes(valid).unwrap()
+    copied = utf8_to_bytes(&text).unwrap()
+    println("{} {} {} {}", copied.len(), copied[1], copied[2], copied[7])
+    empty: Vec<int> = []
+    decode_and_report(empty)
+    truncated: Vec<int> = [65, 226, 130]
+    decode_and_report(truncated)
+    continuation: Vec<int> = [65, 130]
+    decode_and_report(continuation)
+    overlong_two: Vec<int> = [192, 175]
+    decode_and_report(overlong_two)
+    overlong_three: Vec<int> = [224, 128, 128]
+    decode_and_report(overlong_three)
+    surrogate: Vec<int> = [237, 160, 128]
+    decode_and_report(surrogate)
+    overlong_four: Vec<int> = [240, 143, 128, 128]
+    decode_and_report(overlong_four)
+    past_unicode: Vec<int> = [244, 144, 128, 128]
+    decode_and_report(past_unicode)
+    nonbyte: Vec<int> = [255, 256]
+    decode_and_report(nonbyte)
+    negative: Vec<int> = [65, -1]
+    decode_and_report(negative)
+    mut later: Vec<int> = []
+    for i in 0..12345 { later.push(65) }
+    later.push(240)
+    later.push(159)
+    decode_and_report(later)
+    mut at_cap: Vec<int> = []
+    for i in 0..65536 { at_cap.push(65) }
+    decode_and_report(at_cap)
+    mut too_large: Vec<int> = []
+    for i in 0..65537 { too_large.push(-1) }
+    decode_and_report(too_large)
+}
+"#,
+    );
+    let expected = concat!(
+        "8 0 195 130\n0 0\n",
+        "text_data: invalid UTF-8 at byte 1\n",
+        "text_data: invalid UTF-8 at byte 1\n",
+        "text_data: invalid UTF-8 at byte 0\n",
+        "text_data: invalid UTF-8 at byte 0\n",
+        "text_data: invalid UTF-8 at byte 0\n",
+        "text_data: invalid UTF-8 at byte 0\n",
+        "text_data: invalid UTF-8 at byte 0\n",
+        "text_data: byte must be in 0..=255\n",
+        "text_data: byte must be in 0..=255\n",
+        "text_data: invalid UTF-8 at byte 12345\n",
+        "65536 65536\n",
+        "text_data: byte vector exceeds 65536 items\n",
+    );
+    assert_eq!(stdout(project.astra(&["run", "main.mika"])), expected);
+    assert_eq!(stdout(project.native()), expected);
+    #[cfg(feature = "jit")]
+    assert_eq!(stdout(project.astra(&["jit", "main.mika"])), expected);
+}
+
+#[test]
 fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports() {
     for (source, diagnostic) in [
         (
-            "import { utf8_from_bytes } from text_data\nfunc main() {}",
+            "import { not_a_text_data_operation } from text_data\nfunc main() {}",
             "does not support",
         ),
         (

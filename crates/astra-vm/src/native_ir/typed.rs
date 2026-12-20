@@ -580,6 +580,13 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             ),
             ExprKind::Binary { op, lhs, rhs } => {
                 let lhs = self.expr(lhs)?;
+                if self.native_text && lhs.ty == T::Str && *op == BinOp::Add {
+                    let rhs = self.expect(rhs, T::Str, "native text concatenation")?;
+                    return Ok(Expr {
+                        ty: T::Str,
+                        kind: N::NativeText(vec![lhs, rhs]),
+                    });
+                }
                 if lhs.ty == T::JitFloat {
                     let ty = match op {
                         BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
@@ -716,13 +723,14 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     return Err("only static function calls are supported".into());
                 };
                 use crate::native_contract::{
-                    NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
+                    NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
                 };
                 if self.native_text {
                     let operation: Option<(&[Scalar], Scalar)> = match name.as_str() {
                         NATIVE_TEXT_PACK => Some((&[T::Str], T::Int)),
                         NATIVE_TEXT_UNPACK => Some((&[T::Int], T::Str)),
                         NATIVE_TEXT_SLICE => Some((&[T::Str, T::Int, T::Int], T::Str)),
+                        NATIVE_TEXT_FROM_BYTES => Some((&[T::VecInt], T::Str)),
                         _ => None,
                     };
                     if let Some((params, result)) = operation {

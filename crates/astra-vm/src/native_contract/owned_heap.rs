@@ -1567,6 +1567,26 @@ impl<'a> Lower<'a> {
                     if reserved(name) {
                         return Err(error(at, "reserved compiler vector operation"));
                     }
+                    if name == super::NATIVE_TEXT_FROM_BYTES {
+                        let [input] = args.as_mut_slice() else {
+                            return Err(error(at, "invalid private native byte conversion arity"));
+                        };
+                        let id = self.named_owner(input).ok_or_else(|| {
+                            error(
+                                at,
+                                "private native byte conversion needs a live vector owner",
+                            )
+                        })?;
+                        if self.owners[id].kind != Kind::Int {
+                            return Err(error(
+                                at,
+                                "private native byte conversion requires Vec<int>",
+                            ));
+                        }
+                        self.access(input, id, false)?;
+                        *input = self.place(input);
+                        return Ok(());
+                    }
                     if name == "drop" && args.len() == 1 {
                         if let Some(id) = self.named_owner(&args[0]) {
                             self.available(id, at)?;

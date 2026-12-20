@@ -104,3 +104,62 @@ func Result<Vec<int>,str> stable_unique_ints(input: Vec<int>) {
     }
     return Ok(output)
 }
+
+// Reject non-bytes across the whole input before checking UTF-8: the Rust
+// implementation first constructs its Vec<u8>, then validates the string.
+func Result<str,str> utf8_from_bytes(input: Vec<int>) {
+    size = input.len()
+    if size > 65536 { return Err("text_data: byte vector exceeds 65536 items") }
+    for i in 0..size {
+        byte = input[i]
+        if byte < 0 || byte > 255 { return Err("text_data: byte must be in 0..=255") }
+    }
+    mut offset = 0
+    while offset < size {
+        lead = input[offset]
+        mut width = 1
+        if lead >= 128 {
+            if lead < 194 || lead > 244 { break }
+            width = 2
+            if lead >= 224 { width = 3 }
+            if lead >= 240 { width = 4 }
+            if width > size - offset { break }
+            second = input[offset + 1]
+            if second < 128 || second > 191 { break }
+            if (lead == 224 && second < 160) || (lead == 237 && second > 159) { break }
+            if (lead == 240 && second < 144) || (lead == 244 && second > 143) { break }
+            if width >= 3 {
+                third = input[offset + 2]
+                if third < 128 || third > 191 { break }
+            }
+            if width == 4 {
+                fourth = input[offset + 3]
+                if fourth < 128 || fourth > 191 { break }
+            }
+        }
+        offset += width
+    }
+    if offset < size {
+        mut divisor = 1
+        while offset / divisor >= 10 { divisor *= 10 }
+        mut message = "text_data: invalid UTF-8 at byte "
+        while divisor > 0 {
+            digit = (offset / divisor) % 10
+            mut text = "0"
+            if digit == 1 { text = "1" }
+            if digit == 2 { text = "2" }
+            if digit == 3 { text = "3" }
+            if digit == 4 { text = "4" }
+            if digit == 5 { text = "5" }
+            if digit == 6 { text = "6" }
+            if digit == 7 { text = "7" }
+            if digit == 8 { text = "8" }
+            if digit == 9 { text = "9" }
+            message = message + text
+            divisor /= 10
+        }
+        return Err(message)
+    }
+    // Replaced by the bundled-source loader with a sealed, checked copy.
+    return Ok("")
+}

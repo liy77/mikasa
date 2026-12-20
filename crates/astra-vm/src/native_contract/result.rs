@@ -85,7 +85,11 @@ fn pair(t: Option<&Type>, span: Span, native_text: bool) -> Check<Option<Pair>> 
     Ok(Some(Pair {
         ok,
         err: if matches!(b, "str" | "String") {
-            Lane::LiteralText
+            if native_text {
+                Lane::NativeText
+            } else {
+                Lane::LiteralText
+            }
         } else {
             scalar(b)?
         },
@@ -504,7 +508,7 @@ impl Lower<'_> {
         let Some(p) = self.value(&mut value) else {
             return Ok(());
         };
-        if p.err != Lane::LiteralText {
+        if !matches!(p.err, Lane::LiteralText | Lane::NativeText) {
             return Ok(());
         }
         let at = e.span;

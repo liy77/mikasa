@@ -1,6 +1,6 @@
 //! Resolve the exact standalone native text_data source surface.
 //! Never replace a reserved import with a same-named project definition.
-use crate::native_contract::NATIVE_TEXT_SLICE;
+use crate::native_contract::{NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_SLICE};
 use mikasa_syntax::{
     expr::{Expr, ExprKind, Literal, Stmt, StrPart},
     program::{parse_program, ImportKind, Item, Program},
@@ -8,11 +8,12 @@ use mikasa_syntax::{
 use std::collections::HashSet;
 
 const SOURCE: &str = include_str!("../../../../std/text_data_native.mika");
-const EXPORTS: [&str; 4] = [
+const EXPORTS: [&str; 5] = [
     "scalar_count",
     "utf8_to_bytes",
     "stable_unique_ints",
     "scalar_slice",
+    "utf8_from_bytes",
 ];
 
 fn is_text_data(item: &Item) -> bool {
@@ -70,8 +71,22 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
         ));
     }
     let slice = selected.contains("scalar_slice");
+    let decode = selected.contains("utf8_from_bytes");
     if slice {
-        seal_slice(&mut source)?;
+        seal(
+            &mut source,
+            "scalar_slice",
+            NATIVE_TEXT_SLICE,
+            &["input", "first", "after"],
+        )?;
+    }
+    if decode {
+        seal(
+            &mut source,
+            "utf8_from_bytes",
+            NATIVE_TEXT_FROM_BYTES,
+            &["input"],
+        )?;
     }
     program.items.retain(|item| !is_text_data(item));
     program.items.extend(
@@ -80,15 +95,20 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
             .into_iter()
             .filter(|item| matches!(item, Item::Function { name, .. } if selected.contains(name))),
     );
-    Ok(slice)
+    Ok(slice || decode)
 }
 
-fn seal_slice(source: &mut Program) -> Result<(), String> {
-    let err = || "invalid trusted text_data scalar_slice binding".to_owned();
+fn seal(
+    source: &mut Program,
+    export: &str,
+    intrinsic: &str,
+    parameters: &[&str],
+) -> Result<(), String> {
+    let err = || format!("invalid trusted text_data {export} binding");
     let item = source
         .items
         .iter_mut()
-        .find(|item| matches!(item, Item::Function { name, .. } if name == "scalar_slice"))
+        .find(|item| matches!(item, Item::Function { name, .. } if name == export))
         .ok_or_else(err)?;
     let Item::Function { body, .. } = item else {
         unreachable!()
@@ -122,8 +142,8 @@ fn seal_slice(source: &mut Program) -> Result<(), String> {
     let name = |ident: &str| Expr::new(ExprKind::Ident(ident.to_owned()), at);
     *placeholder = Expr::new(
         ExprKind::Call {
-            callee: Box::new(name(NATIVE_TEXT_SLICE)),
-            args: ["input", "first", "after"].into_iter().map(name).collect(),
+            callee: Box::new(name(intrinsic)),
+            args: parameters.iter().map(|param| name(param)).collect(),
             turbofish: None,
         },
         at,
