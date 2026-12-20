@@ -74,3 +74,48 @@ APIs or the freestanding emitter.
 
 Test `cargo test -p astra-vm --test hosted_native_csv_cli`. Set
 `MIKASA_TEST_WSL_HOSTED_CSV=1` on Windows to exercise the WSL ELF.
+
+## Bounded CSV tables
+
+`astra native-hosted-csv tests/fixtures/hosted_csv_table.mika --trace`
+also accepts a closed profile with one named import from `csv_text`.
+It uses the same checked parser and writer as the VM and Rust route.
+The normal Windows target is a generated x86-64 PE; Linux uses a generated
+x86-64 ELF, also selectable on Windows with the explicit `--wsl` flag.
+The guest runs natively and never falls back to the VM or a transpiler.
+
+| Operation | Successful result |
+| --- | --- |
+| `parse(literal)` | Table, including an empty table for empty input. |
+| `row_count(table)`, `row_len(table, row)` | Number of records or cells. |
+| `cell(table, row, column)` | UTF-8 cell; empty text is not missing. |
+| `set_cell(table, row, column, literal)` | A new table with one cell replaced. |
+| `append_row(table, [literal, ...])` | A new table with a final row appended. Empty rows are rejected; use `[""]` for one empty field. |
+| `remove_row(table, row)` | A new table without the selected row. |
+| `stringify(table)` / `stringify([[literal, ...], ...])` | UTF-8 CSV with quoted fields, doubled quotes and CRLF record endings, including the last record. Existing LF or CRLF inside a cell is preserved. |
+
+Consume each operation directly with an exhaustive unguarded `match` on
+`Ok(value)` and `Err(code)`. Table values are immutable and scoped to
+their successful match arms. Row and column indexes are zero-based and
+may be guest-computed integers. The previous table remains unchanged
+when an edit succeeds or fails. A text result within its success arm can
+be consumed by the named imports `text_len(text)` (bytes),
+`text_byte_at(text, index)` (or -1), `text_matches(text, literal)`,
+and `write_text(text)` (exact bytes, no extra newline).
+
+Errors are -1 for provider failures, -2 for absent indexes, -3 for limits,
+-4 for an empty row, and `-100 - offset` for malformed CSV with a
+zero-based UTF-8 input byte offset. This profile admits at most 64 KiB of
+source, 16 operation sites and 65,527 bytes per returned text payload in
+addition to the provider's independent size, row and field caps.
+Trace reports `broker=csv-table`; the older single-cell fixture and
+`hosted_csv` imports remain compatible.
+
+The checked broker holds table snapshots and receives only fixed
+operation slots and the native guest's integer indexes; the guest has
+no paths, files, networking, general table allocation, arbitrary imports
+or native host operations. Its text is a bounded native byte view, not a
+general `String`; its match syntax is shared with ordinary `csv_text`,
+but table accessor and edit operations belong to this profile. The
+freestanding native emitter still does not provide the full buffered CSV
+API.

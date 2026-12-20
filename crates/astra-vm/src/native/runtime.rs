@@ -85,6 +85,9 @@ impl Runtime {
     }
 
     fn ensure_stream(&mut self, c: &mut Code, op: StreamOp) -> Result<&mut Stream, String> {
+        if !self.hosted_stream && matches!(op, StreamOp::WriteOutput) {
+            return Err("native_hosted_write_output requires a closed hosted adapter".into());
+        }
         if self.hosted_stream && !op.hosted_stdio() {
             return Err(format!(
                 "`{}` is not allowed in hosted stdin/stdout",

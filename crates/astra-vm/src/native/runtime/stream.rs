@@ -20,10 +20,11 @@ pub(crate) enum StreamOp {
     Move,
     Write,
     Exit,
+    WriteOutput,
 }
 
 impl StreamOp {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Argc,
         Self::ArgLoad,
         Self::OpenArg,
@@ -33,6 +34,7 @@ impl StreamOp {
         Self::Move,
         Self::Write,
         Self::Exit,
+        Self::WriteOutput,
     ];
     pub(crate) const CAPACITY: u32 = 1 << 20;
 
@@ -47,6 +49,7 @@ impl StreamOp {
             "native_byte_set" => Self::ByteSet,
             "native_move" => Self::Move,
             "native_write" => Self::Write,
+            "native_hosted_write_output" => Self::WriteOutput,
             "native_exit" => Self::Exit,
             _ => return None,
         })
@@ -55,7 +58,13 @@ impl StreamOp {
     pub(super) fn hosted_stdio(self) -> bool {
         matches!(
             self,
-            Self::Read | Self::ByteGet | Self::ByteSet | Self::Move | Self::Write | Self::Exit
+            Self::Read
+                | Self::ByteGet
+                | Self::ByteSet
+                | Self::Move
+                | Self::Write
+                | Self::WriteOutput
+                | Self::Exit
         )
     }
 
@@ -69,6 +78,7 @@ impl StreamOp {
             Self::ByteSet => "native_byte_set",
             Self::Move => "native_move",
             Self::Write => "native_write",
+            Self::WriteOutput => "native_hosted_write_output",
             Self::Exit => "native_exit",
         }
     }
@@ -77,7 +87,7 @@ impl StreamOp {
         match self {
             Self::Argc => 0,
             Self::OpenArg | Self::ByteGet | Self::Exit => 1,
-            Self::Read | Self::ByteSet | Self::Write => 2,
+            Self::Read | Self::ByteSet | Self::Write | Self::WriteOutput => 2,
             Self::ArgLoad | Self::Move => 3,
         }
     }
@@ -88,7 +98,12 @@ impl StreamOp {
             Self::Argc | Self::ArgLoad => &[Env],
             Self::OpenArg => &[Fs, Env],
             Self::Exit => &[Process],
-            Self::Read | Self::ByteGet | Self::ByteSet | Self::Move | Self::Write => &[Io],
+            Self::Read
+            | Self::ByteGet
+            | Self::ByteSet
+            | Self::Move
+            | Self::Write
+            | Self::WriteOutput => &[Io],
         }
     }
 
@@ -226,10 +241,15 @@ impl Stream {
                     c.emit(&[0x31, 0xc0]); // Unit
                 }
                 StreamOp::Move => self.emit_move(c),
-                StreamOp::Write => {
+                StreamOp::Write | StreamOp::WriteOutput => {
                     self.base(c);
                     self.range(c);
-                    c.emit(&[0xbf, 1, 0, 0, 0, 0x48, 0x83, 0xec, 8]); // stdout; align RSP
+                    let fd = if matches!(op, StreamOp::WriteOutput) {
+                        2
+                    } else {
+                        1
+                    };
+                    c.emit(&[0xbf, fd, 0, 0, 0, 0x48, 0x83, 0xec, 8]); // fixed channel; align RSP
                     c.call(rt.write);
                     c.emit(&[0x48, 0x83, 0xc4, 8, 0x31, 0xc0]); // Unit
                 }

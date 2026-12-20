@@ -785,7 +785,15 @@ fn csv_cell(text: &str, row: usize, column: usize) -> std::result::Result<Vec<u8
 
 pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
     let target = select_target(wsl)?;
-    let prepared = prepare(&read_source_text(source)?, Profile::Csv, target)?;
+    let text = read_source_text(source)?;
+    let mut tokens = Tokenizer::source_tokens_with_error(&text).0;
+    let imported = tokens
+        .find(|(token, _)| token.kind == TokenKind::From)
+        .and_then(|_| tokens.find(|(token, _)| !matches!(token.kind, TokenKind::Whitespace)));
+    if imported.is_some_and(|(token, _)| token.value.trim_matches(['\'', '"']) == "csv_text") {
+        return crate::hosted_json::run_csv_source(&text, target, wsl, trace);
+    }
+    let prepared = prepare(&text, Profile::Csv, target)?;
     let Query::Csv { text, row, column } = prepared.query else {
         return Err(shape());
     };

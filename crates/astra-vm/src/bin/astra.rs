@@ -1,10 +1,10 @@
 //! Astra CLI: tree-walking interpreter for Mikasa.
 //!
-//! * `astra run <file>` — runs instantly (node/python style): interprets a
+//! * `astra run <file>` â€” runs instantly (node/python style): interprets a
 //!   `.crs` directly (no compilation step), merges local `.crs` imports,
 //!   or executes a `.loy`. Imported Rust (`.rs`) runs via embedded wasm
 //!   (compiled once + cached); non-exported `.rs` falls back to `cforge`.
-//! * `astra build <file.crs>` — compiles to a portable `.loy` artifact
+//! * `astra build <file.crs>` â€” compiles to a portable `.loy` artifact
 //!   (serialized AST + any imported `.rs` compiled to embedded wasm, so the
 //!   artifact runs on any `astra` without rustc).
 
@@ -200,9 +200,9 @@ enum Cmd {
         #[arg(long)]
         trace: bool,
     },
-    /// Select one literal CSV cell and process it in a native PE or ELF.
+    /// Parse, edit and serialize a bounded CSV table in a native PE or ELF.
     NativeHostedCsv {
-        /// Explicit .mika source with named imports from hosted_csv.
+        /// Explicit .mika source importing csv_text tables or legacy hosted_csv cells.
         file: PathBuf,
         /// Explicitly run the Linux ELF in Ubuntu WSL on Windows x64.
         #[arg(long)]
@@ -923,7 +923,7 @@ fn run(
         }
     }
 
-    // Wasm already embedded in a `.loy` — no rustc needed.
+    // Wasm already embedded in a `.loy` â€” no rustc needed.
     for m in &resolved.wasm_modules {
         if let Err(e) = interp.register_wasm_bytes(&m.names, &m.bytes) {
             terminal::error("astra", format_args!("embedded wasm failed to load: {e}"));
@@ -1048,7 +1048,7 @@ fn run_mui(file: &Path) -> ExitCode {
         let mut cmd = Command::new(&bin);
         cmd.env("ASTRA_MUI_PATH", &abs);
         // Dual-mode host: `gui` opens the window; bare `astra` without subcommand
-        // also enters GUI — prefer explicit `gui` when the binary looks like the
+        // also enters GUI â€” prefer explicit `gui` when the binary looks like the
         // dual-mode one (same name as us would recurse forever, so we skip self).
         if let Ok(self_exe) = std::env::current_exe() {
             if bin == self_exe {

@@ -1,0 +1,41 @@
+import { parse, stringify, set_cell, append_row, remove_row, row_count, row_len, cell, text_matches, write_text } from csv_text
+func main() {
+    match parse("name,note\r\né,\"old\nvalue\"\r\n") {
+        Ok(table) => {
+            match row_count(table) {
+                Ok(n) => {
+                    match row_len(table, n - 1) {
+                        Ok(width) => {
+                            match cell(table, n - 1, width - 1) {
+                                Ok(old) => { if !text_matches(old, "old\nvalue") { println("bad input") } },
+                                Err(code) => { println("bad {}", code) },
+                            }
+                            match set_cell(table, n - 1, width - 1, "new\nvalue") {
+                                Ok(edited) => {
+                                    match append_row(edited, ["temp", "\"x,y\""]) {
+                                        Ok(extended) => {
+                                            match remove_row(extended, n) {
+                                                Ok(final_table) => {
+                                                    match stringify(final_table) {
+                                                        Ok(output) => { write_text(output) },
+                                                        Err(code) => { println("bad {}", code) },
+                                                    }
+                                                },
+                                                Err(code) => { println("bad {}", code) },
+                                            }
+                                        },
+                                        Err(code) => { println("bad {}", code) },
+                                    }
+                                },
+                                Err(code) => { println("bad {}", code) },
+                            }
+                        },
+                        Err(code) => { println("bad {}", code) },
+                    }
+                },
+                Err(code) => { println("bad {}", code) },
+            }
+        },
+        Err(code) => { println("bad {}", code) },
+    }
+}

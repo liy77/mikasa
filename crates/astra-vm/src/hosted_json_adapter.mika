@@ -25,6 +25,11 @@ func int __astra_hosted_request(slot: int, has_body: bool) {
     base = slot * 65536
     native_byte_set(base, slot)
     native_write(base, 1)
+    return __astra_hosted_response(slot, has_body)
+}
+
+func int __astra_hosted_response(slot: int, has_body: bool) {
+    base = slot * 65536
     __astra_hosted_exact(base, 9)
     code = native_byte_get(base)
     if code > 2 { native_exit(74) }
@@ -105,4 +110,43 @@ func bool __astra_hosted_json_key_matches(slot: int, key: int, text: &str) {
     offset = __astra_hosted_key_offset(slot, key)
     if offset < 0 { return false }
     return __astra_hosted_matches_at(offset + 4, __astra_hosted_u32(offset), text)
+}
+
+// Public callers cannot access either this protocol or the byte bank.
+func void __astra_hosted_i64(offset: int, number: int) {
+    mut value = number
+    mut index = 0
+    while index < 8 {
+        byte = value & 255
+        native_byte_set(offset + index, byte)
+        mut quotient = value / 256
+        if value < 0 && byte != 0 { quotient -= 1 }
+        value = quotient
+        index += 1
+    }
+}
+
+func int __astra_hosted_indexed_request(slot: int, has_body: bool, row: int, col: int) {
+    base = slot * 65536
+    native_byte_set(base, slot)
+    __astra_hosted_i64(base + 1, row)
+    __astra_hosted_i64(base + 9, col)
+    native_write(base, 17)
+    return __astra_hosted_response(slot, has_body)
+}
+
+func void __astra_hosted_write_text(slot: int) {
+    native_hosted_write_output(slot * 65536 + 9, __astra_hosted_payload(slot))
+}
+
+func int __astra_hosted_text_len(slot: int) {
+    return __astra_hosted_json_text_len(slot)
+}
+
+func int __astra_hosted_text_byte_at(slot: int, index: int) {
+    return __astra_hosted_json_text_byte_at(slot, index)
+}
+
+func bool __astra_hosted_text_matches(slot: int, text: &str) {
+    return __astra_hosted_json_text_matches(slot, text)
 }

@@ -139,3 +139,39 @@ fn csv_profile_refuses_file_grants_undeclared_operations_and_invalid_query_shape
         );
     }
 }
+
+fn check_tables(wsl: bool, target: &str) {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_astra"));
+    command.args([
+        "native-hosted-csv",
+        "tests/fixtures/hosted_csv_table.mika",
+        "--trace",
+    ]);
+    if wsl {
+        command.arg("--wsl");
+    }
+    command.current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let output = command.output().expect("invoke hosted CSV table CLI");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(
+        output.stdout,
+        "\"name\",\"note\"\r\n\"é\",\"new\nvalue\"\r\n".as_bytes()
+    );
+    assert!(stderr.contains(target), "{stderr}");
+    assert!(stderr.contains("broker=csv-table requests=8"), "{stderr}");
+}
+
+#[test]
+fn csv_table_edits_emit_exact_csv_bytes_on_native_targets() {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        check_tables(false, "target=linux-x86_64 execution=elf-child");
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        check_tables(false, "target=windows-x86_64 execution=pe-child");
+        if std::env::var_os("MIKASA_TEST_WSL_HOSTED_CSV").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            check_tables(true, "target=linux-x86_64 execution=elf-child");
+        }
+    }
+}

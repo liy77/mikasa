@@ -31,8 +31,8 @@ const PAYLOAD_LIMIT: usize = SLOT_BYTES - HEADER;
 const POINTER_LIMIT: usize = 4096;
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 const ADAPTER: &str = include_str!("hosted_json_adapter.mika");
-const PROFILE: &str = "hosted JSON expects one non-generic main, a hosted_json named import and straight-line operations";
-const PROTOCOL: &str = "hosted JSON child violated the broker protocol";
+const PROFILE: &str = "hosted data expects one non-generic main, one allowed named import and straight-line operations";
+const PROTOCOL: &str = "hosted data child violated the broker protocol";
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -51,6 +51,14 @@ enum Op {
     ObjectKeys,
     ArrayLen,
     Encode,
+    CsvParse,
+    CsvRows,
+    CsvColumns,
+    CsvCell,
+    CsvSet,
+    CsvAppend,
+    CsvRemove,
+    CsvStringify,
 }
 
 impl Op {
@@ -69,6 +77,14 @@ impl Op {
             "object_keys" => Some(Self::ObjectKeys),
             "array_len" => Some(Self::ArrayLen),
             "encode" => Some(Self::Encode),
+            "parse" => Some(Self::CsvParse),
+            "row_count" => Some(Self::CsvRows),
+            "row_len" => Some(Self::CsvColumns),
+            "cell" => Some(Self::CsvCell),
+            "set_cell" => Some(Self::CsvSet),
+            "append_row" => Some(Self::CsvAppend),
+            "remove_row" => Some(Self::CsvRemove),
+            "stringify" => Some(Self::CsvStringify),
             _ => None,
         }
     }
@@ -80,14 +96,41 @@ enum Handle {
     Float,
     Text,
     Keys,
+    Table,
 }
 
 impl Op {
+    fn csv(self) -> bool {
+        matches!(
+            self,
+            Self::CsvParse
+                | Self::CsvRows
+                | Self::CsvColumns
+                | Self::CsvCell
+                | Self::CsvSet
+                | Self::CsvAppend
+                | Self::CsvRemove
+                | Self::CsvStringify
+        )
+    }
+
+    fn indexed(self) -> bool {
+        matches!(
+            self,
+            Self::CsvColumns | Self::CsvCell | Self::CsvSet | Self::CsvRemove
+        )
+    }
+
     fn handle(self) -> Option<Handle> {
         match self {
             Self::Decode | Self::Lookup => Some(Handle::Document),
             Self::AsFloat => Some(Handle::Float),
-            Self::AsString | Self::Encode => Some(Handle::Text),
+            Self::AsString | Self::Encode | Self::CsvCell | Self::CsvStringify => {
+                Some(Handle::Text)
+            }
+            Self::CsvParse | Self::CsvSet | Self::CsvAppend | Self::CsvRemove => {
+                Some(Handle::Table)
+            }
             Self::ObjectKeys => Some(Handle::Keys),
             _ => None,
         }
@@ -99,6 +142,10 @@ const ACCESSORS: &[(&str, Handle, usize)] = &[
     ("json_text_len", Handle::Text, 0),
     ("json_text_byte_at", Handle::Text, 1),
     ("json_text_matches", Handle::Text, 1),
+    ("write_text", Handle::Text, 0),
+    ("text_len", Handle::Text, 0),
+    ("text_byte_at", Handle::Text, 1),
+    ("text_matches", Handle::Text, 1),
     ("json_key_count", Handle::Keys, 0),
     ("json_key_len", Handle::Keys, 1),
     ("json_key_byte_at", Handle::Keys, 2),
@@ -108,6 +155,11 @@ const ACCESSORS: &[(&str, Handle, usize)] = &[
 enum Input {
     Literal(String),
     Document(usize),
+    RowsLiteral(Vec<Vec<String>>),
+    Table {
+        parent: usize,
+        replacement: Vec<String>,
+    },
 }
 
 struct Request {
@@ -133,13 +185,13 @@ fn name_ok(name: &str) -> bool {
 
 fn literal(expr: &Expr) -> Result<String> {
     let ExprKind::Literal(Literal::Str(value)) = &expr.kind else {
-        return Err("hosted JSON arguments must be string literals".into());
+        return Err("hosted data arguments must be string literals".into());
     };
     let mut text = String::new();
     for part in &value.parts {
         match part {
             StrPart::Lit(fragment) => text.push_str(fragment),
-            StrPart::Expr(_) => return Err("hosted JSON literals must not interpolate".into()),
+            StrPart::Expr(_) => return Err("hosted data literals must not interpolate".into()),
         }
     }
     Ok(text)
@@ -155,14 +207,14 @@ struct Lower {
 impl Lower {
     fn handle(&self, expr: &Expr, expected: Handle) -> Result<usize> {
         let ExprKind::Ident(name) = &expr.kind else {
-            return Err("hosted JSON expects an opaque binding from a successful match".into());
+            return Err("hosted data expects an opaque binding from a successful match".into());
         };
         self.bindings
             .iter()
             .rev()
             .find(|(binding, ty, _)| name == binding && *ty == expected)
             .map(|(_, _, slot)| *slot)
-            .ok_or_else(|| "hosted JSON expects an opaque binding of the required type".into())
+            .ok_or_else(|| "hosted data expects an opaque binding of the required type".into())
     }
 
     fn scalar_name(&self, name: &str) -> bool {
@@ -220,17 +272,25 @@ impl Lower {
             turbofish: None,
         } = scrutinee.kind
         else {
-            return Err("hosted JSON match must directly call a named operation".into());
+            return Err("hosted data match must directly call a named operation".into());
         };
         let ExprKind::Ident(name) = callee.kind else {
             return Err(shape());
         };
         let op = Op::named(&name).ok_or_else(shape)?;
         if !self.allow.contains(&op) {
-            return Err("hosted JSON operation has no named import".into());
+            return Err("hosted data operation has no named import".into());
         }
         let expected_args = match op {
-            Op::Int | Op::Bool | Op::Kind | Op::Lookup => 2,
+            Op::Int
+            | Op::Bool
+            | Op::Kind
+            | Op::Lookup
+            | Op::CsvColumns
+            | Op::CsvAppend
+            | Op::CsvRemove => 2,
+            Op::CsvCell => 3,
+            Op::CsvSet => 4,
             _ => 1,
         };
         let expected_arms = if op == Op::Lookup { 3 } else { 2 };
@@ -239,15 +299,48 @@ impl Lower {
             || self.slots.len() == MAX_SLOTS
         {
             return Err(
-                "hosted JSON requires exact arguments, exhaustive patterns, and at most 16 calls"
+                "hosted data requires exact arguments, exhaustive patterns, and at most 16 calls"
                     .into(),
             );
         }
         let input = match op {
-            Op::Int | Op::Bool | Op::Kind | Op::Decode => Input::Literal(literal(&args[0])?),
+            Op::Int | Op::Bool | Op::Kind | Op::Decode | Op::CsvParse => {
+                Input::Literal(literal(&args[0])?)
+            }
+            Op::CsvStringify if matches!(args[0].kind, ExprKind::Array(_)) => {
+                fn row(expr: &Expr) -> Result<Vec<String>> {
+                    let ExprKind::Array(fields) = &expr.kind else {
+                        return Err(shape());
+                    };
+                    fields.iter().map(literal).collect()
+                }
+                let ExprKind::Array(rows) = &args[0].kind else {
+                    unreachable!()
+                };
+                Input::RowsLiteral(rows.iter().map(row).collect::<Result<_>>()?)
+            }
+            op if op.csv() => {
+                let parent = self.handle(&args[0], Handle::Table)?;
+                let replacement = match op {
+                    Op::CsvSet => vec![literal(&args[3])?],
+                    Op::CsvAppend => match &args[1].kind {
+                        ExprKind::Array(fields) => {
+                            fields.iter().map(literal).collect::<Result<_>>()?
+                        }
+                        _ => {
+                            return Err("CSV append_row expects an array of string literals".into())
+                        }
+                    },
+                    _ => Vec::new(),
+                };
+                Input::Table {
+                    parent,
+                    replacement,
+                }
+            }
             _ => Input::Document(self.handle(&args[0], Handle::Document)?),
         };
-        let pointer = if expected_args == 2 {
+        let pointer = if !op.csv() && expected_args == 2 {
             literal(&args[1])?
         } else {
             String::new()
@@ -335,20 +428,30 @@ impl Lower {
                 span,
             ));
         }
-        let request = helper(
-            "__astra_hosted_request",
-            vec![
-                integer(slot as i64, span),
-                Expr::new(
-                    ExprKind::Literal(Literal::Bool(matches!(
-                        op.handle(),
-                        Some(Handle::Text | Handle::Keys)
-                    ))),
-                    span,
-                ),
-            ],
-            span,
-        );
+        let mut request_args = vec![
+            integer(slot as i64, span),
+            Expr::new(
+                ExprKind::Literal(Literal::Bool(matches!(
+                    op.handle(),
+                    Some(Handle::Text | Handle::Keys)
+                ))),
+                span,
+            ),
+        ];
+        let request = if op.indexed() {
+            let mut row = args[1].clone();
+            self.expr(&mut row)?;
+            let mut column = if matches!(op, Op::CsvCell | Op::CsvSet) {
+                args[2].clone()
+            } else {
+                integer(0, span)
+            };
+            self.expr(&mut column)?;
+            request_args.extend([row, column]);
+            helper("__astra_hosted_indexed_request", request_args, span)
+        } else {
+            helper("__astra_hosted_request", request_args, span)
+        };
         let payload = helper(
             "__astra_hosted_payload",
             vec![integer(slot as i64, span)],
@@ -419,7 +522,7 @@ impl Lower {
                 };
                 if Op::named(name).is_some() {
                     return Err(
-                        "hosted JSON operations must be consumed by an exhaustive Ok/Err match"
+                        "hosted data operations must be consumed by an exhaustive Ok/Err match"
                             .into(),
                     );
                 }
@@ -499,7 +602,7 @@ fn binding_stmt(name: String, ty: Type, value: Expr, span: Span) -> Stmt {
     }
 }
 
-fn prepare_for(text: &str, target: native::Target) -> Result<Prepared> {
+fn prepare_for(text: &str, target: native::Target, csv: bool) -> Result<Prepared> {
     let (tokens, lexical_error) = Tokenizer::source_tokens_with_error(text);
     if lexical_error.is_some() || mikasa_syntax::ext::source_is_mui(text) {
         return Err(shape());
@@ -561,7 +664,7 @@ fn prepare_for(text: &str, target: native::Target) -> Result<Prepared> {
     else {
         return Err(shape());
     };
-    if path.trim_matches(['\'', '"']) != "hosted_json"
+    if path.trim_matches(['\'', '"']) != if csv { "csv_text" } else { "hosted_json" }
         || name != "main"
         || !params.is_empty()
         || !matches!(return_type, None | Some(Type::Unit))
@@ -577,13 +680,21 @@ fn prepare_for(text: &str, target: native::Target) -> Result<Prepared> {
     };
     for name in names {
         if let Some(op) = Op::named(name) {
-            if lower.allow.contains(&op) {
+            if lower.allow.contains(&op) || op.csv() != csv {
                 return Err(shape());
             }
             lower.allow.push(op);
         } else if ACCESSORS
             .iter()
             .any(|(accessor, _, _)| *accessor == name.as_str())
+            && (if csv {
+                matches!(
+                    name.as_str(),
+                    "write_text" | "text_len" | "text_byte_at" | "text_matches"
+                )
+            } else {
+                name.starts_with("json_")
+            })
             && !lower.accessors.contains(name)
         {
             lower.accessors.push(name.clone());
@@ -623,6 +734,7 @@ fn error_code(error: &str) -> i64 {
 enum Reply {
     Scalar(i64),
     Document(json::JsonDocument),
+    Table(Vec<Vec<String>>),
     Missing,
     Bytes(Vec<u8>),
 }
@@ -643,6 +755,7 @@ fn read_json(
     };
     let doc = match &request.input {
         Input::Literal(text) => json::decode(text).map_err(checked)?,
+        Input::Table { .. } | Input::RowsLiteral(_) => return Err(-8),
         Input::Document(slot) => documents
             .get(*slot)
             .and_then(Option::as_ref)
@@ -681,6 +794,7 @@ fn read_json(
             }
             byte_payload(bytes)
         }
+        op if op.csv() => Err(-8),
         Op::Kind | Op::DocumentKind => match json::kind(&value).as_str() {
             "null" => Ok(Reply::Scalar(0)),
             "bool" => Ok(Reply::Scalar(1)),
@@ -691,12 +805,94 @@ fn read_json(
             "object" => Ok(Reply::Scalar(6)),
             _ => Err(-8),
         },
+        _ => Err(-8),
+    }
+}
+
+fn read_csv(
+    request: &Request,
+    tables: &[Option<Vec<Vec<String>>>; MAX_SLOTS],
+    row: i64,
+    col: i64,
+) -> std::result::Result<Reply, i64> {
+    use crate::stdlib_data::csv_text;
+    fn csv_error(error: &str) -> i64 {
+        if let Some(offset) = error.strip_prefix("csv_syntax:") {
+            return offset.parse::<i64>().map_or(-1, |offset| -100 - offset);
+        }
+        match error {
+            "csv_limit" => -3,
+            "csv_empty_row" => -4,
+            _ => -1,
+        }
+    }
+    fn payload(text: String) -> std::result::Result<Reply, i64> {
+        if text.len() > PAYLOAD_LIMIT {
+            return Err(-3);
+        }
+        Ok(Reply::Bytes(text.into_bytes()))
+    }
+    if request.op == Op::CsvParse {
+        let Input::Literal(text) = &request.input else {
+            return Err(-1);
+        };
+        return csv_text::parse(text)
+            .map(Reply::Table)
+            .map_err(|e| csv_error(&e));
+    }
+    if let (Op::CsvStringify, Input::RowsLiteral(rows)) = (request.op, &request.input) {
+        return payload(csv_text::stringify(rows).map_err(|e| csv_error(&e))?);
+    }
+    let Input::Table {
+        parent,
+        replacement,
+    } = &request.input
+    else {
+        return Err(-1);
+    };
+    let source = tables.get(*parent).and_then(Option::as_ref).ok_or(-1)?;
+    let row = usize::try_from(row).ok();
+    let col = usize::try_from(col).ok();
+    let find = |row: Option<usize>| row.and_then(|row| source.get(row)).ok_or(-2);
+    match request.op {
+        Op::CsvRows => Ok(Reply::Scalar(source.len() as i64)),
+        Op::CsvColumns => Ok(Reply::Scalar(find(row)?.len() as i64)),
+        Op::CsvCell => payload(
+            col.and_then(|col| find(row).ok()?.get(col))
+                .ok_or(-2)?
+                .clone(),
+        ),
+        Op::CsvStringify => payload(csv_text::stringify(source).map_err(|e| csv_error(&e))?),
+        Op::CsvSet | Op::CsvAppend | Op::CsvRemove => {
+            let mut table = source.clone();
+            match request.op {
+                Op::CsvSet => {
+                    let cell = row
+                        .and_then(|row| table.get_mut(row))
+                        .and_then(|row| col.and_then(|col| row.get_mut(col)))
+                        .ok_or(-2)?;
+                    cell.clone_from(replacement.first().ok_or(-1)?);
+                }
+                Op::CsvAppend => table.push(replacement.clone()),
+                Op::CsvRemove => {
+                    let row = row.filter(|row| *row < table.len()).ok_or(-2)?;
+                    table.remove(row);
+                }
+                _ => unreachable!(),
+            }
+            // The shared writer validates row/field/text limits before the
+            // copy becomes a visible table handle. Original stays immutable.
+            csv_text::stringify(&table).map_err(|e| csv_error(&e))?;
+            Ok(Reply::Table(table))
+        }
+        _ => Err(-1),
     }
 }
 
 fn broker(slots: Vec<Request>, mut incoming: impl Read, mut outgoing: impl Write) -> Result<usize> {
     let mut used = [false; MAX_SLOTS];
     let mut documents = std::array::from_fn(|_| None);
+    let mut tables = std::array::from_fn(|_| None);
     let mut requests = 0;
     let mut packet = [0; 1];
     loop {
@@ -719,7 +915,27 @@ fn broker(slots: Vec<Request>, mut incoming: impl Read, mut outgoing: impl Write
                 return Err(PROTOCOL.into());
             }
         }
-        let (status, value, bytes) = match read_json(request, &documents) {
+        let answer = if request.op.csv() {
+            let mut indexes = [0; 16];
+            if request.op.indexed() {
+                incoming.read_exact(&mut indexes).map_err(|_| PROTOCOL)?;
+            }
+            let row = i64::from_le_bytes(indexes[..8].try_into().unwrap());
+            let col = i64::from_le_bytes(indexes[8..].try_into().unwrap());
+            if let Input::Table { parent, .. } = &request.input {
+                if tables.get(*parent).and_then(Option::as_ref).is_none() {
+                    return Err(PROTOCOL.into());
+                }
+            }
+            read_csv(request, &tables, row, col)
+        } else {
+            read_json(request, &documents)
+        };
+        let (status, value, bytes) = match answer {
+            Ok(Reply::Table(table)) => {
+                tables[slot] = Some(table);
+                (0, 0, None)
+            }
             Ok(Reply::Document(doc)) => {
                 documents[slot] = Some(doc);
                 (0, 0, None)
@@ -841,6 +1057,7 @@ fn execute(prepared: Prepared, target: native::Target, wsl: bool, trace: bool) -
     let stdin = child.stdin.take().ok_or(PROTOCOL)?;
     let stdout = child.stdout.take().ok_or(PROTOCOL)?;
     let stderr = child.stderr.take().ok_or(PROTOCOL)?;
+    let csv = prepared.slots.iter().any(|slot| slot.op.csv());
     let typed = prepared
         .slots
         .iter()
@@ -894,8 +1111,12 @@ fn execute(prepared: Prepared, target: native::Target, wsl: bool, trace: bool) -
             native::Target::LinuxX64 => "target=linux-x86_64 execution=elf-child",
             native::Target::WindowsX64 => "target=windows-x86_64 execution=pe-child",
         };
-        let broker = if typed { "json-typed" } else { "json-scalar" };
-        eprintln!("astra native-hosted-json: {route} broker={broker} requests={requests}");
+        if csv {
+            eprintln!("astra native-hosted-csv: {route} broker=csv-table requests={requests}");
+        } else {
+            let broker = if typed { "json-typed" } else { "json-scalar" };
+            eprintln!("astra native-hosted-json: {route} broker={broker} requests={requests}");
+        }
     }
     io::stdout()
         .write_all(&bytes)
@@ -930,7 +1151,16 @@ pub fn run(path: &Path, wsl: bool, trace: bool) -> Result<()> {
     if source.len() as u64 > INPUT_LIMIT {
         return Err("hosted JSON source exceeds 64 KiB".into());
     }
-    execute(prepare_for(&source, target)?, target, wsl, trace)
+    execute(prepare_for(&source, target, false)?, target, wsl, trace)
+}
+
+pub(crate) fn run_csv_source(
+    source: &str,
+    target: native::Target,
+    wsl: bool,
+    trace: bool,
+) -> Result<()> {
+    execute(prepare_for(source, target, true)?, target, wsl, trace)
 }
 
 #[cfg(test)]
@@ -938,7 +1168,7 @@ mod tests {
     use super::*;
 
     fn prepare(text: &str) -> Result<Prepared> {
-        prepare_for(text, native::Target::LinuxX64)
+        prepare_for(text, native::Target::LinuxX64, false)
     }
 
     fn project(body: &str) -> String {
@@ -963,7 +1193,7 @@ mod tests {
             (native::Target::LinuxX64, b"\x7fELF".as_slice()),
             (native::Target::WindowsX64, b"MZ".as_slice()),
         ] {
-            let built = prepare_for(source, target).unwrap();
+            let built = prepare_for(source, target, false).unwrap();
             assert!(built.image.starts_with(magic));
             assert_eq!(built.slots.len(), 14);
             assert!(native::compile_owned(program::parse_program(source), target).is_err());
@@ -1066,5 +1296,69 @@ mod tests {
                 assert_eq!(wire.len(), HEADER * 2);
             }
         }
+    }
+
+    #[test]
+    fn csv_table_provider_preserves_originals_and_input_errors() {
+        let mut tables = std::array::from_fn(|_| None);
+        let request = |op, input| Request {
+            op,
+            input,
+            pointer: String::new(),
+        };
+        let parse = request(Op::CsvParse, Input::Literal(r#"a,"x"z"#.into()));
+        assert!(matches!(read_csv(&parse, &tables, 0, 0), Err(-105)));
+        let parse = request(Op::CsvParse, Input::Literal("a,b".into()));
+        let Ok(Reply::Table(original)) = read_csv(&parse, &tables, 0, 0) else {
+            panic!("expected table");
+        };
+        tables[0] = Some(original);
+        let edit = request(
+            Op::CsvSet,
+            Input::Table {
+                parent: 0,
+                replacement: vec!["x".into()],
+            },
+        );
+        let Ok(Reply::Table(changed)) = read_csv(&edit, &tables, 0, 1) else {
+            panic!("expected edit");
+        };
+        assert_eq!(changed[0], ["a", "x"]);
+        assert_eq!(tables[0].as_ref().unwrap()[0], ["a", "b"]);
+        assert!(matches!(read_csv(&edit, &tables, 0, i64::MAX), Err(-2)));
+        assert!(matches!(read_csv(&edit, &tables, i64::MIN, 0), Err(-2)));
+        let empty = request(Op::CsvStringify, Input::RowsLiteral(vec![vec![]]));
+        assert!(matches!(read_csv(&empty, &tables, 0, 0), Err(-4)));
+        let empty = request(Op::CsvStringify, Input::RowsLiteral(vec![]));
+        assert!(
+            matches!(read_csv(&empty, &tables, 0, 0), Ok(Reply::Bytes(bytes)) if bytes.is_empty())
+        );
+    }
+
+    #[test]
+    fn csv_profile_refuses_forged_handles_and_native_output_calls() {
+        let target = native::Target::LinuxX64;
+        let fixture = include_str!("../../../tests/fixtures/hosted_csv_table.mika");
+        for (target, header) in [
+            (target, b"\x7fELF".as_slice()),
+            (native::Target::WindowsX64, b"MZ".as_slice()),
+        ] {
+            let prepared = prepare_for(fixture, target, true).unwrap();
+            assert!(prepared.image.starts_with(header));
+            assert_eq!(prepared.slots.len(), 8);
+        }
+        assert!(prepare_for(fixture, target, false).is_err());
+        for source in [
+            r#"import { stringify } from csv_text
+func main() { match stringify(0) { Ok(_) => {}, Err(_) => {} } }"#,
+            r#"import { parse, write_text } from csv_text
+func main() { match parse("x") { Ok(table) => { write_text(table) }, Err(_) => {} } }"#,
+            r#"import { parse } from csv_text
+func main() { native_hosted_write_output(0, 0) }"#,
+        ] {
+            assert!(prepare_for(source, target, true).is_err(), "{source}");
+        }
+        let source = program::parse_program("func main() { native_hosted_write_output(0, 0) }");
+        assert!(native::compile_owned(source, target).is_err());
     }
 }
