@@ -18,7 +18,7 @@ fn error(e: io::Error) -> u8 {
     ReadError::from(e) as u8
 }
 
-fn valid_component(name: &OsStr) -> bool {
+pub(super) fn valid_component(name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;
     };
@@ -56,7 +56,7 @@ fn valid_windows_component(name: &str) -> bool {
     true
 }
 
-fn valid_absolute(path: &Path, writing: bool) -> bool {
+pub(super) fn valid_absolute(path: &Path, writing: bool) -> bool {
     let Some(spelling) = path.to_str() else {
         return false;
     };
@@ -173,11 +173,11 @@ impl Write for JsonBytes {
     }
 }
 
-pub(super) fn list(dir: &Path, limit: usize) -> Result<Vec<u8>> {
+fn names(dir: &Path, limit: usize) -> Result<Vec<String>> {
     let anchor = Anchor::open(dir)?;
     let mut names = Vec::new();
     let mut total = 0;
-    for entry in fs::read_dir(anchor.path).map_err(error)? {
+    for entry in fs::read_dir(&anchor.path).map_err(error)? {
         if names.len() == limit {
             return Err(LIMIT);
         }
@@ -188,14 +188,44 @@ pub(super) fn list(dir: &Path, limit: usize) -> Result<Vec<u8>> {
             .map_err(|_| UTF8)?;
         total += name.len();
         if total > MAX_BYTES as usize {
-            return Err(LIMIT);
+            return Err(6);
         }
         names.push(name);
     }
     names.sort_unstable();
+    Ok(names)
+}
+
+pub(super) fn list(dir: &Path, limit: usize) -> Result<Vec<u8>> {
+    let names = names(dir, limit).map_err(|error| if error == 6 { LIMIT } else { error })?;
     let mut json = JsonBytes(Vec::new());
     serde_json::to_writer(&mut json, &names).map_err(|_| LIMIT)?;
     Ok(json.0)
+}
+
+pub(super) fn list_table(dir: &Path, limit: usize) -> Result<Vec<u8>> {
+    let names = names(dir, limit)?;
+    let mut packet = (names.len() as u32).to_le_bytes().to_vec();
+    for name in names {
+        if packet.len() + 4 + name.len() > MAX_BYTES as usize {
+            return Err(6);
+        }
+        packet.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        packet.extend_from_slice(name.as_bytes());
+    }
+    Ok(packet)
+}
+
+pub(super) fn read(path: &Path, limit: i64) -> Result<Vec<u8>> {
+    if !valid_absolute(path, true) {
+        return Err(BAD_PATH);
+    }
+    let name = path
+        .file_name()
+        .filter(|name| valid_component(name))
+        .ok_or(BAD_PATH)?;
+    let parent = Anchor::open(path.parent().ok_or(BAD_PATH)?)?;
+    super::bounded_payload(&parent.path.join(name), limit).map_err(|error| error as u8)
 }
 
 fn check_destination(path: &Path) -> Result<()> {

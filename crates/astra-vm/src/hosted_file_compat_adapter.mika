@@ -1,0 +1,30 @@
+// Internal operations for closed ordinary fs source projections.
+func void __astra_fs_end(line: int) {
+    if line != 0 { println("") }
+}
+
+func void __astra_fs_print(line: int) {
+    native_write(5, __astra_file_size())
+    __astra_fs_end(line)
+}
+
+func int __astra_fs_word(base: int) {
+    return native_byte_get(base) + native_byte_get(base + 1) * 256 + native_byte_get(base + 2) * 65536 + native_byte_get(base + 3) * 16777216
+}
+
+func void __astra_fs_name(index: int, line: int) {
+    end = 5 + __astra_file_size()
+    if end < 9 || index >= __astra_fs_word(5) { native_exit(74) }
+    mut offset = 9
+    mut entry = 0
+    while entry <= index {
+        if offset + 4 > end { native_exit(74) }
+        size = __astra_fs_word(offset)
+        offset += 4
+        if offset + size > end { native_exit(74) }
+        if entry == index { native_write(offset, size) }
+        offset += size
+        entry += 1
+    }
+    __astra_fs_end(line)
+}

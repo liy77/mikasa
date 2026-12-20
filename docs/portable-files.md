@@ -106,3 +106,43 @@ the guest is native PE by default; explicit `--wsl` runs Linux ELF in WSL,
 but the broker accesses the **Windows** grant. Linux x86-64 runs ELF.
 Errors use the signed hosted-file codes: `-1` missing path, `-2` invalid
 path/type, `-3` limit, `-4` invalid UTF-8, `-5` I/O error.
+
+### Same-source ordinary fs spelling in hosted AOT
+
+The existing `native-hosted-file`, `native-hosted-list`, and
+`native-hosted-write` commands also accept one ordinary named `fs` import
+and one exhaustive match in `main`, respectively:
+
+| Import | Closed use in the hosted profile |
+| --- | --- |
+| `read_text_bounded` | Literal leaf plus byte limit of 0–65536; print the successful String |
+| `list_sorted` | Literal leaf plus entry limit of 0–4096; print a successful Vec entry at a literal index |
+| `write_text_atomic` | Literal leaf plus literal UTF-8 content; ignore the successful unit value |
+
+```mikasa
+import { read_text_bounded } from fs
+func main() {
+    match read_text_bounded("notes.txt", 4096) {
+        Ok(text) => println(text),
+        Err(code) => println(code),
+    }
+}
+```
+
+```sh
+astra native-hosted-file main.mika --allow-read /absolute/path/notes.txt --trace
+```
+
+The source path is exactly one filename component, not a path the native
+guest can resolve. Its spelling must match the basename of the separately
+granted absolute host path. A missing or wrong grant cannot be inferred from
+the source. Ordinary VM execution resolves the same leaf normally; for a
+comparison, run it from the directory containing that leaf. Hosted execution
+still uses the previous bounds, symlink restrictions and native PE/ELF route.
+The ordered listing is copied to a 64 KiB bounded internal table; an
+out-of-range projected index fails instead of printing a partial result.
+Supported arms print literal values, the whole read String, a single literal
+list entry per call, or a named error String, with `print` or `println`. Host
+I/O failures not distinguished by the broker return `io_error`. Dynamic paths,
+general Vec or String operations, multiple filesystem operations, standalone
+AOT and JIT are not supported by this spelling adapter.

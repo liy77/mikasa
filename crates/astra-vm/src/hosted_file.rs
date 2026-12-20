@@ -28,6 +28,8 @@ pub mod jit;
 
 #[path = "hosted_file_access.rs"]
 mod access;
+#[path = "hosted_file_compat.rs"]
+mod compat;
 
 const MAX_BYTES: i64 = 65_536;
 const SOURCE_LIMIT: u64 = 65_536;
@@ -432,9 +434,20 @@ impl Query {
 struct Prepared {
     image: Vec<u8>,
     query: Query,
+    logical: Option<String>,
 }
 
+#[cfg(feature = "jit")]
 fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)> {
+    let (program, query, _) = prepare_profile_ast(text, profile, false)?;
+    Ok((program, query))
+}
+
+fn prepare_profile_ast(
+    text: &str,
+    profile: Profile,
+    allow_ordinary: bool,
+) -> Result<(program::Program, Query, Option<String>)> {
     let text = text.trim_start();
     // This profile uses ordinary format arguments, not source string
     // interpolation. Keep nested interpolation out before the AST parser.
@@ -493,14 +506,25 @@ fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)
     else {
         return Err(shape());
     };
-    if path.trim_matches(['\'', '"']) != profile.module()
+    let module = path.trim_matches(['\'', '"']);
+    let ordinary = allow_ordinary && module == "fs";
+    let op = if ordinary {
+        compat::op(profile)?
+    } else {
+        profile.op()
+    };
+    if (!ordinary && module != profile.module())
         || name != "main"
         || !params.is_empty()
         || !matches!(return_type, None | Some(Type::Unit))
-        || !names.iter().any(|name| name == profile.op())
-        || names.iter().enumerate().any(|(i, name)| {
-            !profile.imports().contains(&name.as_str()) || names[..i].contains(name)
-        })
+        || if ordinary {
+            !matches!(names.as_slice(), [name] if name == op)
+        } else {
+            !names.iter().any(|name| name == op)
+                || names.iter().enumerate().any(|(i, name)| {
+                    !profile.imports().contains(&name.as_str()) || names[..i].contains(name)
+                })
+        }
     {
         return Err(shape());
     }
@@ -520,9 +544,19 @@ fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)
     else {
         return Err(shape());
     };
-    if !matches!(&callee.kind, E::Ident(name) if name == profile.op()) || arms.len() != 2 {
+    if !matches!(&callee.kind, E::Ident(name) if name == op) || arms.len() != 2 {
         return Err(shape());
     }
+    let (logical, args) = if ordinary {
+        let (path, args) = args.split_first().ok_or_else(shape)?;
+        let path = literal_text(path)?;
+        if !compat::logical_leaf(&path) {
+            return Err(shape());
+        }
+        (Some(path), args)
+    } else {
+        (None, args.as_slice())
+    };
     let query = profile.prepare_query(args)?;
     let limit = query.limit();
     let mut branches = [None, None];
@@ -540,9 +574,15 @@ fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)
             return Err(shape());
         }
         let mut stmts = Vec::new();
-        match elems.as_slice() {
-            [Pattern::Wildcard] => {}
-            [Pattern::Ident(binding)] if name_ok(binding) => {
+        let binding = match elems.as_slice() {
+            [Pattern::Wildcard] => None,
+            [Pattern::Ident(binding)] if name_ok(binding) => Some(binding.as_str()),
+            _ => return Err(shape()),
+        };
+        if ordinary {
+            compat::arm(&mut arm.body, profile, index == 0, binding)?;
+        } else {
+            if let Some(binding) = binding {
                 let value = if index == 0 {
                     call("__astra_file_size", vec![], span)
                 } else {
@@ -554,11 +594,10 @@ fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)
                         span,
                     )
                 };
-                stmts.push(bind(binding.clone(), value, span));
+                stmts.push(bind(binding.into(), value, span));
             }
-            _ => return Err(shape()),
+            safe_expr(&mut arm.body, names, index == 0)?;
         }
-        safe_expr(&mut arm.body, names, index == 0)?;
         stmts.push(Stmt::Expr(arm.body.clone()));
         branches[index] = Some(block(stmts, span));
     }
@@ -589,17 +628,19 @@ fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)
     ];
     body.tail = None;
     program.items.remove(0);
-    Ok((program, query))
+    Ok((program, query, logical))
 }
 
 fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepared> {
-    let (mut program, query) = prepare_ast(text, profile)?;
+    let (mut program, query, logical) = prepare_profile_ast(text, profile, true)?;
     let mut adapter = program::parse_program(ADAPTER);
     if !adapter.errors.is_empty() {
         return Err("invalid internal hosted file adapter".into());
     }
     program.items.append(&mut adapter.items);
-    if matches!(profile, Profile::List) {
+    if logical.is_some() {
+        compat::append(&mut program, profile)?;
+    } else if matches!(profile, Profile::List) {
         let mut print = program::parse_program(
             "func void __astra_file_print() { native_write(5, __astra_file_size()) }",
         );
@@ -609,7 +650,11 @@ fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepa
         program.items.append(&mut print.items);
     }
     let image = native::compile_hosted_stream(program, target)?;
-    Ok(Prepared { image, query })
+    Ok(Prepared {
+        image,
+        query,
+        logical,
+    })
 }
 
 struct Scratch(PathBuf);
@@ -795,7 +840,13 @@ pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
     let Query::File { limit } = prepared.query else {
         return Err(shape());
     };
-    let packet = frame(bounded_payload(file, limit).map_err(|error| error as u8));
+    let read = if let Some(logical) = prepared.logical.as_deref() {
+        compat::grant(logical, file)?;
+        access::read(file, limit)
+    } else {
+        bounded_payload(file, limit).map_err(|error| error as u8)
+    };
+    let packet = frame(read);
     let output = execute(&prepared.image, packet, target, wsl)?;
     if trace {
         let host = if cfg!(windows) { "windows" } else { "linux" };
@@ -856,7 +907,13 @@ pub fn run_list(source: &Path, dir: &Path, wsl: bool, trace: bool) -> Result<()>
     let Query::List { entries } = prepared.query else {
         return Err(shape());
     };
-    let packet = frame(access::list(dir, entries));
+    let listed = if let Some(logical) = prepared.logical.as_deref() {
+        compat::grant(logical, dir)?;
+        access::list_table(dir, entries)
+    } else {
+        access::list(dir, entries)
+    };
+    let packet = frame(listed);
     let output = execute(&prepared.image, packet, target, wsl)?;
     deliver("list", target, "single-list", trace, &output)
 }
@@ -867,6 +924,9 @@ pub fn run_write(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<(
     let Query::Write { text } = prepared.query else {
         return Err(shape());
     };
+    if let Some(logical) = prepared.logical.as_deref() {
+        compat::grant(logical, file)?;
+    }
     let bytes = text.into_bytes();
     let stage = if bytes.len() as i64 > MAX_BYTES {
         Err(ReadError::Limit as u8)

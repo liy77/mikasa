@@ -16,7 +16,7 @@ func int __astra_file_receive(limit: int) {
     __astra_file_exact(0, 5)
     code = native_byte_get(0)
     size = __astra_file_size()
-    if code > 5 || size > limit || (code != 0 && size != 0) { native_exit(74) }
+    if code > 6 || size > limit || (code != 0 && size != 0) { native_exit(74) }
     if code == 0 { __astra_file_exact(5, size) }
     return code
 }
