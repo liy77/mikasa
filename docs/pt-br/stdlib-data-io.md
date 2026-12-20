@@ -12,7 +12,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
 | CSV de tabelas com host · perfil de `csv_text` | Não se aplica ao perfil | Não se aplica ao perfil | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil |
-| Tabela CSV portátil por bytes · `portable_csv_table.mika` | Não verificado nesta matriz | Verificado | PE e ELF realmente executados, sem host | Não verificado nesta matriz |
+| Tabela CSV portátil por bytes · `portable_csv_table.mika` | Caso de teste verificado | Verificado | PE e ELF realmente executados, sem host | Não verificado nesta matriz |
 | Texto e coleções próprios · `text_data` | Disponível | VM comum | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |

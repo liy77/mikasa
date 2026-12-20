@@ -12,7 +12,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Parses and stringifies read-only tables; no matrix construction |
 | Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
 | Hosted CSV tables · `csv_text` profile | Not this profile | Not this profile | PE and ELF: edit cells/rows and stringify | Not this profile |
-| Portable byte-based CSV table · `portable_csv_table.mika` | Not verified in this matrix | Verified | Executed in PE and ELF without a host | Not verified in this matrix |
+| Portable byte-based CSV table · `portable_csv_table.mika` | Fixture verified | Verified | Executed in PE and ELF without a host | Not verified in this matrix |
 | Owned text and collection helpers · `text_data` | Supported | Ordinary VM | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Five functions; direct call with `.unwrap()` or restricted `match` |
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
