@@ -36,3 +36,10 @@ convert arbitrary numbers to machine integers or floats. Unpaired escaped
 surrogates are rejected. The locator does not decode strings into values,
 allocate a generic JSON tree, encode or mutate JSON, or replace
 `json.decode` / `json.lookup` or the existing hosted AOT profile.
+
+The conformance test pairs the same inputs against the checked `json`
+implementation and the portable locator. In particular, `/~01` selects the
+literal key `~1`, not `/`, and `/missing/~2` is an invalid pointer, not an
+absent selection. The locator preserves the exact source span for a large
+integer. Unlike `json.decode`, it accepts syntactically valid integers beyond
+the checked API's exact range even in an unselected field.

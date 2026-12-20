@@ -139,3 +139,85 @@ func main() {{
         "error -1\nerror -1\nerror -1\n1 1 5\n",
     ));
 }
+
+#[allow(dead_code)]
+#[path = "../../../std/json_checked.rs"]
+mod json_checked;
+
+#[test]
+fn standalone_json_pins_common_pointer_outcomes_and_numeric_profile_difference() {
+    const DOC: &str = r#"{"":3,"~1":11,"/":22,"n":null,"a":[7],"raw":18446744073709551615}"#;
+    const WIDE: &str = r#"{"wanted":7,"unread":18446744073709551616}"#;
+    const BROKEN: &str = r#"{"wanted":7,"unread":[0,]}"#;
+
+    let doc = json_checked::decode(DOC).unwrap();
+    let mut expected = String::new();
+    let mut calls = String::new();
+    for (pointer, token) in [
+        ("", DOC),
+        ("/", "3"),
+        ("/~01", "11"),
+        ("/~1", "22"),
+        ("/n", "null"),
+        ("/raw", "18446744073709551615"),
+    ] {
+        let found = json_checked::lookup(&doc, pointer).unwrap().unwrap();
+        let kind = match json_checked::kind(&found).as_str() {
+            "object" => 5,
+            "integer" => 2,
+            "null" => 0,
+            value => panic!("unexpected fixture kind: {value}"),
+        };
+        if !pointer.is_empty() {
+            assert_eq!(json_checked::encode(&found), token);
+        }
+        if pointer == "/raw" {
+            assert_eq!(
+                json_checked::as_int(&found),
+                Err("json_integer_range".into())
+            );
+        }
+        let start = DOC.find(token).unwrap();
+        let end = start + token.len();
+        expected.push_str(&format!("{kind} {start} {end}\n"));
+        calls.push_str(&format!("    display({DOC:?}, {pointer:?})\n"));
+    }
+
+    assert_eq!(json_checked::lookup(&doc, "/missing"), Ok(None));
+    assert_eq!(
+        json_checked::lookup(&doc, "/missing/~2"),
+        Err("json_pointer".into())
+    );
+    assert_eq!(
+        json_checked::lookup(&doc, "/a/01"),
+        Err("json_index".into())
+    );
+    for (pointer, err) in [("/missing", -3), ("/missing/~2", -2), ("/a/01", -5)] {
+        calls.push_str(&format!("    display({DOC:?}, {pointer:?})\n"));
+        expected.push_str(&format!("error {err}\n"));
+    }
+
+    assert_eq!(json_checked::decode(BROKEN), Err("json_invalid".into()));
+    calls.push_str(&format!("    display({BROKEN:?}, \"/wanted\")\n"));
+    expected.push_str("error -1\n");
+
+    // Portable lookup returns source spans, not the typed library's numbers.
+    assert_eq!(json_checked::decode(WIDE), Err("json_integer_range".into()));
+    calls.push_str(&format!("    display({WIDE:?}, \"/wanted\")\n"));
+    expected.push_str("2 10 11\n");
+
+    let source = format!(
+        r#"
+import("portable_json_document.mika")
+func void display(text: &str, path: &str) {{
+    match portable_json_locate(text, path) {{
+        Ok(loc) => println("{{}} {{}} {{}}", loc[0], loc[1], loc[2]),
+        Err(code) => println("error {{}}", code),
+    }}
+}}
+func main() {{
+{calls}}}
+"#
+    );
+    Scratch::new(&source).compare(&expected);
+}
