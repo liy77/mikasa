@@ -799,6 +799,10 @@ impl Lower<'_> {
                     **s = Stmt::BlockStmt(b)
                 }
             }
+            Stmt::Expr(Expr {
+                kind: E::Block(body),
+                ..
+            }) => self.block(body, false)?,
             Stmt::Loop { body, .. }
             | Stmt::While { body, .. }
             | Stmt::Defer { body, .. }
