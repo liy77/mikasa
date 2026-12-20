@@ -789,6 +789,11 @@ impl Lower<'_> {
             Stmt::Return { value: Some(e), .. } => {
                 if let Some(p) = self.result {
                     *e = self.returning(e.clone(), p, out)?
+                } else if let E::Block(body) = &mut e.kind {
+                    // A tail match in a non-Result function becomes a
+                    // return of the selected arm. Its local Result bindings
+                    // need lowering just like an ordinary block statement.
+                    self.block(body, false)?;
                 }
             }
             Stmt::If { then, els, .. } => {
