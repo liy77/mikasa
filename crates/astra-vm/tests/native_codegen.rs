@@ -91,7 +91,7 @@ fn native_rejects_not_fallbacks() {
         "func main() { println(f(false)) } func int f(n: int) { return n }",
         "func main() { println(f()) } func int f(n: int) { return n }",
         "func main() { { x = 2 }; println(x) }",
-        "func main() { println(\"abc\" + \"def\") }",
+        "func main() { println(\"abc\" + 1) }",
         "func main() { defer { println(1) } }",
         "func main() { println(1) } func main() { println(2) }",
         "import { f } from missing\nfunc main() { }",
@@ -165,6 +165,11 @@ mod run {
         assert!(out.status.success(), "{src}\n{out:?}");
         assert!(out.stderr.is_empty(), "{src}\n{out:?}");
         assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{src}");
+    }
+
+    #[test]
+    fn string_concatenation_runs_standalone() {
+        assert_run(r#"func main() { println("abc" + "def") }"#, "abcdef\n");
     }
 
     #[test]
