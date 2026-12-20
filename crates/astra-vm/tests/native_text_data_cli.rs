@@ -195,7 +195,7 @@ fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports()
             "sintaxe",
         ),
         (
-            "func Result<int,str> custom(text: str { return Err(text) }\nfunc main() {}",
+            "func Result<int,str> custom(text: str) { return Err(text) }\nfunc main() {}",
             "requires a literal",
         ),
     ] {

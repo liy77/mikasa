@@ -453,7 +453,7 @@ fn prepare_backend(
     }
     if named_adts || checked_results {
         let layout = crate::native_ir::Layout::new_backend(&program, jit)?;
-        crate::native_ir::typed::Program::check(&layout)?;
+        crate::native_ir::typed::Program::check_backend(&layout, native_text)?;
     }
     Ok(program)
 }

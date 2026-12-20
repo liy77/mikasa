@@ -79,6 +79,8 @@ pub(crate) enum ExprNode<'ast> {
     Call(FunctionId, Vec<Expr<'ast>>),
     Vector(VecOp, LocalId, Vec<Expr<'ast>>),
     TextData(TextOp, Vec<Expr<'ast>>),
+    /// Direct-native private calls have typed arguments and cannot enter Wasm.
+    NativeText(Vec<Expr<'ast>>),
     Output(Emission<'ast>),
     Choice(Box<Expr<'ast>>, Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
     Block(Block<'ast>),
@@ -238,11 +240,17 @@ struct Lower<'layout, 'ast> {
     result: Option<Scalar>,
     has_vectors: bool,
     has_text_data: bool,
+    native_text: bool,
 }
 
 impl<'ast> Program<'ast> {
+    #[cfg(feature = "jit")]
     pub(crate) fn check(layout: &Layout<'ast>) -> Check<Self> {
-        let mut lower = Lower::new(layout);
+        Self::check_backend(layout, false)
+    }
+
+    pub(crate) fn check_backend(layout: &Layout<'ast>, native_text: bool) -> Check<Self> {
+        let mut lower = Lower::new(layout, native_text);
         let top = layout
             .top
             .iter()
@@ -276,7 +284,7 @@ impl<'ast> Program<'ast> {
 }
 
 impl<'layout, 'ast> Lower<'layout, 'ast> {
-    fn new(layout: &'layout Layout<'ast>) -> Self {
+    fn new(layout: &'layout Layout<'ast>, native_text: bool) -> Self {
         Self {
             layout,
             names: Vec::new(),
@@ -286,6 +294,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             result: None,
             has_vectors: false,
             has_text_data: false,
+            native_text,
         }
     }
 
@@ -706,6 +715,31 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err("only static function calls are supported".into());
                 };
+                use crate::native_contract::{
+                    NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
+                };
+                if self.native_text {
+                    let operation: Option<(&[Scalar], Scalar)> = match name.as_str() {
+                        NATIVE_TEXT_PACK => Some((&[T::Str], T::Int)),
+                        NATIVE_TEXT_UNPACK => Some((&[T::Int], T::Str)),
+                        NATIVE_TEXT_SLICE => Some((&[T::Str, T::Int, T::Int], T::Str)),
+                        _ => None,
+                    };
+                    if let Some((params, result)) = operation {
+                        if args.len() != params.len() {
+                            return Err("invalid private native text operation arity".into());
+                        }
+                        let args = args
+                            .iter()
+                            .zip(params)
+                            .map(|(arg, ty)| self.expect(arg, *ty, "private native text argument"))
+                            .collect::<Check<_>>()?;
+                        return Ok(Expr {
+                            ty: result,
+                            kind: N::NativeText(args),
+                        });
+                    }
+                }
                 if let Some(output) = Output::named(name) {
                     (T::Unit, N::Output(self.output(output, args)?))
                 } else if let Some(op) = VecOp::named(name) {

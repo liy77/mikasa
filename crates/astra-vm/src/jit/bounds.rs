@@ -153,7 +153,7 @@ fn expr(e: &Expr<'_>, l: &[Bounds], out: &mut [Bounds]) {
                 expr(b, l, out);
             }
         }
-        E::Call(_, args) | E::Vector(_, _, args) | E::TextData(_, args) => {
+        E::Call(_, args) | E::Vector(_, _, args) | E::TextData(_, args) | E::NativeText(args) => {
             for a in args {
                 expr(a, l, out);
             }
