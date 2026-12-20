@@ -302,7 +302,7 @@ func main() {
     joined = "é\0" + "猫"
     separate = "é" + "\0猫"
     saved = joined + "!"
-    nums = vec![17, 18]
+    nums: Vec<int> = [17, 18]
     println(joined)
     println(saved)
     println(joined == separate, joined == "é\0猫", joined != "é\0狗", "" == "" + "")
