@@ -104,9 +104,9 @@ fn open_directory(path: &Path) -> Result<File> {
         if meta.file_attributes() & 0x400 != 0 {
             return Err(BAD_PATH);
         }
-        // BACKUP_SEMANTICS | OPEN_REPARSE_POINT. Deny DELETE and WRITE
-        // on the directory handle itself until this grant is finished.
-        opts.share_mode(1).custom_flags(0x0220_0000);
+        // BACKUP_SEMANTICS | OPEN_REPARSE_POINT. Deny DELETE so the
+        // directory cannot move, while allowing the rename's WRITE access.
+        opts.share_mode(3).custom_flags(0x0220_0000);
         let file = opts.open(path).map_err(error)?;
         let opened = file.metadata().map_err(error)?;
         if opened.file_attributes() & 0x400 != 0 || !opened.is_dir() {
