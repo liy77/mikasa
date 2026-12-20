@@ -148,6 +148,38 @@ func main() {{
 }
 
 #[test]
+fn scalar_slice_materializes_unicode_utf8_and_has_a_real_error_arm() {
+    let project = Scratch::new(
+        r#"
+import { scalar_slice, scalar_count, utf8_to_bytes } from text_data
+func main() {
+    source = "Aé🙂éZ"
+    picked = scalar_slice(source, 1, 5).unwrap()
+    println(picked)
+    nested = scalar_slice(picked, 1, 2).unwrap()
+    println(nested)
+    bytes = utf8_to_bytes(nested).unwrap()
+    scalars = scalar_count(nested).unwrap()
+    println("{} {} {}", scalars, bytes.len(), bytes[0])
+    match scalar_slice(picked, -1, 1) {
+        Ok(_) => println("unexpected"),
+        Err(message) => println(message),
+    }
+    match scalar_slice(picked, 5, 5) {
+        Ok(_) => println("unexpected"),
+        Err(message) => println(message),
+    }
+    end = scalar_slice(picked, 4, 4).unwrap()
+    println("empty {}", end.byte_len())
+}
+"#,
+    );
+    let expected = "é🙂é\n🙂\n1 4 240\ntext_data: scalar interval is out of range\ntext_data: scalar interval is out of range\nempty 0\n";
+    assert_eq!(stdout(project.astra(&["run", "main.mika"])), expected);
+    assert_eq!(stdout(project.native()), expected);
+}
+
+#[test]
 fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports() {
     for (source, diagnostic) in [
         (
@@ -159,7 +191,11 @@ fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports()
             "cannot shadow",
         ),
         (
-            "func Result<int,str> custom(text: str) { return Err(text) }\nfunc main() {}",
+            "import { scalar_slice } from text_data\nfunc main() { println(<native text unpack>(0)) }",
+            "sintaxe",
+        ),
+        (
+            "func Result<int,str> custom(text: str { return Err(text) }\nfunc main() {}",
             "requires a literal",
         ),
     ] {

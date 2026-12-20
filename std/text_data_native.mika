@@ -19,6 +19,34 @@ func Result<Vec<int>,str> utf8_to_bytes(input: &str) {
     return Ok(output)
 }
 
+// The checked loader replaces the last Ok argument with a sealed native
+// operation. Lexable project source can never call the descriptor intrinsic.
+func Result<str,str> scalar_slice(input: &str, start: int, end: int) {
+    size = input.byte_len()
+    if size > 65536 { return Err("text_data: text exceeds 65536 UTF-8 bytes") }
+    if start < 0 || end < start || end > size {
+        return Err("text_data: scalar interval is out of range")
+    }
+    mut cursor = 0
+    mut index = 0
+    mut first = -1
+    mut after = -1
+    while cursor <= size {
+        byte = input.byte_at(cursor)
+        if cursor == size || byte < 128 || byte >= 192 {
+            if index == start { first = cursor }
+            if index == end {
+                after = cursor
+                break
+            }
+            index += 1
+        }
+        cursor += 1
+    }
+    if first < 0 || after < 0 { return Err("text_data: scalar interval is out of range") }
+    return Ok("")
+}
+
 // Heap-sort indices by (value, original position) in O(n log n) worst-case
 // work. Mark only the first original index per value, then emit input order.
 func Result<Vec<int>,str> stable_unique_ints(input: Vec<int>) {

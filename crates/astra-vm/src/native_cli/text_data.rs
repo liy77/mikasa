@@ -1,24 +1,33 @@
 //! Resolve the exact standalone native text_data source surface.
 //! Never replace a reserved import with a same-named project definition.
-use mikasa_syntax::program::{parse_program, ImportKind, Item, Program};
+use crate::native_contract::NATIVE_TEXT_SLICE;
+use mikasa_syntax::{
+    expr::{Expr, ExprKind, Literal, Stmt, StrPart},
+    program::{parse_program, ImportKind, Item, Program},
+};
 use std::collections::HashSet;
 
 const SOURCE: &str = include_str!("../../../../std/text_data_native.mika");
-const EXPORTS: [&str; 3] = ["scalar_count", "utf8_to_bytes", "stable_unique_ints"];
+const EXPORTS: [&str; 4] = [
+    "scalar_count",
+    "utf8_to_bytes",
+    "stable_unique_ints",
+    "scalar_slice",
+];
 
 fn is_text_data(item: &Item) -> bool {
     matches!(item, Item::Import { path, kind, .. }
         if !matches!(kind, ImportKind::File) && path.trim_matches(['\'', '"']) == "text_data")
 }
 
-pub(super) fn link(program: &mut Program, locked: bool) -> Result<(), String> {
+pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> {
     let imports: Vec<_> = program
         .items
         .iter()
         .filter(|item| is_text_data(item))
         .collect();
     if imports.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     if locked {
         return Err("text_data bundled source is not supported by native source locks".into());
@@ -53,12 +62,16 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<(), String> {
             }
         }
     }
-    let source = parse_program(SOURCE);
+    let mut source = parse_program(SOURCE);
     if !source.errors.is_empty() {
         return Err(format!(
             "invalid bundled text_data native source: {:?}",
             source.errors
         ));
+    }
+    let slice = selected.contains("scalar_slice");
+    if slice {
+        seal_slice(&mut source)?;
     }
     program.items.retain(|item| !is_text_data(item));
     program.items.extend(
@@ -66,6 +79,54 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<(), String> {
             .items
             .into_iter()
             .filter(|item| matches!(item, Item::Function { name, .. } if selected.contains(name))),
+    );
+    Ok(slice)
+}
+
+fn seal_slice(source: &mut Program) -> Result<(), String> {
+    let err = || "invalid trusted text_data scalar_slice binding".to_owned();
+    let item = source
+        .items
+        .iter_mut()
+        .find(|item| matches!(item, Item::Function { name, .. } if name == "scalar_slice"))
+        .ok_or_else(err)?;
+    let Item::Function { body, .. } = item else {
+        unreachable!()
+    };
+    let Some(Stmt::Return {
+        value: Some(value), ..
+    }) = body.stmts.last_mut()
+    else {
+        return Err(err());
+    };
+    let ExprKind::Call {
+        callee,
+        args,
+        turbofish: None,
+    } = &mut value.kind
+    else {
+        return Err(err());
+    };
+    if !matches!(&callee.kind, ExprKind::Ident(name) if name == "Ok") {
+        return Err(err());
+    }
+    let [placeholder] = args.as_mut_slice() else {
+        return Err(err());
+    };
+    if !matches!(&placeholder.kind, ExprKind::Literal(Literal::Str(t))
+        if matches!(t.parts.as_slice(), [StrPart::Lit(s)] if s.is_empty()) || t.parts.is_empty())
+    {
+        return Err(err());
+    }
+    let at = placeholder.span;
+    let name = |ident: &str| Expr::new(ExprKind::Ident(ident.to_owned()), at);
+    *placeholder = Expr::new(
+        ExprKind::Call {
+            callee: Box::new(name(NATIVE_TEXT_SLICE)),
+            args: ["input", "first", "after"].into_iter().map(name).collect(),
+            turbofish: None,
+        },
+        at,
     );
     Ok(())
 }

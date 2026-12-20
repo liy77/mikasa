@@ -77,8 +77,14 @@ fn artifact(
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
-    text_data::link(&mut resolved.program, manifest.is_some())?;
-    native::compile_owned(resolved.program, target).map(|bytes| (bytes, manifest))
+    let native_text = text_data::link(&mut resolved.program, manifest.is_some())?;
+    let bytes = if native_text {
+        let checked = crate::native_contract::prepare_native_text(resolved.program)?;
+        native::compile_checked(&checked, target)?
+    } else {
+        native::compile_owned(resolved.program, target)?
+    };
+    Ok((bytes, manifest))
 }
 
 fn verify(

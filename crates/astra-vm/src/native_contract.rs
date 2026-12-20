@@ -232,7 +232,7 @@ pub(crate) fn prepare_with_cache(
     cache: Option<&mut ProofCache>,
     stats: &mut ProofStats,
 ) -> Check<Program> {
-    prepare_backend(program, cache, stats, false, false)
+    prepare_backend(program, cache, stats, false, false, false)
 }
 
 #[cfg(feature = "jit")]
@@ -244,6 +244,23 @@ pub(crate) fn prepare_jit(program: Program, collection_reads: bool) -> Check<Pro
         &mut ProofStats::default(),
         true,
         collection_reads,
+        false,
+    )
+}
+
+pub(crate) const NATIVE_TEXT_SLICE: &str = "<native text slice>";
+const NATIVE_TEXT_PACK: &str = "<native text pack>";
+const NATIVE_TEXT_UNPACK: &str = "<native text unpack>";
+
+// Only the standalone CLI reaches this after sealing the bundled text source.
+pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {
+    prepare_backend(
+        program,
+        None,
+        &mut ProofStats::default(),
+        false,
+        false,
+        true,
     )
 }
 
@@ -253,6 +270,7 @@ fn prepare_backend(
     stats: &mut ProofStats,
     jit: bool,
     collection_reads: bool,
+    native_text: bool,
 ) -> Check<Program> {
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
@@ -271,7 +289,7 @@ fn prepare_backend(
         return Err("requires/ensures/ghost are not supported in Astra native, JIT or checked ownership mode; use ordinary Astra run or the Mikasa Rust backend".into());
     }
     crate::generics::expand(&mut program)?;
-    let checked_results = result::lower(&mut program)?;
+    let checked_results = result::lower(&mut program, native_text)?;
     resource_drop::lower(&mut program)?;
     let named_adts = named_adt::lower(&mut program)?;
     let heap = owned_heap::lower(&mut program)?;
@@ -329,6 +347,7 @@ fn prepare_backend(
     let mut top = Checker::new(&functions, Bounds::ANY);
     top.heap = heap;
     top.collection_reads = collection_reads;
+    top.native_text = native_text;
     top.flow = Liveness::at_top(&program.items);
     for item in &mut program.items {
         match item {
@@ -361,6 +380,7 @@ fn prepare_backend(
                 let mut check = Checker::new(&functions, sig.result);
                 check.heap = heap;
                 check.collection_reads = collection_reads;
+                check.native_text = native_text;
                 for (param, &bound) in params.iter().zip(&sig.params) {
                     if check.local(&param.name).is_some() {
                         return Err(error(
@@ -461,6 +481,7 @@ struct Checker<'a> {
     flow: Option<Liveness>,
     heap: bool,
     collection_reads: bool,
+    native_text: bool,
     output: bool,
     calls: HashSet<String>,
 }
@@ -475,6 +496,7 @@ impl<'a> Checker<'a> {
             flow: None,
             heap: false,
             collection_reads: false,
+            native_text: false,
             output: false,
             calls: HashSet::new(),
         }
@@ -915,6 +937,21 @@ impl<'a> Checker<'a> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err(error(at, "indirect calls are not supported in native mode"));
                 };
+                if self.native_text
+                    && matches!(
+                        name.as_str(),
+                        NATIVE_TEXT_SLICE | NATIVE_TEXT_PACK | NATIVE_TEXT_UNPACK
+                    )
+                {
+                    let arity = if name == NATIVE_TEXT_SLICE { 3 } else { 1 };
+                    if args.len() != arity {
+                        return Err(error(at, "invalid private native text operation arity"));
+                    }
+                    for arg in args {
+                        self.expr(arg)?;
+                    }
+                    return Ok(Bounds::ANY);
+                }
                 if is_output(name) {
                     self.output = true;
                     for arg in args {

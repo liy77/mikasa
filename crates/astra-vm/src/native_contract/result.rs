@@ -5,7 +5,7 @@
 //! Lower `?` to a normal Return *before* either ownership pass inserts drops.
 use super::{
     error, AssignOp, BinOp, Block, Check, Expr, ExprKind as E, Item, Literal, Pattern, Program,
-    Span, Stmt, StrPart, Type, UnOp,
+    Span, Stmt, StrPart, Type, UnOp, NATIVE_TEXT_PACK, NATIVE_TEXT_UNPACK,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +14,7 @@ enum Lane {
     Int,
     Bool,
     IntVector,
+    NativeText,
     LiteralText,
 }
 
@@ -23,7 +24,7 @@ impl Lane {
             Self::Int => Type::Int,
             Self::Bool => Type::Bool,
             Self::IntVector => Type::Vec(Box::new(Type::Int)),
-            Self::LiteralText => Type::Str,
+            Self::NativeText | Self::LiteralText => Type::Str,
         }
     }
 }
@@ -56,7 +57,7 @@ impl Pair {
     }
 }
 
-fn pair(t: Option<&Type>, span: Span) -> Check<Option<Pair>> {
+fn pair(t: Option<&Type>, span: Span, native_text: bool) -> Check<Option<Pair>> {
     let Some(Type::Named(n, _)) = t else {
         return Ok(None);
     };
@@ -78,6 +79,7 @@ fn pair(t: Option<&Type>, span: Span) -> Check<Option<Pair>> {
     };
     let ok = match a {
         "Vec<int>" | "Vec<i64>" => Lane::IntVector,
+        "str" | "String" if native_text => Lane::NativeText,
         _ => scalar(a)?,
     };
     Ok(Some(Pair {
@@ -188,6 +190,7 @@ fn payload(s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
     match lane {
         Lane::Bool => truth(v, at),
         Lane::LiteralText => invoke(ERROR_TEXT, vec![v], at),
+        Lane::NativeText => invoke(NATIVE_TEXT_UNPACK, vec![v], at),
         _ => v,
     }
 }
@@ -221,7 +224,7 @@ fn callee(e: &Expr) -> Option<&str> {
     None
 }
 
-pub(super) fn lower(p: &mut Program) -> Check<bool> {
+pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
     let mut sigs = HashMap::new();
     for item in &p.items {
         if let Item::Function {
@@ -231,7 +234,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             ..
         } = item
         {
-            if let Some(pair) = pair(return_type.as_ref(), *span)? {
+            if let Some(pair) = pair(return_type.as_ref(), *span, native_text)? {
                 if name == "main" || sigs.insert(name.clone(), pair).is_some() {
                     return Err(error(
                         *span,
@@ -277,6 +280,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                 results: HashSet::new(),
                 locals: vec![],
                 texts: &mut texts,
+                native_text,
             };
             l.block(body, true)?;
         }
@@ -342,6 +346,7 @@ struct Lower<'a> {
     scalars: HashSet<String>,
     results: HashSet<String>,
     texts: &'a mut Vec<mikasa_syntax::expr::StrTemplate>,
+    native_text: bool,
 }
 impl Lower<'_> {
     fn scalar(&mut self, name: &str, at: Span) -> Check<()> {
@@ -454,6 +459,8 @@ impl Lower<'_> {
                 },
                 at,
             )
+        } else if lane == Lane::NativeText {
+            invoke(NATIVE_TEXT_PACK, vec![ident(&n, at)], at)
         } else {
             ident(&n, at)
         };
@@ -739,7 +746,7 @@ impl Lower<'_> {
                 let original = name.clone();
                 self.unwrap_literal_result(e, out)?;
                 self.try_binding(e, out)?;
-                let decl = pair(ty.as_ref(), at)?;
+                let decl = pair(ty.as_ref(), at, self.native_text)?;
                 if let Some(p) = self.value(e) {
                     if *mutable || ty.is_some() && decl != Some(p) {
                         return Err(error(
