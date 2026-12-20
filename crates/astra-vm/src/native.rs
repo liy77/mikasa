@@ -18,6 +18,7 @@ mod x64;
 #[cfg(all(test, windows, target_arch = "x86_64"))]
 mod win_stdio_tests;
 
+use crate::native_contract::{NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK};
 use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use mikasa_syntax::program::{Param, Program};
@@ -663,18 +664,18 @@ impl<'ast> Compiler<'ast> {
                 // Private names contain spaces and angle brackets. User source
                 // cannot construct the identifiers, including through imports.
                 match name.as_str() {
-                    "<native text pack>" | "<native text unpack>" => {
+                    NATIVE_TEXT_PACK | NATIVE_TEXT_UNPACK => {
                         let [arg] = args.as_slice() else {
                             return Err("invalid internal text conversion arity".into());
                         };
-                        let pack = name == "<native text pack>";
+                        let pack = name == NATIVE_TEXT_PACK;
                         self.expr(arg)?.expect(
                             if pack { Ty::Str } else { Ty::Int },
                             "internal text conversion",
                         )?;
                         return Ok(if pack { Ty::Int } else { Ty::Str });
                     }
-                    "<native text slice>" => {
+                    NATIVE_TEXT_SLICE => {
                         let entry = self.rt.string_slice(&mut self.code);
                         return self.call_fn(name, entry, 3, Ty::Str, args, |_, index| {
                             if index == 0 {
