@@ -120,21 +120,23 @@ func int portable_csv_find_mark(table: &Vec<int>, row: int, column: int, start: 
     mut current_row = 0
     mut current_col = 0
     mut beginning = 0
+    mut position = 0
     size = table.len()
     for i in 0..size {
         mark = table[i]
         if mark == -1 {
             if current_row == row && current_col == column {
                 if start { return beginning }
-                return i
+                return position
             }
             current_col += 1
-            beginning = i + 1
+            beginning = position + 1
         } else if mark == -2 {
             current_row += 1
             current_col = 0
-            beginning = i + 1
+            beginning = position + 1
         }
+        position += 1
     }
     return -2
 }
@@ -146,8 +148,19 @@ func Result<Vec<int>,int> portable_csv_table_cell(table: &Vec<int>, row: int, co
     if start < 0 { return Err(start) }
     end = portable_csv_find_mark(table, row, column, false)
     mut result: Vec<int> = []
-    for i in start..end { result.push(table[i]) }
+    mut position = 0
+    for i in 0..table.len() {
+        if position >= end { break }
+        if position >= start { result.push(table[i]) }
+        position += 1
+    }
     return Ok(result)
+}
+
+func int portable_csv_frame_len(table: &Vec<int>) {
+    mut count = 0
+    for i in 0..table.len() { count += 1 }
+    return count
 }
 
 func Result<Vec<int>,int> portable_csv_set_table_cell(table: &Vec<int>, row: int, column: int, replacement: &Vec<int>) {
@@ -158,14 +171,22 @@ func Result<Vec<int>,int> portable_csv_set_table_cell(table: &Vec<int>, row: int
     end = portable_csv_find_mark(table, row, column, false)
     size = table.len()
     length = replacement.len()
-    if length > 262144 || size - (end - start) + length > 282624 { return Err(-1) }
+    if length > 262144 { return Err(-1) }
+    if portable_csv_frame_len(table) - (end - start) + portable_csv_frame_len(replacement) > 282624 {
+        return Err(-1)
+    }
     for i in 0..length {
         if replacement[i] < 0 || replacement[i] > 255 { return Err(-3) }
     }
     mut result: Vec<int> = []
-    for i in 0..start { result.push(table[i]) }
-    for i in 0..length { result.push(replacement[i]) }
-    for i in end..size { result.push(table[i]) }
+    mut position = 0
+    for i in 0..size {
+        if position == start {
+            for j in 0..length { result.push(replacement[j]) }
+        }
+        if position < start || position >= end { result.push(table[i]) }
+        position += 1
+    }
     result_status = portable_csv_validate_table(&result)
     if result_status < 0 { return Err(result_status) }
     return Ok(result)
