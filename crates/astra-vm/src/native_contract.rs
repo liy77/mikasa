@@ -249,8 +249,8 @@ pub(crate) fn prepare_jit(program: Program, collection_reads: bool) -> Check<Pro
 }
 
 pub(crate) const NATIVE_TEXT_SLICE: &str = "<native text slice>";
-const NATIVE_TEXT_PACK: &str = "<native text pack>";
-const NATIVE_TEXT_UNPACK: &str = "<native text unpack>";
+pub(crate) const NATIVE_TEXT_PACK: &str = "<native text pack>";
+pub(crate) const NATIVE_TEXT_UNPACK: &str = "<native text unpack>";
 
 // Only the standalone CLI reaches this after sealing the bundled text source.
 pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {
