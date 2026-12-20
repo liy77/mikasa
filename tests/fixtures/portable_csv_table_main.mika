@@ -1,0 +1,61 @@
+func void csv_show_encoded(edited: &Vec<int>) {
+    match portable_csv_stringify_table(edited) {
+        Ok(encoded) => {
+            limit = encoded.len()
+            for i in 0..limit { println("{}", encoded[i]) }
+        },
+        Err(e) => { println("bad {}", e) },
+    }
+}
+func void csv_show_edit(table: &Vec<int>) {
+    replacement: Vec<int> = [110, 101, 119, 10, 34, 120, 34]
+    match portable_csv_set_table_cell(table, 1, 1, &replacement) {
+        Ok(edited) => { csv_show_encoded(&edited) },
+        Err(e) => { println("bad {}", e) },
+    }
+}
+func void csv_show_table(table: &Vec<int>) {
+    println("rows {}", portable_csv_validate_table(table))
+    match portable_csv_table_cell(table, 1, 0) {
+        Ok(cell) => { println("cell {} {} {}", cell.len(), cell[0], cell[1]) },
+        Err(e) => { println("bad {}", e) },
+    }
+    csv_show_edit(table)
+    match portable_csv_table_cell(table, 1, 1) {
+        Ok(cell) => { println("old {} {}", cell.len(), cell[0]) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match portable_csv_table_cell(table, 1, 2) {
+        Ok(_) => { println("bad missing") },
+        Err(e) => { println("missing {}", e) },
+    }
+}
+func void csv_show_empty_cell(table: &Vec<int>) {
+    match portable_csv_table_cell(table, 0, 0) {
+        Ok(empty) => { println("empty cell {}", empty.len()) },
+        Err(e) => { println("bad {}", e) },
+    }
+}
+func main() {
+    match portable_csv_parse_table(&"id,note\r\né,\"old\nvalue\"\n") {
+        Ok(table) => { csv_show_table(&table) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match portable_csv_parse_table(&"a,\"x\"z") {
+        Ok(_) => { println("bad syntax") },
+        Err(e) => { println("syntax {}", e) },
+    }
+    bad: Vec<int> = [192, 128, -1, -2]
+    match portable_csv_stringify_table(&bad) {
+        Ok(_) => { println("bad utf8") },
+        Err(e) => { println("utf8 {}", e) },
+    }
+    match portable_csv_parse_table(&"") {
+        Ok(table) => { println("empty {}", table.len()) },
+        Err(e) => { println("bad {}", e) },
+    }
+    match portable_csv_parse_table(&"\n") {
+        Ok(table) => { csv_show_empty_cell(&table) },
+        Err(e) => { println("bad {}", e) },
+    }
+}
