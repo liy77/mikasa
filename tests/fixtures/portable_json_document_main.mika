@@ -1,0 +1,27 @@
+import("portable_json_document.mika")
+
+func void show(text: &str, path: &str) {
+    match portable_json_locate(text, path) {
+        Ok(loc) => {
+            println("{} {} {}", loc[0], loc[1], loc[2])
+        },
+        Err(err) => println("error {}", err),
+    }
+}
+
+func main() {
+    text = " {\"a~1/[\": [true, null, {\"\\ud83d\\ude42\":\"hi\", \"é\":3.1e+2}], \"x\": 1, \"\\u0078\":2, \"\": []}\n"
+    show(text, "")
+    show(text, "/a~01~1[/1")
+    show(text, "/a~01~1[/2/🙂")
+    show(text, "/a~01~1[/2/é")
+    show(text, "/x")
+    show(text, "/")
+    show(text, "/a~01~1[/02")
+    show(text, "/a~01~1[/999999999999999999999")
+    show(text, "/missing/invalid~x")
+    show("{\"x\":1,\"y\":[0,]}", "/x")
+    show("[01]", "")
+    show("\"\\ud800\"", "")
+    show("null trailing", "")
+}

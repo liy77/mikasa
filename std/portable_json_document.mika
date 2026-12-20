@@ -1,0 +1,291 @@
+// Standalone portable JSON syntax and RFC 6901 location. No host operations.
+// A location is [kind, start_byte, end_byte] inside the original UTF-8 text.
+// 0=null, 1=bool, 2=number, 3=string, 4=array, 5=object.
+// -1 invalid JSON (incl. unpaired escaped surrogates), -2 invalid pointer,
+// -3 absent selection, -4 source/pointer/depth limit, -5 invalid array index.
+func bool pj_doc_space(byte: int) {
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13
+}
+
+func int pj_doc_skip(text: &str, at: int) {
+    mut i = at
+    while i < text.byte_len() && pj_doc_space(text.byte_at(i)) { i += 1 }
+    return i
+}
+
+func bool pj_doc_digit(byte: int) {
+    return byte >= 48 && byte <= 57
+}
+
+func int pj_doc_hex(byte: int) {
+    if byte >= 48 && byte <= 57 { return byte - 48 }
+    if byte >= 65 && byte <= 70 { return byte - 55 }
+    if byte >= 97 && byte <= 102 { return byte - 87 }
+    return -1
+}
+
+func int pj_doc_hex4(t: &str, start: int) {
+    mut result = 0
+    for i in 0..4 {
+        nibble = pj_doc_hex(t.byte_at(start + i))
+        if nibble < 0 { return -1 }
+        result = result * 16 + nibble
+    }
+    return result
+}
+
+// Decode an escape starting immediately after the backslash.
+func int pj_doc_escape(t: &str, at: int) {
+    byte = t.byte_at(at)
+    if byte == 34 || byte == 47 || byte == 92 { return byte }
+    if byte == 98 { return 8 }
+    if byte == 102 { return 12 }
+    if byte == 110 { return 10 }
+    if byte == 114 { return 13 }
+    if byte == 116 { return 9 }
+    if byte != 117 { return -1 }
+    first = pj_doc_hex4(t, at + 1)
+    if first >= 56320 && first <= 57343 { return -1 }
+    if first < 55296 || first > 56319 { return first }
+    if t.byte_at(at + 5) != 92 || t.byte_at(at + 6) != 117 { return -1 }
+    second = pj_doc_hex4(t, at + 7)
+    if second < 56320 || second > 57343 { return -1 }
+    return 65536 + (first - 55296) * 1024 + (second - 56320)
+}
+
+func int pj_doc_escape_width(t: &str, at: int, scalar: int) {
+    if t.byte_at(at) != 117 { return 1 }
+    if scalar >= 65536 { return 11 }
+    return 5
+}
+
+func int pj_doc_string(t: &str, at: int) {
+    if t.byte_at(at) != 34 { return -1 }
+    mut i = at + 1
+    while i < t.byte_len() {
+        byte = t.byte_at(i)
+        if byte == 34 { return i + 1 }
+        if byte < 32 { return -1 }
+        if byte == 92 {
+            scalar = pj_doc_escape(t, i + 1)
+            if scalar < 0 { return -1 }
+            i += pj_doc_escape_width(t, i + 1, scalar)
+        }
+        i += 1
+    }
+    return -1
+}
+
+func int pj_doc_number(t: &str, at: int) {
+    mut i = at
+    if t.byte_at(i) == 45 { i += 1 }
+    if !pj_doc_digit(t.byte_at(i)) { return -1 }
+    if t.byte_at(i) == 48 {
+        i += 1
+    } else {
+        while pj_doc_digit(t.byte_at(i)) { i += 1 }
+    }
+    if t.byte_at(i) == 46 {
+        i += 1
+        if !pj_doc_digit(t.byte_at(i)) { return -1 }
+        while pj_doc_digit(t.byte_at(i)) { i += 1 }
+    }
+    exp = t.byte_at(i)
+    if exp == 69 || exp == 101 {
+        i += 1
+        if t.byte_at(i) == 43 || t.byte_at(i) == 45 { i += 1 }
+        if !pj_doc_digit(t.byte_at(i)) { return -1 }
+        while pj_doc_digit(t.byte_at(i)) { i += 1 }
+    }
+    return i
+}
+
+func int pj_doc_keyword(t: &str, at: int, word: &str) {
+    for i in 0..word.byte_len() {
+        if t.byte_at(at + i) != word.byte_at(i) { return -1 }
+    }
+    return at + word.byte_len()
+}
+
+// Whitespace is consumed only before a value. Every container must close;
+// trailing commas, invalid numbers, and suffix bytes are not accepted.
+func int pj_doc_value(t: &str, at: int, depth: int) {
+    start = pj_doc_skip(t, at)
+    byte = t.byte_at(start)
+    if byte == 110 { return pj_doc_keyword(t, start, "null") }
+    if byte == 116 { return pj_doc_keyword(t, start, "true") }
+    if byte == 102 { return pj_doc_keyword(t, start, "false") }
+    if byte == 34 { return pj_doc_string(t, start) }
+    if byte != 91 && byte != 123 { return pj_doc_number(t, start) }
+    if depth >= 48 { return -4 }
+    object = byte == 123
+    mut close = 93
+    if object { close = 125 }
+    mut i = pj_doc_skip(t, start + 1)
+    if t.byte_at(i) == close { return i + 1 }
+    while i < t.byte_len() {
+        if object {
+            key_end = pj_doc_string(t, i)
+            if key_end < 0 { return -1 }
+            i = pj_doc_skip(t, key_end)
+            if t.byte_at(i) != 58 { return -1 }
+            i += 1
+        }
+        end = pj_doc_value(t, i, depth + 1)
+        if end < 0 { return end }
+        i = pj_doc_skip(t, end)
+        separator = t.byte_at(i)
+        if separator == close { return i + 1 }
+        if separator != 44 { return -1 }
+        i = pj_doc_skip(t, i + 1)
+    }
+    return -1
+}
+
+func int pj_doc_width(byte: int) {
+    if byte < 128 { return 1 }
+    if byte < 224 { return 2 }
+    if byte < 240 { return 3 }
+    return 4
+}
+
+// Caller supplies a scalar boundary of valid UTF-8 and its byte width.
+func int pj_doc_scalar(t: &str, at: int, width: int) {
+    mut code = t.byte_at(at)
+    if width == 2 { code -= 192 }
+    if width == 3 { code -= 224 }
+    if width == 4 { code -= 240 }
+    for i in 1..width { code = code * 64 + t.byte_at(at + i) - 128 }
+    return code
+}
+
+func bool pj_doc_key_eq(t: &str, key: int, key_end: int, path: &str, seg: int, seg_end: int) {
+    mut i = key + 1
+    mut j = seg
+    while i < key_end - 1 && j < seg_end {
+        b = t.byte_at(i)
+        mut a = 0
+        if b == 92 {
+            a = pj_doc_escape(t, i + 1)
+            i += 1 + pj_doc_escape_width(t, i + 1, a)
+        } else {
+            width = pj_doc_width(b)
+            a = pj_doc_scalar(t, i, width)
+            i += width
+        }
+        p = path.byte_at(j)
+        mut b_code = 0
+        if p == 126 {
+            b_code = 126
+            if path.byte_at(j + 1) == 49 { b_code = 47 }
+            j += 2
+        } else {
+            width = pj_doc_width(p)
+            b_code = pj_doc_scalar(path, j, width)
+            j += width
+        }
+        if a != b_code { return false }
+    }
+    return i == key_end - 1 && j == seg_end
+}
+
+// Validating every segment first makes malformed suffixes visible even
+// when an earlier lookup would have found no value.
+func int pj_doc_pointer_check(path: &str) {
+    size = path.byte_len()
+    if size > 4096 { return -4 }
+    if size == 0 { return 0 }
+    if path.byte_at(0) != 47 { return -2 }
+    mut i = 0
+    mut segments = 0
+    while i < size {
+        byte = path.byte_at(i)
+        if byte == 47 {
+            segments += 1
+            if segments > 128 { return -4 }
+        }
+        if byte == 126 {
+            tail = path.byte_at(i + 1)
+            if tail != 48 && tail != 49 { return -2 }
+            i += 1
+        }
+        i += 1
+    }
+    return 0
+}
+
+func int pj_doc_array_index(path: &str, lo: int, hi: int) {
+    if lo == hi || (path.byte_at(lo) == 48 && hi - lo != 1) { return -5 }
+    mut n = 0
+    for i in lo..hi {
+        byte = path.byte_at(i)
+        if !pj_doc_digit(byte) { return -5 }
+        // A bounded document has fewer than 65536 values. Keep scanning
+        // later digits, so a huge malformed index is still an index error.
+        if n <= 65536 { n = n * 10 + byte - 48 }
+    }
+    return n
+}
+
+func int pj_doc_member(t: &str, start: int, path: &str, lo: int, hi: int) {
+    lead = t.byte_at(start)
+    if lead != 91 && lead != 123 { return -3 }
+    obj = lead == 123
+    mut wanted = 0
+    if !obj {
+        wanted = pj_doc_array_index(path, lo, hi)
+        if wanted < 0 { return wanted }
+    }
+    mut found = -3
+    mut index = 0
+    mut i = pj_doc_skip(t, start + 1)
+    while i < t.byte_len() && t.byte_at(i) != 125 && t.byte_at(i) != 93 {
+        mut matches_key = index == wanted
+        if obj {
+            key_end = pj_doc_string(t, i)
+            matches_key = pj_doc_key_eq(t, i, key_end, path, lo, hi)
+            i = pj_doc_skip(t, pj_doc_skip(t, key_end) + 1)
+        }
+        if matches_key {
+            if !obj { return i }
+            found = i
+        }
+        end = pj_doc_value(t, i, 0)
+        i = pj_doc_skip(t, end)
+        if t.byte_at(i) != 44 { return found }
+        i = pj_doc_skip(t, i + 1)
+        index += 1
+    }
+    return found
+}
+
+func int pj_doc_kind(byte: int) {
+    if byte == 110 { return 0 }
+    if byte == 116 || byte == 102 { return 1 }
+    if byte == 34 { return 3 }
+    if byte == 91 { return 4 }
+    if byte == 123 { return 5 }
+    return 2
+}
+
+func Result<Vec<int>,int> portable_json_locate(text: &str, pointer: &str) {
+    if text.byte_len() > 65536 { return Err(-4) }
+    mut start = pj_doc_skip(text, 0)
+    root_end = pj_doc_value(text, start, 0)
+    if root_end < 0 { return Err(root_end) }
+    if pj_doc_skip(text, root_end) != text.byte_len() { return Err(-1) }
+    pointer_error = pj_doc_pointer_check(pointer)
+    if pointer_error != 0 { return Err(pointer_error) }
+    mut i = 0
+    while i < pointer.byte_len() {
+        lo = i + 1
+        i = lo
+        while i < pointer.byte_len() && pointer.byte_at(i) != 47 { i += 1 }
+        start = pj_doc_member(text, start, pointer, lo, i)
+        if start < 0 { return Err(start) }
+    }
+    end = pj_doc_value(text, start, 0)
+    kind = pj_doc_kind(text.byte_at(start))
+    location: Vec<int> = [kind, start, end]
+    return Ok(location)
+}
