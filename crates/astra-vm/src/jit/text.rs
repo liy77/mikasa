@@ -540,7 +540,10 @@ impl Rewrite {
         let mut args = std::mem::take(args);
         if matches!(
             op,
-            TextOp::CsvParse
+            TextOp::Count
+                | TextOp::Slice
+                | TextOp::Encode
+                | TextOp::CsvParse
                 | TextOp::CsvStringify
                 | TextOp::JsonDecode
                 | TextOp::JsonLookup

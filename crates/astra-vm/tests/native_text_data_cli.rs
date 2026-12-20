@@ -156,20 +156,20 @@ func main() {
     source = "Aé🙂éZ"
     picked = scalar_slice(source, 1, 5).unwrap()
     println(picked)
-    nested = scalar_slice(picked, 1, 2).unwrap()
+    nested = scalar_slice(&picked, 1, 2).unwrap()
     println(nested)
-    bytes = utf8_to_bytes(nested).unwrap()
-    scalars = scalar_count(nested).unwrap()
+    bytes = utf8_to_bytes(&nested).unwrap()
+    scalars = scalar_count(&nested).unwrap()
     println("{} {} {}", scalars, bytes.len(), bytes[0])
-    match scalar_slice(picked, -1, 1) {
+    match scalar_slice(&picked, -1, 1) {
         Ok(_) => println("unexpected"),
         Err(message) => println(message),
     }
-    match scalar_slice(picked, 5, 5) {
+    match scalar_slice(&picked, 5, 5) {
         Ok(_) => println("unexpected"),
         Err(message) => println(message),
     }
-    end = scalar_slice(picked, 4, 4).unwrap()
+    end = scalar_slice(&picked, 4, 4).unwrap()
     println("empty {}", end.byte_len())
 }
 "#,

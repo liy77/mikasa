@@ -82,15 +82,18 @@ struct Helper {
 pub(super) fn lower(program: &mut Program) -> Check<()> {
     // An immutable string slice is already represented by a literal-pool
     // handle. This is not a borrow of a mutable local scalar.
+    // Track the selected parameter positions before erasing the borrowed type.
+    let mut string_args: HashMap<String, Vec<usize>> = HashMap::new();
     for item in &mut program.items {
         if let Item::Function { name, params, .. } = item {
-            for p in params {
+            for (index, p) in params.iter_mut().enumerate() {
                 // Lifetime normalization spells the source &str alias &string.
                 if matches!(&p.ty, Some(Type::Named(ty, args)) if matches!(ty.as_str(), "&str" | "&string" | "&String") && args.is_empty())
                 {
                     if name == "main" {
                         return Err(error(p.span, "native main cannot borrow parameters"));
                     }
+                    string_args.entry(name.clone()).or_default().push(index);
                     p.ty = Some(Type::Str);
                 }
             }
@@ -140,10 +143,10 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
             helpers.insert(name.clone(), Helper { borrows });
         }
     }
-    if helpers.is_empty() {
+    if helpers.is_empty() && string_args.is_empty() {
         return Ok(());
     }
-    let mut top = Lower::new(&helpers);
+    let mut top = Lower::new(&helpers, &string_args);
     for item in &mut program.items {
         match item {
             Item::Function {
@@ -154,7 +157,7 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
                 span,
                 ..
             } => {
-                let mut lower = Lower::new(&helpers);
+                let mut lower = Lower::new(&helpers, &string_args);
                 // Rewrite only source nodes, not generated call sites.
                 lower.block(body)?;
                 if let Some(helper) = helpers.get(name) {
@@ -220,12 +223,20 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
 
 struct Lower<'a> {
     helpers: &'a HashMap<String, Helper>,
+    string_args: &'a HashMap<String, Vec<usize>>,
     next: usize,
 }
 
 impl<'a> Lower<'a> {
-    fn new(helpers: &'a HashMap<String, Helper>) -> Self {
-        Self { helpers, next: 0 }
+    fn new(
+        helpers: &'a HashMap<String, Helper>,
+        string_args: &'a HashMap<String, Vec<usize>>,
+    ) -> Self {
+        Self {
+            helpers,
+            string_args,
+            next: 0,
+        }
     }
 
     fn fresh(&mut self, role: &str) -> String {
@@ -331,6 +342,19 @@ impl<'a> Lower<'a> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Ok(());
                 };
+                if let Some(indices) = self.string_args.get(name) {
+                    for &index in indices {
+                        if let Some(arg) = args.get_mut(index) {
+                            if let ExprKind::Unary {
+                                op: UnOp::Ref,
+                                expr,
+                            } = &arg.kind
+                            {
+                                *arg = *expr.clone();
+                            }
+                        }
+                    }
+                }
                 if let Some(helper) = self.helpers.get(name) {
                     let callee = callee.clone();
                     let args = std::mem::take(args);
