@@ -114,6 +114,10 @@ fn exact_surface_refuses_unknown_raw_result_and_local_shadow() {
             "unguarded Ok(value) and Err(error)",
         ),
         (
+            "import { scalar_slice } from text_data\nprintln(scalar_slice(\"x\", &0, 1).unwrap())",
+            "a borrow must initialize a local loan",
+        ),
+        (
             "import { scalar_slice } from text_data\nprintln(scalar_slice(\"x\", 2, 2).unwrap())",
             "text_data: scalar interval is out of range",
         ),

@@ -177,6 +177,8 @@ func main() {
     let expected = "é🙂é\n🙂\n1 4 240\ntext_data: scalar interval is out of range\ntext_data: scalar interval is out of range\nempty 0\n";
     assert_eq!(stdout(project.astra(&["run", "main.mika"])), expected);
     assert_eq!(stdout(project.native()), expected);
+    #[cfg(feature = "jit")]
+    assert_eq!(stdout(project.astra(&["jit", "main.mika"])), expected);
 }
 
 #[test]

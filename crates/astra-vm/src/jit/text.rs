@@ -538,25 +538,26 @@ impl Rewrite {
             unreachable!()
         };
         let mut args = std::mem::take(args);
-        if matches!(
-            op,
-            TextOp::Count
-                | TextOp::Slice
-                | TextOp::Encode
-                | TextOp::CsvParse
-                | TextOp::CsvStringify
-                | TextOp::JsonDecode
-                | TextOp::JsonLookup
-                | TextOp::JsonKind
-                | TextOp::JsonInt
-                | TextOp::JsonFloat
-                | TextOp::JsonKeys
-                | TextOp::JsonBool
-                | TextOp::JsonString
-                | TextOp::JsonLen
-                | TextOp::JsonEncode
-        ) {
-            for arg in &mut args {
+        let borrowed_text = matches!(op, TextOp::Count | TextOp::Slice | TextOp::Encode);
+        if borrowed_text
+            || matches!(
+                op,
+                TextOp::CsvParse
+                    | TextOp::CsvStringify
+                    | TextOp::JsonDecode
+                    | TextOp::JsonLookup
+                    | TextOp::JsonKind
+                    | TextOp::JsonInt
+                    | TextOp::JsonFloat
+                    | TextOp::JsonKeys
+                    | TextOp::JsonBool
+                    | TextOp::JsonString
+                    | TextOp::JsonLen
+                    | TextOp::JsonEncode
+            )
+        {
+            let count = if borrowed_text { 1 } else { args.len() };
+            for arg in args.iter_mut().take(count) {
                 if let E::Unary {
                     op: UnOp::Ref,
                     expr,
