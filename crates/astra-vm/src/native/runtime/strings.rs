@@ -27,7 +27,7 @@ impl Strings {
         *self.slice.get_or_insert_with(|| c.label())
     }
 
-    pub fn from_bytes(&mut self, c: &mut Code) -> Label {
+    pub fn bytes_to_string_entry(&mut self, c: &mut Code) -> Label {
         self.arena.get_or_insert_with(|| c.label());
         *self.from_bytes.get_or_insert_with(|| c.label())
     }
