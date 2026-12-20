@@ -12,11 +12,13 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | Not supported; Linux native [stream CSV](https://github.com/liy77/mikasa/blob/main/docs/en/astra-csv.md) is separate | Parses and stringifies read-only tables; no matrix construction |
 | Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
 | Hosted CSV tables · `csv_text` profile | Not this profile | Not this profile | PE and ELF: edit cells/rows and stringify | Not this profile |
-| Owned text and collection helpers · `text_data` | Supported | Ordinary VM | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `stable_unique_ints` | Five functions; direct call with `.unwrap()` or restricted `match` |
+| Portable byte-based CSV table · `portable_csv_table.mika` | Not verified in this matrix | Verified | Executed in PE and ELF without a host | Not verified in this matrix |
+| Owned text and collection helpers · `text_data` | Supported | Ordinary VM | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Five functions; direct call with `.unwrap()` or restricted `match` |
 | Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
 | Hosted JSON documents · `hosted_json` | Not available | Not available | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not available |
+| Portable JSON lookup · `portable_json_locate` | Not verified in this matrix | Verified | Executed in PE and ELF without a host | Not verified in this matrix |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
 | Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
 | Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Feature-enabled `astra jit-hosted-file` only |
@@ -129,7 +131,7 @@ mikasa run examples/mikasa/stdlib-csv.mika
 
 ### Standalone AOT text
 
-With `astra native`, import the four named `text_data` functions in the table. The executable needs no companion Astra process. Consume results in exhaustive `match` or an immediate `.unwrap()`. `scalar_slice` indexes Unicode scalars; native storage for newly created strings has a 1 MiB total budget per process. `utf8_from_bytes` is not yet supported on this route.
+With `astra native`, import the five named `text_data` functions in the table. The executable needs no companion Astra process. Consume results in exhaustive `match` or an immediate `.unwrap()`. `scalar_slice` indexes Unicode scalars; native storage for newly created strings has a 1 MiB total budget per process. `utf8_from_bytes` produces a string independent of the consumed vector. It rejects vectors over 65,536 items and integers outside 0–255 before checking the encoding. Malformed UTF-8 reports the byte offset where the invalid sequence begins, without replacing characters.
 
 ### Buffered CSV in the JIT subset
 
@@ -138,6 +140,10 @@ Feature-enabled JIT admits the named `csv_text.parse` and `csv_text.stringify` c
 ```sh
 cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 ```
+
+### Standalone AOT CSV tables
+
+Import a project-local copy of `portable_csv_table.mika` to materialize a table, inspect and replace cells, append or remove rows, and serialize CSV bytes. The executable does this independently. Its representation is a framed `Vec<int>` of bytes, not the ordinary `csv_text` `Vec<Vec<String>>`. See [API, limits and example](../design/standalone-csv-table.md).
 
 ### Hosted CSV tables
 
@@ -199,6 +205,10 @@ Repeat the portable subset checks
 cargo test --locked -p astra-vm --features jit --test portable_data_cli
 python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra --jit-astra path-to-enabled-astra
 ```
+
+### Standalone AOT JSON lookup
+
+`portable_json_locate` validates the entire document and applies an RFC 6901 JSON Pointer to objects and arrays up to 64 KiB. It returns the value kind and its byte range in the original input. A JSON null is distinct from absence or error. The executable needs no companion process, but the result is not the ordinary `json` API's `JsonDocument`. See [limits and examples](../design/standalone-json-document.md).
 
 ### Hosted JSON documents
 
@@ -327,5 +337,7 @@ astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hos
 ```
 
 ### Listing and writing with explicit grants
+
+The hosted modes also accept a subset of the ordinary `fs.read_text_bounded`, `fs.list_sorted` and `fs.write_text_atomic` spellings. The literal relative leaf in source must match the last component of the separately granted absolute path. The same source can run on the VM, but AOT still authorizes access through the Astra launcher. It does not grant ambient filesystem access.
 
 Use `astra native-hosted-list FILE.mika --allow-list ABSOLUTE_DIRECTORY` for names or `astra native-hosted-write FILE.mika --allow-write ABSOLUTE_FILE` for atomic replacement. The host grants the path; the source does not select it. Failures are not treated as empty lists or a successful write. See [examples and limits](../portable-files.md#hosted-aot-directory-listing-and-replacement).

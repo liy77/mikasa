@@ -12,6 +12,24 @@ O teste `mikasa_suite` usa o binário compilado pelo Cargo e executa os arquivos
 da suíte de linguagem. Os testes com interop Rust para Wasm usam o target
 `wasm32-unknown-unknown` (instale com `rustup target add wasm32-unknown-unknown`).
 
+## AOT real em x86-64
+
+Os testes abaixo executam o PE no Windows e o ELF no Linux a partir do
+código de máquina produzido pela Astra. Uma geração para outro alvo, sozinha,
+só confirma o formato da imagem.
+
+```sh
+cargo test --locked -p astra-vm --test native_text_data_cli --test native_utf8_arena_cli
+cargo test --locked -p astra-vm --test portable_csv_table_cli
+cargo test --locked -p astra-vm --test hosted_native_csv_cli --test hosted_native_access_cli --test hosted_native_json_cli
+```
+
+Os testes de UTF-8 verificam o byte em que uma sequência inválida começa,
+o limite da arena e que a string não depende da memória do vetor. O teste
+de CSV compara os bytes retornados, sem remover CRLF, e inclui um LF dentro
+de uma célula entre aspas. Os perfis hospedados não caem na VM: o executável
+faz o controle de fluxo e o processo Astra só atende as operações autorizadas.
+
 ## Suite de linguagem (`tests/mikasa/`)
 
 Cada arquivo `NN_*.mika` importa `harness.mika` (`check` / `check_eq` / `summary`)

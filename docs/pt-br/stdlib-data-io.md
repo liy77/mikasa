@@ -12,11 +12,13 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
 | CSV de tabelas com host · perfil de `csv_text` | Não se aplica ao perfil | Não se aplica ao perfil | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil |
-| Texto e coleções próprios · `text_data` | Disponível | VM comum | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `stable_unique_ints` | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
+| Tabela CSV portátil por bytes · `portable_csv_table.mika` | Não verificado nesta matriz | Verificado | PE e ELF realmente executados, sem host | Não verificado nesta matriz |
+| Texto e coleções próprios · `text_data` | Disponível | VM comum | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Documentos JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
+| Consulta JSON portátil · `portable_json_locate` | Não verificado nesta matriz | Verificado | PE e ELF executados, sem host | Não verificado nesta matriz |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
@@ -129,7 +131,7 @@ mikasa run examples/mikasa/stdlib-csv.mika
 
 ### Texto no AOT independente
 
-Com `astra native`, use os imports nomeados de `text_data` para as quatro operações da tabela. O executável não requer um processo Astra acompanhante. Consuma os resultados no `match` exaustivo ou com `.unwrap()` imediato. `scalar_slice` mede posições por escalares Unicode; o armazenamento nativo de novas strings tem limite agregado de 1 MiB por processo. `utf8_from_bytes` ainda não está nessa rota.
+Com `astra native`, use os imports nomeados de `text_data` para as cinco operações da tabela. O executável não requer um processo Astra acompanhante. Consuma os resultados no `match` exaustivo ou com `.unwrap()` imediato. `scalar_slice` mede posições por escalares Unicode; o armazenamento nativo de novas strings tem limite agregado de 1 MiB por processo. `utf8_from_bytes` cria uma string independente do vetor consumido. Recusa vetores acima de 65.536 itens e inteiros fora de 0–255 antes de verificar a codificação. Se o UTF-8 for inválido, retorna o deslocamento em bytes do começo da sequência incorreta, sem substituir caracteres.
 
 ### CSV em memória no subconjunto JIT
 
@@ -138,6 +140,10 @@ O JIT habilitado aceita as chamadas nomeadas `csv_text.parse` e `csv_text.string
 ```sh
 cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 ```
+
+### Tabelas CSV no AOT independente
+
+Importe a cópia do módulo `portable_csv_table.mika` do projeto para materializar a tabela, consultar e substituir células, acrescentar ou remover linhas e produzir os bytes do CSV novamente. O executável faz tudo isso sozinho. O formato é um `Vec<int>` de bytes com separadores internos, não o `Vec<Vec<String>>` de `csv_text`. Veja [API, limites e exemplo](../design/standalone-csv-table.md).
 
 ### Tabelas CSV com host
 
@@ -199,6 +205,10 @@ Repita as verificações dos subconjuntos portáteis
 cargo test --locked -p astra-vm --features jit --test portable_data_cli
 python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra --jit-astra path-to-enabled-astra
 ```
+
+### Consulta JSON no AOT independente
+
+`portable_json_locate` valida o documento inteiro e aplica um JSON Pointer RFC 6901 a objetos e arrays de até 64 KiB. O resultado identifica o tipo e o intervalo do valor nos bytes originais. O localizador distingue JSON nulo de caminho ausente e erro. Ele roda no executável sem host, mas não devolve o `JsonDocument` da API `json`. Veja [limites e exemplos](../design/standalone-json-document.md).
 
 ### Documentos JSON com host
 
@@ -327,5 +337,7 @@ astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hos
 ```
 
 ### Listagem e gravação com autorização explícita
+
+Os modos hospedados também aceitam as chamadas comuns `fs.read_text_bounded`, `fs.list_sorted` e `fs.write_text_atomic` em um subconjunto. O nome relativo literal do programa precisa coincidir com o último componente do caminho absoluto autorizado. O mesmo código pode rodar na VM, mas no AOT a autorização ainda passa pelo processo Astra; não há acesso implícito ao sistema de arquivos.
 
 Use `astra native-hosted-list FILE.mika --allow-list DIRETORIO_ABSOLUTO` para listar nomes, ou `astra native-hosted-write FILE.mika --allow-write ARQUIVO_ABSOLUTO` para substituir um arquivo. A permissão fica no host e não é derivada do código-fonte. Falhas não são tratadas como lista vazia ou gravação bem-sucedida. Veja [exemplos e limites](../portable-files.md#hosted-aot-directory-listing-and-replacement).
