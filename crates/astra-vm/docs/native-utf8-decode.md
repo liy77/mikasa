@@ -1,7 +1,10 @@
 # Direct-native `text_data::utf8_from_bytes`
 
-This is a design, not a supported native operation. Match the public Rust/VM
-`Result<String, String>` rather than returning a byte vector or lossy text.
+This operation is supported by the standalone native CLI with a named
+`text_data` import, without a provider or interpreter. It preserves the Rust/VM
+`Result<String, String>` and the exact byte offset rather than substituting
+lossy text. The bundled native module is not supported by source-lock builds.
+The checked caller and runtime enforce the following requirements.
 
 1. Verify the source owns a `Vec<int>` and enforce the 65,536 item limit before
    scanning or allocating. Check every element lies in 0..=255 before validating
