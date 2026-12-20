@@ -435,6 +435,7 @@ struct Prepared {
 }
 
 fn prepare_ast(text: &str, profile: Profile) -> Result<(program::Program, Query)> {
+    let text = text.trim_start();
     // This profile uses ordinary format arguments, not source string
     // interpolation. Keep nested interpolation out before the AST parser.
     if text.contains('$') {

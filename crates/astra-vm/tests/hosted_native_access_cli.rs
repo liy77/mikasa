@@ -10,20 +10,20 @@ use std::{
 
 const LIST: &str = r#"
 import { list_names_limit, list_json } from hosted_file
-func void main() {
+func main() {
     match list_names_limit(3) {
-        Ok(_) => { list_json() }
-        Err(code) => { println("error {}", code) }
+        Ok(size) => list_json(),
+        Err(code) => println("error {}", code),
     }
 }
 "#;
 
 const WRITE: &str = r#"
 import { write_text_atomic } from hosted_file
-func void main() {
+func main() {
     match write_text_atomic("new-é-🙂") {
-        Ok(length) => { println(length) }
-        Err(code) => { println("error {}", code) }
+        Ok(length) => println(length),
+        Err(code) => println("error {}", code),
     }
 }
 "#;
@@ -102,7 +102,7 @@ fn lists_sorted_child_names_once_with_total_entry_cap_and_no_fallback() {
     fs::write(dir.join("directory").join("not-listed"), "").unwrap();
     fs::write(dir.join("z-é"), "").unwrap();
     fs::write(dir.join("a"), "").unwrap();
-    let run = |src| s.run("native-hosted-list", src, Some(("--allow-list", &dir)));
+    let run = |src: &str| s.run("native-hosted-list", src, Some(("--allow-list", &dir)));
     assert_eq!(
         route(run(LIST), "single-list"),
         "[\"a\",\"directory\",\"z-é\"]"
@@ -115,8 +115,8 @@ fn lists_sorted_child_names_once_with_total_entry_cap_and_no_fallback() {
         LIST.replace("(3)", "(\"private\")"),
         LIST.replace("list_json()", "native_write(0, 3)"),
         LIST.replace(
-            "Err(code) => { println(\"error {}\", code) }",
-            "Err(_) => { list_json() }",
+            "Err(code) => println(\"error {}\", code),",
+            "Err(code) => list_json(),",
         ),
     ] {
         let bad = run(&source);
@@ -145,7 +145,8 @@ fn atomically_replaces_one_approved_host_slot_then_creates_an_empty_file() {
     let sibling = s.0.join("sibling.txt");
     fs::write(&slot, "old").unwrap();
     fs::write(&sibling, "do not touch").unwrap();
-    let run = |src, file: &Path| s.run("native-hosted-write", src, Some(("--allow-write", file)));
+    let run =
+        |src: &str, file: &Path| s.run("native-hosted-write", src, Some(("--allow-write", file)));
     let bad = run(
         &WRITE.replace("println(length)", "native_write(length, 1)"),
         &slot,

@@ -65,10 +65,10 @@ to 64 KiB; any limit or invalid name rejects the whole listing.
 
 ```mikasa
 import { list_names_limit, list_json } from hosted_file
-func void main() {
+func main() {
     match list_names_limit(128) {
-        Ok(_) => { list_json() }
-        Err(code) => { println("list failed: {}", code) }
+        Ok(size) => list_json(),
+        Err(code) => println("list failed: {}", code),
     }
 }
 ```
@@ -86,10 +86,10 @@ local filesystems, not crash durability. A missing destination can be created.
 
 ```mikasa
 import { write_text_atomic } from hosted_file
-func void main() {
+func main() {
     match write_text_atomic("saved by Mikasa") {
-        Ok(bytes) => { println(bytes) }
-        Err(code) => { println("write failed: {}", code) }
+        Ok(bytes) => println(bytes),
+        Err(code) => println("write failed: {}", code),
     }
 }
 ```
