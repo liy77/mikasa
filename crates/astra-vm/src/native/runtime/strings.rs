@@ -17,7 +17,8 @@ pub(super) struct Strings {
 impl Strings {
     pub fn concat(&mut self, c: &mut Code) {
         self.arena.get_or_insert_with(|| c.label());
-        c.call(*self.concat.get_or_insert_with(|| c.label()));
+        let entry = *self.concat.get_or_insert_with(|| c.label());
+        c.call(entry);
     }
 
     pub fn slice(&mut self, c: &mut Code) -> Label {
