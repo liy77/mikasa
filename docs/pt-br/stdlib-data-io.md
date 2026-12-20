@@ -11,7 +11,8 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
-| Texto e coleções próprios · `text_data` | Disponível | VM comum | Não disponível | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
+| CSV de tabelas com host · perfil de `csv_text` | Não se aplica ao perfil | Não se aplica ao perfil | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil |
+| Texto e coleções próprios · `text_data` | Disponível | VM comum | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `stable_unique_ints` | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
 | Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
@@ -19,6 +20,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
+| Listagem e gravação com host · `hosted_file` | Não se aplica ao perfil | Não se aplica ao perfil | PE/ELF com concessões separadas e sem fallback | Não disponível |
 | HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | PE Windows ou ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
 | ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
 | ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | PE Windows ou ELF Linux x86-64; `native-hosted-pqc` com autorização | Somente `astra jit-pqc`, com autorização explícita |
@@ -125,6 +127,10 @@ astra run examples/mikasa/stdlib-csv.mika
 mikasa run examples/mikasa/stdlib-csv.mika
 ```
 
+### Texto no AOT independente
+
+Com `astra native`, use os imports nomeados de `text_data` para as quatro operações da tabela. O executável não requer um processo Astra acompanhante. Consuma os resultados no `match` exaustivo ou com `.unwrap()` imediato. `scalar_slice` mede posições por escalares Unicode; o armazenamento nativo de novas strings tem limite agregado de 1 MiB por processo. `utf8_from_bytes` ainda não está nessa rota.
+
 ### CSV em memória no subconjunto JIT
 
 O JIT habilitado aceita as chamadas nomeadas `csv_text.parse` e `csv_text.stringify` com `.unwrap()` imediato ou um `match` sem guardas de `Ok` e `Err`. As tabelas analisadas são somente leitura: consulte `.len()` da tabela e de cada registro, leia uma célula com `rows[i][j]` e serialize uma tabela já analisada. Esse subconjunto não cria nem altera vetores aninhados arbitrários. Cada execução aceita até 16 tabelas e 1 MiB de peso acumulado dos bytes de entrada, além dos limites do parser e das instruções disponíveis ao JIT. [Caso de teste executado](https://github.com/liy77/mikasa/blob/main/tests/fixtures/jit_csv_text.mika).
@@ -132,6 +138,10 @@ O JIT habilitado aceita as chamadas nomeadas `csv_text.parse` e `csv_text.string
 ```sh
 cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 ```
+
+### Tabelas CSV com host
+
+O perfil `astra native-hosted-csv` também recebe `csv_text` para analisar tabelas, consultar células, substituir valores e adicionar ou remover linhas. `stringify` serializa em CRLF, preservando quebras dentro das células. O processo PE/ELF executa a lógica, e um processo Astra separado mantém as tabelas. Não é a API CSV genérica do AOT independente. [Exemplo e limites](../design/hosted-native-file.md#bounded-csv-tables).
 
 ### Consulta hospedada de uma célula CSV literal
 
@@ -315,3 +325,7 @@ Há também o perfil separado `astra native-hosted-pqc`: o emissor direto do Ast
 ```sh
 astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hosted-aot.mika
 ```
+
+### Listagem e gravação com autorização explícita
+
+Use `astra native-hosted-list FILE.mika --allow-list DIRETORIO_ABSOLUTO` para listar nomes, ou `astra native-hosted-write FILE.mika --allow-write ARQUIVO_ABSOLUTO` para substituir um arquivo. A permissão fica no host e não é derivada do código-fonte. Falhas não são tratadas como lista vazia ou gravação bem-sucedida. Veja [exemplos e limites](../portable-files.md#hosted-aot-directory-listing-and-replacement).
