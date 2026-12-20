@@ -22,34 +22,36 @@ fn valid_component(name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;
     };
-    if name == "." || name == ".." || name.is_empty() || name.contains('\0') {
+    let valid = name != "." && name != ".." && !name.is_empty() && !name.contains('\0');
+    #[cfg(windows)]
+    let valid = valid && valid_windows_component(name);
+    valid
+}
+
+#[cfg(windows)]
+fn valid_windows_component(name: &str) -> bool {
+    if name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"|?*".contains(c))
+    {
         return false;
     }
-    #[cfg(windows)]
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    if matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || base
+        .strip_prefix("COM")
+        .or_else(|| base.strip_prefix("LPT"))
+        .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
     {
-        if name.ends_with(['.', ' '])
-            || name
-                .chars()
-                .any(|c| c.is_control() || "<>:\"|?*".contains(c))
-        {
-            return false;
-        }
-        let base = name
-            .split('.')
-            .next()
-            .unwrap_or("")
-            .trim_end()
-            .to_ascii_uppercase();
-        if matches!(
-            base.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        ) || base
-            .strip_prefix("COM")
-            .or_else(|| base.strip_prefix("LPT"))
-            .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
-        {
-            return false;
-        }
+        return false;
     }
     true
 }
@@ -59,21 +61,16 @@ fn valid_absolute(path: &Path, writing: bool) -> bool {
         return false;
     };
     let separator = |c| c == '/' || (cfg!(windows) && c == '\\');
-    if !path.is_absolute()
-        || spelling.len() > 4096
-        || path.components().count() > 128
-        || spelling.split(separator).any(|c| matches!(c, "." | ".."))
-        || (writing && spelling.ends_with(separator))
-    {
-        return false;
-    }
+    let valid = path.is_absolute()
+        && spelling.len() <= 4096
+        && path.components().count() <= 128
+        && !spelling.split(separator).any(|c| matches!(c, "." | ".."))
+        && (!writing || !spelling.ends_with(separator));
     #[cfg(windows)]
-    if !matches!(path.components().next(), Some(Component::Prefix(p))
-        if matches!(p.kind(), std::path::Prefix::Disk(_)))
-    {
-        return false;
-    }
-    true
+    let valid = valid
+        && matches!(path.components().next(), Some(Component::Prefix(p))
+        if matches!(p.kind(), std::path::Prefix::Disk(_)));
+    valid
 }
 
 struct Anchor {
