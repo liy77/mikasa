@@ -7,10 +7,12 @@ use super::x64::{Code, Cond, Label};
 use super::Target;
 
 mod stream;
+mod strings;
 mod vector;
 use crate::native_ir::vector::VecOp;
 use stream::Stream;
 pub(crate) use stream::StreamOp;
+use strings::Strings;
 use vector::Heap;
 
 const WIN_ALLOC: usize = 3;
@@ -30,6 +32,7 @@ pub(super) struct Runtime {
     io_error: Label,
     stream: Option<Stream>,
     vectors: Option<Heap>,
+    strings: Option<Strings>,
 }
 
 impl Runtime {
@@ -45,6 +48,7 @@ impl Runtime {
             io_error: c.label(),
             stream: None,
             vectors: None,
+            strings: None,
         }
     }
 
@@ -58,6 +62,22 @@ impl Runtime {
 
     pub fn vector_data(&self) -> Option<Label> {
         self.vectors.as_ref().and_then(Heap::data)
+    }
+
+    pub fn concat(&mut self, c: &mut Code) {
+        self.strings.get_or_insert_with(Strings::default).concat(c);
+    }
+
+    pub fn string_slice(&mut self, c: &mut Code) -> Label {
+        self.strings.get_or_insert_with(Strings::default).slice(c)
+    }
+
+    pub fn compare_strings(&mut self, c: &mut Code) {
+        self.strings.get_or_insert_with(Strings::default).compare(c);
+    }
+
+    pub fn string_data(&self) -> Option<(Label, u32)> {
+        self.strings.as_ref().and_then(Strings::data)
     }
 
     pub fn stream_op(&mut self, c: &mut Code, op: StreamOp) -> Result<Label, String> {
@@ -173,6 +193,9 @@ impl Runtime {
         }
         if let Some(vectors) = &self.vectors {
             vectors.emit(c, self);
+        }
+        if let Some(strings) = &self.strings {
+            strings.emit(c, self);
         }
     }
 

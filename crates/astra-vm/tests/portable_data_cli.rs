@@ -290,3 +290,80 @@ fn named_data_jit_matches_golden_repeatedly_and_uses_fuel() {
         "{refusal:?}"
     );
 }
+
+#[test]
+fn machine_code_concatenates_utf8_and_compares_contents_not_addresses() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("strings.mika");
+    fs::write(
+        &input,
+        r#"
+func &str join(a: &str, b: &str) {
+    return a + b
+}
+func main() {
+    joined = join("é\0", "猫")
+    separate = join("é", "\0猫")
+    saved = join(joined, "!")
+    nums = vec![17, 18]
+    println(joined)
+    println(saved)
+    println(joined == separate, joined == "é\0猫", joined != "é\0狗", "" == "" + "")
+    if saved != joined {
+        println("branch", joined.byte_len(), joined.byte_at(2), nums[1])
+    }
+}
+"#,
+    )
+    .unwrap();
+    let target = if cfg!(windows) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let exe = scratch.native(&input, target, "strings.exe");
+    const EXPECTED: &str = "é\0猫\né\0猫!\ntrue true true true\nbranch 6 0 18\n";
+    let vm = scratch.astra(&["run"], &input, None);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, EXPECTED.as_bytes());
+    let native = Command::new(&exe)
+        .current_dir(&scratch.0)
+        .env("PATH", scratch.0.join("no-external-tools"))
+        .output()
+        .unwrap();
+    assert!(native.status.success(), "{native:?}");
+    assert_eq!(native.stdout, vm.stdout);
+}
+
+#[test]
+fn native_utf8_arena_rejects_its_limit_without_corrupting_output() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("large_strings.mika");
+    fs::write(
+        &input,
+        r#"
+func main() {
+    mut payload = "é"
+    for i in 0..22 {
+        payload = payload + payload
+    }
+    println(payload)
+}
+"#,
+    )
+    .unwrap();
+    let target = if cfg!(windows) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let exe = scratch.native(&input, target, "large_strings.exe");
+    let result = Command::new(&exe)
+        .current_dir(&scratch.0)
+        .env("PATH", scratch.0.join("no-external-tools"))
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    assert_eq!(result.stderr, b"astra: native UTF-8 arena exceeds 1 MiB\n");
+}

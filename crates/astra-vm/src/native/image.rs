@@ -20,8 +20,9 @@ pub(super) fn elf(
     mut code: Code,
     stream: Option<(Label, u32)>,
     vector_budget: Option<Label>,
+    strings: Option<(Label, u32)>,
 ) -> Result<Vec<u8>, String> {
-    let has_data = stream.is_some() || vector_budget.is_some();
+    let has_data = stream.is_some() || vector_budget.is_some() || strings.is_some();
     let headers = if has_data { 3 } else { 2 };
     let entry = 64 + headers * 56;
     let data_at = (entry + code.len()).next_multiple_of(PAGE);
@@ -34,6 +35,11 @@ pub(super) fn elf(
         data_size = data_size.next_multiple_of(8);
         code.bind_at(label, data_at - entry + data_size as usize);
         data_size += 8;
+    }
+    if let Some((label, size)) = strings {
+        data_size = data_size.next_multiple_of(8);
+        code.bind_at(label, data_at - entry + data_size as usize);
+        data_size += size;
     }
     let text = code.link()?;
     let size = (entry + text.len()) as u64;
@@ -84,6 +90,7 @@ pub(super) fn pe(
     vector_budget: Option<Label>,
     stream: Option<(Label, u32)>,
     stream_reads: bool,
+    strings: Option<(Label, u32)>,
 ) -> Result<Vec<u8>, String> {
     if code.len() > i32::MAX as usize - 2 * PAGE {
         return Err("native image exceeds 2 GiB".into());
@@ -147,12 +154,17 @@ pub(super) fn pe(
 
     let raw_imports = data.len().next_multiple_of(FILE_ALIGN);
     let bss_rva = (data_rva + data.len().max(raw_imports)).next_multiple_of(PAGE);
-    let bank_size = if let Some((label, size)) = stream {
+    let mut bank_size = if let Some((label, size)) = stream {
         code.bind_at(label, bss_rva - PAGE);
         size as usize
     } else {
         0
     };
+    if let Some((label, size)) = strings {
+        bank_size = bank_size.next_multiple_of(8);
+        code.bind_at(label, bss_rva - PAGE + bank_size);
+        bank_size += size as usize;
+    }
     let image_size = (bss_rva + bank_size).next_multiple_of(PAGE);
 
     let mut out = vec![0; FILE_ALIGN];

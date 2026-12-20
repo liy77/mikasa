@@ -6,7 +6,8 @@
 //!
 //! The scalar backend is deliberately closed: unsupported AST nodes are errors,
 //! not delegation to cforge. It uses i64 checked arithmetic, canonical booleans
-//! and interned UTF-8 literals. Linux also supports bounded byte-stream I/O.
+//! and interned UTF-8 literals. The runtime also supports bounded UTF-8 concatenation. Linux supports
+//! bounded byte-stream I/O.
 #![forbid(unsafe_code)]
 
 mod image;
@@ -199,13 +200,19 @@ impl<'ast> Compiler<'ast> {
             .stream_entry(&mut self.code, entry, start, start_pos);
         self.code.finish_pool()?;
         match target {
-            Target::LinuxX64 => image::elf(self.code, stream, self.rt.vector_data()),
+            Target::LinuxX64 => image::elf(
+                self.code,
+                stream,
+                self.rt.vector_data(),
+                self.rt.string_data(),
+            ),
             Target::WindowsX64 => image::pe(
                 self.code,
                 self.rt.imports,
                 self.rt.vector_data(),
                 stream,
                 self.rt.stream_reads(),
+                self.rt.string_data(),
             ),
         }
     }
@@ -653,6 +660,32 @@ impl<'ast> Compiler<'ast> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err("only static function calls are supported".into());
                 };
+                // Private names contain spaces and angle brackets. User source
+                // cannot construct the identifiers, including through imports.
+                match name.as_str() {
+                    "<native text pack>" | "<native text unpack>" => {
+                        let [arg] = args.as_slice() else {
+                            return Err("invalid internal text conversion arity".into());
+                        };
+                        let pack = name == "<native text pack>";
+                        self.expr(arg)?.expect(
+                            if pack { Ty::Str } else { Ty::Int },
+                            "internal text conversion",
+                        )?;
+                        return Ok(if pack { Ty::Int } else { Ty::Str });
+                    }
+                    "<native text slice>" => {
+                        let entry = self.rt.string_slice(&mut self.code);
+                        return self.call_fn(name, entry, 3, Ty::Str, args, |_, index| {
+                            if index == 0 {
+                                Ty::Str
+                            } else {
+                                Ty::Int
+                            }
+                        });
+                    }
+                    _ => {}
+                }
                 if let Some(output) = Output::named(name) {
                     self.output(output, args)?;
                     return Ok(Ty::Unit);
@@ -866,6 +899,11 @@ impl<'ast> Compiler<'ast> {
             self.code.bind(done);
             return Ok(Ty::Bool);
         }
+        if left == Ty::Str && op == BinOp::Add {
+            self.load_rhs(Ty::Str, rhs, "concatenation")?;
+            self.rt.concat(&mut self.code);
+            return Ok(Ty::Str);
+        }
         left.expect(Ty::Int, "integer operator")?;
         if let Some(rhs) = literal {
             self.integer_literal(op, rhs)?;
@@ -941,8 +979,12 @@ impl<'ast> Compiler<'ast> {
         if left.is_vec() {
             return Err("cannot compare vector storage handles".into());
         }
-        // Only interned literals can produce a string, so address equality is
-        // sound. Integer ordering is always signed, including memory operands.
+        if left == Ty::Str {
+            self.load_rhs(Ty::Str, rhs, "string comparison")?;
+            self.rt.compare_strings(&mut self.code);
+            return Ok(());
+        }
+        // Integer ordering is always signed, including memory operands.
         if let Some(rhs) = int_literal(rhs) {
             Ty::Int.expect(left, "binary operands")?;
             if let Ok(rhs) = i32::try_from(rhs) {

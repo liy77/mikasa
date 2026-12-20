@@ -60,8 +60,8 @@ pub(super) struct Code {
     bytes: Vec<u8>,
     labels: Vec<Option<usize>>,
     fixups: Vec<(usize, Label)>,
-    // Each distinct string has a single identity, so equality can compare
-    // addresses. The vec (not hash iteration) controls output order.
+    // Intern equal literal strings to save image space. The vec (not hash
+    // iteration) controls output order.
     literals: Vec<(Label, String)>,
     interned: HashMap<String, Label>,
     // A fixed mapping for the entire frame, including every control-flow
