@@ -16,6 +16,21 @@ const _: () = assert!(ELEMENT_BYTES == 8 && HEADER_BYTES == 16 && PAGE_BYTES == 
 const MAP_BYTES: u8 = 8;
 const DATA: u8 = HEADER_BYTES as u8;
 
+/// RAX is a verified Vec<int> owner; preserve it and return its length in R10.
+pub(super) fn int_vector_length(c: &mut Code) {
+    let done = c.label();
+    c.emit(&[0x45, 0x31, 0xd2]); // xor r10d,r10d
+    test_address(c);
+    c.branch(Cond::Equal, done);
+    c.emit(&[0x4c, 0x8b, 0x10]); // mov r10,[rax]
+    c.bind(done);
+}
+
+/// RAX is a nonempty vector owner. Return the first element address in RSI.
+pub(super) fn int_vector_data(c: &mut Code) {
+    c.emit(&[0x48, 0x8d, 0x70, DATA]); // lea rsi,[rax+DATA]
+}
+
 pub(super) struct Heap {
     entries: [Option<Label>; VecOp::ALL.len()],
     budget: Label,

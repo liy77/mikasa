@@ -72,6 +72,12 @@ impl Runtime {
         self.strings.get_or_insert_with(Strings::default).slice(c)
     }
 
+    pub fn string_from_bytes(&mut self, c: &mut Code) -> Label {
+        self.strings
+            .get_or_insert_with(Strings::default)
+            .from_bytes(c)
+    }
+
     pub fn compare_strings(&mut self, c: &mut Code) {
         self.strings.get_or_insert_with(Strings::default).compare(c);
     }

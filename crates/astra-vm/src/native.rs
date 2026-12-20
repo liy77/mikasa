@@ -675,6 +675,10 @@ impl<'ast> Compiler<'ast> {
                         )?;
                         return Ok(if pack { Ty::Int } else { Ty::Str });
                     }
+                    "<native text from bytes>" => {
+                        let entry = self.rt.string_from_bytes(&mut self.code);
+                        return self.call_fn(name, entry, 1, Ty::Str, args, |_, _| Ty::VecInt);
+                    }
                     NATIVE_TEXT_SLICE => {
                         let entry = self.rt.string_slice(&mut self.code);
                         return self.call_fn(name, entry, 3, Ty::Str, args, |_, index| {

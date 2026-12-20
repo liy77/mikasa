@@ -2,7 +2,7 @@
 //! Both literals and runtime values use a u32 byte count followed by the bytes.
 //! The process owns a small append-only arena. Individual values never move
 //! or alias mutable storage, and are reclaimed with the process.
-use super::{Code, Cond, Label, Runtime};
+use super::{vector, Code, Cond, Label, Runtime};
 
 const CAPACITY: u32 = 1024 * 1024;
 
@@ -11,6 +11,7 @@ pub(super) struct Strings {
     arena: Option<Label>,
     concat: Option<Label>,
     slice: Option<Label>,
+    from_bytes: Option<Label>,
     compare: Option<Label>,
 }
 
@@ -24,6 +25,11 @@ impl Strings {
     pub fn slice(&mut self, c: &mut Code) -> Label {
         self.arena.get_or_insert_with(|| c.label());
         *self.slice.get_or_insert_with(|| c.label())
+    }
+
+    pub fn from_bytes(&mut self, c: &mut Code) -> Label {
+        self.arena.get_or_insert_with(|| c.label());
+        *self.from_bytes.get_or_insert_with(|| c.label())
     }
 
     pub fn compare(&mut self, c: &mut Code) {
@@ -46,6 +52,9 @@ impl Strings {
             }
             if let Some(entry) = self.slice {
                 Self::emit_slice(c, rt, entry, data, full);
+            }
+            if let Some(entry) = self.from_bytes {
+                Self::emit_from_bytes(c, rt, entry, data, full);
             }
             c.bind(full);
             Self::trap(c, rt, "astra: native UTF-8 arena exceeds 1 MiB\n");
@@ -116,6 +125,35 @@ impl Strings {
         c.emit(&[0x4c, 0x89, 0xd0, 0xc3]); // mov rax,r10; ret
         c.bind(invalid);
         Self::trap(c, rt, "astra: invalid internal UTF-8 slice\n");
+    }
+
+    /// Called only by the sealed text_data wrapper after UTF-8 validation.
+    /// Recheck the full length and byte range when copying; do not alias the vector.
+    fn emit_from_bytes(c: &mut Code, rt: &Runtime, entry: Label, data: Label, full: Label) {
+        let empty = c.label();
+        let invalid = c.label();
+        let next = c.label();
+        c.bind(entry);
+        vector::int_vector_length(c);
+        c.emit(&[0x4d, 0x85, 0xd2]); // test r10,r10
+        c.branch(Cond::Equal, empty);
+        c.emit(&[0x49, 0x81, 0xfa, 0x00, 0x00, 0x01, 0x00]); // cmp r10,65536
+        c.branch(Cond::Above, invalid);
+        vector::int_vector_data(c); // RSI = data, preserved by reserve
+        Self::reserve(c, data, full);
+        c.emit(&[0x49, 0x89, 0xf8, 0x48, 0x83, 0xc7, 4]); // mov r8,rdi; add rdi,4
+        c.bind(next);
+        c.emit(&[0x48, 0x8b, 0x06, 0x48, 0x3d, 0xff, 0, 0, 0]); // mov rax,[rsi]; cmp rax,255
+        c.branch(Cond::Above, invalid);
+        c.emit(&[0x88, 0x07, 0x48, 0x83, 0xc6, 8, 0x48, 0xff, 0xc7]); // mov [rdi],al; advance
+        c.emit(&[0x49, 0xff, 0xca]); // dec r10
+        c.branch(Cond::NotEqual, next);
+        c.emit(&[0x4c, 0x89, 0xc0, 0xc3]); // mov rax,r8; ret
+        c.bind(empty);
+        c.string("");
+        c.emit(&[0xc3]);
+        c.bind(invalid);
+        Self::trap(c, rt, "astra: invalid internal UTF-8 byte vector\n");
     }
 
     // r10 = new byte length; return its record in rdi. Native code cannot
