@@ -189,6 +189,30 @@ enum Cmd {
         #[arg(long)]
         trace: bool,
     },
+    /// List one explicitly granted directory from a checked native PE/ELF profile.
+    NativeHostedList {
+        /// Explicit .mika source using hosted_file::list_names_limit.
+        file: PathBuf,
+        /// Absolute directory on the launcher host; the guest receives no path.
+        #[arg(long)]
+        allow_list: PathBuf,
+        #[arg(long)]
+        wsl: bool,
+        #[arg(long)]
+        trace: bool,
+    },
+    /// Replace exactly one explicitly granted file from a checked native PE/ELF profile.
+    NativeHostedWrite {
+        /// Explicit .mika source using hosted_file::write_text_atomic.
+        file: PathBuf,
+        /// Absolute file on the launcher host; the guest receives no path.
+        #[arg(long)]
+        allow_write: PathBuf,
+        #[arg(long)]
+        wsl: bool,
+        #[arg(long)]
+        trace: bool,
+    },
     /// Execute the closed hosted file profile as Cranelift machine code (optional JIT).
     JitHostedFile {
         /// Explicit .mika source with named imports from hosted_file.
@@ -594,6 +618,30 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 terminal::error("astra native-hosted-file", error);
+                ExitCode::FAILURE
+            }
+        },
+        Cmd::NativeHostedList {
+            file,
+            allow_list,
+            wsl,
+            trace,
+        } => match astra_vm::hosted_file::run_list(&file, &allow_list, wsl, trace) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                terminal::error("astra native-hosted-list", error);
+                ExitCode::FAILURE
+            }
+        },
+        Cmd::NativeHostedWrite {
+            file,
+            allow_write,
+            wsl,
+            trace,
+        } => match astra_vm::hosted_file::run_write(&file, &allow_write, wsl, trace) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                terminal::error("astra native-hosted-write", error);
                 ExitCode::FAILURE
             }
         },

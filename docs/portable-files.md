@@ -54,3 +54,55 @@ programs. The UTF-8, size, and regular-file checks and numeric errors match the
 native hosted file profile. Output is capped at 64 KiB and released only
 after successful execution. No interpreter fallback or file contents in the
 trace; this is not a general OS sandbox.
+## Hosted AOT directory listing and replacement
+
+`astra native-hosted-list FILE.mika --allow-list ABSOLUTE_DIR [--trace]`
+lists **only** the named host directory. It does not recurse, read file contents,
+or follow the listed names. `list_names_limit(LITERAL_0_TO_4096)` returns the
+byte length of a UTF-8 JSON array of sorted names in its `Ok` arm. Import
+`list_json` to emit the complete array from that arm. Encoded output is limited
+to 64 KiB; any limit or invalid name rejects the whole listing.
+
+```mikasa
+import { list_names_limit, list_json } from hosted_file
+func void main() {
+    match list_names_limit(128) {
+        Ok(_) => { list_json() }
+        Err(code) => { println("list failed: {}", code) }
+    }
+}
+```
+
+`astra native-hosted-write FILE.mika --allow-write ABSOLUTE_FILE [--trace]`
+allows exactly one UTF-8 replacement, using
+`write_text_atomic("literal text")` in the one exhaustive match. The
+`Ok` binding is the number of UTF-8 bytes; the input is bounded by the 64 KiB
+source and payload limits. The host stages and syncs a sibling temporary file,
+and replaces the exact granted name by a same-filesystem rename only after the
+native guest completes its success branch. If replacement fails, the success
+output is discarded and only the error branch runs. There is no truncate,
+delete-first or copy fallback. This guarantees atomic visibility on supported
+local filesystems, not crash durability. A missing destination can be created.
+
+```mikasa
+import { write_text_atomic } from hosted_file
+func void main() {
+    match write_text_atomic("saved by Mikasa") {
+        Ok(bytes) => { println(bytes) }
+        Err(code) => { println("write failed: {}", code) }
+    }
+}
+```
+
+These are separate host-only grants. No source path, default grant, general
+`fs` module, VM/JIT fallback, or default/configured entry point is accepted.
+An absolute grant cannot contain parent/current-directory components, and
+redirecting ancestors are refused. A write never follows its destination
+symlink and refuses existing non-regular destinations. Use a trusted local
+directory: these profiles do not sandbox other processes running with access
+to the host filesystem, or provide a snapshot during concurrent directory
+changes. Linux requires the ordinary `/proc/self/fd` directory. On Windows
+the guest is native PE by default; explicit `--wsl` runs Linux ELF in WSL,
+but the broker accesses the **Windows** grant. Linux x86-64 runs ELF.
+Errors use the signed hosted-file codes: `-1` missing path, `-2` invalid
+path/type, `-3` limit, `-4` invalid UTF-8, `-5` I/O error.

@@ -26,6 +26,9 @@ use std::{
 #[path = "hosted_file_jit.rs"]
 pub mod jit;
 
+#[path = "hosted_file_access.rs"]
+mod access;
+
 const MAX_BYTES: i64 = 65_536;
 const SOURCE_LIMIT: u64 = 65_536;
 const OUTPUT_LIMIT: u64 = 65_536;
@@ -153,6 +156,9 @@ fn name_ok(name: &str) -> bool {
                 | "cell_byte_at"
                 | "cell_scalar_count"
                 | "cell_matches"
+                | "list_names_limit"
+                | "list_json"
+                | "write_text_atomic"
         )
 }
 
@@ -295,6 +301,7 @@ fn safe_expr(expr: &mut Expr, granted: &[String], success: bool) -> Result<()> {
             let can_read = success && granted.iter().any(|import| import == name);
             let dest = match name.as_str() {
                 "print" | "println" => None,
+                "list_json" if can_read && args.is_empty() => Some("__astra_file_print"),
                 "file_scalar_count" | "cell_scalar_count" if can_read && args.is_empty() => {
                     Some("__astra_file_scalar_count")
                 }
@@ -324,6 +331,8 @@ fn safe_expr(expr: &mut Expr, granted: &[String], success: bool) -> Result<()> {
 enum Profile {
     File,
     Csv,
+    List,
+    Write,
 }
 
 impl Profile {
@@ -331,6 +340,7 @@ impl Profile {
         match self {
             Self::File => "hosted_file",
             Self::Csv => "hosted_csv",
+            Self::List | Self::Write => "hosted_file",
         }
     }
 
@@ -338,6 +348,8 @@ impl Profile {
         match self {
             Self::File => "read_text_limit",
             Self::Csv => "csv_cell",
+            Self::List => "list_names_limit",
+            Self::Write => "write_text_atomic",
         }
     }
 
@@ -355,6 +367,8 @@ impl Profile {
                 "cell_scalar_count",
                 "cell_matches",
             ],
+            Self::List => &["list_names_limit", "list_json"],
+            Self::Write => &["write_text_atomic"],
         }
     }
 
@@ -374,6 +388,16 @@ impl Profile {
                 row: unsigned_literal(row)?,
                 column: unsigned_literal(column)?,
             }),
+            (Self::List, [entries]) => {
+                let entries = unsigned_literal(entries)?;
+                if entries > 4096 {
+                    return Err(shape());
+                }
+                Ok(Query::List { entries })
+            }
+            (Self::Write, [text]) => Ok(Query::Write {
+                text: literal_text(text)?,
+            }),
             _ => Err(shape()),
         }
     }
@@ -388,13 +412,19 @@ enum Query {
         row: usize,
         column: usize,
     },
+    List {
+        entries: usize,
+    },
+    Write {
+        text: String,
+    },
 }
 
 impl Query {
     fn limit(&self) -> i64 {
         match self {
             Self::File { limit } => *limit,
-            Self::Csv { .. } => MAX_BYTES,
+            Self::Csv { .. } | Self::List { .. } | Self::Write { .. } => MAX_BYTES,
         }
     }
 }
@@ -568,6 +598,15 @@ fn prepare(text: &str, profile: Profile, target: native::Target) -> Result<Prepa
         return Err("invalid internal hosted file adapter".into());
     }
     program.items.append(&mut adapter.items);
+    if matches!(profile, Profile::List) {
+        let mut print = program::parse_program(
+            "func void __astra_file_print() { native_write(5, __astra_file_size()) }",
+        );
+        if !print.errors.is_empty() {
+            return Err("invalid internal hosted list adapter".into());
+        }
+        program.items.append(&mut print.items);
+    }
     let image = native::compile_hosted_stream(program, target)?;
     Ok(Prepared { image, query })
 }
@@ -669,9 +708,9 @@ fn launch(image: &Path, wsl: bool) -> Result<Guest> {
         .map_err(|_| "could not launch hosted native image".into())
 }
 
-fn execute(image: Vec<u8>, packet: Vec<u8>, target: native::Target, wsl: bool) -> Result<Vec<u8>> {
+fn execute(image: &[u8], packet: Vec<u8>, target: native::Target, wsl: bool) -> Result<Vec<u8>> {
     let scratch = Scratch::new()?;
-    let image = scratch.image(&image, target)?;
+    let image = scratch.image(image, target)?;
     let mut guest = launch(&image, wsl)?;
     let mut stdin = guest.0.stdin.take().ok_or(PROTOCOL)?;
     let stdout = guest.0.stdout.take().ok_or(PROTOCOL)?;
@@ -756,7 +795,7 @@ pub fn run(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
         return Err(shape());
     };
     let packet = frame(bounded_payload(file, limit).map_err(|error| error as u8));
-    let output = execute(prepared.image, packet, target, wsl)?;
+    let output = execute(&prepared.image, packet, target, wsl)?;
     if trace {
         let host = if cfg!(windows) { "windows" } else { "linux" };
         eprintln!(
@@ -798,7 +837,7 @@ pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
         return Err(shape());
     };
     let packet = frame(csv_cell(&text, row, column));
-    let output = execute(prepared.image, packet, target, wsl)?;
+    let output = execute(&prepared.image, packet, target, wsl)?;
     if trace {
         eprintln!(
             "astra native-hosted-csv: {} access=literal-csv-cell",
@@ -808,4 +847,62 @@ pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
     io::stdout()
         .write_all(&output)
         .map_err(|_| "could not deliver hosted CSV output".into())
+}
+
+pub fn run_list(source: &Path, dir: &Path, wsl: bool, trace: bool) -> Result<()> {
+    let target = select_target(wsl)?;
+    let prepared = prepare(&read_source_text(source)?, Profile::List, target)?;
+    let Query::List { entries } = prepared.query else {
+        return Err(shape());
+    };
+    let packet = frame(access::list(dir, entries));
+    let output = execute(&prepared.image, packet, target, wsl)?;
+    deliver("list", target, "single-list", trace, &output)
+}
+
+pub fn run_write(source: &Path, file: &Path, wsl: bool, trace: bool) -> Result<()> {
+    let target = select_target(wsl)?;
+    let prepared = prepare(&read_source_text(source)?, Profile::Write, target)?;
+    let Query::Write { text } = prepared.query else {
+        return Err(shape());
+    };
+    let bytes = text.into_bytes();
+    let stage = if bytes.len() as i64 > MAX_BYTES {
+        Err(ReadError::Limit as u8)
+    } else {
+        access::Stage::new(file, &bytes)
+    };
+    let run_error = |code| execute(&prepared.image, frame(Err(code)), target, wsl);
+    let output = match stage {
+        Ok(stage) => {
+            // Buffer the tentative success output; publish only after a real
+            // native success. If rename fails, discard it and run Err instead.
+            let proposed = execute(&prepared.image, frame(Ok(bytes)), target, wsl)?;
+            match stage.publish() {
+                Ok(()) => proposed,
+                Err(code) => run_error(code)?,
+            }
+        }
+        Err(code) => run_error(code)?,
+    };
+    deliver("write", target, "single-atomic-write", trace, &output)
+}
+
+fn deliver(
+    kind: &str,
+    target: native::Target,
+    access: &str,
+    trace: bool,
+    output: &[u8],
+) -> Result<()> {
+    if trace {
+        let host = if cfg!(windows) { "windows" } else { "linux" };
+        eprintln!(
+            "astra native-hosted-{kind}: {} access={access} host-filesystem={host}",
+            trace_target(target)
+        );
+    }
+    io::stdout()
+        .write_all(output)
+        .map_err(|_| "could not deliver hosted-file output".into())
 }
