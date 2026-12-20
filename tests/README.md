@@ -20,8 +20,8 @@ só confirma o formato da imagem.
 
 ```sh
 cargo test --locked -p astra-vm --test native_text_data_cli --test native_utf8_arena_cli
-cargo test --locked -p astra-vm --test portable_csv_table_cli
-cargo test --locked -p astra-vm --test hosted_native_csv_cli --test hosted_native_access_cli --test hosted_native_json_cli
+cargo test --locked -p astra-vm --test portable_csv_table_cli --test portable_json_document_cli
+cargo test --locked -p astra-vm --test hosted_native_csv_cli --test hosted_native_access_cli --test hosted_native_ordinary_fs_cli
 ```
 
 Os testes de UTF-8 verificam o byte em que uma sequência inválida começa,

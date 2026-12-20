@@ -18,7 +18,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
 | Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
 | Documentos JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
-| Consulta JSON portátil · `portable_json_locate` | Não verificado nesta matriz | Verificado | PE e ELF executados, sem host | Não verificado nesta matriz |
+| Consulta JSON portátil · `portable_json_locate` | Caso de teste verificado | Verificado | PE e ELF executados, sem host | Caso de teste verificado |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
 | Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
