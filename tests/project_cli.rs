@@ -44,6 +44,16 @@ impl Fixture {
     }
 
     fn command(&self, cwd: &str, rust: bool, args: &[&str]) -> Output {
+        self.command_with_target(cwd, rust, args, None)
+    }
+
+    fn command_with_target(
+        &self,
+        cwd: &str,
+        rust: bool,
+        args: &[&str],
+        inherited_target: Option<&str>,
+    ) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_mikasa"));
         cmd.current_dir(self.0.join(cwd))
             .env_remove("CFORGE_TARGET")
@@ -54,6 +64,9 @@ impl Fixture {
             .args(args);
         if !rust {
             cmd.env("PATH", self.0.join("no-tools"));
+        }
+        if let Some(target) = inherited_target {
+            cmd.env("CFORGE_TARGET", target);
         }
         cmd.output().unwrap()
     }
@@ -143,6 +156,38 @@ fn args_reach_vm_without_cargo_with_default_entry_and_explicit_file() {
         stdout(f.command(".", true, &["run", "vm out/file.ast", "--", "--one", "two"])),
         "--one\ntwo\n"
     );
+}
+
+#[test]
+fn missing_cargo_never_executes_targeted_rust_source_with_the_vm() {
+    let f = Fixture::new();
+    f.put("main.mika", "func main() { println(117171); }");
+    let normal = f.command(".", false, &["run"]);
+    assert!(String::from_utf8_lossy(&normal.stderr).contains("running with the Astra VM"));
+    assert_eq!(stdout(normal), "117171\n");
+
+    let refuse = |result: Output| {
+        assert!(!result.status.success(), "unexpected execution: {result:?}");
+        assert!(
+            result.stdout.is_empty(),
+            "unexpected guest output: {result:?}"
+        );
+        let error = String::from_utf8(result.stderr).unwrap();
+        assert!(error.contains("requires Cargo"), "{error}");
+        assert!(!error.contains("running with the Astra VM"), "{error}");
+        assert!(!f.0.join("dist").exists());
+    };
+
+    refuse(f.command(".", false, &["run", "--target", "x86_64-unknown-linux-gnu"]));
+    refuse(f.command_with_target(".", false, &["run"], Some("x86_64-unknown-linux-gnu")));
+    f.put(
+        "mikasa.toml",
+        "[build]\ntarget='x86_64-unknown-linux-gnu'\n",
+    );
+    refuse(f.command(".", false, &["run"]));
+
+    // Selecting the interpreter explicitly remains valid with a Rust target configured.
+    assert_eq!(stdout(f.command(".", false, &["vm", "run"])), "117171\n");
 }
 
 #[test]

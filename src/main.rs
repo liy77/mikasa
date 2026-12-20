@@ -1186,15 +1186,16 @@ async fn main() {
         std::process::exit(run_vm("run", &input, None, args));
     }
     let cargo_available = is_command_available("cargo");
+    let targeted_build = target.is_some() || env::var_os("CFORGE_TARGET").is_some();
     if run && !cargo_available {
-        if option(&matches, sub, "target").is_some() || listen.is_some() {
+        if targeted_build || listen.is_some() {
             fail("the requested target or UI server requires Cargo; use mikasa vm for interpreter-only mode");
         }
         eprintln!("Cargo not on PATH; running with the Astra VM.");
         std::process::exit(run_vm("run", &input, None, args));
     }
     require_rust(cargo_available);
-    if run && !args.is_empty() && (target.is_some() || env::var_os("CFORGE_TARGET").is_some()) {
+    if run && !args.is_empty() && targeted_build {
         fail("target builds do not run the program; remove the Rust target to pass program arguments");
     }
 
