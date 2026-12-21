@@ -30,6 +30,8 @@ No Windows x86-64 (PE) e no Linux x86-64 (ELF), `astra native` compila as cinco 
 
 Use um import nomeado, como `import { scalar_slice } from text_data`. Não copie nem importe `std/text_data_native.mika` como arquivo: ele é um modelo interno do compilador e, sozinho, não produz os resultados de texto corretos.
 
+Para checar a compilação, use `astra check ARQUIVO.mika --native --target windows-x86_64` (ou `linux-x86_64`) sem lock de fontes. `astra watch` ainda não resolve as importações do módulo embutido `text_data`, nem com `--once`. A checagem não executa o binário gerado.
+
 Em qualquer um dos dois sistemas, execute a suíte nativa e confira se ela rodou pelo menos um teste:
 
 ```sh

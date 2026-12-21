@@ -33,6 +33,8 @@ toolchain. Os comandos de inspeção não instalam dependências.
 | Revalidar o subconjunto nativo ao salvar | `astra watch` |
 | Rodar um programa de teste na VM | `astra test` |
 
+Para imports nomeados do módulo embutido `text_data` no AOT direto, use `astra check ARQUIVO.mika --native --target windows-x86_64` (ou `linux-x86_64`) sem lock de fontes. `astra watch` não resolve esses imports. Veja [texto no AOT independente](pt-br/text-data.md#aot-independente-do-astra).
+
 Se o Cargo não estiver disponível, `mikasa run` pode cair para a VM, como
 antes. Para escolher a VM sem depender do que está no PATH, use `astra run`.
 
