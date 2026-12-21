@@ -72,10 +72,10 @@ impl Runtime {
         self.strings.get_or_insert_with(Strings::default).slice(c)
     }
 
-    pub fn string_from_bytes(&mut self, c: &mut Code) -> Label {
+    pub fn string_from_bytes(&mut self, c: &mut Code, csv: bool) -> Label {
         self.strings
             .get_or_insert_with(Strings::default)
-            .bytes_to_string_entry(c)
+            .bytes_to_string_entry(c, csv)
     }
 
     pub fn compare_strings(&mut self, c: &mut Code) {

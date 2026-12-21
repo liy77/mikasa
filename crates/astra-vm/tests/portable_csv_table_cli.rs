@@ -260,3 +260,116 @@ func main() {{
     assert!(fs::read(&exe).unwrap().starts_with(magic));
     assert_eq!(successful(scratch.command(exe).output().unwrap()), vm);
 }
+
+#[test]
+fn common_csv_normalizes_in_vm_and_standalone_without_a_host() {
+    let scratch = Scratch::new();
+    let source = scratch.0.join("normalize.mika");
+    let cases = [
+        "id,note\r\ncaf\u{e9},\"quoted \"\"word\"\"\nnext\"\n",
+        "a,\n\n",
+        "",
+        "zero\0inside",
+        "\"long field\"x",
+        "a\rb",
+        "\"unclosed",
+        &"x".repeat(262_140),
+        &"x".repeat(262_141),
+        &"x".repeat(262_145),
+    ];
+    let mut body = format!(
+        "{}\n",
+        r#"import { normalize } from csv_text
+func void report(input: &str) {
+    match normalize(input) {
+        Ok(encoded) => print("ok {}:{}\n", encoded.byte_len(), encoded),
+        Err(reason) => println("error {}", reason),
+    }
+}
+func main() {"#
+    );
+    let mut expected = String::new();
+    for input in cases {
+        // JSON escaping keeps ASCII controls, quotes and embedded NUL explicit.
+        let quoted = serde_json::to_string(input)
+            .unwrap()
+            .replace("\\u0000", "\\0");
+        body.push_str(&format!("    report({quoted})\n"));
+        match reference::normalize(input) {
+            Ok(encoded) => expected.push_str(&format!("ok {}:{encoded}\n", encoded.len())),
+            Err(reason) => expected.push_str(&format!("error {reason}\n")),
+        }
+    }
+    body.push_str("}\n");
+    fs::write(&source, body).unwrap();
+    let astra = env!("CARGO_BIN_EXE_astra");
+    let vm = successful(
+        scratch
+            .command(astra)
+            .arg("run")
+            .arg(&source)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(vm, expected.as_bytes());
+    let exe = scratch.0.join("normalize.exe");
+    successful(
+        scratch
+            .command(astra)
+            .arg("native")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap(),
+    );
+    let magic = if cfg!(windows) {
+        b"MZ".as_slice()
+    } else {
+        b"\x7fELF".as_slice()
+    };
+    assert!(fs::read(&exe).unwrap().starts_with(magic));
+    assert_eq!(successful(scratch.command(exe).output().unwrap()), vm);
+}
+
+#[test]
+fn standalone_csv_named_import_rejects_other_exports_and_source_locks() {
+    let scratch = Scratch::new();
+    let source = scratch.0.join("unsupported.mika");
+    let astra = env!("CARGO_BIN_EXE_astra");
+    for example in [
+        "import { parse } from csv_text\nfunc main() {}",
+        "import { normalize, stringify } from csv_text\nfunc main() {}",
+        "import { normalize } from csv_text\nfunc main() {}\nfunc void normalize() {}",
+    ] {
+        fs::write(&source, example).unwrap();
+        let out = scratch
+            .command(astra)
+            .arg("check")
+            .arg(&source)
+            .arg("--native")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("csv_text"),
+            "{out:?}"
+        );
+    }
+    fs::write(
+        &source,
+        "import { normalize } from csv_text\nfunc main() {}",
+    )
+    .unwrap();
+    let out = scratch
+        .command(astra)
+        .arg("lock")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("not supported by native source locks"),
+        "{out:?}"
+    );
+}

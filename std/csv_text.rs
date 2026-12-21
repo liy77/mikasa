@@ -144,6 +144,11 @@ pub fn stringify(records: &[Vec<String>]) -> Result<String, String> {
     Ok(output)
 }
 
+/// Parse and serialize canonical CSV without exposing the intermediate table.
+pub fn normalize(text: &str) -> Result<String, String> {
+    stringify(&parse(text)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

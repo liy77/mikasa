@@ -19,7 +19,8 @@ mod x64;
 mod win_stdio_tests;
 
 use crate::native_contract::{
-    NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
+    NATIVE_CSV_FROM_BYTES, NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE,
+    NATIVE_TEXT_UNPACK,
 };
 use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
@@ -677,8 +678,10 @@ impl<'ast> Compiler<'ast> {
                         )?;
                         return Ok(if pack { Ty::Int } else { Ty::Str });
                     }
-                    NATIVE_TEXT_FROM_BYTES => {
-                        let entry = self.rt.string_from_bytes(&mut self.code);
+                    NATIVE_TEXT_FROM_BYTES | NATIVE_CSV_FROM_BYTES => {
+                        let entry = self
+                            .rt
+                            .string_from_bytes(&mut self.code, name == NATIVE_CSV_FROM_BYTES);
                         return self.call_fn(name, entry, 1, Ty::Str, args, |_, _| Ty::VecInt);
                     }
                     NATIVE_TEXT_SLICE => {

@@ -718,8 +718,19 @@ impl Lower<'_> {
                             }
                             _ => return Err(error(at, "expected payload binding")),
                         };
+                        // An arm block can contain explicit returns and/or a
+                        // tail value. Keep it a statement scope instead of
+                        // trying to pack the entire block as a Result payload.
                         body.push(if returns {
-                            ret(a.body.clone(), at)
+                            if let E::Block(mut arm) = a.body.kind.clone() {
+                                if let Some(tail) = arm.tail.take() {
+                                    let span = tail.span;
+                                    arm.stmts.push(ret(*tail, span));
+                                }
+                                Stmt::BlockStmt(arm)
+                            } else {
+                                ret(a.body.clone(), at)
+                            }
                         } else {
                             Stmt::Expr(a.body.clone())
                         });

@@ -12,6 +12,7 @@ pub(super) struct Strings {
     concat: Option<Label>,
     slice: Option<Label>,
     from_bytes: Option<Label>,
+    csv_from_bytes: Option<Label>,
     compare: Option<Label>,
 }
 
@@ -27,9 +28,14 @@ impl Strings {
         *self.slice.get_or_insert_with(|| c.label())
     }
 
-    pub fn bytes_to_string_entry(&mut self, c: &mut Code) -> Label {
+    pub fn bytes_to_string_entry(&mut self, c: &mut Code, csv: bool) -> Label {
         self.arena.get_or_insert_with(|| c.label());
-        *self.from_bytes.get_or_insert_with(|| c.label())
+        let entry = if csv {
+            &mut self.csv_from_bytes
+        } else {
+            &mut self.from_bytes
+        };
+        *entry.get_or_insert_with(|| c.label())
     }
 
     pub fn compare(&mut self, c: &mut Code) {
@@ -54,7 +60,17 @@ impl Strings {
                 Self::emit_slice(c, rt, entry, data, full);
             }
             if let Some(entry) = self.from_bytes {
-                Self::emit_from_bytes(c, rt, entry, data, full);
+                Self::emit_from_bytes(c, rt, entry, data, full, 65_536);
+            }
+            if let Some(entry) = self.csv_from_bytes {
+                Self::emit_from_bytes(
+                    c,
+                    rt,
+                    entry,
+                    data,
+                    full,
+                    crate::stdlib_data::csv_text::CSV_TEXT_LIMIT as u32,
+                );
             }
             c.bind(full);
             Self::trap(c, rt, "astra: native UTF-8 arena exceeds 1 MiB\n");
@@ -127,9 +143,16 @@ impl Strings {
         Self::trap(c, rt, "astra: invalid internal UTF-8 slice\n");
     }
 
-    /// Called only by the sealed text_data wrapper after UTF-8 validation.
+    /// Called only by sealed library wrappers after UTF-8 validation.
     /// Recheck the full length and byte range when copying; do not alias the vector.
-    fn emit_from_bytes(c: &mut Code, rt: &Runtime, entry: Label, data: Label, full: Label) {
+    fn emit_from_bytes(
+        c: &mut Code,
+        rt: &Runtime,
+        entry: Label,
+        data: Label,
+        full: Label,
+        cap: u32,
+    ) {
         let empty = c.label();
         let invalid = c.label();
         let next = c.label();
@@ -137,7 +160,8 @@ impl Strings {
         vector::int_vector_length(c);
         c.emit(&[0x4d, 0x85, 0xd2]); // test r10,r10
         c.branch(Cond::Equal, empty);
-        c.emit(&[0x49, 0x81, 0xfa, 0x00, 0x00, 0x01, 0x00]); // cmp r10,65536
+        c.emit(&[0x49, 0x81, 0xfa]); // cmp r10, cap
+        c.emit(&cap.to_le_bytes());
         c.branch(Cond::Above, invalid);
         vector::int_vector_data(c); // RSI = data, preserved by reserve
         Self::reserve(c, data, full);

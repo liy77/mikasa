@@ -1,0 +1,13 @@
+import { normalize } from csv_text
+
+func void show(text: &str) {
+    match normalize(text) {
+        Ok(encoded) => print("{}", encoded),
+        Err(reason) => println("{}", reason),
+    }
+}
+
+func main() {
+    show("id,note\r\n1,\"café, \"\"example\"\"\"\n")
+    show("\"oops\"x")
+}

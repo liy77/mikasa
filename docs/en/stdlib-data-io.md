@@ -141,6 +141,10 @@ Feature-enabled JIT admits the named `csv_text.parse` and `csv_text.stringify` c
 cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 ```
 
+### Standalone AOT CSV normalization
+
+`import { normalize } from csv_text` accepts UTF-8 text and returns `Result<String, String>` in generated Rust, the VM, and the unlocked `astra native` profile (Windows/Linux x86-64). It parses the entire input, then emits canonical CSV: every field quoted, embedded quotes doubled, and CRLF record endings. Input and output each keep the 256 KiB CSV cap, independent of `text_data`. Invalid syntax returns `csv_syntax:<byte offset>`; limits return `csv_limit`. This operation does not expose rows or add `parse`/`stringify` to the standalone compiler. It does not read files or stdin.
+
 ### Standalone AOT CSV tables
 
 Import a project-local copy of `portable_csv_table.mika` to materialize a table, inspect and replace cells, append or remove rows, and serialize CSV bytes. The executable does this independently. Its representation is a framed `Vec<int>` of bytes, not the ordinary `csv_text` `Vec<Vec<String>>`. See [API, limits and example](../design/standalone-csv-table.md).

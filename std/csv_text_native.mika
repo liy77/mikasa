@@ -1,0 +1,39 @@
+func str native_csv_digit(value: int) {
+    if value == 0 { return "0" }
+    if value == 1 { return "1" }
+    if value == 2 { return "2" }
+    if value == 3 { return "3" }
+    if value == 4 { return "4" }
+    if value == 5 { return "5" }
+    if value == 6 { return "6" }
+    if value == 7 { return "7" }
+    if value == 8 { return "8" }
+    return "9"
+}
+func str native_csv_decimal(value: int) {
+    mut remaining = value
+    mut out = native_csv_digit(remaining % 10)
+    remaining /= 10
+    while remaining > 0 {
+        out = native_csv_digit(remaining % 10) + out
+        remaining /= 10
+    }
+    return out
+}
+// Internal source for the standalone named csv_text.normalize import.
+func Result<str,str> native_csv_render(table: &Vec<int>) {
+    match portable_csv_stringify_table(table) {
+        Ok(encoded) => { return Ok("") },
+        Err(_) => { return Err("csv_limit") },
+    }
+}
+func Result<str,str> normalize(input: &str) {
+    match portable_csv_parse_table(input) {
+        Ok(table) => { return native_csv_render(&table) },
+        Err(code) => {
+            if code < 0 { return Err("csv_limit") }
+            reason = "csv_syntax:" + native_csv_decimal(code)
+            return Err(reason)
+        },
+    }
+}

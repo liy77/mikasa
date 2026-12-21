@@ -250,6 +250,7 @@ pub(crate) fn prepare_jit(program: Program, collection_reads: bool) -> Check<Pro
 
 pub(crate) const NATIVE_TEXT_SLICE: &str = "<native text slice>";
 pub(crate) const NATIVE_TEXT_FROM_BYTES: &str = "<native text from bytes>";
+pub(crate) const NATIVE_CSV_FROM_BYTES: &str = "<native csv from bytes>";
 pub(crate) const NATIVE_TEXT_PACK: &str = "<native text pack>";
 pub(crate) const NATIVE_TEXT_UNPACK: &str = "<native text unpack>";
 
@@ -945,6 +946,7 @@ impl<'a> Checker<'a> {
                             | NATIVE_TEXT_PACK
                             | NATIVE_TEXT_UNPACK
                             | NATIVE_TEXT_FROM_BYTES
+                            | NATIVE_CSV_FROM_BYTES
                     )
                 {
                     let arity = if name == NATIVE_TEXT_SLICE { 3 } else { 1 };

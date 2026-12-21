@@ -63,6 +63,7 @@ pub(super) fn json(name: &str, args: &[Value], span: Span) -> Option<Result<Valu
 
 pub(super) fn csv(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
     match (name, args) {
+        ("normalize", [Value::Str(text)]) => Ok(result(csv_text::normalize(text), Value::Str)),
         ("parse", [Value::Str(text)]) => Ok(result(csv_text::parse(text), |rows| {
             vector(rows, |row| vector(row, Value::Str))
         })),
