@@ -23,7 +23,7 @@ func str native_csv_decimal(value: int) {
 // Internal source for the standalone named csv_text.normalize import.
 func Result<str,str> native_csv_render(table: &Vec<int>) {
     match portable_csv_stringify_table(table) {
-        Ok(encoded) => { return Ok("") },
+        Ok(encoded) => { return Err("csv_native_template_requires_linker") },
         Err(_) => { return Err("csv_limit") },
     }
 }

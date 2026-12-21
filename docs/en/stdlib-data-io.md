@@ -143,7 +143,7 @@ cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 
 ### Standalone AOT CSV normalization
 
-`import { normalize } from csv_text` accepts UTF-8 text and returns `Result<String, String>` in generated Rust, the VM, and the unlocked `astra native` profile (Windows/Linux x86-64). It parses the entire input, then emits canonical CSV: every field quoted, embedded quotes doubled, and CRLF record endings. Input and output each keep the 256 KiB CSV cap, independent of `text_data`. Invalid syntax returns `csv_syntax:<byte offset>`; limits return `csv_limit`. This operation does not expose rows or add `parse`/`stringify` to the standalone compiler. It does not read files or stdin.
+`import { normalize } from csv_text` accepts UTF-8 text and returns `Result<String, String>` in generated Rust, the VM, and the unlocked `astra native` profile (Windows/Linux x86-64). It parses the entire input, then emits canonical CSV: every field quoted, embedded quotes doubled, and CRLF record endings. Input and output each keep the 256 KiB CSV cap, independent of `text_data`. Invalid syntax returns `csv_syntax:<byte offset>`; limits return `csv_limit`. This operation does not expose rows or add `parse`/`stringify` to the standalone compiler. It does not read files or stdin. Standalone AOT uses the existing 1 MiB cumulative budget for runtime-created text; ordinary JIT does not yet implement `normalize`. [Runnable example](../../examples/mikasa/csv_normalize.mika).
 
 ### Standalone AOT CSV tables
 

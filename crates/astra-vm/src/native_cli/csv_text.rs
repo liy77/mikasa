@@ -114,15 +114,16 @@ fn seal_block(block: &mut mikasa_syntax::expr::Block, replacements: &mut usize) 
                 callee,
                 args,
                 turbofish: None,
-            } if matches!(&callee.kind, ExprKind::Ident(name) if name == "Ok") => {
+            } if matches!(&callee.kind, ExprKind::Ident(name) if name == "Err") => {
                 let [placeholder] = args.as_mut_slice() else {
                     continue;
                 };
                 if matches!(&placeholder.kind, ExprKind::Literal(Literal::Str(text))
-                    if text.parts.is_empty() || matches!(text.parts.as_slice(), [StrPart::Lit(s)] if s.is_empty()))
+                    if matches!(text.parts.as_slice(), [StrPart::Lit(s)] if s == "csv_native_template_requires_linker"))
                 {
                     let at = placeholder.span;
                     let ident = |name: &str| Expr::new(ExprKind::Ident(name.into()), at);
+                    **callee = ident("Ok");
                     *placeholder = Expr::new(
                         ExprKind::Call {
                             callee: Box::new(ident(NATIVE_CSV_FROM_BYTES)),
