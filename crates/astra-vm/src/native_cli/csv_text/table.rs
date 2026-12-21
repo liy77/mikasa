@@ -159,11 +159,7 @@ impl Lower {
                     self.expr(value, tables)?;
                 }
             }
-            Stmt::Expr(value) => {
-                if !self.assign(value, tables)? {
-                    self.expr(value, tables)?;
-                }
-            }
+            Stmt::Expr(value) => self.expr(value, tables)?,
             Stmt::Return {
                 value: Some(value), ..
             }
@@ -257,6 +253,9 @@ impl Lower {
         Ok(true)
     }
     fn expr(&mut self, expr: &mut Expr, tables: &Tables) -> Result<(), String> {
+        if self.assign(expr, tables)? {
+            return Ok(());
+        }
         let at = expr.span;
         if let Some((name, row, col)) = indexed_cell(expr) {
             if let Some((private, _)) = tables.get(name) {
