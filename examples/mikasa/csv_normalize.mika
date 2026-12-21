@@ -2,7 +2,7 @@ import { normalize } from csv_text
 
 func void show(text: &str) {
     match normalize(text) {
-        Ok(encoded) => print("{}", encoded),
+        Ok(encoded) => println("{}", encoded),
         Err(reason) => println("{}", reason),
     }
 }
