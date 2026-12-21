@@ -704,6 +704,10 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                             kind: N::TextData(op, vec![value]),
                         });
                     }
+                    if self.native_text && field == "to_string" && args.is_empty() {
+                        // Native text is already immutable and owned by the image.
+                        return self.expect(base, T::Str, "to_string receiver");
+                    }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         let text = self.expect(base, T::Str, "UTF-8 receiver")?;
                         let index = match (field.as_str(), args.as_slice()) {

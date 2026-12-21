@@ -6,7 +6,7 @@ func main() {
     println("old {}", rows[1][1])
     row = 1
     col = 1
-    rows[row][col] = "novo\n\"valor\""
+    rows[row][col] = "novo\n\"valor\"".to_string()
     println("new {}", rows[row][col])
     match stringify(&rows) {
         Ok(text) => println("{}", text),

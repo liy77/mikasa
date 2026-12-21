@@ -920,6 +920,10 @@ impl<'a> Checker<'a> {
                         self.expr(base)?;
                         return Ok(Bounds(0, i64::MAX));
                     }
+                    if self.native_text && field == "to_string" && args.is_empty() {
+                        self.expr(base)?;
+                        return Ok(Bounds::ANY);
+                    }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         let indexed = field == "byte_at";
                         if args.len() != usize::from(indexed) {

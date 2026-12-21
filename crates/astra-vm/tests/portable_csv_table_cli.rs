@@ -341,6 +341,8 @@ fn standalone_csv_named_import_rejects_other_exports_and_source_locks() {
         "import { unknown } from csv_text\nfunc main() {}",
         "import { stringify } from csv_text\nfunc main() { stringify(0) }",
         "import { normalize } from csv_text\nfunc main() {}\nfunc void normalize() {}",
+        "import { parse } from csv_text\nfunc main() { rows = parse(\"a\").unwrap(); println(rows) }",
+        "import { parse } from csv_text\nfunc main() { rows = parse(\"a\").unwrap(); rows[0][0] = \"b\" }",
     ] {
         fs::write(&source, example).unwrap();
         let out = scratch

@@ -46,6 +46,11 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
     }
     let mut portable = parse_program(PORTABLE);
     let mut wrapper = parse_program(WRAPPER);
+    if !selected.contains("normalize") {
+        wrapper
+            .items
+            .retain(|item| !matches!(item, Item::Function { name, .. } if name == "normalize"));
+    }
     if !portable.errors.is_empty() || !wrapper.errors.is_empty() {
         return Err("invalid bundled native CSV source".into());
     }
@@ -56,7 +61,7 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
         .items
         .iter()
         .filter_map(|item| {
-            if let Item::Function { name, .. } = item {
+            if let Item::Function { name, .. } | Item::GenericFunction { name, .. } = item {
                 Some(name.as_str())
             } else {
                 None
@@ -76,7 +81,7 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
         .iter()
         .chain(&wrapper.items)
         .find_map(|item| {
-            if let Item::Function { name, .. } = item {
+            if let Item::Function { name, .. } | Item::GenericFunction { name, .. } = item {
                 local_names.contains(name.as_str()).then_some(name)
             } else {
                 None

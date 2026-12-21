@@ -640,6 +640,10 @@ impl<'ast> Compiler<'ast> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if field == "to_string" && args.is_empty() {
+                        self.expr(base)?.expect(Ty::Str, "to_string receiver")?;
+                        return Ok(Ty::Str);
+                    }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         self.expr(base)?.expect(Ty::Str, "UTF-8 receiver")?;
                         match (field.as_str(), args.as_slice()) {
