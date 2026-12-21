@@ -37,3 +37,55 @@ func Result<str,str> normalize(input: &str) {
         },
     }
 }
+
+func Result<Vec<int>,str> native_csv_parse(input: &str) {
+    match portable_csv_parse_table(input) {
+        Ok(table) => { return Ok(table) },
+        Err(code) => {
+            if code < 0 { return Err("csv_limit") }
+            return Err("csv_syntax:" + native_csv_decimal(code))
+        },
+    }
+}
+
+func void native_csv_trap(reason: str, divisor: int) {
+    eprintln("{}", reason)
+    unused = 1 / divisor
+}
+
+func str native_csv_cell(table: &Vec<int>, row: int, column: int) {
+    match portable_csv_table_cell(table, row, column) {
+        Ok(encoded) => { return "csv_native_cell_requires_linker" },
+        Err(_) => { native_csv_trap("csv_index", 0); return "" },
+    }
+}
+
+func int native_csv_columns(table: &Vec<int>, row: int) {
+    mut index = 0
+    mut count = 0
+    for i in 0..table.len() {
+        if table[i] == -1 { count += 1 }
+        if table[i] == -2 {
+            if index == row { return count }
+            index += 1
+            count = 0
+        }
+    }
+    native_csv_trap("csv_index", 0)
+    return 0
+}
+
+func Vec<int> native_csv_replace(text: str, table: &Vec<int>, row: int, column: int) {
+    if text.byte_len() > 262144 { native_csv_trap("csv_limit", 0) }
+    mut bytes: Vec<int> = []
+    for i in 0..text.byte_len() { bytes.push(text.byte_at(i)) }
+    match portable_csv_set_table_cell(table, row, column, &bytes) {
+        Ok(replacement) => { return replacement },
+        Err(code) => {
+            if code == -1 { native_csv_trap("csv_limit", 0) }
+            native_csv_trap("csv_index", 0)
+            empty: Vec<int> = []
+            return empty
+        },
+    }
+}

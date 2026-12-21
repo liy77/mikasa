@@ -1,0 +1,23 @@
+import { parse, stringify } from csv_text
+
+func main() {
+    mut rows = parse("id,note\r\n1,\"café, \"\"example\"\"\"\n\n").unwrap()
+    println("rows {} columns {}", rows.len(), rows[1].len())
+    println("old {}", rows[1][1])
+    row = 1
+    col = 1
+    rows[row][col] = "novo\n\"valor\""
+    println("new {}", rows[row][col])
+    match stringify(&rows) {
+        Ok(text) => println("{}", text),
+        Err(reason) => println("error {}", reason),
+    }
+    match parse("\"bad\"x") {
+        Ok(_) => println("unexpected"),
+        Err(reason) => println("invalid {}", reason),
+    }
+    match parse("a,b") {
+        Ok(parsed) => println("parsed {}", parsed[0][1]),
+        Err(reason) => println("error {}", reason),
+    }
+}

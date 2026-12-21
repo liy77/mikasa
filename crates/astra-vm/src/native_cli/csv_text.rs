@@ -1,5 +1,7 @@
-//! Standalone CSV normalization, using the same bounded source parser as the
+//! Standalone CSV, using the same bounded source parser as the
 //! portable byte-table API and materializing its validated output as text.
+mod table;
+
 use crate::native_contract::NATIVE_CSV_FROM_BYTES;
 use mikasa_syntax::{
     expr::{Expr, ExprKind, Literal, Stmt, StrPart},
@@ -23,24 +25,32 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
     if locked {
         return Err("csv_text bundled source is not supported by native source locks".into());
     }
+    let mut selected = HashSet::new();
     for item in imports {
-        if !matches!(item, Item::Import { kind: ImportKind::Items(names), .. }
-            if !names.is_empty() && names.iter().all(|name| name == "normalize"))
-        {
-            return Err(
-                "csv_text host library: standalone native only supports the named normalize import"
-                    .into(),
-            );
+        let Item::Import {
+            kind: ImportKind::Items(names),
+            ..
+        } = item
+        else {
+            return Err("csv_text host library requires named imports in standalone native".into());
+        };
+        if names.is_empty() {
+            return Err("csv_text host library requires named imports".into());
+        }
+        for name in names {
+            if !matches!(name.as_str(), "normalize" | "parse" | "stringify") {
+                return Err(format!("csv_text host library: unsupported export {name}"));
+            }
+            selected.insert(name.clone());
         }
     }
-
     let mut portable = parse_program(PORTABLE);
     let mut wrapper = parse_program(WRAPPER);
     if !portable.errors.is_empty() || !wrapper.errors.is_empty() {
         return Err("invalid bundled native CSV source".into());
     }
     portable.items.retain(|item| matches!(item, Item::Function { name, .. } if matches!(
-        name.as_str(), "portable_csv_parse_table" | "portable_csv_validate_table" | "portable_csv_stringify_table"
+        name.as_str(), "portable_csv_parse_table" | "portable_csv_validate_table" | "portable_csv_stringify_table" | "portable_csv_find_mark" | "portable_csv_table_cell" | "portable_csv_frame_len" | "portable_csv_set_table_cell"
     )));
     let local_names: HashSet<_> = program
         .items
@@ -53,6 +63,14 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
             }
         })
         .collect();
+    if let Some(name) = selected
+        .iter()
+        .find(|name| local_names.contains(name.as_str()))
+    {
+        return Err(format!(
+            "csv_text host library: cannot shadow import {name}"
+        ));
+    }
     if let Some(name) = portable
         .items
         .iter()
@@ -67,20 +85,32 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
     {
         return Err(format!("csv_text: cannot shadow bundled function {name}"));
     }
-    seal(&mut wrapper)?;
+    if selected
+        .iter()
+        .any(|name| name == "parse" || name == "stringify")
+    {
+        table::lower(
+            program,
+            selected.contains("parse"),
+            selected.contains("stringify"),
+        )?;
+    }
+
+    seal(&mut wrapper, "native_csv_render")?;
+    seal(&mut wrapper, "native_csv_cell")?;
     program.items.retain(|item| !is_csv(item));
     program.items.append(&mut portable.items);
     program.items.append(&mut wrapper.items);
     Ok(true)
 }
 
-fn seal(wrapper: &mut Program) -> Result<(), String> {
+fn seal(wrapper: &mut Program, function: &str) -> Result<(), String> {
     let malformed = || "invalid bundled CSV text conversion binding".to_owned();
     let body = wrapper
         .items
         .iter_mut()
         .find_map(|item| match item {
-            Item::Function { name, body, .. } if name == "native_csv_render" => Some(body),
+            Item::Function { name, body, .. } if name == function => Some(body),
             _ => None,
         })
         .ok_or_else(malformed)?;
@@ -102,6 +132,22 @@ fn seal_block(block: &mut mikasa_syntax::expr::Block, replacements: &mut usize) 
     });
     for value in values.chain(block.tail.as_deref_mut()) {
         match &mut value.kind {
+            ExprKind::Literal(Literal::Str(text)) if matches!(text.parts.as_slice(), [StrPart::Lit(s)] if s == "csv_native_cell_requires_linker") =>
+            {
+                let at = value.span;
+                *value = Expr::new(
+                    ExprKind::Call {
+                        callee: Box::new(Expr::new(
+                            ExprKind::Ident(NATIVE_CSV_FROM_BYTES.into()),
+                            at,
+                        )),
+                        args: vec![Expr::new(ExprKind::Ident("encoded".into()), at)],
+                        turbofish: None,
+                    },
+                    at,
+                );
+                *replacements += 1;
+            }
             ExprKind::Block(block) => seal_block(block, replacements),
             ExprKind::Match { arms, .. } => {
                 for arm in arms {

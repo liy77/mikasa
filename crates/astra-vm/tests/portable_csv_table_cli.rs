@@ -338,8 +338,8 @@ fn standalone_csv_named_import_rejects_other_exports_and_source_locks() {
     let source = scratch.0.join("unsupported.mika");
     let astra = env!("CARGO_BIN_EXE_astra");
     for example in [
-        "import { parse } from csv_text\nfunc main() {}",
-        "import { normalize, stringify } from csv_text\nfunc main() {}",
+        "import { unknown } from csv_text\nfunc main() {}",
+        "import { stringify } from csv_text\nfunc main() { stringify(0) }",
         "import { normalize } from csv_text\nfunc main() {}\nfunc void normalize() {}",
     ] {
         fs::write(&source, example).unwrap();
@@ -372,4 +372,108 @@ fn standalone_csv_named_import_rejects_other_exports_and_source_locks() {
         String::from_utf8_lossy(&out.stderr).contains("not supported by native source locks"),
         "{out:?}"
     );
+}
+
+#[test]
+fn common_csv_parses_edits_and_serializes_identical_source() {
+    let scratch = Scratch::new();
+    let source = scratch.0.join("edit.mika");
+    fs::write(
+        &source,
+        include_str!("../../../examples/mikasa/csv_edit.mika"),
+    )
+    .unwrap();
+    let astra = env!("CARGO_BIN_EXE_astra");
+    let vm = successful(
+        scratch
+            .command(astra)
+            .arg("run")
+            .arg(&source)
+            .output()
+            .unwrap(),
+    );
+    let expected = concat!(
+        "rows 3 columns 2\n",
+        "old caf\u{e9}, \"example\"\n",
+        "new novo\n\"valor\"\n",
+        "\"id\",\"note\"\r\n\"1\",\"novo\n\"\"valor\"\"\"\r\n\"\"\r\n\n",
+        "invalid csv_syntax:5\n",
+        "parsed b\n",
+    );
+    assert_eq!(vm, expected.as_bytes());
+    let exe = scratch.0.join("edit.exe");
+    successful(
+        scratch
+            .command(astra)
+            .arg("native")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap(),
+    );
+    let image = fs::read(&exe).unwrap();
+    let magic = if cfg!(windows) {
+        b"MZ".as_slice()
+    } else {
+        b"\x7fELF".as_slice()
+    };
+    assert!(image.starts_with(magic));
+    assert_eq!(successful(scratch.command(exe).output().unwrap()), vm);
+}
+
+#[test]
+fn common_csv_edit_retains_the_256_kib_serialization_limit() {
+    let scratch = Scratch::new();
+    let source = scratch.0.join("limit.mika");
+    let long = "x".repeat(262_139);
+    let too_long = "y".repeat(262_145);
+    let program = format!(
+        r#"
+import {{ parse, stringify }} from csv_text
+func void report(input: &str) {{
+    mut rows = parse(input).unwrap()
+    rows[0][0] = "{long}x"
+    match stringify(&rows) {{
+        Ok(text) => println("{{}} {{}}", text.byte_len(), text.byte_at(text.byte_len() - 1)),
+        Err(reason) => println("{{}}", reason),
+    }}
+    rows[0][0] = "{long}xx"
+    match stringify(&rows) {{
+        Ok(_) => println("unexpected"),
+        Err(reason) => println("{{}}", reason),
+    }}
+}}
+func main() {{
+    report("{long}")
+    match parse("{too_long}") {{
+        Ok(_) => println("unexpected"),
+        Err(reason) => println("{{}}", reason),
+    }}
+}}
+"#
+    );
+    fs::write(&source, program).unwrap();
+    let astra = env!("CARGO_BIN_EXE_astra");
+    let vm = successful(
+        scratch
+            .command(astra)
+            .arg("run")
+            .arg(&source)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(vm, b"262144 10\ncsv_limit\ncsv_limit\n");
+    let exe = scratch.0.join("limit.exe");
+    successful(
+        scratch
+            .command(astra)
+            .arg("native")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(successful(scratch.command(exe).output().unwrap()), vm);
 }
