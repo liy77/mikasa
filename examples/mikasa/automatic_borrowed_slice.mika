@@ -1,0 +1,19 @@
+func &[int] cut(src: &Vec<int>, lo: usize, hi: usize) {
+    return &src[lo..hi]
+}
+func int read(n: &int) {
+    return *n
+}
+func bump(n: &mut int) {
+    *n += 1
+}
+func main() {
+    mut values: Vec<int> = [3,5,8]
+    window = cut(values, 1, 3)
+    println(window[0])
+    values.push(13)
+    println(values.len())
+    mut n = 41
+    bump(n)
+    println(read(n))
+}

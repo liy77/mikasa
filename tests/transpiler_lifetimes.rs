@@ -74,3 +74,13 @@ fn elided_slice_uses_rust_lifetime_elision_without_copying() {
     let src = include_str!("../examples/mikasa/inferred-window.mika");
     run_rust_case("elided", src, &["&[i64]"], "20\n2\n5\n");
 }
+
+#[test]
+fn inferred_slice_and_call_borrows_generate_real_rust() {
+    run_rust_case(
+        "automatic",
+        include_str!("../examples/mikasa/automatic_borrowed_slice.mika"),
+        &["&[i64]", "cut(&values", "bump(&mut n", "read(&n"],
+        "5\n4\n42\n",
+    );
+}
