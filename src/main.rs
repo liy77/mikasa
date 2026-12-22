@@ -38,6 +38,7 @@ impl ReportFormat {
     }
 }
 mod mikasa_antt;
+mod mikasa_fix;
 mod mikasa_inspect;
 mod mikasa_proof_cli;
 mod mikasa_verify;
@@ -199,6 +200,13 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Explicit local .mproof file"))
             .arg(Arg::new("format").long("format").value_parser(["text", "json"])
                 .default_value("text").help("Human text or versioned JSON report")))
+        .subcommand(ClapCommand::new("fix")
+            .about("Explain a checked Astra borrow conflict without editing source")
+            .arg(Arg::new("explain").long("explain").required(true)
+                .action(clap::ArgAction::SetTrue).help("Emit a compact JSON diagnostic"))
+            .arg(Arg::new("input").value_name("FILE").required(true).index(1)
+                .value_parser(clap::value_parser!(path::PathBuf))
+                .help("Explicit local standalone .mika file")))
         .subcommand(ClapCommand::new("inspect")
             .about("Summarize one Mikasa source file without executing or resolving imports")
             .arg(Arg::new("input").value_name("FILE").required(true).index(1)
@@ -1044,6 +1052,12 @@ async fn main() {
                 .get_one::<String>("format")
                 .is_some_and(|s| s == "json");
             std::process::exit(mikasa_proof_cli::run(input, json));
+        }
+        Some(("fix", args)) => {
+            let input = args
+                .get_one::<path::PathBuf>("input")
+                .expect("required by clap");
+            std::process::exit(mikasa_fix::run(input));
         }
         Some(("inspect", args)) => {
             let input = args

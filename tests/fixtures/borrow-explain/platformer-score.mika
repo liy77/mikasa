@@ -1,0 +1,65 @@
+// Integer-only rules for a deterministic platformer replay.
+// Positions and velocities are in 1/256th of a tile. World Y grows downwards.
+// The UI must snapshot the old score before applying a pickup.
+func int clamp(n: int, lo: int, hi: int) {
+    if n < lo { return lo }
+    if n > hi { return hi }
+    return n
+}
+func int approach(n: int, target: int, step: int) {
+    if n < target { return clamp(n + step, n, target) }
+    if n > target { return clamp(n - step, target, n) }
+    return n
+}
+func int axis(left: bool, right: bool) {
+    if left && !right { return -1 }
+    if right && !left { return 1 }
+    return 0
+}
+func int horizontal_velocity(previous: int, intent: int, grounded: bool) {
+    if grounded { return approach(previous, intent * 192, 48) }
+    return approach(previous, intent * 192, 16)
+}
+func int vertical_velocity(previous: int, grounded: bool, pressed_jump: bool) {
+    if grounded {
+        if pressed_jump { return -320 }
+        return 0
+    }
+    return clamp(previous + 20, -320, 512)
+}
+func bool overlaps(a_min: int, a_max: int, b_min: int, b_max: int) {
+    return a_min < b_max && b_min < a_max
+}
+func bool landed(previous_feet: int, next_feet: int, floor_y: int) {
+    return previous_feet <= floor_y && next_feet >= floor_y
+}
+func int next_feet(previous: int, step: int, floor_y: int, over_floor: bool) {
+    next = previous + step
+    if over_floor && landed(previous, next, floor_y) { return floor_y }
+    return next
+}
+func int follow_camera(camera: int, player: int, world_width: int, view_width: int) {
+    if world_width <= view_width { return 0 }
+    target = clamp(player - view_width / 2, 0, world_width - view_width)
+    return approach(camera, target, 80)
+}
+func int coin_points(streak: int) {
+    if streak > 8 { return 4 }
+    if streak > 4 { return 2 }
+    return 1
+}
+func main() {
+    mut score = 9
+    old_score = &score
+    start_x = 512
+    vx = horizontal_velocity(48, axis(false, true), true)
+    x = start_x + vx
+    feet = next_feet(900, vertical_velocity(80, false, false), 960, true)
+    camera = follow_camera(0, x, 8192, 1024)
+    if overlaps(x, x + 128, 600, 690) && feet == 960 {
+        score += coin_points(5)
+    }
+    println(*old_score)
+    println(score)
+    println(camera)
+}

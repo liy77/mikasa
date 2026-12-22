@@ -411,3 +411,57 @@ fn compound_guard_refines_only_guaranteed_immutable_facts() {
         "func Positive bad(n: int) { if n > 9223372036854775807 { return n } else { return 1 } }",
     ] { reject(src, "return value"); }
 }
+
+#[test]
+fn borrow_explanation_uses_the_checkers_conflict_and_cfg_witness() {
+    use astra_vm::native_contract::explain_borrow;
+    for (src, loan, live) in [
+        (
+            "func main() { mut x = 1; a = &mut x; x++; println(*a) }",
+            "a",
+            "a",
+        ),
+        (
+            "func main() { mut x = 1; a = &mut x; b = &*a; println(x); println(*b) }",
+            "a",
+            "b",
+        ),
+        (
+            "func main() { mut x = 1; a = &x; while *a > 0 { x--; continue } }",
+            "a",
+            "a",
+        ),
+    ] {
+        let tokens = mikasa_syntax::tokenizer::tokenizer::Tokenizer::source_tokens(src)
+            .map(|(mut token, range)| {
+                if let Some(location) = &mut token.location_data {
+                    location.range = (range.start, range.end);
+                }
+                token
+            })
+            .collect();
+        let p = mikasa_syntax::program::parse_tokenized(src, tokens);
+        let d = explain_borrow(&p).unwrap().unwrap();
+        assert_eq!(d.message, prepare(&p).unwrap_err());
+        assert_eq!(
+            (d.owner.as_str(), d.loan.as_str(), d.live_loan.as_str()),
+            ("x", loan, live)
+        );
+        let w = d.witness.unwrap();
+        assert_eq!(&src[w.start as usize..w.end as usize], format!("*{live}"));
+        assert!(
+            src[d.origin.start as usize..d.origin.end as usize].contains(&format!("{loan} = &"))
+        );
+        assert_eq!(
+            &src[d.conflict.start as usize..d.conflict.end as usize],
+            "x"
+        );
+    }
+    let ok = parse_program("func main() { mut x = 1; a = &x; while *a > 0 { x--; break } }");
+    assert!(explain_borrow(&ok).unwrap().is_none());
+    let unrelated = parse_program("func main() { x = 1; x = 2 }");
+    assert_eq!(
+        explain_borrow(&unrelated).unwrap_err(),
+        prepare(&unrelated).unwrap_err()
+    );
+}

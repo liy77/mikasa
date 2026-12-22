@@ -51,3 +51,5 @@ its final newline): inspecting `credit` used 68 rather than 100 tokens;
 verifying `damage_at` used 37 rather than 76, or 104 rather than 184 with
 `--show-proved`. These are output tokens, not total session usage. Different
 files, options and tokenizers give different results.
+
+For scalar ownership errors, see [Explain a borrow conflict](borrow-explain.md).

@@ -89,7 +89,7 @@ fn regular_local(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn read_source(path: &Path) -> Result<String, String> {
+pub(crate) fn read_source(path: &Path) -> Result<String, String> {
     regular_local(path)?;
     let file = File::open(path).map_err(|e| e.to_string())?;
     if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
@@ -213,6 +213,20 @@ fn lex(source: &str) -> Result<Lexed, String> {
         ));
     }
     Ok(Lexed { tokens, visible })
+}
+
+/// Check local-source bounds before handing it to a recursive AST consumer.
+pub(crate) fn check_source_limits(source: &str) -> Result<(), String> {
+    let lexed = lex(source)?;
+    if lexed.tokens.iter().any(|token| {
+        matches!(
+            token.data,
+            mikasa_syntax::tokenizer::tokens::Data::Interpolation { .. }
+        )
+    }) {
+        return Err("cannot map interpolated expressions to original source bytes".into());
+    }
+    Ok(())
 }
 
 fn safe_text(value: &str) -> String {

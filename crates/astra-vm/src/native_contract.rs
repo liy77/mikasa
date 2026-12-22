@@ -266,13 +266,64 @@ pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {
     )
 }
 
+#[derive(Clone, Debug)]
+pub struct BorrowDiagnostic {
+    pub code: &'static str,
+    pub message: String,
+    pub conflict: Span,
+    pub origin: Span,
+    pub witness: Option<Span>,
+    pub owner: String,
+    pub loan: String,
+    pub live_loan: String,
+}
+
+/// Runs the actual uncached scalar contract pass. An unrelated rejection stays an error.
+pub fn explain_borrow(input: &Program) -> Result<Option<BorrowDiagnostic>, String> {
+    let sink = std::cell::RefCell::new(None);
+    let result = prepare_backend_inner(
+        input.clone(),
+        None,
+        &mut ProofStats::default(),
+        false,
+        false,
+        false,
+        Some(&sink),
+    );
+    match (result, sink.into_inner()) {
+        (Ok(_), _) => Ok(None),
+        (Err(_), Some(diagnostic)) => Ok(Some(diagnostic)),
+        (Err(error), None) => Err(error),
+    }
+}
+
 fn prepare_backend(
+    program: Program,
+    cache: Option<&mut ProofCache>,
+    stats: &mut ProofStats,
+    jit: bool,
+    collection_reads: bool,
+    native_text: bool,
+) -> Check<Program> {
+    prepare_backend_inner(
+        program,
+        cache,
+        stats,
+        jit,
+        collection_reads,
+        native_text,
+        None,
+    )
+}
+
+fn prepare_backend_inner(
     mut program: Program,
     mut cache: Option<&mut ProofCache>,
     stats: &mut ProofStats,
     jit: bool,
     collection_reads: bool,
     native_text: bool,
+    sink: Option<&std::cell::RefCell<Option<BorrowDiagnostic>>>,
 ) -> Check<Program> {
     if let Some(e) = program.errors.first() {
         return Err(error(e.span, &e.message));
@@ -347,10 +398,11 @@ fn prepare_backend(
     let mut callers: HashMap<String, Vec<String>> = HashMap::new();
     let mut work = VecDeque::new();
     let mut top = Checker::new(&functions, Bounds::ANY);
+    top.sink = sink;
     top.heap = heap;
     top.collection_reads = collection_reads;
     top.native_text = native_text;
-    top.flow = Liveness::at_top(&program.items);
+    top.flow = Liveness::at_top(&program.items, sink.is_some());
     for item in &mut program.items {
         match item {
             Item::Function {
@@ -380,6 +432,7 @@ fn prepare_backend(
                 stats.checked += 1;
                 let original = cache.is_some().then(|| body.clone());
                 let mut check = Checker::new(&functions, sig.result);
+                check.sink = sink;
                 check.heap = heap;
                 check.collection_reads = collection_reads;
                 check.native_text = native_text;
@@ -467,6 +520,7 @@ struct Local {
 }
 
 struct Loan {
+    origin: Span,
     name: String,
     owner: String,
     exclusive: bool,
@@ -476,6 +530,7 @@ struct Loan {
 }
 
 struct Checker<'a> {
+    sink: Option<&'a std::cell::RefCell<Option<BorrowDiagnostic>>>,
     functions: &'a HashMap<String, Signature>,
     result: Bounds,
     scopes: Vec<HashMap<String, Local>>,
@@ -491,6 +546,7 @@ struct Checker<'a> {
 impl<'a> Checker<'a> {
     fn new(functions: &'a HashMap<String, Signature>, result: Bounds) -> Self {
         Self {
+            sink: None,
             functions,
             result,
             scopes: vec![HashMap::new()],
@@ -527,7 +583,7 @@ impl<'a> Checker<'a> {
         via: Option<usize>,
         write: bool,
         point: Point,
-    ) -> Option<&Loan> {
+    ) -> Option<(&Loan, &Loan)> {
         self.loans.iter().enumerate().find_map(|(index, loan)| {
             if loan.owner != owner || !self.live(point, loan) {
                 return None;
@@ -549,12 +605,39 @@ impl<'a> Checker<'a> {
                 }
                 let permission = &self.loans[id];
                 if permission.exclusive || write {
-                    return Some(permission);
+                    return Some((permission, loan));
                 }
                 current = permission.parent;
             }
             None
         })
+    }
+
+    fn rejected_conflict(
+        &self,
+        at: Span,
+        point: Point,
+        permission: &Loan,
+        live: &Loan,
+        msg: String,
+    ) -> String {
+        let message = error(at, msg);
+        if let Some(sink) = self.sink {
+            *sink.borrow_mut() = Some(BorrowDiagnostic {
+                code: "borrow.conflict",
+                message: message.clone(),
+                conflict: at,
+                origin: permission.origin,
+                witness: self
+                    .flow
+                    .as_ref()
+                    .and_then(|flow| flow.witness(point, &live.name)),
+                owner: permission.owner.clone(),
+                loan: permission.name.clone(),
+                live_loan: live.name.clone(),
+            });
+        }
+        message
     }
 
     fn borrow(
@@ -607,9 +690,12 @@ impl<'a> Checker<'a> {
                 format!("cannot mutably borrow immutable `{owner}`"),
             ));
         }
-        if let Some(loan) = self.conflict(owner, parent, exclusive, point) {
-            return Err(error(
+        if let Some((loan, live)) = self.conflict(owner, parent, exclusive, point) {
+            return Err(self.rejected_conflict(
                 at,
+                point,
+                loan,
+                live,
                 format!(
                     "conflicting loan of `{owner}` while `{}` is live",
                     loan.name
@@ -617,6 +703,7 @@ impl<'a> Checker<'a> {
             ));
         }
         self.loans.push(Loan {
+            origin: at,
             name: name.into(),
             owner: owner.into(),
             exclusive,
@@ -632,9 +719,12 @@ impl<'a> Checker<'a> {
                 format!("loan `{name}` cannot escape; use *{name}"),
             ));
         }
-        if let Some(loan) = self.conflict(name, None, write, point) {
-            return Err(error(
+        if let Some((loan, live)) = self.conflict(name, None, write, point) {
+            return Err(self.rejected_conflict(
                 at,
+                point,
+                loan,
+                live,
                 format!("cannot access `{name}` while borrowed by `{}`", loan.name),
             ));
         }
@@ -670,9 +760,12 @@ impl<'a> Checker<'a> {
                         format!("cannot write through shared loan `{name}`"),
                     ));
                 }
-                if let Some(child) = self.conflict(&loan.owner, Some(id), write, point) {
-                    return Err(error(
+                if let Some((child, live)) = self.conflict(&loan.owner, Some(id), write, point) {
+                    return Err(self.rejected_conflict(
                         expr.span,
+                        point,
+                        child,
+                        live,
                         format!(
                             "cannot access `{name}` while reborrowed by `{}`",
                             child.name
@@ -780,7 +873,7 @@ impl<'a> Checker<'a> {
         // Pay for the flow graph only in the first block with local loans.
         // Inner blocks are already part of its control-flow graph.
         let new_flow = self.flow.is_none() && {
-            self.flow = Liveness::in_block(block);
+            self.flow = Liveness::in_block(block, self.sink.is_some());
             self.flow.is_some()
         };
         let prior = self.loans.len();

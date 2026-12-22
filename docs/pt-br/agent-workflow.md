@@ -51,3 +51,5 @@ inspecionar `credit` usou 68 tokens em vez de 100; verificar `damage_at`
 usou 37 em vez de 76, ou 104 em vez de 184 com `--show-proved`. São tokens
 da saída, não da sessão inteira. O resultado varia conforme arquivo, opções
 e tokenizador.
+
+Para erros de ownership em escalares, veja [Entenda um conflito de empréstimos](borrow-explain.md).

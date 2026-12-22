@@ -1,0 +1,11 @@
+func main() {
+    mut score = 9
+    shown = &score
+    if score > 0 {
+        println(*shown)
+    } else {
+        println(*shown + 1)
+    }
+    score += 1
+    println(score)
+}

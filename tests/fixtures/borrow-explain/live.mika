@@ -1,0 +1,6 @@
+func main() {
+    mut score = 9
+    shown = &score
+    score += 1
+    println(*shown)
+}

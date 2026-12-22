@@ -1,0 +1,6 @@
+func main() {
+    mut score = 9
+    editor = &mut score
+    viewer = &score
+    println(*editor)
+}

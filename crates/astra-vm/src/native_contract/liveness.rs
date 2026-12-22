@@ -19,11 +19,19 @@ pub(super) enum Point {
 
 #[derive(Default)]
 pub(super) struct Liveness {
+    evidence: Option<Evidence>,
     positions: HashMap<Point, usize>,
     names: HashMap<String, usize>,
     // Sorted, sparse sets. A long series of short loans should not allocate
     // a dense matrix of (number of statements) * (number of aliases).
     live: Vec<Vec<usize>>,
+}
+
+#[derive(Default)]
+struct Evidence {
+    successors: HashMap<usize, Vec<usize>>,
+    uses: HashMap<(usize, usize), super::Span>,
+    kills: HashMap<usize, usize>,
 }
 
 fn declares_loan(stmt: &Stmt) -> bool {
@@ -43,16 +51,16 @@ fn declares_loan(stmt: &Stmt) -> bool {
 }
 
 impl Liveness {
-    pub(super) fn in_block(block: &Block) -> Option<Self> {
+    pub(super) fn in_block(block: &Block, explain: bool) -> Option<Self> {
         if !block.stmts.iter().any(declares_loan) {
             return None;
         }
-        let mut graph = Graph::new();
+        let mut graph = Graph::new(explain);
         graph.block(block, END, Loop::default());
         Some(graph.solve())
     }
 
-    pub(super) fn at_top(items: &[Item]) -> Option<Self> {
+    pub(super) fn at_top(items: &[Item], explain: bool) -> Option<Self> {
         let mut stmts = items.iter().filter_map(|item| match item {
             Item::Stmt(stmt) => Some(stmt),
             _ => None,
@@ -60,12 +68,36 @@ impl Liveness {
         if !stmts.clone().any(declares_loan) {
             return None;
         }
-        let mut graph = Graph::new();
+        let mut graph = Graph::new(explain);
         let mut next = END;
         for stmt in stmts.by_ref().rev() {
             next = graph.stmt(stmt, next, Loop::default());
         }
         Some(graph.solve())
+    }
+
+    // Walk the same graph as the liveness proof, stopping at a fresh definition.
+    pub(super) fn witness(&self, point: Point, name: &str) -> Option<super::Span> {
+        let ev = self.evidence.as_ref()?;
+        let id = *self.names.get(name)?;
+        let start = *self.positions.get(&point)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut queue = std::collections::VecDeque::from([start]);
+        while let Some(n) = queue.pop_front() {
+            if !seen.insert(n)
+                || ev.kills.get(&n) == Some(&id)
+                || self.live[n].binary_search(&id).is_err()
+            {
+                continue;
+            }
+            if let Some(at) = ev.uses.get(&(n, id)) {
+                return Some(*at);
+            }
+            if let Some(next) = ev.successors.get(&n) {
+                queue.extend(next);
+            }
+        }
+        None
     }
 
     pub(super) fn contains(&self, at: Point, name: &str) -> bool {
@@ -99,11 +131,14 @@ struct Graph {
 }
 
 impl Graph {
-    fn new() -> Self {
+    fn new(explain: bool) -> Self {
         Self {
             nodes: vec![Node::default()],
             uses: vec![],
-            result: Liveness::default(),
+            result: Liveness {
+                evidence: explain.then(Evidence::default),
+                ..Default::default()
+            },
         }
     }
 
@@ -120,6 +155,9 @@ impl Graph {
     fn edge(&mut self, from: usize, to: usize) {
         if to != END {
             self.nodes[to].predecessors.push(from);
+            if let Some(ev) = &mut self.result.evidence {
+                ev.successors.entry(from).or_default().push(to);
+            }
         }
     }
 
@@ -173,6 +211,9 @@ impl Graph {
                 if declares_loan(stmt) {
                     let id = self.loan(name);
                     self.nodes[store].defines = Some(id);
+                    if let Some(ev) = &mut self.result.evidence {
+                        ev.kills.insert(store, id);
+                    }
                 }
                 value.as_ref().map_or(store, |e| self.expr(e, store, jump))
             }
@@ -236,6 +277,9 @@ impl Graph {
                 if let ExprKind::Ident(name) = &alias.kind {
                     let id = self.loan(name);
                     self.uses[id].push(n);
+                    if let Some(ev) = &mut self.result.evidence {
+                        ev.uses.insert((n, id), expr.span);
+                    }
                 }
                 n
             }
