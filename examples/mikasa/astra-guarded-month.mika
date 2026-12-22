@@ -1,0 +1,12 @@
+// Inclusive interval checked by Astra. Unknown input is never silently cast.
+func IntRange<1,12> month_or_january(n: int) {
+    if 1 <= n && n <= 12 { return n } else { return 1 }
+}
+
+func main() {
+    println(month_or_january(-1))
+    println(month_or_january(1))
+    println(month_or_january(7))
+    println(month_or_january(12))
+    println(month_or_january(13))
+}

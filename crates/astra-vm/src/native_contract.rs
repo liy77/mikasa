@@ -692,40 +692,90 @@ impl<'a> Checker<'a> {
         }
     }
 
-    // On an immutable slot, an integer comparison establishes a path-local
-    // fact. The fact is not carried past the branch or across mutations.
+    // Only record predicates that *both* hold on the observed path. The other
+    // cases (a true disjunction / false conjunction) would require a union of
+    // paths. Never turn either side alone into an unconditional guarantee.
+    fn assume(&mut self, cond: &Expr, truth: bool) {
+        if let ExprKind::Unary {
+            op: UnOp::Not,
+            expr,
+        } = &cond.kind
+        {
+            self.assume(expr, !truth);
+            return;
+        }
+        let ExprKind::Binary { op, lhs, rhs } = &cond.kind else {
+            return;
+        };
+        if matches!((op, truth), (BinOp::And, true) | (BinOp::Or, false)) {
+            self.assume(lhs, truth);
+            self.assume(rhs, truth);
+            return;
+        }
+
+        fn signed_literal(expr: &Expr) -> Option<i64> {
+            match &expr.kind {
+                ExprKind::Literal(Literal::Int(n)) => Some(*n),
+                ExprKind::Unary {
+                    op: UnOp::Neg,
+                    expr,
+                } => match expr.kind {
+                    ExprKind::Literal(Literal::Int(n)) => n.checked_neg(),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        let (name, op, n) = match (&lhs.kind, &rhs.kind) {
+            (ExprKind::Ident(name), _) => (name, *op, signed_literal(rhs)),
+            (_, ExprKind::Ident(name)) => {
+                let reversed = match op {
+                    BinOp::Gt => BinOp::Lt,
+                    BinOp::Ge => BinOp::Le,
+                    BinOp::Lt => BinOp::Gt,
+                    BinOp::Le => BinOp::Ge,
+                    BinOp::Eq | BinOp::Ne => *op,
+                    _ => return,
+                };
+                (name, reversed, signed_literal(lhs))
+            }
+            _ => return,
+        };
+        let Some(n) = n else { return };
+        let Some(local) = self.local(name).filter(|v| !v.mutable) else {
+            return;
+        };
+        let Bounds(lo, hi) = local.bound;
+        let narrowed = match (op, truth) {
+            (BinOp::Gt, true) | (BinOp::Le, false) => {
+                n.checked_add(1).map(|min| Bounds(lo.max(min), hi))
+            }
+            (BinOp::Ge, true) | (BinOp::Lt, false) => Some(Bounds(lo.max(n), hi)),
+            (BinOp::Lt, true) | (BinOp::Ge, false) => {
+                n.checked_sub(1).map(|max| Bounds(lo, hi.min(max)))
+            }
+            (BinOp::Le, true) | (BinOp::Gt, false) => Some(Bounds(lo, hi.min(n))),
+            (BinOp::Eq, true) | (BinOp::Ne, false) => Some(Bounds(lo.max(n), hi.min(n))),
+            _ => None,
+        };
+        // Contradictory or overflowing bounds do not generate an invented fact.
+        if let Some(bound) = narrowed.filter(|b| b.0 <= b.1) {
+            self.bind(name, false, bound);
+        }
+    }
+
     fn branch<T>(
         &mut self,
         cond: &Expr,
         truth: bool,
         body: impl FnOnce(&mut Self) -> Check<T>,
     ) -> Check<T> {
-        let ExprKind::Binary { op, lhs, rhs } = &cond.kind else {
-            return body(self);
-        };
-        let (ExprKind::Ident(name), ExprKind::Literal(Literal::Int(n))) = (&lhs.kind, &rhs.kind)
-        else {
-            return body(self);
-        };
-        let Some(local) = self.local(name).filter(|v| !v.mutable) else {
-            return body(self);
-        };
-        let Bounds(lo, hi) = local.bound;
-        let narrowed = match (*op, truth) {
-            (BinOp::Gt, true) | (BinOp::Le, false) => Bounds(lo.max(n.saturating_add(1)), hi),
-            (BinOp::Ge, true) | (BinOp::Lt, false) => Bounds(lo.max(*n), hi),
-            (BinOp::Lt, true) | (BinOp::Ge, false) => Bounds(lo, hi.min(n.saturating_sub(1))),
-            (BinOp::Le, true) | (BinOp::Gt, false) => Bounds(lo, hi.min(*n)),
-            (BinOp::Eq, true) | (BinOp::Ne, false) => Bounds(*n, *n),
-            _ => return body(self),
-        };
         self.scopes.push(HashMap::new());
-        self.bind(name, false, narrowed);
+        self.assume(cond, truth);
         let result = body(self);
         self.scopes.pop();
         result
     }
-
     fn block(&mut self, block: &mut Block) -> Check<(Bounds, bool)> {
         // Pay for the flow graph only in the first block with local loans.
         // Inner blocks are already part of its control-flow graph.

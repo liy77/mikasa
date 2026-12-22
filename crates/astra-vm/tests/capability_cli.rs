@@ -157,3 +157,56 @@ func main() { println(read("note.txt")) }
     let stderr = String::from_utf8(result.stderr).unwrap();
     assert!(stderr.contains("fs"), "{stderr}");
 }
+
+#[test]
+fn branch_guards_build_portable_native_images_without_external_tools() {
+    let work = Project::new();
+    work.write(
+        "main.mika",
+        include_str!("../../../examples/mikasa/astra-guarded-month.mika"),
+    );
+    for (target, output, magic) in [
+        ("linux-x86_64", "month.elf", &b"\x7fELF"[..]),
+        ("windows-x86_64", "month.exe", &b"MZ"[..]),
+    ] {
+        stdout(work.call(&[
+            "build",
+            "--native",
+            "--target",
+            target,
+            "main.mika",
+            "-o",
+            output,
+        ]));
+        let path = work.0.join(output);
+        assert!(fs::read(&path).unwrap().starts_with(magic));
+        if cfg!(all(target_arch = "x86_64", target_os = "linux")) && target == "linux-x86_64"
+            || cfg!(all(target_arch = "x86_64", target_os = "windows"))
+                && target == "windows-x86_64"
+        {
+            let out = Command::new(&path).current_dir(&work.0).output().unwrap();
+            assert_eq!(
+                String::from_utf8(stdout(out))
+                    .unwrap()
+                    .replace("\r\n", "\n"),
+                "1\n1\n7\n12\n1\n"
+            );
+        }
+    }
+    work.write(
+        "bad.mika",
+        "func IntRange<1,12> month(n: int) { if 1 <= n || n <= 12 { return n } else { return 1 } }",
+    );
+    let failed = work.call(&[
+        "build",
+        "--native",
+        "--target",
+        "linux-x86_64",
+        "bad.mika",
+        "-o",
+        "bad.elf",
+    ]);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("cannot prove"));
+    assert!(!work.0.join("bad.elf").exists());
+}

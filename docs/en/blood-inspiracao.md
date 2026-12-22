@@ -38,3 +38,17 @@ cargo run --release --locked -p astra-vm --example native_image_bench -- ./befor
 ```
 
 The measurement alternates execution order and requires identical output from both binaries. It excludes compilation. In a separate test with roughly 1,800 functions the full check --native stage showed no substantial time improvement; the clearest gains were in generated code size and execution.
+
+## Check an interval before returning it (native AOT)
+
+The native checker accepts an ordinary guard as a proof for an immutable integer:
+
+```mikasa
+func IntRange<1,12> month_or_january(n: int) {
+    if 1 <= n && n <= 12 { return n } else { return 1 }
+}
+```
+
+The comparisons still run at runtime; the compiler proves that the returned value satisfies the interval without a cast or second range check. A true conjunction proves both comparisons. A false disjunction can establish equivalent bounds in its `else` branch. Negation, signed literal endpoints and comparisons written in either direction are supported. Facts stay inside the branch; a mutable variable, or a true disjunction such as `1 <= n || n <= 12`, does not establish this interval. This is not a general predicate solver or Blood's `.check` API.
+
+Build [the example](../../examples/mikasa/astra-guarded-month.mika) with `astra build --native examples/mikasa/astra-guarded-month.mika -o month`. Running the result prints 1, 1, 7, 12 and 1 on separate lines.

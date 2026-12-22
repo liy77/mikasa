@@ -1021,13 +1021,12 @@ impl<'a> Parser<'a> {
                     // here with the name still unconsumed. Treat it as a call.
                     if self.allow_macros && self.pos > 0 {
                         let prev = self.toks[self.pos - 1];
-                        if matches!(
-                            prev.kind,
-                            TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type
-                        ) && matches!(
-                            self.toks.get(self.pos + 1).map(|t| t.value.as_str()),
-                            Some("(") | Some("[") | Some("{")
-                        ) {
+                        if may_precede_macro_bang(prev)
+                            && matches!(
+                                self.toks.get(self.pos + 1).map(|t| t.value.as_str()),
+                                Some("(") | Some("[") | Some("{")
+                            )
+                        {
                             let name = prev.value.clone();
                             let name_span = span_of(prev);
                             self.bump(); // !
@@ -1737,10 +1736,7 @@ impl<'a> Parser<'a> {
                 Some("!")
                     if self.allow_macros
                         && self.pos > 0
-                        && matches!(
-                            self.toks[self.pos - 1].kind,
-                            TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type
-                        )
+                        && may_precede_macro_bang(self.toks[self.pos - 1])
                         && matches!(next_is, Some("(") | Some("[") | Some("{")) =>
                 {
                     let prev = self.toks[self.pos - 1];
@@ -2205,6 +2201,19 @@ fn type_from_str(s: &str) -> Type {
     }
 }
 
+// The Pratt prefix parser may look behind a bang for legacy macro calls.
+// A keyword that introduces an expression has already been consumed: in
+// `if !(cond)` the bang belongs to the condition, never to a macro named if.
+fn may_precede_macro_bang(t: &Token) -> bool {
+    matches!(
+        t.kind,
+        TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type
+    ) && !matches!(
+        t.value.as_str(),
+        "if" | "while" | "guard" | "return" | "yield"
+    )
+}
+
 fn span_of(t: &Token) -> Span {
     let (s, e) = t
         .location_data
@@ -2389,6 +2398,29 @@ mod tests {
         let (e, errs) = parse_expr(s);
         assert!(errs.is_empty(), "errors for {s:?}: {errs:?}");
         e.unwrap_or_else(|| panic!("no expr for {s:?}"))
+    }
+
+    #[test]
+    fn negated_guards_and_returns_are_not_macro_names() {
+        let (block, errors) = parse_stmts("if !(x) { return !(y) }; println!(1);");
+        assert!(errors.is_empty());
+        let Stmt::If { cond, then, .. } = &block.stmts[0] else {
+            panic!("expected guard")
+        };
+        assert!(matches!(cond.kind, ExprKind::Unary { op: UnOp::Not, .. }));
+        let Stmt::Return {
+            value: Some(value), ..
+        } = &then.stmts[0]
+        else {
+            panic!("expected return")
+        };
+        assert!(matches!(value.kind, ExprKind::Unary { op: UnOp::Not, .. }));
+        let Stmt::Expr(call) = &block.stmts[1] else {
+            panic!("expected macro call")
+        };
+        assert!(
+            matches!(&call.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Ident(s) if s == "println"))
+        );
     }
 
     #[test]

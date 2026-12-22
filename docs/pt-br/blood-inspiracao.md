@@ -70,3 +70,17 @@ binários. Não mede a compilação. Num teste separado com cerca de 1.800
 funções, a etapa completa de `check --native` não apresentou uma melhora
 substancial de tempo; a melhora mais clara apareceu no tamanho e na
 execução do código gerado.
+
+## Conferir um intervalo antes de retornar (AOT nativo)
+
+Uma condição comum pode provar o intervalo de um inteiro imutável:
+
+```mikasa
+func IntRange<1,12> month_or_january(n: int) {
+    if 1 <= n && n <= 12 { return n } else { return 1 }
+}
+```
+
+As comparações continuam rodando no programa. O compilador prova que o valor retornado está no intervalo, sem conversão nem segunda checagem. Se um `&&` é verdadeiro, as duas comparações valem. O ramo `else` de um `||` falso também pode provar as duas condições. É possível usar negação, limites negativos e escrever o literal à esquerda ou à direita. O conhecimento vale só dentro do ramo: uma variável mutável ou o teste `1 <= n || n <= 12` não garante o intervalo. Não é um solucionador geral nem a API `.check` do Blood.
+
+Compile [o exemplo](../../examples/mikasa/astra-guarded-month.mika) com `astra build --native examples/mikasa/astra-guarded-month.mika -o month`. O executável imprime 1, 1, 7, 12 e 1, um por linha.

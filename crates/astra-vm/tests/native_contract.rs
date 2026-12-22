@@ -380,3 +380,31 @@ fn reference_parameter_calls_preserve_aliasing_and_effect_constraints() {
         "Pure function `silent` can perform IO",
     );
 }
+
+#[test]
+fn compound_guard_refines_only_guaranteed_immutable_facts() {
+    for guard in [
+        "-2 <= n && n < 3",
+        "!(n < -2 || 3 <= n)",
+        "2 >= n && -3 < n",
+    ] {
+        check(&format!(
+            "func IntRange<-2,2> bound(n: int) {{ if {guard} {{ return n }} else {{ return 0 }} }}"
+        ))
+        .unwrap();
+    }
+    check(
+        "func IntRange<1,12> month(n: int) { if n < 1 || n > 12 { return 1 } else { return n } }",
+    )
+    .unwrap();
+    check("func IntRange<-9223372036854775808,-9223372036854775808> low(n: int) { if n <= -9223372036854775808 { return n } else { return -9223372036854775808 } }").unwrap();
+    check("func IntRange<9223372036854775807,9223372036854775807> high(n: int) { if 9223372036854775807 <= n { return n } else { return 9223372036854775807 } }").unwrap();
+    check("func Positive sum(a: int, b: int) { if a > 0 && b == 0 { return a + b } else { return 1 } }").unwrap();
+    for src in [
+        "func IntRange<1,12> bad(n: int) { if n >= 1 || n <= 12 { return n } else { return 1 } }",
+        "func IntRange<1,12> bad(n: int) { if n < 1 && n > 12 { return 1 } else { return n } }",
+        "func IntRange<1,12> bad(n: int) { if n >= 1 && n <= 12 { return n }; return n }",
+        "func Positive bad(n: int) { mut x = n; if 0 < x && x <= 12 { x = 0; return x } else { return 1 } }",
+        "func Positive bad(n: int) { if n > 9223372036854775807 { return n } else { return 1 } }",
+    ] { reject(src, "return value"); }
+}
