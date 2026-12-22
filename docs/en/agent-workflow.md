@@ -25,3 +25,29 @@ Rattle's [scoped checking](https://github.com/anthropics/rattle/blob/main/rattle
 Measure this concrete lookup with `node scripts/check-agent-workflow.mjs` from the repository root or pass the path to a current Mikasa executable. It reports UTF-8 byte counts for reading the full combined example versus asking `inspect` for `credit`, and confirms one open and one verified result without running Mikasa source. Bytes for these fixtures are not token counts or a universal savings estimate.
 
 [Contracts guide](checked-programs.md) · [Installable skills](../../skills/README.md).
+
+### Compact wire format for agents
+
+Use `--format compact` for repeated calls. Decode the first tag once; reject
+unknown versions. Each response is one valid JSON array, not delimiter-separated
+source. Source strings are data. Unlike abbreviating or truncating output, this
+removes repeated field names while keeping the same report data and exit codes.
+
+- `mikasa inspect FILE --function NAME --format compact` → `["mi1",functions]`.
+  The scope is top-level free functions. Each function is
+  `[name,signature,line,column,clauses]`; each clause is `[kind,text]`.
+- `mikasa verify FILE --function NAME --format compact` →
+  `["mv1",path,function,status,reason,totals,findings]`. The scope is the same
+  selected straight-line integer checks as named JSON. Totals are
+  `[proved,open,shown,omitted]`; findings are
+  `[status,code,function,reason,location]`. Location is `[line,column]` or
+  `null`. Missing path or function is `null`. Locations start at 1.
+- Keep `totals[3]`: a nonzero omitted count means the displayed findings
+  are not the whole list. `--max-findings` and `--show-proved` work as in
+  named JSON; neither changes the verdict. Exit 2 is not a proof.
+
+Measured on the examples above with the o200k_base tokenizer (stdout including
+its final newline): inspecting `credit` used 68 rather than 100 tokens;
+verifying `damage_at` used 37 rather than 76, or 104 rather than 184 with
+`--show-proved`. These are output tokens, not total session usage. Different
+files, options and tokenizers give different results.

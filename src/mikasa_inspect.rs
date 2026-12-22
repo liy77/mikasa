@@ -1,3 +1,4 @@
+use crate::ReportFormat;
 use mikasa_syntax::{
     ast::Span,
     contracts::ClauseKind,
@@ -358,8 +359,18 @@ fn inspect_source(source: &str, selected: Option<&str>) -> Result<Report, String
     })
 }
 
-fn render(report: &Report, json: bool) -> Result<Vec<u8>, String> {
-    let mut output = if json {
+fn render(report: &Report, format: ReportFormat) -> Result<Vec<u8>, String> {
+    let mut output = if format == ReportFormat::Compact {
+        let rows: Vec<_> = report
+            .functions
+            .iter()
+            .map(|f| {
+                let clauses: Vec<_> = f.contracts.iter().map(|c| (c.kind, &c.text)).collect();
+                (&f.name, &f.signature, f.line, f.column, clauses)
+            })
+            .collect();
+        serde_json::to_vec(&("mi1", rows)).map_err(|e| e.to_string())?
+    } else if format == ReportFormat::Json {
         serde_json::to_vec(report).map_err(|error| error.to_string())?
     } else {
         let n = report.functions.len();
@@ -386,7 +397,7 @@ fn render(report: &Report, json: bool) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-pub(crate) fn run(path: &Path, selected: Option<&str>, json: bool) -> i32 {
+pub(crate) fn run(path: &Path, selected: Option<&str>, format: ReportFormat) -> i32 {
     let result = read_source(path).and_then(|source| {
         // Long expression chains can recurse in the shared parser without
         // delimiters. Bounds above limit the work, and the isolated in-process
@@ -396,7 +407,7 @@ pub(crate) fn run(path: &Path, selected: Option<&str>, json: bool) -> i32 {
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
                 inspect_source(&source, selected.as_deref())
-                    .and_then(|report| render(&report, json))
+                    .and_then(|report| render(&report, format))
             })
             .map_err(|error| error.to_string())?;
         worker

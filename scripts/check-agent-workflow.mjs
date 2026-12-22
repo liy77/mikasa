@@ -40,6 +40,9 @@ try {
   assert.deepEqual(focused.data.functions[0].contracts.map(c => c.kind), ['requires', 'ensures', 'ensures']);
   assert.doesNotMatch(JSON.stringify(focused.data), /println|Inventory::new|return account.balance/);
 
+  const compactLookup = call(['inspect', source, '--function', 'credit', '--format', 'compact'], 0);
+  assert.equal(compactLookup.data[0], 'mi1');
+  assert.equal(compactLookup.data[1][0][1], focused.data.functions[0].signature);
   const example = 'examples/mikasa/verify_damage.mika';
   const original = readFileSync(join(root, example));
   const broken = original.toString('utf8').replace(' && divisor > 0', '');
@@ -49,6 +52,15 @@ try {
   const scan = file => ['verify', file, '--function', 'damage_at', '--format', 'json'];
   const opened = call(scan(draft), 1);
   const verified = call(scan(example), 0);
+  const compactScan = (file, status) => call(['verify', file, '--function', 'damage_at', '--format', 'compact'],status);
+  const compactOpen = compactScan(draft, 1);
+  const compactVerified = compactScan(example, 0);
+  for (const [named, tuple] of [[opened, compactOpen], [verified, compactVerified]]) {
+    assert.equal(tuple.data[0], 'mv1');
+    assert.equal(tuple.data[3], named.data.status);
+    assert.equal(tuple.data[5][3], named.data.summary.omitted);
+    assert(tuple.bytes < named.bytes);
+  }
   assert.equal(opened.data.schema_version, 1);
   assert.equal(verified.data.schema_version, 1);
   assert.equal(opened.data.status, 'open');
@@ -67,6 +79,7 @@ try {
       target: 'credit',
       full_source_utf8_bytes: raw.length,
       selected_inspect_stdout_utf8_bytes: focused.bytes,
+      compact_stdout_utf8_bytes: compactLookup.bytes,
     },
     check: {
       target: 'damage_at',
@@ -74,6 +87,8 @@ try {
       verified_exit: 0,
       open_stdout_utf8_bytes: opened.bytes,
       verified_stdout_utf8_bytes: verified.bytes,
+      compact_open_stdout_utf8_bytes: compactOpen.bytes,
+      compact_verified_stdout_utf8_bytes: compactVerified.bytes,
     },
   }, null, 2));
 } finally {

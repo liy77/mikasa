@@ -359,3 +359,63 @@ fn machine_explicit_source_skips_project_config_and_missing_imports() {
     assert_eq!(data["summary"]["proved"], 2);
     assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
 }
+
+#[test]
+fn compact_report_matches_all_findings_counts_exit_codes_and_source_errors() {
+    let f = Fixture::new();
+    for (src, flags, exit) in [
+        ("func int f(n: int) { return 10 / n }", vec![], 1),
+        (
+            "func int f(n: int) { return 10 / n + 20 / n }",
+            vec!["--max-findings", "1"],
+            1,
+        ),
+        (
+            "func int f(n: int) requires { n != 0 } { return 10 / n }",
+            vec!["--show-proved"],
+            0,
+        ),
+        ("func int f() { return 42 }", vec![], 1),
+        (
+            "func int f() { return 42 }",
+            vec!["--function", "absent"],
+            2,
+        ),
+    ] {
+        let run = |format| {
+            let mut opts = flags.clone();
+            opts.extend(["--format", format]);
+            f.run(src, &opts)
+        };
+        let n = run("json");
+        let c = run("compact");
+        assert_eq!(n.status.code(), Some(exit), "{src} {n:?}");
+        assert_eq!(c.status.code(), n.status.code());
+        assert!(c.stderr.is_empty() && c.stdout.len() < n.stdout.len());
+        let n: serde_json::Value = serde_json::from_slice(&n.stdout).unwrap();
+        let c: serde_json::Value = serde_json::from_slice(&c.stdout).unwrap();
+        let rows: Vec<_> = n["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let loc = &f["location"];
+                let at = (!loc.is_null()).then(|| serde_json::json!([loc["line"], loc["column"]]));
+                serde_json::json!([f["status"], f["code"], f["function"], f["reason"], at])
+            })
+            .collect();
+        let s = &n["summary"];
+        assert_eq!(
+            c,
+            serde_json::json!([
+                "mv1",
+                n["path"],
+                n["function"],
+                n["status"],
+                n["reason"],
+                [s["proved"], s["open"], s["shown"], s["omitted"]],
+                rows
+            ])
+        );
+    }
+}

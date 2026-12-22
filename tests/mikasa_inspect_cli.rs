@@ -264,3 +264,39 @@ fn link_file(target: &Path, link: &Path) -> io::Result<()> {
 fn link_file(target: &Path, link: &Path) -> io::Result<()> {
     std::os::windows::fs::symlink_file(target, link)
 }
+
+#[test]
+fn compact_rows_recover_all_json_data_with_the_same_order_and_filter() {
+    let f = Fixture::new();
+    f.write("inspect.mika", "func int same(x: int) requires { x > 0 } ensures { result == x } { return x }\nfunc int other(x: int) { return x }");
+    for filter in [None, Some("same")] {
+        let run = |format| {
+            let mut args = vec!["inspect.mika", "--format", format];
+            if let Some(s) = filter {
+                args.extend(["--function", s]);
+            }
+            f.inspect(&args)
+        };
+        let normal = run("json");
+        let small = run("compact");
+        assert!(small.stdout.len() < normal.stdout.len());
+        let n = json(&normal);
+        let c = json(&small);
+        assert_eq!(c[0], "mi1");
+        let rows: Vec<_> = n["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let clauses: Vec<_> = f["contracts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| serde_json::json!([c["kind"], c["text"]]))
+                    .collect();
+                serde_json::json!([f["name"], f["signature"], f["line"], f["column"], clauses])
+            })
+            .collect();
+        assert_eq!(c, serde_json::json!(["mi1", rows]));
+    }
+}

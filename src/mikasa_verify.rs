@@ -1,6 +1,7 @@
 //! Opt-in, intentionally incomplete proof pass for scalar source.
 //! Uses the strict parser view. Never executes code or changes runtime checks.
 
+use crate::ReportFormat;
 use mikasa_syntax::{
     ast::Span,
     capabilities::parse_for_check,
@@ -15,7 +16,7 @@ use std::{collections::HashMap, fs, path::Path};
 
 pub(crate) struct Options<'a> {
     pub selected: Option<&'a str>,
-    pub json: bool,
+    pub format: ReportFormat,
     pub max_findings: usize,
     pub show_proved: bool,
 }
@@ -792,6 +793,40 @@ fn print_json(
     summary: Json,
     findings: Vec<Json>,
 ) {
+    if options.format == ReportFormat::Compact {
+        let rows: Vec<_> = findings
+            .iter()
+            .map(|f| {
+                let pos = &f["location"];
+                let coords = (!pos.is_null()).then(|| (&pos["line"], &pos["column"]));
+                (
+                    &f["status"],
+                    &f["code"],
+                    &f["function"],
+                    &f["reason"],
+                    coords,
+                )
+            })
+            .collect();
+        println!(
+            "{}",
+            json!([
+                "mv1",
+                path.map(|p| brief(&p.to_string_lossy(), 192)),
+                options.selected.map(|s| brief(s, 72)),
+                status,
+                reason,
+                [
+                    &summary["proved"],
+                    &summary["open"],
+                    &summary["shown"],
+                    &summary["omitted"]
+                ],
+                rows
+            ])
+        );
+        return;
+    }
     println!(
         "{}",
         json!({
@@ -809,7 +844,7 @@ fn print_json(
 }
 
 fn fail(path: Option<&Path>, options: &Options<'_>, failure: Failure) -> i32 {
-    if options.json {
+    if options.format != ReportFormat::Text {
         print_json(
             path,
             options,
@@ -849,7 +884,7 @@ fn make_finding(source: &str, issue: &Issue, status: &str) -> Json {
 pub(crate) fn run(explicit: Option<&Path>, options: Options<'_>) -> i32 {
     // An explicit file in machine mode doesn't need to read a second file
     // for project configuration. The default input path works as before.
-    if let (true, Some(path)) = (options.json, explicit) {
+    if let (true, Some(path)) = (options.format != ReportFormat::Text, explicit) {
         return run_file(path, &options);
     }
     let project = match crate::cli_project::Project::locate(explicit) {
@@ -914,7 +949,7 @@ fn run_file(path: &Path, options: &Options<'_>) -> i32 {
     let has_open = !report.issues.is_empty();
     let no_checks = report.proved == 0 && !has_open;
     let exit = i32::from(report.proved == 0 || has_open);
-    if options.json {
+    if options.format != ReportFormat::Text {
         let proved = report.proved_findings.as_deref().unwrap_or(&[]);
         let findings: Vec<_> = report
             .issues

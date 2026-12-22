@@ -19,6 +19,22 @@
 
 mod cli_project;
 mod mikasa_guarded_rust;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReportFormat {
+    Text,
+    Json,
+    Compact,
+}
+
+impl ReportFormat {
+    fn selected(args: &clap::ArgMatches) -> Self {
+        match args.get_one::<String>("format").map(String::as_str) {
+            Some("json") => Self::Json,
+            Some("compact") => Self::Compact,
+            _ => Self::Text,
+        }
+    }
+}
 mod mikasa_inspect;
 mod mikasa_verify;
 pub mod transpiler;
@@ -164,8 +180,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("function").long("function").value_name("NAME")
                 .help("Check only this top-level free function"))
             .arg(Arg::new("format").long("format").value_name("FORMAT")
-                .value_parser(["text", "json"]).default_value("text")
-                .help("Select human text or one compact JSON report"))
+                .value_parser(["text", "json", "compact"]).default_value("text")
+                .help("Select text, named JSON, or versioned compact JSON tuples"))
             .arg(Arg::new("max-findings").long("max-findings").value_name("N")
                 .value_parser(clap::value_parser!(u8).range(1..=32))
                 .help("Maximum findings in the JSON report (default: 8)"))
@@ -179,7 +195,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Explicit local plain-language .mika file"))
             .arg(Arg::new("function").long("function").value_name("NAME")
                 .help("Report exactly one matching top-level free function"))
-            .arg(Arg::new("format").long("format").value_parser(["text", "json"])
+            .arg(Arg::new("format").long("format").value_parser(["text", "json", "compact"])
                 .default_value("text").help("Output format")))
         .subcommand(ClapCommand::new("doctor")
             .about("Check the project, Cargo and rustc without changing files"))
@@ -990,20 +1006,20 @@ async fn main() {
         Some(("verify", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
             let selected = args.get_one::<String>("function").map(String::as_str);
-            let json = args
-                .get_one::<String>("format")
-                .is_some_and(|s| s == "json");
+            let format = ReportFormat::selected(args);
             let max_findings = args.get_one::<u8>("max-findings").copied();
             let show_proved = args.get_flag("show-proved");
-            if !json && (max_findings.is_some() || show_proved) {
-                eprintln!("verify: --max-findings and --show-proved require --format json");
+            if format == ReportFormat::Text && (max_findings.is_some() || show_proved) {
+                eprintln!(
+                    "verify: --max-findings and --show-proved require --format json or compact"
+                );
                 std::process::exit(2);
             }
             std::process::exit(mikasa_verify::run(
                 explicit,
                 mikasa_verify::Options {
                     selected,
-                    json,
+                    format,
                     max_findings: usize::from(max_findings.unwrap_or(8)),
                     show_proved,
                 },
@@ -1014,10 +1030,8 @@ async fn main() {
                 .get_one::<path::PathBuf>("input")
                 .expect("required by clap");
             let selected = args.get_one::<String>("function").map(String::as_str);
-            let json = args
-                .get_one::<String>("format")
-                .is_some_and(|value| value == "json");
-            std::process::exit(mikasa_inspect::run(input, selected, json));
+            let format = ReportFormat::selected(args);
+            std::process::exit(mikasa_inspect::run(input, selected, format));
         }
         Some(("c-lib", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
