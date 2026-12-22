@@ -34,3 +34,27 @@ de empréstimo e índice. Não há uma ABI geral para referências retornadas.
 A assinatura segue a mesma ordem das outras funções do Mikasa: `func<'a>`, tipo de retorno `&'a [int]` e então o nome da função com os parâmetros. Para rodar o exemplo, use `astra run --owned examples/mikasa/borrowed_slices.mika`. A VM comum não oferece esse suporte verificado a fatias.
 
 Exemplo: [borrowed_slices.mika](../examples/mikasa/borrowed_slices.mika).
+
+### Seleção entre dois vetores
+
+Com dois `&Vec<int>` ou dois `&Vec<bool>`, uma projeção sem lifetimes
+explícitos pode usar um parâmetro `bool` como condição. Cada ramo deve
+retornar diretamente uma fatia de um dos vetores de entrada, com as mesmas
+regras para limites. Por exemplo:
+
+```mikasa
+func &[int] escolher(a: &Vec<int>, usar_a: bool, b: &Vec<int>, fim: usize) {
+    if usar_a {
+        return &a[0..fim]
+    } else {
+        return &b[0..1]
+    }
+}
+```
+
+A faixa é verificada apenas no vetor selecionado. O Astra mantém **ambos**
+os empréstimos ativos até o último uso da fatia; mesmo o vetor não selecionado
+não pode ser alterado, movido ou descartado antes disso. Os argumentos são
+avaliados uma vez, na ordem da chamada. A fatia não copia elementos.
+Este padrão funciona na VM verificada, no AOT e no JIT; não é inferência
+geral para retornos arbitrários de referências.

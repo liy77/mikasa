@@ -251,3 +251,74 @@ fn elided_boolean_slice_can_reuse_explicit_sole_input_region() {
     let src = "func<'origin> &[bool] head(flags: &'origin Vec<bool>) { return &flags[0..1] }\nfunc main() { flags: Vec<bool> = [true,false]; view = head(&flags); println(view[0]) }";
     check_backends(src, b"true\n");
 }
+
+const CHOOSE: &str = r#"
+func &[int] choose(lo: int, a: &Vec<int>, flag: bool, b: &Vec<int>, hi: int) {
+    if flag { return &a[lo..hi] } else { return &b[0..1] }
+}
+"#;
+
+#[test]
+fn conditional_projection_checks_only_the_chosen_range_on_all_checked_backends() {
+    check_backends(
+        &format!(
+            r#"{CHOOSE}
+func int mark(x: int) {{ println(x); return x }}
+func bool flag(x: bool) {{ println(x); return x }}
+func main() {{
+    mut a: Vec<int> = [3,4,5]
+    mut b: Vec<int> = [80]
+    first = choose(mark(1), &a, flag(true), &b, mark(3))
+    println(first[mark(1)])
+    println(first.len())
+    second = choose(mark(10), &a, flag(false), &b, mark(20))
+    println(second[0])
+    a.push(1)
+    b.push(2)
+    println(a.len())
+    println(b.len())
+}}
+"#
+        ),
+        b"1\ntrue\n3\n1\n5\n2\n10\nfalse\n20\n80\n4\n2\n",
+    );
+}
+
+#[test]
+fn conditional_projection_locks_each_possible_origin_until_last_use() {
+    for change in ["a.push(3)", "b.push(4)", "drop(a)", "drop(b)"] {
+        let p = Project::new(&format!(
+            r#"{CHOOSE}
+func main() {{ mut a: Vec<int> = [1]; mut b: Vec<int> = [2]; s = choose(0, &a, true, &b, 1); {change}; println(s.len()) }}"#
+        ));
+        let out = p.run(&["check", "--native", "main.mika"]);
+        assert!(!out.status.success(), "accepted {change}");
+    }
+    let p = Project::new(&format!(
+        r#"{CHOOSE}
+func main() {{ a: Vec<int> = [1]; b: Vec<int> = [2]; s = choose(0, &a, true, &b, 2); println(s.len()) }}"#
+    ));
+    let out = p.run(&["run", "--owned", "main.mika"]);
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("out of bounds"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn conditional_projection_refuses_temporary_and_nonshared_origins() {
+    for declaration in [
+        "func &[int] cut(a: &Vec<int>, b: &Vec<int>, flag: bool) { if flag { return &a[0..1] } else { tmp: Vec<int> = [2]; return &tmp[0..1] } }",
+        "func &[int] cut(a: &Vec<int>, b: &mut Vec<int>, flag: bool) { if flag { return &a[0..1] } else { return &b[0..1] } }",
+        "func &[int] cut(a: &Vec<int>, b: &Vec<bool>, flag: bool) { if flag { return &a[0..1] } else { return &b[0..1] } }",
+        "func &[int] cut(a: &Vec<int>, b: &Vec<int>, flag: bool) { if flag { return &a[0..1] } else { return &a[0..1] } }",
+    ] {
+        let p = Project::new(&format!("{declaration}\nfunc main() {{}}"));
+        let out = p.run(&["check", "--native", "main.mika"]);
+        assert!(!out.status.success(), "accepted {declaration}");
+    }
+    let p = Project::new(&format!("{CHOOSE}\nfunc main() {{ b: Vec<int> = [2]; s = choose(0, &[1], true, &b, 1); println(s.len()) }}"));
+    let out = p.run(&["check", "--native", "main.mika"]);
+    assert!(!out.status.success(), "accepted temporary shared vector");
+}

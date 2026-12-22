@@ -289,9 +289,9 @@ fn contains_reference(ty: &Type) -> bool {
 
 pub(crate) const PROJECTION: &str = "<validated shared slice projection>";
 
-/// The only escaping reference accepted here has a syntactic provenance
-/// proof: exactly one borrowed input, no intervening statements or locals, and
-/// a direct half-open range borrow of that very input.
+/// Accepted escaping references have a syntactic provenance proof: a direct
+/// half-open range or a bool-gated choice of two such returns, all rooted
+/// in shared inputs with no intervening statements or locals.
 fn verify_projection(
     result: &mut Type,
     params: &[Param],
@@ -321,17 +321,22 @@ fn verify_projection(
         "bool" => "bool",
         _ => return Err(error(at, "slice element must be int or bool")),
     };
-    let (_, p) = projection_source(params).ok_or_else(|| {
+    let projection = projection_bounds(body, params).ok_or_else(|| {
         error(
             at,
-            "slice return requires one shared vector and only integer value parameters",
+            "return a half-open slice of the declared input, or select between two shared vector inputs with a bool parameter",
         )
     })?;
-    let shared = match &p.ty {
-        Some(Type::Named(n, args)) if args.is_empty() => n.strip_prefix('&').map(str::trim_start),
-        _ => None,
+    fn source_type(p: &Param) -> Option<&str> {
+        match &p.ty {
+            Some(Type::Named(n, args)) if args.is_empty() => {
+                n.strip_prefix('&').map(str::trim_start)
+            }
+            _ => None,
+        }
     }
-    .ok_or_else(|| error(at, "slice return requires a shared vector input"))?;
+    let shared = source_type(&params[projection.first.source])
+        .ok_or_else(|| error(at, "slice return requires a shared vector input"))?;
     let (source_life, vector) =
         split_reference_lifetime(shared).map_or((None, shared), |(name, ty)| (Some(name), ty));
     // The implicit region is determined from the only possible shared owner.
@@ -352,11 +357,15 @@ fn verify_projection(
             "slice return must match the element type and provenance of its shared input",
         ));
     }
-    if projection_bounds(body, params).is_none() {
-        return Err(error(
-            at,
-            "return a half-open slice of the declared input directly, using integer literals or integer parameters as endpoints",
-        ));
+    if let Some((_, alt)) = projection.alternative {
+        let other = source_type(&params[alt.source]);
+        let compatible = matches!(
+            (elem, other),
+            ("int", Some("Vec<int>" | "Vec<i64>")) | ("bool", Some("Vec<bool>"))
+        );
+        if life.is_some() || source_life.is_some() || !binders.is_empty() || !compatible {
+            return Err(error(at, "conditional slice returns require two elided shared inputs of the same element type"));
+        }
     }
     *result = Type::Named(PROJECTION.into(), vec![]);
     Ok(())
@@ -369,24 +378,79 @@ pub(crate) enum Endpoint {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Projection {
+pub(crate) struct RangeProjection {
     pub source: usize,
     pub start: Endpoint,
     pub end: Endpoint,
 }
 
-fn projection_source(params: &[Param]) -> Option<(usize, &Param)> {
-    let mut candidates = params
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.ty != Some(Type::Int));
-    let source = candidates.next()?;
-    candidates.next().is_none().then_some(source)
+#[derive(Clone, Copy)]
+pub(crate) struct Projection {
+    pub first: RangeProjection,
+    pub alternative: Option<(usize, RangeProjection)>,
 }
 
 pub(crate) fn projection_bounds(body: &Block, params: &[Param]) -> Option<Projection> {
-    let (source, p) = projection_source(params)?;
-    use mikasa_syntax::expr::{ExprKind as E, Literal, Stmt, UnOp};
+    use mikasa_syntax::expr::{ExprKind as E, Stmt};
+    let [stmt] = body.stmts.as_slice() else {
+        return None;
+    };
+    if body.tail.is_some() {
+        return None;
+    }
+    if let Stmt::Return {
+        value: Some(value), ..
+    } = stmt
+    {
+        let first = range_projection(value, params)?;
+        if params
+            .iter()
+            .enumerate()
+            .any(|(i, p)| i != first.source && p.ty != Some(Type::Int))
+        {
+            return None;
+        }
+        return Some(Projection {
+            first,
+            alternative: None,
+        });
+    }
+    let Stmt::If {
+        cond,
+        let_pattern: None,
+        then,
+        els: Some(els),
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    let E::Ident(flag) = &cond.kind else {
+        return None;
+    };
+    let flag = params
+        .iter()
+        .position(|p| p.name == *flag && p.ty == Some(Type::Bool))?;
+    let Stmt::BlockStmt(other) = els.as_ref() else {
+        return None;
+    };
+    let first = block_projection(then, params)?;
+    let second = block_projection(other, params)?;
+    if first.source == second.source
+        || params.iter().enumerate().any(|(i, p)| {
+            i != flag && i != first.source && i != second.source && p.ty != Some(Type::Int)
+        })
+    {
+        return None;
+    }
+    Some(Projection {
+        first,
+        alternative: Some((flag, second)),
+    })
+}
+
+fn block_projection(body: &Block, params: &[Param]) -> Option<RangeProjection> {
+    use mikasa_syntax::expr::Stmt;
     let (
         [Stmt::Return {
             value: Some(value), ..
@@ -396,6 +460,14 @@ pub(crate) fn projection_bounds(body: &Block, params: &[Param]) -> Option<Projec
     else {
         return None;
     };
+    range_projection(value, params)
+}
+
+fn range_projection(
+    value: &mikasa_syntax::expr::Expr,
+    params: &[Param],
+) -> Option<RangeProjection> {
+    use mikasa_syntax::expr::{ExprKind as E, Literal, UnOp};
     let E::Unary {
         op: UnOp::Ref,
         expr,
@@ -406,9 +478,12 @@ pub(crate) fn projection_bounds(body: &Block, params: &[Param]) -> Option<Projec
     let E::Index { base, index } = &expr.kind else {
         return None;
     };
-    if !matches!(&base.kind,E::Ident(name) if name==&p.name) {
+    let E::Ident(name) = &base.kind else {
         return None;
     };
+    let source = params
+        .iter()
+        .position(|p| p.name == *name && p.ty != Some(Type::Int) && p.ty != Some(Type::Bool))?;
     let E::Range {
         start,
         end,
@@ -425,7 +500,7 @@ pub(crate) fn projection_bounds(body: &Block, params: &[Param]) -> Option<Projec
             .map(Endpoint::Argument),
         _ => None,
     };
-    Some(Projection {
+    Some(RangeProjection {
         source,
         start: endpoint(&start.kind)?,
         end: endpoint(&end.kind)?,
