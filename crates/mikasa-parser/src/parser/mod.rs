@@ -46,6 +46,7 @@ pub mod result;
 pub mod scope;
 pub mod scope_manager;
 mod sugar;
+mod slice_elision;
 mod ternary;
 mod type_args;
 pub mod utils;

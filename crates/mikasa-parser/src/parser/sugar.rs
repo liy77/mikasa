@@ -21,7 +21,7 @@ use mikasa_syntax::tokenizer::{
 use std::collections::HashMap;
 
 pub(super) fn rewrite(tokens: Vec<Token>) -> Vec<Token> {
-    let t1 = rewrite_funcs_and_calls(tokens);
+    let t1 = rewrite_funcs_and_calls(super::slice_elision::rewrite(tokens));
     let t2 = rewrite_arrow_lambdas(t1);
     let t3 = rewrite_try_catch(t2);
     let t4 = rewrite_null_coalesce(t3);
