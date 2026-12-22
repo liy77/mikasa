@@ -202,9 +202,9 @@ fn dynamic_projection_preserves_call_types_and_loan_restrictions() {
         "part = cut(&v, 2, false)", // unused arguments are still checked
         "part = cut(&v, true, 0)",
         "part = cut(&v, 2)",
-        "part = cut(v, 2, 0)",
+        "part = cut([1,2,3], 2, 0)",
         "part = cut(&v, consume(v), 0)",
-        "part = cut(&v, 1, 0); drop(v); println(part.len())",
+        "part = cut(v, 1, 0); drop(v); println(part.len())",
         "part = cut(&v, 1, 0); v.push(4); println(part.len())",
     ] {
         let p = Project::new(&format!("{cut}\nfunc int consume(v: Vec<int>) {{ return v.len() }}\nfunc main() {{ mut v: Vec<int> = [1,2,3]; {body} }}"));

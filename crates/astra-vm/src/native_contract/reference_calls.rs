@@ -422,10 +422,15 @@ impl<'a> Lower<'a> {
         let mut stmts = Vec::with_capacity(args.len());
         let mut actual = Vec::with_capacity(args.len());
         let mut update = None;
-        for (index, (arg, borrow)) in args.into_iter().zip(&helper.borrows).enumerate() {
+        for (index, (mut arg, borrow)) in args.into_iter().zip(&helper.borrows).enumerate() {
             let local = self.fresh("argument");
             let at = arg.span;
             if let Some(borrow) = borrow {
+                // A bare place adopts the known signature. Lower it to the same
+                // loan as explicit syntax, never a copy or temporary owner.
+                if matches!(arg.kind, ExprKind::Ident(_)) {
+                    arg = unary(borrow.operator(), arg);
+                }
                 if !matches!(&arg.kind, ExprKind::Unary { op, .. } if *op == borrow.operator()) {
                     let expected = if borrow.exclusive {
                         "&mut place"

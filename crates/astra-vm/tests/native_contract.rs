@@ -347,7 +347,10 @@ fn reference_parameter_calls_preserve_aliasing_and_effect_constraints() {
             "conflicting loan",
         ),
         ("mut x = 1; y = 2; bump(&x, &y, 3)", "explicit `&mut place`"),
-        ("mut x = 1; y = 2; bump(x, &y, 3)", "explicit `&mut place`"),
+        (
+            "mut x = 1; y = 2; bump(x + 0, &y, 3)",
+            "explicit `&mut place`",
+        ),
         ("x = 1; println(read(&x))", "expects 2 arguments"),
         (
             "mut x: Positive = 1; y = 2; bump(&mut x, &y, 3)",

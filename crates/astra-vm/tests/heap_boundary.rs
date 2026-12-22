@@ -226,7 +226,7 @@ func int together(a: &Vec<int>, b: &Vec<int>) { return a[0] + b[0] }
             "while borrowed",
         ),
         (
-            "func main() { v: Vec<int> = [1]; println(read(v, 0)) }",
+            "func main() { v: Vec<int> = [1]; println(read([1], 0)) }",
             "needs &owner",
         ),
         (
@@ -314,7 +314,7 @@ func taking(v: &mut Vec<int>, other: Vec<int>) { v.push(other[0]) }
             "needs &mut owner",
         ),
         (
-            "func main() { mut v: Vec<int> = [1]; edit(v, 2) }",
+            "func main() { mut v: Vec<int> = [1]; edit([1], 2) }",
             "needs &mut owner",
         ),
         (
@@ -349,5 +349,73 @@ func taking(v: &mut Vec<int>, other: Vec<int>) { v.push(other[0]) }
             assert!(error.contains(why), "{body}: {error}");
             assert!(out.stdout.is_empty(), "{body}");
         }
+    }
+}
+
+#[test]
+fn inferred_call_loans_preserve_writeback_and_actual_order() {
+    let src = r#"
+func flip(v: &mut bool) { *v = !*v }
+func int read(x: &int) { return *x }
+func push(v: &mut Vec<int>, n: int) { v.push(n) }
+func int first(v: &Vec<int>) { return v[0] }
+func main() {
+    mut flag = false
+    flip(flag)
+    println(flag)
+    mut xs: Vec<int> = [3]
+    n = 9
+    push(xs, read(n))
+    println(first(xs) + xs[1])
+}"#;
+    let input = Scratch::new(src);
+    let expected = b"true\n12\n";
+    assert_eq!(ok(astra(&["run", "--owned"], &input.0)), expected);
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    {
+        let exe = input.0.with_extension("exe");
+        ok(astra(
+            &["build", "--native", "-o", exe.to_str().unwrap()],
+            &input.0,
+        ));
+        assert_eq!(
+            ok(Command::new(exe).env("PATH", "").output().unwrap()),
+            expected
+        );
+        #[cfg(feature = "jit")]
+        assert_eq!(ok(astra(&["jit"], &input.0)), expected);
+    }
+}
+
+#[test]
+fn inferred_call_loans_never_weaken_ownership() {
+    let helpers = "func edit(x: &mut int, y: &int) { *x = *y }\nfunc int see(x: &int) { return *x }\nfunc push(v: &mut Vec<int>, n: int) { v.push(n) }";
+    for body in [
+        "mut n = 3; edit(n,n)",
+        "n = 3; edit(n,n)",
+        "mut n = 3; r = &n; edit(n, n); println(*r)",
+        "println(see(1 + 2))",
+        "x = false; println(see(x))",
+        "v: Vec<int> = [1]; push(v, 2)",
+        "mut v: Vec<int> = [1]; push(v, v[0])",
+        "mut v: Vec<bool> = [true]; push(v, 1)",
+        "v: Vec<int> = [2]; println(see(v))",
+        "mut v: Vec<int> = [1]; drop(v); push(v, 1)",
+    ] {
+        let p = Scratch::new(&format!("{helpers}\nfunc main() {{ {body} }}"));
+        for args in OWNERSHIP_CHECKS {
+            assert!(
+                !astra(args, &p.0).status.success(),
+                "{args:?} accepted {body}"
+            );
+        }
+        #[cfg(feature = "jit")]
+        assert!(
+            !astra(&["jit"], &p.0).status.success(),
+            "jit accepted {body}"
+        );
     }
 }

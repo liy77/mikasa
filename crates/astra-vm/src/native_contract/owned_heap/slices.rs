@@ -290,6 +290,9 @@ impl Lower<'_> {
         for (i, mut arg) in args.into_iter().enumerate() {
             let slot = self.temporary();
             if i == projection.source {
+                if self.named_owner(&arg).is_some() {
+                    arg = unary(UnOp::Ref, arg);
+                }
                 let ExprKind::Unary {
                     op: UnOp::Ref,
                     expr: base,

@@ -74,7 +74,7 @@ essas garantias automaticamente.
 
 Use `&int` ou `&bool` para leitura. Uma função que não retorna um valor
 pode receber também **um** parâmetro exclusivo `&mut int` ou `&mut bool`.
-Escreva `&` ou `&mut` na chamada para deixar o empréstimo explícito.
+Para um dono local nomeado, a assinatura determina o empréstimo: `ler(saldo)` ou `somar(saldo, 2)`. A forma explícita com `&` ou `&mut` continua válida. O compilador não cria temporários, não clona o valor e não corrige um operador explícito incompatível.
 
 ```mika
 func mostrar(pontos: &int) {
@@ -207,7 +207,7 @@ func main() {
 
 `&Vec<int>` e `&Vec<bool>` deixam o dono no chamador. A função pode ler
 índices e encaminhar a referência, mas não pode alterar, mover, descartar
-ou retornar o vetor emprestado. Use `&dono` na chamada ou passe um empréstimo
+ou retornar o vetor emprestado. Passe o dono local diretamente, escreva `&dono` ou passe um empréstimo
 existente. `&*emprestimo` cria um reempréstimo explícito, inclusive a partir
 de um empréstimo mutável local.
 

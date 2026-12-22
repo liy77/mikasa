@@ -760,7 +760,7 @@ impl<'a> Lower<'a> {
             ExprKind::Unary { op, expr } if *op == expected && !self.is_reference_binding(expr) => {
                 expr
             }
-            _ if self.is_reference_binding(&arg) => &arg,
+            _ if self.is_reference_binding(&arg) || self.named_owner(&arg).is_some() => &arg,
             _ => {
                 return Err(error(
                     arg.span,

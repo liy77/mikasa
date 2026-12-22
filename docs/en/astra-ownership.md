@@ -50,7 +50,7 @@ Borrow checking covers locals in the native subset and paths using the same chec
 
 ## Lending a value to a function
 
-Use `&int` or `&bool` for reading. A function returning no value may also take **one** exclusive `&mut int` or `&mut bool` parameter. Write `&` or `&mut` at the call site to make the borrow explicit.
+Use `&int` or `&bool` for reading. A function returning no value may also take **one** exclusive `&mut int` or `&mut bool` parameter. When a named local is passed directly, the signature supplies the borrow: `read(value)` or `increment(value)`. Explicit `&value` and `&mut value` work as before. No temporary, clone, or ownership transfer is introduced. An explicit operator is never changed to repair a mismatch.
 
 ```mika
 func mostrar(pontos: &int) {
@@ -140,7 +140,7 @@ func main() {
 }
 ```
 
-`&Vec<int>` and `&Vec<bool>` leave ownership with the caller. The function can read indexed elements and forward the reference, but cannot modify, move, drop, or return the borrowed vector. Use `&dono` at the call site or pass an existing borrow. `&*emprestimo` creates an explicit reborrow, including from a local mutable borrow.
+`&Vec<int>` and `&Vec<bool>` leave ownership with the caller. The function can read indexed elements and forward the reference, but cannot modify, move, drop, or return the borrowed vector. Pass the named owner directly, write `&dono`, or pass an existing borrow. `&*emprestimo` creates an explicit reborrow, including from a local mutable borrow.
 
 The call borrow stays live while the remaining arguments are evaluated. In `ler(&dados, { dados.push(8); 0 })`, mutation is rejected before execution. After the call, the owner can be used again provided no local borrow is still live. Native targets and the JIT pass only the internal storage handle. There is no content copy, user pointer, or callee-side drop.
 
