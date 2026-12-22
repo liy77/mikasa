@@ -84,3 +84,13 @@ fn inferred_slice_and_call_borrows_generate_real_rust() {
         "5\n4\n42\n",
     );
 }
+
+#[test]
+fn conditional_inferred_slice_generates_shared_rust_lifetime() {
+    run_rust_case(
+        "conditional",
+        include_str!("../examples/mikasa/conditional_borrowed_slice.mika"),
+        &["&'__mika_slice [i64]", "choose(&a, &b"],
+        "11\n81\n4\n2\n",
+    );
+}

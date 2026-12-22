@@ -1,0 +1,19 @@
+func &[int] choose(a: &Vec<int>, b: &Vec<int>, first: bool, lo: usize, hi: usize) {
+    if first {
+        return &a[lo..hi]
+    } else {
+        return &b[0..1]
+    }
+}
+func main() {
+    mut a: Vec<int> = [5,7,11]
+    mut b: Vec<int> = [81]
+    from_a = choose(a, b, true, 1, 3)
+    println(from_a[1])
+    from_b = choose(a, b, false, 100, 200)
+    println(from_b[0])
+    a.push(15)
+    b.push(82)
+    println(a.len())
+    println(b.len())
+}
