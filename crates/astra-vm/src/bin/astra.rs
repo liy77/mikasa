@@ -26,6 +26,8 @@ use clap::{
 mod astra_tools;
 #[path = "astra_commands/fs_tools.rs"]
 mod fs_tools;
+#[path = "astra_commands/property.rs"]
+mod property;
 
 #[derive(Parser)]
 #[command(
@@ -69,6 +71,8 @@ impl LockedBuild {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Exhaustively test a pure integer predicate using a real host-native executable.
+    Property(property::Property),
     /// Find regular files by literal name in a directory tree.
     #[command(display_order = 9)]
     Fd(fs_tools::Fd),
@@ -509,6 +513,7 @@ fn parse_cli() -> Cli {
 
 fn main() -> ExitCode {
     match parse_cli().cmd {
+        Cmd::Property(args) => args.run(),
         Cmd::Fd(args) => args.run(),
         Cmd::Du(args) => args.run(),
         Cmd::Jq(args) => args.run(),

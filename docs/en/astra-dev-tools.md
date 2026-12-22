@@ -34,3 +34,32 @@ func int answer() {
 The compiler evaluates bounded, pure scalar expressions after selecting #[config] and before checking #[needs]. The VM, native emitter, and Rust transpiler share this evaluator. It does not execute user functions, read files, or invoke Cargo. Invalid or over-limit operations fail at build time rather than runtime. This initial implementation is neither full metaprogramming nor a general compiler-time interpreter.
 
 The subset includes i64, booleans, simple UTF-8 strings, checked arithmetic, comparisons, and conditionals. Each expression is limited to 4 KiB, 128 tokens, and 32 nesting levels. Substitution preserves line breaks and, when the value fits the available space, subsequent source byte offsets.
+
+## Check a bounded integer property in native code
+
+Write a standalone file with a predicate such as `func bool property(n: int)`.
+Astra builds one executable for the host and runs the predicate on every integer
+in the selected interval; no VM, linker or external test runner is used.
+
+```sh
+astra property examples/mikasa/property/bounded.mika --radius 512
+# Check a single input, or select a different predicate with --function NAME:
+astra property examples/mikasa/property/bounded.mika --case -3
+```
+
+Cases run in the order 0, −1, +1, −2, +2, …, so the first false result
+is a smallest-magnitude counterexample; ties choose the negative value.
+The default radius is 128, maximum 65535. A passing result covers **only**
+this finite interval, not all integers or possible program states. Replay
+uses the same compiler and file; `--case` and `--radius` are alternatives.
+
+Only trusted, standalone scalar functions on Linux/Windows x86-64 are supported.
+The input has no `main`, imports, or top-level statements. The checked predicate
+may call local helpers but must satisfy `#[needs()]`. Exit 0 means all cases
+passed; 1 means the predicate returned false; 2 means no verdict (including a
+compile error, native trap or timeout). The default child timeout is 5000 ms;
+use `--timeout-ms` (1–60000) to adjust it. This is not a sandbox.
+
+[Blood's property testing](https://blood-lang.org/) searches for
+reproducible counterexamples. This Astra command instead exhausts a bounded
+integer interval; it does not implement random generators or general shrinking.

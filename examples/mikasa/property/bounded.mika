@@ -1,0 +1,12 @@
+// Returns are declared before function names in Mikasa.
+// Check every n from -512 to 512 with: astra property bounded.mika --radius 512
+func int clamp_score(n: int) {
+    if n < 0 { return 0 }
+    if n > 100 { return 100 }
+    return n
+}
+
+func bool property(n: int) {
+    score = clamp_score(n)
+    return score >= 0 && score <= 100
+}

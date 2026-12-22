@@ -58,3 +58,32 @@ aritméticas verificadas, comparações e condicionais. O limite é de 4 KiB,
 128 tokens e 32 níveis de aninhamento por expressão. A substituição
 preserva as quebras de linha e, quando o valor cabe no espaço disponível,
 também os deslocamentos em bytes das partes seguintes do fonte.
+
+## Testar uma propriedade inteira no executável nativo
+
+Declare um predicado, por exemplo `func bool property(n: int)`, em um arquivo
+independente. O Astra compila uma vez para a máquina atual e executa o predicado
+para cada inteiro do intervalo, sem VM, linker ou ferramenta externa de testes.
+
+```sh
+astra property examples/mikasa/property/bounded.mika --radius 512
+# Repetir uma entrada; use --function NOME para escolher outro predicado:
+astra property examples/mikasa/property/bounded.mika --case -3
+```
+
+A ordem é 0, −1, +1, −2, +2, … . O primeiro resultado falso é um
+contraexemplo de menor valor absoluto; no empate, sai o negativo. O raio
+padrão é 128 e o máximo é 65535. Passar cobre **apenas esse intervalo**,
+não todos os inteiros nem todos os estados. Use `--case` ou `--radius`,
+não ambos; a reprodução usa o mesmo compilador e o mesmo arquivo.
+
+Aceita funções escalares em fontes confiáveis, no Linux ou Windows x86-64,
+sem `main`, imports ou instruções soltas. O predicado pode chamar funções
+locais, mas precisa satisfazer `#[needs()]`. Saída 0: todos passaram; 1:
+o predicado retornou falso; 2: sem veredito (por exemplo, erro de compilação,
+falha nativa ou tempo esgotado). O processo nativo tem limite padrão de
+5000 ms, ajustável com `--timeout-ms` (1–60000). Não é uma sandbox.
+
+Os [testes de propriedades do Blood](https://blood-lang.org/)
+procuram contraexemplos reproduzíveis. O Astra percorre um intervalo inteiro
+limitado: não implementa geradores aleatórios nem redução de casos arbitrários.
