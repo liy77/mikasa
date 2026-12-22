@@ -68,3 +68,9 @@ fn shared_slice_projection_generates_real_rust_slice() {
         "20\n30\n2\ntrue\ntrue\n",
     );
 }
+
+#[test]
+fn elided_slice_uses_rust_lifetime_elision_without_copying() {
+    let src = include_str!("../examples/mikasa/inferred-window.mika");
+    run_rust_case("elided", src, &["&[i64]"], "20\n2\n5\n");
+}

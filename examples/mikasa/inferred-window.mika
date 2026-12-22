@@ -1,0 +1,13 @@
+// The only possible owner is src: no lifetime name or copy is needed.
+func &[int] window(src: &Vec<int>, lo: usize, hi: usize) {
+    return &src[lo..hi]
+}
+
+func main() {
+    mut samples: Vec<int> = [10,20,30,40]
+    part = window(&samples, 1, 3)
+    println(part[0])
+    println(part.len())
+    samples.push(50) // allowed after the last use of part
+    println(samples.len())
+}

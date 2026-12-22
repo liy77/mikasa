@@ -86,22 +86,25 @@ fn lower(item: &mut Item, top_level: bool) -> Check<()> {
         Item::Function {
             params,
             return_type,
+            body,
             span,
+            is_unsafe,
             ..
+        } => {
+            if top_level && !*is_unsafe {
+                if let Some(result) = return_type.as_mut() {
+                    verify_projection(result, params, &[], &[], body, *span)?;
+                }
+            }
+            unnamed_inputs(params, return_type.as_ref(), *span)?;
         }
-        | Item::GenericFunction {
+        Item::GenericFunction {
             params,
             return_type,
             span,
             ..
         } => {
-            input_types(params, &mut [])?;
-            if return_type.as_ref().is_some_and(Type::has_named_lifetime) {
-                return Err(error(
-                    *span,
-                    "returning a named-lifetime reference is not supported",
-                ));
-            }
+            unnamed_inputs(params, return_type.as_ref(), *span)?;
         }
         Item::TypeAlias {
             type_params,
@@ -159,6 +162,17 @@ fn lower(item: &mut Item, top_level: bool) -> Check<()> {
             }
         }
         _ => {}
+    }
+    Ok(())
+}
+
+fn unnamed_inputs(params: &mut [Param], result: Option<&Type>, at: Span) -> Check<()> {
+    input_types(params, &mut [])?;
+    if result.is_some_and(Type::has_named_lifetime) {
+        return Err(error(
+            at,
+            "returning a named-lifetime reference is not supported",
+        ));
     }
     Ok(())
 }
@@ -289,12 +303,12 @@ fn verify_projection(
     let Type::Named(ret, _) = result else {
         return Ok(());
     };
-    let Some((life, referent)) = ret
-        .strip_prefix('&')
-        .and_then(|s| split_reference_lifetime(s.trim_start()))
-    else {
+    let Some(rest) = ret.strip_prefix('&') else {
         return Ok(());
     };
+    let rest = rest.trim_start();
+    let (life, referent) =
+        split_reference_lifetime(rest).map_or((None, rest), |(name, ty)| (Some(name), ty));
     let Some(elem) = referent
         .trim()
         .strip_prefix('[')
@@ -313,32 +327,29 @@ fn verify_projection(
             "slice return requires one shared vector and only integer value parameters",
         )
     })?;
-    let input =
-        p.ty.as_ref()
-            .and_then(|ty| match ty {
-                Type::Named(n, _) => n.strip_prefix('&'),
-                _ => None,
-            })
-            .and_then(|s| split_reference_lifetime(s.trim_start()));
-    let Some((source_life, vector)) = input else {
-        return Err(error(
-            at,
-            "slice return requires a named shared vector input",
-        ));
+    let shared = match &p.ty {
+        Some(Type::Named(n, args)) if args.is_empty() => n.strip_prefix('&').map(str::trim_start),
+        _ => None,
+    }
+    .ok_or_else(|| error(at, "slice return requires a shared vector input"))?;
+    let (source_life, vector) =
+        split_reference_lifetime(shared).map_or((None, shared), |(name, ty)| (Some(name), ty));
+    // The implicit region is determined from the only possible shared owner.
+    // Never use this elision rule to bless an undeclared or unmatched name.
+    let valid_region = match (life, source_life, binders) {
+        (None, None, []) => true,
+        (None, Some(input), [binder]) => binder.name == input,
+        (Some(out), Some(input), [binder]) => out == input && binder.name == input,
+        _ => false,
     };
     let same = matches!(
         (elem, vector.trim()),
         ("int", "Vec<int>" | "Vec<i64>") | ("bool", "Vec<bool>")
     );
-    if !same
-        || life != source_life
-        || binders.len() != 1
-        || binders[0].name != life
-        || !types.is_empty()
-    {
+    if !same || !valid_region || !types.is_empty() {
         return Err(error(
             at,
-            "slice return must match the element type and declared lifetime of its shared input",
+            "slice return must match the element type and provenance of its shared input",
         ));
     }
     if projection_bounds(body, params).is_none() {

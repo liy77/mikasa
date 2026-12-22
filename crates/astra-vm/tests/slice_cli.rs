@@ -212,3 +212,42 @@ fn dynamic_projection_preserves_call_types_and_loan_restrictions() {
         assert!(!out.status.success(), "accepted: {body}");
     }
 }
+
+#[test]
+fn elided_lifetime_borrows_the_same_input_on_checked_backends() {
+    check_backends(
+        include_str!("../../../examples/mikasa/inferred-window.mika"),
+        b"20\n2\n5\n",
+    );
+}
+
+#[test]
+fn elided_slice_cannot_guess_an_owner_escape_a_local_or_outlive_a_move() {
+    let cut = "func &[int] cut(src: &Vec<int>) { return &src[0..1] }";
+    for source in [
+        "func &[int] cut(a: &Vec<int>, b: &Vec<int>) { return &a[0..1] }\nfunc main() {}".to_owned(),
+        "func &[int] cut(a: &Vec<int>) { local: Vec<int> = [42]; return &local[0..1] }\nfunc main() {}".to_owned(),
+        "func &[int] cut(a: Vec<int>) { return &a[0..1] }\nfunc main() {}".to_owned(),
+        "func &[int] cut(a: &Vec<bool>) { return &a[0..1] }\nfunc main() {}".to_owned(),
+        format!("{cut}\nfunc main() {{ mut a: Vec<int> = [2]; v = cut(&a); a.push(3); println(v[0]) }}"),
+        format!("{cut}\nfunc main() {{ a: Vec<int> = [2]; v = cut(&a); drop(a); println(v[0]) }}"),
+    ] {
+        let p = Project::new(&source);
+        for args in [vec!["check", "--native", "main.mika"], vec!["run", "--owned", "main.mika"]] {
+            let out = p.run(&args);
+            assert!(!out.status.success(), "{args:?} accepted: {source}");
+            assert!(out.stdout.is_empty(), "{out:?}");
+        }
+        #[cfg(feature = "jit")]
+        {
+            let out = p.run(&["jit", "main.mika"]);
+            assert!(!out.status.success(), "jit accepted: {source}");
+        }
+    }
+}
+
+#[test]
+fn elided_boolean_slice_can_reuse_explicit_sole_input_region() {
+    let src = "func<'origin> &[bool] head(flags: &'origin Vec<bool>) { return &flags[0..1] }\nfunc main() { flags: Vec<bool> = [true,false]; view = head(&flags); println(view[0]) }";
+    check_backends(src, b"true\n");
+}

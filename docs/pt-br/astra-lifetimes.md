@@ -38,3 +38,22 @@ O transpilador preserva o lifetime na assinatura Rust. Para executar com
 verificação no Astra, use `astra run --owned`, `astra jit` ou compile com
 `astra build --native`. Veja
 [named_lifetimes.mika](../../examples/mikasa/named_lifetimes.mika).
+
+## Omitir o lifetime de uma fatia retornada
+
+```mika
+func &[int] janela(v: &Vec<int>, inicio: usize, fim: usize) {
+    return &v[inicio..fim]
+}
+```
+
+O Astra infere que a fatia empresta `v`: a função precisa de uma única
+entrada compartilhada `Vec<int>` ou `Vec<bool>`, os demais parâmetros
+devem ser inteiros e o retorno deve ser uma faixa dessa mesma entrada.
+Na VM verificada, no JIT e no AOT, o empréstimo vai até o último uso da
+fatia; mover ou modificar o vetor antes disso é erro. Não há cópia dos
+elementos. O transpilador emite a assinatura Rust sem anotações. Omitir
+o lifetime não permite devolver dados de um vetor local, escolher entre
+dois vetores de origem ou retornar qualquer tipo de referência.
+
+[Exemplo executável](../../examples/mikasa/inferred-window.mika).
