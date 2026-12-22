@@ -220,3 +220,31 @@ fn iterator_find_closure_is_not_borrowed_like_user_find() {
         "Iterator::find closure must not get a leading & from Tree::find:\n{rust}"
     );
 }
+
+#[test]
+fn native_vector_and_scalar_parameters_borrow_local_owners_in_nested_calls() {
+    let rust = transpile(
+        "func int size(v: &Vec<int>) { return v.len() as int }\n\
+         func void append(v: &mut Vec<int>) { v.push(2) }\n\
+         func int read(x: &int) { return *x }\n\
+         func main() {\n mut v: Vec<int> = [1]\n append(v)\n println(size(v))\n\
+         x = 7\n println(read(x))\n }",
+    );
+    for call in ["append(&mut v)", "size(&v)", "read(&x)"] {
+        assert!(rust.contains(call), "missing {call}: {rust}");
+    }
+}
+
+#[test]
+fn never_upgrade_shared_or_double_borrow_and_do_not_borrow_vector_temporaries() {
+    let rust = transpile(
+        "func void append(v: &mut Vec<int>) { v.push(2) }\n\
+         func void bump(n: &mut int) { *n += 1 }\n\
+         func void forward(v: &mut Vec<int>, n: &mut int) { append(v); bump(n) }\n\
+         func main() {\n mut v: Vec<int> = [1]\n mut x = 2\n append(&v)\n bump(&x)\n append([2])\n }",
+    );
+    for call in ["append(v)", "bump(n)", "append(&v)", "bump(&x)"] {
+        assert!(rust.contains(call), "missing {call}: {rust}");
+    }
+    assert!(!rust.contains("append(&mut vec!"), "{rust}");
+}

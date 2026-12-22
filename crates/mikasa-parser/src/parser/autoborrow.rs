@@ -804,7 +804,8 @@ fn match_call_site<'a>(
     idx: usize,
     sigs: &'a HashMap<String, FuncSig>,
 ) -> Option<CallSite<'a>> {
-    if tokens[idx].kind != TokenKind::Identifier {
+    // A nested call inside another argument is tokenized as a Param.
+    if !matches!(tokens[idx].kind, TokenKind::Identifier | TokenKind::Param) {
         return None;
     }
     let n1 = next_sig(tokens, idx + 1)?;
@@ -910,7 +911,6 @@ fn rewrite_call_args(
         }
 
         let already_ref = non_ws[0].1.value == "&" || non_ws[0].1.value == "&&";
-        let already_mut_ref = already_ref && non_ws.get(1).is_some_and(|(_, t)| t.value == "mut");
         let already_as_ref = ends_with_as_ref(&non_ws);
         // Closures (`|…|` / `move |…|`) are values, never places to borrow.
         // Without this, a user method like `.find(&self, path: &str)` steals
@@ -995,26 +995,12 @@ fn rewrite_call_args(
                 }
             }
             ParamMode::RefMut => {
-                if is_closure || already_mut_ref || matches!(ident_kind, Some(VarKind::MutBorrowed))
+                if is_closure
+                    || already_ref
+                    || matches!(ident_kind, Some(VarKind::MutBorrowed | VarKind::Borrowed))
                 {
+                    // An explicit shared borrow must not silently become exclusive.
                     out.extend(inner_rewritten);
-                } else if already_ref {
-                    // Upgrade `&x` → `&mut x` when the callee needs exclusive access.
-                    if non_ws.get(1).is_some_and(|(_, t)| t.value != "mut") {
-                        out.push(synth(TokenKind::Operator, "&"));
-                        out.push(synth(TokenKind::Keyword, "mut"));
-                        // Skip the leading `&` already present.
-                        let skip = non_ws[0].0;
-                        out.extend(inner_rewritten.iter().enumerate().filter_map(|(idx, t)| {
-                            if idx == skip {
-                                None
-                            } else {
-                                Some(t.clone())
-                            }
-                        }));
-                    } else {
-                        out.extend(inner_rewritten);
-                    }
                 } else {
                     out.push(synth(TokenKind::Operator, "&"));
                     out.push(synth(TokenKind::Keyword, "mut"));
@@ -1077,10 +1063,18 @@ fn rewrite_call_args(
                 }
                 out.extend(inner_rewritten);
             }
-            ParamMode::Copy
-            | ParamMode::OwnedVector
-            | ParamMode::SharedVector
-            | ParamMode::ExclusiveVector => {
+            ParamMode::SharedVector | ParamMode::ExclusiveVector => {
+                // Only borrow an owned local place. Never construct a temporary owner,
+                // upgrade an explicit borrow, or copy a returned view.
+                if single_ident.is_some() && matches!(ident_kind, Some(VarKind::OwnedOther)) {
+                    out.push(synth(TokenKind::Operator, "&"));
+                    if *param_mode == ParamMode::ExclusiveVector {
+                        out.push(synth(TokenKind::Keyword, "mut"));
+                    }
+                }
+                out.extend(inner_rewritten);
+            }
+            ParamMode::Copy | ParamMode::OwnedVector => {
                 out.extend(inner_rewritten);
             }
         }
