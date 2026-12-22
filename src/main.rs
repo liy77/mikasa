@@ -24,18 +24,22 @@ enum ReportFormat {
     Text,
     Json,
     Compact,
+    Goals,
 }
 
 impl ReportFormat {
     fn selected(args: &clap::ArgMatches) -> Self {
         match args.get_one::<String>("format").map(String::as_str) {
+            Some("goals") => Self::Goals,
             Some("json") => Self::Json,
             Some("compact") => Self::Compact,
             _ => Self::Text,
         }
     }
 }
+mod mikasa_antt;
 mod mikasa_inspect;
+mod mikasa_proof_cli;
 mod mikasa_verify;
 pub mod transpiler;
 pub mod utils;
@@ -180,14 +184,21 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("function").long("function").value_name("NAME")
                 .help("Check only this top-level free function"))
             .arg(Arg::new("format").long("format").value_name("FORMAT")
-                .value_parser(["text", "json", "compact"]).default_value("text")
-                .help("Select text, named JSON, or versioned compact JSON tuples"))
+                .value_parser(["text", "json", "compact", "goals"]).default_value("text")
+                .help("Select text, JSON, compact JSON tuples, or named safety goals with local facts"))
             .arg(Arg::new("max-findings").long("max-findings").value_name("N")
                 .value_parser(clap::value_parser!(u8).range(1..=32))
                 .help("Maximum findings in the JSON report (default: 8)"))
             .arg(Arg::new("show-proved").long("show-proved")
                 .action(clap::ArgAction::SetTrue)
                 .help("Include proved goals after open findings in JSON")))
+        .subcommand(ClapCommand::new("proof")
+            .about("Type-check a bounded proof file without executing Mikasa")
+            .arg(Arg::new("input").value_name("FILE").required(true).index(1)
+                .value_parser(clap::value_parser!(path::PathBuf))
+                .help("Explicit local .mproof file"))
+            .arg(Arg::new("format").long("format").value_parser(["text", "json"])
+                .default_value("text").help("Human text or versioned JSON report")))
         .subcommand(ClapCommand::new("inspect")
             .about("Summarize one Mikasa source file without executing or resolving imports")
             .arg(Arg::new("input").value_name("FILE").required(true).index(1)
@@ -1011,7 +1022,7 @@ async fn main() {
             let show_proved = args.get_flag("show-proved");
             if format == ReportFormat::Text && (max_findings.is_some() || show_proved) {
                 eprintln!(
-                    "verify: --max-findings and --show-proved require --format json or compact"
+                    "verify: --max-findings and --show-proved require --format json, compact, or goals"
                 );
                 std::process::exit(2);
             }
@@ -1024,6 +1035,15 @@ async fn main() {
                     show_proved,
                 },
             ));
+        }
+        Some(("proof", args)) => {
+            let input = args
+                .get_one::<path::PathBuf>("input")
+                .expect("required by clap");
+            let json = args
+                .get_one::<String>("format")
+                .is_some_and(|s| s == "json");
+            std::process::exit(mikasa_proof_cli::run(input, json));
         }
         Some(("inspect", args)) => {
             let input = args

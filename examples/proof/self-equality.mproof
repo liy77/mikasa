@@ -1,0 +1,2 @@
+theorem self_eq : (Pi x Nat (Eq Nat x x)) = (lam x refl);
+theorem three_eq : (Eq Nat 3 3) = (app self_eq 3);

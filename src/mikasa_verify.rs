@@ -72,11 +72,42 @@ impl Value {
 }
 
 #[derive(Debug)]
+enum Evidence {
+    Result(i128, i128),
+    Index(Range, usize),
+    Divisor(Range),
+    Division(Range, Range),
+}
+
+impl Evidence {
+    fn goal(&self) -> (&'static str, Json) {
+        // Decimal strings preserve exact integer endpoints for JSON consumers.
+        let range = |r: Range| json!({"lo":r.lo.to_string(), "hi":r.hi.to_string(), "excludes_zero":!r.can_be(0)});
+        match self {
+            Self::Result(lo, hi) => (
+                "i32.min <= result <= i32.max",
+                json!({"result":{"lo":lo.to_string(),"hi":hi.to_string()}}),
+            ),
+            Self::Index(i, len) => (
+                "0 <= index < length",
+                json!({"index":range(*i), "length":len}),
+            ),
+            Self::Divisor(b) => ("divisor != 0", json!({"divisor":range(*b)})),
+            Self::Division(a, b) => (
+                "divisor != -1 or dividend is neither i32.min nor i64.min",
+                json!({"dividend":range(*a),"divisor":range(*b)}),
+            ),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct Issue {
     span: Span,
     context: String,
     code: &'static str,
     reason: &'static str,
+    evidence: Option<Evidence>,
 }
 
 #[derive(Debug, Default)]
@@ -100,6 +131,7 @@ impl Checker<'_> {
             context: self.context.to_owned(),
             code,
             reason,
+            evidence: None,
         });
     }
 
@@ -110,6 +142,7 @@ impl Checker<'_> {
         code: &'static str,
         reason: &'static str,
         proof: &'static str,
+        evidence: Evidence,
     ) {
         if cond {
             self.report.proved += 1;
@@ -119,10 +152,17 @@ impl Checker<'_> {
                     context: self.context.to_owned(),
                     code,
                     reason: proof,
+                    evidence: Some(evidence),
                 });
             }
         } else {
-            self.open(span, code, reason);
+            self.report.issues.push(Issue {
+                span,
+                context: self.context.to_owned(),
+                code,
+                reason,
+                evidence: Some(evidence),
+            });
         }
     }
 
@@ -137,6 +177,7 @@ impl Checker<'_> {
             "integer_overflow",
             "integer arithmetic may overflow (inferred width or range not proved)",
             "result range fits in a signed 32-bit integer",
+            Evidence::Result(lo, hi),
         );
         if fits {
             Value::Int(Range::new(lo as i64, hi as i64))
@@ -226,6 +267,7 @@ impl Checker<'_> {
                         "index_bounds",
                         "index may be out of bounds",
                         "index range fits within this array literal",
+                        Evidence::Index(r, len),
                     );
                     if in_bounds {
                         return Value::Int(elements);
@@ -324,6 +366,7 @@ impl Checker<'_> {
                     "divisor_nonzero",
                     "divisor may be zero",
                     "divisor range excludes zero",
+                    Evidence::Divisor(b),
                 );
                 self.verify(
                     fits,
@@ -331,6 +374,7 @@ impl Checker<'_> {
                     "division_overflow",
                     "signed division or remainder may overflow",
                     "operand ranges exclude the signed MIN / -1 overflow case",
+                    Evidence::Division(a, b),
                 );
                 if !nonzero || !fits {
                     return Value::Unknown;
@@ -793,6 +837,30 @@ fn print_json(
     summary: Json,
     findings: Vec<Json>,
 ) {
+    if options.format == ReportFormat::Goals {
+        let (goals, errors) = if status == "error" {
+            (Vec::new(), findings)
+        } else {
+            (findings, Vec::new())
+        };
+        println!(
+            "{}",
+            json!({
+                "schema": "mikasa.verify.goals.v1",
+                "file": path.map(|p| brief(&p.to_string_lossy(), 192)),
+                "selected_function": options.selected.map(|s| brief(s, 72)),
+                "scope": "selected_straight_line_integer_checks",
+                "caller_contracts_checked": false,
+                "facts_may_assume_declared_preconditions": true,
+                "status": status,
+                "reason": reason,
+                "summary": summary,
+                "goals": goals,
+                "errors": errors
+            })
+        );
+        return;
+    }
     if options.format == ReportFormat::Compact {
         let rows: Vec<_> = findings
             .iter()
@@ -869,6 +937,22 @@ fn fail(path: Option<&Path>, options: &Options<'_>, failure: Failure) -> i32 {
         eprintln!("verify: {}", failure.reason);
     }
     2
+}
+
+fn named_goal(source: &str, issue: &Issue, status: &str) -> Json {
+    let (kind, target, facts) = match &issue.evidence {
+        Some(evidence) => {
+            let (target, facts) = evidence.goal();
+            ("safety", Some(target), facts)
+        }
+        None => ("analysis_blocker", None, Json::Null),
+    };
+    let start = issue.span.start;
+    let end = issue.span.end;
+    json!({"id":format!("{}:{}:{}",issue.code,start,end), "code":issue.code,"kind":kind,"status":status,
+        "function":(issue.context != "top level").then(|| brief(&issue.context,72)),
+        "span_bytes":[start,end],"location":location(Some(line_col(source,issue.span))),"target":target,"facts":facts,
+        "reason":issue.reason})
 }
 
 fn make_finding(source: &str, issue: &Issue, status: &str) -> Json {
@@ -957,7 +1041,13 @@ fn run_file(path: &Path, options: &Options<'_>) -> i32 {
             .map(|i| (i, "open"))
             .chain(proved.iter().map(|i| (i, "proved")))
             .take(options.max_findings)
-            .map(|(issue, status)| make_finding(&source, issue, status))
+            .map(|(issue, status)| {
+                if options.format == ReportFormat::Goals {
+                    named_goal(&source, issue, status)
+                } else {
+                    make_finding(&source, issue, status)
+                }
+            })
             .collect();
         let shown = findings.len();
         let eligible_rows = report.issues.len() + proved.len();

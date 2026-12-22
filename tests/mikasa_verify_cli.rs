@@ -419,3 +419,62 @@ fn compact_report_matches_all_findings_counts_exit_codes_and_source_errors() {
         );
     }
 }
+
+#[test]
+fn named_goals_are_stable_scoped_and_preserve_open_status() {
+    let f = Fixture::new();
+    let src = "// café\nfunc int ratio(d: int) { return 12 / d }\nfunc main() { println(\"must never run\") }";
+    let call = |extra: &[&str]| {
+        let mut flags = vec!["--format", "goals", "--function", "ratio"];
+        flags.extend_from_slice(extra);
+        let out = f.run(src, &flags);
+        assert_eq!(out.status.code(), Some(1));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let open = call(&[]);
+    let all = call(&["--show-proved"]);
+    assert_eq!(open, call(&[]));
+    assert_eq!(open["schema"], "mikasa.verify.goals.v1");
+    assert_eq!(open["goals"][0], all["goals"][0]);
+    let g = &open["goals"][0];
+    let p = src.find("/ d").unwrap() + 2;
+    assert_eq!(g["span_bytes"], serde_json::json!([p, p + 1]));
+    assert_eq!(g["id"], format!("divisor_nonzero:{p}:{}", p + 1));
+    assert_eq!(g["target"], "divisor != 0");
+    assert_eq!(g["status"], "open");
+    assert_eq!(g["facts"]["divisor"]["lo"], i64::MIN.to_string());
+    assert_eq!(g["facts"]["divisor"]["excludes_zero"], false);
+    assert_eq!(all["goals"][1]["status"], "proved");
+    assert_eq!(all["summary"]["open"], 1);
+}
+
+#[test]
+fn named_goals_distinguish_conditional_bounds_blockers_and_errors() {
+    let f = Fixture::new();
+    let flags = ["--format", "goals", "--show-proved"];
+    let report = |src: &str, code: i32| {
+        let out = f.run(src, &flags);
+        assert_eq!(
+            out.status.code(),
+            Some(code),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let valid = report(
+        "func int f(i: int) requires { i >= 0 && i < 2 } { a = [4,7]; return a[i as usize] }",
+        0,
+    );
+    let index = &valid["goals"][0];
+    assert_eq!(index["target"], "0 <= index < length");
+    assert_eq!(index["facts"]["index"]["hi"], "1");
+    assert_eq!(index["facts"]["length"], 2);
+    let blocked = report("func main() { println(\"not run\") }", 1);
+    assert_eq!(blocked["goals"][0]["kind"], "analysis_blocker");
+    assert!(blocked["goals"][0]["target"].is_null());
+    assert!(blocked["goals"][0]["facts"].is_null());
+    let error = report("func int broken( {", 2);
+    assert!(error["goals"].as_array().unwrap().is_empty());
+    assert_eq!(error["errors"][0]["status"], "error");
+}

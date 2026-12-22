@@ -6,6 +6,7 @@ Installation, language, backends, tooling, and benchmark references.
 
 - [Installing Mikasa](INSTALL.md)
 - [Contracts, invariants, verification and UI example](checked-programs.md)
+- [Proof files and open verification goals](mikasa-proof.md)
 - [Repository architecture](architecture.md)
 - [December 17 benchmark run](astra-benchmark-2026-12-17.md)
 - [Signed remainder and JIT optimization measurements](astra-benchmark-speed-follow.md)

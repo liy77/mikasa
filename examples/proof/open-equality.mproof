@@ -1,0 +1,1 @@
+theorem self_eq : (Pi x Nat (Eq Nat x x)) = (lam x ?step);
