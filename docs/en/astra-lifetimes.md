@@ -40,7 +40,26 @@ integers, and verify a direct range projection of that same input. The
 checked VM, JIT and native AOT keep the source borrowed through the last
 use of the slice; moving or mutating it earlier is an error. No elements
 are copied. The transpiler emits Rust's elided signature. An omitted
-lifetime does **not** let Astra return a local vector's data, choose between
-two vector owners, or return an arbitrary reference.
+lifetime does **not** let Astra return a local vector's data or an arbitrary
+reference.
 
 [Runnable example](../../examples/mikasa/inferred-window.mika).
+
+## Choose between two borrowed inputs
+
+```mika
+func &[int] choose(a: &Vec<int>, b: &Vec<int>, first: bool, end: usize) {
+    if first { return &a[0..end] } else { return &b[0..1] }
+}
+```
+
+Both inputs must be shared vectors of the same supported element type,
+`int` or `bool`. A Boolean parameter selects one direct half-open range.
+The checked VM, AOT and JIT check the selected range, but keep **both**
+owners borrowed until the last use of the returned slice. A call such as
+`part = choose(a, b, true, 2)` can also infer the argument borrows. The Rust
+transpiler writes a shared lifetime into the generated signature, not the
+Mikasa source. There is still no general inference for arbitrary reference
+returns or mutable views.
+
+[Runnable example](../../examples/mikasa/conditional_borrowed_slice.mika).
