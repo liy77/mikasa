@@ -63,3 +63,12 @@ use `--timeout-ms` (1–60000) to adjust it. This is not a sandbox.
 [Blood's property testing](https://blood-lang.org/) searches for
 reproducible counterexamples. This Astra command instead exhausts a bounded
 integer interval; it does not implement random generators or general shrinking.
+
+For an invariant relating two signed integers, give the predicate two
+`int` parameters. For example, `func bool property(x: int, y: int) {
+return x + y == y + x }` with `--radius 2` checks all 25 ordered pairs in
+`[-2,2] × [-2,2]`. It visits the origin, then successive square borders,
+so the first failure minimizes `max(abs(x), abs(y))` among the tested
+pairs. Replay a failing pair with `--case=-2,1`; the first coordinate
+is the first parameter. Two-input enumeration caps the radius at 180
+(130,321 pairs); replay permits either coordinate up to ±65,535.

@@ -157,3 +157,61 @@ fn rejects_invalid_config_and_unsupported_programs_without_a_verdict() {
         assert_eq!(rc, 2, "{src} {out}{err}"); assert!(!out.contains("PASS"));
     }
 }
+
+#[test]
+fn binary_property_checks_entire_square_and_replays_each_first_failure() {
+    let f = Fixture::new();
+    let passing = "func bool property(x: int, y: int) { return x + y == y + x }";
+    for (r, count) in [(0, 1), (2, 25), (180, 130321)] {
+        let (rc, out, err) = f.run(passing, &["--radius", &r.to_string()]);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!(out.trim(), format!("PASS property: {count} native case(s)"));
+    }
+    // Check every coordinate separately; a skipped edge or corner would pass.
+    for x in -2..=2 {
+        for y in -2..=2 {
+            let src =
+                format!("func bool property(a: int, b: int) {{ return a != {x} || b != {y} }}");
+            let pair = format!("{x},{y}");
+            for args in [["--radius", "2"], ["--case", &pair]] {
+                let (rc, _, err) = f.run(&src, &args);
+                assert_eq!(rc, 1, "{pair}: {err}");
+                assert!(err.contains(&format!("replay with --case {pair}")));
+            }
+        }
+    }
+    let (rc, _, err) = f.run(
+        "func bool property(x: int, y: int) { return x == 0 && y == 0 }",
+        &["--radius", "5"],
+    );
+    assert_eq!(rc, 1, "{err}");
+    assert!(err.contains("counterexample -1,-1"));
+}
+
+#[test]
+fn binary_property_refuses_bad_replays_and_excessive_work() {
+    let f = Fixture::new();
+    let src = "func bool property(x: int, y: int) { return true }";
+    for args in [
+        ["--radius", "181"],
+        ["--case", "1"],
+        ["--case", "-1,65536"],
+        ["--case", "1,2,3"],
+        ["--case", "1,"],
+    ] {
+        let (rc, _, _) = f.run(src, &args);
+        assert_eq!(rc, 2);
+    }
+    let (rc, _, err) = f.run(src, &["--case", "-65535,65535"]);
+    assert_eq!(rc, 0, "{err}");
+    let (rc, _, _) = f.run(
+        "func bool property(x: int) { return true }",
+        &["--case", "3,4"],
+    );
+    assert_eq!(rc, 2);
+    let (rc, _, _) = f.run(
+        "func bool property(a: int,b: int) { println(b); return true }",
+        &[],
+    );
+    assert_eq!(rc, 2);
+}

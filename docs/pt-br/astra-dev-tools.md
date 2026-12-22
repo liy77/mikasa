@@ -87,3 +87,12 @@ falha nativa ou tempo esgotado). O processo nativo tem limite padrão de
 Os [testes de propriedades do Blood](https://blood-lang.org/)
 procuram contraexemplos reproduzíveis. O Astra percorre um intervalo inteiro
 limitado: não implementa geradores aleatórios nem redução de casos arbitrários.
+
+Para testar uma relação entre dois inteiros, declare o predicado com dois
+parâmetros `int`. Por exemplo, `func bool property(x: int, y: int) {
+return x + y == y + x }` com `--radius 2` testa os 25 pares ordenados de
+`[-2,2] × [-2,2]`. O teste começa na origem e percorre bordas de quadrados
+cada vez maiores. A primeira falha minimiza `max(abs(x), abs(y))` entre os
+pares testados. Reproduza com `--case=-2,1`; a primeira coordenada corresponde
+ao primeiro parâmetro. A enumeração aceita raio até 180 (130.321 pares);
+no replay, cada coordenada pode ir de −65.535 a 65.535.

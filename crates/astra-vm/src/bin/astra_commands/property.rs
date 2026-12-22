@@ -9,10 +9,11 @@ use mikasa_syntax::{
     program::{parse_program, Item},
 };
 use std::{
-    fs,
+    fmt, fs,
     io::{self, Write},
     path::PathBuf,
     process::{Command, ExitCode, Stdio},
+    str::FromStr,
     thread,
     time::{Duration, Instant},
 };
@@ -21,33 +22,79 @@ use std::{
 pub(super) struct Property {
     /// Trusted standalone .mika file containing functions and no main.
     file: PathBuf,
-    /// Predicate with signature: func bool NAME(x: int).
+    /// Predicate taking one or two int parameters and returning bool.
     #[arg(long, default_value = "property")]
     function: String,
     /// Check every integer from -N to N, starting with the smallest magnitude.
     #[arg(long, default_value_t = 128, value_parser = clap::value_parser!(u32).range(0..=65535))]
     radius: u32,
-    /// Replay one input instead of enumerating the range.
-    #[arg(long, allow_hyphen_values = true, conflicts_with = "radius", value_parser = clap::value_parser!(i64).range(-65535..=65535))]
-    case: Option<i64>,
+    /// Replay a single input (e.g. --case -3 or --case=-3,2).
+    #[arg(long, allow_hyphen_values = true, conflicts_with = "radius")]
+    case: Option<Case>,
     /// Wall-clock limit for the complete native run, excluding compilation.
     #[arg(long, default_value_t = 5000, value_parser = clap::value_parser!(u64).range(1..=60000))]
     timeout_ms: u64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Case {
+    One(i64),
+    Two(i64, i64),
+}
+impl Case {
+    fn size(self) -> u64 {
+        match self {
+            Self::One(x) => x.unsigned_abs(),
+            Self::Two(x, y) => x.unsigned_abs().max(y.unsigned_abs()),
+        }
+    }
+    fn arity(self) -> usize {
+        if matches!(self, Self::One(_)) {
+            1
+        } else {
+            2
+        }
+    }
+}
+impl FromStr for Case {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let integer = |s: &str| {
+            s.parse::<i64>()
+                .map_err(|_| "expected X or X,Y with integer coordinates".to_string())
+        };
+        let input = match s.split_once(',') {
+            Some((x, y)) => Self::Two(integer(x)?, integer(y)?),
+            None => Self::One(integer(s)?),
+        };
+        if input.size() > 65535 {
+            return Err("coordinate exceeds 65535 in magnitude".into());
+        }
+        Ok(input)
+    }
+}
+impl fmt::Display for Case {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::One(x) => write!(f, "{x}"),
+            Self::Two(x, y) => write!(f, "{x},{y}"),
+        }
+    }
+}
+
+enum Verdict {
+    Pass(u32),
+    Fail(Case),
+}
+
 impl Property {
     pub(super) fn run(&self) -> ExitCode {
         match self.check() {
-            Ok(None) => {
-                let total = if self.case.is_some() {
-                    1
-                } else {
-                    self.radius * 2 + 1
-                };
+            Ok(Verdict::Pass(total)) => {
                 println!("PASS {}: {total} native case(s)", self.function);
                 ExitCode::SUCCESS
             }
-            Ok(Some(input)) => {
+            Ok(Verdict::Fail(input)) => {
                 eprintln!(
                     "FAIL {}: counterexample {input}; replay with --case {input}",
                     self.function
@@ -61,7 +108,7 @@ impl Property {
         }
     }
 
-    fn check(&self) -> Result<Option<i64>, String> {
+    fn check(&self) -> Result<Verdict, String> {
         let target = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             native::Target::LinuxX64
         } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
@@ -83,23 +130,65 @@ impl Property {
             return Err("expected a standalone .mika source file".into());
         }
         let source = fs::read_to_string(&self.file).map_err(|e| e.to_string())?;
+        let original = parse_program(&source);
+        if let Some(e) = original.errors.first() {
+            return Err(format!("syntax error at {}: {}", e.span.start, e.message));
+        }
+        let arity = original
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Function {
+                    name: n,
+                    params,
+                    return_type: Some(Type::Bool),
+                    ..
+                } if n == name
+                    && matches!(params.len(), 1 | 2)
+                    && params.iter().all(|p| p.ty == Some(Type::Int)) =>
+                {
+                    Some(params.len())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| {
+                format!("expected bool predicate `{name}` taking one or two int parameters")
+            })?;
+        if self.case.is_some_and(|c| c.arity() != arity) {
+            return Err(format!("--case needs {arity} integer coordinate(s)"));
+        }
+        if arity == 2 && self.case.is_none() && self.radius > 180 {
+            return Err(
+                "two-parameter enumeration supports --radius 0..=180 (130321 cases maximum)".into(),
+            );
+        }
+        let one = |x: &str| format!("if !__astra_property_case({x}) {{ println({x}); return }}");
+        let two = |x: &str, y: &str| {
+            format!("if !__astra_property_case({x},{y}) {{ println({x}); println({y}); return }}")
+        };
         let range = match self.case {
-            Some(n) => format!("if !__astra_property_case({n}) {{ println({n}); return }}"),
-            None => format!(
-                "if !__astra_property_case(0) {{ println(0); return }}
-                mut i = 1
-                while i <= {} {{
-                    if !__astra_property_case(-i) {{ println(-i); return }}
-                    if !__astra_property_case(i) {{ println(i); return }}
-                    i += 1
-                }}",
-                self.radius
+            Some(Case::One(x)) => one(&x.to_string()),
+            Some(Case::Two(x,y)) => two(&x.to_string(), &y.to_string()),
+            None if arity == 1 => format!(
+                "{}\nmut i = 1\nwhile i <= {} {{ {}\n{}\ni += 1 }}",
+                one("0"), self.radius, one("-i"), one("i")
             ),
+            // Shell r is the perimeter of [-r,r]^2: 8*r distinct points.
+            // Enumerating shells once gives the minimum max(abs(x),abs(y)).
+            None => format!(
+                "{}\nmut r = 1\nwhile r <= {} {{\nmut y = -r\nwhile y <= r {{\n{}\n{}\ny += 1\n}}\nmut x = 1-r\nwhile x < r {{\n{}\n{}\nx += 1\n}}\nr += 1\n}}",
+                two("0","0"), self.radius, two("-r","y"), two("r","y"), two("x","-r"), two("x","r")
+            ),
+        };
+        let (args, params) = if arity == 1 {
+            ("x", "x: int")
+        } else {
+            ("x,y", "x: int,y: int")
         };
         // Use source capability checking on the same call graph we compile.
         // User predicates cannot print a result, exit early, or call opaque
         // services through this generated pure wrapper. This is not a sandbox.
-        let source = format!("{source}\n#[needs()]\nfunc bool __astra_property_case(x: int) {{ return {name}(x) }}\nfunc main() {{\n{range}\nprintln(\"PASS\")\n}}");
+        let source = format!("{source}\n#[needs()]\nfunc bool __astra_property_case({params}) {{ return {name}({args}) }}\nfunc main() {{\n{range}\nprintln(\"PASS\")\n}}");
         let checked = capabilities::prepare_source(&source).map_err(|e| e.to_string())?;
         let program = parse_program(&checked);
         if let Some(e) = program.errors.first() {
@@ -111,12 +200,6 @@ impl Property {
             .all(|item| matches!(item, Item::Function { .. }))
         {
             return Err("expected only standalone functions; imports and top-level statements are unsupported".into());
-        }
-        if !program.items.iter().any(|item| {
-            matches!(item, Item::Function { name: n, params, return_type: Some(Type::Bool), .. }
-            if n == name && params.len() == 1 && params[0].ty == Some(Type::Int))
-        }) {
-            return Err(format!("expected func bool {name}(x: int)"));
         }
         for reserved in ["main", "__astra_property_case"] {
             if program
@@ -185,18 +268,34 @@ impl Property {
             .strip_suffix("\n")
             .ok_or("missing native property verdict")?;
         if text == "PASS" {
-            return Ok(None);
+            let side = self.radius * 2 + 1;
+            return Ok(Verdict::Pass(if self.case.is_some() {
+                1
+            } else if arity == 1 {
+                side
+            } else {
+                side * side
+            }));
         }
-        let n: i64 = text
-            .parse()
-            .map_err(|_| "invalid native property verdict")?;
-        if self
-            .case
-            .map_or_else(|| n.unsigned_abs() > u64::from(self.radius), |v| n != v)
-        {
+        let output_coordinate = |s: &str| {
+            s.parse::<i64>()
+                .map_err(|_| "invalid native property verdict")
+        };
+        let input = if arity == 1 {
+            Case::One(output_coordinate(text)?)
+        } else {
+            let (x, y) = text
+                .split_once('\n')
+                .ok_or("missing native property coordinate")?;
+            Case::Two(output_coordinate(x)?, output_coordinate(y)?)
+        };
+        if self.case.map_or_else(
+            || input.size() > u64::from(self.radius),
+            |expected| expected != input,
+        ) {
             return Err("out-of-range native property verdict".into());
         }
-        Ok(Some(n))
+        Ok(Verdict::Fail(input))
     }
 }
 
