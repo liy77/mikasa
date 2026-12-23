@@ -1,0 +1,513 @@
+# Referência de funções da biblioteca padrão
+
+Escolha o módulo e depois confira o backend. Cada assinatura aponta à declaração; assinaturas da ponte Rust são identificadas e não são sintaxe Mikasa.
+
+## Como importar e executar
+
+```mika
+import { portable_scalar_count } from portable_data
+
+func main() {
+    match portable_scalar_count("café") {
+        Ok(count) => { println(count) },
+        Err(code) => { println(code) },
+    }
+}
+```
+
+O exemplo conta quatro escalares Unicode, não cinco bytes UTF-8. Imports nomeados como portable_data são diferentes de imports de arquivos com caminho relativo entre aspas. As declarações abaixo preservam a grafia original, inclusive a sintaxe antiga de retorno.
+
+## Escolha a rota de execução
+
+A transpilação Rust pode vincular crates do host. A VM comum do Astra pode chamar funções do host; artefatos verificados têm regras mais restritas. O AOT direto emite um programa para o alvo; um perfil AOT com host não é independente. O JIT opcional compila um subconjunto verificado. Declaração, parse ou emissão de artefato não provam execução em todas as rotas.
+
+- [Matriz de dados e perfis com host](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+- [Garantias da VM verificada](https://github.com/liy77/mikasa/blob/main/docs/pt-br/checked-programs.md)
+- [JIT opcional e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md)
+- [HTTP com permissões explícitas](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-guarded-http.md)
+- [Acesso a arquivos com limites e erros](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-files.md)
+
+## Índice de módulos
+
+- [mika](#mika)
+- [fs](#fs)
+- [time](#time)
+- [net](#net)
+- [http](#http)
+- [url](#url)
+- [ws](#ws)
+- [json](#json)
+- [csv_text](#csv_text)
+- [kv](#kv)
+- [text_data](#text_data)
+- [crypto](#crypto)
+- [pqc](#pqc)
+- [reflect](#reflect)
+- [zlib_bytes](#zlib_bytes)
+- [portable_data](#portable_data)
+- [grep](#grep)
+- [awk](#awk)
+- [fd](#fd)
+- [du](#du)
+- [jq](#jq)
+- [csv](#csv)
+- [native_base64](#native_base64)
+- [zlib](#zlib)
+- [std/utf8.mika](#stdutf8mika)
+- [std/bounded_map.mika](#stdbounded_mapmika)
+- [std/portable_csv_table.mika](#stdportable_csv_tablemika)
+- [std/portable_json.mika](#stdportable_jsonmika)
+- [std/portable_json_document.mika](#stdportable_json_documentmika)
+
+## mika
+
+Console, ambiente, tempo, conversão de strings e processos. Prefira mika: cstd é o nome antigo. Na VM comum há definições interpretadas e operações do host.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
+
+- [`func String input(prompt: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L9)
+- [`func String readln()`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L17)
+- [`func void exit(code: i32)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L23)
+- [`func void die(msg: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L27)
+- [`func void sleep_ms(ms: u64)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L32)
+- [`func String env(name: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L36)
+- [`func bool exists(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L40)
+- [`func bool is_file(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L44)
+- [`func bool is_dir(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L48)
+- [`func String read_file(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L52)
+- [`func void write_file(path: &str, content: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L56)
+- [`func String trim(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L60)
+- [`func void panic_if(cond: bool, msg: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L64)
+- [`func i64 read_int(prompt: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L72)
+- [`func f64 read_float(prompt: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L85)
+- [`func i64 now_ms()`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L98)
+- [`func Vec<String> args()`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L102)
+- [`func void append_file(path: &str, content: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L106)
+- [`func Vec<String> list_dir(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L110)
+- [`func String run(cmd: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L117)
+- [`func i64 proc_spawn(program: &str, args: Vec<String>, cwd: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L137)
+- [`func bool proc_write_line(handle: i64, line: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L148)
+- [`func String proc_try_stdout(handle: i64)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L153)
+- [`func String proc_try_stderr(handle: i64)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L158)
+- [`func bool proc_alive(handle: i64)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L163)
+- [`func i64 proc_kill(handle: i64)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L168)
+- [`func String which(name: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L175)
+- [`func Vec<String> split(s: &str, sep: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L179)
+- [`func String join(parts: Vec<String>, sep: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L184)
+- [`func Option<(String, String)> split_once(s: &str, sep: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L190)
+- [`func Vec<String> split_words(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L196)
+- [`func Option<String> strip_prefix(s: &str, prefix: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L201)
+- [`func Option<String> strip_suffix(s: &str, suffix: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L205)
+- [`func Option<i64> to_int(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L209)
+- [`func Option<f64> to_float(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L213)
+- [`func i64 rand_int(min: i64, max: i64)`](https://github.com/liy77/mikasa/blob/main/std/cstd.mika#L217)
+
+## fs
+
+Operações de arquivo e diretório. As funções limitadas usam Result; read não distingue erro de arquivo vazio. Rust e VM comum acessam o host; isso não habilita arquivos em AOT direto nem JIT.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-files.md)
+
+- [`func String read(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L20)
+- [`func bool write(path: &str, content: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L24)
+- [`func bool append(path: &str, content: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L28)
+- [`func bool exists(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L32)
+- [`func bool is_file(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L36)
+- [`func bool is_dir(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L40)
+- [`func bool mkdir(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L44)
+- [`func bool remove_file(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L48)
+- [`func bool remove_dir(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L52)
+- [`func bool copy(src: &str, dst: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L56)
+- [`func bool rename(src: &str, dst: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L60)
+- [`func i64 size(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L64)
+- [`func String list(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L68)
+- [`func String read_lines(path: &str)`](https://github.com/liy77/mikasa/blob/main/std/fs.mika#L75)
+- Rust: [`pub fn join_path(base: &str, relative: &str, style: &str) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/fs_portable.rs#L15)
+- Rust: [`pub fn read_text_bounded(path: &str, max_bytes: i64) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/fs_portable.rs#L139)
+- Rust: [`pub fn list_sorted(path: &str, max_entries: i64) -> Result<Vec<String>, String>`](https://github.com/liy77/mikasa/blob/main/std/fs_portable.rs#L165)
+- Rust: [`pub fn write_text_atomic(path: &str, text: &str) -> Result<(), String>`](https://github.com/liy77/mikasa/blob/main/std/fs_portable.rs#L187)
+
+## time
+
+Use tempo Unix para datas e mono_ms para durações. Sleep bloqueia. Testes da VM podem substituir o relógio do sistema por um virtual.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
+
+- [`func i64 now_ms()`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L15)
+- [`func i64 now_secs()`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L19)
+- [`func i64 now_nanos()`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L23)
+- [`func void sleep_ms(ms: i64)`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L27)
+- [`func void sleep_secs(s: i64)`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L33)
+- [`func i64 mono_ms()`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L39)
+- [`func string iso8601(secs: i64)`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L47)
+- [`func string now_iso()`](https://github.com/liy77/mikasa/blob/main/std/time.mika#L78)
+
+## net
+
+Funções TCP/UDP usam a rede do host; addr é host:porta. Isso não habilita sockets em execução verificada ou independente.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
+
+- [`func String resolve(host: &str)`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L20)
+- [`func bool is_port_open(host: &str, port: u16)`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L29)
+- [`func String tcp_request(addr: &str, payload: &str)`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L41)
+- [`func bool tcp_send(addr: &str, payload: &str)`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L62)
+- [`func bool udp_send(addr: &str, payload: &str)`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L72)
+- [`func String udp_request(addr: &str, payload: &str)`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L80)
+- [`func String local_ip()`](https://github.com/liy77/mikasa/blob/main/std/net.mika#L97)
+
+## http
+
+Cliente HTTP bloqueante no Rust gerado. Confira Response.status e Response.ok antes de usar o corpo. Importar http não seleciona a API restrita http_guarded.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-guarded-http.md)
+
+- `Response`: [`func bool is_ok(&self)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L44)
+- `Response`: [`func String text(&self)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L49)
+- `Response`: [`func serde_json::Value json(&self)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L57)
+- [`func Response fetch(method: &str, url: &str, content_type: &str, body: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L65)
+- [`func Response get(url: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L107)
+- [`func Response post(url: &str, content_type: &str, body: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L112)
+- [`func Response post_json(url: &str, json_body: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L117)
+- [`func Response put(url: &str, content_type: &str, body: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L122)
+- [`func Response delete(url: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L127)
+- [`func Response request(method: &str, url: &str, content_type: &str, body: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L132)
+- [`func i64 get_status(url: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L138)
+- [`func bool ok(url: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L143)
+- [`func String get_header(url: &str, name: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L148)
+- [`func bool download(url: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/http.mika#L157)
+
+## url
+
+Funções para analisar e codificar URLs. Codificar um texto não envia uma requisição.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func char hex_digit_char(n: u8)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L15)
+- [`func Option<u8> hex_val(b: u8)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L23)
+- [`func bool is_unreserved(b: u8)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L38)
+- [`func String encode_with(s: &str, space_as_plus: bool)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L45)
+- [`func String encode(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L64)
+- [`func String encode_component(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L71)
+- [`func String decode(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L78)
+- [`func String query2(k1: &str, v1: &str, k2: &str, v2: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L115)
+- [`func String join(base: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L128)
+
+## ws
+
+Cliente ws:// sem TLS. request retorna a primeira resposta de texto; send envia um quadro e fecha. O módulo não oferece wss://.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
+
+- [`func (bool, String, String) parse_ws_url(url: &str)`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L18)
+- [`func String b64(bytes: &[u8])`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L39)
+- [`func Vec<u8> sha1(data: &[u8])`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L76)
+- [`func String ws_guid()`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L157)
+- [`func String accept_key(key: &str)`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L163)
+- [`func Vec<u8> nonce16()`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L171)
+- [`func Vec<u8> encode_text_frame(payload: &[u8], mask: &[u8])`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L194)
+- [`func String parse_text_frame(buf: &[u8])`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L220)
+- [`func String request(url: &str, message: &str)`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L277)
+- [`func bool send(url: &str, message: &str)`](https://github.com/liy77/mikasa/blob/main/std/ws.mika#L376)
+
+## json
+
+Use decode + lookup para consultar por JSON Pointer. Ok(None) é caminho ausente, não null. Os auxiliares antigos de strings e caminhos com ponto tratam erros de outra forma. As rotas verificadas e JIT não herdam todas as operações da VM comum.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func JsonValue parse(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L12)
+- [`func String stringify(v: &json)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L16)
+- [`func String stringify_pretty(v: &json)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L20)
+- [`func JsonValue object()`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L24)
+- [`func JsonValue array()`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L28)
+- [`func JsonValue null()`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L32)
+- [`func JsonValue from_int(n: int)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L36)
+- [`func JsonValue from_float(n: f64)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L40)
+- [`func JsonValue from_bool(b: bool)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L44)
+- [`func JsonValue from_str(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L48)
+- [`func JsonValue at(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L53)
+- [`func String at_str(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L64)
+- [`func i64 at_int(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L72)
+- [`func f64 at_float(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L80)
+- [`func bool at_bool(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L88)
+- [`func bool has_path(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L97)
+- [`func i64 len_at(v: &json, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L109)
+- [`func Vec<String> keys_of(v: &json)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L117)
+- [`func bool is_object(v: &json)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L124)
+- [`func bool is_array(v: &json)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L128)
+- [`func bool is_null(v: &json)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L132)
+- [`func Option<String> locate(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L138)
+- [`func bool is_valid(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L148)
+- [`func String get(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L152)
+- [`func i64 get_int(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L156)
+- [`func f64 get_float(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L160)
+- [`func bool get_bool(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L164)
+- [`func bool has(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L168)
+- [`func i64 len(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L172)
+- [`func String pretty(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L176)
+- [`func String minify(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L183)
+- [`func Vec<String> keys(s: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/json.mika#L190)
+- Rust: [`pub fn decode(text: &str) -> Result<JsonDocument, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L19)
+- Rust: [`pub fn lookup(doc: &JsonDocument, pointer: &str) -> Result<Option<JsonDocument>, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L31)
+- Rust: [`pub fn kind(doc: &JsonDocument) -> String`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L72)
+- Rust: [`pub fn as_int(doc: &JsonDocument) -> Result<i64, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L85)
+- Rust: [`pub fn as_float(doc: &JsonDocument) -> Result<f64, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L94)
+- Rust: [`pub fn as_bool(doc: &JsonDocument) -> Result<bool, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L103)
+- Rust: [`pub fn as_string(doc: &JsonDocument) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L107)
+- Rust: [`pub fn object_keys(doc: &JsonDocument) -> Result<Vec<String>, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L114)
+- Rust: [`pub fn array_len(doc: &JsonDocument) -> Result<i64, String>`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L121)
+- Rust: [`pub fn encode(doc: &JsonDocument) -> String`](https://github.com/liy77/mikasa/blob/main/std/json_checked.rs#L126)
+
+## csv_text
+
+Leia CSV em memória como linhas e campos, serialize a tabela ou normalize texto. Campos entre aspas não equivalem a dividir por vírgula. As interfaces de host e streaming têm contratos diferentes.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- Rust: [`pub fn parse(text: &str) -> Result<Vec<Vec<String>>, String>`](https://github.com/liy77/mikasa/blob/main/std/csv_text.rs#L41)
+- Rust: [`pub fn stringify(records: &[Vec<String>]) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/csv_text.rs#L104)
+- Rust: [`pub fn normalize(text: &str) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/csv_text.rs#L148)
+
+## kv
+
+Banco persistente local de chaves e valores UTF-8, sem SQL. get retorna None se a chave não existe. put_many reúne alterações em um snapshot. Rust gerado e VM comum; não AOT direto ou JIT.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-kv.md)
+
+- Rust: [`pub fn get(path: &str, key: &str) -> Result<Option<String>, String>`](https://github.com/liy77/mikasa/blob/main/std/kv_store.rs#L244)
+- Rust: [`pub fn put(path: &str, key: &str, value: &str) -> Result<Option<String>, String>`](https://github.com/liy77/mikasa/blob/main/std/kv_store.rs#L250)
+- Rust: [`pub fn delete(path: &str, key: &str) -> Result<Option<String>, String>`](https://github.com/liy77/mikasa/blob/main/std/kv_store.rs#L265)
+- Rust: [`pub fn compare_exchange( path: &str, key: &str, expected: &str, value: &str) -> Result<bool, String>`](https://github.com/liy77/mikasa/blob/main/std/kv_store.rs#L277)
+- Rust: [`pub fn put_many(path: &str, entries: Vec<(String, String)>) -> Result<(), String>`](https://github.com/liy77/mikasa/blob/main/std/kv_store.rs#L300)
+
+## text_data
+
+Recorte por escalares Unicode, conversão de bytes UTF-8 e deduplicação estável. Índices de escalares não são offsets de bytes. Confira as limitações do perfil JIT ou AOT.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/text-data.md)
+
+- Rust: [`pub fn scalar_count(input: &str) -> Result<i64, String>`](https://github.com/liy77/mikasa/blob/main/std/text_data.rs#L18)
+- Rust: [`pub fn scalar_slice(input: &str, start: i64, end: i64) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/text_data.rs#L24)
+- Rust: [`pub fn utf8_to_bytes(input: &str) -> Result<Vec<i64>, String>`](https://github.com/liy77/mikasa/blob/main/std/text_data.rs#L45)
+- Rust: [`pub fn utf8_from_bytes(input: Vec<i64>) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/text_data.rs#L50)
+- Rust: [`pub fn stable_unique_ints(mut input: Vec<i64>) -> Result<Vec<i64>, String>`](https://github.com/liy77/mikasa/blob/main/std/text_data.rs#L67)
+
+## crypto
+
+Codificação, resumos e autenticação de mensagens. As declarações não garantem um provedor em todos os backends.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func String base64_encode(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L16)
+- [`func u32 b64_value(c: u8)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L53)
+- [`func String base64_decode(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L73)
+- [`func String hex_encode(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L113)
+- [`func String hex_decode(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L126)
+- [`func String sha256(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L150)
+- [`func String sha512(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L160)
+- [`func String hmac_sha256(key: &str, msg: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L171)
+- [`func i64 crc32(s: &str)`](https://github.com/liy77/mikasa/blob/main/std/crypto.mika#L188)
+
+## pqc
+
+Interfaces do provedor; consulte os tipos e perfis permitidos no guia. VM comum e Rust gerado são diferentes dos perfis com host e autorização explícita.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/pqc-quickstart.md)
+
+- Rust: [`pub fn keygen() -> Result<PrivateKey, String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L52)
+- Rust: [`pub fn public_key(key: &PrivateKey) -> Result<PublicKey, String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L58)
+- Rust: [`pub fn export_public_key(key: &PublicKey) -> Result<Vec<i64>, String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L65)
+- Rust: [`pub fn import_public_key(wire: Vec<i64>) -> Result<PublicKey, String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L72)
+- Rust: [`pub fn encapsulate(key: &PublicKey) -> Result<(Vec<i64>, SharedSecret), String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L81)
+- Rust: [`pub fn decapsulate(key: &PrivateKey, wire: Vec<i64>) -> Result<SharedSecret, String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L90)
+- Rust: [`pub fn derive_key_bytes(secret: &SharedSecret, context: &str) -> Result<Vec<i64>, String>`](https://github.com/liy77/mikasa/blob/main/std/pqc.rs#L100)
+
+## reflect
+
+Inspecione valores estruturados e campos nomeados. Métodos ficam identificados por tipo ou trait. Implementações repetidas do mesmo contrato não são métodos públicos distintos.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
+
+- `Value`: [`func String show(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L50)
+- `Reflected`: [`func Reflected new(type_name: &str, fields: Vec<(String, Value)>)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L71)
+- `Reflected`: [`func String type_name(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L74)
+- `Reflected`: [`func Vec<String> keys(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L77)
+- `Reflected`: [`func Vec<Value> values(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L80)
+- `Reflected`: [`func Vec<(String, Value)> fields(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L83)
+- `Reflected`: [`func Option<Value> get(&self, name: &str)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L86)
+- `Reflected`: [`func bool has(&self, name: &str)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L89)
+- `Reflected`: [`func i64 len(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L92)
+- `Reflected`: [`func bool is_empty(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L95)
+- `Reflected`: [`func String show(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L99)
+- `Reflect`: [`func Reflected reflect(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L109)
+- `Reflect`: [`func Value to_value(&self)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L110)
+- [`func Reflected of<T: Reflect>(value: &T)`](https://github.com/liy77/mikasa/blob/main/std/reflect.mika#L156)
+
+## zlib_bytes
+
+API de vetores de bytes da VM e do Rust gerado. Defina um limite de descompressão; gzip e DEFLATE cru não são aceitos. O zlib nativo de Linux usa offsets de buffers.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-portable-zlib.md)
+
+- Rust: [`pub fn zlib_compress_bytes(input: Vec<u8>) -> Result<Vec<u8>, String>`](https://github.com/liy77/mikasa/blob/main/std/zlib_bytes.rs#L27)
+- Rust: [`pub fn zlib_decompress_bytes(input: Vec<u8>, max_output: i64) -> Result<Vec<u8>, String>`](https://github.com/liy77/mikasa/blob/main/std/zlib_bytes.rs#L34)
+
+## portable_data
+
+Imports nomeados compartilhados por Rust, VM, AOT e JIT habilitado. Operações limitadas em texto, CSV e caminhos relativos não dependem de sistema de arquivos.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func Result<int,int> portable_scalar_count(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L7)
+- [`func Result<int,int> portable_csv_row_count(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L25)
+- [`func Result<int,int> portable_relative_segments(path: &str, windows: bool)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L80)
+- [`func Result<Vec<int>,int> portable_utf8_to_bytes(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L109)
+- [`func Result<Vec<int>,int> portable_scalar_slice_bytes(text: &str, start: int, end: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L123)
+
+## grep
+
+VM comum, em fonte ou artefato. Seleção literal de linhas; pode ignorar maiúsculas ou inverter. Não usa regex.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
+
+- [`func grep(text: string, pattern: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/grep.mika#L20)
+- [`func grep_select(text: string, pattern: string, ignore_case: bool, invert: bool) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/grep.mika#L24)
+
+## awk
+
+VM comum, em fonte ou artefato. Selecione uma coluna por registro. Zero devolve a linha inteira; campos ausentes viram strings vazias. Não interpreta programas awk.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
+
+- [`func awk_field(record: string, field: int, separator: string) -> string`](https://github.com/liy77/mikasa/blob/main/std/awk.mika#L25)
+- [`func awk(text: string, field: int, separator: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/awk.mika#L29)
+
+## fd
+
+VM comum, em fonte ou artefato. Busque nomes de arquivos regulares por trecho literal; fd_all inclui nomes iniciados por ponto.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
+
+- [`func fd(root: string, pattern: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/fd.mika#L2)
+- [`func fd_all(root: string, pattern: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/fd.mika#L6)
+
+## du
+
+VM comum, em fonte ou artefato. Some bytes lógicos de arquivos regulares, não blocos alocados em disco.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
+
+- [`func du(root: string) -> int`](https://github.com/liy77/mikasa/blob/main/std/du.mika#L3)
+
+## jq
+
+VM comum, em fonte ou artefato. Retorne fragmentos compactos para os seletores aceitos. jq_raw remove aspas das strings. O comando astra jq tem contrato próprio.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
+
+- [`func jq(doc: string, query: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/jq.mika#L92)
+- [`func jq_raw(doc: string, query: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/jq.mika#L96)
+
+## csv
+
+Somente nativo direto Linux x86-64. Reescreva um fluxo CSV com limite explícito de tamanho.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md)
+
+- [`func IO<IntRange<0,2>> csv_rewrite(maximum: IntRange<4,786432>, report: bool)`](https://github.com/liy77/mikasa/blob/main/std/native/csv.mika#L29)
+
+## native_base64
+
+Somente nativo direto Linux x86-64. Codifique ou decodifique da entrada padrão para a saída padrão.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-native-base64.md)
+
+- [`func base64_encode_stream()`](https://github.com/liy77/mikasa/blob/main/std/native/base64.mika#L6)
+- [`func base64_decode_stream() -> bool`](https://github.com/liy77/mikasa/blob/main/std/native/base64.mika#L50)
+
+## zlib
+
+Somente nativo direto Linux x86-64. Passe offsets do banco de bytes e capacidade de saída, não ponteiros ou vetores.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-native-zlib.md)
+
+- [`func int zlib_buffer_limit()`](https://github.com/liy77/mikasa/blob/main/std/native/zlib.mika#L18)
+- [`func int zlib_decompress(src: int, len: int, dst: int, capacity: int)`](https://github.com/liy77/mikasa/blob/main/std/native/zlib.mika#L285)
+- [`func int zlib_compress(src: int, len: int, dst: int, capacity: int)`](https://github.com/liy77/mikasa/blob/main/std/native/zlib.mika#L491)
+
+## std/utf8.mika
+
+Importação por arquivo. Valide limites de bytes antes de recortar ou interpretar UTF-8. Buffers mutáveis dependem do backend.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md)
+
+- [`func bool utf8_boundary(s: &str, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L3)
+- [`func int utf8_scalar_at(s: &str, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L12)
+- [`func int utf8_find_from(s: &str, needle: &str, start: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L25)
+- [`func Vec<int> utf8_copy_span(s: &str, start: int, end: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L41)
+- [`func usize utf8_scalar_width(scalar: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L50)
+- [`func bool utf8_can_push_scalar(bytes: &Vec<int>, scalar: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L59)
+- [`func utf8_push_scalar(bytes: &mut Vec<int>, scalar: int)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L66)
+- [`func int utf8_bytes_scalar_at(bytes: &Vec<int>, offset: usize)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L87)
+- [`func int utf8_bytes_scalar_count(bytes: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L117)
+- [`func int utf8_bytes_first_invalid(bytes: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L132)
+- [`func bool utf8_can_append_bytes(bytes: &Vec<int>, incoming: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L149)
+- [`func utf8_append_bytes(bytes: &mut Vec<int>, incoming: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/utf8.mika#L155)
+
+## std/bounded_map.mika
+
+Importação por arquivo: lista associativa ordenada por inserção. As operações fornecidas pelo compilador estão no guia, não neste arquivo.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md)
+
+- [`type Map<K, V> = Vec<(K, V)>`](https://github.com/liy77/mikasa/blob/main/std/bounded_map.mika#L3)
+
+## std/portable_csv_table.mika
+
+Importação por arquivo. Tabelas e células são vetores de bytes. Use parse, edição e serialização com verificação de resultado. A lista inclui auxiliares do arquivo, não exports de um módulo nomeado.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func Result<Vec<int>,int> portable_csv_parse_table(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L7)
+- [`func int portable_csv_validate_table(table: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L64)
+- [`func int portable_csv_find_mark(table: &Vec<int>, row: int, column: int, start: bool)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L118)
+- [`func Result<Vec<int>,int> portable_csv_table_cell(table: &Vec<int>, row: int, column: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L144)
+- [`func int portable_csv_frame_len(table: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L160)
+- [`func Result<Vec<int>,int> portable_csv_set_table_cell(table: &Vec<int>, row: int, column: int, replacement: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L166)
+- [`func Result<Vec<int>,int> portable_csv_stringify_table(table: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L196)
+- [`func Result<Vec<int>,int> portable_csv_single_cell_row(cell: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L238)
+- [`func Result<Vec<int>,int> portable_csv_append_table_row(table: &Vec<int>, row: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L256)
+- [`func Result<Vec<int>,int> portable_csv_remove_table_row(table: &Vec<int>, row: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_csv_table.mika#L273)
+
+## std/portable_json.mika
+
+Importação por arquivo. Analisa átomos JSON limitados, não documentos aninhados arbitrários. A lista inclui auxiliares do arquivo.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func bool portable_json_space(byte: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L8)
+- [`func int portable_json_start(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L12)
+- [`func int portable_json_end(text: &str, start: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L19)
+- [`func bool portable_json_keyword(text: &str, start: int, end: int, value: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L25)
+- [`func Result<int,int> portable_json_integer_at(text: &str, start: int, end: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L37)
+- [`func Result<int,int> portable_json_atom_kind(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L69)
+- [`func Result<int,int> portable_json_integer(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L84)
+- [`func Result<bool,int> portable_json_bool(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json.mika#L92)
+
+## std/portable_json_document.mika
+
+Importação por arquivo. Use portable_json_locate para consultas limitadas por JSON Pointer. As etapas pj_doc_ são internas ao analisador.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
+
+- [`func Result<Vec<int>,int> portable_json_locate(text: &str, pointer: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json_document.mika#L306)
+
+## Escopo e regeneração
+
+Este índice cobre funções e métodos públicos declarados pelos módulos distribuídos acima e as APIs indicadas para importação por arquivo. Não é um inventário de intrínsecos do compilador, primitivas exclusivas do despachante da VM, dependências Rust, métodos de GUI nem de cada perfil com host. Adaptadores internos, funções de teste e auxiliares privados do carregador não são imports públicos.
+
+```sh
+node scripts/stdlib-reference.mjs --check
+node scripts/stdlib-reference.mjs
+```
