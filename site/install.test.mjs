@@ -25,12 +25,13 @@ test('the SDK agent prompt is in English and stays identical across locales and 
   const prompts = ['./docs/install/index.html', './docs/pt-br/install/index.html'].map((path) => {
     const match = read(path).match(/<blockquote id="install-agent-prompt" lang="en">([^<]+)<\/blockquote>/);
     assert.ok(match, path);
-    assert.match(match[1], /^Install the Mikasa SDK for my user account\./);
-    assert.match(match[1], /mikasa --version and astra --version/);
+    assert.match(match[1], /^Install Mikasa using https:\/\/github\.com\/liy77\/mikasa\/blob\/main\/INSTALL\.md\./);
+    assert.match(match[1], /Read the official Mikasa skills .* and add them to this project\./);
+    assert.doesNotMatch(match[1], /\b(?:sudo|Python|prerequisites)\b/i);
     return match[1];
   });
   assert.equal(prompts[0], prompts[1]);
-  const guide = read('../INSTALL.md').match(/^> (Install the Mikasa SDK[^\n]+)$/m);
+  const guide = read('../INSTALL.md').match(/^> (Install Mikasa[^\n]+)$/m);
   assert.ok(guide, 'INSTALL.md');
   assert.equal(guide[1].replaceAll('`', ''), prompts[0]);
 });
