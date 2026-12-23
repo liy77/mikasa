@@ -537,6 +537,9 @@ impl Files {
         c.bind(inner);
         c.emit(&[0x48, 0x85, 0xc9]);
         c.branch(Cond::Equal, noswap);
+        // name_less uses rcx as the compare length. The insertion index lives in
+        // rcx, and both list frames have closed the directory handle in slot 0x10.
+        c.emit(&[0x48, 0x89, 0x4c, 0x24, 0x10]);
         c.emit(&[0x48, 0x8b, 0x44, 0x24, 0x28]);
         c.emit(&[0x48, 0x8b, 0xb4, 0xc8]);
         c.emit(&LIST_PTRS.to_le_bytes());
@@ -544,6 +547,7 @@ impl Files {
         c.emit(&(LIST_PTRS - 8).to_le_bytes());
         self.name_less(c, swap, noswap);
         c.bind(swap);
+        c.emit(&[0x48, 0x8b, 0x4c, 0x24, 0x10]);
         c.emit(&[0x48, 0x8b, 0x44, 0x24, 0x28]);
         c.emit(&[0x48, 0x8b, 0x94, 0xc8]);
         c.emit(&LIST_PTRS.to_le_bytes());

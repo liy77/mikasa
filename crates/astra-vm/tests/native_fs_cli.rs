@@ -21,6 +21,9 @@ impl Project {
         fs::create_dir(home.join("fixture")).unwrap();
         fs::write(home.join("fixture/z.txt"), "alpha").unwrap();
         fs::write(home.join("fixture/a.txt"), "beta").unwrap();
+        fs::create_dir(home.join("reverse")).unwrap();
+        fs::write(home.join("reverse/b"), "b").unwrap();
+        fs::write(home.join("reverse/a"), "a").unwrap();
         fs::write(home.join("main.mika"), source).unwrap();
         Self(home)
     }
@@ -100,6 +103,18 @@ func main() {
 }
 "#;
 
+const LIST_REVERSE: &str = r#"import { list_sorted } from fs
+func main() {
+    match list_sorted("reverse", 4) {
+        Ok(entries) => {
+            println(entries[0])
+            println(entries[1])
+        },
+        Err(code) => { println(code) },
+    }
+}
+"#;
+
 const WRITE: &str = r#"import { write_text_atomic } from fs
 func main() {
     match write_text_atomic("fixture/z.txt", "replacement") {
@@ -152,6 +167,7 @@ fn bounded_files_run_on_native() {
     assert_native_ok(&project, JOIN, "join.exe", "fixture/z.txt\n");
     assert_native_ok(&project, READ, "read.exe", "alpha\n");
     assert_native_ok(&project, LIST, "list.exe", "a.txt\nz.txt\n");
+    assert_native_ok(&project, LIST_REVERSE, "reverse.exe", "a\nb\n");
     assert_native_ok(&project, WRITE, "write.exe", "wrote\n");
     assert_eq!(
         fs::read_to_string(project.0.join("fixture/z.txt")).unwrap(),
