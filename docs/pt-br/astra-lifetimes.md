@@ -42,8 +42,8 @@ verificação no Astra, use `astra run --owned`, `astra jit` ou compile com
 ## Omitir o lifetime de uma fatia retornada
 
 ```mika
-func &[int] janela(v: &Vec<int>, inicio: usize, fim: usize) {
-    return &v[inicio..fim]
+func &[int] window(v: &Vec<int>, lo: usize, hi: usize) {
+    return &v[lo..hi]
 }
 ```
 
@@ -61,8 +61,8 @@ referências arbitrárias.
 ## Escolher entre duas entradas emprestadas
 
 ```mika
-func &[int] escolher(a: &Vec<int>, b: &Vec<int>, primeiro: bool, fim: usize) {
-    if primeiro { return &a[0..fim] } else { return &b[0..1] }
+func &[int] choose(a: &Vec<int>, b: &Vec<int>, first: bool, end: usize) {
+    if first { return &a[0..end] } else { return &b[0..1] }
 }
 ```
 

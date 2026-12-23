@@ -67,7 +67,7 @@ para cada inteiro do intervalo, sem VM, linker ou ferramenta externa de testes.
 
 ```sh
 astra property examples/mikasa/property/bounded.mika --radius 512
-# Repetir uma entrada; use --function NOME para escolher outro predicado:
+# Check a single input, or select a different predicate with --function NAME:
 astra property examples/mikasa/property/bounded.mika --case -3
 ```
 

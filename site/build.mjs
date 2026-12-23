@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderDocumentationCode } from './highlight.mjs';
+import { renderReferences } from './reference.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const project = 'https://liy77.github.io/mikasa/';
@@ -152,6 +153,7 @@ try {
     if (attributes.isDirectory()) await list(from);
     await cp(from, join(stage, item), { recursive: true, errorOnExist: true, force: false });
   }
+  if ((await readFile(join(stage,"docs/index.html"),"utf8")).includes("data-reference-nav")) await renderReferences(source, stage);
   await highlightDocs(stage);
   await renderWebBrand(stage);
   await writeFile(join(stage, '.nojekyll'), '');

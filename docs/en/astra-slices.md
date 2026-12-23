@@ -19,3 +19,19 @@ In this subset the body must consist of that single return, with integer literal
 The signature follows the same order as other Mikasa functions: `func<'a>`, return type `&'a [int]`, then the function name and parameters. To run the example, use `astra run --owned examples/mikasa/borrowed_slices.mika`. The ordinary VM is not the checked slice backend.
 
 Example: [borrowed_slices.mika](../../examples/mikasa/borrowed_slices.mika).
+
+### Choose between two vectors
+
+An unannotated function may choose a direct range of either input vector using a Boolean parameter:
+
+```mikasa
+func &[int] escolher(a: &Vec<int>, usar_a: bool, b: &Vec<int>, fim: usize) {
+    if usar_a {
+        return &a[0..fim]
+    } else {
+        return &b[0..1]
+    }
+}
+```
+
+The selected range is bounds-checked. Both owners stay borrowed until the last use of the slice, including the owner not selected; neither may be moved, mutated or dropped early. Arguments are evaluated once in call order and elements are not copied. This covers checked VM, AOT and JIT for this pattern, not arbitrary reference returns.

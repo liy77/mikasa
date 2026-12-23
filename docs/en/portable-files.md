@@ -52,3 +52,96 @@ programs. The UTF-8, size, and regular-file checks and numeric errors match the
 native hosted file profile. Output is capped at 64 KiB and released only
 after successful execution. No interpreter fallback or file contents in the
 trace; this is not a general OS sandbox.
+
+## Hosted AOT directory listing and replacement
+
+`astra native-hosted-list FILE.mika --allow-list ABSOLUTE_DIR [--trace]`
+lists **only** the named host directory. It does not recurse, read file contents,
+or follow the listed names. `list_names_limit(LITERAL_0_TO_4096)` returns the
+byte length of a UTF-8 JSON array of sorted names in its `Ok` arm. Import
+`list_json` to emit the complete array from that arm. Encoded output is limited
+to 64 KiB; any limit or invalid name rejects the whole listing.
+
+```mikasa
+import { list_names_limit, list_json } from hosted_file
+func main() {
+    match list_names_limit(128) {
+        Ok(size) => list_json(),
+        Err(code) => println("list failed: {}", code),
+    }
+}
+```
+
+`astra native-hosted-write FILE.mika --allow-write ABSOLUTE_FILE [--trace]`
+allows exactly one UTF-8 replacement, using
+`write_text_atomic("literal text")` in the one exhaustive match. The
+`Ok` binding is the number of UTF-8 bytes; the input is bounded by the 64 KiB
+source and payload limits. The host stages and syncs a sibling temporary file,
+and replaces the exact granted name by a same-filesystem rename only after the
+native guest completes its success branch. If replacement fails, the success
+output is discarded and only the error branch runs. There is no truncate,
+delete-first or copy fallback. This guarantees atomic visibility on supported
+local filesystems, not crash durability. A missing destination can be created.
+
+```mikasa
+import { write_text_atomic } from hosted_file
+func main() {
+    match write_text_atomic("saved by Mikasa") {
+        Ok(bytes) => println(bytes),
+        Err(code) => println("write failed: {}", code),
+    }
+}
+```
+
+These are separate host-only grants. No source path, default grant, general
+`fs` module, VM/JIT fallback, or default/configured entry point is accepted.
+An absolute grant cannot contain parent/current-directory components, and
+redirecting ancestors are refused. A write never follows its destination
+symlink and refuses existing non-regular destinations. Use a trusted local
+directory: these profiles do not sandbox other processes running with access
+to the host filesystem, or provide a snapshot during concurrent directory
+changes. Linux requires the ordinary `/proc/self/fd` directory. On Windows
+the guest is native PE by default; explicit `--wsl` runs Linux ELF in WSL,
+but the broker accesses the **Windows** grant. Linux x86-64 runs ELF.
+Errors use the signed hosted-file codes: `-1` missing path, `-2` invalid
+path/type, `-3` limit, `-4` invalid UTF-8, `-5` I/O error.
+
+### Same-source ordinary fs spelling in hosted AOT
+
+The existing `native-hosted-file`, `native-hosted-list`, and
+`native-hosted-write` commands also accept one ordinary named `fs` import
+and one exhaustive match in `main`, respectively:
+
+| Import | Closed use in the hosted profile |
+| --- | --- |
+| `read_text_bounded` | Literal leaf plus byte limit of 0–65536; print the successful String |
+| `list_sorted` | Literal leaf plus entry limit of 0–4096; print a successful Vec entry at a literal index |
+| `write_text_atomic` | Literal leaf plus literal UTF-8 content; ignore the successful unit value |
+
+```mikasa
+import { read_text_bounded } from fs
+func main() {
+    match read_text_bounded("notes.txt", 4096) {
+        Ok(text) => println(text),
+        Err(code) => println(code),
+    }
+}
+```
+
+```sh
+astra native-hosted-file main.mika --allow-read /absolute/path/notes.txt --trace
+```
+
+The source path is exactly one filename component, not a path the native
+guest can resolve. Its spelling must match the basename of the separately
+granted absolute host path. A missing or wrong grant cannot be inferred from
+the source. Ordinary VM execution resolves the same leaf normally; for a
+comparison, run it from the directory containing that leaf. Hosted execution
+still uses the previous bounds, symlink restrictions and native PE/ELF route.
+The ordered listing is copied to a 64 KiB bounded internal table; an
+out-of-range projected index fails instead of printing a partial result.
+Supported arms print literal values, the whole read String, a single literal
+list entry per call, or a named error String, with `print` or `println`. Host
+I/O failures not distinguished by the broker return `io_error`. Dynamic paths,
+general Vec or String operations, multiple filesystem operations, standalone
+AOT and JIT are not supported by this spelling adapter.

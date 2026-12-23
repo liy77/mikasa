@@ -1,0 +1,36 @@
+# What’s new in Mikasa and Astra
+
+[Português (Brasil)](../pt-br/whats-new.md)
+
+## Write fewer borrow annotations
+
+A supported call can borrow a compatible local owner automatically when the parameter expects a reference. This does not copy the owner or permit a second conflicting mutable loan. For a direct range into a shared vector of integers or booleans, omit the return lifetime. When a Boolean chooses a slice from two inputs, both owners remain borrowed until the result’s last use. There is no general inference for mutable returned slices. See [lifetimes and runnable examples](astra-lifetimes.md).
+
+## Prove a range in native code
+
+Return a checked integer range from an immutable input after a branch establishes both bounds. A true conjunction or a false disjunction can prove both comparisons; a true disjunction cannot. The AOT checker is not a general theorem prover. [Build the guarded month example](blood-inspiracao.md).
+
+## Find and replay a failing input
+
+Use Astra’s native property runner on a trusted, standalone predicate over one or two integers. It enumerates the bounded domain rather than sampling random inputs. Radius 2 means five integers for one input and 25 ordered pairs for two. Reproduce the exact failure with the reported case. Passing does not cover values outside the domain. [Property runner and limits](astra-dev-tools.md).
+
+## Ask an agent for a smaller answer
+
+Request compact output from inspect or verify, read the version tag, then use the reported source location instead of loading an entire file. For scalar ownership diagnostics, `mikasa fix --explain` reports where the borrow starts, where it conflicts and, when known, where it is still used. It does not edit the source. [Agent workflow](agent-workflow.md) · [Borrow diagnostics](borrow-explain.md).
+
+## Check a proof separately from a program
+
+Use Mikasa’s AnTT-inspired proof checker on explicit proof terms in `.mproof` files. Open goals are unfinished obligations, not verified theorems. The separate verify command checks supported obligations inside a Mikasa function; a successful proof file does not certify that function. [Proof syntax and open goals](mikasa-proof.md).
+
+Use the same checkout and a trusted fixture to try each query:
+
+```sh
+astra property examples/mikasa/property/bounded.mika --case -3
+mikasa inspect examples/mikasa/contracts-combined.mika --function credit --format compact
+mikasa verify examples/mikasa/verify_damage.mika --function damage_at --format compact
+mikasa fix --explain tests/fixtures/borrow-explain/live.mika
+```
+
+## Look up a command or function
+
+[CLI commands and options](cli-reference.md) · [Standard library by module](stdlib-reference.md).

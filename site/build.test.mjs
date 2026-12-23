@@ -13,6 +13,7 @@ async function fixture(t) {
   await mkdir(join(dir, 'out'));
   await cp(new URL('./build.mjs', import.meta.url), join(dir, 'build.mjs'));
   await cp(new URL('./highlight.mjs', import.meta.url), join(dir, 'highlight.mjs'));
+  await cp(new URL('./reference.mjs', import.meta.url), join(dir, 'reference.mjs'));
   await writeFile(join(dir, 'assets', 'site.css'), 'main { display: block; }');
   await writeFile(join(dir, 'index.html'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
   await writeFile(join(dir, '404.html'), '<a href="/mikasa/">Home</a>');

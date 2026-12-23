@@ -41,3 +41,49 @@ astra jit-hosted-file tests/fixtures/hosted_file_main.mika --allow-read examples
 ```
 
 O limite fica no código como um literal de 0 a 65.536 bytes; o convidado não fornece caminho. Os códigos de erro são os mesmos do perfil nativo hospedado. O log identifica o caminho de execução sem imprimir o conteúdo do arquivo.
+
+## Listar e substituir com o AOT hospedado
+
+Use `astra native-hosted-list FILE.mika --allow-list ABSOLUTE_DIR --trace` para autorizar exatamente um diretório. A listagem não percorre subdiretórios nem lê arquivos. O resultado contém nomes ordenados e exige até 64 KiB de JSON UTF-8; uma entrada inválida ou um limite excedido recusa toda a lista.
+
+```mikasa
+import { list_names_limit, list_json } from hosted_file
+func main() {
+    match list_names_limit(128) {
+        Ok(size) => list_json(),
+        Err(code) => println("list failed: {}", code),
+    }
+}
+```
+
+Use `astra native-hosted-write FILE.mika --allow-write ABSOLUTE_FILE --trace` para substituir um único arquivo com texto literal UTF-8 (até 64 KiB). O host grava e sincroniza um temporário no mesmo diretório e só renomeia depois do sucesso do ramo nativo. Pode criar um destino ausente. Sem truncar, excluir ou copiar como alternativa; visibilidade atômica não garante durabilidade após queda de energia.
+
+```mikasa
+import { write_text_atomic } from hosted_file
+func main() {
+    match write_text_atomic("saved by Mikasa") {
+        Ok(bytes) => println(bytes),
+        Err(code) => println("write failed: {}", code),
+    }
+}
+```
+
+### Usar as mesmas importações de fs
+
+As rotas hospedadas aceitam uma única operação e um match exaustivo em main. O nome literal deve corresponder ao último componente do caminho absoluto autorizado separadamente. Não é uma permissão implícita. read_text_bounded aceita de 0 a 65536 bytes; list_sorted aceita de 0 a 4096 entradas e o índice projetado precisa existir. write_text_atomic recebe texto literal. A autorização não segue links e não concede acesso geral ao sistema.
+
+```mikasa
+import { read_text_bounded } from fs
+func main() {
+    match read_text_bounded("notes.txt", 4096) {
+        Ok(text) => println(text),
+        Err(code) => println(code),
+    }
+}
+```
+
+```sh
+astra native-hosted-file main.mika --allow-read /absolute/path/notes.txt --trace
+```
+
+Para comparar com a VM, execute-a a partir do diretório do arquivo. O adaptador hospedado não cobre caminhos dinâmicos, várias operações, AOT independente nem JIT.
