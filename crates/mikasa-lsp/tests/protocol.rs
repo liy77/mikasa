@@ -172,6 +172,86 @@ fn guard_and_defer_are_semantic_keywords() {
 }
 
 #[test]
+fn contract_words_are_keywords_with_hover_and_completion() {
+    let source = "func int add_points(score: int, earned: int)\n    requires { score >= 0 && earned >= 0 }\n    ghost { expected = score + earned }\n    ensures { result == old(score) + earned }\n{\n    return score + earned\n}\nstruct Inventory {\n    quantity: int\n    invariant { quantity >= 0 }\n}\nfunc int requires(n: int) { return n }\n";
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    lsp.diagnostics(1);
+    let tokens = lsp.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":URI}}),
+    );
+    let words = semantic_words(source, tokens["data"].as_array().unwrap());
+    for word in ["requires", "ghost", "ensures", "invariant"] {
+        assert!(
+            words.iter().any(|(text, kind)| text == word && *kind == 0),
+            "{word} should be a keyword token, got {words:?}"
+        );
+    }
+    assert!(
+        words.iter().any(|(text, kind)| text == "old" && *kind == 1),
+        "old(...) should be a function token, got {words:?}"
+    );
+    assert!(
+        words
+            .iter()
+            .filter(|(text, _)| text == "requires")
+            .any(|(_, kind)| *kind != 0),
+        "a function named requires should stay a function, got {words:?}"
+    );
+
+    let mut hover = |line: u64, character: u64| {
+        lsp.request(
+            "textDocument/hover",
+            json!({"textDocument":{"uri":URI}, "position":{"line":line, "character":character}}),
+        )
+    };
+    assert!(hover(1, 6)["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("precondition"));
+    assert!(hover(2, 6)["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("contract helper"));
+    assert!(hover(3, 6)["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("postcondition"));
+    assert!(hover(3, 25)["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("entry snapshot"));
+    assert!(hover(9, 6)["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("Type invariant"));
+    let named = hover(11, 10);
+    assert!(
+        !named["contents"]["value"]
+            .as_str()
+            .unwrap_or("")
+            .contains("precondition"),
+        "hover on a function named requires should not use the contract cheatsheet, got {named}"
+    );
+
+    let items = lsp.request(
+        "textDocument/completion",
+        json!({"textDocument":{"uri":URI}, "position":{"line":1, "character":4}}),
+    );
+    for word in ["requires", "ghost", "ensures", "invariant", "old"] {
+        assert!(
+            items
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == word && item["kind"] == 14),
+            "{word} should be a keyword completion, got {items}"
+        );
+    }
+}
+
+#[test]
 fn repeat_completion_and_hover_respect_contextual_calls() {
     let mut lsp = Lsp::start();
     lsp.open(

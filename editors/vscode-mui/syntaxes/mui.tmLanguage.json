@@ -119,7 +119,7 @@
     "control-keywords": {
       "comment": "Control flow valid in children position + reactivity keywords.",
       "name": "keyword.control.mui",
-      "match": "\\b(if|else|guard|defer|match|for|in|while|loop|break|continue|yield|effect|return)\\b"
+      "match": "\\b(if|else|guard|defer|match|for|in|while|loop|break|continue|yield|effect|return|requires|ensures|ghost|invariant)\\b"
     },
     "element": {
       "comment": "Element: a PascalCase name immediately followed by `(` or `{`.",

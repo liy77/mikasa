@@ -37,6 +37,11 @@
     { "name": "move", "detail": "move |args| ...", "doc": "Moves captured variables into a closure." },
     { "name": "where", "detail": "where T: Trait", "doc": "Adds bounds to a generic declaration." },
     { "name": "yield", "detail": "yield value", "doc": "Yields a value from a generator." },
+    { "name": "requires", "detail": "requires { condition }", "doc": "Function precondition. The clause is checked before the body starts. If it is false, the call stops and the body does not run." },
+    { "name": "ghost", "detail": "ghost { name = expression }", "doc": "Immutable contract helper. It is computed once on entry and can be read by later clauses. The function body cannot see it." },
+    { "name": "ensures", "detail": "ensures { condition }", "doc": "Function postcondition. It is checked on every normal return. `result` is the returned value, and `old(...)` reads the entry snapshot." },
+    { "name": "invariant", "detail": "invariant { condition }", "doc": "Type invariant. Construction and supported writes check the proposed complete value before the state changes." },
+    { "name": "old", "detail": "old(value)", "doc": "Inside `ensures`, reads the entry snapshot of a parameter or a supported mutable field." },
     { "name": "in", "detail": "for x in iter", "doc": "Separates the loop variable from its iterator." },
     { "name": "true", "detail": "true", "doc": "Boolean literal." },
     { "name": "false", "detail": "false", "doc": "Boolean literal." }
