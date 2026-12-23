@@ -6,10 +6,10 @@ O SDK inclui o transpilador Rust e CLI de projetos (`mikasa`), a VM e o compilad
 
 ## Instalar pelo terminal com curl
 
-Use Bash no Linux ou macOS, ou Git Bash no Windows. Tenha Git, curl e Rust/Cargo estáveis no PATH. Este caminho compila o código oficial em vez de baixar uma versão antiga. O script instala `mikasa` e `astra` em `$HOME/.local/bin`, não altera o PATH e não precisa de sudo nem de Python.
+Use Bash no Linux ou macOS, ou Git Bash no Windows. Tenha Git, curl, Rust/Cargo estável, compilador C, linker e CMake. No Windows, use o Rust MSVC com C++ Build Tools e Windows SDK. Este caminho compila o código oficial em vez de baixar uma versão antiga. O script instala `mikasa` e `astra` em `$HOME/.local/bin`, não altera o PATH e não precisa de sudo nem de Python.
 
 ```sh
-curl -fLSs https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh -o install-mikasa.sh &&
+curl -fLSs --proto '=https' https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh -o install-mikasa.sh &&
   bash install-mikasa.sh
 ```
 
@@ -21,7 +21,7 @@ Você pode abrir o script antes de executá-lo. Use `--with-lsp` para instalar t
 
 ## Instalar uma versão publicada manualmente
 
-Escolha a versão pelo recurso que você precisa. A versão estável `v0.26.6` é da época do Copper e não equivale à `main` atual.
+Escolha a versão pelo recurso que você precisa. A versão estável `v0.26.6` é da época do Copper e não equivale à `main` atual. A [nightly de 23/11](https://github.com/liy77/mikasa/releases/tag/nightly-2026-11-23) oferece binários, mas não inclui todos os recursos recentes.
 
 
 Baixe em [GitHub Releases](https://github.com/liy77/mikasa/releases) o binário para seu sistema operacional e CPU. Renomeie, por exemplo, `mikasa-linux-x86_64` para `mikasa`, ou `mikasa-windows-x86_64.exe` para `mikasa.exe`. Faça o mesmo com Astra e o servidor de linguagem, se precisar deles.

@@ -8,10 +8,10 @@ extension is `.mika`. The SDK can be installed without Python.
 
 ## Install from the terminal with curl
 
-Use Bash on Linux or macOS, or Git Bash on Windows. Have Git, curl and stable Rust/Cargo on PATH. This builds the official source instead of downloading an old release. The installer puts `mikasa` and `astra` in `$HOME/.local/bin`; it does not edit PATH, use sudo, or require Python.
+Use Bash on Linux or macOS, or Git Bash on Windows. Have Git, curl, stable Rust/Cargo, a C compiler, linker and CMake. On Windows use the MSVC Rust toolchain with the C++ Build Tools and Windows SDK. This builds the official source instead of downloading an old release. The installer puts `mikasa` and `astra` in `$HOME/.local/bin`; it does not edit PATH, use sudo, or require Python.
 
 ```sh
-curl -fLSs https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh -o install-mikasa.sh &&
+curl -fLSs --proto '=https' https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh -o install-mikasa.sh &&
   bash install-mikasa.sh
 ```
 
@@ -23,7 +23,7 @@ You can inspect the downloaded script before running it. Use `--with-lsp` to inc
 
 ## Manually install a published release
 
-Choose the version based on the features you need. The stable `v0.26.6` comes from the Copper era and is not equivalent to current `main`.
+Choose the version based on the features you need. The stable `v0.26.6` comes from the Copper era and is not equivalent to current `main`. The [November 23 nightly](https://github.com/liy77/mikasa/releases/tag/nightly-2026-11-23) provides prebuilt binaries but does not cover all new features.
 
 
 Download the asset for your OS and CPU from [GitHub Releases](https://github.com/liy77/mikasa/releases).
