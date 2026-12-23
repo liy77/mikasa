@@ -35,7 +35,7 @@ export function markdown(text,locale){
     const fence=/^```([\w-]*)\s*$/.exec(l);
     if(fence){const code=[];while(i<lines.length&&lines[i]!=='```')code.push(lines[i++]);
       if(i===lines.length)throw Error('Unclosed reference code fence');i++;
-      const lang=({mika:'mikasa',mikasa:'mikasa',sh:'shell',shell:'shell',rust:'rust',toml:'toml',json:'json'})[fence[1]]||'text';
+      const lang=({mika:'mikasa',mikasa:'mikasa',bash:'shell',sh:'shell',shell:'shell',rust:'rust',toml:'toml',json:'json'})[fence[1]]||'text';
       out.push('<pre><code data-lang="'+lang+'">'+esc(code.join('\n'))+'</code></pre>');continue;}
     const h=/^(#{1,6}) (.+)$/.exec(l); if(h){
       const stem=h[2].toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/\s+/g,'-') || 'section';

@@ -70,7 +70,7 @@ As duas entradas precisam ser vetores compartilhados do mesmo tipo, `int`
 ou `bool`. Um parâmetro booleano seleciona um intervalo semiaberto. A VM
 verificada, o AOT e o JIT conferem o intervalo escolhido, mas mantêm
 **ambos** os vetores emprestados até o último uso da fatia. Uma chamada
-como `parte = escolher(a, b, true, 2)` também pode inferir os empréstimos
+como `parte = choose(a, b, true, 2)` também pode inferir os empréstimos
 dos argumentos. O transpilador escreve um lifetime compartilhado na
 assinatura Rust que gera, não no código Mikasa. Isso ainda não é inferência
 geral para retornos arbitrários de referências ou fatias mutáveis.
