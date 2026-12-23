@@ -85,6 +85,10 @@
       <h1>Classes no Mikasa</h1>
       <p>Use uma classe para reunir campos, construtor e métodos. O Mikasa gera uma <code>struct</code> e blocos <code>impl</code> no Rust. Isso não adiciona herança, despacho virtual nem coleta de lixo. Rode programas com classes pelo transpiler com Cargo. A VM dinâmica, a VM verificada, o JIT e o compilador nativo do Astra não oferecem suporte equivalente; para compartilhar código entre backends, use as declarações <code>struct</code> e funções que eles aceitam.</p>
       <h2 id="members">Campos, construtor e métodos</h2>
+      <p>O mesmo contador em Rust pede uma <code>struct</code>, um <code>impl</code>, empréstimos explícitos e a macro <code>println!</code>. Os dois programas imprimem <code>42</code> e depois <code>0</code>. A coluna Rust é o programa que uma pessoa escreveria.</p>
+      <div class="compare">
+        <figure>
+          <figcaption>Mikasa</figcaption>
       <pre><code data-lang="mikasa">class Counter {
     value: i32
 
@@ -111,6 +115,39 @@ func main() {
     println(counter.get())
     println(Counter::zero().get())
 }</code></pre>
+        </figure>
+        <figure>
+          <figcaption>Rust</figcaption>
+          <pre><code data-lang="rust">struct Counter {
+    value: i32,
+}
+
+impl Counter {
+    fn new(initial: i32) -&gt; Self {
+        Self { value: initial }
+    }
+
+    fn get(&amp;self) -&gt; i32 {
+        self.value
+    }
+
+    fn add(&amp;mut self, amount: i32) {
+        self.value = self.value + amount;
+    }
+
+    fn zero() -&gt; Self {
+        Self { value: 0 }
+    }
+}
+
+fn main() {
+    let mut counter = Counter::new(40);
+    counter.add(2);
+    println!("{}", counter.get());
+    println!("{}", Counter::zero().get());
+}</code></pre>
+        </figure>
+      </div>
       <ul><li>O construtor dentro da classe tem o nome dela. Chame-o com <code>Counter::new(...)</code> e inicialize cada campo no construtor.</li><li><code>get()</code> recebe um empréstimo compartilhado por padrão. Escrever <code>mut self</code> dá a <code>add()</code> um empréstimo exclusivo: quem chama precisa declarar a variável com <code>mut</code>.</li><li>Um método <code>static</code> não recebe <code>self</code>; chame-o pelo nome da classe, como <code>Counter::zero()</code>.</li><li>Classes seguem as regras de ownership do Rust gerado. Um campo não copiável não passa a ser copiável por estar numa classe.</li></ul>
       <p>Para rodar, crie um projeto com <code>mikasa init</code>, salve o exemplo como <code>main.mika</code> e rode <code>mikasa run main.mika</code> com Cargo no PATH. A saída é <code>42</code> e depois <code>0</code>. O <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/classes.mika">exemplo completo</a> também está no repositório.</p>
       <p>Para propriedades observáveis, veja o <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/observers.mika">exemplo de <code>willSet</code>/<code>didSet</code></a>. Para integração com código e dependências Rust, veja <a href="../../../docs/pt-br/interop/">a ponte Cargo</a>.</p>

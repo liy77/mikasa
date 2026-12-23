@@ -16,10 +16,11 @@ const decodeHtml = source => source.replace(/&(#(?:x[0-9a-f]+|[0-9]+)|[a-z][a-z\
   throw new Error(`Unsupported character reference &${name}; in a code block; use a literal character or escape the ampersand.`);
 });
 const words = source => new Set(source.split(' '));
-const mikasaKeywords = words('func let mut const comptime return import from as pub if else for in while loop continue break match struct enum class impl trait type use view and or not');
+const mikasaKeywords = words('func let mut const comptime return import from as pub if else for in while loop continue break match struct enum class impl trait type use view and or not static self');
 const rustKeywords = words('fn let mut const static pub impl trait struct enum use mod crate self super return if else for in while loop break continue match move async await dyn where as ref type unsafe extern');
 const types = words('int bool float double str string char void i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 String Vec Option Result Self');
 const constants = words('true false null none None Some Ok Err');
+const typeName = /^[A-Z][A-Za-z0-9_]*$/;
 const shellKeywords = words('if then elif else fi for in do done while until case esac function export set unset local return exit');
 const shellTools = words('astra mikasa cargo git rustup gh');
 const shellSubcommands = words('run build check test watch vm fmt init cache install clone add fetch pull push status tag target auth');
@@ -153,7 +154,7 @@ function highlightSource(source, language, emit) {
       let kind = '';
       if (constants.has(value) && (code || /^(true|false|null)$/.test(value))) kind = 'constant';
       else if (code && keyword.has(value)) kind = 'keyword';
-      else if (code && types.has(value)) kind = 'constant';
+      else if (code && (types.has(value) || typeName.test(value))) kind = 'type';
       else if (code && at(call, source, end)) kind = 'function';
       i = emit(kind, end);
     } else if (code && (token = at(operator, source, i))) {
@@ -193,7 +194,7 @@ export function highlight(source, language) {
 
 // Documentation authors write plain HTML text inside each code block with
 // data-lang. Build output (not source files) receives deterministic token spans.
-export function renderDocumentationCode(html) {
+export function renderDocumentationCode(html, { requireLanguage = true } = {}) {
   const blocks = [...html.matchAll(/(<pre\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/pre\s*>)/gi)];
   const opening = [...html.matchAll(/<pre\b/gi)].length;
   if (blocks.length !== opening) throw new Error('Unclosed or nested documentation <pre> element.');
@@ -204,7 +205,14 @@ export function renderDocumentationCode(html) {
     if (!match) throw new Error('Expected one <code data-lang="…"> element inside documentation <pre>.');
     const [, start, attrs, source, end] = match;
     const language = /(?:^|\s)data-lang=(["'])([a-z]+)\1(?:\s|$)/.exec(attrs)?.[2];
-    if (!language) throw new Error('Missing or malformed data-lang on a documentation code block.');
+    if (!language) {
+      if (!requireLanguage) {
+        result.push(html.slice(next, block.index + block[0].length));
+        next = block.index + block[0].length;
+        continue;
+      }
+      throw new Error('Missing or malformed data-lang on a documentation code block.');
+    }
     if (source.includes('<')) throw new Error('Escape < in documentation code blocks as &lt;.');
     const content = highlight(decodeHtml(source.replace(/\r\n?/g, '\n')), language);
     result.push(html.slice(next, block.index), block[1], start, content, end, block[3]);

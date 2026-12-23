@@ -71,12 +71,13 @@ async function htmlLinks(dir) {
 }
 
 async function highlightDocs(stage) {
-  const files = await list(join(stage, 'docs'));
-  await Promise.all(files.filter(file => extname(file) === '.html').map(async file => {
+  const files = (await list(stage)).filter(file => extname(file) === '.html');
+  await Promise.all(files.map(async file => {
     const html = await readFile(file, 'utf8');
+    if (!/<pre\b/i.test(html)) return;
     let rendered;
     try {
-      rendered = renderDocumentationCode(html);
+      rendered = renderDocumentationCode(html, { requireLanguage: relative(stage, file).split(sep).includes('docs') });
     } catch (error) {
       throw new Error(`${relative(stage, file)}: ${error.message}`, { cause: error });
     }

@@ -87,6 +87,17 @@
       <h1 id="overview">Mikasa documentation</h1>
       <p class="lead">Install the tools, write a program, and choose the backend that matches the subset you need. Mikasa is the language. Astra runs the VM and the experimental native compiler.</p>
       <p><a href="./pt-br/" lang="pt-BR" hreflang="pt-BR">Comece em português</a></p>
+      <h2 id="advantages">What Mikasa simplifies</h2>
+      <p>Mikasa source is shorter than the equivalent Rust a person would write: the return type comes before the function name, a binding can start without <code>let</code>, <code>println</code> is a function, and strings interpolate with <code>${expression}</code>. A class keeps fields, the constructor, and methods in one declaration. The <a href="../#compare">homepage comparison</a> shows both languages side by side.</p>
+      <ul>
+        <li><a href="./language/">One source</a> can run in the Astra VM without Cargo, transpile to Rust when you need Cargo libraries, or compile to a native executable for the supported subset.</li>
+        <li><a href="./capabilities/">Capability contracts</a> list host effects. They are compile-time checks, not an operating-system sandbox.</li>
+        <li><a href="./language/#comptime">comptime</a> folds bounded scalar expressions before the program runs.</li>
+        <li><a href="./contracts/">Contracts and verification</a> cover a documented subset, including requires, ensures, and invariants.</li>
+        <li><a href="./ownership/">Ownership</a> stays in force. Classes follow the Rust rules after transpilation.</li>
+        <li><a href="./libraries/">Libraries</a>, <a href="./interop/">Rust and Cargo</a>, <a href="./c-interop/">C and C++</a>, and <a href="./mocidaui/">MocidaUI</a> cover the surrounding tools.</li>
+      </ul>
+      <p>Native builds reject features outside their subset. Classes need the Rust backend. The benchmark measures compile time, not runtime.</p>
       <h2 id="start-here">Start here</h2>
       <ol>
         <li><a href="./install/">Install and run your first program</a>. Begin with <code>astra run</code>. Plain Mikasa does not need Rust or Cargo.</li>

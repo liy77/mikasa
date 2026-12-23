@@ -87,7 +87,7 @@
       <p class="eyebrow">Language</p>
       <h1 id="language">Mikasa language guide</h1>
       <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#records">Records and enums</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#compare">Mikasa and Rust</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#records">Records and enums</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
       <h2 id="functions">Functions, bindings, and ranges</h2>
       <pre><code data-lang="mikasa">func int sum_to(n: int) {
     mut total = 0
@@ -102,6 +102,41 @@ func main() {
     println("Total: ${sum_to(n)}")
 }</code></pre>
       <p>This prints <code>Total: 10</code>. Write <code>func result_type name(parameters)</code>. A bare assignment introduces a binding; use <code>mut</code> for a binding you intend to update. <code>1..n</code> excludes <code>n</code>, and <code>1..=n</code> includes it. Strings interpolate expressions with <code>${expression}</code>.</p>
+      <h2 id="compare">The same program in Rust</h2>
+      <p>The Rust column is the equivalent program a person would write. It is not the file the transpiler emits. Both programs print <code>Total: 10</code>.</p>
+      <div class="compare">
+        <figure>
+          <figcaption>Mikasa</figcaption>
+          <pre><code data-lang="mikasa">func int sum_to(n: int) {
+    mut total = 0
+    for i in 1..n {
+        total += i
+    }
+    return total
+}
+
+func main() {
+    n = 5
+    println("Total: ${sum_to(n)}")
+}</code></pre>
+        </figure>
+        <figure>
+          <figcaption>Rust</figcaption>
+          <pre><code data-lang="rust">fn sum_to(n: i32) -&gt; i32 {
+    let mut total = 0;
+    for i in 1..n {
+        total += i;
+    }
+    total
+}
+
+fn main() {
+    let n = 5;
+    println!("Total: {}", sum_to(n));
+}</code></pre>
+        </figure>
+      </div>
+      <p>Mikasa puts the return type before the name, lets a new binding start with a bare assignment, and interpolates the call inside the string. Rust writes <code>fn</code>, <code>-&gt; i32</code>, <code>let</code>, and a <code>println!</code> macro.</p>
       <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build.</p>
       <h2 id="bindings">Bindings and types</h2>
       <p>Keep the <code>sum_to</code> function above and replace the body of <code>main</code> with these lines. The compiler infers an integer for <code>limit</code> from the literal. A colon lets you write the type explicitly; <code>mut</code> allows later reassignment.</p>
