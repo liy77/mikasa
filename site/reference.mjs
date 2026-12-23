@@ -3,8 +3,38 @@
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const routes=['whats-new','cli-reference','stdlib-reference'];
-const labels={en:['What’s new','CLI reference','Standard library API'], 'pt-br':['Novidades','Referência da CLI','API da biblioteca padrão']};
+
+export const guides=[
+  {key:'whats-new', file:'whats-new.md', en:'What’s new', pt:'Novidades'},
+  {key:'cli-reference', file:'cli-reference.md', en:'CLI reference', pt:'Referência da CLI'},
+  {key:'stdlib-reference', file:'stdlib-reference.md', en:'Standard library API', pt:'API da biblioteca padrão'},
+  {key:'generics', file:'mikasa-generics.md', en:'Generics', pt:'Funções genéricas'},
+  {key:'collections', file:'astra-collections.md', en:'Collections', pt:'Coleções'},
+  {key:'ownership', file:'astra-ownership.md', en:'Ownership', pt:'Ownership'},
+  {key:'lifetimes', file:'astra-lifetimes.md', en:'Lifetimes', pt:'Lifetimes'},
+  {key:'slices', file:'astra-slices.md', en:'Slices', pt:'Fatias'},
+  {key:'result', file:'astra-result.md', en:'Result', pt:'Result'},
+  {key:'capabilities', file:'blood-inspiracao.md', en:'Capabilities', pt:'Capacidades'},
+  {key:'safety', file:'astra-safety.md', en:'Backend safety', pt:'Segurança dos backends'},
+  {key:'jit', file:'astra-jit.md', en:'JIT', pt:'JIT'},
+  {key:'c-interop', file:'mikasa-c-interop.md', en:'C and C++', pt:'C e C++'},
+  {key:'project', file:'project-cli.md', en:'Project commands', pt:'Comandos de projeto'},
+  {key:'proofs', file:'mikasa-proof.md', en:'Proofs', pt:'Provas'},
+  {key:'architecture', file:'architecture.md', en:'Architecture', pt:'Arquitetura'},
+  {key:'checked', file:'checked-programs.md', en:'Checked programs', pt:'Programas verificados'},
+  {key:'files', file:'portable-files.md', en:'Files', pt:'Arquivos'},
+  {key:'stdlib-guide', file:'stdlib-data-io.md', en:'Data, files, and HTTP', pt:'Dados, arquivos e HTTP'},
+  {key:'pqc', file:'pqc-quickstart.md', en:'Post-quantum keys', pt:'Chaves pós-quânticas'},
+  {key:'borrows', file:'borrow-explain.md', en:'Borrow diagnostics', pt:'Diagnóstico de empréstimos'},
+  {key:'native-size', file:'native-size.md', en:'Native size', pt:'Tamanho nativo'},
+];
+
+const fileRoutes=new Map(guides.map(guide=>[guide.file, guide.key]));
+
+function sitePath(locale, key, hash=''){
+  return '/mikasa/docs/'+(locale==='en'?'':'pt-br/')+key+'/'+hash;
+}
+
 function inline(s,locale){
   const pattern=/`([^`]+)`|\[((?:`[^`]*`|[^\]`])+)\]\(([^\s)]+)\)|\*\*([^*]+)\*\*/g;
   let out='', idx=0;
@@ -17,16 +47,16 @@ function inline(s,locale){
       const url=new URL(m[3],base);
       if(url.protocol!=='https:') throw new Error('Unsupported reference link: '+m[3]);
       let dest=url.href;
-      for(const lang of Object.keys(labels)) for(const key of routes){
-        if(url.pathname==='/liy77/mikasa/blob/main/docs/'+lang+'/'+key+'.md')
-          dest='/mikasa/docs/'+(lang==='en'?'':'pt-br/')+key+'/'+url.hash;
-      }
+      const file=url.pathname.split('/').pop();
+      const lang=url.pathname.includes('/docs/pt-br/')?'pt-br':url.pathname.includes('/docs/en/')?'en':locale;
+      if(fileRoutes.has(file) && url.pathname.includes('/liy77/mikasa/')) dest=sitePath(lang, fileRoutes.get(file), url.hash);
       if(m[3].startsWith('#')) dest=m[3];
       out+='<a href="'+esc(dest)+'">'+esc(m[2]).replace(/`([^`]+)`/g,'<code>$1</code>')+'</a>';
     }
   }
   return out+esc(s.slice(idx));
 }
+
 export function markdown(text,locale){
   const lines=text.replaceAll('\r','').split('\n'), out=[],ids=new Set();
   const fmt=s=>inline(s,locale);
@@ -41,34 +71,85 @@ export function markdown(text,locale){
       const stem=h[2].toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/\s+/g,'-') || 'section';
       let id=stem,k=1;while(ids.has(id))id=stem+'-'+k++;ids.add(id);
       out.push('<h'+h[1].length+' id="'+esc(id)+'">'+fmt(h[2])+'</h'+h[1].length+'>');continue;}
+    if(/^> ?/.test(l)){
+      const quote=[l.replace(/^> ?/,'')];
+      while(i<lines.length&&/^> ?/.test(lines[i])) quote.push(lines[i++].replace(/^> ?/,''));
+      out.push('<blockquote><p>'+fmt(quote.join(' '))+'</p></blockquote>');continue;}
     if(/^[-*] /.test(l)){const items=[l.slice(2)];while(i<lines.length&&/^[-*] /.test(lines[i]))items.push(lines[i++].slice(2));
       out.push('<ul>'+items.map(x=>'<li>'+fmt(x)+'</li>').join('')+'</ul>');continue;}
+    if(/^\d+\. /.test(l)){const items=[l.replace(/^\d+\. /,'')];while(i<lines.length&&/^\d+\. /.test(lines[i]))items.push(lines[i++].replace(/^\d+\. /,''));
+      out.push('<ol>'+items.map(x=>'<li>'+fmt(x)+'</li>').join('')+'</ol>');continue;}
     if(l.startsWith('|')&&/^\|[ :|-]+\|$/.test(lines[i]||'')){
       const cells=x=>x.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(c=>fmt(c.trim().replaceAll('\\|','|')));
       const head=cells(l);i++;const body=[];while(i<lines.length&&lines[i].startsWith('|'))body.push(cells(lines[i++]));
       out.push('<div class="table-scroll"><table><thead><tr>'+head.map(c=>'<th scope="col">'+c+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');continue;}
-    const p=[l];while(i<lines.length&&lines[i].trim()&&!/^(?:#|```|[-*] |\|)/.test(lines[i]))p.push(lines[i++]);
+    const p=[l];while(i<lines.length&&lines[i].trim()&&!/^(?:#|```|[-*] |\d+\. |>|\|)/.test(lines[i]))p.push(lines[i++]);
     out.push('<p>'+fmt(p.join(' '))+'</p>');
   }
   return out.join('\n');
 }
+
+function articleFor(md, locale, key, label){
+  const home=locale==='en'?'../../':'../../../';
+  const docs=locale==='en'?'../':'../';
+  const docsLabel=locale==='en'?'Docs':'Documentação';
+  const homeLabel=locale==='en'?'Home':'Início';
+  const body=markdown(md, locale).replace(/^<h1 id="[^"]+">[\s\S]*?<\/h1>\n?/,'');
+  return '<nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="'+home+'">'+homeLabel+'</a></li><li><a href="'+docs+'">'+docsLabel+'</a></li><li aria-current="page">'+esc(label)+'</li></ol></nav>'
+    +'<p class="eyebrow">'+(locale==='en'?'Reference':'Referência')+'</p>'
+    +'<h1 id="'+esc(key)+'">'+esc(label)+'</h1>'
+    +body;
+}
+
 export async function renderReferences(source,stage){
-  for(const [locale,names] of Object.entries(labels)){
-    const prefix=locale==='en'?'':'pt-br/', docs=join(stage,'docs',prefix);
+  for(const locale of ['en','pt-br']){
+    const prefix=locale==='en'?'':'pt-br/';
+    const docs=join(stage,'docs',prefix);
     const template=await readFile(join(docs,'agents/index.html'),'utf8');
-    for(const [i,key] of routes.entries()){
-      const route='/mikasa/docs/'+prefix+key+'/';
-      const alternate='/mikasa/docs/'+(prefix?'':'pt-br/')+key+'/';
-      const md=await readFile(join(source,'..','docs',locale,key+'.md'),'utf8');
-      const article=markdown(md,locale);
+    for(const guide of guides){
+      const route=sitePath(locale, guide.key);
+      const alternate=sitePath(locale==='en'?'pt-br':'en', guide.key);
+      const label=locale==='en'?guide.en:guide.pt;
+      const md=await readFile(join(source,'..','docs',locale,guide.file),'utf8');
+      const article=articleFor(md, locale, guide.key, label);
       let html=template.replace(/<article class="prose">[\s\S]*?<\/article>/,()=>'<article class="prose">'+article+'</article>')
-        .replace(/<title>[\s\S]*?<\/title>/,'<title>'+names[i]+' | Mikasa</title>')
-        .replace(/(<meta name="description" content=")[^"]*/,'$1'+names[i]+' · Mikasa &amp; Astra')
+        .replace(/<title>[\s\S]*?<\/title>/,'<title>'+label+' | Mikasa</title>')
+        .replace(/(<meta name="description" content=")[^"]*/,'$1'+label+' · Mikasa &amp; Astra')
         .replace(/(<link rel="canonical" href=")[^"]+/,'$1https://liy77.github.io'+route)
-        .replace(/(<(?:a|link)\b[^>]*hreflang="([^"]+)"[^>]*href=")[^"]+/g,(_,s,lang)=>s+(lang.toLowerCase()===locale?route:alternate))
+        .replace(/(<(?:a|link)\b[^>]*hreflang="([^"]+)"[^>]*href=")[^"]+/g,(_,s,lang)=>s+(lang.toLowerCase()===locale|| (locale==='pt-br'&&lang.toLowerCase()==='pt-br') ? route:alternate))
         .replace(/(<a\b[^>]*href="[^"]*agents\/") aria-current="page"/g,'$1');
+      html=html.replace(/ aria-current="page"/g,'');
       html=html.replace('data-reference-nav href="'+route+'"','data-reference-nav aria-current="page" href="'+route+'"');
-      await mkdir(join(docs,key),{recursive:true});await writeFile(join(docs,key,'index.html'),html);
+      const index=guides.findIndex(item=>item.key===guide.key);
+      const prev=guides[index-1], next=guides[index+1];
+      const prevLabel=locale==='en'?'Previous':'Anterior';
+      const nextLabel=locale==='en'?'Next':'Próxima';
+      const pager='<nav class="docs-pager" aria-label="Adjacent pages">'
+        +(prev?'<a href="'+sitePath(locale, prev.key)+'">'+prevLabel+': '+(locale==='en'?prev.en:prev.pt)+'</a>':'<span></span>')
+        +(next?'<a href="'+sitePath(locale, next.key)+'">'+nextLabel+': '+(locale==='en'?next.en:next.pt)+'</a>':'<span></span>')
+        +'</nav>';
+      html=html.replace('</article>', pager+'</article>');
+      await mkdir(join(docs,guide.key),{recursive:true});
+      await writeFile(join(docs,guide.key,'index.html'),html);
     }
+  }
+  // Source docs sometimes point at a heading that exists only in the other language.
+  // Keep the page link and drop a fragment the target page does not define.
+  const pages=new Map();
+  for(const locale of ['en','pt-br']){
+    const prefix=locale==='en'?'':'pt-br/';
+    for(const guide of guides){
+      const file=join(stage,'docs',prefix,guide.key,'index.html');
+      const html=await readFile(file,'utf8');
+      pages.set(sitePath(locale, guide.key), {file, html, ids:new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]))});
+    }
+  }
+  for(const page of pages.values()){
+    const next=page.html.replace(/href="(\/mikasa\/docs\/[^"#]+\/)#([^"]+)"/g,(full, path, hash)=>{
+      const target=pages.get(path);
+      if(!target || target.ids.has(decodeURIComponent(hash))) return full;
+      return 'href="'+path+'"';
+    });
+    if(next!==page.html) await writeFile(page.file, next);
   }
 }

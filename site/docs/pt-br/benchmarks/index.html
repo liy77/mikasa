@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="description" content="Medições de desempenho na documentação do Mikasa.">
   <title>Medições de desempenho | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/pt-br/benchmarks/">
@@ -20,36 +20,61 @@
     <div class="shell header-inner">
       <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
       <nav class="main-nav" aria-label="Navegação principal">
-        <a href="../../../docs/pt-br/">Documentação</a>
-        <a href="../../../#examples">Exemplos</a>
-        <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
+        <a href="/mikasa/docs/pt-br/">Documentação</a>
+        <a href="/mikasa/docs/pt-br/whats-new/">Novidades</a>
+        <a href="/mikasa/docs/pt-br/benchmarks/">Medições</a>
+        <a href="/mikasa/docs/pt-br/agents/">Agentes de IA</a>
       </nav>
-      <div class="header-tools"><a lang="en" hreflang="en" href="../../../docs/benchmarks/">English</a>
+      <div class="header-tools"><a lang="en" hreflang="en" href="../../benchmarks/">English</a>
         <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>Sistema</span></button>
-        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub ↗</a>
       </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
     <aside class="docs-sidebar">
       <p class="docs-nav-label">Documentação</p>
-      <nav aria-label="Guias">
-          <a data-reference-nav href="/mikasa/docs/pt-br/whats-new/">Novidades</a>
-          <a data-reference-nav href="/mikasa/docs/pt-br/cli-reference/">Referência da CLI</a>
-          <a data-reference-nav href="/mikasa/docs/pt-br/stdlib-reference/">API da biblioteca padrão</a>
-<a href="../../../docs/pt-br/">Visão geral</a>
-          <a href="../../../docs/pt-br/install/">Instalação e primeiros passos</a>
-          <a href="../../../docs/pt-br/language/">Guia da linguagem</a>
-          <a href="../../../docs/pt-br/advanced/">Recursos avançados</a>
-          <a href="../../../docs/pt-br/backends/">Escolha um backend</a>
-          <a href="../../../docs/pt-br/agents/">Agentes de IA</a>
-          <a href="../../../docs/pt-br/libraries/">Bibliotecas</a>
-          <a href="../../../docs/pt-br/interop/">Integração com Rust e Cargo</a>
-          <a href="../../../docs/pt-br/contracts/">Contratos e verificação</a>
-          <a href="../../../docs/pt-br/mocidaui/">MocidaUI</a>
-          <a href="../../../docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
-          <a href="../../../docs/pt-br/benchmarks/" aria-current="page">Medições de desempenho</a>
-          <a href="../../../docs/pt-br/classes/">Classes</a></nav>
+<nav aria-label="Guias">
+<p class="docs-group">Começar</p>
+<a href="/mikasa/docs/pt-br/">Visão geral</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/whats-new/">Novidades</a>
+<a href="/mikasa/docs/pt-br/install/">Instalação e primeiros passos</a>
+<p class="docs-group">Linguagem</p>
+<a href="/mikasa/docs/pt-br/language/">Guia da linguagem</a>
+<a href="/mikasa/docs/pt-br/classes/">Classes</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/generics/">Funções genéricas</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/collections/">Coleções</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/ownership/">Ownership</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/lifetimes/">Lifetimes</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/slices/">Fatias</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/result/">Result</a>
+<a href="/mikasa/docs/pt-br/advanced/">Recursos avançados</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/capabilities/">Capacidades</a>
+<a href="/mikasa/docs/pt-br/contracts/">Contratos e verificação</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/checked/">Programas verificados</a>
+<p class="docs-group">Execução</p>
+<a href="/mikasa/docs/pt-br/backends/">Escolha um backend</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/safety/">Segurança dos backends</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/jit/">JIT</a>
+<a href="/mikasa/docs/pt-br/libraries/">Bibliotecas</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/stdlib-reference/">API da biblioteca padrão</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/stdlib-guide/">Dados, arquivos e HTTP</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/files/">Arquivos</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/pqc/">Chaves pós-quânticas</a>
+<a href="/mikasa/docs/pt-br/interop/">Integração com Rust e Cargo</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/c-interop/">C e C++</a>
+<a href="/mikasa/docs/pt-br/mocidaui/">MocidaUI</a>
+<p class="docs-group">Ferramentas</p>
+<a data-reference-nav href="/mikasa/docs/pt-br/cli-reference/">Referência da CLI</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/project/">Comandos de projeto</a>
+<a href="/mikasa/docs/pt-br/tooling/">Ferramentas de desenvolvimento</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/borrows/">Diagnóstico de empréstimos</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/proofs/">Provas</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/native-size/">Tamanho nativo</a>
+<a aria-current="page" href="/mikasa/docs/pt-br/benchmarks/">Medições de desempenho</a>
+<a href="/mikasa/docs/pt-br/agents/">Agentes de IA</a>
+<a data-reference-nav href="/mikasa/docs/pt-br/architecture/">Arquitetura</a>
+</nav>
     </aside>
     <article class="prose"><p class="eyebrow">Documentação</p><h1>Medições de desempenho</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#ordinary-c">Comparação com C comum</a> <a href="#checked">Compilação e execução com verificações</a> <a href="#jit">JIT: execução interna e processo completo</a> <a href="#reproduce">Reproduza as medições</a></nav><h2 id="ordinary-c">Comparação com C comum</h2><p>Em seis cargas inteiras, Astra AOT levou de 8,6% a 38,3% menos tempo em cinco. O percurso do vetor ficou praticamente empatado. Cada comparação usa a mediana de 12 execuções após três aquecimentos.</p><p>A economia de tempo é (tempo da referência − tempo do Mikasa) / tempo da referência × 100, calculada com medianas não arredondadas. Valores negativos indicam que Mikasa demorou mais. As barras usam a mesma escala de 90 ms e partem de zero. Os dois programas receberam entradas idênticas dentro de limites seguros para a aritmética do C. A medição inclui iniciar e executar o programa, mas não compilá-lo.</p>
 <div class="table-scroll"><table class="bar-table"><caption>Duração do processo · mediana, ms</caption><thead><tr><th scope="col">Carga</th><th scope="col">Mikasa AOT</th><th scope="col">C · GCC -O3</th></tr></thead><tbody>
@@ -78,12 +103,16 @@
 </tbody></table></div><h2 id="jit">JIT: execução interna e processo completo</h2><p>Na recorrência, o tempo interno caiu de 46,90 para 21,71 ms. O resultado não vale para todas as cargas; incluir a preparação altera a comparação.</p><p>A recorrência melhorou nos 20 pares alternados (redução mediana de 53,63%), mas adição/subtração passou de 11,84 para 12,12 ms. Em 11 amostras independentes incluindo inicialização, o JIT levou 25,12 ms e o AOT já compilado 36,60 ms. Isso não demonstra vantagem geral do JIT.</p>
 <h2 id="reproduce">Reproduza as medições</h2><p>Ambiente: Linux x86-64, AMD EPYC 9V45, CPU lógica 2, Rust 1.100.1 e GCC 14.2.0. Use a revisão AOT 798b673 e JIT c79896d com o recurso jit. Pequenas diferenças em uma máquina compartilhada não estabelecem vantagem.</p><pre><code data-lang="shell">taskset -c 2 bash scripts/bench_astra_rust_c.sh /path/to/astra-aot
 taskset -c 2 bash scripts/bench_astra_rust_c.sh --compare-bounded /path/to/astra-aot
-taskset -c 2 bash scripts/bench_astra_jit.sh /path/to/astra-jit</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-bounded.txt">native speed follow bounded.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-checked.txt">native speed follow checked.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/jit-speed-follow-paired.txt">jit speed follow paired.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/jit-speed-follow-vs-aot.txt">jit speed follow vs aot.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/astra-benchmark-speed-follow.md">astra benchmark speed follow.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/scripts/bench_astra_rust_c.sh">bench astra rust c.sh</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-paired.txt">native speed follow paired.txt</a></li></ul></article>
+taskset -c 2 bash scripts/bench_astra_jit.sh /path/to/astra-jit</code></pre><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-bounded.txt">native speed follow bounded.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-checked.txt">native speed follow checked.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/jit-speed-follow-paired.txt">jit speed follow paired.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/jit-speed-follow-vs-aot.txt">jit speed follow vs aot.txt</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/astra-benchmark-speed-follow.md">astra benchmark speed follow.md</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/scripts/bench_astra_rust_c.sh">bench astra rust c.sh</a></li><li><a href="https://github.com/liy77/mikasa/blob/8df3ecd912e2d475ba9888152a4e0b872f0c4a01/docs/benchmarks/native-speed-follow-paired.txt">native speed follow paired.txt</a></li></ul>      <nav class="docs-pager" aria-label="Adjacent pages">
+      <a href="/mikasa/docs/pt-br/native-size/">Anterior: Tamanho nativo</a>
+      <a href="/mikasa/docs/pt-br/agents/">Próxima: Agentes de IA</a>
+      </nav>
+    </article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">
-      <a class="brand" href="../../../">Mikasa</a>
-      <nav aria-label="Rodapé"><a href="../../../docs/pt-br/">Documentação</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+      <a class="brand" href="../../../"><img src="../../../assets/mikasa-bird.png" width="32" height="32" alt="">Mikasa</a>
+      <nav aria-label="Rodapé"><a href="/mikasa/docs/pt-br/">Documentação</a><a href="/mikasa/docs/pt-br/cli-reference/">CLI</a><a href="https://github.com/liy77/mikasa/releases">Releases</a><a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
     </div>
   </footer>
 </body>
