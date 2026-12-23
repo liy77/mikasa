@@ -1,13 +1,14 @@
+import {flightLayer} from './dove.js';
 import {mount} from './mocida/host.js';
 
 const $=q=>document.querySelector(q);
 const landing=!!$('.flight');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-let canvas2d=false;
+let canvas2d=false,frames;
 let last=0, elapsed=0,visible=true,paused=reduced.matches, clicks=0, invalidate;
 function refresh(){
   last=0;
-  const toggle=$('[data-flight]');
+  const toggle=$('.wind [data-flight]');
   if(toggle){
     toggle.dataset.paused=String(paused);
     toggle.setAttribute('aria-label',paused?'Play animation':'Pause animation');
@@ -25,7 +26,7 @@ function wind(p,{speed}){
   invalidate=p.invalidate;
   const t=elapsed;
   // A 2D canvas fills individual gradients rather than batching geometry.
-  const strands=canvas2d?14:29,steps=canvas2d?32:64;
+  const strands=canvas2d?6:15,steps=canvas2d?26:50;
   for(let strand=0;strand<strands;strand++){
     const s=strand/(strands-1);
     let prev;
@@ -46,13 +47,20 @@ function wind(p,{speed}){
       prev={a,b,col};
     }
   }
-  for(let i=0;i<56;i++){
+  for(let i=0;i<26;i++){
     const u=(i*.61803398875+t*.036)%1;
     const y=226+Math.sin(i*89+u*3+t*.5)*(80+120*(i%9)/9);
     p.fillCircle(u*640,y,i%5===0?1.9:1,(0xff788700|Math.round(180*Math.sin(Math.PI*u)))>>>0);
   }
+
+  if(p.drawImage&&frames){
+    const index=Math.floor((t*4.4/(2*Math.PI)%1)*36);
+    p.drawImage(frames,(index%6)*640,Math.floor(index/6)*480,640,480,0,0,640,480);
+  }
   if(active)p.invalidate();
 }
+
+wind.createLayer=gpu=>flightLayer(gpu,()=>elapsed);
 
 async function start(){
   const root=document.createElement('div');
@@ -81,10 +89,15 @@ async function start(){
   if(landing){
     const [canvas,toggle,slider,minus,count,plus]=controls.splice(0,6);
     canvas2d=canvas.dataset.renderer==='2d';
+    if(canvas2d){
+      const atlas=new Image();
+      atlas.onload=()=>{frames=atlas;canvas.dataset.mesh='ready';refresh()};
+      atlas.src=new URL('./flight.webp',import.meta.url).href;
+    }else canvas.dataset.mesh='ready';
     canvas.setAttribute('aria-hidden','true');
     $('.trail').replaceChildren(canvas);
     toggle.dataset.flight='';
-    $('[data-flight]').replaceWith(toggle);
+    $('.wind [data-flight]').replaceWith(toggle);
     slider.id='velocity';
     $('[data-slider]').replaceWith(slider);
     $('.wind').hidden=false;
@@ -107,14 +120,23 @@ async function start(){
     const field=controls[0];
     field.placeholder=prompt;
     field.setAttribute('aria-label',prompt);
-    sidebar.prepend(field);
+    const box=sidebar.querySelector('.guide-search');
+    const clear=box.querySelector('button');
+    clear.setAttribute('aria-label',portuguese?'Limpar pesquisa':'Clear search');
+    clear.onclick=()=>{field.value='';field.dispatchEvent(new Event('input'));field.focus()};
+    field.setAttribute('aria-keyshortcuts','/');
+    field.autocomplete='off';
+    box.prepend(field);
+    box.hidden=false;
     const list=[...sidebar.querySelectorAll('nav a')];
     const empty=document.createElement('p');
     empty.setAttribute('role','status');
     sidebar.append(empty);
     field.addEventListener('input',()=>{
-      const q=field.value.toLowerCase().trim();
-      list.forEach(a=>a.hidden=!a.textContent.toLowerCase().includes(q));
+      const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+      const q=normalize(field.value);
+      sidebar.scrollTop=0;
+      list.forEach(a=>a.hidden=!normalize(a.textContent).includes(q));
       empty.textContent=list.some(a=>!a.hidden)?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
       sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
     });
@@ -124,7 +146,7 @@ async function start(){
     });
     document.addEventListener('keydown',e=>{
       if(e.key==='/'&&!e.target.matches('input,textarea,[contenteditable]')&&!e.ctrlKey&&!e.metaKey){
-        e.preventDefault();field.focus();
+        e.preventDefault();field.focus();field.select();
       }
     });
   }

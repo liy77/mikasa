@@ -1,4 +1,5 @@
 // Copy only the public site into an isolated GitHub Pages artifact.
+import { execFileSync } from 'node:child_process';
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -152,6 +153,11 @@ ${art}
   }));
 }
 
+const python = process.env.PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
+function compilePages(dir, ...args) {
+  execFileSync(python, [join(source, 'document', 'pages.py'), dir, ...args], { stdio: 'inherit' });
+}
+
 const stage = await mkdtemp(join(tmpdir(), 'mikasa-pages-'));
 try {
   for (const item of ['index.html', '404.html', 'docs', 'assets']) {
@@ -162,8 +168,11 @@ try {
     await cp(from, join(stage, item), { recursive: true, errorOnExist: true, force: false });
   }
   if ((await readFile(join(stage,"docs/index.html"),"utf8")).includes("data-reference-nav")) await renderReferences(source, stage);
+  const hasViews = (await readdir(source)).includes('views');
+  if (hasViews) compilePages(stage, '--home');
   await highlightDocs(stage);
   await renderWebBrand(stage);
+  if (hasViews) compilePages(stage);
   await writeFile(join(stage, '.nojekyll'), '');
   const { pages, checked, paths } = await htmlLinks(stage);
   const urls = paths.filter(path => path !== "404.html").map(path =>

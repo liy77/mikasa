@@ -1,11 +1,15 @@
 # Mikasa documentation site
 
 The public site lives at [liy77.github.io/mikasa/](https://liy77.github.io/mikasa/).
-MocidaUI enhances the static HTML and CSS with interactive controls.
-The navigation and articles remain readable without JavaScript. Links
-are relative to the project site, so the same pages also work in a preview.
+The Web document renderer compiles the whole site, including the guides.
+Head metadata lives in HTML. Readable semantic HTML is emitted from the
+MocidaUI tree before the browser loads the interactive modules.
 
-- `index.html` is the product home; `docs/` is the guide and navigation.
+- `views/Home.mui` is the product home. `views/Guide.mui` defines the guide
+  layout. The importer reads the localized rich text and generated API data
+  from `docs/`. Each route publishes a complete `*.page.mui` sibling.
+- `document/` uses the MocidaUI document compiler. Its WebAssembly build
+  uses Mikasa's own mui-syntax parser and checks every component at build time.
 - `assets/` holds the shared visual system and Mikasa branding.
 - `out/` and the adjacent Python generator are the legacy site. They are never
   copied to the current deploy.
@@ -18,13 +22,18 @@ guide search to MocidaUI, draws the wind on WebGPU (Canvas 2D fallback), and
 respects reduced motion. The counter and navigation run locally in the browser.
 
 `assets/mocida/` contains the web runtime distributed with the
-[Mocida playground](https://github.com/liy77/mocida/tree/fc784b89bb115b3d84a89ed317b8d0c35190ec3d).
+[Mocida playground](https://github.com/liy77/mocida/tree/75667c0eb2bd8adf732cff8b44ddb61561cddff1).
 To update it, rebuild the playground and copy the runtime JS files and
 `mui_web.wasm` together. Keep its `LICENSE.md` and `Rune-MIT.txt` notices.
 
+The dove is built in Blender with `model/dove.py`. Its mesh and animation
+shader (`assets/flight.bin`, `assets/dove.js`) run in a depth-tested layer on
+the MocidaUI Canvas. The WebP still and 36-frame atlas preserve the same motion
+without WebGPU. The Blender project is optional for building the site.
+
 ## Check and preview
 
-Requires Node.js 20+; no packages or accounts are needed.
+Requires Node.js 20+ and Python 3.10+ on PATH. Set PYTHON to select an interpreter.
 
 ```sh
 node --test site/*.test.mjs

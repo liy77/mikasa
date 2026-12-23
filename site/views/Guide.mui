@@ -1,0 +1,15 @@
+view Guide() {
+  Main(class: "shell docs-layout", id: "main-content", tabindex: "-1") {
+    Sidebar(class: "docs-sidebar") {
+      VStack(class: "guide-search", hidden: "") {
+        Keyboard(aria_hhidden: "true") {
+          Text("/")
+        }
+        Button(type: "button") {
+          Text("×")
+        }
+      }
+    }
+    Article(class: "prose")
+  }
+}

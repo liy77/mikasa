@@ -1,0 +1,810 @@
+view Page() {
+  Document(class: "landing") {
+    Link(class: "skip-link", href: "\x23main-content") {
+      Text("Skip to content")
+    }
+    Header(class: "site-header") {
+      HStack(class: "shell header-inner") {
+        Link(class: "brand", href: "./", aria_hcurrent: "page") {
+          Image(src: "./assets/mikasa-bird.png", width: "38", height: "38", alt: "")
+          Text("Mikasa")
+        }
+        Navigation(class: "main-nav", aria_hlabel: "Main navigation") {
+          Link(href: "./docs/") {
+            Text("Docs")
+          }
+          Link(href: "\x23compare") {
+            Text("Compare")
+          }
+          Link(href: "\x23benchmarks") {
+            Text("Benchmarks")
+          }
+          Link(href: "./docs/agents/") {
+            Text("AI agents")
+          }
+          Link(href: "./docs/pt-br/", lang: "pt-BR", hreflang: "pt-BR") {
+            Text("Português")
+          }
+        }
+        VStack(class: "header-tools") {
+          Button(class: "theme-toggle", data_htheme_htoggle: "", type: "button", hidden: "") {
+            Vector(aria_hhidden: "true", width: "18", height: "18", viewbox: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_hwidth: "1.7", stroke_hlinecap: "round", stroke_hlinejoin: "round") {
+              Path(data_htheme_hglyph: "", d: "M3 4h18v13H3zM8 21h8m-4-4v4")
+            }
+            Span(data_htheme_hlabel: "") {
+              Text("System")
+            }
+          }
+          Link(class: "github-link", href: "https://github.com/liy77/mikasa") {
+            Text("GitHub ↗")
+          }
+        }
+      }
+    }
+    Main(id: "main-content", tabindex: "-1") {
+      Section(class: "shell hero", aria_hlabelledby: "hero-title") {
+        VStack(class: "hero-copy") {
+          VStack(class: "kicker") {
+            Text("Programming language")
+          }
+          Heading(id: "hero-title") {
+            Text("Mikasa")
+          }
+          Title() {
+            Text("Small syntax. ")
+            Emphasis() {
+              Text("Three backends.")
+            }
+          }
+          Paragraph(class: "hero-lead") {
+            Text("Write a ")
+            Code() {
+              Text(".mika")
+            }
+            Text(" file. Run it with the Astra VM, transpile it to Rust, or compile the supported subset to a native executable.")
+          }
+          HStack(class: "hero-actions") {
+            Link(href: "\x23start") {
+              Text("Get started →")
+            }
+            Link(href: "./docs/") {
+              Text("Read the docs")
+            }
+          }
+        }
+        Figure(class: "flight", aria_hlabel: "Mikasa bird") {
+          ZStack(class: "sky") {
+            ZStack(class: "trail", aria_hhidden: "true")
+            Image(class: "bird", src: "./assets/dove.webp", width: "960", height: "720", alt: "Mikasa bird with a red scarf")
+          }
+          Caption(class: "wind", hidden: "") {
+            Button(type: "button", data_hflight: "", aria_hlabel: "Pause animation") {
+              Text("Pause")
+            }
+            Label(htmlFor: "velocity") {
+              Text("Wind")
+            }
+            Span(data_hslider: "")
+            Link(href: "./docs/mocidaui/") {
+              Text("MocidaUI ↗")
+            }
+          }
+        }
+      }
+      Section(class: "shell start", id: "start") {
+        VStack() {
+          VStack(class: "kicker") {
+            Text("Quick start")
+          }
+          Title() {
+            Text("Run your first program")
+          }
+          VStack(class: "install-panel") {
+            VStack(class: "install-tabs") {
+              TextField(id: "install-agent", name: "install-mode", type: "radio", checked: "")
+              Label(htmlFor: "install-agent") {
+                Text("Agent")
+              }
+              TextField(id: "install-terminal", name: "install-mode", type: "radio")
+              Label(htmlFor: "install-terminal") {
+                Text("Terminal")
+              }
+            }
+            VStack(class: "install-pane", data_hpane: "agent") {
+              VStack(class: "install-command") {
+                Quote(id: "home-agent-prompt") {
+                  Text("Install Mikasa using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Read the official Mikasa skills in https://github.com/liy77/mikasa/tree/main/skills and add them to this project.")
+                }
+                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-agent-prompt", hidden: "") {
+                  Text("Copy")
+                }
+              }
+            }
+            VStack(class: "install-pane", data_hpane: "terminal") {
+              VStack(class: "install-command") {
+                Code(id: "home-install-commands") {
+                  Text("curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh && \\\n  bash install-mikasa.sh")
+                }
+                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-install-commands", hidden: "") {
+                  Text("Copy")
+                }
+              }
+            }
+          }
+          HStack(class: "hero-actions") {
+            Link(href: "./docs/install/") {
+              Text("Install guide ↗")
+            }
+            Link(href: "./docs/pt-br/install/", lang: "pt-BR") {
+              Text("Guia em português ↗")
+            }
+          }
+          Paragraph(class: "hero-note") {
+            Text("Astra runs plain Mikasa without Cargo. Native builds target Linux and Windows x86-64.")
+          }
+        }
+        Figure(class: "sample") {
+          VStack(class: "console") {
+            VStack(class: "console-top") {
+              Span(class: "file-label") {
+                Span(class: "file-dot", aria_hhidden: "true")
+                Text(" main.mika")
+              }
+              Button(class: "copy-button", type: "button", data_hcopy: "\x23sample-source", hidden: "") {
+                Text("Copy")
+              }
+            }
+            CodeBlock(class: "sample-code") {
+              Code(id: "sample-source", data_hlang: "mikasa") {
+                Text("\x23[needs()]\nfunc int answer() {\n    return comptime(6 * 7)\n}\n\n\x23[needs(io)]\nfunc main() {\n    println(answer())\n}")
+              }
+            }
+            VStack(class: "console-output", aria_hlabel: "Example command and output") {
+              CodeBlock() {
+                Code() {
+                  Span(class: "prompt", aria_hhidden: "true") {
+                    Text("\x24 ")
+                  }
+                  Text("astra run main.mika\n")
+                  Span(class: "result") {
+                    Text("42")
+                  }
+                }
+              }
+            }
+          }
+          Caption() {
+            Code() {
+              Text("comptime")
+            }
+            Text(" folds the expression. ")
+            Code() {
+              Text("\x23[needs(io)]")
+            }
+            Text(" lets ")
+            Code() {
+              Text("main")
+            }
+            Text(" print it.")
+          }
+        }
+      }
+      Section(class: "shell band", id: "interfaces") {
+        VStack(class: "band-copy") {
+          Title() {
+            Text("Mikasa × MocidaUI")
+          }
+          Paragraph() {
+            Text("Define a view, bind a signal and update it with a click. The counter runs in this page using the same MocidaUI runtime as the animation above.")
+          }
+          Link(class: "text-link", href: "./docs/mocidaui/") {
+            Text("Build an interface ↗")
+          }
+          Link(class: "text-link", href: "https://liy77.github.io/mocida/en/") {
+            Text("Explore Mocida ↗")
+          }
+        }
+        VStack(class: "console demo") {
+          VStack(class: "console-top") {
+            Span(class: "file-label") {
+              Span(class: "file-dot")
+              Text(" counter.mui")
+            }
+            Button(class: "copy-button", type: "button", data_hcopy: "\x23view-source", hidden: "") {
+              Text("Copy")
+            }
+          }
+          CodeBlock(class: "sample-code") {
+            Code(data_hlang: "mikasa", id: "view-source") {
+              Text("view Counter() {\n  mut count = signal(0)\n  HStack(spacing: 16) {\n    Button(\"−\", onClick: { count -= 1 })\n    Text(\"\x24{count}\", width: 60, align: center)\n    Button(\"+\", onClick: { count += 1 })\n  }\n}")
+            }
+          }
+          HStack(class: "counter", hidden: "", aria_hlive: "polite")
+        }
+      }
+      Section(class: "shell band", id: "benchmarks", aria_hlabelledby: "bench-title") {
+        VStack(class: "band-copy") {
+          Title(id: "bench-title") {
+            Text("Compile time")
+          }
+          Paragraph() {
+            Text("Median time to compile a 512-function program into an executable, with arithmetic checks enabled. Measured on Linux x86-64 with an AMD EPYC 9V45. This is compile time, not runtime.")
+          }
+          Link(class: "text-link", href: "./docs/benchmarks/\x23checked") {
+            Text("Full results ↗")
+          }
+        }
+        Figure(class: "benchmark-figure", data_hbenchmark_hmotion: "") {
+          Caption() {
+            Text("Median, lower is better ")
+            Span() {
+              Text("0–80 ms")
+            }
+          }
+          List(class: "benchmark-rows", role: "list") {
+            ListItem(class: "benchmark-astra", style: "--build-ms: 4.18") {
+              Span() {
+                Text("Astra native")
+              }
+              Strong() {
+                Text("4.18 ms")
+              }
+              Span(class: "benchmark-track", aria_hhidden: "true")
+            }
+            ListItem(class: "benchmark-c", style: "--build-ms: 57.44") {
+              Span() {
+                Text("Checked C23")
+              }
+              Strong() {
+                Text("57.44 ms")
+              }
+              Span(class: "benchmark-track", aria_hhidden: "true")
+            }
+            ListItem(class: "benchmark-rust", style: "--build-ms: 70.55") {
+              Span() {
+                Text("Rust")
+              }
+              Strong() {
+                Text("70.55 ms")
+              }
+              Span(class: "benchmark-track", aria_hhidden: "true")
+            }
+          }
+          VStack(class: "benchmark-scale", aria_hhidden: "true") {
+            Span() {
+              Text("0 ms")
+            }
+            Span() {
+              Text("40 ms")
+            }
+            Span() {
+              Text("80 ms")
+            }
+          }
+        }
+      }
+      Section(class: "shell band", aria_hlabelledby: "paths-title") {
+        VStack(class: "band-copy") {
+          Title(id: "paths-title") {
+            Text("Backends")
+          }
+          Paragraph() {
+            Text("The same source can take three routes. Start in the VM. Use Rust when you need Cargo libraries. Use native output when the subset is enough.")
+          }
+          Link(class: "text-link", href: "./docs/backends/") {
+            Text("Compare backends ↗")
+          }
+        }
+        NumberedList(class: "backend-list") {
+          ListItem() {
+            Span(class: "row-index", aria_hhidden: "true") {
+              Text("01")
+            }
+            VStack(class: "backend-title") {
+              Subtitle() {
+                Text("Rust transpiler")
+              }
+              Span(class: "mode") {
+                Text("mikasa")
+              }
+            }
+            Paragraph() {
+              Text("Generate Rust and run through Cargo. Broadest language and library coverage.")
+            }
+            Code() {
+              Text("mikasa run main.mika")
+            }
+          }
+          ListItem() {
+            Span(class: "row-index", aria_hhidden: "true") {
+              Text("02")
+            }
+            VStack(class: "backend-title") {
+              Subtitle() {
+                Text("Astra VM")
+              }
+              Span(class: "mode") {
+                Text("interpreted")
+              }
+            }
+            Paragraph() {
+              Text("Run Mikasa directly, or bundle a program as an ")
+              Code() {
+                Text(".ast")
+              }
+              Text(" artifact.")
+            }
+            Code() {
+              Text("astra run main.mika")
+            }
+          }
+          ListItem() {
+            Span(class: "row-index", aria_hhidden: "true") {
+              Text("03")
+            }
+            VStack(class: "backend-title") {
+              Subtitle() {
+                Text("Astra native")
+              }
+              Span(class: "mode") {
+                Text("ahead of time")
+              }
+            }
+            Paragraph() {
+              Text("Emit a standalone Linux or Windows x86-64 executable for the supported subset.")
+            }
+            Code() {
+              Text("astra build main.mika --native")
+            }
+          }
+        }
+      }
+      Section(class: "shell band", aria_hlabelledby: "needs-title") {
+        VStack(class: "band-copy") {
+          Title(id: "needs-title") {
+            Text("Capabilities")
+          }
+          Paragraph() {
+            Code() {
+              Text("\x23[needs(...)]")
+            }
+            Text(" lists the host effects a function may use. An empty list allows no recognized effects. This is a compile-time contract, not an operating-system sandbox.")
+          }
+          Link(class: "text-link", href: "./docs/capabilities/") {
+            Text("Capability contracts ↗")
+          }
+        }
+        CodeBlock(class: "feature-code") {
+          Code(data_hlang: "mikasa") {
+            Text("\x23[needs()]\nfunc int next(n: int) { return n + 1 }\n\n\x23[needs(io)]\nfunc main() { println(next(41)) }")
+          }
+        }
+      }
+      Section(class: "shell band", aria_hlabelledby: "range-title") {
+        VStack(class: "band-copy") {
+          Title(id: "range-title") {
+            Text("Checked ranges")
+          }
+          Paragraph() {
+            Text("A native function can return a value only after a branch proves it sits inside an inclusive range. Unknown input is never silently cast.")
+          }
+          Link(class: "text-link", href: "./docs/whats-new/") {
+            Text("What’s new ↗")
+          }
+        }
+        CodeBlock(class: "feature-code") {
+          Code(data_hlang: "mikasa") {
+            Text("func IntRange<1,12> month_or_january(n: int) {\n    if 1 <= n && n <= 12 { return n } else { return 1 }\n}")
+          }
+        }
+      }
+      Section(class: "shell compare-band", id: "compare", aria_hlabelledby: "compare-title") {
+        Title(id: "compare-title") {
+          Text("Mikasa beside Rust")
+        }
+        Paragraph() {
+          Text("These pairs do the same work. The Rust column is the program a person would write, not the transpiler output. Both sides print the same result.")
+        }
+        VStack(class: "compare") {
+          Figure() {
+            Caption() {
+              Text("Mikasa")
+            }
+            CodeBlock() {
+              Code(data_hlang: "mikasa") {
+                Text("func int sum_to(n: int) {\n    mut total = 0\n    for i in 1..n {\n        total += i\n    }\n    return total\n}\n\nfunc main() {\n    n = 5\n    println(\"Total: \x24{sum_to(n)}\")\n}")
+              }
+            }
+          }
+          Figure() {
+            Caption() {
+              Text("Rust")
+            }
+            CodeBlock() {
+              Code(data_hlang: "rust") {
+                Text("fn sum_to(n: i32) -> i32 {\n    let mut total = 0;\n    for i in 1..n {\n        total += i;\n    }\n    total\n}\n\nfn main() {\n    let n = 5;\n    println!(\"Total: {}\", sum_to(n));\n}")
+              }
+            }
+          }
+        }
+        Paragraph() {
+          Text("The return type comes before the name, a binding can start with a bare assignment, and the string interpolates the call. Both programs print ")
+          Code() {
+            Text("Total: 10")
+          }
+          Text(".")
+        }
+        VStack(class: "compare") {
+          Figure() {
+            Caption() {
+              Text("Mikasa")
+            }
+            CodeBlock() {
+              Code(data_hlang: "mikasa") {
+                Text("class Counter {\n    value: i32\n\n    Counter(initial: i32) {\n        self.value = initial\n    }\n\n    i32 get() {\n        return self.value\n    }\n\n    void add(mut self, amount: i32) {\n        self.value = self.value + amount\n    }\n\n    static Counter zero() {\n        return Counter { value: 0 }\n    }\n}\n\nfunc main() {\n    mut counter = Counter::new(40)\n    counter.add(2)\n    println(counter.get())\n    println(Counter::zero().get())\n}")
+              }
+            }
+          }
+          Figure() {
+            Caption() {
+              Text("Rust")
+            }
+            CodeBlock() {
+              Code(data_hlang: "rust") {
+                Text("struct Counter {\n    value: i32,\n}\n\nimpl Counter {\n    fn new(initial: i32) -> Self {\n        Self { value: initial }\n    }\n\n    fn get(&self) -> i32 {\n        self.value\n    }\n\n    fn add(&mut self, amount: i32) {\n        self.value = self.value + amount;\n    }\n\n    fn zero() -> Self {\n        Self { value: 0 }\n    }\n}\n\nfn main() {\n    let mut counter = Counter::new(40);\n    counter.add(2);\n    println!(\"{}\", counter.get());\n    println!(\"{}\", Counter::zero().get());\n}")
+              }
+            }
+          }
+        }
+        Paragraph() {
+          Text("A class keeps the fields, constructor, and methods in one declaration. The transpiler emits the Rust ")
+          Code() {
+            Text("struct")
+          }
+          Text(" and ")
+          Code() {
+            Text("impl")
+          }
+          Text(". Both programs print ")
+          Code() {
+            Text("42")
+          }
+          Text(" and then ")
+          Code() {
+            Text("0")
+          }
+          Text(". Classes run through the Rust backend.")
+        }
+      }
+      Section(class: "shell advantage-band", id: "advantages", aria_hlabelledby: "advantages-title") {
+        Title(id: "advantages-title") {
+          Text("What you get")
+        }
+        Paragraph() {
+          Text("Mikasa keeps the ownership model of the Rust it generates, and removes ceremony from the source you write. The limits below are part of the same picture.")
+        }
+        List(class: "advantage-list") {
+          ListItem() {
+            Strong() {
+              Text("Shorter declarations")
+            }
+            Span() {
+              Text("Write ")
+              Code() {
+                Text("func int name(...)")
+              }
+              Text(", omit ")
+              Code() {
+                Text("let")
+              }
+              Text(" on a new binding, call ")
+              Code() {
+                Text("println")
+              }
+              Text(" without a macro, and interpolate with ")
+              Code() {
+                Text("\x24{expression}")
+              }
+              Text(".")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Classes in one block")
+            }
+            Span() {
+              Text("Fields, the constructor, instance methods, and static methods live together. There is no inheritance and no garbage collector.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Run without Cargo")
+            }
+            Span() {
+              Code() {
+                Text("astra run")
+              }
+              Text(" interprets plain Mikasa. A packaged ")
+              Code() {
+                Text(".ast")
+              }
+              Text(" still needs Astra, and it does not need the original sources.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Rust when you need it")
+            }
+            Span() {
+              Code() {
+                Text("mikasa run")
+              }
+              Text(" transpiles to Rust and uses Cargo, so the program can reach Rust libraries.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("A native executable")
+            }
+            Span() {
+              Text("For the supported subset, ")
+              Code() {
+                Text("astra build --native")
+              }
+              Text(" writes a Linux or Windows x86-64 binary with no Rust subprocess and no embedded VM.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Optional JIT")
+            }
+            Span() {
+              Text("With the ")
+              Code() {
+                Text("jit")
+              }
+              Text(" feature, Astra can compile the supported subset in process and reuse that module on later runs.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Capability contracts")
+            }
+            Span() {
+              Code() {
+                Text("\x23[needs(...)]")
+              }
+              Text(" lists host effects such as ")
+              Code() {
+                Text("io")
+              }
+              Text(", ")
+              Code() {
+                Text("fs")
+              }
+              Text(", and ")
+              Code() {
+                Text("net")
+              }
+              Text(". The checker rejects a call it cannot verify. This is not an operating-system sandbox.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Compile-time values")
+            }
+            Span() {
+              Code() {
+                Text("comptime(expr)")
+              }
+              Text(" folds bounded scalar expressions on every backend. Overflow or an unsupported expression fails before the program runs.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Checked ranges")
+            }
+            Span() {
+              Text("A native function can return ")
+              Code() {
+                Text("IntRange")
+              }
+              Text(" only after a branch proves the value is inside the inclusive bounds.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Contracts and proofs")
+            }
+            Span() {
+              Code() {
+                Text("requires")
+              }
+              Text(", ")
+              Code() {
+                Text("ensures")
+              }
+              Text(", invariants, and ")
+              Code() {
+                Text("mikasa verify")
+              }
+              Text(" cover a documented subset. They do not prove the whole program.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Ownership stays visible")
+            }
+            Span() {
+              Text("Shared borrows, ")
+              Code() {
+                Text("mut self")
+              }
+              Text(", lifetimes, and slices are documented. A class with a non-copyable field is not copied just because it is a class.")
+            }
+          }
+          ListItem() {
+            Strong() {
+              Text("Libraries and UI")
+            }
+            Span() {
+              Text("The standard library covers files, HTTP, JSON, and related modules on the backends that implement them. MocidaUI describes interfaces in ")
+              Code() {
+                Text(".mui")
+              }
+              Text(" or a ")
+              Code() {
+                Text("view")
+              }
+              Text(" document.")
+            }
+          }
+        }
+        Paragraph() {
+          Text("Native output rejects floating point, general filesystem and network libraries, and other features outside its subset. Classes need the Rust transpiler. Read ")
+          Link(href: "./docs/backends/") {
+            Text("the backend guide")
+          }
+          Text(" before you pick a path. The compile-time chart above measures build time, not runtime speed.")
+        }
+      }
+      Section(class: "shell band", id: "examples", aria_hlabelledby: "examples-title") {
+        VStack(class: "band-copy") {
+          Title(id: "examples-title") {
+            Text("Docs")
+          }
+          Paragraph() {
+            Text("Start with install and the language guide. The reference pages list CLI commands and standard-library functions by module.")
+          }
+          Link(class: "text-link", href: "./docs/") {
+            Text("Open documentation ↗")
+          }
+        }
+        Navigation(class: "guide-links", aria_hlabel: "Documentation") {
+          Link(href: "./docs/language/") {
+            Span(class: "guide-tag") {
+              Text("Language")
+            }
+            Strong() {
+              Text("Functions, bindings, collections")
+            }
+            Span(class: "guide-arrow", aria_hhidden: "true") {
+              Text("↗")
+            }
+          }
+          Link(href: "./docs/ownership/") {
+            Span(class: "guide-tag") {
+              Text("Ownership")
+            }
+            Strong() {
+              Text("Local borrows and last use")
+            }
+            Span(class: "guide-arrow", aria_hhidden: "true") {
+              Text("↗")
+            }
+          }
+          Link(href: "./docs/cli-reference/") {
+            Span(class: "guide-tag") {
+              Text("CLI")
+            }
+            Strong() {
+              Text("Commands and flags")
+            }
+            Span(class: "guide-arrow", aria_hhidden: "true") {
+              Text("↗")
+            }
+          }
+          Link(href: "./docs/stdlib-reference/") {
+            Span(class: "guide-tag") {
+              Text("Stdlib")
+            }
+            Strong() {
+              Text("Functions by module")
+            }
+            Span(class: "guide-arrow", aria_hhidden: "true") {
+              Text("↗")
+            }
+          }
+          Link(href: "./docs/mocidaui/") {
+            Span(class: "guide-tag") {
+              Text("MocidaUI")
+            }
+            Strong() {
+              Text("Declarative UI documents")
+            }
+            Span(class: "guide-arrow", aria_hhidden: "true") {
+              Text("↗")
+            }
+          }
+          Link(href: "./docs/contracts/") {
+            Span(class: "guide-tag") {
+              Text("Contracts")
+            }
+            Strong() {
+              Text("Requires, ensures, verification")
+            }
+            Span(class: "guide-arrow", aria_hhidden: "true") {
+              Text("↗")
+            }
+          }
+        }
+      }
+      Section(class: "shell agent-section", aria_hlabelledby: "agents-title") {
+        VStack(class: "agent-strip") {
+          VStack() {
+            Title(id: "agents-title") {
+              Text("Agents")
+            }
+            Paragraph() {
+              Text("Install local skills for Mikasa syntax, Astra native builds, the toolchain, and MocidaUI. No API key is needed.")
+            }
+          }
+          VStack() {
+            VStack(class: "agent-command") {
+              Code(id: "agent-command") {
+                Text("node scripts/install-skills.mjs --agent codex")
+              }
+              Button(class: "copy-button", type: "button", data_hcopy: "\x23agent-command", hidden: "", aria_hlabel: "Copy the agent skills command") {
+                Text("Copy")
+              }
+            }
+            Paragraph() {
+              Link(class: "text-link", href: "./docs/agents/") {
+                Text("Install and configure skills ↗")
+              }
+            }
+          }
+        }
+      }
+      Paragraph(id: "copy-status", class: "sr-only", role: "status")
+    }
+    Footer(class: "site-footer") {
+      HStack(class: "shell footer-inner") {
+        Link(class: "brand", href: "./") {
+          Image(src: "./assets/mikasa-bird.png", width: "32", height: "32", alt: "")
+          Text("Mikasa")
+        }
+        Paragraph() {
+          Text("Built by Liy and the Mikasa Authors.")
+        }
+        Navigation(aria_hlabel: "Footer") {
+          Link(href: "./docs/") {
+            Text("Docs")
+          }
+          Link(href: "./docs/cli-reference/") {
+            Text("CLI")
+          }
+          Link(href: "./docs/pt-br/", lang: "pt-BR", hreflang: "pt-BR") {
+            Text("Português")
+          }
+          Link(href: "https://github.com/liy77/mikasa/releases") {
+            Text("Releases")
+          }
+          Link(href: "https://github.com/liy77/mikasa") {
+            Text("GitHub")
+          }
+        }
+      }
+    }
+  }
+}
