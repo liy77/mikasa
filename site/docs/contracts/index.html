@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="description" content="Make input assumptions, state changes and safety checks visible in the code.">
   <title>Contracts, invariants and verification | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/contracts/">
@@ -20,38 +20,61 @@
     <div class="shell header-inner">
       <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a href="../../docs/">Docs</a>
-        <a href="../../#examples">Examples</a>
-        <a href="../../docs/agents/">AI agents</a>
+        <a href="/mikasa/docs/">Docs</a>
+        <a href="/mikasa/docs/whats-new/">What’s new</a>
+        <a href="/mikasa/docs/benchmarks/">Benchmarks</a>
+        <a href="/mikasa/docs/agents/">AI agents</a>
       </nav>
-      <div class="header-tools"><a lang="pt-BR" hreflang="pt-BR" href="../../docs/pt-br/contracts/">Português</a>
+      <div class="header-tools"><a lang="pt-BR" hreflang="pt-BR" href="../pt-br/contracts/">Português</a>
         <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
-        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub ↗</a>
       </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
     <aside class="docs-sidebar">
       <p class="docs-nav-label">Documentation</p>
-      <nav aria-label="Documentation">
-          <a data-reference-nav href="/mikasa/docs/whats-new/">What’s new</a>
-          <a data-reference-nav href="/mikasa/docs/cli-reference/">CLI reference</a>
-          <a data-reference-nav href="/mikasa/docs/stdlib-reference/">Standard library API</a>
-          <a href="../../docs/classes/">Classes</a>
-          <a href="../../docs/">Overview</a>
-          <a href="../../docs/install/">Install &amp; quickstart</a>
-          <a href="../../docs/language/">Language</a>
-          <a href="../../docs/advanced/">Advanced features</a>
-          <a href="../../docs/backends/">Backends</a>
-          <a href="../../docs/benchmarks/">Benchmarks</a>
-          <a href="../../docs/tooling/">Developer tools</a>
-          <a href="../../docs/libraries/">Libraries</a>
-          <a href="../../docs/interop/">Rust &amp; Cargo</a>
-          <a href="../../docs/contracts/" aria-current="page">Contracts &amp; verification</a>
-          <a href="../../docs/mocidaui/">MocidaUI</a>
-          <a href="../../docs/agents/">AI agents</a>
-          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
-      </nav>
+<nav aria-label="Documentation">
+<p class="docs-group">Start</p>
+<a href="/mikasa/docs/">Overview</a>
+<a data-reference-nav href="/mikasa/docs/whats-new/">What’s new</a>
+<a href="/mikasa/docs/install/">Install & quickstart</a>
+<p class="docs-group">Language</p>
+<a href="/mikasa/docs/language/">Language</a>
+<a href="/mikasa/docs/classes/">Classes</a>
+<a data-reference-nav href="/mikasa/docs/generics/">Generics</a>
+<a data-reference-nav href="/mikasa/docs/collections/">Collections</a>
+<a data-reference-nav href="/mikasa/docs/ownership/">Ownership</a>
+<a data-reference-nav href="/mikasa/docs/lifetimes/">Lifetimes</a>
+<a data-reference-nav href="/mikasa/docs/slices/">Slices</a>
+<a data-reference-nav href="/mikasa/docs/result/">Result</a>
+<a href="/mikasa/docs/advanced/">Advanced features</a>
+<a data-reference-nav href="/mikasa/docs/capabilities/">Capabilities</a>
+<a aria-current="page" href="/mikasa/docs/contracts/">Contracts & verification</a>
+<a data-reference-nav href="/mikasa/docs/checked/">Checked programs</a>
+<p class="docs-group">Runtime</p>
+<a href="/mikasa/docs/backends/">Backends</a>
+<a data-reference-nav href="/mikasa/docs/safety/">Backend safety</a>
+<a data-reference-nav href="/mikasa/docs/jit/">JIT</a>
+<a href="/mikasa/docs/libraries/">Libraries</a>
+<a data-reference-nav href="/mikasa/docs/stdlib-reference/">Standard library API</a>
+<a data-reference-nav href="/mikasa/docs/stdlib-guide/">Data, files, and HTTP</a>
+<a data-reference-nav href="/mikasa/docs/files/">Files</a>
+<a data-reference-nav href="/mikasa/docs/pqc/">Post-quantum keys</a>
+<a href="/mikasa/docs/interop/">Rust & Cargo</a>
+<a data-reference-nav href="/mikasa/docs/c-interop/">C and C++</a>
+<a href="/mikasa/docs/mocidaui/">MocidaUI</a>
+<p class="docs-group">Tools</p>
+<a data-reference-nav href="/mikasa/docs/cli-reference/">CLI reference</a>
+<a data-reference-nav href="/mikasa/docs/project/">Project commands</a>
+<a href="/mikasa/docs/tooling/">Developer tools</a>
+<a data-reference-nav href="/mikasa/docs/borrows/">Borrow diagnostics</a>
+<a data-reference-nav href="/mikasa/docs/proofs/">Proofs</a>
+<a data-reference-nav href="/mikasa/docs/native-size/">Native size</a>
+<a href="/mikasa/docs/benchmarks/">Benchmarks</a>
+<a href="/mikasa/docs/agents/">AI agents</a>
+<a data-reference-nav href="/mikasa/docs/architecture/">Architecture</a>
+</nav>
     </aside>
     <article class="prose">
 <p class="eyebrow">Language guide</p>
@@ -206,12 +229,16 @@ astra run checked.ast</code></pre>
 <p><a href="../agents/#agent-workflow">Scoped inspection workflow for agents</a>.</p>
 <h2 id="references">Reference documentation</h2>
 <ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/contracts.md">Function contract syntax</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/old-field-contracts.md">Mutable field snapshots</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/type-invariants.md">Type invariant syntax</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/mikasa-verify.md">Static verifier limits</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/mui.md">MocidaUI host and runtime</a></li></ul>
-</article>
+      <nav class="docs-pager" aria-label="Adjacent pages">
+      <a href="/mikasa/docs/capabilities/">Previous: Capabilities</a>
+      <a href="/mikasa/docs/checked/">Next: Checked programs</a>
+      </nav>
+    </article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">
-      <a class="brand" href="../../">Mikasa</a>
-      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="32" height="32" alt="">Mikasa</a>
+      <nav aria-label="Footer"><a href="/mikasa/docs/">Documentation</a><a href="/mikasa/docs/cli-reference/">CLI</a><a href="https://github.com/liy77/mikasa/releases">Releases</a><a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
     </div>
   </footer>
 </body>

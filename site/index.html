@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f8f5ef">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#090909">
   <meta name="description" content="Mikasa is a programming language with concise syntax, a Rust transpiler, the Astra VM, and a direct native compiler for a supported subset.">
   <meta property="og:title" content="Mikasa · Small syntax. Three backends.">
-  <meta property="og:description" content="Meet Mikasa and choose how to run it: transpile to Rust, interpret with Astra, or compile directly to machine code.">
+  <meta property="og:description" content="Write Mikasa, then run it in the Astra VM, transpile it to Rust, or compile the supported subset to machine code.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://liy77.github.io/mikasa/">
   <meta property="og:image" content="https://liy77.github.io/mikasa/assets/mikasa-bird.png">
@@ -26,14 +26,13 @@
       <nav class="main-nav" aria-label="Main navigation">
         <a href="./docs/">Docs</a>
         <a href="./docs/whats-new/">What’s new</a>
-        <a href="./docs/benchmarks/">Benchmarks</a>
-        <a href="#examples">Examples</a>
+        <a href="#benchmarks">Benchmarks</a>
         <a href="./docs/agents/">AI agents</a>
         <a href="./docs/pt-br/" lang="pt-BR" hreflang="pt-BR">Português</a>
       </nav>
       <div class="header-tools">
         <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
-        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub ↗</a>
       </div>
     </div>
   </header>
@@ -41,30 +40,43 @@
   <main id="main-content" tabindex="-1">
     <section class="shell hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="scarlet-dash" aria-hidden="true"></span> The Mikasa programming language</p>
-        <h1 id="hero-title">Small syntax.<br><span>Three backends.</span></h1>
-        <p class="hero-lead">Write concise, Rust-inspired code. Transpile it to Rust, run it in the Astra VM, or compile the supported subset directly to machine code.</p>
-        <div class="hero-actions">
-          <a class="button button-primary" href="./docs/install/#curl">Install via curl <span aria-hidden="true">→</span></a>
-          <a class="button button-secondary" href="./docs/install/#agent">Install with an agent</a>
+        <p class="wordmark">Mikasa</p>
+        <h1 id="hero-title">A <span class="stamp">small syntax</span> language with <span class="stamp">three backends</span>. Capability contracts, checked arithmetic, and a native compiler for the supported subset.</h1>
+        <p class="hero-lead">Write <code>.mika</code>. Run it with Astra, transpile it to Rust, or emit a standalone executable. The docs cover the language, the CLI, and the standard library.</p>
+        <div class="install-panel">
+          <div class="install-tabs">
+            <input id="install-agent" name="install-mode" type="radio" checked>
+            <label for="install-agent">Agent</label>
+            <input id="install-terminal" name="install-mode" type="radio">
+            <label for="install-terminal">Terminal</label>
+          </div>
+          <div class="install-pane" data-pane="agent">
+            <div class="install-command">
+              <blockquote id="home-agent-prompt">Install Mikasa using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Read the official Mikasa skills in https://github.com/liy77/mikasa/tree/main/skills and add them to this project.</blockquote>
+              <button class="copy-button" type="button" data-copy="#home-agent-prompt" hidden>Copy</button>
+            </div>
+          </div>
+          <div class="install-pane" data-pane="terminal">
+            <div class="install-command">
+              <code id="home-install-commands">curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh &amp;&amp; \
+  bash install-mikasa.sh</code>
+              <button class="copy-button" type="button" data-copy="#home-install-commands" hidden>Copy</button>
+            </div>
+          </div>
         </div>
-        <a class="hero-benchmark" href="#benchmarks">
-          <strong>4.18 ms</strong>
-          <span>Median compile · 512 functions · Linux x86-64</span>
-          <span class="benchmark-arrow" aria-hidden="true">↓</span>
-        </a>
-        <p class="hero-note"><code>.mika</code> source <span aria-hidden="true">/</span> <code>.ast</code> for the Astra VM</p>
+        <div class="hero-actions">
+          <a href="./docs/install/">Install guide ↗</a>
+          <a href="./docs/">Read the docs ↗</a>
+          <a href="https://github.com/liy77/mikasa">GitHub ↗</a>
+        </div>
+        <p class="hero-note">Astra can run plain Mikasa without Cargo. Native builds cover Linux and Windows x86-64 for the supported subset.</p>
       </div>
 
       <figure class="sample">
-        <div class="sample-mast" aria-hidden="true">
-          <span class="sample-index">Fig. 01 <span>―</span> An answer in Mikasa</span>
-          <img src="./assets/mikasa-bird.png" width="124" height="124" alt="">
-        </div>
         <div class="console">
           <div class="console-top">
             <span class="file-label"><span class="file-dot" aria-hidden="true"></span> main.mika</span>
-            <button class="copy-button" type="button" data-copy="#sample-source" hidden>Copy code</button>
+            <button class="copy-button" type="button" data-copy="#sample-source" hidden>Copy</button>
           </div>
           <pre class="sample-code"><code id="sample-source"><span class="tok-attr">#[needs()]</span>
 <span class="tok-kw">func</span> <span class="tok-type">int</span> <span class="tok-name">answer</span>() {
@@ -84,15 +96,14 @@
       </figure>
     </section>
 
-    <section class="shell panel-section benchmark-preview" id="benchmarks" aria-labelledby="bench-title">
-      <div class="benchmark-copy">
-        <p class="eyebrow section-number">01 / Benchmarks</p>
-        <h2 id="bench-title">From source to executable.</h2>
+    <section class="shell band" id="benchmarks" aria-labelledby="bench-title">
+      <div class="band-copy">
+        <h2 id="bench-title">Compile time</h2>
         <p>Median time to compile a 512-function program into an executable, with arithmetic checks enabled. Measured on Linux x86-64 with an AMD EPYC 9V45. This is compile time, not runtime.</p>
-        <a class="text-link" href="./docs/benchmarks/#checked">See full results and methodology <span class="benchmark-arrow" aria-hidden="true">→</span></a>
+        <a class="text-link" href="./docs/benchmarks/#checked">Full results ↗</a>
       </div>
       <figure class="benchmark-figure" data-benchmark-motion>
-        <figcaption>Compile time <span>Median, lower is better</span></figcaption>
+        <figcaption>Median, lower is better <span>0–80 ms</span></figcaption>
         <ul class="benchmark-rows" role="list">
           <li class="benchmark-astra" style="--build-ms: 4.18"><span>Astra native</span><strong>4.18 ms</strong><span class="benchmark-track" aria-hidden="true"></span></li>
           <li class="benchmark-c" style="--build-ms: 57.44"><span>Checked C23</span><strong>57.44 ms</strong><span class="benchmark-track" aria-hidden="true"></span></li>
@@ -102,88 +113,86 @@
       </figure>
     </section>
 
-    <section class="shell panel-section" aria-labelledby="paths-title">
-      <div class="section-heading">
-        <p class="eyebrow section-number">02 / Toolchain</p>
-        <div>
-          <h2 id="paths-title">Choose how it runs.</h2>
-          <p>Same language, different tradeoffs. Start in the VM or use the Rust path when you need Rust libraries.</p>
-        </div>
+    <section class="shell band" aria-labelledby="paths-title">
+      <div class="band-copy">
+        <h2 id="paths-title">Backends</h2>
+        <p>The same source can take three routes. Start in the VM. Use Rust when you need Cargo libraries. Use native output when the subset is enough.</p>
+        <a class="text-link" href="./docs/backends/">Compare backends ↗</a>
       </div>
       <ol class="backend-list">
         <li>
           <span class="row-index" aria-hidden="true">01</span>
           <div class="backend-title"><h3>Rust transpiler</h3><span class="mode">mikasa</span></div>
-          <p>Generate Rust and run through Cargo. Use this path for the broadest language and library coverage.</p>
+          <p>Generate Rust and run through Cargo. Broadest language and library coverage.</p>
           <code>mikasa run main.mika</code>
         </li>
         <li>
           <span class="row-index" aria-hidden="true">02</span>
           <div class="backend-title"><h3>Astra VM</h3><span class="mode">interpreted</span></div>
-          <p>Run Mikasa directly or bundle a program as an <code>.ast</code> artifact for the VM.</p>
+          <p>Run Mikasa directly, or bundle a program as an <code>.ast</code> artifact.</p>
           <code>astra run main.mika</code>
         </li>
         <li>
           <span class="row-index" aria-hidden="true">03</span>
           <div class="backend-title"><h3>Astra native</h3><span class="mode">ahead of time</span></div>
-          <p>Emit standalone Linux or Windows x86-64 executables for the supported subset, without invoking Cargo.</p>
+          <p>Emit a standalone Linux or Windows x86-64 executable for the supported subset.</p>
           <code>astra build main.mika --native</code>
         </li>
       </ol>
-      <a class="text-link" href="./docs/backends/">Compare backend capabilities <span aria-hidden="true">→</span></a>
     </section>
 
-    <section class="shell panel-section" id="examples" aria-labelledby="examples-title">
-      <div class="section-heading">
-        <p class="eyebrow section-number">03 / Field guide</p>
-        <div>
-          <h2 id="examples-title">Learn by building.</h2>
-          <p>Start with the language, then reach for Cargo libraries, VM utilities, or the editor tools your project needs.</p>
-        </div>
+    <section class="shell band" aria-labelledby="needs-title">
+      <div class="band-copy">
+        <h2 id="needs-title">Capabilities</h2>
+        <p><code>#[needs(...)]</code> lists the host effects a function may use. An empty list allows no recognized effects. This is a compile-time contract, not an operating-system sandbox.</p>
+        <a class="text-link" href="./docs/capabilities/">Capability contracts ↗</a>
       </div>
-      <nav class="guide-links" aria-label="Learn by building">
-        <a href="./docs/language/">
-          <span class="guide-tag">Language</span>
-          <strong>Get fluent in Mikasa</strong>
-          <span>Functions, bindings, capabilities, and compile-time expressions.</span>
-          <span class="guide-arrow" aria-hidden="true">→</span>
-        </a>
-        <a href="./docs/classes/">
-          <span class="guide-tag">Classes</span>
-          <strong>Model data and behavior</strong>
-          <span>Constructors, methods, and generic classes through the Rust transpiler.</span>
-          <span class="guide-arrow" aria-hidden="true">→</span>
-        </a>
-        <a href="./docs/interop/">
-          <span class="guide-tag">Rust &amp; Wasm</span>
-          <strong>Bring a Rust library</strong>
-          <span>See how the transpiler and Astra VM take different paths to Rust code.</span>
-          <span class="guide-arrow" aria-hidden="true">→</span>
-        </a>
-        <a href="./docs/libraries/">
-          <span class="guide-tag">Libraries</span>
-          <strong>Script with the VM</strong>
-          <span>Work with text, files, and JSON using the bundled utility modules.</span>
-          <span class="guide-arrow" aria-hidden="true">→</span>
-        </a>
+      <pre class="feature-code"><code><span class="tok-attr">#[needs()]</span>
+<span class="tok-kw">func</span> <span class="tok-type">int</span> <span class="tok-name">next</span>(n: <span class="tok-type">int</span>) { <span class="tok-kw">return</span> n + <span class="tok-num">1</span> }
+
+<span class="tok-attr">#[needs(io)]</span>
+<span class="tok-kw">func</span> <span class="tok-name">main</span>() { <span class="tok-name">println</span>(<span class="tok-name">next</span>(<span class="tok-num">41</span>)) }</code></pre>
+    </section>
+
+    <section class="shell band" aria-labelledby="range-title">
+      <div class="band-copy">
+        <h2 id="range-title">Checked ranges</h2>
+        <p>A native function can return a value only after a branch proves it sits inside an inclusive range. Unknown input is never silently cast.</p>
+        <a class="text-link" href="./docs/whats-new/">What’s new ↗</a>
+      </div>
+      <pre class="feature-code"><code><span class="tok-kw">func</span> <span class="tok-name">IntRange</span>&lt;<span class="tok-num">1</span>,<span class="tok-num">12</span>&gt; <span class="tok-name">month_or_january</span>(n: <span class="tok-type">int</span>) {
+    <span class="tok-kw">if</span> <span class="tok-num">1</span> &lt;= n &amp;&amp; n &lt;= <span class="tok-num">12</span> { <span class="tok-kw">return</span> n } <span class="tok-kw">else</span> { <span class="tok-kw">return</span> <span class="tok-num">1</span> }
+}</code></pre>
+    </section>
+
+    <section class="shell band" id="examples" aria-labelledby="examples-title">
+      <div class="band-copy">
+        <h2 id="examples-title">Docs</h2>
+        <p>Start with install and the language guide. The reference pages list CLI commands and standard-library functions by module.</p>
+        <a class="text-link" href="./docs/">Open documentation ↗</a>
+      </div>
+      <nav class="guide-links" aria-label="Documentation">
+        <a href="./docs/language/"><span class="guide-tag">Language</span><strong>Functions, bindings, collections</strong><span class="guide-arrow" aria-hidden="true">↗</span></a>
+        <a href="./docs/ownership/"><span class="guide-tag">Ownership</span><strong>Local borrows and last use</strong><span class="guide-arrow" aria-hidden="true">↗</span></a>
+        <a href="./docs/cli-reference/"><span class="guide-tag">CLI</span><strong>Commands and flags</strong><span class="guide-arrow" aria-hidden="true">↗</span></a>
+        <a href="./docs/stdlib-reference/"><span class="guide-tag">Stdlib</span><strong>Functions by module</strong><span class="guide-arrow" aria-hidden="true">↗</span></a>
+        <a href="./docs/mocidaui/"><span class="guide-tag">MocidaUI</span><strong>Declarative UI documents</strong><span class="guide-arrow" aria-hidden="true">↗</span></a>
+        <a href="./docs/contracts/"><span class="guide-tag">Contracts</span><strong>Requires, ensures, verification</strong><span class="guide-arrow" aria-hidden="true">↗</span></a>
       </nav>
-      <a class="text-link" href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">Browse runnable examples on GitHub <span aria-hidden="true">↗</span></a>
     </section>
 
     <section class="shell agent-section" aria-labelledby="agents-title">
       <div class="agent-strip">
         <div>
-          <p class="eyebrow">04 / Agent skills</p>
-          <h2 id="agents-title">Teach your coding agent Mikasa.</h2>
+          <h2 id="agents-title">Agents</h2>
           <p>Install local skills for Mikasa syntax, Astra native builds, the toolchain, and MocidaUI. No API key is needed.</p>
         </div>
-        <div class="agent-action">
-          <p class="agent-context">From the cloned repository</p>
+        <div>
           <div class="agent-command">
             <code id="agent-command">node scripts/install-skills.mjs --agent codex</code>
             <button class="copy-button" type="button" data-copy="#agent-command" hidden aria-label="Copy the agent skills command">Copy</button>
           </div>
-          <a href="./docs/agents/">Install and configure skills <span aria-hidden="true">→</span></a>
+          <p><a class="text-link" href="./docs/agents/">Install and configure skills ↗</a></p>
         </div>
       </div>
     </section>
@@ -196,6 +205,7 @@
       <p>Built by Liy and the Mikasa Authors.</p>
       <nav aria-label="Footer">
         <a href="./docs/">Docs</a>
+        <a href="./docs/cli-reference/">CLI</a>
         <a href="./docs/pt-br/" lang="pt-BR" hreflang="pt-BR">Português</a>
         <a href="https://github.com/liy77/mikasa/releases">Releases</a>
         <a href="https://github.com/liy77/mikasa">GitHub</a>

@@ -1,7 +1,10 @@
 .prose .breadcrumbs {
-  margin: 0 0 1.5rem;
+  margin: 0 0 1.2rem;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .breadcrumbs ol {
@@ -13,9 +16,7 @@
   padding: 0;
 }
 
-.breadcrumbs li {
-  margin: 0;
-}
+.breadcrumbs li { margin: 0; }
 
 .breadcrumbs li + li::before {
   content: "/";
@@ -26,39 +27,32 @@
 .docs-toc {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1rem;
-  margin: 1.25rem 0 2rem;
-  padding-block: 0.25rem;
+  gap: 0.15rem 1rem;
+  margin: 1.1rem 0 1.8rem;
+  padding-block: 0.35rem;
   border-block: 1px solid var(--line);
-  font-size: 0.9rem;
+  font-size: 0.86rem;
 }
 
 .docs-toc a {
   display: inline-flex;
   align-items: center;
-  min-block-size: 2.5rem;
+  min-block-size: 2.2rem;
 }
 
-.prose h2[id] {
-  scroll-margin-block-start: 1.5rem;
-}
+.prose h2[id] { scroll-margin-block-start: 5.5rem; }
+.prose dl dd { margin: 0.25rem 0 1rem; }
 
-.prose dl dd {
-  margin: 0.25rem 0 1rem;
-}
-
-/* Performance notebook. Values and column labels remain readable without bars. */
 .bench-chart {
-  padding: clamp(.8rem, 2.4vw, 1.65rem);
+  padding: 1rem 1.1rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: .75rem;
 }
 .prose .bench-chart > .eyebrow { margin: 0; color: var(--accent); }
 .prose .bar-table { table-layout: fixed; }
 .prose .bar-table :is(th,td) { background: transparent; vertical-align: middle; }
 .prose .bar-table td, .prose .results td { font-variant-numeric: tabular-nums; }
-.prose .bar-table td { font: 600 .95rem var(--mono); }
+.prose .bar-table td { font: 600 .9rem var(--mono); }
 .prose .bar-table tbody tr { background: transparent; }
 .prose :is(.bar-table,.results) caption {
   text-align: start; color: var(--ink); font-weight: 700; padding: .35rem 0 .65rem;
@@ -76,7 +70,22 @@
   font: 700 .8rem var(--mono);
   white-space: nowrap;
 }
-@media (max-width: 32rem) {
+.prose .contract-flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding-inline-start: 0;
+}
+.contract-flow > li {
+  position: relative;
+  min-inline-size: 0;
+  padding: 0.8rem 0.85rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  list-style-position: inside;
+}
+.prose .contract-flow > li + li { margin-block-start: 0; }
+@media (max-width: 47rem) {
+  .prose .contract-flow { grid-template-columns: minmax(0, 1fr); }
   .prose .bar-table :is(th,td), .prose .results :is(th,td) { padding-inline: .3rem; }
-  .prose .results small { display: block; }
 }

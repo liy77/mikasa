@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="description" content="Mikasa functions, bindings, configuration, effects and compile-time expressions.">
   <title>Language | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/language/">
@@ -20,38 +20,61 @@
     <div class="shell header-inner">
       <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a href="../../docs/">Docs</a>
-        <a href="../../#examples">Examples</a>
-        <a href="../../docs/agents/">AI agents</a>
+        <a href="/mikasa/docs/">Docs</a>
+        <a href="/mikasa/docs/whats-new/">What’s new</a>
+        <a href="/mikasa/docs/benchmarks/">Benchmarks</a>
+        <a href="/mikasa/docs/agents/">AI agents</a>
       </nav>
-      <div class="header-tools"><a lang="pt-BR" hreflang="pt-BR" href="../../docs/pt-br/language/">Português</a>
+      <div class="header-tools"><a lang="pt-BR" hreflang="pt-BR" href="../pt-br/language/">Português</a>
         <button class="theme-toggle" data-theme-toggle type="button" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path data-theme-glyph d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span data-theme-label>System</span></button>
-        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="github-link" href="https://github.com/liy77/mikasa">GitHub ↗</a>
       </div>
     </div>
   </header>
   <main class="shell docs-layout" id="main-content" tabindex="-1">
     <aside class="docs-sidebar">
       <p class="docs-nav-label">Documentation</p>
-      <nav aria-label="Documentation">
-          <a data-reference-nav href="/mikasa/docs/whats-new/">What’s new</a>
-          <a data-reference-nav href="/mikasa/docs/cli-reference/">CLI reference</a>
-          <a data-reference-nav href="/mikasa/docs/stdlib-reference/">Standard library API</a>
-          <a href="../../docs/classes/">Classes</a>
-          <a href="../../docs/">Overview</a>
-          <a href="../../docs/install/">Install &amp; quickstart</a>
-          <a href="../../docs/language/" aria-current="page">Language</a>
-          <a href="../../docs/advanced/">Advanced features</a>
-          <a href="../../docs/backends/">Backends</a>
-          <a href="../../docs/benchmarks/">Benchmarks</a>
-          <a href="../../docs/tooling/">Developer tools</a>
-          <a href="../../docs/libraries/">Libraries</a>
-          <a href="../../docs/interop/">Rust &amp; Cargo</a>
-          <a href="../../docs/contracts/">Contracts &amp; verification</a>
-          <a href="../../docs/mocidaui/">MocidaUI</a>
-          <a href="../../docs/agents/">AI agents</a>
-          <a href="../../docs/pt-br/" lang="pt-BR">Início rápido (PT-BR)</a>
-      </nav>
+<nav aria-label="Documentation">
+<p class="docs-group">Start</p>
+<a href="/mikasa/docs/">Overview</a>
+<a data-reference-nav href="/mikasa/docs/whats-new/">What’s new</a>
+<a href="/mikasa/docs/install/">Install & quickstart</a>
+<p class="docs-group">Language</p>
+<a aria-current="page" href="/mikasa/docs/language/">Language</a>
+<a href="/mikasa/docs/classes/">Classes</a>
+<a data-reference-nav href="/mikasa/docs/generics/">Generics</a>
+<a data-reference-nav href="/mikasa/docs/collections/">Collections</a>
+<a data-reference-nav href="/mikasa/docs/ownership/">Ownership</a>
+<a data-reference-nav href="/mikasa/docs/lifetimes/">Lifetimes</a>
+<a data-reference-nav href="/mikasa/docs/slices/">Slices</a>
+<a data-reference-nav href="/mikasa/docs/result/">Result</a>
+<a href="/mikasa/docs/advanced/">Advanced features</a>
+<a data-reference-nav href="/mikasa/docs/capabilities/">Capabilities</a>
+<a href="/mikasa/docs/contracts/">Contracts & verification</a>
+<a data-reference-nav href="/mikasa/docs/checked/">Checked programs</a>
+<p class="docs-group">Runtime</p>
+<a href="/mikasa/docs/backends/">Backends</a>
+<a data-reference-nav href="/mikasa/docs/safety/">Backend safety</a>
+<a data-reference-nav href="/mikasa/docs/jit/">JIT</a>
+<a href="/mikasa/docs/libraries/">Libraries</a>
+<a data-reference-nav href="/mikasa/docs/stdlib-reference/">Standard library API</a>
+<a data-reference-nav href="/mikasa/docs/stdlib-guide/">Data, files, and HTTP</a>
+<a data-reference-nav href="/mikasa/docs/files/">Files</a>
+<a data-reference-nav href="/mikasa/docs/pqc/">Post-quantum keys</a>
+<a href="/mikasa/docs/interop/">Rust & Cargo</a>
+<a data-reference-nav href="/mikasa/docs/c-interop/">C and C++</a>
+<a href="/mikasa/docs/mocidaui/">MocidaUI</a>
+<p class="docs-group">Tools</p>
+<a data-reference-nav href="/mikasa/docs/cli-reference/">CLI reference</a>
+<a data-reference-nav href="/mikasa/docs/project/">Project commands</a>
+<a href="/mikasa/docs/tooling/">Developer tools</a>
+<a data-reference-nav href="/mikasa/docs/borrows/">Borrow diagnostics</a>
+<a data-reference-nav href="/mikasa/docs/proofs/">Proofs</a>
+<a data-reference-nav href="/mikasa/docs/native-size/">Native size</a>
+<a href="/mikasa/docs/benchmarks/">Benchmarks</a>
+<a href="/mikasa/docs/agents/">AI agents</a>
+<a data-reference-nav href="/mikasa/docs/architecture/">Architecture</a>
+</nav>
     </aside>
     <article class="prose">
       <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -64,7 +87,7 @@
       <p class="eyebrow">Language</p>
       <h1 id="language">Mikasa language guide</h1>
       <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#records">Records and enums</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
       <h2 id="functions">Functions, bindings, and ranges</h2>
       <pre><code data-lang="mikasa">func int sum_to(n: int) {
     mut total = 0
@@ -99,7 +122,27 @@ for i in 0..3 {
 }
 println(total)</code></pre>
       <p>This prints <code>13</code>: the loop visits positions 0, 1 and 2, but only 5 and 8 pass the condition. Add an <code>else</code> block when the other branch should do something. Use <code>while condition</code> when the number of iterations depends on a condition, or <code>loop</code> with <code>break</code> to exit from inside. <code>continue</code> skips to the next iteration. To repeat a fixed number of times without an index, write <code>repeat 3 { println("again") }</code>, with a space after <code>repeat</code>.</p>
-      <p>Next: see the <a href="../advanced/">advanced language guide</a> for <code>defer</code> and other features.</p>
+      <p>Next: see the <a href="../advanced/">advanced language guide</a> for <code>defer</code> and other features. For typed vectors beyond this loop, see <a href="../collections/">collections</a>.</p>
+      <h2 id="records">Records and enums</h2>
+      <p>Checked Astra code can use non-generic records and enums. Variants are nullary or carry one <code>int</code> or <code>bool</code>. Match every variant. These values can be passed, copied, read, and matched. They cannot be returned, mutated, or borrowed in the checked subset. Classes are a separate Rust-backend feature.</p>
+      <pre><code data-lang="mikasa">struct Scene { id: int, visible: bool }
+enum Event { Spawn(int), Sleep }
+
+func int score(scene: Scene, event: Event) {
+    if scene.visible {
+        return match event {
+            Event::Spawn(n) =&gt; scene.id + n,
+            Event::Sleep =&gt; 0
+        }
+    }
+    return 0
+}
+
+func main() {
+    scene = Scene { id: 37, visible: true }
+    println(score(scene, Event::Spawn(5)))
+}</code></pre>
+      <p>This prints <code>42</code>. See <a href="../checked/">checked programs</a> for the surrounding rules, and <a href="../classes/">classes</a> when the Rust transpiler is the target.</p>
       <h2 id="config">Select source with <code>#[config(...)]</code></h2>
       <pre><code data-lang="mikasa">#[config(windows)]
 func string platform() { return "Windows" }
@@ -125,12 +168,16 @@ func main() { println(next(41)) }</code></pre>
       <p>All three backends use the same bounded evaluator for scalar expressions over checked integers, booleans, and plain UTF-8 strings. It runs after configuration selection and before capability checking. It cannot call user functions, read files, or invoke Cargo. An unsupported expression, overflow, or invalid operation fails before execution. It is not a general metaprogramming interpreter.</p>
       <p><a href="https://github.com/liy77/mikasa/tree/main/examples/mikasa">Browse language examples on GitHub</a>.</p>
     <p><a href="../contracts/">Contracts &amp; verification</a>: See the examples, supported backends, and limitations.</p>
-</article>
+      <nav class="docs-pager" aria-label="Adjacent pages">
+      <a href="/mikasa/docs/install/">Previous: Install & quickstart</a>
+      <a href="/mikasa/docs/classes/">Next: Classes</a>
+      </nav>
+    </article>
   </main>
   <footer class="site-footer">
     <div class="shell footer-inner">
-      <a class="brand" href="../../">Mikasa</a>
-      <nav aria-label="Footer"><a href="../../docs/">Documentation</a> · <a href="https://github.com/liy77/mikasa/releases">Releases</a> · <a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
+      <a class="brand" href="../../"><img src="../../assets/mikasa-bird.png" width="32" height="32" alt="">Mikasa</a>
+      <nav aria-label="Footer"><a href="/mikasa/docs/">Documentation</a><a href="/mikasa/docs/cli-reference/">CLI</a><a href="https://github.com/liy77/mikasa/releases">Releases</a><a href="https://github.com/liy77/mikasa/issues">Issues</a></nav>
     </div>
   </footer>
 </body>
