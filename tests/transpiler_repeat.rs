@@ -173,20 +173,48 @@ fn repeat_preserves_effect_checks_in_the_count_and_body() {
 fn boolean_is_not_an_integer_count() {
     let p = Project::new();
     p.source("func main() { repeat true { println(1) } }");
-    let vm = p.mikasa(&["vm", "run", "main.mika"]);
-    assert!(!vm.status.success(), "{vm:?}");
-    assert!(String::from_utf8_lossy(&vm.stderr).contains("int ranges"));
-    let native = p.mikasa(&[
-        "vm",
-        "build",
-        "main.mika",
-        "--native",
-        "--target",
-        "linux-x86_64",
-    ]);
-    assert!(!native.status.success(), "{native:?}");
-    assert!(String::from_utf8_lossy(&native.stderr).contains("range end"));
-    let rust = p.rust();
-    assert!(!rust.status.success(), "{rust:?}");
-    assert!(String::from_utf8_lossy(&rust.stderr).contains("bool"));
+
+    let reject = |backend: &str, output: Output, diagnostic: &str| {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "{backend} accepted a boolean count: {output:?}"
+        );
+        assert!(
+            stderr.contains(diagnostic),
+            "{backend} should report {diagnostic:?}, got: {stderr}"
+        );
+    };
+
+    reject(
+        "VM",
+        p.mikasa(&["vm", "run", "main.mika"]),
+        "integer endpoints required in a for range",
+    );
+
+    for (target, output) in [
+        ("linux-x86_64", "invalid-application"),
+        ("windows-x86_64", "invalid-application.exe"),
+    ] {
+        reject(
+            target,
+            p.mikasa(&[
+                "vm",
+                "build",
+                "main.mika",
+                "--native",
+                "--target",
+                target,
+                "-o",
+                output,
+            ]),
+            "range end requires Int, got Bool",
+        );
+        assert!(
+            !p.0.join(output).exists(),
+            "{target} wrote an executable for an invalid repeat count"
+        );
+    }
+
+    reject("Rust transpiler", p.rust(), "found `bool`");
 }
