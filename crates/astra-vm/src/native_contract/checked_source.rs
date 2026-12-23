@@ -1,0 +1,1784 @@
+//! Lower source forms the scalar native checker does not execute directly.
+//!
+//! Contracts, invariants, `defer`, `guard`, `auto`, named tests, and
+//! `Option<int|bool>` become ordinary checked statements before emission.
+//! A failed runtime check traps. The pass does not add host libraries,
+//! threads, traits, or `unsafe`.
+
+use super::{error, Check};
+use mikasa_syntax::{
+    ast::Span,
+    contracts::{Clause, ClauseKind},
+    expr::{AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, Type, UnOp},
+    invariants::{Scalar as InvScalar, Spec},
+    program::{Field, Item, Param, Program},
+};
+use std::collections::{HashMap, HashSet};
+
+const OPTION_INT: &str = "__AstraOptionInt";
+const OPTION_BOOL: &str = "__AstraOptionBool";
+
+pub(super) fn prepare_early(program: &mut Program, jit: bool) -> Check<()> {
+    program
+        .items
+        .retain(|item| !matches!(item, Item::Test { .. }));
+    infer_auto(program)?;
+    lower_invariants(program, jit)?;
+    lower_contracts(program, jit)?;
+    rewrite_options(program)?;
+    lower_defer_and_guard(program, false)?;
+    Ok(())
+}
+
+pub(super) fn prepare_late(program: &mut Program) -> Check<()> {
+    lower_defer_and_guard(program, true)
+}
+
+fn infer_auto(program: &mut Program) -> Check<()> {
+    let mut returns = HashMap::new();
+    for item in &program.items {
+        if let Item::Function {
+            name, return_type, ..
+        } = item
+        {
+            if !is_auto(return_type.as_ref()) {
+                if let Some(ty) = return_type.clone() {
+                    returns.insert(name.clone(), ty);
+                }
+            }
+        }
+    }
+    for _ in 0..8 {
+        let mut changed = false;
+        for item in &mut program.items {
+            let Item::Function {
+                name,
+                params,
+                return_type,
+                body,
+                span,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let mut env = HashMap::new();
+            for param in params.iter_mut() {
+                if is_auto(param.ty.as_ref()) {
+                    return Err(error(
+                        param.span,
+                        format!(
+                            "native auto parameter `{}` needs a concrete type at the call boundary",
+                            param.name
+                        ),
+                    ));
+                }
+                if let Some(ty) = &param.ty {
+                    env.insert(param.name.clone(), ty.clone());
+                }
+            }
+            infer_block(body, &mut env, &returns)?;
+            if is_auto(return_type.as_ref()) || return_type.is_none() && name != "main" {
+                if let Some(ty) = infer_return(body, &env, &returns) {
+                    *return_type = Some(ty.clone());
+                    returns.insert(name.clone(), ty);
+                    changed = true;
+                } else if is_auto(return_type.as_ref()) {
+                    return Err(error(
+                        *span,
+                        format!("cannot infer auto return of `{name}`"),
+                    ));
+                }
+            } else if let Some(ty) = return_type.clone() {
+                returns.insert(name.clone(), ty);
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn is_auto(ty: Option<&Type>) -> bool {
+    matches!(ty, Some(Type::Unknown))
+}
+
+fn infer_block(
+    block: &mut Block,
+    env: &mut HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Check<()> {
+    for stmt in &mut block.stmts {
+        match stmt {
+            Stmt::Let {
+                name,
+                ty,
+                value,
+                span,
+                ..
+            } => {
+                if let Some(value) = value {
+                    if is_auto(ty.as_ref()) {
+                        let inferred = infer_expr(value, env, returns).ok_or_else(|| {
+                            error(*span, format!("cannot infer auto type of `{name}`"))
+                        })?;
+                        *ty = Some(inferred);
+                    }
+                }
+                if let Some(found) = ty.clone() {
+                    env.insert(name.clone(), found);
+                }
+            }
+            Stmt::If { then, els, .. } => {
+                infer_block(then, &mut env.clone(), returns)?;
+                if let Some(els) = els {
+                    infer_stmt(els, env, returns)?;
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::For { body, .. } => {
+                infer_block(body, &mut env.clone(), returns)?;
+            }
+            Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
+                infer_block(body, &mut env.clone(), returns)?;
+            }
+            Stmt::Guard { els, .. } => infer_block(els, &mut env.clone(), returns)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn infer_stmt(
+    stmt: &mut Stmt,
+    env: &mut HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Check<()> {
+    let mut block = Block {
+        stmts: vec![stmt.clone()],
+        tail: None,
+        span: stmt.span(),
+    };
+    infer_block(&mut block, env, returns)?;
+    *stmt = block.stmts.pop().unwrap();
+    Ok(())
+}
+
+fn infer_return(
+    block: &Block,
+    env: &HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Option<Type> {
+    let mut found = None;
+    collect_returns(block, env, returns, &mut found);
+    found
+}
+
+fn collect_returns(
+    block: &Block,
+    env: &HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+    found: &mut Option<Type>,
+) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Return {
+                value: Some(value), ..
+            } => {
+                if let Some(ty) = infer_expr(value, env, returns) {
+                    *found = Some(ty);
+                }
+            }
+            Stmt::If { then, els, .. } => {
+                collect_returns(then, env, returns, found);
+                if let Some(Stmt::BlockStmt(body)) = els.as_deref() {
+                    collect_returns(body, env, returns, found);
+                }
+            }
+            Stmt::While { body, .. }
+            | Stmt::Loop { body, .. }
+            | Stmt::For { body, .. }
+            | Stmt::BlockStmt(body)
+            | Stmt::Defer { body, .. }
+            | Stmt::Guard { els: body, .. } => collect_returns(body, env, returns, found),
+            _ => {}
+        }
+    }
+    if let Some(tail) = &block.tail {
+        if let Some(ty) = infer_expr(tail, env, returns) {
+            *found = Some(ty);
+        }
+    }
+}
+
+fn infer_expr(
+    expr: &Expr,
+    env: &HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Option<Type> {
+    match &expr.kind {
+        E::Literal(Literal::Int(_)) => Some(Type::Int),
+        E::Literal(Literal::Bool(_)) => Some(Type::Bool),
+        E::Literal(Literal::Str(_)) => Some(Type::Str),
+        E::Literal(Literal::Float(_)) => Some(Type::Float),
+        E::Ident(name) => env.get(name).cloned(),
+        E::Unary {
+            op: UnOp::Neg,
+            expr,
+        } => infer_expr(expr, env, returns),
+        E::Unary { op: UnOp::Not, .. } => Some(Type::Bool),
+        E::Binary { op, lhs, rhs } => match op {
+            BinOp::Eq
+            | BinOp::Ne
+            | BinOp::Lt
+            | BinOp::Le
+            | BinOp::Gt
+            | BinOp::Ge
+            | BinOp::And
+            | BinOp::Or => Some(Type::Bool),
+            _ => infer_expr(lhs, env, returns).or_else(|| infer_expr(rhs, env, returns)),
+        },
+        E::Call { callee, .. } => match &callee.kind {
+            E::Ident(name) => returns.get(name).cloned(),
+            _ => None,
+        },
+        E::If { then, .. } => infer_expr(then, env, returns),
+        E::Block(block) => block
+            .tail
+            .as_ref()
+            .and_then(|tail| infer_expr(tail, env, returns)),
+        _ => None,
+    }
+}
+
+fn lower_invariants(program: &mut Program, jit: bool) -> Check<()> {
+    let mut specs = HashMap::new();
+    for item in &program.items {
+        if let Item::InvariantStruct(spec) = item {
+            if !jit && spec.fields.iter().any(|(_, ty)| *ty == InvScalar::Float) {
+                return Err(error(
+                    spec.span,
+                    "float invariant fields need the JIT or the ordinary VM",
+                ));
+            }
+            specs.insert(spec.name.clone(), spec.clone());
+        }
+    }
+    if specs.is_empty() {
+        return Ok(());
+    }
+    for item in &mut program.items {
+        if let Item::InvariantStruct(spec) = item {
+            *item = Item::Struct {
+                name: spec.name.clone(),
+                generics: None,
+                fields: spec
+                    .fields
+                    .iter()
+                    .map(|(name, ty)| Field {
+                        name: name.clone(),
+                        ty: Some(inv_type(*ty)),
+                        span: spec.span,
+                    })
+                    .collect(),
+                span: spec.span,
+            };
+        }
+    }
+    let mut next = 0usize;
+    for item in &mut program.items {
+        match item {
+            Item::Function { body, .. } => {
+                rewrite_invariant_block(body, &specs, &mut next, &mut HashMap::new())?
+            }
+            Item::Stmt(stmt) => {
+                let mut block = Block {
+                    stmts: vec![stmt.clone()],
+                    tail: None,
+                    span: stmt.span(),
+                };
+                rewrite_invariant_block(&mut block, &specs, &mut next, &mut HashMap::new())?;
+                *stmt = block.stmts.pop().unwrap();
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn inv_type(ty: InvScalar) -> Type {
+    match ty {
+        InvScalar::Int => Type::Int,
+        InvScalar::Bool => Type::Bool,
+        InvScalar::Float => Type::Float,
+    }
+}
+
+fn rewrite_invariant_block(
+    block: &mut Block,
+    specs: &HashMap<String, Spec>,
+    next: &mut usize,
+    owners: &mut HashMap<String, String>,
+) -> Check<()> {
+    let mut out = Vec::new();
+    for mut stmt in std::mem::take(&mut block.stmts) {
+        match &mut stmt {
+            Stmt::Let {
+                name,
+                ty,
+                value: Some(value),
+                span,
+                ..
+            } => {
+                if let E::StructLit {
+                    name: struct_name,
+                    fields,
+                    spread: None,
+                } = &value.kind
+                {
+                    if let Some(spec) = specs.get(struct_name) {
+                        let constructed = checked_construct(spec, fields, *span, next, &mut out)?;
+                        *value = constructed;
+                        if ty.is_none() {
+                            *ty = Some(Type::Named(spec.name.clone(), vec![]));
+                        }
+                        owners.insert(name.clone(), spec.name.clone());
+                    }
+                }
+            }
+            Stmt::Expr(expr) => {
+                rewrite_try_set(expr, specs, next, owners)?;
+                if let Some(replacement) = rewrite_invariant_expr_stmt(expr, specs, next, owners)? {
+                    out.extend(replacement);
+                    continue;
+                }
+            }
+            Stmt::Return {
+                value: Some(expr), ..
+            } => rewrite_try_set(expr, specs, next, owners)?,
+            Stmt::If { then, els, .. } => {
+                rewrite_invariant_block(then, specs, next, &mut owners.clone())?;
+                if let Some(els) = els {
+                    rewrite_invariant_stmt(els, specs, next, owners)?;
+                }
+            }
+            Stmt::While { body, .. }
+            | Stmt::Loop { body, .. }
+            | Stmt::For { body, .. }
+            | Stmt::BlockStmt(body)
+            | Stmt::Defer { body, .. }
+            | Stmt::Guard { els: body, .. } => {
+                rewrite_invariant_block(body, specs, next, &mut owners.clone())?
+            }
+            _ => {}
+        }
+        out.push(stmt);
+    }
+    block.stmts = out;
+    Ok(())
+}
+
+fn rewrite_invariant_stmt(
+    stmt: &mut Stmt,
+    specs: &HashMap<String, Spec>,
+    next: &mut usize,
+    owners: &mut HashMap<String, String>,
+) -> Check<()> {
+    let mut block = Block {
+        stmts: vec![stmt.clone()],
+        tail: None,
+        span: stmt.span(),
+    };
+    rewrite_invariant_block(&mut block, specs, next, owners)?;
+    if block.stmts.len() == 1 {
+        *stmt = block.stmts.pop().unwrap();
+        Ok(())
+    } else {
+        *stmt = Stmt::BlockStmt(block);
+        Ok(())
+    }
+}
+
+fn rewrite_invariant_expr_stmt(
+    expr: &Expr,
+    specs: &HashMap<String, Spec>,
+    next: &mut usize,
+    owners: &HashMap<String, String>,
+) -> Check<Option<Vec<Stmt>>> {
+    let at = expr.span;
+    if let E::Assign {
+        target,
+        op: AssignOp::Plain,
+        value,
+    } = &expr.kind
+    {
+        if let E::Member {
+            base,
+            field,
+            optional: false,
+        } = &target.kind
+        {
+            if let E::Ident(owner) = &base.kind {
+                if let Some(spec) = owners.get(owner).and_then(|name| specs.get(name)) {
+                    if spec.fields.iter().any(|(name, _)| name == field) {
+                        return Ok(Some(checked_field_store(
+                            spec, owner, field, value, at, next, false,
+                        )?));
+                    }
+                }
+            }
+        }
+    }
+    if let E::Call { callee, args, .. } = &expr.kind {
+        if let E::Member {
+            base,
+            field,
+            optional: false,
+        } = &callee.kind
+        {
+            if let E::Ident(owner) = &base.kind {
+                if let Some(field_name) = field.strip_prefix("set_") {
+                    if let Some(spec) = spec_for_setter(specs, field_name) {
+                        if args.len() != 1 {
+                            return Err(error(at, "set_<field> expects one value"));
+                        }
+                        return Ok(Some(checked_field_store(
+                            spec, owner, field_name, &args[0], at, next, false,
+                        )?));
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn rewrite_try_set(
+    expr: &mut Expr,
+    specs: &HashMap<String, Spec>,
+    next: &mut usize,
+    owners: &HashMap<String, String>,
+) -> Check<()> {
+    match &mut expr.kind {
+        E::Call { callee, args, .. } => {
+            rewrite_try_set(callee, specs, next, owners)?;
+            for arg in args.iter_mut() {
+                rewrite_try_set(arg, specs, next, owners)?;
+            }
+            let E::Member {
+                base,
+                field,
+                optional: false,
+            } = &callee.kind
+            else {
+                return Ok(());
+            };
+            let E::Ident(owner) = &base.kind else {
+                return Ok(());
+            };
+            let Some(field_name) = field.strip_prefix("try_set_") else {
+                return Ok(());
+            };
+            let Some(spec) = owners
+                .get(owner)
+                .and_then(|name| specs.get(name))
+                .filter(|spec| spec.fields.iter().any(|(name, _)| name == field_name))
+            else {
+                return Ok(());
+            };
+            if args.len() != 1 {
+                return Err(error(expr.span, "try_set_<field> expects one value"));
+            }
+            let at = expr.span;
+            let candidate = fresh(next, "inv");
+            let ok = fresh(next, "inv_ok");
+            let ty = spec
+                .fields
+                .iter()
+                .find(|(name, _)| name == field_name)
+                .map(|(_, ty)| inv_type(*ty))
+                .unwrap_or(Type::Int);
+            let mut temps = HashMap::new();
+            for (name, _) in &spec.fields {
+                if name == field_name {
+                    temps.insert(name.clone(), candidate.clone());
+                } else {
+                    temps.insert(name.clone(), format!("{owner}.{name}"));
+                }
+            }
+            let mut predicate = Expr::new(E::Literal(Literal::Bool(true)), at);
+            for (index, item) in spec.predicates.iter().enumerate() {
+                let item = subst_owner_fields(item, owner, &temps);
+                predicate = if index == 0 {
+                    item
+                } else {
+                    Expr::new(
+                        E::Binary {
+                            op: BinOp::And,
+                            lhs: Box::new(predicate),
+                            rhs: Box::new(item),
+                        },
+                        at,
+                    )
+                };
+            }
+            *expr = Expr::new(
+                E::Block(Block {
+                    stmts: vec![
+                        Stmt::Let {
+                            name: candidate.clone(),
+                            mutable: false,
+                            ty: Some(ty),
+                            value: Some(args[0].clone()),
+                            span: at,
+                        },
+                        Stmt::Let {
+                            name: ok.clone(),
+                            mutable: false,
+                            ty: Some(Type::Bool),
+                            value: Some(predicate),
+                            span: at,
+                        },
+                        Stmt::If {
+                            cond: ident(&ok, at),
+                            let_pattern: None,
+                            then: Block {
+                                stmts: vec![Stmt::Expr(Expr::new(
+                                    E::Assign {
+                                        target: Box::new(member(owner, field_name, at)),
+                                        op: AssignOp::Plain,
+                                        value: Box::new(ident(&candidate, at)),
+                                    },
+                                    at,
+                                ))],
+                                tail: None,
+                                span: at,
+                            },
+                            els: None,
+                            span: at,
+                        },
+                    ],
+                    tail: Some(Box::new(ident(&ok, at))),
+                    span: at,
+                }),
+                at,
+            );
+        }
+        E::Unary { expr, .. } => rewrite_try_set(expr, specs, next, owners)?,
+        E::Binary { lhs, rhs, .. } => {
+            rewrite_try_set(lhs, specs, next, owners)?;
+            rewrite_try_set(rhs, specs, next, owners)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn spec_for_setter<'a>(specs: &'a HashMap<String, Spec>, field: &str) -> Option<&'a Spec> {
+    let mut found = None;
+    for spec in specs.values() {
+        if spec.fields.iter().any(|(name, _)| name == field) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(spec);
+        }
+    }
+    found
+}
+
+fn checked_construct(
+    spec: &Spec,
+    fields: &[(String, Expr)],
+    at: Span,
+    next: &mut usize,
+    out: &mut Vec<Stmt>,
+) -> Check<Expr> {
+    let mut temps = HashMap::new();
+    for (name, value) in fields {
+        let temp = fresh(next, "inv");
+        let ty = spec
+            .fields
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, ty)| inv_type(*ty))
+            .ok_or_else(|| error(at, format!("unknown invariant field {name}")))?;
+        out.push(Stmt::Let {
+            name: temp.clone(),
+            mutable: false,
+            ty: Some(ty),
+            value: Some(value.clone()),
+            span: at,
+        });
+        temps.insert(name.clone(), temp);
+    }
+    for predicate in &spec.predicates {
+        out.push(trap_unless(subst_fields(predicate, &temps), at));
+    }
+    Ok(Expr::new(
+        E::StructLit {
+            name: spec.name.clone(),
+            fields: spec
+                .fields
+                .iter()
+                .map(|(name, _)| {
+                    (
+                        name.clone(),
+                        ident(temps.get(name).expect("invariant field"), at),
+                    )
+                })
+                .collect(),
+            spread: None,
+        },
+        at,
+    ))
+}
+
+fn checked_field_store(
+    spec: &Spec,
+    owner: &str,
+    field: &str,
+    value: &Expr,
+    at: Span,
+    next: &mut usize,
+    _try_mode: bool,
+) -> Check<Vec<Stmt>> {
+    let temp = fresh(next, "inv");
+    let ty = spec
+        .fields
+        .iter()
+        .find(|(name, _)| name == field)
+        .map(|(_, ty)| inv_type(*ty))
+        .ok_or_else(|| error(at, format!("unknown invariant field {field}")))?;
+    let mut temps = HashMap::new();
+    for (name, _) in &spec.fields {
+        if name == field {
+            temps.insert(name.clone(), temp.clone());
+        } else {
+            temps.insert(name.clone(), format!("{owner}.{name}"));
+        }
+    }
+    let mut stmts = vec![Stmt::Let {
+        name: temp.clone(),
+        mutable: false,
+        ty: Some(ty),
+        value: Some(value.clone()),
+        span: at,
+    }];
+    for predicate in &spec.predicates {
+        stmts.push(trap_unless(
+            subst_owner_fields(predicate, owner, &temps),
+            at,
+        ));
+    }
+    stmts.push(Stmt::Expr(Expr::new(
+        E::Assign {
+            target: Box::new(member(owner, field, at)),
+            op: AssignOp::Plain,
+            value: Box::new(ident(&temp, at)),
+        },
+        at,
+    )));
+    Ok(stmts)
+}
+
+fn subst_fields(expr: &Expr, temps: &HashMap<String, String>) -> Expr {
+    let mut expr = expr.clone();
+    subst_expr(&mut expr, &|name| temps.get(name).cloned());
+    expr
+}
+
+fn subst_owner_fields(expr: &Expr, owner: &str, temps: &HashMap<String, String>) -> Expr {
+    let mut expr = expr.clone();
+    subst_expr(&mut expr, &|name| {
+        temps.get(name).map(|slot| {
+            if slot.contains('.') {
+                format!("__field__{owner}__{name}")
+            } else {
+                slot.clone()
+            }
+        })
+    });
+    restore_fields(&mut expr, owner);
+    expr
+}
+
+fn restore_fields(expr: &mut Expr, owner: &str) {
+    match &mut expr.kind {
+        E::Ident(name) => {
+            if let Some(field) = name.strip_prefix(&format!("__field__{owner}__")) {
+                expr.kind = E::Member {
+                    base: Box::new(ident(owner, expr.span)),
+                    field: field.to_string(),
+                    optional: false,
+                };
+            }
+        }
+        E::Unary { expr, .. } => restore_fields(expr, owner),
+        E::Binary { lhs, rhs, .. } => {
+            restore_fields(lhs, owner);
+            restore_fields(rhs, owner);
+        }
+        _ => {}
+    }
+}
+
+fn subst_expr(expr: &mut Expr, rename: &dyn Fn(&str) -> Option<String>) {
+    match &mut expr.kind {
+        E::Ident(name) => {
+            if let Some(next) = rename(name) {
+                *name = next;
+            }
+        }
+        E::Unary { expr, .. } => subst_expr(expr, rename),
+        E::Binary { lhs, rhs, .. } => {
+            subst_expr(lhs, rename);
+            subst_expr(rhs, rename);
+        }
+        _ => {}
+    }
+}
+
+fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
+    for item in &mut program.items {
+        let Item::Function {
+            name,
+            params,
+            return_type,
+            body,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        let Some(Stmt::Contracts { clauses, span }) = body.stmts.first().cloned() else {
+            continue;
+        };
+        body.stmts.remove(0);
+        let mut prefix = Vec::new();
+        let mut olds = HashSet::new();
+        collect_olds_block(body, &mut olds);
+        for clause in &clauses {
+            collect_olds_expr(&clause.expr, &mut olds);
+        }
+        for param in params.iter() {
+            if olds.contains(&param.name) {
+                let ty = param.ty.clone().unwrap_or(Type::Int);
+                if !jit && ty == Type::Float {
+                    return Err(error(
+                        span,
+                        "float contracts need the JIT or the ordinary VM",
+                    ));
+                }
+                prefix.push(Stmt::Let {
+                    name: old_name(&param.name),
+                    mutable: false,
+                    ty: Some(ty),
+                    value: Some(ident(&param.name, span)),
+                    span,
+                });
+            }
+        }
+        let mut ghosts = HashMap::new();
+        for clause in &clauses {
+            match &clause.kind {
+                ClauseKind::Requires => {
+                    reject_unsupported_contract(&clause.expr, jit)?;
+                    prefix.push(trap_unless(clause.expr.clone(), clause.span));
+                }
+                ClauseKind::Ghost(ghost) => {
+                    reject_unsupported_contract(&clause.expr, jit)?;
+                    let ty = contract_type(&clause.expr).unwrap_or(Type::Int);
+                    prefix.push(Stmt::Let {
+                        name: ghost.clone(),
+                        mutable: false,
+                        ty: Some(ty),
+                        value: Some(clause.expr.clone()),
+                        span: clause.span,
+                    });
+                    ghosts.insert(ghost.clone(), ());
+                }
+                ClauseKind::Ensures => reject_unsupported_contract(&clause.expr, jit)?,
+            }
+        }
+        let ensures: Vec<Clause> = clauses
+            .iter()
+            .filter(|clause| matches!(clause.kind, ClauseKind::Ensures))
+            .cloned()
+            .collect();
+        if !ensures.is_empty() {
+            let result_ty = return_type.clone().unwrap_or(Type::Unit);
+            rewrite_ensures(body, &ensures, &result_ty, name)?;
+        }
+        prefix.append(&mut body.stmts);
+        body.stmts = prefix;
+    }
+    Ok(())
+}
+
+fn contract_type(expr: &Expr) -> Option<Type> {
+    match &expr.kind {
+        E::Literal(Literal::Bool(_)) => Some(Type::Bool),
+        E::Literal(Literal::Float(_)) => Some(Type::Float),
+        E::Binary {
+            op:
+                BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::And
+                | BinOp::Or,
+            ..
+        } => Some(Type::Bool),
+        E::Unary { op: UnOp::Not, .. } => Some(Type::Bool),
+        _ => Some(Type::Int),
+    }
+}
+
+fn reject_unsupported_contract(expr: &Expr, jit: bool) -> Check<()> {
+    match &expr.kind {
+        E::Literal(Literal::Float(_)) if !jit => Err(error(
+            expr.span,
+            "float contracts need the JIT or the ordinary VM",
+        )),
+        E::Member { .. } => Err(error(
+            expr.span,
+            "native contracts currently check scalar parameters, result, and old(parameter)",
+        )),
+        E::Call { .. } if old_param(expr).is_none() => Err(error(
+            expr.span,
+            "native contracts allow only old(parameter)",
+        )),
+        E::Unary { expr, .. } => reject_unsupported_contract(expr, jit),
+        E::Binary { lhs, rhs, .. } => {
+            reject_unsupported_contract(lhs, jit)?;
+            reject_unsupported_contract(rhs, jit)
+        }
+        E::Literal(_) | E::Ident(_) | E::Call { .. } => Ok(()),
+        _ => Err(error(
+            expr.span,
+            "native contracts allow only read-only scalar expressions",
+        )),
+    }
+}
+
+fn collect_olds_block(block: &Block, olds: &mut HashSet<String>) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Return {
+                value: Some(value), ..
+            }
+            | Stmt::Expr(value) => collect_olds_expr(value, olds),
+            Stmt::If {
+                cond, then, els, ..
+            } => {
+                collect_olds_expr(cond, olds);
+                collect_olds_block(then, olds);
+                if let Some(Stmt::BlockStmt(body)) = els.as_deref() {
+                    collect_olds_block(body, olds);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_olds_expr(expr: &Expr, olds: &mut HashSet<String>) {
+    if let Some(name) = old_param(expr) {
+        olds.insert(name.to_string());
+    }
+    match &expr.kind {
+        E::Unary { expr, .. } => collect_olds_expr(expr, olds),
+        E::Binary { lhs, rhs, .. } => {
+            collect_olds_expr(lhs, olds);
+            collect_olds_expr(rhs, olds);
+        }
+        E::Call { args, .. } => {
+            for arg in args {
+                collect_olds_expr(arg, olds);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn old_param(expr: &Expr) -> Option<&str> {
+    let E::Call { callee, args, .. } = &expr.kind else {
+        return None;
+    };
+    if !matches!(&callee.kind, E::Ident(name) if name == "old") || args.len() != 1 {
+        return None;
+    }
+    match &args[0].kind {
+        E::Ident(name) => Some(name),
+        _ => None,
+    }
+}
+
+fn rewrite_ensures(
+    block: &mut Block,
+    ensures: &[Clause],
+    result_ty: &Type,
+    function: &str,
+) -> Check<()> {
+    let mut out = Vec::new();
+    for mut stmt in std::mem::take(&mut block.stmts) {
+        match &mut stmt {
+            Stmt::Return { value, span } => {
+                out.extend(ensured_return(
+                    value.take(),
+                    *span,
+                    ensures,
+                    result_ty,
+                    function,
+                ));
+                continue;
+            }
+            Stmt::If { then, els, .. } => {
+                rewrite_ensures(then, ensures, result_ty, function)?;
+                if let Some(els) = els {
+                    rewrite_ensures_stmt(els, ensures, result_ty, function)?;
+                }
+            }
+            Stmt::While { body, .. }
+            | Stmt::Loop { body, .. }
+            | Stmt::For { body, .. }
+            | Stmt::BlockStmt(body)
+            | Stmt::Defer { body, .. }
+            | Stmt::Guard { els: body, .. } => rewrite_ensures(body, ensures, result_ty, function)?,
+            _ => {}
+        }
+        out.push(stmt);
+    }
+    if let Some(tail) = block.tail.take() {
+        let at = tail.span;
+        let mut wrapped = ensured_return(Some(*tail), at, ensures, result_ty, function);
+        if let Some(Stmt::Return { value, .. }) = wrapped.pop() {
+            block.tail = value.map(Box::new);
+        }
+        out.extend(wrapped);
+    }
+    block.stmts = out;
+    Ok(())
+}
+
+fn rewrite_ensures_stmt(
+    stmt: &mut Stmt,
+    ensures: &[Clause],
+    result_ty: &Type,
+    function: &str,
+) -> Check<()> {
+    let mut block = Block {
+        stmts: vec![stmt.clone()],
+        tail: None,
+        span: stmt.span(),
+    };
+    rewrite_ensures(&mut block, ensures, result_ty, function)?;
+    *stmt = if block.stmts.len() == 1 {
+        block.stmts.pop().unwrap()
+    } else {
+        Stmt::BlockStmt(block)
+    };
+    Ok(())
+}
+
+fn ensured_return(
+    value: Option<Expr>,
+    at: Span,
+    ensures: &[Clause],
+    result_ty: &Type,
+    _function: &str,
+) -> Vec<Stmt> {
+    let mut stmts = Vec::new();
+    if let Some(value) = value.clone() {
+        stmts.push(Stmt::Let {
+            name: "__contract_result".into(),
+            mutable: false,
+            ty: Some(result_ty.clone()),
+            value: Some(value),
+            span: at,
+        });
+    }
+    for clause in ensures {
+        let mut expr = clause.expr.clone();
+        rewrite_contract_names(&mut expr);
+        stmts.push(trap_unless(expr, clause.span));
+    }
+    stmts.push(Stmt::Return {
+        value: value.map(|_| ident("__contract_result", at)),
+        span: at,
+    });
+    stmts
+}
+
+fn rewrite_contract_names(expr: &mut Expr) {
+    match &mut expr.kind {
+        E::Ident(name) if name == "result" => *name = "__contract_result".into(),
+        E::Call { .. } => {
+            if let Some(param) = old_param(expr).map(str::to_string) {
+                expr.kind = E::Ident(old_name(&param));
+            }
+        }
+        E::Unary { expr, .. } => rewrite_contract_names(expr),
+        E::Binary { lhs, rhs, .. } => {
+            rewrite_contract_names(lhs);
+            rewrite_contract_names(rhs);
+        }
+        _ => {}
+    }
+}
+
+fn old_name(param: &str) -> String {
+    format!("__old_{param}")
+}
+
+fn rewrite_options(program: &mut Program) -> Check<()> {
+    let mut used_int = false;
+    let mut used_bool = false;
+    for item in &program.items {
+        scan_option_item(item, &mut used_int, &mut used_bool);
+    }
+    if !used_int && !used_bool {
+        return Ok(());
+    }
+    let span = Span::default();
+    if used_int {
+        program.items.insert(
+            0,
+            Item::Enum {
+                name: OPTION_INT.into(),
+                variants: vec!["None".into(), "Some(int)".into()],
+                span,
+            },
+        );
+    }
+    if used_bool {
+        program.items.insert(
+            0,
+            Item::Enum {
+                name: OPTION_BOOL.into(),
+                variants: vec!["None".into(), "Some(bool)".into()],
+                span,
+            },
+        );
+    }
+    let returns = function_returns(program);
+    for item in &mut program.items {
+        match item {
+            Item::Function {
+                params,
+                return_type,
+                body,
+                span,
+                ..
+            } => {
+                for param in params.iter_mut() {
+                    if let Some(ty) = &mut param.ty {
+                        rewrite_option_type(ty);
+                    }
+                }
+                if let Some(ty) = return_type {
+                    if option_kind(ty).is_some() {
+                        return Err(error(*span, "native functions cannot return Option yet"));
+                    }
+                }
+                let mut env = param_env(params);
+                rewrite_option_block(body, &mut env, &returns)?;
+            }
+            Item::Stmt(stmt) => {
+                let mut block = Block {
+                    stmts: vec![stmt.clone()],
+                    tail: None,
+                    span: stmt.span(),
+                };
+                rewrite_option_block(&mut block, &mut HashMap::new(), &returns)?;
+                *stmt = block.stmts.pop().unwrap();
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn function_returns(program: &Program) -> HashMap<String, Type> {
+    program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Function {
+                name,
+                return_type: Some(ty),
+                ..
+            } => Some((name.clone(), ty.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn param_env(params: &[Param]) -> HashMap<String, Type> {
+    params
+        .iter()
+        .filter_map(|param| param.ty.clone().map(|ty| (param.name.clone(), ty)))
+        .collect()
+}
+
+fn scan_option_item(item: &Item, ints: &mut bool, bools: &mut bool) {
+    match item {
+        Item::Function {
+            params,
+            return_type,
+            body,
+            ..
+        } => {
+            for param in params {
+                scan_option_type(param.ty.as_ref(), ints, bools);
+            }
+            scan_option_type(return_type.as_ref(), ints, bools);
+            scan_option_block(body, ints, bools);
+        }
+        Item::Stmt(stmt) => scan_option_stmt(stmt, ints, bools),
+        _ => {}
+    }
+}
+
+fn scan_option_type(ty: Option<&Type>, ints: &mut bool, bools: &mut bool) {
+    match ty {
+        Some(Type::Option(inner)) if **inner == Type::Bool => *bools = true,
+        Some(Type::Option(_)) => *ints = true,
+        _ => {}
+    }
+}
+
+fn scan_option_block(block: &Block, ints: &mut bool, bools: &mut bool) {
+    for stmt in &block.stmts {
+        scan_option_stmt(stmt, ints, bools);
+    }
+}
+
+fn scan_option_stmt(stmt: &Stmt, ints: &mut bool, bools: &mut bool) {
+    match stmt {
+        Stmt::Let { ty, value, .. } => {
+            scan_option_type(ty.as_ref(), ints, bools);
+            if let Some(value) = value {
+                scan_option_expr(value, ints, bools);
+            }
+        }
+        Stmt::Guard { cond, els, .. } => {
+            scan_option_expr(cond, ints, bools);
+            scan_option_block(els, ints, bools);
+        }
+        Stmt::If {
+            cond, then, els, ..
+        } => {
+            scan_option_expr(cond, ints, bools);
+            scan_option_block(then, ints, bools);
+            if let Some(els) = els {
+                scan_option_stmt(els, ints, bools);
+            }
+        }
+        Stmt::Expr(expr)
+        | Stmt::Return {
+            value: Some(expr), ..
+        } => scan_option_expr(expr, ints, bools),
+        Stmt::While { body, .. }
+        | Stmt::Loop { body, .. }
+        | Stmt::For { body, .. }
+        | Stmt::BlockStmt(body)
+        | Stmt::Defer { body, .. } => scan_option_block(body, ints, bools),
+        _ => {}
+    }
+}
+
+fn scan_option_expr(expr: &Expr, ints: &mut bool, bools: &mut bool) {
+    match &expr.kind {
+        E::Ident(name) if name == "None" => *ints = true,
+        E::Call { callee, args, .. } if matches!(&callee.kind, E::Ident(name) if name == "Some") => {
+            if args
+                .first()
+                .is_some_and(|arg| matches!(arg.kind, E::Literal(Literal::Bool(_))))
+            {
+                *bools = true;
+            } else {
+                *ints = true;
+            }
+            for arg in args {
+                scan_option_expr(arg, ints, bools);
+            }
+        }
+        E::Call { args, callee, .. } => {
+            scan_option_expr(callee, ints, bools);
+            for arg in args {
+                scan_option_expr(arg, ints, bools);
+            }
+        }
+        E::Match { scrutinee, arms } => {
+            scan_option_expr(scrutinee, ints, bools);
+            for arm in arms {
+                scan_option_expr(&arm.body, ints, bools);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn option_kind(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Option(inner) if **inner == Type::Bool => Some(OPTION_BOOL),
+        Type::Option(inner) if matches!(**inner, Type::Int) => Some(OPTION_INT),
+        Type::Named(name, _) if name.replace(' ', "") == "Option<i64>" || name == "Option<int>" => {
+            Some(OPTION_INT)
+        }
+        Type::Named(name, _) if name.replace(' ', "") == "Option<bool>" => Some(OPTION_BOOL),
+        _ => None,
+    }
+}
+
+fn rewrite_option_type(ty: &mut Type) {
+    if let Some(name) = option_kind(ty) {
+        *ty = Type::Named(name.into(), vec![]);
+    }
+}
+
+fn rewrite_option_block(
+    block: &mut Block,
+    env: &mut HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Check<()> {
+    for stmt in &mut block.stmts {
+        rewrite_option_stmt(stmt, env, returns)?;
+    }
+    if let Some(tail) = &mut block.tail {
+        rewrite_option_expr(tail, env, returns)?;
+    }
+    Ok(())
+}
+
+fn rewrite_option_stmt(
+    stmt: &mut Stmt,
+    env: &mut HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Check<()> {
+    match stmt {
+        Stmt::Let {
+            name, ty, value, ..
+        } => {
+            if let Some(value) = value {
+                rewrite_option_expr(value, env, returns)?;
+                if ty.is_none() {
+                    if let Some(found) = option_expr_type(value, env) {
+                        *ty = Some(found);
+                    }
+                }
+            }
+            if let Some(ty) = ty {
+                rewrite_option_type(ty);
+                env.insert(name.clone(), ty.clone());
+            }
+        }
+        Stmt::Guard {
+            cond,
+            let_pattern,
+            els,
+            ..
+        } => {
+            rewrite_option_expr(cond, env, returns)?;
+            if let Some(pattern) = let_pattern {
+                qualify_option_pattern(pattern, cond, env);
+            }
+            rewrite_option_block(els, &mut env.clone(), returns)?;
+        }
+        Stmt::Expr(expr)
+        | Stmt::Return {
+            value: Some(expr), ..
+        } => rewrite_option_expr(expr, env, returns)?,
+        Stmt::If {
+            cond,
+            let_pattern,
+            then,
+            els,
+            ..
+        } => {
+            rewrite_option_expr(cond, env, returns)?;
+            if let Some(pattern) = let_pattern {
+                qualify_option_pattern(pattern, cond, env);
+            }
+            rewrite_option_block(then, &mut env.clone(), returns)?;
+            if let Some(els) = els {
+                rewrite_option_stmt(els, &mut env.clone(), returns)?;
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            rewrite_option_expr(cond, env, returns)?;
+            rewrite_option_block(body, &mut env.clone(), returns)?;
+        }
+        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
+            rewrite_option_block(body, &mut env.clone(), returns)?;
+        }
+        Stmt::For { iter, body, .. } => {
+            rewrite_option_expr(iter, env, returns)?;
+            rewrite_option_block(body, &mut env.clone(), returns)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn option_expr_type(expr: &Expr, env: &HashMap<String, Type>) -> Option<Type> {
+    match &expr.kind {
+        E::Ident(name) if name == "None" => Some(Type::Named(OPTION_INT.into(), vec![])),
+        E::Call { callee, args, .. } if matches!(&callee.kind, E::Path { segments } if segments.last().is_some_and(|s| s == "Some")) =>
+        {
+            let payload = args.first()?;
+            if matches!(payload.kind, E::Literal(Literal::Bool(_))) {
+                Some(Type::Named(OPTION_BOOL.into(), vec![]))
+            } else {
+                Some(Type::Named(OPTION_INT.into(), vec![]))
+            }
+        }
+        E::Ident(name) => env.get(name).cloned(),
+        _ => None,
+    }
+}
+
+fn qualify_option_pattern(pattern: &mut Pattern, cond: &Expr, env: &HashMap<String, Type>) {
+    let owner = option_expr_type(cond, env)
+        .and_then(|ty| option_owner(&ty).map(str::to_string))
+        .unwrap_or_else(|| OPTION_INT.into());
+    match pattern {
+        Pattern::Ident(name) if name == "None" => {
+            *pattern = Pattern::TupleStruct {
+                name: format!("{owner}::None"),
+                elems: vec![],
+            };
+        }
+        Pattern::TupleStruct { name, .. } if name == "Some" || name == "None" => {
+            *name = format!("{owner}::{name}");
+        }
+        _ => {}
+    }
+}
+
+fn option_owner(ty: &Type) -> Option<&str> {
+    match ty {
+        Type::Named(name, _) if name == OPTION_INT || name == OPTION_BOOL => Some(name),
+        _ => option_kind(ty),
+    }
+}
+
+fn rewrite_option_expr(
+    expr: &mut Expr,
+    env: &HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Check<()> {
+    match &mut expr.kind {
+        E::Ident(name) if name == "None" => {
+            expr.kind = E::Path {
+                segments: vec![OPTION_INT.into(), "None".into()],
+            };
+        }
+        E::Call { callee, args, .. } if matches!(&callee.kind, E::Ident(name) if name == "Some") => {
+            for arg in args.iter_mut() {
+                rewrite_option_expr(arg, env, returns)?;
+            }
+            let owner = if args
+                .first()
+                .is_some_and(|arg| matches!(arg.kind, E::Literal(Literal::Bool(_))))
+            {
+                OPTION_BOOL
+            } else {
+                OPTION_INT
+            };
+            callee.kind = E::Path {
+                segments: vec![owner.into(), "Some".into()],
+            };
+        }
+        E::Match { scrutinee, arms } => {
+            rewrite_option_expr(scrutinee, env, returns)?;
+            let owner = option_expr_type(scrutinee, env)
+                .and_then(|ty| option_owner(&ty).map(str::to_string));
+            for arm in arms {
+                if let Some(owner) = &owner {
+                    match &mut arm.pattern {
+                        Pattern::Ident(name) if name == "None" => {
+                            arm.pattern = Pattern::TupleStruct {
+                                name: format!("{owner}::None"),
+                                elems: vec![],
+                            };
+                        }
+                        Pattern::TupleStruct { name, .. } if name == "Some" || name == "None" => {
+                            *name = format!("{owner}::{name}");
+                        }
+                        _ => {}
+                    }
+                }
+                rewrite_option_expr(&mut arm.body, env, returns)?;
+            }
+        }
+        E::Call { callee, args, .. } => {
+            rewrite_option_expr(callee, env, returns)?;
+            for arg in args {
+                rewrite_option_expr(arg, env, returns)?;
+            }
+        }
+        E::Unary { expr, .. } => rewrite_option_expr(expr, env, returns)?,
+        E::Binary { lhs, rhs, .. } => {
+            rewrite_option_expr(lhs, env, returns)?;
+            rewrite_option_expr(rhs, env, returns)?;
+        }
+        E::Block(block) => rewrite_option_block(block, &mut env.clone(), returns)?,
+        _ => {}
+    }
+    let _ = returns;
+    Ok(())
+}
+
+fn lower_defer_and_guard(program: &mut Program, guard_let: bool) -> Check<()> {
+    for item in &mut program.items {
+        match item {
+            Item::Function { body, .. } => {
+                let mut lower = Lower {
+                    scopes: Vec::new(),
+                    loops: Vec::new(),
+                    guard_let,
+                    temps: 0,
+                };
+                lower.block(body, false)?;
+            }
+            Item::Stmt(stmt) => {
+                let mut block = Block {
+                    stmts: vec![stmt.clone()],
+                    tail: None,
+                    span: stmt.span(),
+                };
+                let mut lower = Lower {
+                    scopes: Vec::new(),
+                    loops: Vec::new(),
+                    guard_let,
+                    temps: 0,
+                };
+                lower.block(&mut block, false)?;
+                *stmt = if block.stmts.len() == 1 && block.tail.is_none() {
+                    block.stmts.pop().unwrap()
+                } else {
+                    Stmt::BlockStmt(block)
+                };
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+struct Lower {
+    scopes: Vec<Vec<Block>>,
+    loops: Vec<usize>,
+    guard_let: bool,
+    temps: usize,
+}
+
+impl Lower {
+    fn block(&mut self, block: &mut Block, loop_body: bool) -> Check<()> {
+        self.scopes.push(Vec::new());
+        if loop_body {
+            self.loops.push(self.scopes.len() - 1);
+        }
+        let mut out = Vec::new();
+        for stmt in std::mem::take(&mut block.stmts) {
+            self.stmt(stmt, &mut out)?;
+        }
+        let defers = self.scope_defers();
+        if !defers.is_empty() {
+            if let Some(tail) = block.tail.take() {
+                let at = tail.span;
+                self.temps += 1;
+                let saved = format!("__defer_tail_{}", self.temps);
+                out.push(Stmt::Let {
+                    name: saved.clone(),
+                    mutable: false,
+                    ty: None,
+                    value: Some(*tail),
+                    span: at,
+                });
+                out.extend(defers);
+                block.tail = Some(Box::new(ident(&saved, at)));
+            } else {
+                out.extend(defers);
+            }
+        }
+        self.scopes.pop();
+        if loop_body {
+            self.loops.pop();
+        }
+        block.stmts = out;
+        Ok(())
+    }
+
+    fn stmt(&mut self, stmt: Stmt, out: &mut Vec<Stmt>) -> Check<()> {
+        match stmt {
+            Stmt::Defer { body, span } => {
+                if contains_exit(&body) {
+                    return Err(error(
+                        span,
+                        "native defer cannot return, break, or continue",
+                    ));
+                }
+                let mut body = body;
+                self.block(&mut body, false)?;
+                self.scopes.last_mut().expect("defer scope").push(body);
+                Ok(())
+            }
+            Stmt::Guard {
+                cond,
+                let_pattern,
+                els,
+                span,
+            } => {
+                if !exits(&els) {
+                    return Err(error(span, "guard else must return, break, or continue"));
+                }
+                let mut els = els;
+                self.block(&mut els, false)?;
+                if let Some(pattern) = let_pattern {
+                    if !self.guard_let {
+                        out.push(Stmt::Guard {
+                            cond,
+                            let_pattern: Some(pattern),
+                            els,
+                            span,
+                        });
+                        return Ok(());
+                    }
+                    return Err(error(
+                        span,
+                        "guard let needs a checked Option or enum scrutinee",
+                    ));
+                }
+                out.push(Stmt::If {
+                    cond: negate(cond),
+                    let_pattern: None,
+                    then: els,
+                    els: None,
+                    span,
+                });
+                Ok(())
+            }
+            Stmt::Return { value, span } => {
+                out.extend(self.unwind(0));
+                out.push(Stmt::Return { value, span });
+                Ok(())
+            }
+            Stmt::Break { span } | Stmt::Continue { span } => {
+                let mark = *self
+                    .loops
+                    .last()
+                    .ok_or_else(|| error(span, "break/continue outside a loop"))?;
+                out.extend(self.unwind(mark));
+                out.push(if matches!(stmt, Stmt::Break { .. }) {
+                    Stmt::Break { span }
+                } else {
+                    Stmt::Continue { span }
+                });
+                Ok(())
+            }
+            Stmt::If {
+                cond,
+                let_pattern,
+                mut then,
+                els,
+                span,
+            } => {
+                self.block(&mut then, false)?;
+                let els = if let Some(els) = els {
+                    let mut els = *els;
+                    self.stmt_owned(&mut els)?;
+                    Some(Box::new(els))
+                } else {
+                    None
+                };
+                out.push(Stmt::If {
+                    cond,
+                    let_pattern,
+                    then,
+                    els,
+                    span,
+                });
+                Ok(())
+            }
+            Stmt::While {
+                cond,
+                let_pattern,
+                mut body,
+                span,
+            } => {
+                self.block(&mut body, true)?;
+                out.push(Stmt::While {
+                    cond,
+                    let_pattern,
+                    body,
+                    span,
+                });
+                Ok(())
+            }
+            Stmt::Loop { mut body, span } => {
+                self.block(&mut body, true)?;
+                out.push(Stmt::Loop { body, span });
+                Ok(())
+            }
+            Stmt::For {
+                pattern,
+                iter,
+                mut body,
+                span,
+            } => {
+                self.block(&mut body, true)?;
+                out.push(Stmt::For {
+                    pattern,
+                    iter,
+                    body,
+                    span,
+                });
+                Ok(())
+            }
+            Stmt::BlockStmt(mut body) => {
+                self.block(&mut body, false)?;
+                out.push(Stmt::BlockStmt(body));
+                Ok(())
+            }
+            other => {
+                out.push(other);
+                Ok(())
+            }
+        }
+    }
+
+    fn stmt_owned(&mut self, stmt: &mut Stmt) -> Check<()> {
+        let mut out = Vec::new();
+        self.stmt(stmt.clone(), &mut out)?;
+        *stmt = if out.len() == 1 {
+            out.pop().unwrap()
+        } else {
+            Stmt::BlockStmt(Block {
+                stmts: out,
+                tail: None,
+                span: stmt.span(),
+            })
+        };
+        Ok(())
+    }
+
+    fn scope_defers(&self) -> Vec<Stmt> {
+        self.scopes
+            .last()
+            .into_iter()
+            .flatten()
+            .rev()
+            .cloned()
+            .map(Stmt::BlockStmt)
+            .collect()
+    }
+
+    fn unwind(&self, mark: usize) -> Vec<Stmt> {
+        self.scopes[mark..]
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().rev().cloned())
+            .map(Stmt::BlockStmt)
+            .collect()
+    }
+}
+
+fn contains_exit(block: &Block) -> bool {
+    block.stmts.iter().any(|stmt| match stmt {
+        Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
+        Stmt::If { then, els, .. } => {
+            contains_exit(then)
+                || els.as_deref().is_some_and(|stmt| {
+                    matches!(
+                        stmt,
+                        Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. }
+                    ) || matches!(stmt, Stmt::BlockStmt(body) if contains_exit(body))
+                })
+        }
+        Stmt::BlockStmt(body)
+        | Stmt::While { body, .. }
+        | Stmt::Loop { body, .. }
+        | Stmt::For { body, .. }
+        | Stmt::Defer { body, .. }
+        | Stmt::Guard { els: body, .. } => contains_exit(body),
+        _ => false,
+    })
+}
+
+fn exits(block: &Block) -> bool {
+    if let Some(last) = block.stmts.last() {
+        return stmt_exits(last);
+    }
+    false
+}
+
+fn stmt_exits(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
+        Stmt::BlockStmt(body) => exits(body),
+        Stmt::If {
+            then,
+            els: Some(els),
+            ..
+        } => exits(then) && stmt_exits(els),
+        _ => false,
+    }
+}
+
+fn negate(cond: Expr) -> Expr {
+    let span = cond.span;
+    Expr::new(
+        E::Unary {
+            op: UnOp::Not,
+            expr: Box::new(cond),
+        },
+        span,
+    )
+}
+
+fn trap_unless(cond: Expr, at: Span) -> Stmt {
+    Stmt::If {
+        cond: negate(cond),
+        let_pattern: None,
+        then: Block {
+            stmts: vec![Stmt::Expr(Expr::new(
+                E::Binary {
+                    op: BinOp::Div,
+                    lhs: Box::new(Expr::new(E::Literal(Literal::Int(1)), at)),
+                    rhs: Box::new(Expr::new(E::Literal(Literal::Int(0)), at)),
+                },
+                at,
+            ))],
+            tail: None,
+            span: at,
+        },
+        els: None,
+        span: at,
+    }
+}
+
+fn fresh(next: &mut usize, prefix: &str) -> String {
+    *next += 1;
+    format!("__{prefix}_{next}")
+}
+
+fn ident(name: &str, span: Span) -> Expr {
+    Expr::new(E::Ident(name.into()), span)
+}
+
+fn member(owner: &str, field: &str, span: Span) -> Expr {
+    Expr::new(
+        E::Member {
+            base: Box::new(ident(owner, span)),
+            field: field.into(),
+            optional: false,
+        },
+        span,
+    )
+}

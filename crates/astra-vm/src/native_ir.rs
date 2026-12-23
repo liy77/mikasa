@@ -190,7 +190,7 @@ impl<'ast> Layout<'ast> {
                     });
                 }
                 Item::Stmt(statement) => layout.top.push(statement),
-                Item::Import { .. } => {}
+                Item::Import { .. } | Item::Test { .. } => {}
                 _ => {
                     return Err(
                         "only functions and statements are supported by the native backend".into(),

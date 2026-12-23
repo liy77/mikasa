@@ -92,7 +92,6 @@ fn native_rejects_not_fallbacks() {
         "func main() { println(f()) } func int f(n: int) { return n }",
         "func main() { { x = 2 }; println(x) }",
         "func main() { println(\"abc\" + 1) }",
-        "func main() { defer { println(1) } }",
         "func main() { println(1) } func main() { println(2) }",
         "import { f } from missing\nfunc main() { }",
     ] {
@@ -165,6 +164,27 @@ mod run {
         assert!(out.status.success(), "{src}\n{out:?}");
         assert!(out.stderr.is_empty(), "{src}\n{out:?}");
         assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{src}");
+    }
+
+    #[test]
+    fn defer_contracts_auto_and_invariants_run_standalone() {
+        assert_run("func main() { defer { println(2) } println(1) }", "1\n2\n");
+        assert_run(
+            "func int twice(x: int) { return x + x } func main() { auto n = 7 println(twice(n)) }",
+            "14\n",
+        );
+        assert_run(
+            include_str!("../../../examples/mikasa/contracts.mika"),
+            "12\n",
+        );
+        assert_run(
+            include_str!("../../../examples/mikasa/type_invariants.mika"),
+            "false\n3\n4\n99\n",
+        );
+        assert_run(
+            include_str!("../../../examples/mikasa/guard-and-defer.mika"),
+            "release item\nrecord result\nfinish request\navailable: 5\nrecord result\nfinish request\nmissing: -1\nrecord result\nfinish request\nnegative: -2\n",
+        );
     }
 
     #[test]

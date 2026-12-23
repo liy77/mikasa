@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+mod checked_source;
 mod liveness;
 mod named_adt;
 pub(crate) mod owned_heap;
@@ -332,21 +333,14 @@ fn prepare_backend_inner(
         return Err("pqc is not supported in Astra native, JIT or checked ownership mode".into());
     }
     reserved_libraries::reject_unsupported_imports(&program.items)?;
-    // Native, JIT and checked ownership currently do not execute the
-    // ordinary VM's function contracts. Refuse before transforming bodies,
-    // consulting cached proofs, or emitting an executable/source bundle.
-    if crate::bytecode::has_invariants(&program.items) {
-        return Err("type invariants are not supported in Astra native, JIT or checked ownership mode; use ordinary Astra run or the Mikasa Rust backend".into());
-    }
-    if crate::bytecode::has_contracts(&program.items) {
-        return Err("requires/ensures/ghost are not supported in Astra native, JIT or checked ownership mode; use ordinary Astra run or the Mikasa Rust backend".into());
-    }
+    checked_source::prepare_early(&mut program, jit)?;
     crate::generics::expand(&mut program)?;
     let checked_results = result::lower(&mut program, native_text)?;
     resource_drop::lower(&mut program)?;
     let named_adts = named_adt::lower(&mut program)?;
     let heap = owned_heap::lower(&mut program)?;
     reference_calls::lower(&mut program)?;
+    checked_source::prepare_late(&mut program)?;
     let mut functions = HashMap::new();
     for item in &mut program.items {
         if let Item::Function {

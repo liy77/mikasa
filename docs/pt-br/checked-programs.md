@@ -211,7 +211,7 @@ mikasa run examples/mui/inventory/inventory.mui
 | Mikasa com Cargo | Executa contratos, capturas de campos e invariantes por meio do Rust gerado. |
 | VM comum do Astra | Executa as verificações, lê v1 legado e v2 comum. Grava v4 para contratos de função (incluindo capturas de campos) e v5 quando houver invariantes. Use um Astra atualizado se o leitor antigo não reconhecer a sintaxe nova. |
 | Astra `--owned` / formato v3 | É um pacote de código-fonte com ownership verificado, não bytecode comum. Recusa esses recursos. |
-| Astra Native e JIT | A preparação do código recusa esses recursos em vez de ignorar as verificações. |
+| Astra Native e JIT | `requires`, `ensures`, `ghost` e `old(parâmetro)` escalares rodam nos dois backends. Uma verificação falsa interrompe o programa. Invariantes `int` e `bool` são conferidas na construção, na atribuição, em `set_<campo>` e em `try_set_<campo>`. Capturas de campo como `old(account.balance)` ainda pedem a VM comum ou o backend Rust. |
 
 ```sh
 astra build examples/mikasa/contracts-combined.mika -o checked.ast

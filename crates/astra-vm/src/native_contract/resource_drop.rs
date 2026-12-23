@@ -513,7 +513,11 @@ impl<'a> Lower<'a> {
                 self.expr(iter)?;
                 self.loop_block(body)?;
             }
-            Stmt::BlockStmt(body) => self.block(body)?,
+            Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => self.block(body)?,
+            Stmt::Guard { cond, els, .. } => {
+                self.expr(cond)?;
+                self.block(els)?;
+            }
             Stmt::IncDec { target, .. } => self.target(target)?,
             _ => {
                 return Err(error(

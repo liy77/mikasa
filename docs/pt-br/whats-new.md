@@ -2,6 +2,10 @@
 
 [English](../en/whats-new.md)
 
+## AOT nativo e JIT executam mais da linguagem
+
+`astra native` e `astra jit` agora executam `defer`, `guard`, `auto`, contratos escalares de função e invariantes `int`/`bool`. `Option<int>` e `Option<bool>` podem ser parâmetros, inclusive com `guard let Some(...)`. Um contrato ou invariante falso interrompe o programa. Veja [segurança dos backends](astra-safety.md).
+
 ## Testes nomeados, `auto` e chamadas mais curtas
 
 `astra test` e `mikasa test` executam blocos `test "nome"` com `assert`, inclusive um teste de propriedade com semente. `auto` infere uma ligação ou um retorno. Um local nomeado pode ser passado onde o parâmetro é referência, e uma fatia devolvida pode omitir o lifetime. `astra run` grava de volta um argumento `&mut` e avalia esses exemplos de fatia. Veja [testes](named-tests.md) e [código mais simples](simpler-code.md).

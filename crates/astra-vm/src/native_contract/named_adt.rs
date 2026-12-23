@@ -83,6 +83,7 @@ struct Pass<'a> {
     signatures: &'a HashMap<String, Vec<Option<String>>>,
     // None denotes an ordinary scalar; bindings never escape their block.
     env: HashMap<String, Option<(String, Vec<String>)>>,
+    mutable: HashSet<String>,
     next: usize,
 }
 pub(super) fn lower(p: &mut Program) -> Check<bool> {
@@ -185,6 +186,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     defs: &defs,
                     signatures: &signatures,
                     env: HashMap::new(),
+                    mutable: HashSet::new(),
                     next: 0,
                 };
                 for p in std::mem::take(params) {
@@ -230,6 +232,13 @@ impl Pass<'_> {
     }
     // Project only from already evaluated locals or parameters; projecting
     // from an arbitrary constructor could discard sibling side effects.
+    fn mutable_field(&self, e: &Expr) -> bool {
+        let mut root = e;
+        while let E::Member { base, .. } = &root.kind {
+            root = base;
+        }
+        matches!(&root.kind, E::Ident(name) if self.mutable.contains(name))
+    }
     fn projection<'a>(&'a self, e: &Expr) -> Option<(Option<&'a str>, &'a [String])> {
         let mut fields = vec![];
         let mut root = e;
@@ -376,7 +385,19 @@ impl Pass<'_> {
     }
     fn block(&mut self, b: &mut Block) -> Check<()> {
         let saved = self.env.clone();
+        let saved_mutable = self.mutable.clone();
         for mut st in std::mem::take(&mut b.stmts) {
+            if let Stmt::Guard {
+                cond,
+                let_pattern: Some(pattern),
+                els,
+                span,
+            } = &mut st
+            {
+                let expanded = self.guard_let(cond, pattern, els, *span)?;
+                b.stmts.extend(expanded);
+                continue;
+            }
             if let Stmt::Let {
                 name,
                 mutable,
@@ -386,16 +407,18 @@ impl Pass<'_> {
             } = &mut st
             {
                 if let Some(n) = value.as_ref().and_then(|e| self.kind(e)) {
-                    if *mutable
-                        || self.env.contains_key(name)
+                    if self.env.contains_key(name)
                         || ty
                             .as_ref()
                             .is_some_and(|t| named(Some(t), self.defs) != Some(n.as_str()))
                     {
                         return Err(error(
                             *span,
-                            "named binding must be fresh, immutable and of the constructed type",
+                            "named binding must be fresh and of the constructed type",
                         ));
+                    }
+                    if *mutable {
+                        self.mutable.insert(name.clone());
                     }
                     let types = self.layouts[&n].clone();
                     let mut slots = vec![String::new(); types.len()];
@@ -403,7 +426,7 @@ impl Pass<'_> {
                         let slot = self.fresh();
                         b.stmts.push(Stmt::Let {
                             name: slot.clone(),
-                            mutable: false,
+                            mutable: *mutable,
                             ty: Some(types[i].clone()),
                             value: Some(val),
                             span: *span,
@@ -431,6 +454,7 @@ impl Pass<'_> {
             self.expr(e)?
         }
         self.env = saved;
+        self.mutable = saved_mutable;
         Ok(())
     }
     fn stmt(&mut self, s: &mut Stmt) -> Check<()> {
@@ -482,11 +506,114 @@ impl Pass<'_> {
                 Ok(())
             }
             Stmt::Continue { .. } | Stmt::Break { .. } => Ok(()),
+            Stmt::Defer { body, .. } => self.block(body),
+            Stmt::Guard {
+                cond,
+                let_pattern: None,
+                els,
+                ..
+            } => {
+                self.expr(cond)?;
+                self.block(els)
+            }
+            Stmt::Contracts { .. } => Ok(()),
             _ => Err(error(
                 s.span(),
                 "unsupported statement in checked named ADT program",
             )),
         }
+    }
+    fn guard_let(
+        &mut self,
+        cond: &Expr,
+        pattern: &Pattern,
+        els: &mut Block,
+        span: Span,
+    ) -> Check<Vec<Stmt>> {
+        let n = self
+            .kind(cond)
+            .ok_or_else(|| error(span, "guard let needs a named enum scrutinee"))?;
+        let Def::Sum(vs) = self.defs[&n].clone() else {
+            return Err(error(span, "guard let needs an enum scrutinee"));
+        };
+        let Pattern::TupleStruct { name, elems } = pattern else {
+            return Err(error(span, "guard let needs a variant pattern"));
+        };
+        let (owner, variant) = name
+            .split_once("::")
+            .ok_or_else(|| error(span, "qualify enum variant"))?;
+        let tag = vs
+            .iter()
+            .position(|(k, _)| owner == n && k == variant)
+            .ok_or_else(|| error(span, "wrong enum or unknown variant"))?;
+        let mut slots = vec![];
+        let mut stmts = vec![];
+        let types = self.layouts[&n].clone();
+        for (i, v) in self.expand(cond.clone(), &n)? {
+            let slot = self.fresh();
+            stmts.push(Stmt::Let {
+                name: slot.clone(),
+                mutable: false,
+                ty: Some(types[i].clone()),
+                value: Some(v),
+                span,
+            });
+            slots.push(slot);
+        }
+        if let [Pattern::Ident(id)] = elems.as_slice() {
+            if self.env.contains_key(id) || id.contains("::") {
+                return Err(error(span, "guard let binding must be fresh"));
+            }
+            let payload = 1 + vs[..tag].iter().filter(|(_, t)| t.is_some()).count();
+            let ty = vs[tag]
+                .1
+                .clone()
+                .ok_or_else(|| error(span, "guard let variant has no payload"))?;
+            stmts.push(Stmt::Let {
+                name: id.clone(),
+                mutable: false,
+                ty: Some(ty),
+                value: Some(var(&slots[payload], span)),
+                span,
+            });
+            self.env.insert(id.clone(), None);
+        } else if !elems.is_empty() {
+            return Err(error(span, "guard let payload must be a name"));
+        }
+        self.block(els)?;
+        let matches = Expr::new(
+            E::Binary {
+                op: BinOp::Eq,
+                lhs: Box::new(var(&slots[0], span)),
+                rhs: Box::new(lit(Literal::Int(tag as i64), span)),
+            },
+            span,
+        );
+        // Bind the payload only on the matching path by guarding the else first.
+        // The payload load above is harmless for a scalar lane; the else exits.
+        let binding = if matches!(elems.as_slice(), [Pattern::Ident(_)]) {
+            stmts.pop()
+        } else {
+            None
+        };
+        let mut kept = stmts;
+        kept.push(Stmt::If {
+            cond: Expr::new(
+                E::Unary {
+                    op: expr::UnOp::Not,
+                    expr: Box::new(matches),
+                },
+                span,
+            ),
+            let_pattern: None,
+            then: els.clone(),
+            els: None,
+            span,
+        });
+        if let Some(binding) = binding {
+            kept.push(binding);
+        }
+        Ok(kept)
     }
     fn expr(&mut self, e: &mut Expr) -> Check<()> {
         let s = e.span;
@@ -661,13 +788,23 @@ impl Pass<'_> {
                 start: lhs,
                 end: rhs,
                 ..
+            } => {
+                self.expr(lhs)?;
+                self.expr(rhs)
             }
-            | E::Assign {
-                target: lhs,
-                value: rhs,
-                ..
+            E::Assign { target, value, op } => {
+                if matches!(op, expr::AssignOp::Plain)
+                    && self.mutable_field(target)
+                    && matches!(self.projection(target), Some((None, slots)) if slots.len() == 1)
+                {
+                    let slot = self.projection(target).unwrap().1[0].clone();
+                    **target = var(&slot, s);
+                    return self.expr(value);
+                }
+                self.expr(target)?;
+                self.expr(value)
             }
-            | E::Index {
+            E::Index {
                 base: lhs,
                 index: rhs,
             } => {
