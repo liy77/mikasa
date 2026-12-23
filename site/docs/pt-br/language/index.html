@@ -113,6 +113,7 @@ fn main() {
     let n = 5;
     println!("Total: {}", sum_to(n));
 }</code></pre></figure></div><p>O Mikasa coloca o tipo de retorno antes do nome, aceita uma atribuição simples para criar a variável e interpola a chamada dentro do texto. O Rust escreve <code>fn</code>, <code>-&gt; i32</code>, <code>let</code> e a macro <code>println!</code>.</p>
+<p>Formas no estilo Swift, como <code>@propertyWrapper</code>, <code>@resultBuilder</code>, <code>\Type.field</code>, <code>actor</code> e <code>codable</code>, estão no <a href="../advanced/#attributes">guia avançado</a>.</p>
 <h2 id="bindings">Variáveis e tipos</h2><p>Mantenha sum_to e troque o corpo de main pelo trecho abaixo. O compilador infere o tipo de limit. Os dois-pontos indicam um tipo explícito. A saída é 11.</p><pre><code data-lang="mikasa">limit = 5
 mut result: int = 0
 result = sum_to(limit)
