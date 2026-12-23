@@ -3,47 +3,45 @@
 </p>
 
 <h1 align="center">Astra</h1>
-
 <p align="center">
-  <em>Interpretador e compilador nativo experimental do Mikasa.</em>
+  <em>Mikasa's interpreter and experimental native compiler.</em>
 </p>
 
-> **Alloy → Astra** (branding). O binário da VM é **`astra`**. O nome de crate
-> `astra-vm` e o magic `ASTRABC` do artefato ficam como estão.
+> **Alloy → Astra** (branding). The VM binary is **`astra`**. The
+> `astra-vm` crate name and `ASTRABC` artifact magic remain unchanged.
 >
-> Backlog: [`docs/TODO-astra.md`](../../docs/TODO-astra.md)
+> Backlog: [Astra backlog](../../docs/TODO-astra.md)
 
 ---
 
-## O que é
+## What Astra does
 
-**Astra** executa `.mika` **na hora**, sem transpile e sem `cargo`. Usa a mesma
-AST do `mikasa-syntax` que o transpiler (`mikasa` / `cforge`) — o que roda aqui
-é o mesmo Mikasa que vira Rust nativo.
+**Astra** runs `.mika` directly, without transpilation or Cargo. It uses the
+same `mikasa-syntax` AST as the Mikasa transpiler (formerly `cforge`).
 
-| Ferramenta | Caminho | Uso |
+| Tool | Path | Use |
 | --- | --- | --- |
-| `mikasa` / `cforge` | `.mika` → Rust → `cargo build` | release nativo |
-| **`astra`** | `.mika` → AST → interpret | script, playground, CI leve |
-| `mikasa vm run` | mesmo interpreter | via CLI Mikasa |
-| `astra build --native` | `.mika` → AST compartilhada → código de máquina | executável autônomo experimental |
+| `mikasa` / `cforge` | `.mika` → Rust → `cargo build` | Native release |
+| **`astra`** | `.mika` → AST → interpreter | Scripts, playground, lightweight CI |
+| `mikasa vm run` | Same interpreter | Mikasa CLI |
+| `astra build --native` | `.mika` → shared AST → machine code | Experimental standalone executable |
 
-## Comandos
+## Commands
 
 ```sh
-astra run program.mika          # interpreta
-astra run program.mika -- detect foo   # argv → `import { args } from mika`
-astra build program.mika -o out.ast   # artefato portável (.ast / .loy)
-astra run out.ast               # roda artefato (magic ASTRABC)
-astra check program.mika        # rustc + Miri (via mikasa/cforge)
-mikasa vm run program.mika      # mesmo engine
+astra run program.mika                # interpret source
+astra run program.mika -- detect foo  # argv → import { args } from mika
+astra build program.mika -o out.ast   # portable .ast / .loy artifact
+astra run out.ast                     # run an artifact (ASTRABC magic)
+astra check program.mika              # rustc + Miri via mikasa/cforge
+mikasa vm run program.mika            # same engine
 ```
 
-Arquivos com `view` / `App()` são MocidaUI: o `astra` da VM tenta entregar ao
-host GUI (`ASTRA_GUI_BIN` / `astra-gui`) com `ASTRA_MUI_PATH` apontando para o
-arquivo. Sem host mocida, imprime o comando.
+Files with `view` or `App()` are MocidaUI. Astra tries to pass them to the
+GUI host (`ASTRA_GUI_BIN` or `astra-gui`) with `ASTRA_MUI_PATH` pointing to
+the file. If the Mocida host is unavailable, Astra prints the command.
 
-Exemplo:
+Example:
 
 ```mika
 func sum_to(n: int) -> int {
@@ -66,35 +64,34 @@ Astra VM
 sum 1..5 = 10
 ```
 
-## Compilação nativa experimental
+## Experimental native compilation
 
-Usa o parser Mikasa já usado pela VM, não passa pelo transpiler cforge e não
-executa Rust, Cargo, linker ou outra ferramenta externa. O executável não
-precisa de um processo Astra para rodar. A VM e o formato `.ast` continuam
-disponíveis, sem mudança no comando padrão.
+Astra uses the same Mikasa parser as the VM. It does not use the cforge
+transpiler or invoke Rust, Cargo, a linker, or other external tools.
+The executable does not need a separate Astra process. The VM and the `.ast`
+format remain available, and the default command is unchanged.
 
 ```sh
 astra check --native examples/mikasa/astra-hello.mika
 astra build --native examples/mikasa/astra-hello.mika -o hello.native
 ./hello.native
 astra build --native --target windows-x86_64 examples/mikasa/astra-hello.mika -o hello.exe
-mikasa vm build --native --target linux-x86_64 examples/mikasa/astra-hello.mika -o outra-copia
+mikasa vm build --native --target linux-x86_64 examples/mikasa/astra-hello.mika -o hello-copy
 ```
 
-O alvo padrão é o host Linux ou Windows x86-64. Sem `-o`, o comando usa
-`.native` no Linux e `.exe` no Windows. Por segurança, o caminho de saída
-deve ser novo; o comando se recusa a truncar arquivos existentes.
+The default target is the host on Linux or Windows x86-64. Without `-o`,
+the default extension is `.native` on Linux and `.exe` on Windows. The output
+path must not exist: the command refuses to truncate files.
 
-O modo nativo tem um subconjunto independente: aceita os tipos e operações
-implementados no backend e rejeita, em vez de interpretar silenciosamente,
-recursos que ainda não consegue baixar para código de máquina. Imports Rust
-e Wasm não são aceitos. Isso não é compilação geral de Rust nem exporta um
-ABI Rust. Os novos módulos do backend proíbem `unsafe` no código Rust;
-isso não torna os executáveis uma sandbox.
+The native backend supports a separate subset. It rejects features it cannot
+yet lower to machine code instead of silently interpreting them. It does
+not accept Rust or Wasm imports, compile arbitrary Rust, or expose a Rust
+ABI. The newer backend modules forbid `unsafe` Rust; that does not make
+the generated executables a sandbox.
 
-O checker nativo verifica chamadas e retornos com intervalos inclusivos,
-efeitos de I/O na cadeia de chamadas e empréstimos de locais até o último
-uso alcançável. Por exemplo:
+The native checker validates calls and returns with inclusive ranges, I/O
+effects across the call graph, and local borrows up to their last reachable
+use. For example:
 
 ```mika
 func Pure<IntRange<1,11>> next(x: IntRange<0,10>) {
@@ -109,61 +106,65 @@ func IO<void> main() {
 }
 ```
 
-`Pure<T>` não permite efeitos de I/O, nem por chamadas indiretas no grafo.
-`IO<T>` declara que a função pode realizar I/O. Quando a anotação é
-omitida, o checker propaga o efeito das chamadas. Empréstimos locais não
-podem escapar e não são materializados como ponteiros. Isso não implementa
-ownership de heap ou lifetimes entre funções. Veja os
-[empréstimos e reempréstimos locais](../../docs/astra-ownership.md).
+`Pure<T>` rules out I/O effects, including indirect calls. `IO<T>` declares
+that a function can perform I/O. If the annotation is omitted, the checker
+propagates the effects of calls. Local borrows cannot escape and are not
+represented as pointers. These local rules do not implement general heap
+ownership or lifetimes across functions. See
+[local borrows and reborrows](../../docs/astra-ownership.md).
 
-O **bootstrap do binário do compilador** neste repositório ainda usa o
-toolchain Rust e Cargo. A independência vale para o uso de um Astra já
-compilado e para os executáveis emitidos. `astra native` gera um executável
-AOT. Já `astra jit`, com a feature opcional `jit`, compila dentro do
-processo. Veja a [instalação e os limites do JIT](../../docs/astra-jit.md).
+Building the full compiler binary in this repository still uses Rust and
+Cargo. A compiled Astra and its emitted executables do not have that
+dependency. `astra native` generates an AOT executable. `astra jit`
+compiles in-process with the optional `jit` feature. See the
+[JIT setup and limitations](../../docs/astra-jit.md).
 
-## Utilitários em Mikasa
+## Mikasa utilities
 
-Os módulos embutidos funcionam com `astra run` e nos artefatos `.ast` da VM.
-Não executam utilitários externos. A geração nativa ainda não suporta as
-coleções e as primitivas de arquivos e JSON que eles usam.
+Built-in modules work with `astra run` and VM `.ast` artifacts. They do not
+invoke external utilities. See the [utility guide](../../docs/astra-utilities.md)
+for exact support by backend.
 
-| Import | Operação |
+| Import | Operation |
 | --- | --- |
-| `import { grep, grep_select } from grep` | Filtro literal de linhas; opção de ignorar maiúsculas e inverter. |
-| `import { awk, awk_field } from awk` | Seleção de campo por índice e separador; não interpreta scripts AWK. |
-| `import { fd, fd_all } from fd` | Busca literal por nome em árvore; `fd_all` inclui nomes ocultos. |
-| `import { du } from du` | Soma tamanhos lógicos de arquivos regulares; não mede blocos alocados. |
-| `import { jq, jq_raw } from jq` | Seleção JSON por campos, índices e `[]`; não interpreta a linguagem jq completa. |
+| `import { grep, grep_select } from grep` | Literal line filtering, with case-insensitive and inverted matching. |
+| `import { awk, awk_field } from awk` | Select fields by index and separator. Does not interpret AWK scripts. |
+| `import { fd, fd_all } from fd` | Literal filename search in a tree. `fd_all` includes hidden names. |
+| `import { du } from du` | Sum the logical size of regular files. Does not count allocated blocks. |
+| `import { jq, jq_raw } from jq` | Select JSON with fields, indexes, and `[]`. Does not interpret the full jq language. |
 
-## Suporte da VM hoje
+## VM support
 
-- Literais, interpolação `"${…}"`, `println` / `print`
-- Controle de fluxo, funções, structs/classes/`impl`, enums, `match`, closures, tuples
-- Checagem de tipo de retorno no interpreter
-- Stdlib (`mika`/`cstd`, `fs`, `time`, `json`, `http`, …) e `reflect`
-- Imports locais `.mika` (merge) e **`import("arquivo.mika")`**
-- **`.rs` via wasm**, sem Miri (`wasmi`, cache `~/.astra/cache`): inteiros
-  `i8`–`i64`/`u8`–`u64`, `isize`/`usize`, `bool`, `f32`/`f64`, `String`, `&str`,
-  `&String`, vetores de inteiros, floats, bools e `String`, e referências a esses vetores,
-  `Option<i64>` e `Result<i64, String>`. `pub fn` é envolvida automaticamente.
-- Artefato `.ast`/`.loy` com wasm embutido (`astra build`)
-- Erros de execução mostram linha de origem e pilha de chamadas; breakpoints
-  entregam texto da linha ao hook.
+- Literals, `"${…}"` interpolation, `println`, and `print`
+- Control flow, functions, structs/classes/`impl`, enums, `match`, closures, and tuples
+- Return type checks in the interpreter
+- Standard library (`mika`/`cstd`, `fs`, `time`, `json`, `http`, and more) and `reflect`
+- Local `.mika` imports (merged into the AST) and `import("file.mika")`
+- **`.rs` via Wasm** without Miri (`wasmi`, cache at `~/.astra/cache`):
+  `i8`–`i64`, `u8`–`u64`, `isize`, `usize`, `bool`, `f32`, `f64`,
+  `String`, `&str`, `&String`, vectors of integers, floats, booleans, or
+  strings and references to those vectors, `Option<i64>`, and
+  `Result<i64, String>`. Public functions are wrapped automatically.
+- `.ast` or `.loy` artifacts with embedded Wasm (`astra build`)
+- Runtime errors show a source line and call stack; breakpoints provide
+  line text to the hook.
 
-O import Rust requer `rustc` e o alvo `wasm32-unknown-unknown` na máquina que
-compila; o artefato `.ast` leva o wasm pronto. A ponte ainda não representa
-structs, traits, outras combinações de `Option`/`Result` ou crates externas
-com dependências Cargo.
-Valores `u64` acima de `i64::MAX` não cabem no `int` do Astra.
+Rust imports require `rustc` with the `wasm32-unknown-unknown` target on the
+build machine. The `.ast` artifact embeds the compiled Wasm.
+The `.rs` bridge does not represent structs, traits, or other combinations
+of `Option` and `Result`. Cargo packages use a separate
+[bridge](../../docs/astra-cargo-bridge.md).
+`u64` values above `i64::MAX` do not fit in an Astra `int`.
 
-`reflect::of(valor)` ou `valor.reflect()` expõe `type_name`, `keys`, `values`,
-`fields`, `get`, `has`, `len`, `is_empty` e `show`. Campos de structs são
-ordenados pelo nome no Astra, pois o ambiente armazena campos em `HashMap`.
+`reflect::of(value)` or `value.reflect()` exposes `type_name`, `keys`,
+`values`, `fields`, `get`, `has`, `len`, `is_empty`, and `show`. Astra
+orders struct fields by name because the environment stores them in a
+`HashMap`.
 
-Aritmética **checked** (overflow / div-by-zero → `RuntimeError`). Sem borrow-check
-estático no interpretador. Use `mikasa` ou `astra check` para a checagem Rust
-legada, ou `astra check --native` para as garantias do subconjunto nativo.
+Arithmetic is checked: overflow and division by zero produce a
+`RuntimeError`. The interpreter does not perform static borrow checking.
+Use `mikasa` or `astra check` for legacy Rust checks, or
+`astra check --native` for the guarantees of the native subset.
 
 ## Layout
 
@@ -176,25 +177,25 @@ crates/astra-vm/
 │   ├── loader.rs       imports (.mika / .rs / import("…"))
 │   ├── wasm.rs         Rust → wasm32 + wasmi
 │   ├── bytecode.rs     .ast / .loy
-│   ├── stdlib*.rs      nativos
+│   ├── stdlib*.rs      native modules
 │   └── bin/astra.rs    CLI
-└── README.md           este arquivo
+└── README.md           this file
 ```
 
-GUI nativa (playground): [`astra-gui/`](../../astra-gui/) — UI/backend em Mikasa,
-host mocida fino em Rust.
+The native [GUI playground](../../astra-gui/) uses Mikasa for the UI and
+backend and a thin Rust host for Mocida.
 
-## Roadmap (resumo)
+## Roadmap summary
 
-1. ✅ Core tree-walk + tipos compostos + stdlib + return-check  
-2. ✅ Artefato portável + `check` (Miri)  
-3. ✅ Wasm escalar + wrap de `pub fn` + `import("…")`  
-4. ✅ Wasm rica (strings / `Vec`) · short-circuit `&&`/`||`
-5. `astra repl`, structs e tipos genéricos adicionais na ponte Wasm
-6. JIT escalar com Cranelift; expandir cobertura tipada e bibliotecas
+1. ✅ Core tree-walking interpreter, aggregate types, standard library, and return checks
+2. ✅ Portable artifacts and `check` (Miri)
+3. ✅ Scalar Wasm, automatic `pub fn` wrapping, and `import("…")`
+4. ✅ Strings and vectors in Wasm; short-circuit `&&` and `||`
+5. Interactive `astra repl`, plus structs and more generic types in the Wasm bridge
+6. Scalar Cranelift JIT; expand typed operations and libraries
 
-Lista completa: [`docs/TODO-astra.md`](../../docs/TODO-astra.md).
-Spec: [`docs/superpowers/specs/2026-06-22-astra-vm-design.md`](../../docs/superpowers/specs/2026-06-22-astra-vm-design.md).
+See the [Astra backlog](../../docs/TODO-astra.md) and the
+[original VM design](../../docs/superpowers/specs/2026-06-22-alloy-vm-design.md).
 
 ## Build
 
@@ -203,5 +204,5 @@ cargo build -p astra-vm --bin astra
 # → target/debug/astra
 ```
 
-A crate é isolada: `cforge` / `mui-*` não dependem dela no grafo principal de
-forma que quebre CI cross-platform.
+The crate is isolated: the original `cforge` and MUI dependency graph does not
+require Astra in a way that prevents cross-platform CI.

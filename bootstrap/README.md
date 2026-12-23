@@ -1,4 +1,4 @@
-# First compiler written in Mikasa / Primeiro compilador escrito em Mikasa
+# First compiler written in Mikasa
 
 `exitcc.mika` reads a small source program from **stdin**, parses it, checks
 literal and exit-status ranges, folds the supported expressions at compile time and writes
@@ -40,11 +40,5 @@ stack and no interpreter or dynamic dependencies. Binary size is exactly
 does not imply small runtime memory: stage 1 currently reserves the Astra byte
 bank. This is not a speed comparison or a guarantee for arbitrary artifacts.
 
-**PT-BR:** Este é um primeiro compilador escrito em Mikasa, não o compilador
-completo compilando a si próprio. Ele lê o fonte na entrada padrão, valida a
-expressão e gera um executável Linux x86-64. Os comandos acima compilam e
-executam um programa que termina com o código 42. O teste compara os resultados
-com o Astra original e verifica erros, limites e geração determinística.
-
 For the staged compiler check and remaining work, see
-[Self-hosting / Autocompilação](SELF-HOST.md).
+[Self-hosting](SELF-HOST.md).

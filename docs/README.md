@@ -1,14 +1,10 @@
-# Mikasa
+# Mikasa documentation
 
-- [English documentation](en/README.md)
-- [Documentação em português brasileiro](pt-br/README.md)
+Start with the [English documentation](en/README.md), or switch to
+[Brazilian Portuguese](pt-br/README.md).
 
-[Benchmark data / Dados de benchmarks](benchmarks/)
+[Benchmark data](benchmarks/)
 
-The language folders pair each reference with its translation. Existing paths
-outside those folders remain available for old links. When updating a guide,
-keep both language versions and their examples in sync.
-
-As pastas por idioma reúnem cada guia e sua tradução. Os caminhos anteriores
-continuam funcionando. Ao editar um guia, atualize os dois idiomas e mantenha
-os exemplos iguais.
+English is the default for repository documentation. Keep Brazilian Portuguese
+translations in `docs/pt-br/`. Existing link paths remain available. When updating
+a guide, keep its translations and examples in sync.

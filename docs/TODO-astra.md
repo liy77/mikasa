@@ -1,65 +1,60 @@
-# Astra — TODO
+# Astra backlog
 
-> Backlog da **VM** (`astra` / `crates/astra-vm`), wasm interop e GUI (`astra-gui`).
-> Atualizado: 2026-12-03.
+> Covers the Astra VM (`astra` and `crates/astra-vm`), Wasm interoperability,
+> and the GUI (`astra-gui`). Updated: 2026-12-03.
 >
-> Índice geral: [`TODO.md`](./TODO.md) · Mikasa: [`TODO-mikasa.md`](./TODO-mikasa.md)
-> README da VM: [`crates/astra-vm/README.md`](../crates/astra-vm/README.md)
+> See the [roadmap](TODO.md), [Mikasa backlog](TODO-mikasa.md), and
+> [VM README](../crates/astra-vm/README.md).
 
----
+## High priority
 
-## Alta
+- [x] **Extended Wasm ABI:** `String`, `&str`, and `Vec<i64>` via a guest bump
+  allocator and pointer/length pairs (`wasm.rs` wrapper and host memory).
+  Does not yet cover WASI I/O.
+- [ ] **Wasm phase 3:** structs, additional `Option`/`Result` combinations,
+  traits, and Cargo crates (Component Model and `wit-bindgen`).
+- [ ] **Closure cycles:** a binding that stores a closure in its own captured
+  `Env` creates an `Rc` cycle. Restructure capture without breaking closures
+  that escape their original scope.
+- [x] **Short-circuit `&&` and `||`:** `interp.rs` evaluates the right-hand
+  side only when needed.
 
-- [x] **Wasm ABI rica** — `String` / `&str` / `Vec<i64>` via guest bump alloc + ptr+len
-  (`wasm.rs` wrapper + host Memory). WASI I/O ainda não.
-- [ ] **Wasm Fase 3** — structs, outras combinações de `Option`/`Result`,
-  traits e crates Cargo (Component Model / `wit-bindgen`).
-- [ ] **Ciclos de closures** — bindings que guardam uma closure no próprio
-  `Env` capturado formam um ciclo de `Rc`. Reestruturar captura sem quebrar
-  closures que escapam do escopo.
-- [x] **`&&` / `||` short-circuit** — `interp.rs` (rhs só avalia quando necessário).
+## Medium priority
 
----
-
-## Média
-
-- [ ] **`astra repl`** — loop interativo (design da VM lista como próximo passo).
-- [ ] **Generics / traits no interpreter** — hoje type-erased / lenient; alinhar com
-  o transpiler quando genéricos de parâmetro existirem.
+- [ ] **`astra repl`:** interactive loop (the VM design lists this as a next step).
+- [ ] **Interpreter generics and traits:** currently type-erased and lenient.
+  Align with the transpiler once generic parameters are available.
 - [ ] **Astra GUI** (`astra-gui/`):
-  - [ ] Output streaming (linha a linha).
-  - [ ] Histórico de arquivos recentes.
-  - [ ] Painel de erros estruturado.
-  - [ ] Packaging `.app` / `.exe` com ícone (`packaging/`, `make-app.sh`).
-- [ ] **`astra check` UX** — filtrar/formatar saída crua do Miri.
-- [x] **Cache wasm** — inclui versão do rustc, flags e versão da ABI na chave.
+  - [ ] Stream output line by line.
+  - [ ] Recent file history.
+  - [ ] Structured error panel.
+  - [ ] Package `.app` and `.exe` with icons (`packaging/` and `make-app.sh`).
+- [ ] **`astra check` output:** filter and format raw Miri output.
+- [x] **Wasm cache:** includes the Rust compiler version, flags, and ABI version
+  in the key.
 
----
+## Lower priority
 
-## Baixa / polish
+- [x] **Cranelift scalar JIT:** optional backend separate from the tree-walking VM.
+- [ ] **Expand the JIT:** aggregate types, libraries, and test infrastructure
+  for more IR forms and targets.
+- [ ] **User docs:** Astra quick start (`astra run|build|check` and `mikasa vm`).
+- [ ] **Release:** add macOS notarization and updater assets to
+  `scripts/release-astra.py`, aligned with the GUI updater.
 
-- [x] **Cranelift JIT escalar** — backend opcional, separado da VM tree-walk.
-- [ ] **Ampliar o JIT** — tipos compostos, bibliotecas e infraestrutura de testes
-  para novas formas de IR e alvos.
-- [ ] **Docs de usuário** — quick start Astra (`astra run|build|check`, `mikasa vm`).
-- [ ] **Release** — `scripts/release-astra.py`: notarização macOS / assets de update
-  alinhados ao updater da GUI.
+## Recently completed
 
----
-
-## Feito recentemente (referência)
-
-| Item | Notas |
+| Item | Notes |
 | --- | --- |
-| Rust `.rs` via wasm (`i64`/`i32`/`bool`/`f64`) | `crates/astra-vm/src/wasm.rs` |
-| Auto-wrap de `pub fn` (sem `extern "C"`) | ergonomia do spec wasm |
-| `import *` / `from "./foo.rs"` | loader |
-| `import("file.mika")` no interpreter | merge AST |
-| Artefato `.ast` / `.loy` + wasm embutido | `astra build` |
-| GUI 100% Mikasa (`astra.mika` + `backend.mika`) | host Rust fino |
-| Binário CLI `astra` | alias histórico `astra` onde ainda existir |
-| Suite `tests/mikasa/` + `astra-vm` `mikasa_suite` | linguagem + stdlib + file import + rust wasm |
-| Docs MUI + HIG | `docs/mui.md` |
-| GUI headless + `--shot` | `MOCIDA_WINDOW_HIDDEN` / `MOCIDA_SHOT_*` |
-| GUI HIG dark + ícones template | `astra.mika`, `assets/icons/` |
-| Paths absolutos mocida no host | `register_assets` |
+| Rust `.rs` via Wasm (`i64`, `i32`, `bool`, and `f64`) | `crates/astra-vm/src/wasm.rs` |
+| Automatic wrapping of `pub fn` without `extern "C"` | Wasm interoperability |
+| `import *` and `from "./foo.rs"` | Loader |
+| `import("file.mika")` in the interpreter | AST merge |
+| `.ast` or `.loy` artifact with embedded Wasm | `astra build` |
+| Astra GUI in Mikasa (`astra.mika` and `backend.mika`) | Thin Rust host |
+| `astra` CLI binary | Legacy aliases where applicable |
+| `tests/mikasa/` and the `astra-vm` `mikasa_suite` | Language, standard library, file imports, and Rust Wasm |
+| MUI docs and HIG | `docs/mui.md` |
+| Headless GUI and `--shot` | `MOCIDA_WINDOW_HIDDEN` and `MOCIDA_SHOT_*` |
+| Dark HIG styling and icon templates | `astra.mika` and `assets/icons/` |
+| Absolute Mocida paths in the host | `register_assets` |

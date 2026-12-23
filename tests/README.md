@@ -1,6 +1,6 @@
-# Testes Mikasa / Astra
+# Mikasa and Astra tests
 
-## Rodar sem Python
+## Run the tests without Python
 
 ```sh
 cargo test --locked --workspace --no-fail-fast
@@ -8,15 +8,15 @@ cargo test --locked -p mikasa --test transpiler_config --test transpiler_interop
 cargo test --locked -p astra-vm --test mikasa_suite
 ```
 
-O teste `mikasa_suite` usa o binário compilado pelo Cargo e executa os arquivos
-da suíte de linguagem. Os testes com interop Rust para Wasm usam o target
-`wasm32-unknown-unknown` (instale com `rustup target add wasm32-unknown-unknown`).
+The `mikasa_suite` test uses the Cargo-built binary to run the language-suite
+files. Rust-to-Wasm interop tests use the `wasm32-unknown-unknown` target; install
+it with `rustup target add wasm32-unknown-unknown`.
 
-## AOT real em x86-64
+## Native AOT on x86-64
 
-Os testes abaixo executam o PE no Windows e o ELF no Linux a partir do
-código de máquina produzido pela Astra. Uma geração para outro alvo, sozinha,
-só confirma o formato da imagem.
+These tests execute the PE on Windows and the ELF on Linux from machine code
+emitted by Astra. Generating a binary for another target by itself only
+confirms the image format.
 
 ```sh
 cargo test --locked -p astra-vm --test native_text_data_cli --test native_utf8_arena_cli
@@ -24,42 +24,43 @@ cargo test --locked -p astra-vm --test portable_csv_table_cli --test portable_js
 cargo test --locked -p astra-vm --test hosted_native_csv_cli --test hosted_native_access_cli --test hosted_native_ordinary_fs_cli
 ```
 
-Os testes de UTF-8 verificam o byte em que uma sequência inválida começa,
-o limite da arena e que a string não depende da memória do vetor. O teste
-de CSV compara os bytes retornados, sem remover CRLF, e inclui um LF dentro
-de uma célula entre aspas. Os perfis hospedados não caem na VM: o executável
-faz o controle de fluxo e o processo Astra só atende as operações autorizadas.
+The UTF-8 tests verify the starting byte of an invalid sequence, the arena size
+limit, and that a string does not depend on its vector's backing memory. The
+CSV test compares returned bytes without stripping CRLF and includes an LF
+inside a quoted cell. Hosted profiles do not fall back to the VM: the native
+executable controls execution and the Astra process only handles authorized
+operations.
 
-## Suite de linguagem (`tests/mikasa/`)
+## Language suite (`tests/mikasa/`)
 
-Cada arquivo `NN_*.mika` importa `harness.mika` (`check` / `check_eq` / `summary`)
-e termina com `exit(1)` se algum assert falhar.
+Each `NN_*.mika` file imports `harness.mika` (`check`, `check_eq`, and
+`summary`) and exits with status 1 if an assertion fails.
 
-| Arquivo | Cobertura |
+| File | Coverage |
 | --- | --- |
-| `01_basics` | aritmética, bool, string, assign |
-| `02_operators` | comparação, unary, ternary, `++`/`--` |
-| `03_control` | if/else, while, for, loop/break/continue |
-| `04_functions` | call, multi-arg, recursão |
-| `05_collections` | arrays, tuples |
-| `06_strings` | len, upper, interpolação |
-| `07_match_option` | match, Option, Result |
-| `08_structs` | struct fields |
-| `09_closures` | map/filter |
-| `10_mika_stdlib` | **cada** fn headless de `mika`/`cstd` |
-| `11_file_import` | `import("…")` + nested |
-| `12_rust_interop` | `import { fib } from` `.rs` via wasm |
-| `13_reflect` | reflexão nativa sobre structs Astra |
-| `14_rust_values` | `Option`, `Result` e vetores Rust via wasm |
+| `01_basics` | Arithmetic, booleans, strings, assignments |
+| `02_operators` | Comparisons, unary and ternary operations, `++` and `--` |
+| `03_control` | `if`/`else`, `while`, `for`, `loop`/`break`/`continue` |
+| `04_functions` | Calls, multiple arguments, recursion |
+| `05_collections` | Arrays and tuples |
+| `06_strings` | Length, uppercase conversion, interpolation |
+| `07_match_option` | `match`, `Option`, `Result` |
+| `08_structs` | Struct fields |
+| `09_closures` | Map and filter |
+| `10_mika_stdlib` | Each headless `mika`/`cstd` function |
+| `11_file_import` | `import("…")` and nested imports |
+| `12_rust_interop` | `import { fib } from` an `.rs` file via Wasm |
+| `13_reflect` | Native reflection on Astra structs |
+| `14_rust_values` | Rust `Option`, `Result`, and vectors via Wasm |
 
-Fixtures: `tests/mikasa/fixtures/`.
+Fixtures are in `tests/mikasa/fixtures/`.
 
-Stdlib **não** coberta aqui (stdin interativo): `input`, `readln`, `read_int`,
-`read_float`. `die` / `panic_if` / `exit` entram só via harness na falha.
+Interactive stdin functions `input`, `readln`, `read_int`, and `read_float` are
+not covered here. The harness only calls `die`, `panic_if`, or `exit` on failure.
 
-## Crates (Rust)
+## Rust crates
 
-- `mikasa-syntax` — parse + `file_import` expand
-- `mikasa-parser` — codegen
-- `astra-vm` — CLI + `tests/mikasa_suite.rs` (reexecuta a suite `.mika`)
-- `mika-import` — testes da macro / polish
+- `mikasa-syntax`: parsing and `file_import` expansion
+- `mikasa-parser`: code generation
+- `astra-vm`: CLI and `tests/mikasa_suite.rs`, which runs the `.mika` suite
+- `mika-import`: macro tests

@@ -1,42 +1,40 @@
-# Backlog / Roadmap
+# Backlog and roadmap
 
-> Atualizado: 2026-11-23. Listas separadas por produto:
+> Updated: 2026-11-23. Backlogs are organized by product.
 
-| Lista | Escopo |
+| Backlog | Scope |
 | --- | --- |
-| **[TODO-mikasa.md](./TODO-mikasa.md)** | Transpilador `mikasa`, sintaxe, LSP, MUI codegen, `mika_import!` |
-| **[TODO-astra.md](./TODO-astra.md)** | VM `astra`, wasm interop, `astra-gui` |
+| [Mikasa](TODO-mikasa.md) | The `mikasa` transpiler, syntax, LSP, MUI code generation, and `mika_import!` |
+| [Astra](TODO-astra.md) | The `astra` VM, Wasm interoperability, and `astra-gui` |
 
-README da VM: [`crates/astra-vm/README.md`](../crates/astra-vm/README.md).  
-MUI / Astra GUI: [`docs/mui.md`](./mui.md) · [`astra-gui/README.md`](../astra-gui/README.md).
+See the [Astra VM README](../crates/astra-vm/README.md), [MUI guide](mui.md), and
+[Astra GUI README](../astra-gui/README.md).
 
----
-
-## Resumo — alta prioridade
+## High-priority summary
 
 ### Mikasa
-- ~~Genéricos em parâmetros de função (`func<T> name(x: T)`).~~
-- ~~MUI codegen estrutural reativo (`if` / `for` / `match`).~~
-- ~~Handlers + effects básicos (M3/M4).~~
-- `?:` ternary dentro de `${expr}`; LSP inlay/rename/codeAction.
+
+- ~~Generic function parameters (`func<T> name(x: T)`).~~
+- ~~Reactive MUI structure for `if`, `for`, and `match`.~~
+- ~~Handlers and basic effects (M3/M4).~~
+- The `?:` ternary inside `${expr}`, and LSP inlay hints, rename, and code actions.
 
 ### Astra
-- ~~Wasm ABI strings / `Vec<i64>` (ptr+len).~~
-- ~~`&&` / `||` short-circuit.~~
-- Wasm Fase 3 (structs/Option) + WASI; GUI streaming / packaging.
 
-Detalhes e checkboxes → arquivos acima.
+- ~~Wasm ABI for strings and `Vec<i64>` (pointer and length).~~
+- ~~Short-circuit evaluation for `&&` and `||`.~~
+- Wasm phase 3 (structs and `Option`), WASI, GUI output streaming, and packaging.
 
----
+See the linked backlogs for details and checklists.
 
-## ✅ Concluído (referência rápida)
+## Completed work
 
-| Item | Área |
+| Item | Area |
 | --- | --- |
-| Extensões `.mika` / `.ast` + branding Mikasa/Astra | ambos |
-| `mikasa init\|install\|upgrade` sem cargo | Mikasa |
-| `import("arquivo.mika")` + `mika_import!` | Mikasa |
-| Rust via wasm + wrap de `pub fn` + `f64` | Astra |
-| `cstd`/`mika` interpretado de `std/cstd.mika` | Astra |
-| Artefato portável `.ast`/`.loy` + `astra check` | Astra |
-| Astra GUI (Mikasa UI + backend) | Astra |
+| `.mika` and `.ast` extensions and Mikasa/Astra branding | Both |
+| `mikasa init\|install\|upgrade` without Cargo | Mikasa |
+| `import("file.mika")` and `mika_import!` | Mikasa |
+| Rust via Wasm, automatic wrapping of `pub fn`, and `f64` | Astra |
+| `cstd`/`mika` interpreted from `std/cstd.mika` | Astra |
+| Portable `.ast`/`.loy` artifact and `astra check` | Astra |
+| Astra GUI (Mikasa UI and backend) | Astra |

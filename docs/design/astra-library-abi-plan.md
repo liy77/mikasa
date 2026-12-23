@@ -1,74 +1,69 @@
-# Plano de compatibilidade de bibliotecas nativas do Astra
+# Astra native library compatibility plan
 
-Estado: arquitetura proposta, não uma API liberada. Para suporte atual,
-consulte a matriz e os testes de cada operação. Um programa aceito por
-`mikasa run` ou `astra run` não comprova que a mesma chamada funciona em
-`astra native` ou `astra jit`.
+Status: proposed architecture, not a released API. For current support,
+see the matrix and tests for each operation. Acceptance by `mikasa run` or
+`astra run` does not establish that the same call works in `astra native`
+or `astra jit`.
 
-## O que os backends fazem hoje
+## Backend behavior at the time of this proposal
 
-- **AOT direto** emite instruções x64 e escreve PE32+/ELF64. O PE importa
-  apenas operações selecionadas de `KERNEL32`; o ELF é PIE estático e
-  não tem carregador dinâmico. Não há compilador Rust, linker ou VM para
-  carregar bibliotecas do programa depois.
-- **JIT** compila IR verificada para Wasm em memória e usa Cranelift para
-  gerar código de máquina. O host oferece chamadas explícitas para saída,
-  texto literal e armazenamento de vetores. Não executa o interpretador
-  comum e não oferece FFI livre.
-- O IR não descreve ainda documentos JSON, texto construído no programa,
-  `Vec<Vec<String>>` ou chaves opacas de provedor. `Result` verificado
-  usa um discriminante e uma carga escalar `int` ou `bool`. Trocar o nome
-  do backend não resolve essas diferenças de representação.
+- **Direct AOT** emits x64 instructions and writes PE32+ or ELF64. PE imports
+  only selected `KERNEL32` operations; ELF is static PIE and has no dynamic
+  loader. No Rust compiler, linker, or VM is available to load program
+  libraries later.
+- **JIT** compiles checked IR to Wasm in memory and uses Cranelift to generate
+  machine code. The host exposes explicit calls for output, literal strings,
+  and vector storage. It does not run the ordinary interpreter or expose
+  unrestricted FFI.
+- The IR does not yet describe JSON documents, strings created by the program,
+  `Vec<Vec<String>>`, or opaque provider keys. A checked `Result` uses a
+  discriminant and a scalar `int` or `bool` payload. Renaming a backend does not
+  resolve differences in representation.
 
-Uma função Mikasa pura que usa apenas os tipos já aceitos pode cruzar
-os backends sem recurso novo do host. Operações como contar escalares
-Unicode ou linhas CSV **não** equivalem a materializar uma string, um
-documento JSON tipado ou todas as células de uma tabela.
+A pure Mikasa function that only uses accepted types can run across backends
+without new host features. Counting Unicode scalars or CSV rows is **not**
+the same as materializing a string, a typed JSON document, or every cell in
+a table.
 
-## Ordem de implementação
+## Implementation order
 
-1. **Dados sem efeitos.** Primeiro, tipos verificados para strings UTF-8
-   próprias, vetores/linhas de texto e resultados com carga não escalar
-   em IR compartilhada. Preservar diferenças como JSON ausente, nulo e
-   erro de tipo. Testar Unicode inválido, CSV com aspas/quebra de linha,
-   limites e os mesmos resultados em cada backend. Não trocar um valor
-   complexo por texto formatado ou por um inteiro sem tipo.
-2. **Operações de host explicitamente admitidas.** O JIT pode exportar
-   chamadas fixas via `Linker`; isso não adiciona automaticamente tais
-   chamadas ao AOT. A extensão proposta referencia IDs fixos de função
-   e tipos no IR, não nomes ou ponteiros construídos pelo programa.
-   Recursos do host ficam em uma arena com tipo e validade por execução.
-   Validar tamanho/tipo de entrada, limitar operações e descartar a arena
-   também se houver trap, falta de combustível ou erro.
-3. **AOT com provedor, explicitamente selecionado.** Manter o AOT
-   freestanding como está. Se uma biblioteca precisar de código de host
-   que não cabe no runtime atual, criar uma rota distinta de linkedição
-   com o runtime aprovado e versionado por alvo. O programa continua
-   gerado como máquina pelo Astra; apenas o runtime de biblioteca é
-   vinculado. Não selecionar DLL por caminho do projeto ou do ambiente,
-   baixar dependência indicada pelo programa ou iniciar uma VM como
-   substituto. Uma versão inicial não deve aceitar código nativo
-   arbitrário que diga implementar essa interface.
-4. **Efeitos e provedores.** Arquivos limitados preservam as regras de
-   caminho, leitura e gravação; acesso ao sistema de arquivos não é uma
-   sandbox. HTTP exige concessão do host e o mesmo limite de origem,
-   tamanho, prazo, cancelamento e contagem, sem redirecionamentos ou
-   substituição pela API HTTP sem concessão. Limite de combustível do
-   JIT não limita tempo de espera de uma chamada ao host. ML-KEM usa
-   somente o provedor existente, com chaves privadas/segredos opacos,
-   limpeza no descarte e mensagens de erro sem material secreto; não é
-   necessário implementar aritmética criptográfica.
+1. **Effect-free data.** Start with shared, checked IR for owned UTF-8 strings,
+   text vectors and rows, and results with non-scalar payloads. Distinguish
+   missing JSON values, null, and type errors. Test invalid Unicode, CSV with
+   quotation marks or line breaks, limits, and consistent results across
+   backends. Do not replace a complex value with formatted text or an
+   untyped integer.
+2. **Explicitly admitted host operations.** The JIT can expose fixed calls
+   through `Linker`; this does not automatically add them to AOT. The proposal
+   uses fixed function IDs and types in IR, not program-generated names or
+   pointers. Host resources live in a typed arena valid for one execution.
+   Validate input sizes and types, bound operations, and dispose of the
+   arena even on traps, fuel exhaustion, or errors.
+3. **Explicit opt-in AOT with a provider.** Keep freestanding AOT unchanged.
+   Libraries needing host code outside the current runtime should use a
+   separate link path with an approved, versioned runtime for each target.
+   Astra still generates machine code for the program and links only the
+   library runtime. Do not choose a DLL from a project or environment path,
+   download a dependency named by a program, or fall back to a VM. The initial
+   version should not admit arbitrary native implementations of the interface.
+4. **Effects and providers.** Bounded files preserve path, read, and write
+   rules; filesystem access is not a sandbox. HTTP requires a host grant and
+   the same origin, size, deadline, cancellation, and count limits, without
+   redirects or fallback to the ungranted HTTP API. JIT fuel does not bound
+   the time spent waiting for a host call. ML-KEM uses only the existing
+   provider, with opaque private keys and secrets, cleanup on disposal, and
+   errors that do not disclose secret material. No cryptographic arithmetic
+   implementation is required.
 
-A rota com host é uma mudança de modelo de confiança, não uma sandbox
-para PE/ELF arbitrário. AOT e JIT devem recusar módulos não admitidos
-antes de executar ou gerar um arquivo, inclusive quando um nome de
-função local coincide com uma importação reservada.
+The host-backed path changes the trust model; it does not sandbox arbitrary
+PE or ELF binaries. AOT and JIT must reject unadmitted modules before running
+or emitting a file, including when a local function name matches a reserved
+import.
 
-## O que conta como uma célula compatível
+## What counts as a supported matrix entry
 
-Para marcar uma operação, testar seu contrato completo na CLI da rota:
-entrada válida e inválida, resultado de execução (não apenas build),
-falha explícita sem fallback, e sem dependências ou side effects
-fora da concessão quando aplicáveis. Rodar a imagem PE/ELF no alvo
-declarado e o JIT com o recurso habilitado. O mesmo teste em duas
-plataformas só vale para ambas se for executado nas duas.
+Exercise the complete contract through the relevant CLI: valid and invalid
+input, execution results (not just successful builds), explicit failures
+without fallback, and no dependencies or side effects outside the grant
+where applicable. Run the PE or ELF on the declared target and the JIT with
+the feature enabled. A test counts for two platforms only if it ran on both.

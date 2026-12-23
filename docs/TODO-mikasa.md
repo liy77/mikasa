@@ -1,56 +1,55 @@
-# Mikasa — TODO
+# Mikasa backlog
 
-> Backlog do **transpilador** (`mikasa`), sintaxe, LSP e bridge Rust.
-> Atualizado: 2026-11-23.
+> Covers the `mikasa` transpiler, syntax, LSP, and Rust bridge.
+> Updated: 2026-11-23.
 >
-> Índice geral: [`TODO.md`](./TODO.md) · Astra: [`TODO-astra.md`](./TODO-astra.md)
+> See the [roadmap](TODO.md) and [Astra backlog](TODO-astra.md).
 
----
+## High priority
 
-## Alta
+- [x] **Generic function parameters:** `func<T> name(x: T)` → `fn name<T>(…)`
+  (tokenizer and parser; tests in `tests/func_generics.rs`).
+- [x] **MUI code generation for reactive `if`, `for`, and `match`:** rebuild
+  `__seed` and `__dirty`, and subscribe (in `mui-codegen`; spec dated 2026-06-17).
+- [x] **Live handlers and reactivity (M3/M4):** handlers and effects for
+  integers, strings, and lists; more complex conditional effects remain.
+- [ ] **`?:` ternary inside `${expr}`:** the ternary rewrite does not handle it.
 
-- [x] **Genéricos em parâmetros de função** — `func<T> name(x: T)` → `fn name<T>(…)`
-  (tokenizer + parser; testes em `tests/func_generics.rs`).
-- [x] **MUI codegen — `if` / `for` / `match` estruturais reativos** — rebuild `__seed`/`__dirty`
-  + subscribe (já em `mui-codegen`; spec 2026-06-17).
-- [x] **Handlers + reatividade live (M3/M4)** — handlers + effects int/str/list; gaps menores
-  (effects condicionais complexos) ficam em média.
-- [ ] **`?:` ternary dentro de `${expr}`** — não passa pelo rewrite de ternário.
+## Medium priority
 
----
+- [ ] **Type aliases:** `type Foo = Bar<T>` does not lower correctly in
+  `static` or `as`.
+- [ ] **`obj?.field`:** returns `Option<&T>`. Explain or simplify `.clone()`
+  when needed.
+- [ ] **mikasa-lsp:** `inlayHints`, auto-import `codeAction`, and `rename`.
+  Formatting already exists, as does unused and undefined local analysis
+  via `analyze` (since 2026-11-30).
+- [ ] **mui-lsp:** `inlayHints` for `signal`, import `codeAction`, view rename,
+  and invalid property diagnostics.
+- [x] **Scope and unused-variable analysis:** `mikasa-syntax::analyze` and LSP hints.
+- [ ] **Polish `mika_import!`:** generalize newline-as-comma handling in
+  streaming transpilation (currently a heuristic in `transpile_as_module`)
+  and align the parser output.
+- [ ] **Turbofish in expressions:** `foo::<T>()` (separate specification).
+- [ ] **`mika` vs. `cstd` standard library:** finish migrating docs and
+  examples to `from mika`.
 
-## Média
+## Lower priority
 
-- [ ] **Aliases de tipo** — `type Foo = Bar<T>` não lowera bem em `static` / `as`.
-- [ ] **`obj?.field`** — devolve `Option<&T>`; documentar / facilitar `.clone()` quando preciso.
-- [ ] **mikasa-lsp** — `inlayHints`, `codeAction` (auto-import), `rename` (formatting já
-  existe; unused/undefined locals via `analyze` desde 2026-11-30).
-- [ ] **mui-lsp** — `inlayHints` de `signal`, `codeAction` de import, `rename` de view,
-  props inválidas.
-- [x] **scope / unused-var analysis** — `mikasa-syntax::analyze` + LSP hints.
-- [ ] **`mika_import!` polish** — newline-as-`,` no transpile streaming ainda precisa de
-  polish genérico (hoje há heurística em `transpile_as_module`); alinhar emit do parser.
-- [ ] **Turbofish em expressões** — `foo::<T>()` (spec próprio).
-- [ ] **Stdlib `mika` vs `cstd`** — completar migração de docs/exemplos para `from mika`.
+- [ ] **User docs:** Mikasa quick start in `docs/INSTALL.md` and `README.md`
+  (`mikasa init|run|vm|install|upgrade`, `import("…")`, and `mika_import!`).
+- [ ] **Windows installer GUI:** update PATH via `winreg` and
+  `WM_SETTINGCHANGE` end to end.
+- [ ] **CI and hooks:** keep formatting and Clippy passing; reduce legacy
+  `#![allow(...)]` attributes in `src/main.rs`.
 
----
+## Recently completed
 
-## Baixa / polish
-
-- [ ] **Docs de usuário** — `docs/INSTALL.md` / `README.md`: quick start Mikasa
-  (`mikasa init|run|vm|install|upgrade`), `import("…")`, `mika_import!`.
-- [ ] **installer-gui Windows** — PATH via `winreg` + `WM_SETTINGCHANGE` end-to-end.
-- [ ] **CI / hooks** — manter fmt+clippy verdes; reduzir `#![allow(...)]` legado em `src/main.rs`.
-
----
-
-## Feito recentemente (referência)
-
-| Item | Notas |
+| Item | Notes |
 | --- | --- |
-| Extensões `.mika` / `.ast` / `.mklib` / `.mipkg` | legado `.crs`/`.loy` ainda carrega |
-| `mikasa init` / `install` / `upgrade` sem cargo | CLI cargo-free |
-| `import("arquivo.mika")` | include dinâmico de arquivo |
-| `mika_import!("arquivo.mika")` | crate `crates/mika-import` para hosts Rust |
-| Branding Mikasa (bin `mikasa`) | `cforge` permanece como alias/histórico |
-| Suite `tests/mikasa/` + `tests/run_all.py` | linguagem, stdlib, file import, rust wasm |
+| `.mika`, `.ast`, `.mklib`, and `.mipkg` extensions | Legacy `.crs` and `.loy` files still load |
+| `mikasa init`, `install`, and `upgrade` | Does not require Cargo |
+| `import("file.mika")` | Dynamic file inclusion |
+| `mika_import!("file.mika")` | `crates/mika-import` for Rust hosts |
+| Mikasa branding (`mikasa` binary) | `cforge` remains a legacy alias |
+| `tests/mikasa/` suite and `tests/run_all.py` | Language, standard library, file imports, and Rust Wasm |
