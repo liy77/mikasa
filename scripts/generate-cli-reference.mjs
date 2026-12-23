@@ -6,7 +6,6 @@ import {dirname, resolve, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export function children(help) {
   const lines = help.split('\n'), start = lines.indexOf('Commands:');
   if (start < 0) return [];
@@ -85,7 +84,7 @@ function render(entries, pt) {
   const title = pt ? 'Referência da linha de comando' : 'Command-line reference';
   const intro = pt ? 'Comece com mikasa init, confira o projeto com mikasa check e use mikasa run para executá-lo. Para produzir um executável independente do subconjunto nativo, use astra native. Um teste que passa na VM não garante compatibilidade com AOT ou JIT.' : 'Start with mikasa init, check the project with mikasa check, and run it with mikasa run. Use astra native to produce a standalone executable of the native subset. A passing VM test does not guarantee AOT or JIT compatibility.';
   const guide = pt ? 'Cada entrada inclui a ajuda literal do binário: <VALOR> é obrigatório, [VALOR] é opcional. Defaults, aliases públicos e valores aceitos aparecem junto da opção. Use --help depois de qualquer comando. O subcomando help também navega pela ajuda; não executa seu programa.' : 'Each entry includes the binary’s literal help: <VALUE> is required, [VALUE] is optional. Defaults, public aliases and allowed values appear beside each option. Append --help to any command. The help subcommand also navigates the tree; it does not run your program.';
-  const other = pt ? 'English' : 'Português', lang = pt ? 'pt-BR':'en', alt = pt ? 'en':'pt-BR', prefix = pt ? '../../../':'../../', docsHome = pt ? 'docs/pt-br/':'docs/', otherSite = pt ? 'docs/cli-reference/':'docs/pt-br/cli-reference/';
+  const other = pt ? 'English' : 'Português';
   const items = entries.map(({cmd,help}) => {
     const desc = pt ? ptDescriptions[cmd.replace(/^mikasa /,'')] : help.split('\n\n')[0];
     if (!desc) throw Error('Missing Portuguese description for '+cmd);
@@ -93,19 +92,17 @@ function render(entries, pt) {
   });
   const toc = pt ? 'Índice' : 'Command index';
   const md = '# '+title+'\n\n['+other+'](../'+(pt?'en':'pt-br')+'/cli-reference.md)\n\n'+intro+'\n\n'+guide.replace(/(<[A-Z]+>|\[[A-Z]+\])/g,'`$1`')+'\n\n## '+toc+'\n\n'+items.map(x=>'- [`'+x.cmd+'`](#'+x.id+')').join('\n')+'\n\n'+items.map(x=>'## '+x.cmd+'\n\n'+x.desc+'\n\n```text\n'+x.help+'\n```').join('\n\n')+'\n';
-  const h = '<!doctype html>\n<html lang="'+lang+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>'+title+' | Mikasa</title><script src="'+prefix+'assets/theme.js"></script><link rel="stylesheet" href="'+prefix+'assets/mikasa.css"><link rel="stylesheet" href="'+prefix+'docs/docs.css"></head><body><header class="site-header"><div class="shell header-inner"><a class="brand" href="'+prefix+'"><img src="'+prefix+'assets/mikasa-bird.png" width="38" height="38" alt="">Mikasa</a><nav><a href="'+prefix+docsHome+'">Docs</a> · <a lang="'+alt+'" hreflang="'+alt+'" href="'+prefix+otherSite+'">'+other+'</a></nav></div></header><main class="shell"><h1>'+title+'</h1><p>'+escape(intro)+'</p><p>'+escape(guide)+'</p><nav aria-label="'+toc+'" id="index"><h2>'+toc+'</h2><ul>'+items.map(x=>'<li><a href="#'+x.id+'"><code>'+x.cmd+'</code></a></li>').join('\n')+'</ul></nav>'+items.map(x=>'<section id="'+x.id+'"><h2><code>'+x.cmd+'</code></h2><p>'+escape(x.desc)+'</p><pre style="overflow:auto"><code data-lang="text">'+escape(x.help)+'</code></pre><a href="#index">↑ '+toc+'</a></section>').join('\n')+'</main></body></html>\n';
-  return {md,h};
+  return md;
 }
 function main(args) {
   const check = args[0] === '--check'; if(check) args.shift();
   if (args.length !== 2) throw Error('Usage: node scripts/generate-cli-reference.mjs [--check] PATH_TO_MIKASA PATH_TO_ASTRA');
   const entries = args.flatMap((p,i) => collect(i?'astra':'mikasa', path=>execFileSync(resolve(p), [...path,'--help'], {encoding:'utf8',env:{...process.env,LANG:'C',LC_ALL:'C',COLUMNS:'100',NO_COLOR:'1',CLICOLOR_FORCE:'0'}})));
   for (const pt of [false,true]) {
-    const {md,h} = render(entries,pt);
-    for (const [path,data] of [[join(root,'docs',pt?'pt-br':'en','cli-reference.md'),md],[join(root,'site/docs',pt?'pt-br':'','cli-reference/index.html'),h]]) {
-      if(check) { if(readFileSync(path,'utf8')!==data) throw Error('Outdated CLI documentation: '+path); }
-      else { mkdirSync(dirname(path),{recursive:true}); writeFileSync(path,data); }
-    }
+    const data = render(entries,pt);
+    const path = join(root,'docs',pt?'pt-br':'en','cli-reference.md');
+    if(check) { if(readFileSync(path,'utf8')!==data) throw Error('Outdated CLI documentation: '+path); }
+    else { mkdirSync(dirname(path),{recursive:true}); writeFileSync(path,data); }
   }
   console.log(entries.length+' CLI help entries × 2 languages ('+(check?'verified':'generated')+')');
 }
