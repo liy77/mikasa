@@ -19,6 +19,7 @@
 
 pub mod format;
 mod mocida_env;
+mod project_graphics;
 
 use colored::Colorize;
 use sha2::{Digest, Sha256};
@@ -1709,7 +1710,7 @@ pub fn run(file: &str) -> i32 {
     // 1) Explicit override.
     if let Ok(bin) = std::env::var("MUI_DEV_BIN") {
         if Path::new(&bin).is_file() {
-            return spawn_binary(&bin, &abs);
+            return spawn_binary(&bin, &abs, true);
         }
         eprintln!(
             "⚠️  MUI_DEV_BIN points at '{}', which is not a file — falling back.",
@@ -1720,7 +1721,7 @@ pub fn run(file: &str) -> i32 {
     // 2) Pre-built binary next to its staged DLLs.
     if let Some(ws) = find_mocida_rs() {
         if let Some(bin) = prebuilt_mui_dev(&ws) {
-            return spawn_binary(&bin.to_string_lossy(), &abs);
+            return spawn_binary(&bin.to_string_lossy(), &abs, false);
         }
         // 3) Build + run the `mui-dev` host via cargo — but only if the
         //    workspace actually ships it. When it doesn't (the common case:
@@ -1869,9 +1870,12 @@ fn cargo_run_host(dir: &Path, file: &str) -> i32 {
 /// broken window — they conclude hot-reload is "not working" because
 /// nothing ever renders. Inject the same env var here so the loader finds
 /// the dynamic lib even when the rpath is wrong.
-fn spawn_binary(bin: &str, file: &str) -> i32 {
+fn spawn_binary(bin: &str, file: &str, explicit_host: bool) -> i32 {
     vlog(&format!("exec {bin} {file}"));
     let mut cmd = Command::new(bin);
+    if explicit_host {
+        project_graphics::configure(&mut cmd, Path::new(file), Path::new(bin));
+    }
     cmd.arg(file)
         .stdin(std::process::Stdio::inherit())
         .stdout(std::process::Stdio::inherit())
