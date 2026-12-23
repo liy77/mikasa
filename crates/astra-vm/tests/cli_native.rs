@@ -371,11 +371,11 @@ fn borrowed_scalar_parameters_run_with_correct_early_returns_recursion_and_argum
         ),
         (
             "func bad(a: &mut int) { return 42 }\nfunc main() {}",
-            "binding annotation",
+            "mutable reference",
         ),
         (
             "func bad(a: &mut int) { 42 }\nfunc main() {}",
-            "binding annotation",
+            "mutable reference",
         ),
     ];
     for (source, expected) in invalid {

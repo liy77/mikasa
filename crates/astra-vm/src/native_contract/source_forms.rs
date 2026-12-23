@@ -512,6 +512,9 @@ fn lower_impls(program: &mut Program) -> Check<()> {
         else {
             continue;
         };
+        if trait_name.as_deref() == Some("Drop") {
+            continue;
+        }
         if trait_name.is_some() {
             return Err(error(
                 *span,
@@ -556,16 +559,23 @@ fn lower_impls(program: &mut Program) -> Check<()> {
         }
     }
     if generated.is_empty() {
-        program
-            .items
-            .retain(|item| !matches!(item, Item::Impl { .. } | Item::Trait { .. }));
+        program.items.retain(keep_checked_impl);
         return Ok(());
     }
-    program
-        .items
-        .retain(|item| !matches!(item, Item::Impl { .. } | Item::Trait { .. }));
+    program.items.retain(keep_checked_impl);
     program.items.extend(generated);
     rewrite_method_calls(program, &methods)
+}
+
+fn keep_checked_impl(item: &Item) -> bool {
+    !matches!(item, Item::Trait { .. })
+        && !matches!(
+            item,
+            Item::Impl {
+                trait_name,
+                ..
+            } if trait_name.as_deref() != Some("Drop")
+        )
 }
 
 fn struct_names(program: &Program) -> HashSet<String> {
@@ -1586,23 +1596,64 @@ fn collect_tuples_stmt(stmt: &Stmt, tuples: &mut TupleTable) {
 }
 
 fn collect_tuples_expr(expr: &Expr, tuples: &mut TupleTable) {
-    if let E::Tuple(items) = &expr.kind {
-        let name = tuple_name(items.len());
-        tuples.defs.entry(name.clone()).or_insert_with(|| TupleDef {
-            name,
-            fields: (0..items.len())
-                .map(|index| Field {
-                    name: format!("_{index}"),
-                    ty: Some(literal_type(&items[index]).unwrap_or(Type::Int)),
-                    span: expr.span,
-                })
-                .collect(),
-        });
+    match &expr.kind {
+        E::Array(items) => {
+            for item in items {
+                collect_tuple_fields_only(item, tuples);
+            }
+            return;
+        }
+        E::Call { callee, args, .. } => {
+            let vector_tuple = matches!(
+                &callee.kind,
+                E::Member { field, .. } if field == "push" || field == "map_put"
+            );
+            collect_tuples_expr(callee, tuples);
+            for arg in args {
+                if vector_tuple && matches!(arg.kind, E::Tuple(_)) {
+                    collect_tuple_fields_only(arg, tuples);
+                } else {
+                    collect_tuples_expr(arg, tuples);
+                }
+            }
+            return;
+        }
+        E::Assign { target, value, .. }
+            if matches!(target.kind, E::Index { .. }) && matches!(value.kind, E::Tuple(_)) =>
+        {
+            collect_tuples_expr(target, tuples);
+            collect_tuple_fields_only(value, tuples);
+            return;
+        }
+        E::Tuple(items) if !items.is_empty() => {
+            let name = tuple_name(items.len());
+            tuples.defs.entry(name.clone()).or_insert_with(|| TupleDef {
+                name,
+                fields: (0..items.len())
+                    .map(|index| Field {
+                        name: format!("_{index}"),
+                        ty: Some(literal_type(&items[index]).unwrap_or(Type::Int)),
+                        span: expr.span,
+                    })
+                    .collect(),
+            });
+        }
+        _ => {}
     }
     let _ = walk_expr(expr, &mut |inner| {
         collect_tuples_expr(inner, tuples);
         Ok(())
     });
+}
+
+fn collect_tuple_fields_only(expr: &Expr, tuples: &mut TupleTable) {
+    if let E::Tuple(items) = &expr.kind {
+        for item in items {
+            collect_tuples_expr(item, tuples);
+        }
+    } else {
+        collect_tuples_expr(expr, tuples);
+    }
 }
 
 fn tuple_name(arity: usize) -> String {
@@ -1616,7 +1667,7 @@ fn rewrite_tuples(program: &mut Program, tuples: &TupleTable) -> Check<()> {
                 return_type, body, ..
             } => {
                 if let Some(Type::Named(name, _)) = return_type {
-                    if name.starts_with('(') {
+                    if name.starts_with('(') && name != "()" {
                         *return_type = Some(Type::Named(tuple_name(tuple_arity(name)), vec![]));
                     }
                 }
@@ -1736,30 +1787,77 @@ fn rewrite_tuple_stmt(stmt: &mut Stmt, tuples: &TupleTable) -> Check<()> {
 }
 
 fn rewrite_tuple_expr(expr: &mut Expr, tuples: &TupleTable) -> Check<()> {
-    walk_expr_mut(expr, &mut |inner| rewrite_tuple_expr(inner, tuples))?;
     match &mut expr.kind {
-        E::Tuple(items) => {
-            let name = tuple_name(items.len());
-            if !tuples.defs.contains_key(&name) {
-                return Err(error(expr.span, "unsupported tuple shape"));
+        E::Array(items) => {
+            for item in items {
+                rewrite_tuple_fields_only(item, tuples)?;
             }
-            let fields = items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| (format!("_{index}"), item.clone()))
-                .collect();
-            expr.kind = E::StructLit {
-                name,
-                fields,
-                spread: None,
-            };
+            return Ok(());
         }
-        E::Member { field, .. } if field.chars().all(|ch| ch.is_ascii_digit()) => {
-            *field = format!("_{field}");
+        E::Call { callee, args, .. } => {
+            let vector_tuple = matches!(
+                &callee.kind,
+                E::Member { field, .. } if field == "push" || field == "map_put"
+            );
+            rewrite_tuple_expr(callee, tuples)?;
+            for arg in args {
+                if vector_tuple && matches!(arg.kind, E::Tuple(_)) {
+                    rewrite_tuple_fields_only(arg, tuples)?;
+                } else {
+                    rewrite_tuple_expr(arg, tuples)?;
+                }
+            }
+            return Ok(());
+        }
+        E::Assign { target, value, .. }
+            if matches!(target.kind, E::Index { .. }) && matches!(value.kind, E::Tuple(_)) =>
+        {
+            rewrite_tuple_expr(target, tuples)?;
+            rewrite_tuple_fields_only(value, tuples)?;
+            return Ok(());
+        }
+        E::Member { base, field, .. } if field.chars().all(|ch| ch.is_ascii_digit()) => {
+            let local = matches!(base.kind, E::Ident(_));
+            rewrite_tuple_expr(base, tuples)?;
+            if local {
+                *field = format!("_{field}");
+            }
+            return Ok(());
         }
         _ => {}
     }
+    walk_expr_mut(expr, &mut |inner| rewrite_tuple_expr(inner, tuples))?;
+    if let E::Tuple(items) = &mut expr.kind {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let name = tuple_name(items.len());
+        if !tuples.defs.contains_key(&name) {
+            return Err(error(expr.span, "unsupported tuple shape"));
+        }
+        let fields = items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| (format!("_{index}"), item.clone()))
+            .collect();
+        expr.kind = E::StructLit {
+            name,
+            fields,
+            spread: None,
+        };
+    }
     Ok(())
+}
+
+fn rewrite_tuple_fields_only(expr: &mut Expr, tuples: &TupleTable) -> Check<()> {
+    if let E::Tuple(items) = &mut expr.kind {
+        for item in items {
+            rewrite_tuple_expr(item, tuples)?;
+        }
+        Ok(())
+    } else {
+        rewrite_tuple_expr(expr, tuples)
+    }
 }
 
 fn lower_option_sugar(program: &mut Program) -> Check<()> {
@@ -2016,22 +2114,24 @@ fn closure_stmt_walk(stmt: &mut Stmt) -> Check<()> {
 fn lower_control_forms(program: &mut Program) -> Check<()> {
     for item in &mut program.items {
         if let Item::Function { body, .. } = item {
-            annotate_vector_lets(body);
+            annotate_vector_lets(body, &mut HashSet::new());
             control_block(body)?;
         }
     }
     Ok(())
 }
 
-fn annotate_vector_lets(block: &mut Block) {
+fn annotate_vector_lets(block: &mut Block, seen: &mut HashSet<String>) {
     for stmt in &mut block.stmts {
         if let Stmt::Let {
+            name,
             ty,
             value: Some(value),
             ..
         } = stmt
         {
-            if ty.is_none() {
+            let first = seen.insert(name.clone());
+            if first && ty.is_none() {
                 if let E::Array(items) = &value.kind {
                     if items
                         .iter()
@@ -2049,9 +2149,9 @@ fn annotate_vector_lets(block: &mut Block) {
         }
         match stmt {
             Stmt::If { then, els, .. } => {
-                annotate_vector_lets(then);
+                annotate_vector_lets(then, seen);
                 if let Some(Stmt::BlockStmt(body)) = els.as_deref_mut() {
-                    annotate_vector_lets(body);
+                    annotate_vector_lets(body, seen);
                 }
             }
             Stmt::While { body, .. }
@@ -2059,7 +2159,7 @@ fn annotate_vector_lets(block: &mut Block) {
             | Stmt::For { body, .. }
             | Stmt::BlockStmt(body)
             | Stmt::Defer { body, .. }
-            | Stmt::Guard { els: body, .. } => annotate_vector_lets(body),
+            | Stmt::Guard { els: body, .. } => annotate_vector_lets(body, seen),
             _ => {}
         }
     }

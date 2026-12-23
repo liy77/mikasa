@@ -61,11 +61,11 @@ fn refusal_controls() {
         assert!(err.message.contains(expected), "{err:?}");
     }
     let ast = parse_program(EXAMPLE);
-    let error = Interpreter::new().run_owned_program(&ast).unwrap_err();
-    assert!(
-        error.message.contains("type invariants are not supported"),
-        "{error:?}"
-    );
+    let out = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    Interpreter::with_output(out.clone())
+        .run_owned_program(&ast)
+        .unwrap();
+    assert_eq!(out.borrow().as_str(), "false\n3\n4\n99\n");
 }
 
 #[test]

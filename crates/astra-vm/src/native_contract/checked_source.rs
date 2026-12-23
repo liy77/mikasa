@@ -9,7 +9,9 @@ use super::{error, Check};
 use mikasa_syntax::{
     ast::Span,
     contracts::{Clause, ClauseKind},
-    expr::{AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, Type, UnOp},
+    expr::{
+        AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, StrPart, Type, UnOp,
+    },
     invariants::{Scalar as InvScalar, Spec},
     program::{Field, Item, Param, Program},
 };
@@ -570,6 +572,13 @@ fn rewrite_try_set(
         E::Binary { lhs, rhs, .. } => {
             rewrite_try_set(lhs, specs, next, owners)?;
             rewrite_try_set(rhs, specs, next, owners)?;
+        }
+        E::Literal(Literal::Str(template)) => {
+            for part in &mut template.parts {
+                if let StrPart::Expr(inner) = part {
+                    rewrite_try_set(inner, specs, next, owners)?;
+                }
+            }
         }
         _ => {}
     }
