@@ -1,13 +1,26 @@
 # Mikasa documentation site
 
 The public site lives at [liy77.github.io/mikasa/](https://liy77.github.io/mikasa/).
-Its source is plain HTML, CSS, and a small amount of optional JavaScript. Links
+MocidaUI enhances the static HTML and CSS with interactive controls.
+The navigation and articles remain readable without JavaScript. Links
 are relative to the project site, so the same pages also work in a preview.
 
 - `index.html` is the product home; `docs/` is the guide and navigation.
 - `assets/` holds the shared visual system and Mikasa branding.
 - `out/` and the adjacent Python generator are the legacy site. They are never
   copied to the current deploy.
+
+## MocidaUI
+
+Edit the signals, canvas and controls in `assets/mikasa.mui`. The build loads
+`assets/interface.js` on the home page and guides. It binds document links and
+guide search to MocidaUI, draws the wind on WebGPU (Canvas 2D fallback), and
+respects reduced motion. The counter and navigation run locally in the browser.
+
+`assets/mocida/` contains the web runtime distributed with the
+[Mocida playground](https://github.com/liy77/mocida/tree/fc784b89bb115b3d84a89ed317b8d0c35190ec3d).
+To update it, rebuild the playground and copy the runtime JS files and
+`mui_web.wasm` together. Keep its `LICENSE.md` and `Rune-MIT.txt` notices.
 
 ## Check and preview
 

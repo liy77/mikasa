@@ -1,0 +1,28 @@
+App() {
+  title: "Mikasa"
+  width: 640
+  height: 4600
+  minWidth: 640
+  minHeight: 4600
+  background: #0f1723
+  entry: Mikasa
+}
+
+view Mikasa() {
+  mut speed = signal(45)
+  mut stops = signal(0)
+  mut count = signal(0)
+  mut query = signal("")
+  VStack(width: Window.width, height: Window.height, alignment: stretch, padding: 0, spacing: 0) {
+    // Landing
+    Canvas(id: "wind", height: 480)
+    Button("Pause", height: 36, onClick: { stops += 1 })
+    Slider(min: 0, max: 100, height: 36, bind: speed)
+    Button("−", onClick: { count -= 1 })
+    Text("${count}", align: center)
+    Button("+", onClick: { count += 1 })
+    // End landing
+    // Guide search
+    // Navigation
+  }
+}

@@ -53,6 +53,9 @@ async function htmlLinks(dir) {
         continue;
       }
       if (url.origin !== referring.origin) continue;
+      // The explicitly linked Mocida site shares our Pages origin.
+      if (attribute === 'href' && raw.startsWith('https://liy77.github.io/mocida/')
+          && url.pathname.startsWith('/mocida/')) continue;
       if (!url.pathname.startsWith('/mikasa/')) {
         errors.push(`${path}: escapes the /mikasa/ project path: ${raw}`);
         continue;
@@ -123,13 +126,17 @@ ${art}
   const digest = value => createHash('sha256').update(value).digest('hex').slice(0, 10);
   const logo = `mikasa-bird-web-${digest(logoSvg)}.svg`;
   const favicon = logo + '#tab-icon';
+  const ui = (await readdir(assets)).includes('interface.js');
+  const uiVersion = ui ? digest(await readFile(join(assets, 'interface.js'))) : null;
   const cssVersion = digest(await readFile(join(assets, 'mikasa.css')));
   const jsVersion = pages.some(({ html }) => /\bsrc=["'][^"']*\/mikasa\.js(?:\?[^"']*)?["']/.test(html))
     ? digest(await readFile(join(assets, 'mikasa.js')))
     : null;
   await writeFile(join(assets, logo), logoSvg, { flag: 'wx' });
   await Promise.all(pages.map(async ({ file, html }) => {
-    const rendered = html.replace(original, (_, start, prefix = '') => start + prefix + logo)
+    const sourcePage = ui ? html.replace('</head>',
+      `  <script type="module" src="/mikasa/assets/interface.js?v=${uiVersion}"></script>\n</head>`) : html;
+    const rendered = sourcePage.replace(original, (_, start, prefix = '') => start + prefix + logo)
       .replace(/<link\b[^>]*>/gi, tag => {
         if (!/\brel=["'](?:shortcut )?icon["']/i.test(tag)
             || !/\bhref=["'][^"']*mikasa-bird\.png(?:\?[^"']*)?["']/i.test(tag)) return tag;

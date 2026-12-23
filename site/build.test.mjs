@@ -117,3 +117,23 @@ test('stages the original bird without paper edges and hashes the favicon, CSS a
   assert.deepEqual(Buffer.from(embedded, 'base64'), await readFile(join(assets, 'mikasa-bird.png')));
   assert.equal(await readFile(page, 'utf8'), source);
 });
+
+test('ships MocidaUI and its runtime for the landing page and nested guides', async t => {
+  const dir = await fixture(t);
+  await cp(new URL('./assets/', import.meta.url), join(dir, 'assets'), { recursive: true });
+  await writeFile(join(dir, 'index.html'), '<head></head><img src="./assets/mikasa-bird.png"><a href="https://liy77.github.io/mocida/">Mocida</a>');
+  await writeFile(join(dir, 'docs', 'index.html'), '<head></head><main></main>');
+  const out = join(dir, 'interactive');
+  const result = run(dir, '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  for (const page of ['index.html', 'docs/index.html']) {
+    assert.match(await readFile(join(out, page), 'utf8'),
+      /<script type="module" src="\/mikasa\/assets\/interface\.js\?v=[a-f0-9]{10}"><\/script>/);
+  }
+  const assets = join(out, 'assets');
+  assert.match(await readFile(join(assets, 'mikasa.mui'), 'utf8'), /view Mikasa\(\)/);
+  for (const name of ['host.js', 'gpu.js', 'graphics.js', 'painter.js', 'mui-web.js', 'LICENSE.md', 'Rune-MIT.txt']) {
+    assert.ok((await readFile(join(assets, 'mocida', name))).length, name);
+  }
+  assert.ok(WebAssembly.validate(await readFile(join(assets, 'mocida', 'mui_web.wasm'))));
+});
