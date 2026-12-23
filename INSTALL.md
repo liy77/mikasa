@@ -35,11 +35,7 @@ localized guides for manual installation, requirements and troubleshooting.
 
 Send your coding agent this request:
 
-> Instale o SDK do Mikasa seguindo https://github.com/liy77/mikasa/blob/main/INSTALL.md.
-> Confira meu sistema e as ferramentas já instaladas. Use o repositório oficial,
-> instale no diretório do usuário sem sudo e sem Python, e confirme com
-> `mikasa --version` e `astra --version`. Se faltar um pré-requisito, diga qual é
-> antes de alterar a máquina.
+> Install the Mikasa SDK for my user account. Follow https://github.com/liy77/mikasa/blob/main/INSTALL.md. Detect my OS and CPU architecture and check which prerequisites are installed. Use the official source to build current `main`; do not substitute older release binaries without telling me. Install in a user-owned directory without sudo, Python, or system-wide changes. If a prerequisite is missing, identify it before changing the machine. Run `mikasa --version` and `astra --version` and report the executable paths.
 
 This installs the current source, not a binary from an old release.
 The installed Astra can run supported Mikasa programs without invoking

@@ -20,3 +20,17 @@ test('both installation pages offer copyable curl instructions and an agent prom
     assert.match(html, /nightly-2026-11-23/);
   }
 });
+
+test('the SDK agent prompt is in English and stays identical across locales and INSTALL.md', () => {
+  const prompts = ['./docs/install/index.html', './docs/pt-br/install/index.html'].map((path) => {
+    const match = read(path).match(/<blockquote id="install-agent-prompt" lang="en">([^<]+)<\/blockquote>/);
+    assert.ok(match, path);
+    assert.match(match[1], /^Install the Mikasa SDK for my user account\./);
+    assert.match(match[1], /mikasa --version and astra --version/);
+    return match[1];
+  });
+  assert.equal(prompts[0], prompts[1]);
+  const guide = read('../INSTALL.md').match(/^> (Install the Mikasa SDK[^\n]+)$/m);
+  assert.ok(guide, 'INSTALL.md');
+  assert.equal(guide[1].replaceAll('`', ''), prompts[0]);
+});
