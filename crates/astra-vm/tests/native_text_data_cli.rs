@@ -182,6 +182,20 @@ func main() {
 }
 
 #[test]
+fn unwrap_in_a_final_print_matches_the_vm() {
+    let project = Scratch::new(
+        r#"
+import { scalar_slice } from text_data
+func main() {
+    println("{}", scalar_slice("éx", 0, 1).unwrap())
+}
+"#,
+    );
+    assert_eq!(stdout(project.astra(&["run", "main.mika"])), "é\n");
+    assert_eq!(stdout(project.native()), "é\n");
+}
+
+#[test]
 fn native_utf8_decode_preserves_bytes_errors_offsets_and_precedence() {
     let project = Scratch::new(
         r#"

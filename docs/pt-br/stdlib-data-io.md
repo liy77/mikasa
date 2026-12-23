@@ -8,8 +8,8 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
-| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
-| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
+| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
+| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | `parse`, `stringify` e `normalize` | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
 | CSV de tabelas com host · perfil de `csv_text` | Não se aplica ao perfil | Não se aplica ao perfil | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil |
 | Tabela CSV portátil por bytes · `portable_csv_table.mika` | Caso de teste verificado | Verificado | PE e ELF realmente executados, sem host | Não verificado nesta matriz |
