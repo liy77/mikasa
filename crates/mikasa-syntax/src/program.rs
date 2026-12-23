@@ -683,10 +683,13 @@ impl ItemParser {
             if v == ")" {
                 break;
             }
-            // Skip receiver markers `&` / `&mut` before `self`.
+            // Skip receiver markers `&` / `&mut` / `mut` before `self`.
             if v == "&" {
                 self.bump();
                 self.eat("mut");
+            } else if v == "mut" && self.at(self.pos + 1).map(|t| t.value.as_str()) == Some("self")
+            {
+                self.bump();
             }
             if !self.is_ident() {
                 self.bump();

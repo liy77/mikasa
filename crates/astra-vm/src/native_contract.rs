@@ -23,6 +23,7 @@ mod reference_calls;
 mod reserved_libraries;
 mod resource_drop;
 mod result;
+mod source_forms;
 mod tuple_vector;
 use liveness::{Liveness, Point};
 

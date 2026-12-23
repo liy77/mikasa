@@ -22,10 +22,12 @@ pub(super) fn prepare_early(program: &mut Program, jit: bool) -> Check<()> {
     program
         .items
         .retain(|item| !matches!(item, Item::Test { .. }));
+    super::source_forms::lower(program)?;
     infer_auto(program)?;
     lower_invariants(program, jit)?;
     lower_contracts(program, jit)?;
     rewrite_options(program)?;
+    super::source_forms::lower_record_refs(program)?;
     lower_defer_and_guard(program, false)?;
     Ok(())
 }
@@ -778,6 +780,15 @@ fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
                     span,
                 });
             }
+            for field in field_snapshots(&clauses, &param.name) {
+                prefix.push(Stmt::Let {
+                    name: old_field_name(&param.name, &field),
+                    mutable: false,
+                    ty: None,
+                    value: Some(member(&param.name, &field, span)),
+                    span,
+                });
+            }
         }
         let mut ghosts = HashMap::new();
         for clause in &clauses {
@@ -843,20 +854,27 @@ fn reject_unsupported_contract(expr: &Expr, jit: bool) -> Check<()> {
             expr.span,
             "float contracts need the JIT or the ordinary VM",
         )),
-        E::Member { .. } => Err(error(
+        E::Member {
+            base,
+            optional: false,
+            ..
+        } => reject_unsupported_contract(base, jit),
+        E::Call { args, .. } if old_param(expr).is_some() || old_field(expr).is_some() => {
+            for arg in args {
+                reject_unsupported_contract(arg, jit)?;
+            }
+            Ok(())
+        }
+        E::Call { .. } => Err(error(
             expr.span,
-            "native contracts currently check scalar parameters, result, and old(parameter)",
-        )),
-        E::Call { .. } if old_param(expr).is_none() => Err(error(
-            expr.span,
-            "native contracts allow only old(parameter)",
+            "native contracts allow only old(parameter) and old(parameter.field)",
         )),
         E::Unary { expr, .. } => reject_unsupported_contract(expr, jit),
         E::Binary { lhs, rhs, .. } => {
             reject_unsupported_contract(lhs, jit)?;
             reject_unsupported_contract(rhs, jit)
         }
-        E::Literal(_) | E::Ident(_) | E::Call { .. } => Ok(()),
+        E::Literal(_) | E::Ident(_) => Ok(()),
         _ => Err(error(
             expr.span,
             "native contracts allow only read-only scalar expressions",
@@ -1026,21 +1044,85 @@ fn rewrite_contract_names(expr: &mut Expr) {
             rewrite_contract_names(lhs);
             rewrite_contract_names(rhs);
         }
+        E::Member { base, .. } => rewrite_contract_names(base),
         _ => {}
     }
+    if let Some((param, field)) =
+        old_field(expr).map(|(param, field)| (param.to_string(), field.to_string()))
+    {
+        expr.kind = E::Ident(old_field_name(&param, &field));
+    }
+}
+
+fn old_field(expr: &Expr) -> Option<(&str, &str)> {
+    let E::Call { callee, args, .. } = &expr.kind else {
+        return None;
+    };
+    if !matches!(&callee.kind, E::Ident(name) if name == "old") || args.len() != 1 {
+        return None;
+    }
+    let E::Member {
+        base,
+        field,
+        optional: false,
+    } = &args[0].kind
+    else {
+        return None;
+    };
+    let E::Ident(param) = &base.kind else {
+        return None;
+    };
+    Some((param, field))
+}
+
+fn old_field_name(param: &str, field: &str) -> String {
+    format!("__old_{param}_{field}")
 }
 
 fn old_name(param: &str) -> String {
     format!("__old_{param}")
 }
 
+fn field_snapshots(clauses: &[Clause], param: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    for clause in clauses {
+        collect_field_snapshots(&clause.expr, param, &mut fields);
+    }
+    fields
+}
+
+fn collect_field_snapshots(expr: &Expr, param: &str, fields: &mut Vec<String>) {
+    if let Some((owner, field)) = old_field(expr) {
+        if owner == param && !fields.iter().any(|known| known == field) {
+            fields.push(field.to_string());
+        }
+    }
+    match &expr.kind {
+        E::Unary { expr, .. } | E::Member { base: expr, .. } => {
+            collect_field_snapshots(expr, param, fields);
+        }
+        E::Binary { lhs, rhs, .. } => {
+            collect_field_snapshots(lhs, param, fields);
+            collect_field_snapshots(rhs, param, fields);
+        }
+        E::Call { args, .. } => {
+            for arg in args {
+                collect_field_snapshots(arg, param, fields);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn rewrite_options(program: &mut Program) -> Check<()> {
     let mut used_int = false;
     let mut used_bool = false;
+    let mut records = Vec::new();
     for item in &program.items {
         scan_option_item(item, &mut used_int, &mut used_bool);
+        collect_option_records(item, &mut records);
     }
-    if !used_int && !used_bool {
+    if !used_int && !used_bool && records.is_empty() {
         return Ok(());
     }
     let span = Span::default();
@@ -1064,14 +1146,24 @@ fn rewrite_options(program: &mut Program) -> Check<()> {
             },
         );
     }
+    for record in records {
+        program.items.insert(
+            0,
+            Item::Enum {
+                name: format!("__AstraOption_{record}"),
+                variants: vec!["None".into(), format!("Some({record})")],
+                span,
+            },
+        );
+    }
     let returns = function_returns(program);
+    let signatures = function_params(program);
     for item in &mut program.items {
         match item {
             Item::Function {
                 params,
                 return_type,
                 body,
-                span,
                 ..
             } => {
                 for param in params.iter_mut() {
@@ -1080,12 +1172,11 @@ fn rewrite_options(program: &mut Program) -> Check<()> {
                     }
                 }
                 if let Some(ty) = return_type {
-                    if option_kind(ty).is_some() {
-                        return Err(error(*span, "native functions cannot return Option yet"));
-                    }
+                    rewrite_option_type(ty);
                 }
                 let mut env = param_env(params);
                 rewrite_option_block(body, &mut env, &returns)?;
+                fix_option_calls_block(body, &signatures);
             }
             Item::Stmt(stmt) => {
                 let mut block = Block {
@@ -1094,12 +1185,114 @@ fn rewrite_options(program: &mut Program) -> Check<()> {
                     span: stmt.span(),
                 };
                 rewrite_option_block(&mut block, &mut HashMap::new(), &returns)?;
+                fix_option_calls_block(&mut block, &signatures);
                 *stmt = block.stmts.pop().unwrap();
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+fn function_params(program: &Program) -> HashMap<String, Vec<Option<Type>>> {
+    program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Function { name, params, .. } => Some((
+                name.clone(),
+                params.iter().map(|param| param.ty.clone()).collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn fix_option_calls_block(block: &mut Block, params: &HashMap<String, Vec<Option<Type>>>) {
+    for stmt in &mut block.stmts {
+        fix_option_calls_stmt(stmt, params);
+    }
+    if let Some(tail) = &mut block.tail {
+        fix_option_calls_expr(tail, params);
+    }
+}
+
+fn fix_option_calls_stmt(stmt: &mut Stmt, params: &HashMap<String, Vec<Option<Type>>>) {
+    match stmt {
+        Stmt::Let {
+            value: Some(value), ..
+        }
+        | Stmt::Expr(value)
+        | Stmt::Return {
+            value: Some(value), ..
+        } => fix_option_calls_expr(value, params),
+        Stmt::If {
+            cond, then, els, ..
+        } => {
+            fix_option_calls_expr(cond, params);
+            fix_option_calls_block(then, params);
+            if let Some(els) = els {
+                fix_option_calls_stmt(els, params);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            fix_option_calls_expr(cond, params);
+            fix_option_calls_block(body, params);
+        }
+        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
+            fix_option_calls_block(body, params);
+        }
+        Stmt::For { iter, body, .. } => {
+            fix_option_calls_expr(iter, params);
+            fix_option_calls_block(body, params);
+        }
+        Stmt::Guard { cond, els, .. } => {
+            fix_option_calls_expr(cond, params);
+            fix_option_calls_block(els, params);
+        }
+        _ => {}
+    }
+}
+
+fn fix_option_calls_expr(expr: &mut Expr, params: &HashMap<String, Vec<Option<Type>>>) {
+    match &mut expr.kind {
+        E::Call { callee, args, .. } => {
+            fix_option_calls_expr(callee, params);
+            for arg in args.iter_mut() {
+                fix_option_calls_expr(arg, params);
+            }
+            let E::Ident(name) = &callee.kind else {
+                return;
+            };
+            let Some(sig) = params.get(name) else {
+                return;
+            };
+            for (arg, ty) in args.iter_mut().zip(sig) {
+                let Some(owner) = ty.as_ref().and_then(option_owner) else {
+                    continue;
+                };
+                if let E::Path { segments } = &mut arg.kind {
+                    if segments.len() == 2 && segments[0].starts_with("__AstraOption") {
+                        segments[0] = owner;
+                    }
+                }
+            }
+        }
+        E::Member { base, .. } => fix_option_calls_expr(base, params),
+        E::Unary { expr, .. } => fix_option_calls_expr(expr, params),
+        E::Binary { lhs, rhs, .. } => {
+            fix_option_calls_expr(lhs, params);
+            fix_option_calls_expr(rhs, params);
+        }
+        E::Block(block) => fix_option_calls_block(block, params),
+        E::Match { scrutinee, arms } => {
+            fix_option_calls_expr(scrutinee, params);
+            for arm in arms {
+                fix_option_calls_expr(&mut arm.body, params);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn function_returns(program: &Program) -> HashMap<String, Type> {
@@ -1146,7 +1339,128 @@ fn scan_option_item(item: &Item, ints: &mut bool, bools: &mut bool) {
 fn scan_option_type(ty: Option<&Type>, ints: &mut bool, bools: &mut bool) {
     match ty {
         Some(Type::Option(inner)) if **inner == Type::Bool => *bools = true,
-        Some(Type::Option(_)) => *ints = true,
+        Some(Type::Option(inner)) if matches!(**inner, Type::Int) => *ints = true,
+        Some(ty) if option_enum_name(ty).as_deref() == Some(OPTION_BOOL) => *bools = true,
+        Some(ty) if option_enum_name(ty).as_deref() == Some(OPTION_INT) => *ints = true,
+        _ => {}
+    }
+}
+
+fn note_option_record(ty: &Type, records: &mut Vec<String>) {
+    if let Some(name) = option_enum_name(ty) {
+        if let Some(record) = name.strip_prefix("__AstraOption_") {
+            if !records.iter().any(|known| known == record) {
+                records.push(record.to_string());
+            }
+        }
+    }
+}
+
+fn collect_option_records(item: &Item, records: &mut Vec<String>) {
+    match item {
+        Item::Function {
+            params,
+            return_type,
+            body,
+            ..
+        } => {
+            for param in params {
+                if let Some(ty) = &param.ty {
+                    note_option_record(ty, records);
+                }
+            }
+            if let Some(ty) = return_type {
+                note_option_record(ty, records);
+            }
+            collect_option_records_block(body, records);
+        }
+        Item::Stmt(stmt) => collect_option_records_stmt(stmt, records),
+        _ => {}
+    }
+}
+
+fn collect_option_records_block(block: &Block, records: &mut Vec<String>) {
+    for stmt in &block.stmts {
+        collect_option_records_stmt(stmt, records);
+    }
+    if let Some(tail) = &block.tail {
+        collect_option_records_expr(tail, records);
+    }
+}
+
+fn collect_option_records_stmt(stmt: &Stmt, records: &mut Vec<String>) {
+    match stmt {
+        Stmt::Let { ty, value, .. } => {
+            if let Some(ty) = ty {
+                note_option_record(ty, records);
+            }
+            if let Some(value) = value {
+                collect_option_records_expr(value, records);
+            }
+        }
+        Stmt::Expr(expr)
+        | Stmt::Return {
+            value: Some(expr), ..
+        } => collect_option_records_expr(expr, records),
+        Stmt::If {
+            cond, then, els, ..
+        } => {
+            collect_option_records_expr(cond, records);
+            collect_option_records_block(then, records);
+            if let Some(els) = els {
+                collect_option_records_stmt(els, records);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            collect_option_records_expr(cond, records);
+            collect_option_records_block(body, records);
+        }
+        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
+            collect_option_records_block(body, records)
+        }
+        Stmt::For { iter, body, .. } => {
+            collect_option_records_expr(iter, records);
+            collect_option_records_block(body, records);
+        }
+        Stmt::Guard { cond, els, .. } => {
+            collect_option_records_expr(cond, records);
+            collect_option_records_block(els, records);
+        }
+        _ => {}
+    }
+}
+
+fn collect_option_records_expr(expr: &Expr, records: &mut Vec<String>) {
+    match &expr.kind {
+        E::Call { callee, args, .. } if matches!(&callee.kind, E::Ident(name) if name == "Some") => {
+            if let Some(E::StructLit { name, .. }) = args.first().map(|arg| &arg.kind) {
+                if !records.iter().any(|known| known == name) {
+                    records.push(name.clone());
+                }
+            }
+            for arg in args {
+                collect_option_records_expr(arg, records);
+            }
+        }
+        E::Call { callee, args, .. } => {
+            collect_option_records_expr(callee, records);
+            for arg in args {
+                collect_option_records_expr(arg, records);
+            }
+        }
+        E::Member { base, .. } => collect_option_records_expr(base, records),
+        E::Unary { expr, .. } => collect_option_records_expr(expr, records),
+        E::Binary { lhs, rhs, .. } => {
+            collect_option_records_expr(lhs, records);
+            collect_option_records_expr(rhs, records);
+        }
+        E::Match { scrutinee, arms } => {
+            collect_option_records_expr(scrutinee, records);
+            for arm in arms {
+                collect_option_records_expr(&arm.body, records);
+            }
+        }
+        E::Block(block) => collect_option_records_block(block, records),
         _ => {}
     }
 }
@@ -1223,21 +1537,40 @@ fn scan_option_expr(expr: &Expr, ints: &mut bool, bools: &mut bool) {
     }
 }
 
-fn option_kind(ty: &Type) -> Option<&'static str> {
-    match ty {
-        Type::Option(inner) if **inner == Type::Bool => Some(OPTION_BOOL),
-        Type::Option(inner) if matches!(**inner, Type::Int) => Some(OPTION_INT),
-        Type::Named(name, _) if name.replace(' ', "") == "Option<i64>" || name == "Option<int>" => {
-            Some(OPTION_INT)
+fn option_enum_name(ty: &Type) -> Option<String> {
+    let inner = match ty {
+        Type::Option(inner) => inner.as_ref(),
+        Type::Named(name, _) => {
+            let compact = name.replace(' ', "");
+            if let Some(inner) = compact
+                .strip_prefix("Option<")
+                .and_then(|s| s.strip_suffix('>'))
+            {
+                return Some(option_enum_for_inner(inner));
+            }
+            return None;
         }
-        Type::Named(name, _) if name.replace(' ', "") == "Option<bool>" => Some(OPTION_BOOL),
-        _ => None,
+        _ => return None,
+    };
+    Some(match inner {
+        Type::Bool => OPTION_BOOL.into(),
+        Type::Int => OPTION_INT.into(),
+        Type::Named(name, args) if args.is_empty() => format!("__AstraOption_{name}"),
+        _ => OPTION_INT.into(),
+    })
+}
+
+fn option_enum_for_inner(inner: &str) -> String {
+    match inner {
+        "bool" => OPTION_BOOL.into(),
+        "int" | "i64" => OPTION_INT.into(),
+        other => format!("__AstraOption_{other}"),
     }
 }
 
 fn rewrite_option_type(ty: &mut Type) {
-    if let Some(name) = option_kind(ty) {
-        *ty = Type::Named(name.into(), vec![]);
+    if let Some(name) = option_enum_name(ty) {
+        *ty = Type::Named(name, vec![]);
     }
 }
 
@@ -1267,7 +1600,7 @@ fn rewrite_option_stmt(
             if let Some(value) = value {
                 rewrite_option_expr(value, env, returns)?;
                 if ty.is_none() {
-                    if let Some(found) = option_expr_type(value, env) {
+                    if let Some(found) = option_expr_type(value, env, returns) {
                         *ty = Some(found);
                     }
                 }
@@ -1285,7 +1618,7 @@ fn rewrite_option_stmt(
         } => {
             rewrite_option_expr(cond, env, returns)?;
             if let Some(pattern) = let_pattern {
-                qualify_option_pattern(pattern, cond, env);
+                qualify_option_pattern(pattern, cond, env, returns);
             }
             rewrite_option_block(els, &mut env.clone(), returns)?;
         }
@@ -1302,7 +1635,7 @@ fn rewrite_option_stmt(
         } => {
             rewrite_option_expr(cond, env, returns)?;
             if let Some(pattern) = let_pattern {
-                qualify_option_pattern(pattern, cond, env);
+                qualify_option_pattern(pattern, cond, env, returns);
             }
             rewrite_option_block(then, &mut env.clone(), returns)?;
             if let Some(els) = els {
@@ -1325,26 +1658,54 @@ fn rewrite_option_stmt(
     Ok(())
 }
 
-fn option_expr_type(expr: &Expr, env: &HashMap<String, Type>) -> Option<Type> {
+fn option_expr_type(
+    expr: &Expr,
+    env: &HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) -> Option<Type> {
     match &expr.kind {
         E::Ident(name) if name == "None" => Some(Type::Named(OPTION_INT.into(), vec![])),
         E::Call { callee, args, .. } if matches!(&callee.kind, E::Path { segments } if segments.last().is_some_and(|s| s == "Some")) =>
         {
+            if let E::Path { segments } = &callee.kind {
+                if segments.len() == 2 && segments[0].starts_with("__AstraOption") {
+                    return Some(Type::Named(segments[0].clone(), vec![]));
+                }
+            }
             let payload = args.first()?;
             if matches!(payload.kind, E::Literal(Literal::Bool(_))) {
                 Some(Type::Named(OPTION_BOOL.into(), vec![]))
+            } else if let E::StructLit { name, .. } = &payload.kind {
+                Some(Type::Named(format!("__AstraOption_{name}"), vec![]))
             } else {
                 Some(Type::Named(OPTION_INT.into(), vec![]))
             }
         }
+        E::Call { callee, .. } => {
+            let E::Ident(name) = &callee.kind else {
+                return None;
+            };
+            returns.get(name).cloned()
+        }
         E::Ident(name) => env.get(name).cloned(),
+        E::Match { arms, .. } => arms
+            .iter()
+            .find_map(|arm| option_expr_type(&arm.body, env, returns)),
+        E::Path { segments } if segments.len() == 2 && segments[0].starts_with("__AstraOption") => {
+            Some(Type::Named(segments[0].clone(), vec![]))
+        }
         _ => None,
     }
 }
 
-fn qualify_option_pattern(pattern: &mut Pattern, cond: &Expr, env: &HashMap<String, Type>) {
-    let owner = option_expr_type(cond, env)
-        .and_then(|ty| option_owner(&ty).map(str::to_string))
+fn qualify_option_pattern(
+    pattern: &mut Pattern,
+    cond: &Expr,
+    env: &HashMap<String, Type>,
+    returns: &HashMap<String, Type>,
+) {
+    let owner = option_expr_type(cond, env, returns)
+        .and_then(|ty| option_owner(&ty))
         .unwrap_or_else(|| OPTION_INT.into());
     match pattern {
         Pattern::Ident(name) if name == "None" => {
@@ -1360,10 +1721,10 @@ fn qualify_option_pattern(pattern: &mut Pattern, cond: &Expr, env: &HashMap<Stri
     }
 }
 
-fn option_owner(ty: &Type) -> Option<&str> {
+fn option_owner(ty: &Type) -> Option<String> {
     match ty {
-        Type::Named(name, _) if name == OPTION_INT || name == OPTION_BOOL => Some(name),
-        _ => option_kind(ty),
+        Type::Named(name, _) if name.starts_with("__AstraOption") => Some(name.clone()),
+        _ => option_enum_name(ty),
     }
 }
 
@@ -1386,18 +1747,19 @@ fn rewrite_option_expr(
                 .first()
                 .is_some_and(|arg| matches!(arg.kind, E::Literal(Literal::Bool(_))))
             {
-                OPTION_BOOL
+                OPTION_BOOL.to_string()
+            } else if let Some(E::StructLit { name, .. }) = args.first().map(|arg| &arg.kind) {
+                format!("__AstraOption_{name}")
             } else {
-                OPTION_INT
+                OPTION_INT.to_string()
             };
             callee.kind = E::Path {
-                segments: vec![owner.into(), "Some".into()],
+                segments: vec![owner, "Some".into()],
             };
         }
         E::Match { scrutinee, arms } => {
             rewrite_option_expr(scrutinee, env, returns)?;
-            let owner = option_expr_type(scrutinee, env)
-                .and_then(|ty| option_owner(&ty).map(str::to_string));
+            let owner = option_expr_type(scrutinee, env, returns).and_then(|ty| option_owner(&ty));
             for arm in arms {
                 if let Some(owner) = &owner {
                     match &mut arm.pattern {
@@ -1422,6 +1784,7 @@ fn rewrite_option_expr(
                 rewrite_option_expr(arg, env, returns)?;
             }
         }
+        E::Member { base, .. } => rewrite_option_expr(base, env, returns)?,
         E::Unary { expr, .. } => rewrite_option_expr(expr, env, returns)?,
         E::Binary { lhs, rhs, .. } => {
             rewrite_option_expr(lhs, env, returns)?;

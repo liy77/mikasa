@@ -37,7 +37,7 @@ fn flatten<'a>(
         Def::Record(fields) => {
             for (_, ty) in fields {
                 match ty {
-                    Type::Int | Type::Bool => lanes.push(ty.clone()),
+                    Type::Int | Type::Bool | Type::Str => lanes.push(ty.clone()),
                     Type::Named(n, args)
                         if args.is_empty() && matches!(defs.get(n), Some(Def::Record(_))) =>
                     {
@@ -46,7 +46,7 @@ fn flatten<'a>(
                     _ => {
                         return Err(error(
                             span,
-                            "checked record fields must be int, bool or a checked record",
+                            "checked record fields must be int, bool, str or a checked record",
                         ))
                     }
                 }
@@ -57,12 +57,169 @@ fn flatten<'a>(
         }
         Def::Sum(variants) => {
             lanes.push(Type::Int);
-            lanes.extend(variants.iter().filter_map(|(_, ty)| ty.clone()));
+            for (_, ty) in variants {
+                match ty {
+                    Some(Type::Named(n, args))
+                        if args.is_empty() && matches!(defs.get(n), Some(Def::Record(_))) =>
+                    {
+                        flatten(n, defs, stack, lanes, span)?;
+                    }
+                    Some(other) => lanes.push(other.clone()),
+                    None => {}
+                }
+            }
         }
     }
     stack.pop();
     Ok(())
 }
+fn encode_lane(ty: &Type, value: Expr, span: Span) -> Expr {
+    if *ty == Type::Bool {
+        Expr::new(
+            E::Ternary {
+                cond: Box::new(value),
+                then: Box::new(lit(Literal::Int(1), span)),
+                els: Box::new(lit(Literal::Int(0), span)),
+            },
+            span,
+        )
+    } else {
+        value
+    }
+}
+
+fn index_of(owner: &str, index: i64, span: Span) -> Expr {
+    Expr::new(
+        E::Index {
+            base: Box::new(var(owner, span)),
+            index: Box::new(lit(Literal::Int(index), span)),
+        },
+        span,
+    )
+}
+
+fn hoist_named_block(block: &mut Block, signatures: &HashMap<String, Signature>, next: &mut usize) {
+    let mut stmts = Vec::new();
+    for mut stmt in std::mem::take(&mut block.stmts) {
+        let mut prefix = Vec::new();
+        hoist_named_stmt(&mut stmt, signatures, next, &mut prefix);
+        stmts.extend(prefix);
+        stmts.push(stmt);
+    }
+    if let Some(tail) = &mut block.tail {
+        let mut prefix = Vec::new();
+        hoist_named_expr(tail, signatures, next, &mut prefix, false);
+        if !prefix.is_empty() {
+            stmts.extend(prefix);
+        }
+    }
+    block.stmts = stmts;
+}
+
+fn hoist_named_stmt(
+    stmt: &mut Stmt,
+    signatures: &HashMap<String, Signature>,
+    next: &mut usize,
+    prefix: &mut Vec<Stmt>,
+) {
+    match stmt {
+        Stmt::Let {
+            value: Some(value), ..
+        } => {
+            hoist_named_expr(value, signatures, next, prefix, true);
+        }
+        Stmt::Expr(value)
+        | Stmt::Return {
+            value: Some(value), ..
+        } => hoist_named_expr(value, signatures, next, prefix, false),
+        Stmt::If {
+            cond, then, els, ..
+        } => {
+            hoist_named_expr(cond, signatures, next, prefix, false);
+            hoist_named_block(then, signatures, next);
+            if let Some(els) = els {
+                hoist_named_stmt(els, signatures, next, prefix);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            hoist_named_expr(cond, signatures, next, prefix, false);
+            hoist_named_block(body, signatures, next);
+        }
+        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
+            hoist_named_block(body, signatures, next);
+        }
+        Stmt::For { iter, body, .. } => {
+            hoist_named_expr(iter, signatures, next, prefix, false);
+            hoist_named_block(body, signatures, next);
+        }
+        Stmt::Guard { cond, els, .. } => {
+            hoist_named_expr(cond, signatures, next, prefix, false);
+            hoist_named_block(els, signatures, next);
+        }
+        _ => {}
+    }
+}
+
+fn hoist_named_expr(
+    expr: &mut Expr,
+    signatures: &HashMap<String, Signature>,
+    next: &mut usize,
+    prefix: &mut Vec<Stmt>,
+    root: bool,
+) {
+    match &mut expr.kind {
+        E::Call { callee, args, .. } => {
+            hoist_named_expr(callee, signatures, next, prefix, false);
+            for arg in args.iter_mut() {
+                hoist_named_expr(arg, signatures, next, prefix, false);
+            }
+            if root {
+                return;
+            }
+            let E::Ident(name) = &callee.kind else {
+                return;
+            };
+            if signatures
+                .get(name)
+                .and_then(|sig| sig.result.as_ref())
+                .is_some()
+            {
+                let temp = format!("__named_call_{next}");
+                *next += 1;
+                let span = expr.span;
+                prefix.push(Stmt::Let {
+                    name: temp.clone(),
+                    mutable: false,
+                    ty: None,
+                    value: Some(expr.clone()),
+                    span,
+                });
+                *expr = var(&temp, span);
+            }
+        }
+        E::Member { base, .. } => hoist_named_expr(base, signatures, next, prefix, false),
+        E::Unary { expr, .. } | E::Cast { expr, .. } | E::Try { expr } => {
+            hoist_named_expr(expr, signatures, next, prefix, false)
+        }
+        E::Binary { lhs, rhs, .. } => {
+            hoist_named_expr(lhs, signatures, next, prefix, false);
+            hoist_named_expr(rhs, signatures, next, prefix, false);
+        }
+        E::Assign { target, value, .. } => {
+            hoist_named_expr(target, signatures, next, prefix, false);
+            hoist_named_expr(value, signatures, next, prefix, true);
+        }
+        E::Match { scrutinee, arms } => {
+            hoist_named_expr(scrutinee, signatures, next, prefix, true);
+            for arm in arms {
+                hoist_named_expr(&mut arm.body, signatures, next, prefix, false);
+            }
+        }
+        E::Block(block) => hoist_named_block(block, signatures, next),
+        _ => {}
+    }
+}
+
 fn lit(v: Literal, s: Span) -> Expr {
     Expr::new(E::Literal(v), s)
 }
@@ -77,14 +234,21 @@ fn named<'a>(t: Option<&'a Type>, defs: &HashMap<String, Def>) -> Option<&'a str
     }
     None
 }
+#[derive(Clone)]
+struct Signature {
+    params: Vec<Option<String>>,
+    result: Option<String>,
+}
+
 struct Pass<'a> {
     layouts: &'a HashMap<String, Vec<Type>>,
     defs: &'a HashMap<String, Def>,
-    signatures: &'a HashMap<String, Vec<Option<String>>>,
+    signatures: &'a HashMap<String, Signature>,
     // None denotes an ordinary scalar; bindings never escape their block.
     env: HashMap<String, Option<(String, Vec<String>)>>,
     mutable: HashSet<String>,
     next: usize,
+    result: Option<String>,
 }
 pub(super) fn lower(p: &mut Program) -> Check<bool> {
     let mut defs = HashMap::new();
@@ -118,8 +282,14 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                 for v in variants {
                     let (id, ty) = if let Some((id, tail)) = v.split_once('(') {
                         let t = tail.strip_suffix(')').map(expr::type_from_source);
-                        if !matches!(t, Some(Type::Int | Type::Bool)) {
-                            return Err(error(*span, "checked variants accept one int or bool"));
+                        if !matches!(
+                            t,
+                            Some(Type::Int | Type::Bool | Type::Str | Type::Named(_, _)) | None
+                        ) {
+                            return Err(error(
+                                *span,
+                                "checked variants accept one int, bool, str, or checked record",
+                            ));
                         }
                         (id, t)
                     } else if !v.contains('{') {
@@ -162,25 +332,48 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             name,
             params,
             return_type,
-            span,
+            span: _,
             ..
         } = it
         {
-            if named(return_type.as_ref(), &defs).is_some() {
-                return Err(error(*span, "returning named ADTs is not supported"));
-            }
             signatures.insert(
                 name.clone(),
-                params
-                    .iter()
-                    .map(|p| named(p.ty.as_ref(), &defs).map(str::to_owned))
-                    .collect(),
+                Signature {
+                    params: params
+                        .iter()
+                        .map(|p| named(p.ty.as_ref(), &defs).map(str::to_owned))
+                        .collect(),
+                    result: named(return_type.as_ref(), &defs).map(str::to_owned),
+                },
             );
+        }
+    }
+    let mut hoist_next = 0usize;
+    for item in &mut p.items {
+        if let Item::Function { body, .. } = item {
+            hoist_named_block(body, &signatures, &mut hoist_next);
         }
     }
     for it in &mut p.items {
         match it {
-            Item::Function { params, body, .. } => {
+            Item::Function {
+                params,
+                body,
+                return_type,
+                name,
+                ..
+            } => {
+                let returns = signatures.get(name).and_then(|sig| sig.result.clone());
+                if returns.is_some() && name == "main" {
+                    return Err(error(
+                        body.span,
+                        "main cannot return a checked record or enum",
+                    ));
+                }
+                if let Some(result) = &returns {
+                    *return_type = Some(Type::Vec(Box::new(Type::Int)));
+                    let _ = result;
+                }
                 let mut pass = Pass {
                     layouts: &layouts,
                     defs: &defs,
@@ -188,6 +381,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     env: HashMap::new(),
                     mutable: HashSet::new(),
                     next: 0,
+                    result: returns.clone(),
                 };
                 for p in std::mem::take(params) {
                     if pass.env.contains_key(&p.name) {
@@ -204,7 +398,22 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                             });
                             slots.push(name);
                         }
-                        pass.env.insert(p.name, Some((n.to_owned(), slots)));
+                        let mut copies = Vec::new();
+                        let mut prefix = Vec::new();
+                        for slot in &slots {
+                            let copy = pass.fresh();
+                            prefix.push(Stmt::Let {
+                                name: copy.clone(),
+                                mutable: true,
+                                ty: None,
+                                value: Some(var(slot, p.span)),
+                                span: p.span,
+                            });
+                            copies.push(copy);
+                        }
+                        body.stmts.splice(0..0, prefix);
+                        pass.mutable.insert(p.name.clone());
+                        pass.env.insert(p.name, Some((n.to_owned(), copies)));
                     } else {
                         pass.env.insert(p.name.clone(), None);
                         params.push(p)
@@ -227,8 +436,73 @@ impl Pass<'_> {
         self.next += 1;
         format!("<adt lane {}>", self.next)
     }
+    fn pack_return(&mut self, value: Option<Expr>, result: &str, span: Span) -> Check<Expr> {
+        let value = value.ok_or_else(|| error(span, "checked record return needs a value"))?;
+        let lanes = self.expand(value, result)?;
+        let types = self.layouts[result].clone();
+        let mut fields = vec![Expr::new(E::Literal(Literal::Int(0)), span); types.len()];
+        for (index, lane) in lanes {
+            fields[index] = encode_lane(&types[index], lane, span);
+        }
+        Ok(Expr::new(E::Array(fields), span))
+    }
     fn width(&self, ty: &Type) -> usize {
         named(Some(ty), self.defs).map_or(1, |n| self.layouts[n].len())
+    }
+    fn match_enum(&self, expr: &Expr) -> Option<String> {
+        let E::Match { arms, .. } = &expr.kind else {
+            return None;
+        };
+        let mut found = None;
+        for arm in arms {
+            let name = self.kind(&arm.body)?;
+            if !matches!(self.defs.get(&name), Some(Def::Sum(_))) {
+                return None;
+            }
+            if found.as_ref().is_some_and(|known| known != &name) {
+                return None;
+            }
+            found = Some(name);
+        }
+        found
+    }
+    fn payload_width(&self, ty: &Option<Type>) -> usize {
+        ty.as_ref().map_or(0, |ty| self.width(ty))
+    }
+    fn payload_start(&self, variants: &[(String, Option<Type>)], tag: usize) -> usize {
+        1 + variants[..tag]
+            .iter()
+            .map(|(_, ty)| self.payload_width(ty))
+            .sum::<usize>()
+    }
+    fn bind_payload(
+        &mut self,
+        id: &str,
+        ty: &Type,
+        slots: &[String],
+        start: usize,
+        span: Span,
+        stmts: &mut Vec<Stmt>,
+    ) -> Check<()> {
+        if self.env.contains_key(id) || id.contains("::") {
+            return Err(error(span, "expected fresh binding or _ for payload"));
+        }
+        if let Some(record) = named(Some(ty), self.defs) {
+            let width = self.layouts[record].len();
+            self.env.insert(
+                id.to_string(),
+                Some((record.to_string(), slots[start..start + width].to_vec())),
+            );
+            return Ok(());
+        }
+        stmts.push(Stmt::Let {
+            name: id.to_string(),
+            ty: Some(ty.clone()),
+            mutable: false,
+            value: Some(var(&slots[start], span)),
+            span,
+        });
+        Ok(())
     }
     // Project only from already evaluated locals or parameters; projecting
     // from an arbitrary constructor could discard sibling side effects.
@@ -274,6 +548,9 @@ impl Pass<'_> {
             E::Ident(_) | E::Member { .. } => return self.projection(e)?.0.map(str::to_owned),
             E::StructLit { name, .. } => name,
             E::Call { callee, .. } => {
+                if let E::Ident(name) = &callee.kind {
+                    return self.signatures.get(name).and_then(|sig| sig.result.clone());
+                }
                 if let E::Path { segments } = &callee.kind {
                     segments.first()?
                 } else {
@@ -357,15 +634,38 @@ impl Pass<'_> {
                 if args.len() != usize::from(vs[tag].1.is_some()) {
                     return Err(error(s, "wrong variant payload arity"));
                 }
-                if let Some(e) = args.first_mut() {
-                    self.expr(e)?
-                }
+                let payload = args.pop();
                 let mut vals = vec![(0, lit(Literal::Int(tag as i64), s))];
                 for (i, (_, t)) in vs.iter().enumerate() {
-                    if let Some(t) = t {
-                        let val = if i == tag {
-                            args.pop().unwrap()
+                    let Some(t) = t else { continue };
+                    if i == tag {
+                        let value = payload.clone().unwrap();
+                        if let Some(child) = named(Some(t), self.defs) {
+                            for (_, lane) in self.expand(value, child)? {
+                                vals.push((vals.len(), lane));
+                            }
                         } else {
+                            let mut value = value;
+                            self.expr(&mut value)?;
+                            vals.push((vals.len(), value));
+                        }
+                    } else if let Some(child) = named(Some(t), self.defs) {
+                        for ty in &self.layouts[child] {
+                            vals.push((
+                                vals.len(),
+                                lit(
+                                    if *ty == Type::Bool {
+                                        Literal::Bool(false)
+                                    } else {
+                                        Literal::Int(0)
+                                    },
+                                    s,
+                                ),
+                            ));
+                        }
+                    } else {
+                        vals.push((
+                            vals.len(),
                             lit(
                                 if *t == Type::Bool {
                                     Literal::Bool(false)
@@ -373,9 +673,8 @@ impl Pass<'_> {
                                     Literal::Int(0)
                                 },
                                 s,
-                            )
-                        };
-                        vals.push((vals.len(), val));
+                            ),
+                        ));
                     }
                 }
                 Ok(vals)
@@ -398,6 +697,76 @@ impl Pass<'_> {
                 b.stmts.extend(expanded);
                 continue;
             }
+            if let Stmt::Expr(expr) = &st {
+                if let E::Assign {
+                    target,
+                    op: mikasa_syntax::expr::AssignOp::Plain,
+                    value,
+                } = &expr.kind
+                {
+                    if let E::Ident(name) = &target.kind {
+                        if let Some(Some((record, slots))) = self.env.get(name).cloned() {
+                            if !self.mutable.contains(name) {
+                                return Err(error(
+                                    expr.span,
+                                    "cannot assign to an immutable record",
+                                ));
+                            }
+                            let span = expr.span;
+                            let lanes = if matches!(
+                                &value.kind,
+                                E::Call { callee, .. } if matches!(callee.kind, E::Ident(_))
+                            ) {
+                                let packed = self.fresh();
+                                let mut call = (**value).clone();
+                                self.rewrite_call(&mut call)?;
+                                b.stmts.push(Stmt::Let {
+                                    name: packed.clone(),
+                                    mutable: false,
+                                    ty: Some(Type::Vec(Box::new(Type::Int))),
+                                    value: Some(call),
+                                    span,
+                                });
+                                self.layouts[&record]
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(index, ty)| {
+                                        let loaded = index_of(&packed, index as i64, span);
+                                        if *ty == Type::Bool {
+                                            Expr::new(
+                                                E::Binary {
+                                                    op: BinOp::Ne,
+                                                    lhs: Box::new(loaded),
+                                                    rhs: Box::new(lit(Literal::Int(0), span)),
+                                                },
+                                                span,
+                                            )
+                                        } else {
+                                            loaded
+                                        }
+                                    })
+                                    .collect::<Vec<_>>()
+                            } else {
+                                self.expand((**value).clone(), &record)?
+                                    .into_iter()
+                                    .map(|(_, lane)| lane)
+                                    .collect()
+                            };
+                            for (slot, lane) in slots.into_iter().zip(lanes) {
+                                b.stmts.push(Stmt::Expr(Expr::new(
+                                    E::Assign {
+                                        target: Box::new(var(&slot, span)),
+                                        op: mikasa_syntax::expr::AssignOp::Plain,
+                                        value: Box::new(lane),
+                                    },
+                                    span,
+                                )));
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
             if let Stmt::Let {
                 name,
                 mutable,
@@ -406,7 +775,65 @@ impl Pass<'_> {
                 span,
             } = &mut st
             {
-                if let Some(n) = value.as_ref().and_then(|e| self.kind(e)) {
+                if let Some(n) = value
+                    .as_ref()
+                    .and_then(|e| self.kind(e).or_else(|| self.match_enum(e)))
+                {
+                    if matches!(&value.as_ref().unwrap().kind, E::Match { .. }) {
+                        let mut matched = value.take().unwrap();
+                        self.expr(&mut matched)?;
+                        *value = Some(matched);
+                    }
+                    let packed_source = match &value.as_ref().unwrap().kind {
+                        E::Call { callee, .. } => matches!(callee.kind, E::Ident(_)),
+                        E::Block(_) | E::Ternary { .. } => true,
+                        _ => false,
+                    };
+                    if packed_source {
+                        let packed = self.fresh();
+                        let mut call = value.take().unwrap();
+                        if matches!(&call.kind, E::Call { .. }) {
+                            self.rewrite_call(&mut call)?;
+                        }
+                        b.stmts.push(Stmt::Let {
+                            name: packed.clone(),
+                            mutable: false,
+                            ty: Some(Type::Vec(Box::new(Type::Int))),
+                            value: Some(call),
+                            span: *span,
+                        });
+                        let types = self.layouts[&n].clone();
+                        let mut slots = vec![String::new(); types.len()];
+                        for (index, ty) in types.iter().enumerate() {
+                            let slot = self.fresh();
+                            let loaded = index_of(&packed, index as i64, *span);
+                            let decoded = if *ty == Type::Bool {
+                                Expr::new(
+                                    E::Binary {
+                                        op: BinOp::Ne,
+                                        lhs: Box::new(loaded),
+                                        rhs: Box::new(lit(Literal::Int(0), *span)),
+                                    },
+                                    *span,
+                                )
+                            } else {
+                                loaded
+                            };
+                            b.stmts.push(Stmt::Let {
+                                name: slot.clone(),
+                                mutable: *mutable,
+                                ty: Some(ty.clone()),
+                                value: Some(decoded),
+                                span: *span,
+                            });
+                            slots[index] = slot;
+                        }
+                        if *mutable {
+                            self.mutable.insert(name.clone());
+                        }
+                        self.env.insert(name.clone(), Some((n, slots)));
+                        continue;
+                    }
                     if self.env.contains_key(name)
                         || ty
                             .as_ref()
@@ -460,9 +887,12 @@ impl Pass<'_> {
     fn stmt(&mut self, s: &mut Stmt) -> Check<()> {
         match s {
             Stmt::Expr(e) | Stmt::IncDec { target: e, .. } => self.expr(e),
-            Stmt::Return { value, .. } => {
-                if let Some(e) = value {
-                    self.expr(e)?
+            Stmt::Return { value, span } => {
+                if let Some(result) = self.result.clone() {
+                    let packed = self.pack_return(value.take(), &result, *span)?;
+                    *value = Some(packed);
+                } else if let Some(e) = value {
+                    self.expr(e)?;
                 }
                 Ok(())
             }
@@ -564,19 +994,15 @@ impl Pass<'_> {
             if self.env.contains_key(id) || id.contains("::") {
                 return Err(error(span, "guard let binding must be fresh"));
             }
-            let payload = 1 + vs[..tag].iter().filter(|(_, t)| t.is_some()).count();
+            let payload = self.payload_start(&vs, tag);
             let ty = vs[tag]
                 .1
                 .clone()
                 .ok_or_else(|| error(span, "guard let variant has no payload"))?;
-            stmts.push(Stmt::Let {
-                name: id.clone(),
-                mutable: false,
-                ty: Some(ty),
-                value: Some(var(&slots[payload], span)),
-                span,
-            });
-            self.env.insert(id.clone(), None);
+            self.bind_payload(id, &ty, &slots, payload, span, &mut stmts)?;
+            if !named(Some(&ty), self.defs).is_some() {
+                self.env.insert(id.clone(), None);
+            }
         } else if !elems.is_empty() {
             return Err(error(span, "guard let payload must be a name"));
         }
@@ -591,7 +1017,10 @@ impl Pass<'_> {
         );
         // Bind the payload only on the matching path by guarding the else first.
         // The payload load above is harmless for a scalar lane; the else exits.
-        let binding = if matches!(elems.as_slice(), [Pattern::Ident(_)]) {
+        let record_payload = elems.iter().any(
+            |pat| matches!(pat, Pattern::Ident(id) if matches!(self.env.get(id), Some(Some(_)))),
+        );
+        let binding = if matches!(elems.as_slice(), [Pattern::Ident(_)]) && !record_payload {
             stmts.pop()
         } else {
             None
@@ -614,6 +1043,45 @@ impl Pass<'_> {
             kept.push(binding);
         }
         Ok(kept)
+    }
+    fn rewrite_call(&mut self, e: &mut Expr) -> Check<()> {
+        let s = e.span;
+        let E::Call {
+            callee,
+            args,
+            turbofish,
+        } = &mut e.kind
+        else {
+            return self.expr(e);
+        };
+        let sig = if let E::Ident(n) = &callee.kind {
+            self.signatures.get(n).cloned()
+        } else {
+            None
+        };
+        let Some(sig) = sig else {
+            return self.expr(e);
+        };
+        if sig.params.len() != args.len() || turbofish.is_some() {
+            return Err(error(s, "wrong call arity or type arguments"));
+        }
+        for (a, want) in std::mem::take(args).into_iter().zip(&sig.params) {
+            if let Some(n) = want {
+                let lanes = self.expand(a, n)?;
+                if !lanes.iter().enumerate().all(|(i, (j, _))| i == *j) {
+                    return Err(error(
+                        s,
+                        "bind reordered record literals to a local before passing them",
+                    ));
+                }
+                args.extend(lanes.into_iter().map(|(_, v)| v));
+            } else {
+                let mut a = a;
+                self.expr(&mut a)?;
+                args.push(a);
+            }
+        }
+        Ok(())
     }
     fn expr(&mut self, e: &mut Expr) -> Check<()> {
         let s = e.span;
@@ -642,13 +1110,48 @@ impl Pass<'_> {
                 let n = self
                     .kind(scrutinee)
                     .ok_or_else(|| error(s, "expected named enum in match"))?;
-                let Def::Sum(vs) = &self.defs[&n] else {
+                let Def::Sum(vs) = self.defs[&n].clone() else {
                     return Err(error(s, "expected enum in match"));
                 };
                 let mut slots = vec![];
                 let mut stmts = vec![];
                 let types = self.layouts[&n].clone();
-                for (i, v) in self.expand(*scrutinee.clone(), &n)? {
+                let lanes = if matches!(
+                    &scrutinee.kind,
+                    E::Call { callee, .. } if matches!(callee.kind, E::Ident(_))
+                ) {
+                    let packed = self.fresh();
+                    stmts.push(Stmt::Let {
+                        name: packed.clone(),
+                        mutable: false,
+                        ty: Some(Type::Vec(Box::new(Type::Int))),
+                        value: Some(*scrutinee.clone()),
+                        span: s,
+                    });
+                    types
+                        .iter()
+                        .enumerate()
+                        .map(|(index, ty)| {
+                            let loaded = index_of(&packed, index as i64, s);
+                            let decoded = if *ty == Type::Bool {
+                                Expr::new(
+                                    E::Binary {
+                                        op: BinOp::Ne,
+                                        lhs: Box::new(loaded),
+                                        rhs: Box::new(lit(Literal::Int(0), s)),
+                                    },
+                                    s,
+                                )
+                            } else {
+                                loaded
+                            };
+                            (index, decoded)
+                        })
+                        .collect()
+                } else {
+                    self.expand(*scrutinee.clone(), &n)?
+                };
+                for (i, v) in lanes {
                     let name = self.fresh();
                     stmts.push(Stmt::Let {
                         name: name.clone(),
@@ -687,14 +1190,11 @@ impl Pass<'_> {
                             Pattern::Ident(id)
                                 if !self.env.contains_key(id) && !id.contains("::") =>
                             {
-                                let i = 1 + vs[..tag].iter().filter(|(_, t)| t.is_some()).count();
-                                bindings.push(Stmt::Let {
-                                    name: id.clone(),
-                                    ty: vs[tag].1.clone(),
-                                    mutable: false,
-                                    value: Some(var(&slots[i], s)),
-                                    span: s,
-                                });
+                                let i = self.payload_start(&vs, tag);
+                                let ty = vs[tag].1.clone().ok_or_else(|| {
+                                    error(a.span, "expected fresh binding or _ for payload")
+                                })?;
+                                self.bind_payload(id, &ty, &slots, i, s, &mut bindings)?;
                             }
                             Pattern::Wildcard => {}
                             _ => {
@@ -705,9 +1205,15 @@ impl Pass<'_> {
                             }
                         }
                     }
+                    let mut arm_body = a.body.clone();
+                    if let Some(result) = self.kind(&arm_body) {
+                        if matches!(self.defs.get(&result), Some(Def::Sum(_))) {
+                            arm_body = self.pack_return(Some(arm_body), &result, a.span)?;
+                        }
+                    }
                     let mut arm = Block {
                         stmts: bindings,
-                        tail: Some(Box::new(a.body.clone())),
+                        tail: Some(Box::new(arm_body)),
                         span: a.span,
                     };
                     self.block(&mut arm)?;
@@ -756,10 +1262,10 @@ impl Pass<'_> {
                     None
                 };
                 if let Some(sig) = sig {
-                    if sig.len() != args.len() || turbofish.is_some() {
+                    if sig.params.len() != args.len() || turbofish.is_some() {
                         return Err(error(s, "wrong call arity or type arguments"));
                     }
-                    for (a, want) in std::mem::take(args).into_iter().zip(sig) {
+                    for (a, want) in std::mem::take(args).into_iter().zip(&sig.params) {
                         if let Some(n) = want {
                             let lanes = self.expand(a, n)?;
                             if !lanes.iter().enumerate().all(|(i, (j, _))| i == *j) {

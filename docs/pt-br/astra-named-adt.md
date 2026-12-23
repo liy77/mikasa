@@ -2,7 +2,7 @@
 
 [English](../en/astra-named-adt.md)
 
-A VM verificada, o compilador nativo e o JIT aceitam registros não genéricos com campos int, bool ou outros registros concretos. Cada variante de enum não tem dados ou contém um int ou bool. Valores nomeados podem ser passados a funções, copiados para novas variáveis locais imutáveis, lidos por campo e examinados com match. Não podem ser retornados, alterados ou emprestados. A ABI é interna: cada folha do registro ocupa um slot escalar; enums usam um discriminante e slots de largura integral para os dados. Essa disposição não constitui ABI externa ou Rust portável.
+A VM verificada, o compilador nativo e o JIT aceitam registros não genéricos com campos int, bool, str ou outros registros concretos. Cada variante de enum não tem dados ou contém um int, bool, str ou registro verificado. Valores nomeados podem ser passados a funções, retornados, copiados para locais, lidos por campo e examinados com match. Um parâmetro `&mut` de registro é gravado de volta no chamador. A ABI é interna: cada folha do registro ocupa um slot escalar; enums usam um discriminante e slots de largura integral para os dados. Essa disposição não constitui ABI externa ou Rust portável.
 
 ```mika
 struct Scene { id: int, visible: bool }

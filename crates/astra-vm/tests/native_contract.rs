@@ -465,3 +465,17 @@ fn borrow_explanation_uses_the_checkers_conflict_and_cfg_witness() {
         prepare(&unrelated).unwrap_err()
     );
 }
+
+#[test]
+fn lowers_records_options_methods_and_field_contracts() {
+    for src in [
+        "struct Point { x: int, y: int }\nfunc Point origin() { return Point { x: 3, y: 4 } }\nfunc main() { p = origin(); println(p.x, p.y) }",
+        "func Option<int> maybe(x: int) { if x > 0 { return Some(x) } return None }\nfunc main() { match maybe(4) { Some(v) => println(v), None => println(0) } }",
+        "struct Account { balance: int }\nfunc int credit(account: &mut Account, amount: int)\n    ensures { account.balance == old(account.balance) + amount }\n{ account.balance = account.balance + amount; return account.balance }\nfunc main() { mut account = Account { balance: 7 }; println(credit(&mut account, 5)) }",
+        "struct Item { quantity: int }\nfunc int quantity_or_zero(item: Option<Item>) { quantity = item?.quantity; return quantity ?? 0 }\nfunc main() { println(quantity_or_zero(Some(Item { quantity: 5 }))); println(quantity_or_zero(None)) }",
+        "class Counter {\n    value: i32\n    Counter(initial: i32) { self.value = initial }\n    i32 get() { return self.value }\n    void add(mut self, amount: i32) { self.value = self.value + amount }\n}\nfunc main() { mut counter = Counter::new(40); counter.add(2); println(counter.get()) }",
+    ] {
+        check(src).unwrap_or_else(|err| panic!("{src}: {err}"));
+    }
+    reject("unsafe func main() { println(1) }", "unsafe");
+}

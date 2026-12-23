@@ -3,10 +3,8 @@
 [Português (Brasil)](../pt-br/astra-named-adt.md)
 
 Astra's checked VM, native compiler and JIT support non-generic records of
-`int`/`bool` fields or other concrete records, plus enums whose variants are
-either nullary or carry one `int` or `bool`. Named values can be passed to functions, copied into fresh
-immutable locals, read by field, and matched. They cannot be returned, mutated,
-or borrowed. The ABI is internal: records use a separate scalar slot per leaf, and enums a tag and full-width payload slots.
+`int`/`bool`/`str` fields or other concrete records, plus enums whose variants are
+nullary or carry one `int`, `bool`, `str`, or checked record. Named values can be passed to functions, returned, copied into locals, read by field, and matched. A `&mut` record parameter is written back to the caller. The ABI is internal: records use a separate scalar slot per leaf, and enums a tag and full-width payload slots.
 These are not portable external or Rust ABI layouts.
 
 ```mika
