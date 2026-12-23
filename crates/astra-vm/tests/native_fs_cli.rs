@@ -70,6 +70,75 @@ func main() {
 }
 "#;
 
+const JOIN: &str = r#"import { join_path } from fs
+func main() {
+    match join_path("fixture", "z.txt", "posix") {
+        Ok(path) => { println(path) },
+        Err(code) => { println(code) },
+    }
+}
+"#;
+
+const READ: &str = r#"import { read_text_bounded } from fs
+func main() {
+    match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => { println(text) },
+        Err(code) => { println(code) },
+    }
+}
+"#;
+
+const LIST: &str = r#"import { list_sorted } from fs
+func main() {
+    match list_sorted("fixture", 4) {
+        Ok(entries) => {
+            println(entries[0])
+            println(entries[1])
+        },
+        Err(code) => { println(code) },
+    }
+}
+"#;
+
+const WRITE: &str = r#"import { write_text_atomic } from fs
+func main() {
+    match write_text_atomic("fixture/z.txt", "replacement") {
+        Ok(_) => { println("wrote") },
+        Err(code) => { println(code) },
+    }
+}
+"#;
+
+fn run_native(project: &Project, source: &str, image: &str) -> Output {
+    fs::write(project.0.join("main.mika"), source).unwrap();
+    let built = project.astra(&["native", "main.mika", "-o", image]);
+    assert!(
+        built.status.success(),
+        "native build failed for {image}: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    Command::new(project.0.join(image))
+        .current_dir(&project.0)
+        .output()
+        .unwrap()
+}
+
+fn assert_native_ok(project: &Project, source: &str, image: &str, expected: &str) {
+    let native = run_native(project, source, image);
+    assert!(
+        native.status.success(),
+        "{image} failed: status={:?} code={:?} stdout={:?} stderr={:?}",
+        native.status,
+        native.status.code(),
+        String::from_utf8_lossy(&native.stdout),
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&native.stdout).replace("\r\n", "\n"),
+        expected
+    );
+}
+
 #[test]
 fn bounded_files_run_on_native() {
     let project = Project::with(SOURCE);
@@ -80,19 +149,34 @@ fn bounded_files_run_on_native() {
         String::from_utf8_lossy(&vm.stderr)
     );
     fs::write(project.0.join("fixture/z.txt"), "alpha").unwrap();
+    assert_native_ok(&project, JOIN, "join.exe", "fixture/z.txt\n");
+    assert_native_ok(&project, READ, "read.exe", "alpha\n");
+    assert_native_ok(&project, LIST, "list.exe", "a.txt\nz.txt\n");
+    assert_native_ok(&project, WRITE, "write.exe", "wrote\n");
+    assert_eq!(
+        fs::read_to_string(project.0.join("fixture/z.txt")).unwrap(),
+        "replacement"
+    );
+    fs::write(project.0.join("fixture/z.txt"), "alpha").unwrap();
+    fs::write(project.0.join("main.mika"), SOURCE).unwrap();
     let built = project.astra(&["native", "main.mika", "-o", "native.exe"]);
     assert!(
         built.status.success(),
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let native = Command::new(project.0.join("native.exe"))
+    let image = project.0.join("native.exe");
+    let native = Command::new(&image)
         .current_dir(&project.0)
         .output()
         .unwrap();
     assert!(
         native.status.success(),
-        "{}",
+        "native fs binary failed: status={:?} code={:?} image_bytes={} stdout={:?} stderr={:?}",
+        native.status,
+        native.status.code(),
+        fs::metadata(&image).map(|meta| meta.len()).unwrap_or(0),
+        String::from_utf8_lossy(&native.stdout),
         String::from_utf8_lossy(&native.stderr)
     );
     assert_eq!(
