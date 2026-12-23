@@ -90,6 +90,20 @@ line"""`,
       ['keyword', 'static'], ['number', '0'],
     ],
   },
+  {
+    language: 'mikasa',
+    source: `func int processar(valor: int) {
+    defer { println("primeira limpeza") }
+    guard valor > 0 else {
+        return -1
+    }
+    return valor
+}`,
+    spans: [
+      ['keyword', 'defer'], ['keyword', 'guard'], ['keyword', 'else'],
+      ['keyword', 'return'], ['function', 'println'], ['string', '"primeira limpeza"'],
+    ],
+  },
 ];
 
 for (const { language, source, spans } of cases) {

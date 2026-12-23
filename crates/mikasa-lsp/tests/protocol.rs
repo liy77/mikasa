@@ -121,10 +121,53 @@ fn is_diagnostic(m: &Value) -> bool {
     m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == URI
 }
 
+fn semantic_words(source: &str, data: &[Value]) -> Vec<(String, u64)> {
+    let lines: Vec<&str> = source.split('\n').collect();
+    let mut line = 0usize;
+    let mut col = 0u64;
+    let mut words = Vec::new();
+    for chunk in data.chunks(5) {
+        line += chunk[0].as_u64().unwrap() as usize;
+        let delta = chunk[1].as_u64().unwrap();
+        col = if chunk[0].as_u64().unwrap() == 0 {
+            col + delta
+        } else {
+            delta
+        };
+        let len = chunk[2].as_u64().unwrap() as usize;
+        let text = lines[line]
+            .chars()
+            .skip(col as usize)
+            .take(len)
+            .collect::<String>();
+        words.push((text, chunk[3].as_u64().unwrap()));
+    }
+    words
+}
+
 impl Drop for Lsp {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn guard_and_defer_are_semantic_keywords() {
+    let source = "func int processar(valor: int) {\n    defer { println(\"primeira limpeza\") }\n    guard valor > 0 else {\n        return -1\n    }\n    return valor\n}\n";
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    lsp.diagnostics(1);
+    let tokens = lsp.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":URI}}),
+    );
+    let words = semantic_words(source, tokens["data"].as_array().unwrap());
+    for word in ["defer", "guard", "else", "return"] {
+        assert!(
+            words.iter().any(|(text, kind)| text == word && *kind == 0),
+            "{word} should be a keyword token, got {words:?}"
+        );
     }
 }
 
