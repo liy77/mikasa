@@ -85,6 +85,10 @@
       <h1>Classes in Mikasa</h1>
       <p>Use a class to group named fields, construction and methods. Mikasa emits a Rust <code>struct</code> and inherent <code>impl</code> blocks; it does not introduce inheritance, virtual dispatch, or a garbage collector. Run class programs through the Rust transpiler with Cargo. Astra's dynamic VM, checked VM, JIT and standalone native compiler do not offer equivalent class support; use supported <code>struct</code> declarations and plain functions for shared code.</p>
       <h2 id="members">Fields, constructor and methods</h2>
+      <p>The same counter in Rust needs a <code>struct</code>, an <code>impl</code>, explicit borrows, and a <code>println!</code> macro. Both programs print <code>42</code> and then <code>0</code>. The Rust column is the program a person would write.</p>
+      <div class="compare">
+        <figure>
+          <figcaption>Mikasa</figcaption>
       <pre><code data-lang="mikasa">class Counter {
     value: i32
 
@@ -111,6 +115,39 @@ func main() {
     println(counter.get())
     println(Counter::zero().get())
 }</code></pre>
+        </figure>
+        <figure>
+          <figcaption>Rust</figcaption>
+          <pre><code data-lang="rust">struct Counter {
+    value: i32,
+}
+
+impl Counter {
+    fn new(initial: i32) -&gt; Self {
+        Self { value: initial }
+    }
+
+    fn get(&amp;self) -&gt; i32 {
+        self.value
+    }
+
+    fn add(&amp;mut self, amount: i32) {
+        self.value = self.value + amount;
+    }
+
+    fn zero() -&gt; Self {
+        Self { value: 0 }
+    }
+}
+
+fn main() {
+    let mut counter = Counter::new(40);
+    counter.add(2);
+    println!("{}", counter.get());
+    println!("{}", Counter::zero().get());
+}</code></pre>
+        </figure>
+      </div>
       <ul><li>A constructor has the class's name inside its declaration; call it with <code>Counter::new(...)</code>. Initialize each field in the constructor.</li><li><code>get()</code> receives a shared borrow by default. Writing <code>mut self</code> gives <code>add()</code> an exclusive borrow, so the caller's binding must be mutable.</li><li>A <code>static</code> method has no receiver. Call it using the class name, as in <code>Counter::zero()</code>.</li><li>Classes follow Rust's ownership rules after transpilation. A class containing a non-copyable value cannot be copied just because it is declared as a class.</li></ul>
       <p>To run, create a project with <code>mikasa init</code>, save this example as <code>main.mika</code>, and use <code>mikasa run main.mika</code> with Cargo on your PATH. It prints <code>42</code> and then <code>0</code>. The <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/classes.mika">complete example</a> is also in the repository.</p>
       <p>For observed properties, see the <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/observers.mika">separate <code>willSet</code>/<code>didSet</code> example</a>. For Rust source and dependency integration, see <a href="../../docs/interop/">the Cargo bridge</a>.</p>

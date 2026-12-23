@@ -17,7 +17,7 @@ println("Tom & Jerry: \${resposta(6)} // não é comentário")
 for i in 1..10 { print(i) }`,
     spans: [
       ['keyword', '#[needs'], ['keyword', 'func'], ['function', 'resposta'],
-      ['constant', 'int'], ['number', '42'], ['comment', '// comentário café'],
+      ['type', 'int'], ['number', '42'], ['comment', '// comentário café'],
       ['string', '"Tom & Jerry: ${resposta(6)} // não é comentário"'],
       ['number', '1'], ['number', '10'],
     ],
@@ -32,7 +32,7 @@ for i in 1..10 { print(i) }`,
 }`,
     spans: [
       ['keyword', 'pub'], ['keyword', 'fn'], ['constant', "'a"],
-      ['operator', '->'], ['constant', 'i32'], ['function', 'println'],
+      ['operator', '->'], ['type', 'i32'], ['function', 'println'],
       ['comment', '/* outer /* inner */ comment */'],
       ['string', 'r##"Rust & <HTML> // not comment"##'],
       ['string', "b'x'"], ['number', '42_i32'],
@@ -79,6 +79,31 @@ line"""`,
     ],
   },
   { language: 'text', source: '42\n  compilação <script>alert("&")</script>\n', spans: [] },
+  {
+    language: 'mikasa',
+    source: `class Counter {
+    value: i32
+    static Counter zero() { return Counter { value: 0 } }
+}`,
+    spans: [
+      ['keyword', 'class'], ['type', 'Counter'], ['type', 'i32'],
+      ['keyword', 'static'], ['number', '0'],
+    ],
+  },
+  {
+    language: 'mikasa',
+    source: `func int processar(valor: int) {
+    defer { println("primeira limpeza") }
+    guard valor > 0 else {
+        return -1
+    }
+    return valor
+}`,
+    spans: [
+      ['keyword', 'defer'], ['keyword', 'guard'], ['keyword', 'else'],
+      ['keyword', 'return'], ['function', 'println'], ['string', '"primeira limpeza"'],
+    ],
+  },
 ];
 
 for (const { language, source, spans } of cases) {

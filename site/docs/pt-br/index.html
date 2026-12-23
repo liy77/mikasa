@@ -89,6 +89,16 @@
       <p class="lead">Mikasa é a linguagem. Astra é o interpretador e o compilador nativo experimental. Você consegue testar seu primeiro programa sem chamar Rust nem Cargo, depois de instalar o Astra.</p>
       <nav class="docs-toc" aria-label="Nesta página"><a href="#instalar">Instalar</a> <a href="#programa">Primeiro programa</a> <a href="#executar">Executar e compilar</a> <a href="#sintaxe">Funções e variáveis</a> <a href="#defer">Defer e guard</a> <a href="#recursos">Recursos avançados</a></nav>
       <p><a href="./contracts/">Contratos e verificação</a>. Defina regras de execução para funções e tipos ou verifique operações simples sem rodar o programa.</p>
+      <h2 id="vantagens">O que o Mikasa simplifica</h2>
+      <p>O código Mikasa é mais curto do que o Rust equivalente que uma pessoa escreveria: o tipo de retorno vem antes do nome, uma variável nova pode nascer sem <code>let</code>, <code>println</code> é uma função e o texto interpola com <code>${expressão}</code>. Uma classe junta campos, construtor e métodos. A <a href="../../#compare">comparação na página inicial</a> mostra as duas linguagens lado a lado.</p>
+      <ul>
+        <li>O mesmo fonte pode rodar na VM Astra sem Cargo, transpilar para Rust quando você precisa de bibliotecas do Cargo, ou gerar um executável nativo no subconjunto suportado.</li>
+        <li>Os contratos <code>#[needs(...)]</code> listam efeitos. São checagens de compilação, não um isolamento do sistema operacional.</li>
+        <li><code>comptime</code> calcula expressões escalares limitadas antes da execução.</li>
+        <li>Contratos e verificação cobrem um subconjunto documentado.</li>
+        <li>As regras de ownership continuam valendo. Classes seguem as regras do Rust gerado.</li>
+      </ul>
+      <p>A compilação nativa recusa o que está fora do subconjunto. Classes pedem o backend Rust. O benchmark mede tempo de compilação, não velocidade de execução.</p>
       <h2 id="instalar">Instale as ferramentas</h2>
       <p>Para instalar a versão atual, use <a href="./install/#curl">o script via curl</a> ou <a href="./install/#agent">copie o pedido para um agente</a>. Para versões binárias anteriores, veja o <a href="./install/#release">download manual</a>.</p>
       <pre><code data-lang="shell">mikasa --version
