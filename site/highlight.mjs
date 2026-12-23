@@ -16,7 +16,7 @@ const decodeHtml = source => source.replace(/&(#(?:x[0-9a-f]+|[0-9]+)|[a-z][a-z\
   throw new Error(`Unsupported character reference &${name}; in a code block; use a literal character or escape the ampersand.`);
 });
 const words = source => new Set(source.split(' '));
-const mikasaKeywords = words('func let mut const comptime return import from as pub public if else guard defer for in while loop repeat continue break match struct enum class impl trait type use view and or not static self unsafe async await extern dyn ref move where yield crate super mod own test assert auto');
+const mikasaKeywords = words('func let mut const comptime return import from as pub public if else guard defer for in while loop repeat continue break match struct enum class impl trait type use view and or not static self unsafe async await extern dyn ref move where yield crate super mod own test assert auto requires ensures ghost invariant');
 const rustKeywords = words('fn let mut const static pub impl trait struct enum use mod crate self super return if else for in while loop break continue match move async await dyn where as ref type unsafe extern');
 const types = words('int bool float double str string char void auto i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 String Vec Option Result Self');
 const constants = words('true false null none None Some Ok Err');

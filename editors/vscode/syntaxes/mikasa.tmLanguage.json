@@ -71,7 +71,7 @@
         },
         {
           "name": "keyword.control.mikasa",
-          "match": "\\b(if|else|guard|defer|match|loop|while|for|in|break|continue|return|yield|test|assert)\\b"
+          "match": "\\b(if|else|guard|defer|match|loop|while|for|in|break|continue|return|yield|test|assert|requires|ensures|ghost|invariant)\\b"
         },
         {
           "comment": "Visibility / memory / safety / linkage / async modifiers.",

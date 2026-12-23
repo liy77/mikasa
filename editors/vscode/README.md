@@ -5,7 +5,7 @@ legacy `.crs`). Mikasa was formerly called Mikasa.
 
 ## Features
 
-- Syntax highlighting, including `guard`, `defer`, and MocidaUI markup inside a `.mika`.
+- Syntax highlighting, including `guard`, `defer`, `requires`, `ghost`, `ensures`, `invariant`, and MocidaUI markup inside a `.mika`.
 - Snippets: `guard`, `guardlet`, `defer`, `func`, `struct`, `impl`, `match`, `import`.
 - Diagnostics (syntax errors, unresolved imports).
 - Document symbols, go to definition, hover, signature help.

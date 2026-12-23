@@ -11,5 +11,5 @@ func int credit(account: &mut Account, amount: int)
 
 func main() {
     mut account = Account { balance: 7 }
-    println("{}", credit(&mut account, 5))
+    println("${credit(&mut account, 5)}")
 }

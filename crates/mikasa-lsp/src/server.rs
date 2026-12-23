@@ -482,11 +482,17 @@ impl LanguageServer for Backend {
                         && token.value == "repeat"
                 })
             });
+        // Contract words are identifiers until a clause or `old(...)` uses them.
+        let contract_word = matches!(
+            word.as_str(),
+            "requires" | "ensures" | "ghost" | "invariant" | "old"
+        ) && position_to_byte(&doc.text, pos)
+            .is_some_and(|byte| contract_token_at(doc.lexemes(), byte, &word));
 
         // 0. Import targets: hovering the module of an `import … from <mod>`
         //    describes where it resolves (stdlib / cstd / local file / crate /
         //    not found); hovering an imported name says where it came from.
-        if !repeat_loop {
+        if !repeat_loop && !contract_word {
             let dir = imports::dir_of_uri(&uri);
             for imp in doc.imports() {
                 if imp.module == word {
@@ -526,7 +532,13 @@ impl LanguageServer for Backend {
         }
 
         // 1. Built-in keyword/type cheatsheet.
-        if let Some(info) = builtin_info(&word).filter(|_| word != "repeat" || repeat_loop) {
+        if let Some(info) = builtin_info(&word).filter(|_| {
+            (word != "repeat" || repeat_loop)
+                && (!matches!(
+                    word.as_str(),
+                    "requires" | "ensures" | "ghost" | "invariant" | "old"
+                ) || contract_word)
+        }) {
             return Ok(Some(Hover {
                 contents: HoverContents::Markup(MarkupContent {
                     kind: MarkupKind::Markdown,
@@ -1852,6 +1864,58 @@ const ST_COMMENT: u32 = 6;
 const ST_OPERATOR: u32 = 7;
 const ST_MACRO: u32 = 8;
 
+fn contract_introducer(value: &str) -> bool {
+    matches!(value, "requires" | "ensures" | "ghost" | "invariant")
+}
+
+fn next_significant(
+    tokens: &[(
+        mikasa_syntax::tokenizer::tokens::Token,
+        std::ops::Range<usize>,
+    )],
+    index: usize,
+) -> Option<&mikasa_syntax::tokenizer::tokens::Token> {
+    tokens.iter().skip(index + 1).find_map(|(next, _)| {
+        (!matches!(
+            next.kind,
+            mikasa_syntax::tokenizer::kind::TokenKind::Whitespace
+                | mikasa_syntax::tokenizer::kind::TokenKind::Newline
+                | mikasa_syntax::tokenizer::kind::TokenKind::Comment
+                | mikasa_syntax::tokenizer::kind::TokenKind::DocComment
+        ))
+        .then_some(next)
+    })
+}
+
+fn contract_token_at(
+    tokens: &[(
+        mikasa_syntax::tokenizer::tokens::Token,
+        std::ops::Range<usize>,
+    )],
+    byte: usize,
+    word: &str,
+) -> bool {
+    let Some(index) = tokens
+        .iter()
+        .position(|(token, span)| byte >= span.start && byte <= span.end && token.value == word)
+    else {
+        return false;
+    };
+    let Some(next) = next_significant(tokens, index) else {
+        return false;
+    };
+    if word == "old" {
+        matches!(
+            next.kind,
+            mikasa_syntax::tokenizer::kind::TokenKind::ParenthesesStart
+                | mikasa_syntax::tokenizer::kind::TokenKind::ParametersStart
+        )
+    } else {
+        contract_introducer(word)
+            && next.kind == mikasa_syntax::tokenizer::kind::TokenKind::BraceStart
+    }
+}
+
 fn token_type(kind: &mikasa_syntax::tokenizer::kind::TokenKind, value: &str) -> Option<u32> {
     use mikasa_syntax::tokenizer::kind::TokenKind::*;
     Some(match kind {
@@ -1928,6 +1992,15 @@ fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
         let (line, col, end_line, end_col) = (start.line, start.character, end.line, end.character);
         if line != end_line || end_col <= col {
             continue;
+        }
+        if token.kind == mikasa_syntax::tokenizer::kind::TokenKind::Identifier
+            && ty == ST_VARIABLE
+            && contract_introducer(&token.value)
+            && next_significant(tokens, i).is_some_and(|next| {
+                next.kind == mikasa_syntax::tokenizer::kind::TokenKind::BraceStart
+            })
+        {
+            ty = ST_KEYWORD;
         }
         if token.kind == mikasa_syntax::tokenizer::kind::TokenKind::Identifier
             && ty == ST_VARIABLE

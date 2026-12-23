@@ -17,7 +17,7 @@ func int credit(balance: int, amount: int)
 }
 
 func main() {
-    println("{}", credit(7, 5))
+    println("${credit(7, 5)}")
 }
 ```
 

@@ -114,6 +114,25 @@ test "adds" {
       ['keyword', 'auto'], ['keyword', 'test'], ['keyword', 'assert'],
     ],
   },
+  {
+    language: 'mikasa',
+    source: `func int add_points(score: int, earned: int)
+    requires { score >= 0 && earned >= 0 }
+    ghost { expected = score + earned }
+    ensures { result == expected }
+{
+    return score + earned
+}
+struct Inventory {
+    quantity: int
+    invariant { quantity >= 0 }
+}`,
+    spans: [
+      ['keyword', 'requires'], ['keyword', 'ghost'], ['keyword', 'ensures'],
+      ['keyword', 'invariant'], ['keyword', 'func'], ['type', 'int'],
+      ['function', 'add_points'], ['number', '0'],
+    ],
+  },
 ];
 
 for (const { language, source, spans } of cases) {

@@ -84,7 +84,20 @@ mod tests {
             !keywords().is_empty(),
             "no keywords parsed from mikasa-lexicon.json"
         );
-        for w in ["func", "mut", "struct", "impl", "if", "match", "import"] {
+        for w in [
+            "func",
+            "mut",
+            "struct",
+            "impl",
+            "if",
+            "match",
+            "import",
+            "requires",
+            "ghost",
+            "ensures",
+            "invariant",
+            "old",
+        ] {
             assert!(
                 keywords().iter().any(|e| e.name == w),
                 "keyword `{w}` missing from mikasa-lexicon.json"
