@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::ast::{Document, View};
+use crate::ast::{Document, Import, ImportKind, View};
 
 /// A view available for instantiation as an element, keyed by name.
 pub type Registry = HashMap<String, View>;
@@ -78,19 +78,21 @@ pub fn load_with(
     entry_path: &Path,
     read: &mut dyn FnMut(&Path) -> std::io::Result<String>,
 ) -> Loaded {
-    let entry = crate::parse(entry_src);
+    let mut entry = crate::parse(entry_src);
     let mut components: Registry = HashMap::new();
     let mut warnings = Vec::new();
     let mut visited: Vec<PathBuf> = vec![normalize(entry_path)];
 
-    // Work-list of (importing-file-dir, import) to resolve.
-    let mut queue: Vec<(PathBuf, crate::ast::Import)> = entry
+    // Keep the entry index for imports that turn out to request MUI
+    // components rather than foreign language symbols.
+    let mut queue: Vec<(PathBuf, Import, Option<usize>)> = entry
         .imports
         .iter()
-        .map(|imp| (dir_of(entry_path), imp.clone()))
+        .enumerate()
+        .map(|(index, imp)| (dir_of(entry_path), imp.clone(), Some(index)))
         .collect();
 
-    while let Some((base_dir, imp)) = queue.pop() {
+    while let Some((base_dir, imp, entry_index)) = queue.pop() {
         let resolved = resolve_path(&base_dir, &imp.path);
         let norm = normalize(&resolved);
         let already = visited.contains(&norm);
@@ -104,13 +106,26 @@ pub fn load_with(
         if !already {
             visited.push(norm);
         }
-        // Mikasa/Rust imports contribute logic to the generated crate, not MUI
-        // views. We still read them (so hot-reload watches them via `sources`),
-        // but we don't parse them as MUI or look for view names in them.
-        if !imp.kind.is_mui() {
+        // Rust and ordinary Mikasa logic still go through foreign codegen.
+        // A Mikasa import that requests only declared views is a component
+        // import, even if the file does not use the .mui extension.
+        if imp.kind == ImportKind::Rust {
             continue;
         }
         let doc = crate::parse(&src);
+        if imp.kind == ImportKind::Mikasa {
+            let component_only = !imp.names.is_empty()
+                && imp
+                    .names
+                    .iter()
+                    .all(|name| doc.views.iter().any(|view| &view.name == name));
+            if !component_only {
+                continue;
+            }
+            if let Some(index) = entry_index {
+                entry.imports[index].kind = ImportKind::Mui;
+            }
+        }
         for e in &doc.errors {
             warnings.push(format!("{}: {}", imp.path, e.message));
         }
@@ -127,7 +142,7 @@ pub fn load_with(
         if !already {
             let this_dir = dir_of(&resolved);
             for nested in &doc.imports {
-                queue.push((this_dir.clone(), nested.clone()));
+                queue.push((this_dir.clone(), nested.clone(), None));
             }
         }
     }
@@ -221,6 +236,33 @@ mod tests {
             .sources
             .iter()
             .any(|p| p.to_string_lossy().replace('\\', "/").ends_with("card.mui")));
+    }
+
+    #[test]
+    fn mikasa_view_imports_are_components_but_logic_imports_are_unchanged() {
+        let entry = r#"
+import { Card } from "./card.mika"
+import { score } from "./logic.mika"
+view Main() { Card() }
+"#;
+        let mut read = |path: &Path| -> std::io::Result<String> {
+            match path.file_name().and_then(|name| name.to_str()) {
+                Some("card.mika") => {
+                    Ok("import { Badge } from \"./badge.mika\"\nview Card() { Badge() }".into())
+                }
+                Some("badge.mika") => Ok("view Badge() { Text(\"badge\") }".into()),
+                Some("logic.mika") => Ok("func int score() { return 42 }".into()),
+                _ => Err(std::io::ErrorKind::NotFound.into()),
+            }
+        };
+        let loaded = load_with(entry, Path::new("/proj/app.mui"), &mut read);
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.entry.imports[0].kind, ImportKind::Mui);
+        assert_eq!(loaded.entry.imports[1].kind, ImportKind::Mikasa);
+        assert!(loaded.component("Card").is_some());
+        assert!(loaded.component("Badge").is_some());
+        assert!(loaded.component("score").is_none());
+        assert_eq!(loaded.sources.len(), 4);
     }
 
     #[test]

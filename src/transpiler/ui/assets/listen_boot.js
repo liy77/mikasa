@@ -60,6 +60,9 @@
   var errBox = document.getElementById("err");
   var bootEl = document.getElementById("boot");
   var bootBar = document.getElementById("boot-bar");
+  var bootLabel = document.getElementById("boot-label");
+  var bootLabels = __BOOT_LABELS__;
+  var defaultBootLabel = (bootLabel && bootLabel.textContent) || "Loading";
   var html = document.documentElement;
   var body = document.body;
   var lastW = 0;
@@ -79,10 +82,14 @@
     return path + "?v=" + ASSET_VER;
   }
 
-  function setBootProgress(pct) {
+  function setBootProgress(pct, stage) {
     if (pct < bootPct) return;
     bootPct = pct > 100 ? 100 : pct;
     if (bootBar) bootBar.style.width = bootPct + "%";
+    if (bootLabel && stage) {
+      var label = bootLabels[stage] || defaultBootLabel;
+      if (bootLabel.textContent !== label) bootLabel.textContent = label;
+    }
   }
 
   function hideBoot() {
@@ -112,7 +119,7 @@
       .then(function (body) {
         earlyBuf[path] = body;
         earlyDone[path] = true;
-        setBootProgress(Math.min(42, bootPct + 6));
+        setBootProgress(Math.min(42, bootPct + 6), "downloading");
       })
       .catch(function () {
         earlyDone[path] = true;
@@ -187,7 +194,7 @@
   function markReady() {
     if (ready) return;
     ready = true;
-    setBootProgress(100);
+    setBootProgress(100, "ready");
     hideBoot();
     if (canvas) {
       canvas.style.opacity = "1";
@@ -437,7 +444,7 @@
 
   paintHost();
   fitCanvasNow();
-  setBootProgress(6);
+  setBootProgress(6, "starting");
 
   if (window.addEventListener) {
     window.addEventListener("resize", fitCanvas, false);
@@ -534,14 +541,14 @@
       if (m) {
         var cur = parseFloat(m[1]);
         var tot = parseFloat(m[2]);
-        if (tot > 0) setBootProgress(12 + Math.round((cur / tot) * 70));
+        if (tot > 0) setBootProgress(12 + Math.round((cur / tot) * 70), "downloading");
       } else if (/download|Running|Compil|call main|wasm/i.test(text)) {
-        setBootProgress(Math.min(88, bootPct + 2));
+        setBootProgress(Math.min(88, bootPct + 2), "compiling");
       }
     },
     monitorRunDependencies: function (left) {
-      if (left <= 0) setBootProgress(92);
-      else setBootProgress(Math.min(90, 50 + (8 - Math.min(left, 8)) * 5));
+      if (left <= 0) setBootProgress(92, "almost");
+      else setBootProgress(Math.min(90, 50 + (8 - Math.min(left, 8)) * 5), "modules");
     },
     print: function (text) {
       if (typeof console !== "undefined" && console.log) console.log(text);
@@ -559,7 +566,7 @@
           return;
         }
         addRunDependency("mui-project");
-        setBootProgress(Math.max(bootPct, 48));
+        setBootProgress(Math.max(bootPct, 48), "files");
         var projectDone = false;
         var muiReady = false;
         var done = function () {
@@ -569,7 +576,7 @@
           if (!muiReady) return;
           projectDone = true;
           try { removeRunDependency("mui-project"); } catch (e) { /* ignore */ }
-          setBootProgress(Math.max(bootPct, 78));
+          setBootProgress(Math.max(bootPct, 78), "images");
         };
 
         /* Stage Regular (+ any non-Bold) fonts + entry before first frame.
@@ -645,7 +652,7 @@
       }
     ],
     onRuntimeInitialized: function () {
-      setBootProgress(96);
+      setBootProgress(96, "opening");
       lastW = 0;
       lastH = 0;
       fitCanvasNow();

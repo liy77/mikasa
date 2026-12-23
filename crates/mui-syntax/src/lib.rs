@@ -319,7 +319,7 @@ impl Parser {
             if self.is_ident() && self.peek2_val() == Some(":") {
                 let key = self.bump().unwrap().value;
                 self.bump(); // `:`
-                let value = self.parse_arg_value();
+                let value = self.parse_arg_value(false);
                 self.apply_app_field(&mut cfg, &key, value);
             } else {
                 self.bump(); // tolerate stray tokens
@@ -332,7 +332,23 @@ impl Parser {
 
     /// Coerce a parsed prop value into the matching [`ast::AppConfig`] field.
     fn apply_app_field(&self, cfg: &mut ast::AppConfig, key: &str, value: PropValue) {
+        let mut boot_label = |stage| {
+            if let Some(text) = prop_string(&value) {
+                cfg.boot_labels.insert(stage, text);
+            }
+        };
         match key {
+            "loadingText" | "bootText" => boot_label("loading"),
+            "loadingStarting" | "bootStarting" => boot_label("starting"),
+            "loadingDownloading" | "bootDownloading" => boot_label("downloading"),
+            "loadingCompiling" | "bootCompiling" => boot_label("compiling"),
+            "loadingAlmost" | "bootAlmost" => boot_label("almost"),
+            "loadingModules" | "bootModules" => boot_label("modules"),
+            "loadingFiles" | "bootFiles" => boot_label("files"),
+            "loadingImages" | "bootImages" => boot_label("images"),
+            "loadingReady" | "bootReady" => boot_label("ready"),
+            "loadingOpening" | "bootOpening" => boot_label("opening"),
+            "loadingTagline" | "bootTagline" => cfg.boot_tagline = prop_string(&value),
             "name" => cfg.name = prop_string(&value),
             "id" => cfg.id = prop_string(&value),
             "title" => cfg.title = prop_string(&value),
@@ -616,7 +632,7 @@ impl Parser {
             if self.is_ident() && self.peek2_val() == Some(":") {
                 let name = self.bump().unwrap().value; // ident
                 self.bump(); // `:`
-                let value = self.parse_arg_value();
+                let value = self.parse_arg_value(name == "anchor");
                 let end = self.prev_span(arg_start);
                 let span = Span::merge(arg_start, end);
                 if name == "key" {
@@ -628,7 +644,7 @@ impl Parser {
             } else {
                 // Positional argument. The first one is the label/source; later
                 // ones bind to later component params by index.
-                let value = self.parse_arg_value();
+                let value = self.parse_arg_value(false);
                 if !seen_positional {
                     if let PropValue::Expr(e) = &value {
                         *positional = Some(e.clone());
@@ -645,7 +661,7 @@ impl Parser {
     /// Parse a single argument value up to the next top-level `,` or the
     /// closing `)`. Classifies it as a handler block, a MUI color/enum
     /// literal, or a lowered Mikasa expression.
-    fn parse_arg_value(&mut self) -> PropValue {
+    fn parse_arg_value(&mut self, anchor: bool) -> PropValue {
         // Event handler: `{ |a, b| ... }` or `{ ... }`.
         if self.peek_val() == Some("{") {
             return PropValue::Handler(self.parse_handler());
@@ -654,6 +670,14 @@ impl Parser {
         // top-level `,` or `)`), then classify it.
         let from = self.pos;
         let (raw, exprs_span) = self.collect_arg_tokens();
+        if anchor {
+            if let Some(member) = normalize_anchor_pair(&raw) {
+                return PropValue::Expr(mikasa_syntax::expr::Expr::new(
+                    mikasa_syntax::expr::ExprKind::Ident(member),
+                    exprs_span,
+                ));
+            }
+        }
         // Color literal: rewritten to `__mui_color_RRGGBBAA` before lexing.
         if let Some(color) = decode_color_tag(&raw) {
             return PropValue::Mui(color);
@@ -1380,6 +1404,23 @@ fn strip_reactive_slot(raw: &str) -> Option<String> {
 
 /// True for a bare identifier (letters, digits, `_`; not starting with a
 /// digit) — i.e. no operators, dots, parens, or whitespace.
+/// Accept bare corner aliases only in the anchor property. The same tokens
+/// must still parse as a regular Mikasa expression elsewhere.
+fn normalize_anchor_pair(raw: &str) -> Option<String> {
+    let words = raw.to_ascii_lowercase().replace('-', " ");
+    let mut parts = words.split_whitespace();
+    let vertical = parts.next()?;
+    let horizontal = parts.next()?;
+    if parts.next().is_none()
+        && matches!(vertical, "top" | "bottom" | "center" | "middle")
+        && matches!(horizontal, "left" | "right" | "center" | "middle")
+    {
+        Some(format!("{vertical}{horizontal}"))
+    } else {
+        None
+    }
+}
+
 fn is_plain_ident(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
@@ -1431,6 +1472,28 @@ view Hello(name: string = "world") {
             };
             assert_eq!(e.name, "Text");
         }
+    }
+
+    #[test]
+    fn bare_anchor_pairs_are_not_general_expression_aliases() {
+        let doc = parse(
+            "view Main() { Box(anchor: top left) Box(anchor: bottom-right) Box(width: top-right) }",
+        );
+        assert!(doc.errors.is_empty(), "{:?}", doc.errors);
+        let [Node::Element(top), Node::Element(bottom), Node::Element(expression)] =
+            doc.views[0].body.as_slice()
+        else {
+            panic!("expected three boxes");
+        };
+        assert_eq!(style::anchor(top), style::parse_anchor("topLeft"));
+        assert_eq!(style::anchor(bottom), style::parse_anchor("bottomRight"));
+        assert!(matches!(
+            &expression.props[0].value,
+            PropValue::Expr(Expr {
+                kind: mikasa_syntax::expr::ExprKind::Binary { .. },
+                ..
+            })
+        ));
     }
 
     #[test]

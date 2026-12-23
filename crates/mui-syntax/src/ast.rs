@@ -110,6 +110,10 @@ pub struct AppConfig {
     pub id: Option<String>,
     /// Window title (falls back to `name`, then the entry view name).
     pub title: Option<String>,
+    /// Optional web boot text by stage, keyed by a fixed name such as "loading".
+    pub boot_labels: std::collections::BTreeMap<&'static str, String>,
+    /// Secondary text displayed below the web boot status until the app opens.
+    pub boot_tagline: Option<String>,
     /// Initial window width / height in logical px.
     pub width: Option<i32>,
     pub height: Option<i32>,

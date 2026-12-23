@@ -844,8 +844,8 @@ fn prepare_web_package(file: &str, out: &Path, prefer_release: bool) -> Result<S
     }
     // Brand mark — NavBar retries every frame while this is missing.
     push_unique(&mut early, "/logo.png".to_string());
-    let title = mui_app_title(&abs);
-    write_listen_host(out, &stamp, &title, &font_vfs, &early)?;
+    let boot = ListenBootMeta::from_source(&std::fs::read_to_string(&abs).unwrap_or_default());
+    write_listen_host(out, &stamp, &boot, &font_vfs, &early)?;
 
     vlog(&format!("web host = {}", web.display()));
     vlog(&format!(
@@ -1028,6 +1028,16 @@ fn hash_file(hasher: &mut Sha256, path: &Path) {
 
 fn compute_build_stamp(stage: &Path) -> Result<BuildStamp, String> {
     let mut hasher = Sha256::new();
+    // Generated shell changes must invalidate cached browser assets too.
+    for template in [
+        LISTEN_INDEX_HTML,
+        LISTEN_BOOT_JS,
+        LISTEN_BUILD_GATE_JS,
+        LISTEN_SW_JS,
+    ] {
+        hasher.update((template.len() as u64).to_le_bytes());
+        hasher.update(template.as_bytes());
+    }
     // Runtime binary + glue — the shipped "app build".
     hash_file(&mut hasher, &stage.join("mui_dev.wasm"));
     hash_file(&mut hasher, &stage.join("mui-dev.js"));
@@ -1106,35 +1116,34 @@ fn js_string_array(paths: &[String]) -> String {
 fn write_listen_host(
     stage: &Path,
     stamp: &BuildStamp,
-    app_title: &str,
+    meta: &ListenBootMeta,
     fonts: &[String],
     early: &[String],
 ) -> Result<(), String> {
-    let title = if app_title.trim().is_empty() {
-        "MUI"
-    } else {
-        app_title.trim()
-    };
-    let title_esc = title
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;");
+    let labels = serde_json::to_string(&meta.labels)
+        .map_err(|e| e.to_string())?
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
     let asset_ver = stamp.id.as_str();
-    let boot = LISTEN_BOOT_JS
-        .replace("__ASSET_VER__", asset_ver)
-        .replace("__BUILD_ID__", asset_ver)
-        .replace("__BUILT_AT__", &stamp.built_at_iso)
-        .replace("__EARLY_FILES__", &js_string_array(early))
-        .replace("__FONT_FILES__", &js_string_array(fonts));
+    let boot = render_listen_template(
+        LISTEN_BOOT_JS,
+        &[
+            ("__ASSET_VER__", asset_ver.to_owned()),
+            ("__BUILD_ID__", asset_ver.to_owned()),
+            ("__BUILT_AT__", stamp.built_at_iso.clone()),
+            ("__EARLY_FILES__", js_string_array(early)),
+            ("__FONT_FILES__", js_string_array(fonts)),
+            ("__BOOT_LABELS__", labels),
+        ],
+    );
     let gate = LISTEN_BUILD_GATE_JS
         .replace("__BUILD_ID__", asset_ver)
         .replace("__BUILT_AT__", &stamp.built_at_iso);
     let index = LISTEN_INDEX_HTML
         .replace("__ASSET_VER__", asset_ver)
         .replace("__BUILD_ID__", asset_ver)
-        .replace("__BUILT_AT__", &stamp.built_at_iso)
-        .replace("__APP_TITLE__", &title_esc);
+        .replace("__BUILT_AT__", &stamp.built_at_iso);
+    let index = render_listen_index(&index, meta);
     let sw = LISTEN_SW_JS
         .replace("__ASSET_VER__", asset_ver)
         .replace("__BUILD_ID__", asset_ver)
@@ -1151,17 +1160,126 @@ fn write_listen_host(
     Ok(())
 }
 
-/// `App() { title: "..." }` → browser `<title>` / a11y label.
-fn mui_app_title(file: &str) -> String {
-    let src = match std::fs::read_to_string(file) {
-        Ok(s) => s,
-        Err(_) => return "MUI".into(),
+struct ListenBootMeta {
+    title: String,
+    labels: std::collections::BTreeMap<&'static str, String>,
+    tagline: String,
+}
+
+impl ListenBootMeta {
+    fn from_source(source: &str) -> Self {
+        let app = mui_syntax::parse(source).app.unwrap_or_default();
+        let nonempty = |value: String| {
+            let trimmed = value.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        };
+        Self {
+            title: app
+                .title
+                .and_then(nonempty)
+                .or_else(|| app.name.and_then(nonempty))
+                .unwrap_or_else(|| "MUI".into()),
+            labels: app
+                .boot_labels
+                .into_iter()
+                .filter_map(|(key, text)| nonempty(text).map(|text| (key, text)))
+                .collect(),
+            tagline: app.boot_tagline.and_then(nonempty).unwrap_or_default(),
+        }
+    }
+
+    fn loading(&self) -> &str {
+        self.labels.get("loading").map_or("Loading", String::as_str)
+    }
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn render_listen_index(template: &str, meta: &ListenBootMeta) -> String {
+    render_listen_template(
+        template,
+        &[
+            ("__APP_TITLE__", escape_html(&meta.title)),
+            ("__BOOT_LOADING__", escape_html(meta.loading())),
+            ("__BOOT_TAGLINE__", escape_html(&meta.tagline)),
+        ],
+    )
+}
+
+fn render_listen_template(template: &str, replacements: &[(&str, String)]) -> String {
+    // Single pass: application labels may literally contain placeholder names.
+    let mut rest = template;
+    let mut rendered = String::with_capacity(template.len());
+    while let Some((offset, marker, value)) = replacements
+        .iter()
+        .filter_map(|(marker, value)| rest.find(marker).map(|offset| (offset, marker, value)))
+        .min_by_key(|(offset, _, _)| *offset)
+    {
+        rendered.push_str(&rest[..offset]);
+        rendered.push_str(value);
+        rest = &rest[offset + marker.len()..];
+    }
+    rendered.push_str(rest);
+    rendered
+}
+
+#[test]
+fn listen_boot_labels_are_localized_and_escaped() {
+    let meta = ListenBootMeta::from_source(
+        r#"App() {
+            name: "MUI & Co",
+            loadingText: " Carregando ",
+            bootCompiling: "Compilando",
+            loadingReady: "",
+            loadingTagline: "<cidade> __APP_TITLE__",
+        }"#,
+    );
+    assert_eq!(meta.loading(), "Carregando");
+    assert_eq!(
+        meta.labels.get("compiling").map(String::as_str),
+        Some("Compilando")
+    );
+    assert!(!meta.labels.contains_key("ready"));
+    let dir = std::env::temp_dir().join(format!(
+        "mikasa-listen-boot-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let stamp = BuildStamp {
+        id: "test-build".into(),
+        built_at: 0,
+        built_at_iso: "1970-01-01T00:00:00Z".into(),
     };
-    mui_syntax::parse(&src)
-        .app
-        .and_then(|a| a.title)
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| "MUI".into())
+    write_listen_host(&dir, &stamp, &meta, &[], &[]).unwrap();
+    let index = std::fs::read_to_string(dir.join("index.html")).unwrap();
+    let boot = std::fs::read_to_string(dir.join("boot.js")).unwrap();
+    for name in [
+        "index.html",
+        "boot.js",
+        "build-gate.js",
+        "sw.js",
+        "build-id.json",
+    ] {
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+    assert!(boot.contains(r#"var bootLabels = {"compiling":"Compilando","loading":"Carregando"};"#));
+    assert!(boot.contains("bootLabel.textContent = label"));
+    assert!(index.contains("<title>MUI &amp; Co</title>"));
+    assert!(index.contains("Carregando"));
+    assert!(index.contains("&lt;cidade&gt; __APP_TITLE__"));
+    assert!(!index.contains("__BOOT_TAGLINE__"));
+    assert_eq!(ListenBootMeta::from_source("").loading(), "Loading");
 }
 
 /// Scan `.mui` sources for `FontFace(..., "path")`, `Image("path"...)`,
