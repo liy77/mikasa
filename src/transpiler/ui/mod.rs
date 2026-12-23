@@ -1629,27 +1629,29 @@ fn listen_rel_path(url_path: &str) -> Option<String> {
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            if matches!(
-                ext.as_str(),
-                "mui"
-                    | "mika"
-                    | "crm"
-                    | "json"
-                    | "png"
-                    | "jpg"
-                    | "jpeg"
-                    | "webp"
-                    | "gif"
-                    | "svg"
-                    | "ttf"
-                    | "otf"
-                    | "woff"
-                    | "woff2"
-                    | "js"
-                    | "wasm"
-                    | "data"
-                    | "html"
-            ) {
+            if (ext == "wav" && trimmed.starts_with("media/"))
+                || matches!(
+                    ext.as_str(),
+                    "mui"
+                        | "mika"
+                        | "crm"
+                        | "json"
+                        | "png"
+                        | "jpg"
+                        | "jpeg"
+                        | "webp"
+                        | "gif"
+                        | "svg"
+                        | "ttf"
+                        | "otf"
+                        | "woff"
+                        | "woff2"
+                        | "js"
+                        | "wasm"
+                        | "data"
+                        | "html"
+                )
+            {
                 trimmed.to_string()
             } else {
                 return None;
@@ -1658,6 +1660,42 @@ fn listen_rel_path(url_path: &str) -> Option<String> {
         _ => return None,
     };
     Some(rel)
+}
+
+fn listen_content_type(rel: &str) -> &'static str {
+    match Path::new(rel)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+    {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "wasm" => "application/wasm",
+        "data" => "application/octet-stream",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "mui" | "mika" | "crm" => "text/plain; charset=utf-8",
+        ext if ext.eq_ignore_ascii_case("wav") => "audio/wav",
+        _ => "application/octet-stream",
+    }
+}
+
+#[test]
+fn listen_serves_wav_from_staged_media_with_audio_mime() {
+    let rel = listen_rel_path("/media/sounds/cue.WAV?v=2").expect("staged WAV URL");
+    assert_eq!(rel, "media/sounds/cue.WAV");
+    assert_eq!(listen_content_type(&rel), "audio/wav");
+    assert!(listen_rel_path("/outside.wav").is_none());
+    assert!(listen_rel_path("/media/../outside.wav").is_none());
+    assert_eq!(listen_content_type("media/image.png"), "image/png");
 }
 
 fn serve_mui_listen(root: &Path, port: u16) -> i32 {
@@ -1718,28 +1756,7 @@ fn serve_mui_listen(root: &Path, port: u16) -> i32 {
                     return;
                 }
             };
-            let ctype = match Path::new(&rel)
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-            {
-                "html" => "text/html; charset=utf-8",
-                "js" => "text/javascript; charset=utf-8",
-                "json" => "application/json; charset=utf-8",
-                "wasm" => "application/wasm",
-                "data" => "application/octet-stream",
-                "png" => "image/png",
-                "jpg" | "jpeg" => "image/jpeg",
-                "webp" => "image/webp",
-                "gif" => "image/gif",
-                "svg" => "image/svg+xml",
-                "ttf" => "font/ttf",
-                "otf" => "font/otf",
-                "woff" => "font/woff",
-                "woff2" => "font/woff2",
-                "mui" | "mika" | "crm" => "text/plain; charset=utf-8",
-                _ => "application/octet-stream",
-            };
+            let ctype = listen_content_type(&rel);
             let cache = listen_cache_control(&rel);
             let _ = write_listen_response(&mut stream, 200, ctype, cache, &data);
         });
