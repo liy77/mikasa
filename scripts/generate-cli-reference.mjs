@@ -20,7 +20,7 @@ export function children(help) {
 export function collect(name, read) {
   const entries = [];
   function visit(path) {
-    const help = read(path).replaceAll('\r\n','\n').trimEnd();
+    const help = read(path).replaceAll('\r\n','\n').replace(/[ \t]+$/gm, '').trimEnd();
     if (!help.includes('Usage: ' + [name,...path].join(' '))) throw Error('Unexpected help for ' + [name,...path].join(' '));
     entries.push({cmd:[name,...path].join(' '), help});
     for (const child of children(help)) visit([...path,child]);

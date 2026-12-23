@@ -134,11 +134,11 @@ Compile and run one guarded HTTP expression as native Rust (restricted subset)
 Usage: mikasa run-guarded-rust [OPTIONS] <FILE>
 
 Arguments:
-  <FILE>  
+  <FILE>
 
 Options:
-      --allow-http-origin <ORIGIN>  
-      --http-connect-ip <IP>        
+      --allow-http-origin <ORIGIN>
+      --http-connect-ip <IP>
   -h, --help                        Print help
 ```
 
@@ -152,11 +152,11 @@ Run the guarded HTTP expression subset as native Cranelift code (optional jit fe
 Usage: mikasa jit-guarded [OPTIONS] <FILE>
 
 Arguments:
-  <FILE>  
+  <FILE>
 
 Options:
-      --allow-http-origin <ORIGIN>  
-      --http-connect-ip <IP>        
+      --allow-http-origin <ORIGIN>
+      --http-connect-ip <IP>
   -h, --help                        Print help
 ```
 
@@ -170,12 +170,12 @@ Run the guarded HTTP expression subset as hosted Windows or Linux x86-64 machine
 Usage: mikasa aot-guarded [OPTIONS] <FILE>
 
 Arguments:
-  <FILE>  
+  <FILE>
 
 Options:
       --wsl                         Explicitly launch the ELF under Ubuntu WSL on Windows x86-64
-      --allow-http-origin <ORIGIN>  
-      --http-connect-ip <IP>        
+      --allow-http-origin <ORIGIN>
+      --http-connect-ip <IP>
   -h, --help                        Print help
 ```
 
@@ -219,7 +219,7 @@ Run with the optional Astra JIT (default: project entry or main.mika)
 Usage: mikasa jit [OPTIONS] [FILE]
 
 Arguments:
-  [FILE]  
+  [FILE]
 
 Options:
       --repeat <COUNT>  Run again without compiling again (default: 1)
@@ -323,7 +323,7 @@ Build a host C static library and header from Mikasa functions
 Usage: mikasa c-lib [OPTIONS] --export <NAME[,NAME...]> [FILE]
 
 Arguments:
-  [FILE]  
+  [FILE]
 
 Options:
       --export <NAME[,NAME...]>  Export these top-level functions, each with a #[needs(...)] contract
@@ -478,7 +478,7 @@ Interpret a .mika file with Astra
 Usage: mikasa vm run [OPTIONS] [FILE] [-- [ARGS]...]
 
 Arguments:
-  [FILE]     
+  [FILE]
   [ARGS]...  Arguments passed to the program after --
 
 Options:
@@ -496,7 +496,7 @@ Verify ownership of source or a checked source package without running it
 Usage: mikasa vm check --owned [FILE]
 
 Arguments:
-  [FILE]  
+  [FILE]
 
 Options:
       --owned  Run the checked VM ownership verifier
@@ -513,7 +513,7 @@ Build Astra bytecode or a native executable
 Usage: mikasa vm build [OPTIONS] [FILE]
 
 Arguments:
-  [FILE]  
+  [FILE]
 
 Options:
       --native           Emit a standalone native executable instead of .ast bytecode
@@ -521,7 +521,7 @@ Options:
       --target <target>  [possible values: linux-x86_64, windows-x86_64]
       --locked           Require unchanged inputs from the native source lock
       --lockfile <FILE>  Override the default astra.<target>.lock path
-  -o, --output <FILE>    
+  -o, --output <FILE>
   -h, --help             Print help
 ```
 
@@ -997,8 +997,8 @@ Arguments:
 
 Options:
       --allow-list <ALLOW_LIST>  Absolute directory on the launcher host; the guest receives no path
-      --wsl                      
-      --trace                    
+      --wsl
+      --trace
   -h, --help                     Print help
 ```
 
@@ -1037,8 +1037,8 @@ Arguments:
 
 Options:
       --allow-write <ALLOW_WRITE>  Absolute file on the launcher host; the guest receives no path
-      --wsl                        
-      --trace                      
+      --wsl
+      --trace
   -h, --help                       Print help
 ```
 
