@@ -8,5 +8,5 @@ func int add_points_with_bug(score: int, earned: int)
 }
 
 func main() {
-    println("{}", add_points_with_bug(7, 5))
+    println("${add_points_with_bug(7, 5)}")
 }

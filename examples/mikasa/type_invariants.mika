@@ -11,12 +11,12 @@ struct Plain {
 
 func main() {
     mut inventory = Inventory { quantity: 3, capacity: 5 }
-    println("{}", inventory.try_set_quantity(-1))
-    println("{}", inventory.quantity)
+    println("${inventory.try_set_quantity(-1)}")
+    println("${inventory.quantity}")
     inventory.quantity = 4
-    println("{}", inventory.quantity)
+    println("${inventory.quantity}")
 
     mut plain = Plain { quantity: 7 }
     plain.quantity = 99
-    println("{}", plain.quantity)
+    println("${plain.quantity}")
 }

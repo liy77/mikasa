@@ -38,8 +38,8 @@ func int add_points(score: int, earned: int)
 }
 
 func main() {
-    println("{}", add_points(7, 5))
-    println("{}", add_points(7, 0))
+    println("${add_points(7, 5)}")
+    println("${add_points(7, 0)}")
 }
 ```
 
@@ -65,7 +65,7 @@ func int add_points_with_bug(score: int, earned: int)
 }
 
 func main() {
-    println("{}", add_points_with_bug(7, 5))
+    println("${add_points_with_bug(7, 5)}")
 }
 ```
 
@@ -100,7 +100,7 @@ func int credit(account: &mut Account, amount: int)
 
 func main() {
     mut account = Account { balance: 7 }
-    println("{}", credit(&mut account, 5))
+    println("${credit(&mut account, 5)}")
 }
 ```
 
@@ -126,14 +126,14 @@ struct Plain {
 
 func main() {
     mut inventory = Inventory { quantity: 3, capacity: 5 }
-    println("{}", inventory.try_set_quantity(-1))
-    println("{}", inventory.quantity)
+    println("${inventory.try_set_quantity(-1)}")
+    println("${inventory.quantity}")
     inventory.quantity = 4
-    println("{}", inventory.quantity)
+    println("${inventory.quantity}")
 
     mut plain = Plain { quantity: 7 }
     plain.quantity = 99
-    println("{}", plain.quantity)
+    println("${plain.quantity}")
 }
 ```
 
@@ -156,7 +156,7 @@ func int damage_at(index: int, divisor: int)
 }
 
 func main() {
-    println("{}", damage_at(1, 2))
+    println("${damage_at(1, 2)}")
 }
 ```
 

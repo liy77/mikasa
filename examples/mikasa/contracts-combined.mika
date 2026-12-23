@@ -20,11 +20,11 @@ func int credit(account: &mut Account, amount: int)
 
 func main() {
     mut account = Account { balance: 7 }
-    println("{}", credit(&mut account, 5))
+    println("${credit(&mut account, 5)}")
 
     mut inventory = Inventory::new(3, 5)
-    println("{}", inventory.try_set_quantity(-1))
-    println("{}", inventory.quantity)
+    println("${inventory.try_set_quantity(-1)}")
+    println("${inventory.quantity}")
     inventory.quantity = 4
-    println("{}", inventory.quantity)
+    println("${inventory.quantity}")
 }
