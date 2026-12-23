@@ -916,7 +916,10 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     "CSV storage handles are opaque; print a materialized cell or stringify".into(),
                 );
             }
-            if matches!(checked.ty, Scalar::JitJsonKeys | Scalar::JitNameList) {
+            if checked.ty == Scalar::JitJsonKeys {
+                return Err("JSON key lists are opaque; print a materialized name".into());
+            }
+            if checked.ty == Scalar::JitNameList {
                 return Err("name lists are opaque; print a materialized name".into());
             }
             if checked.ty == Scalar::JitJsonDocument {

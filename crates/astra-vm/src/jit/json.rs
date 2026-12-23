@@ -50,7 +50,7 @@ impl Documents {
             .ok()
             .and_then(|i| keys.get(i))
             .map(String::as_str)
-            .ok_or_else(|| wasmtime::format_err!("name index out of bounds"))
+            .ok_or_else(|| wasmtime::format_err!("JSON key index out of bounds"))
     }
 
     pub(super) fn own_keys(&mut self, list: KeyList) -> wasmtime::Result<i64> {
