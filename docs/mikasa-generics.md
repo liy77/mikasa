@@ -1,6 +1,6 @@
-# Funções genéricas no Mikasa e no Astra
+# Generic functions in Mikasa and Astra
 
-Uma função pode declarar parâmetros de tipo antes da assinatura:
+A function can declare type parameters before its signature:
 
 ```mikasa
 func<T, U> T first(value: T, _ignored: U) {
@@ -12,30 +12,13 @@ func main() {
 }
 ```
 
-No Astra, a chamada estática precisa listar seus tipos em `::<...>`. O
-compilador cria e reutiliza uma função específica por combinação de tipos.
-Ela passa pela verificação normal de assinaturas, ownership, refinamentos
-e efeitos antes da emissão nativa ou JIT. Uma função pode chamar outra
-função genérica ou a si mesma com os mesmos argumentos de tipo. A VM
-confere os argumentos no momento da chamada, e um arquivo `.ast` guarda
-as funções já especializadas, sem depender do código-fonte para executá-las.
+In Astra, a static call must list its types in `::<...>`. The compiler creates and reuses a specialized function for each type combination. Before native or JIT emission, that function goes through normal signature, ownership, refinement, and effect checks. A function can call another generic function, or itself with the same type arguments. The VM checks arguments at the point of the call, and an `.ast` file stores the specialized functions without requiring their original source at runtime.
 
-O subconjunto compartilhado usa `int`/`i64`, `bool`, `string` e `void`.
-Ao usar o transpilador Rust, `string` mapeia para `String`; escolha
-`&str` ao passar um literal de texto sem alocação no exemplo acima.
-No Astra, o valor textual no subconjunto escalar é imutável.
+The shared subset uses `int`/`i64`, `bool`, `string`, and `void`. In the Rust transpiler, `string` maps to `String`; use `&str` to pass a string literal without allocation in the example above. In Astra, text values are immutable in the scalar subset.
 
-No Astra, são permitidos até quatro parâmetros de tipo por função e 256
-combinações por programa. A verificação de tipos e dos efeitos
-`Pure<T>`/`IO<T>` é por especialização no AOT/JIT; uma declaração genérica
-não usada não gera máquina. Blocos inseguros são rejeitados mesmo em uma
-declaração não usada. A análise `#[needs]` rejeita chamadas genéricas que
-ainda não consegue verificar. Não há inferência de tipos genéricos,
-traits, limites genéricos ou parâmetros const e de lifetime nesse
-subconjunto. Estruturas genéricas não passaram a ser suportadas pelo
-backend nativo aqui.
+Astra supports up to four type parameters per function and 256 combinations per program. AOT and JIT check types and `Pure<T>`/`IO<T>` effects per specialization; an unused generic declaration generates no machine code. Unsafe blocks are rejected even in unused declarations. The `#[needs]` analysis rejects generic calls it cannot verify. This subset does not support generic inference, traits, bounds, const parameters, or lifetime parameters. This feature does not add generic structs to the native backend.
 
-Experimente com [generics.mika](../examples/mikasa/generics.mika):
+Try [generics.mika](../examples/mikasa/generics.mika):
 
 ```sh
 astra run examples/mikasa/generics.mika
@@ -44,9 +27,9 @@ astra jit examples/mikasa/generics.mika
 mikasa build examples/mikasa/generics.mika
 ```
 
-## Aliases genéricos e vetores
+## Generic aliases and vectors
 
-Um alias cria outro nome para o mesmo tipo, sem cópia ou conversão:
+An alias gives the same type another name, without a copy or conversion:
 
 ```mikasa
 type Buffer<T> = Vec<T>
@@ -55,28 +38,10 @@ type Entry<T> = (T, bool)
 type Table<T> = Vec<Entry<T>>
 ```
 
-O Astra resolve esses aliases antes de conferir ownership. A disponibilidade
-das operações vem do tipo concreto: `Buffer<int>` tem as operações de
-`Vec<int>`, e `Table<int>` corresponde ao vetor local de pares suportado pelo
-backend verificado. Um alias não adiciona uma representação nova ao heap.
-Declarações cíclicas ou com aridade incorreta recebem um erro.
+Astra resolves these aliases before checking ownership. The concrete type determines which operations are available: `Buffer<int>` has the operations of `Vec<int>`, and `Table<int>` is the local vector of pairs supported by the checked backend. An alias does not add a new heap representation. Cyclic declarations and declarations with the wrong arity are rejected.
 
-Uma chamada genérica pode usar `Vec<int>`, `Vec<bool>`, `Vec<Vec<int>>`,
-`Vec<Vec<bool>>` ou um vetor de pares como `Vec<(int, bool)>`, inclusive sob
-um alias transparente. A profundidade e os tipos de elementos fazem parte
-da especialização: um vetor de inteiros não vira um vetor de vetores.
-Quando a especialização recebe ou devolve um vetor no
-backend verificado, o vetor é movido pelo mesmo ABI de um vetor concreto.
-Uma variável movida não pode ser lida depois. A VM sem `--owned` confere os
-elementos existentes na entrada e na saída de chamadas especializadas,
-mas mantém suas regras dinâmicas de ownership. Um vetor vazio não tem
-elementos para conferir nesse modo; use `--owned` para verificar seu tipo
-declarado e os movimentos, como no AOT/JIT.
+A generic call can use `Vec<int>`, `Vec<bool>`, `Vec<Vec<int>>`, `Vec<Vec<bool>>`, or a pair vector such as `Vec<(int, bool)>`, including under a transparent alias. Depth and element types are part of the specialization: a vector of integers does not become a vector of vectors. When a specialization takes or returns a vector in the checked backend, ownership moves through the same ABI as for a concrete vector. A moved variable cannot be read afterwards. The VM without `--owned` checks the existing elements at the entry and exit of specialized calls, while retaining its dynamic ownership rules. An empty vector has no elements to check in that mode; use `--owned` to check its declared type and moves, as AOT and JIT do.
 
-Veja [generic_pair_vectors.mika](../examples/mikasa/generic_pair_vectors.mika)
-para um exemplo com as quatro combinações, inclusive `relay::<Table<T>>`
-dentro de outra função genérica.
+See [generic_pair_vectors.mika](../examples/mikasa/generic_pair_vectors.mika) for the four combinations, including `relay::<Table<T>>` inside another generic function.
 
-Veja o exemplo executável [generic_aliases.mika](../examples/mikasa/generic_aliases.mika).
-Inferência geral, traits e structs genéricas continuam fora do subconjunto
-compartilhado; um alias transparente não é um novo tipo nominal.
+See the runnable [generic_aliases.mika](../examples/mikasa/generic_aliases.mika) example. General inference, traits, and generic structs remain outside the shared subset; a transparent alias is not a new nominal type.

@@ -1,10 +1,8 @@
-# Comandos e configuração de projeto
+# Project commands and configuration
 
-O arquivo opcional `mikasa.toml` guarda os padrões de execução e build que você
-não quer repetir no terminal. Ele não substitui `properties.kson`, que continua
-declarando o projeto e as dependências Cargo do transpilador.
+The optional `mikasa.toml` file stores run and build defaults so you do not need to repeat them on the command line. It does not replace `properties.kson`, which still declares the project and Cargo dependencies for the transpiler.
 
-## Comece sem decorar flags
+## Get started without memorizing flags
 
 ```sh
 mikasa init
@@ -16,29 +14,26 @@ astra build
 astra targets
 ```
 
-Use `mikasa config` para ver o arquivo encontrado e seus padrões. Use
-`mikasa doctor` para verificar o ambiente antes de tentar provisionar uma
-toolchain. Os comandos de inspeção não instalam dependências.
+Use `mikasa config` to see which file was found and which defaults it contains. Use `mikasa doctor` to check your environment before provisioning a toolchain. Inspection commands do not install dependencies.
 
-| Quero… | Comando |
+| Goal | Command |
 | --- | --- |
-| Executar com o transpilador para Rust | `mikasa run` com Cargo disponível |
-| Executar explicitamente na VM | `astra run` ou `mikasa vm run` |
-| Gerar Rust sem executar o programa | `mikasa build` |
-| Verificar as fontes sem invocar Cargo | `mikasa check` |
-| Tentar provar limites de índices e divisões inteiras | [`mikasa verify`](mikasa-verify.md) |
-| Gerar um artefato portátil `.ast` | `astra build` |
-| Gerar um executável do subconjunto nativo | `astra native` |
-| Travar as fontes de um build nativo para usar em CI | [`astra lock` e `astra native --locked`](astra-native-lock.md) |
-| Revalidar o subconjunto nativo ao salvar | `astra watch` |
-| Rodar um programa de teste na VM | `astra test` |
+| Run through the Rust transpiler | `mikasa run` with Cargo available |
+| Run explicitly in the VM | `astra run` or `mikasa vm run` |
+| Generate Rust without running the program | `mikasa build` |
+| Check sources without invoking Cargo | `mikasa check` |
+| Try to prove index bounds and integer division safety | [`mikasa verify`](mikasa-verify.md) |
+| Generate a portable `.ast` artifact | `astra build` |
+| Generate a native-subset executable | `astra native` |
+| Lock native build sources for CI | [`astra lock` and `astra native --locked`](astra-native-lock.md) |
+| Recheck the native subset on save | `astra watch` |
+| Run a test program in the VM | `astra test` |
 
-Para imports nomeados do módulo embutido `text_data` no AOT direto, use `astra check ARQUIVO.mika --native --target windows-x86_64` (ou `linux-x86_64`) sem lock de fontes. `astra watch` não resolve esses imports. Veja [texto no AOT independente](pt-br/text-data.md#aot-independente-do-astra).
+For named imports from the bundled `text_data` module in direct AOT, use `astra check FILE.mika --native --target windows-x86_64` (or `linux-x86_64`) without a source lock. `astra watch` does not resolve those imports. See [text data on direct AOT](en/text-data.md#standalone-astra-aot).
 
-Se o Cargo não estiver disponível, `mikasa run` pode cair para a VM, como
-antes. Para escolher a VM sem depender do que está no PATH, use `astra run`.
+If Cargo is not available, `mikasa run` may fall back to the VM, as before. Use `astra run` to choose the VM regardless of what is on `PATH`.
 
-## Exemplo de mikasa.toml
+## Example mikasa.toml
 
 ```toml
 [project]
@@ -54,29 +49,15 @@ release = false
 watch_interval_ms = 250
 ```
 
-- `project.entry` aponta para a fonte principal.
-- `build.output_dir` seleciona a pasta de saída. Para o transpilador,
-  o projeto Rust gerado fica no subdiretório `rust/`. Inclua pastas
-  de saída personalizadas no `.gitignore`.
-- `build.release` é um padrão do transpilador; não altera o backend
-  nem os recursos de linguagem do Astra. Use `mikasa run --debug`
-  para substituir `release = true` nesta execução.
-- `build.target` é um destino Rust/Cargo. `astra.native_target` é
-  separado e aceita `linux-x86_64` ou `windows-x86_64`.
-- Com um alvo Cargo definido, `mikasa run` compila para esse alvo sem executar
-  o resultado, tal como no fluxo explícito de cross-compilação.
-- `astra.watch_interval_ms` aceita valores de 25 a 60.000.
-- A configuração do alvo nativo não converte um `astra build` simples
-  em executável: use `astra native` para isso. Sem `-o`, o arquivo usa
-  `.native` para Linux ou `.exe` para Windows.
+- `project.entry` points to the main source file.
+- `build.output_dir` selects the output directory. The transpiler writes the generated Rust project in the `rust/` subdirectory. Add custom output directories to `.gitignore`.
+- `build.release` is a transpiler default; it does not change Astra's backend or language features. Use `mikasa run --debug` to override `release = true` for one invocation.
+- `build.target` selects a Rust/Cargo target. `astra.native_target` is separate and accepts `linux-x86_64` or `windows-x86_64`.
+- When a Cargo target is configured, `mikasa run` builds for that target without running the result, as in the explicit cross-compilation flow.
+- `astra.watch_interval_ms` accepts values from 25 to 60,000.
+- Setting a native target does not turn a plain `astra build` into an executable build; use `astra native` for that. Without `-o`, the output uses `.native` for Linux or `.exe` for Windows.
 
-A configuração é procurada no diretório do arquivo explícito ou, quando ele
-não for passado, a partir do diretório atual. Vale o `mikasa.toml` mais
-próximo. Caminhos no TOML são relativos à pasta do próprio TOML; argumentos
-explícitos do terminal têm precedência.
-Uma configuração inválida mostra o arquivo com problema em vez de escolher
-padrões silenciosamente. No Astra, `run FILE` e `test FILE` explícitos não
-precisam carregar configuração do projeto.
+Configuration discovery starts in the explicit source file's directory, or in the current directory when no source file is given. The nearest `mikasa.toml` applies. TOML paths are relative to the containing directory; explicit command-line arguments take precedence. An invalid configuration reports the file with the problem rather than silently choosing defaults. Explicit Astra `run FILE` and `test FILE` do not require project configuration.
 
 ```sh
 mikasa run other.mika -- item --verbose
@@ -84,23 +65,19 @@ astra run main.mika -- item --verbose
 astra native main.mika --target windows-x86_64 -o demo.exe
 ```
 
-O conteúdo depois de `--` vai para o seu programa, não é interpretado como
-opção do compilador. O Astra mantém os limites documentados de cada backend:
-o modo direto nativo não substitui a VM nem incorpora dependências Cargo.
+Arguments after `--` go to your program rather than to the compiler. Astra retains each backend's documented limits: direct native mode does not replace the VM or embed Cargo dependencies.
 
-Consulte [os três caminhos](../README.md#choose-a-backend),
-[o guia de ferramentas do Astra](astra-dev-tools.md) e
-[os testes](../tests/README.md).
+See [the three execution paths](../README.md#choose-a-backend), the [Astra developer tools guide](astra-dev-tools.md), and the [tests](../tests/README.md).
 
-## Funções de texto para entradas de terminal
+## Text functions for terminal input
 
-O módulo `mika` também oferece quatro funções puras no transpilador e na VM:
+The `mika` module also has four pure helpers in the transpiler and VM:
 
-| Função | Resultado |
+| Function | Result |
 | --- | --- |
-| `split_once(text, separator)` | Par opcional, separado na primeira ocorrência literal; `None` se ela não existir. Um separador vazio dá `Some(("", text))`. |
-| `split_words(text)` | Lista de palavras delimitadas por espaços Unicode; não interpreta aspas nem regras de shell. |
-| `strip_prefix(text, prefix)` | Texto após remover um prefixo literal, ou `None`. |
-| `strip_suffix(text, suffix)` | Texto após remover um sufixo literal, ou `None`. |
+| `split_once(text, separator)` | An optional pair split at the first literal occurrence, or `None` if missing. An empty separator returns `Some(("", text))`. |
+| `split_words(text)` | A list of words delimited by Unicode whitespace; it does not interpret quoting or shell rules. |
+| `strip_prefix(text, prefix)` | The text after removing a literal prefix, or `None`. |
+| `strip_suffix(text, suffix)` | The text after removing a literal suffix, or `None`. |
 
-Não são chamadas aceitas no subconjunto AOT direto.
+These calls are not available in the direct AOT subset.

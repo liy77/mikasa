@@ -1,8 +1,10 @@
-# Chame funções Mikasa de C ou C++
+# Call Mikasa functions from C or C++
 
-`mikasa c-lib` empacota funções de um arquivo Mikasa como uma biblioteca
-estática para a máquina atual. Isso permite migrar um módulo por vez sem
-reescrever o programa que já chama essas funções.
+[Português (Brasil)](pt-br/mikasa-c-interop.md)
+
+`mikasa c-lib` packages functions from a Mikasa source file as a static
+library for the current machine. This lets you migrate one module at a time
+without rewriting the program that already calls those functions.
 
 ```sh
 mikasa c-lib examples/mikasa/c-lib/counter.mika --export triangular,even
@@ -15,40 +17,38 @@ cc -std=c11 -I dist/c/counter examples/mikasa/c-lib/client.c \
 # 8 -> 36 (even)
 ```
 
-Os artefatos são `counter.h`, `libcounter.a` (ou `counter.lib` com MSVC)
-e `counter.link.txt`. O último contém as bibliotecas de sistema que o
-`rustc` solicita para o linker, na ordem indicada. O cabeçalho já declara
-`extern "C"` para uso em C++. Em Windows, use um linker da mesma
-toolchain e arquitetura usadas pelo `rustc`.
+The artifacts are `counter.h`, `libcounter.a` (or `counter.lib` with MSVC),
+and `counter.link.txt`. The last file lists the system libraries requested by
+`rustc`, in linker order. The header already declares `extern "C"` for C++.
+On Windows, use a linker from the same toolchain and architecture as `rustc`.
 
-Os símbolos seguem o formato `mika_<biblioteca>_<funcao>`. O nome da
-biblioteca vem do arquivo por padrão; use `--name` para fixar um nome
-diferente. Evite o mesmo prefixo em bibliotecas que serão ligadas juntas.
-Use `-o DIR` para escolher a pasta de saída. Sem ele, a saída usa
-`build.output_dir` de `mikasa.toml` (ou `dist`) com o sufixo
-`c/<biblioteca>`. Sem `FILE`, usa a entrada configurada ou `main.mika`.
+Symbols use the format `mika_<library>_<function>` (library and function).
+By default, the library name comes from the file; use `--name` to specify a
+different name. Avoid reusing prefixes for libraries that will be linked
+together. Choose the output directory with `-o DIR`. Otherwise, the command
+uses `build.output_dir` from `mikasa.toml` (or `dist`) with the suffix
+`c/<library>`. Without `FILE`, it uses the configured entry point or
+`main.mika`.
 
-## Limites da interface
+## Interface limits
 
-- Exporte funções de nível superior, com tipos explícitos nos
-  parâmetros e um contrato [`#[needs(...)]`](./blood-inspiracao.md).
-  O compilador verifica também o código que elas chamam; um import
-  ou uma chamada opaca não recebe permissão implícita.
-- Os parâmetros e os resultados aceitam inteiros de 8, 16, 32 e 64 bits
-  com ou sem sinal, `f32`, `f64` e `bool`. Os aliases Mikasa também
-  funcionam, como `int` (`int64_t`) e `float` (`double`). Uma função
-  sem resultado vira `void`. Na fronteira, `bool` usa `uint8_t`: uma
-  entrada diferente de zero representa verdadeiro; a saída é 0 ou 1.
-- Strings, ponteiros, referências, coleções, genéricos e tipos com
-  layout variável não são aceitos pela ABI. A biblioteca é feita a
-  partir de um arquivo de funções Mikasa sem imports. Não há chamadas
-  de Mikasa para C nesse comando.
-- O código das funções é transpilado para Rust e compilado com
-  `rustc`, **sem Cargo nem rustfmt**. A implementação é compilada com
-  `forbid(unsafe_code)`. A única exceção gerada é o atributo que
-  fixa o nome de cada símbolo C. As checagens de overflow inteiro ficam
-  ligadas. Um panic encerra o processo em vez de atravessar a
-  fronteira C. Não é um mecanismo de recuperação de erros nem uma
-  sandbox para código não confiável.
+- Export top-level functions with explicit parameter types and a
+  [`#[needs(...)]` contract](./blood-inspiracao.md). The compiler also checks
+  the code they call; imports and opaque calls do not get implicit permission.
+- Parameters and results support signed and unsigned 8-, 16-, 32-, and 64-bit
+  integers, `f32`, `f64`, and `bool`. Mikasa aliases such as `int` (`int64_t`)
+  and `float` (`double`) work too. A function with no result becomes `void`.
+  At the boundary, `bool` is `uint8_t`: a nonzero input represents true;
+  output is 0 or 1.
+- Strings, pointers, references, collections, generics, and types with
+  variable layout are not accepted by the ABI. The library is built from a
+  single file of Mikasa functions with no imports. This command does not
+  support calls from Mikasa to C.
+- Function code is transpiled to Rust and compiled with `rustc`, **without
+  Cargo or rustfmt**. The implementation uses `forbid(unsafe_code)`. The only
+  generated exception is the attribute that sets the name of each C symbol.
+  Integer overflow checks stay enabled. A panic terminates the process
+  instead of crossing the C boundary. This is not an error-recovery mechanism
+  or a sandbox for untrusted code.
 
-O comando usa o alvo da máquina e não é o backend AOT do Astra.
+The command targets the current machine and does not use Astra's AOT backend.

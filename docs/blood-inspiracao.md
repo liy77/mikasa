@@ -1,20 +1,12 @@
-# Contratos de capacidade no Mikasa
+# Capability contracts in Mikasa
 
-O [Blood da Anomaly](https://github.com/anomalyco/blood), a equipe do OpenCode,
-apresenta capacidades tipadas para mostrar na assinatura o que uma função
-pode usar. O [site oficial](https://blood-lang.org/) também descreve
-refinamentos usados para provar checagens redundantes e reaproveitamento
-incremental por definição. O código público do compilador do Blood ainda
-não estava disponível na data desta implementação. O Mikasa usa sua
-própria análise e sintaxe, não código do compilador Blood.
+[Português (Brasil)](pt-br/blood-inspiracao.md)
 
-## Declarar o que uma função pode usar
+[Anomaly's Blood](https://github.com/anomalyco/blood), from the OpenCode team, describes typed capabilities that show in a function signature what it can use. The [official site](https://blood-lang.org/) also describes refinements for proving checks redundant and incremental reuse by definition. The Blood compiler source was not publicly available at the time of this implementation. Mikasa uses its own analysis and syntax, not code from the Blood compiler.
 
-A declaração é opcional. Em uma função anotada, `#[needs()]` não permite
-efeitos reconhecidos. `#[needs(io)]` permite saída textual. A análise percorre
-as chamadas diretas a funções Mikasa, inclusive através de inclusão textual
-`import("arquivo.mika")`, e rejeita um efeito que exceda o contrato. Imports
-nomeados de módulos arbitrários ainda são opacos para a verificação.
+## Declare what a function can use
+
+The declaration is optional. On an annotated function, `#[needs()]` allows no recognized effects. `#[needs(io)]` allows text output. The analysis follows direct calls to Mikasa functions, including through a textual include like `import("arquivo.mika")`, and rejects any effect that exceeds the contract. Named imports from arbitrary modules remain opaque to the checker.
 
 ```mika
 #[needs()]
@@ -26,52 +18,30 @@ func main() {
 }
 ```
 
-Esta forma é verificada no Astra (incluindo emissão nativa quando as
-operações usadas existem no backend) e no transpiler. A verificação roda
-após selecionar `#[config(...)]` e antes da execução/geração. O artefato
-`.ast` registra o programa já selecionado e validado; não reavalia o
-contrato ao abrir um artefato externo.
+Astra checks this form, including native emission when the backend supports the operations used, and so does the transpiler. Checking runs after selecting `#[config(...)]` branches and before execution or code generation. An `.ast` artifact records the already selected and validated program; opening an external artifact does not recheck its contract.
 
-Capacidades conhecidas: `io`, `fs`, `net`, `process`, `time` e `env`.
-Nem toda chamada que cabe em uma dessas categorias é automaticamente
-reconhecida: o verificador precisa conhecer a função e sua vinculação.
-Chamadas opacas (incluindo módulos Rust/Cargo), macros desconhecidas,
-despacho dinâmico ou sintaxe não verificada são rejeitadas dentro de um
-contrato. Uma função não anotada continua podendo chamar a ponte Rust;
-isso não autoriza chamá-la de uma função restrita. O recurso não é uma
-sandbox, não declara tipos de erro (`fails`), não implementa substituição
-de serviços em teste, nem o armazenamento incremental do Blood.
+Known capabilities are `io`, `fs`, `net`, `process`, `time`, and `env`. Not every call in one of these categories is automatically recognized: the checker must know the function and its binding. Opaque calls (including Rust/Cargo modules), unknown macros, dynamic dispatch, and unverified syntax are rejected within a contract. An unannotated function may still call the Rust bridge, but that does not make it callable from a restricted function. This feature is not a sandbox, does not declare error types (`fails`), and does not implement service substitution in tests or Blood's incremental storage.
 
-## Testar
+## Test
 
 ```sh
 cargo test --locked -p mikasa-syntax -p astra-vm -p mikasa-lsp
 cargo test --locked -p mikasa
 ```
 
-A otimização do backend nativo emite operandos imediatos no x86-64 sempre
-que é seguro e calcula operações entre literais durante a geração. Preserva
-a armadilha de overflow/divisão inválida no ponto correto em tempo de
-execução. Isso reduz instruções e acessos à pilha; não altera o backend
-Wasm nem o código Rust emitido pelo transpiler.
+The native backend optimization emits immediate operands on x86-64 whenever safe and evaluates operations between literals during code generation. It preserves the overflow or invalid-division trap at the correct point in execution. This reduces instructions and stack traffic; it does not change the Wasm backend or the transpiler's generated Rust.
 
-Para medir o executável, gere o mesmo
-`examples/mikasa/astra-native-immediates-bench.mika` com um Astra anterior e
-um posterior, ambos no modo nativo, com saídas distintas. Depois, no Linux:
+To measure the executable, build the same `examples/mikasa/astra-native-immediates-bench.mika` with an earlier and a later version of Astra, both in native mode, writing to separate files. Then, on Linux:
 
 ```sh
 cargo run --release --locked -p astra-vm --example native_image_bench -- ./before.elf ./after.elf
 ```
 
-A medição alterna a ordem de execução e exige a mesma saída nos dois
-binários. Não mede a compilação. Num teste separado com cerca de 1.800
-funções, a etapa completa de `check --native` não apresentou uma melhora
-substancial de tempo; a melhora mais clara apareceu no tamanho e na
-execução do código gerado.
+The measurement alternates execution order and requires identical output from both binaries. It does not measure compilation. In a separate test with about 1,800 functions, the full `check --native` step did not get substantially faster; the clearest gains were in generated code size and execution.
 
-## Conferir um intervalo antes de retornar (AOT nativo)
+## Check a range before returning (native AOT)
 
-Uma condição comum pode provar o intervalo de um inteiro imutável:
+An ordinary condition can prove the range of an immutable integer:
 
 ```mikasa
 func IntRange<1,12> month_or_january(n: int) {
@@ -79,6 +49,6 @@ func IntRange<1,12> month_or_january(n: int) {
 }
 ```
 
-As comparações continuam rodando no programa. O compilador prova que o valor retornado está no intervalo, sem conversão nem segunda checagem. Se um `&&` é verdadeiro, as duas comparações valem. O ramo `else` de um `||` falso também pode provar as duas condições. É possível usar negação, limites negativos e escrever o literal à esquerda ou à direita. O conhecimento vale só dentro do ramo: uma variável mutável ou o teste `1 <= n || n <= 12` não garante o intervalo. Não é um solucionador geral nem a API `.check` do Blood.
+The comparisons still run in the program. The compiler proves the returned value is in range without a conversion or a second check. When an `&&` expression is true, both comparisons hold. The `else` branch of a false `||` can likewise establish both conditions. You can use negation or negative bounds and put the literal on either side. This knowledge holds only within the branch: neither a mutable variable nor a test such as `1 <= n || n <= 12` guarantees the range. This is not a general solver or Blood's `.check` API.
 
-Compile [o exemplo](../examples/mikasa/astra-guarded-month.mika) com `astra build --native examples/mikasa/astra-guarded-month.mika -o month`. O executável imprime 1, 1, 7, 12 e 1, um por linha.
+Build [the example](../examples/mikasa/astra-guarded-month.mika) with `astra build --native examples/mikasa/astra-guarded-month.mika -o month`. The executable prints 1, 1, 7, 12, and 1, one per line.

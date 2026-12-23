@@ -1,41 +1,15 @@
-# Invariantes de tipos no Mikasa
+# Type invariants in Mikasa
 
-[English](en/type-invariants.md) · [Português (Brasil)](pt-br/type-invariants.md)
+[Português (Brasil)](pt-br/type-invariants.md)
 
-Uma struct nomeada e não genérica pode declarar uma ou mais cláusulas
-`invariant { condição }`. Cada cláusula deve ser uma expressão booleana pura
-sobre seus campos `i64` (ou `int`), `f64` (ou `float`) e `bool`. Chamadas,
-aliases de tipo nos campos, referências e outros membros não são aceitos
-nessa primeira versão. As cláusulas conferem o valor em execução; não são
-provas formais.
+A named, nongeneric struct may declare one or more `invariant { condition }` clauses. Each clause must be a pure boolean expression over its `i64` (or `int`), `f64` (or `float`), and `bool` fields. Calls, type aliases in fields, references, and other members are not supported in this first version. Clauses check the value at runtime; they are not formal proofs.
 
-Veja `examples/mikasa/type_invariants.mika`. Há duas maneiras de construir
-a struct: um literal local com todos os campos ou `Inventory::new(3, 5)`,
-com valores na ordem da declaração. Os campos ficam disponíveis para leitura,
-mas nenhum construtor ou acesso de escrita pode ignorar a verificação.
+See `examples/mikasa/type_invariants.mika`. To construct the struct, use a local literal providing all fields, or write `Inventory::new(3, 5)` with values in declaration order. Fields remain available for reads, but no constructor or write may skip validation.
 
-- Atribuição simples a um campo de uma variável local identificável
-  (`inventory.quantity = 4`): a condição é avaliada no valor proposto antes
-  da escrita.
-- `inventory.set_quantity(4)`: atualização validada explícita. É a forma
-  portátil para acessos indiretos e bindings inferidos por outras chamadas.
-  Uma condição falsa gera erro em execução.
-- `inventory.try_set_quantity(4)`: retorna `false` quando a condição fica
-  falsa e mantém o valor anterior. Se for aceita, aplica a mudança e retorna
-  `true`. Tipos incorretos e erros aritméticos não são silenciados.
+- A simple assignment to a field of an identifiable local variable (`inventory.quantity = 4`) checks the proposed value before writing it.
+- `inventory.set_quantity(4)` performs an explicit checked update. This is the portable form for indirect access and bindings inferred from other calls. A false condition causes a runtime error.
+- `inventory.try_set_quantity(4)` returns `false` and keeps the old value when the condition is false. If validation succeeds, the method applies the update and returns `true`. Type mismatches and arithmetic errors are not suppressed.
 
-Uma cláusula vê todos os campos da proposta, inclusive os que não mudaram.
-Por isso, uma troca que precisa mudar dois campos ao mesmo tempo deve construir
-outro valor completo primeiro, sem aplicar alterações intermediárias inválidas.
-Os nomes `new`, `set_<campo>` e `try_set_<campo>` são gerados e reservados
-nessa struct. Derivação de desserialização, `codable`, espalhamento de campos
-(`..`), atribuição composta e referências mutáveis aos campos não fazem parte
-do contrato portátil. Campos de structs com invariantes também não podem ser
-capturados por `old(objeto.campo)` nesta versão; use um argumento escalar
-explícito para reter o valor anterior. A segurança se refere ao código normal da linguagem,
-não a código estrangeiro ou operações explicitamente inseguras.
+A clause sees all proposed fields, including unchanged ones. An update that needs to change two fields together should construct a new complete value first rather than making invalid intermediate updates. The names `new`, `set_<field>`, and `try_set_<field>` are generated and reserved on the struct. Deriving deserialization, `codable`, struct update syntax (`..`), compound assignment, and mutable field references are outside the portable contract. Fields of structs with invariants also cannot be captured by `old(object.field)` in this version; use an explicit scalar parameter to retain the old value. The guarantee applies to ordinary language code, not foreign code or explicitly unsafe operations.
 
-O transpiler do Mikasa e o Astra comum verificam a mesma regra.
-O Astra grava structs com invariantes no formato `.ast` v5 e mantém a
-leitura dos formatos anteriores. Astra Native, JIT e `--owned` recusam
-cláusulas de invariantes em vez de ignorá-las.
+The Mikasa transpiler and ordinary Astra VM enforce the same rule. Astra stores structs with invariants in the `.ast` v5 format and continues to read earlier formats. Astra Native, JIT, and `--owned` reject invariant clauses rather than ignoring them.

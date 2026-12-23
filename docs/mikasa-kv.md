@@ -1,10 +1,6 @@
-# `kv`: armazenamento local chave/valor
+# `kv`: local key/value storage
 
-O módulo `kv` é um banco embarcado persistente de chaves e valores UTF-8.
-Ele usa a mesma implementação na VM Astra e no Rust gerado pelo transpilador,
-sem bibliotecas externas de banco, subprocessos, shell ou código `unsafe`
-próprio. Não é SQLite, não implementa SQL e não é um servidor. O backend
-nativo freestanding e o JIT de Mikasa ainda não oferecem essa API de disco.
+The `kv` module is a persistent embedded database for UTF-8 keys and values. It uses the same implementation in the Astra VM and transpiled Rust, without external database libraries, subprocesses, a shell, or its own `unsafe` code. It is not SQLite, does not implement SQL, and is not a server. Mikasa's freestanding native backend and JIT do not currently provide this disk API.
 
 ```mika
 import { get, put, put_many, compare_exchange, delete } from kv
@@ -19,55 +15,27 @@ func main() {
 }
 ```
 
-| API | Retorno |
+| API | Result |
 | --- | --- |
-| `get(path, key)` | `Result<Option<String>, String>`; `None` se não existe |
-| `put(path, key, value)` | `Result<Option<String>, String>`; valor anterior |
-| `delete(path, key)` | `Result<Option<String>, String>`; valor removido |
-| `compare_exchange(path, key, expected, value)` | `Result<bool, String>`; altera atomicamente se o valor atual existe e coincide |
-| `put_many(path, entries)` | `Result<(), String>`; grava todas as tuplas `(String, String)` em um único snapshot; a última tupla de uma chave vence |
+| `get(path, key)` | `Result<Option<String>, String>`; `None` if the key does not exist |
+| `put(path, key, value)` | `Result<Option<String>, String>`; the previous value |
+| `delete(path, key)` | `Result<Option<String>, String>`; the removed value |
+| `compare_exchange(path, key, expected, value)` | `Result<bool, String>`; updates atomically if the current value exists and matches |
+| `put_many(path, entries)` | `Result<(), String>`; writes all `(String, String)` tuples in a single snapshot; the last tuple for a key wins |
 
-A pasta pai deve existir. O arquivo do banco é criado na primeira gravação.
-Uma consulta a um banco ausente retorna `None`; ela pode criar o arquivo
-de lock. As operações precisam de `fs` em funções com `#[needs(...)]`.
-No modo de testes com sistema de arquivos virtual, chamadas a `kv` são
-rejeitadas em vez de acessarem silenciosamente o disco do host.
+The parent directory must exist. The database file is created on the first write. A lookup in a missing database returns `None` and may create the lock file. These operations require `fs` in functions annotated with `#[needs(...)]`. In the virtual-filesystem test mode, `kv` calls are rejected instead of silently accessing the host disk.
 
-## Integridade, concorrência e limites
+## Integrity, concurrency, and limits
 
-- Um lock consultivo persistente junto ao banco (`app.kv.mikasa-kv.lock`)
-  coordena leitores e escritores que usam a biblioteca. O lock é liberado
-  quando o processo ou o descritor fecha. Não apague nem substitua o arquivo
-  de lock durante o uso. Use um único caminho por banco, sem aliases por
-  hard links, em uma pasta confiável e num sistema de arquivos local que
-  suporte locks e substituição atômica. Não misture com gravadores externos.
-- Uma gravação escreve um snapshot em um arquivo novo na mesma pasta, faz
-  `sync_all` e só depois substitui o arquivo do banco com `rename`. Em Unix,
-  sincroniza também a pasta. Uma interrupção antes da troca deixa a versão
-  anterior e pode deixar um temporário órfão, que nunca é lido como banco.
-  Uma falha na sincronização da pasta pode ser reportada mesmo após a troca:
-  nesse caso, a versão visível pode ser a nova. A durabilidade após perda de
-  energia depende do sistema de arquivos e do dispositivo.
-- O formato binário tem versão e checksum para erros acidentais, não para
-  autenticar dados. Um arquivo malformado não é tratado como vazio nem
-  sobrescrito. Sem criptografia, backup, compactação incremental ou migração
-  de formato automática.
-- Limites: 16 MiB de snapshot, 100 mil chaves, 4 KiB por chave (não vazia),
-  1 MiB por valor, 16 MiB de dados em uma operação em lote. Cada operação
-  lê o snapshot; cada alteração o regrava. Use `put_many` para cargas
-  pequenas com várias chaves. O Rust gerado requer Rust 1.89 ou posterior
-  para os locks de arquivos da biblioteca padrão. Validação desta entrega:
-  Linux x86-64.
+- A persistent advisory lock beside the database (`app.kv.mikasa-kv.lock`) coordinates readers and writers using the library. The lock is released when the process or descriptor closes. Do not delete or replace the lock file while it is in use. Use one path per database, without hard-link aliases, in a trusted directory on a local filesystem supporting locks and atomic replacement. Do not mix with external writers.
+- A write stores a snapshot in a new file in the same directory, calls `sync_all`, and only then replaces the database file with `rename`. On Unix it synchronizes the directory too. A disruption before replacement leaves the previous version intact and may leave an orphan temporary file, which is never read as the database. A failure to synchronize the directory may be reported after replacement, in which case the new version may already be visible. Durability after power loss depends on the filesystem and device.
+- The binary format is versioned and includes a checksum for accidental errors, not data authentication. A malformed file is neither treated as empty nor overwritten. There is no encryption, backup, incremental compaction, or automatic format migration.
+- Limits: 16 MiB per snapshot, 100,000 keys, 4 KiB per nonempty key, 1 MiB per value, and 16 MiB of data per batch. Every operation reads the snapshot; every change rewrites it. Use `put_many` for small workloads with multiple keys. Generated Rust needs Rust 1.89 or later for the standard library's file locks. This implementation was validated on Linux x86-64.
 
-## Medição local
+## Local measurement
 
 ```sh
 cargo run --locked --release -p astra-vm --example kv_bench
 ```
 
-Em Linux com armazenamento overlay, 256 valores de 256 bytes e sete amostras
-após aquecimento: **244,92 ms** de mediana com 256 `put` separados
-(intervalo 229,25–323,11 ms) e **1,32 ms** com um `put_many`
-(intervalo 1,05–3,02 ms). Os `put` separados fazem 256 commits; a chamada em
-lote faz um. O teste mede essa diferença de semântica de commit, não
-throughput geral de bancos nem desempenho de SSDs em produção.
+On Linux with overlay storage, using 256 values of 256 bytes and seven samples after warm-up, median time was **244.92 ms** for 256 separate `put` calls (229.25–323.11 ms) and **1.32 ms** for a single `put_many` (1.05–3.02 ms). Separate calls perform 256 commits; the batch performs one. This test measures that difference in commit semantics, not general database throughput or production SSD performance.

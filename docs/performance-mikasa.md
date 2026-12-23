@@ -1,148 +1,95 @@
-# Medindo o desempenho do Mikasa
+# Measuring Mikasa performance
 
-Meça inicialização, compilação, escrita em disco e execução separadamente.
-Tempo de execução ELF, tempo do núcleo de codegen sobre uma AST existente e
-tempo de `astra check --native` não são a mesma coisa. No caminho Rust,
-`mikasa build` sem build explícito do Cargo mede a geração do projeto; a
-primeira compilação das dependências Rust continua tendo custo próprio.
+Measure startup, compilation, file writes, and execution separately. ELF execution time, code generation on an existing AST, and the full `astra check --native` command are not the same measurement. On the Rust path, `mikasa build` without an explicit Cargo build measures project generation; compiling Rust dependencies for the first time has a separate cost.
 
-## Astra: resolução de imports da biblioteca empacotada
+## Astra: resolving bundled library imports
 
-Para cada programa e alvo, o carregador analisa cada módulo empacotado uma
-vez e move cada definição necessária para a AST final uma vez. Não há cache
-em disco nem reutilização entre alvos ou processos. Um import nomeado
-posterior ainda pode selecionar outra função, e um nome inexistente
-continua sendo erro mesmo se o módulo já estiver em cache.
+For each program and target, the loader parses each bundled module once and moves each required definition to the final AST once. There is no disk cache or reuse between targets or processes. A later named import can still select another function, and a missing name remains an error even if the module is already cached.
 
 ```sh
 cargo run --release --locked -p astra-vm --example vm_imports_bench -- \
     /caminho/astra-anterior /caminho/astra-novo
 ```
 
-O teste exige saída igual, executa os binários em ordem alternada e mede
-entrada pela CLI incluindo a inicialização do processo. Ele compara um
-import de `jq` a 500 imports idênticos, estes últimos sendo propositalmente
-um teste de estresse. No Linux, as medianas foram ~2,6 ms com um único
-import (sem ganho medido) e 287 → 6,9 ms com 500. Os artefatos `.ast` do
-teste com 500 imports eram idênticos byte a byte.
+The benchmark requires matching output, alternates binary execution order, and measures the CLI including process startup. It compares one `jq` import with 500 identical imports, the latter deliberately a stress case. On Linux, the medians were About 2.6 ms for one import (no measured gain) and 287 ms to 6.9 ms for 500. The `.ast` artifacts in the 500-import case were identical byte for byte.
 
-## Verificações recomendadas
+## Recommended checks
 
 ```sh
 cargo test --locked --workspace --no-fail-fast
 cargo test --locked -p astra-vm -p mikasa-syntax -p mikasa-lsp
 ```
 
-Teste imports condicionais, caminhos locais, erros de tipos e capacidades,
-artefatos sem fontes, aliases e precedência de módulos. Para interop Cargo,
-compare a saída da VM com a do transpiler e confirme que o `.ast` ainda roda
-sem Cargo no PATH depois de gerar o módulo. Para x86-64, compare bytes e
-saída entre versões e mantenha testes nos limites de inteiros e nos traps.
-Para edição, use também uma sessão LSP por JSON-RPC com mudanças de versão e
-posições UTF-16, não só testes unitários de parsing.
+Test conditional imports, local paths, type and capability errors, artifacts without source, aliases, and module precedence. For Cargo interop, compare VM output to transpiler output and verify the `.ast` can still run with Cargo off `PATH` once the module has been built. For x86-64, compare bytes and output across revisions, and retain tests for integer limits and traps. For editor checks, use a JSON-RPC LSP session with changing document versions and UTF-16 positions, not just parser unit tests.
 
-## Resultados desta rodada (Linux, builds release)
+## Results for this round (Linux, release builds)
 
-| Operação | Caso medido | Mediana anterior → nova |
+| Operation | Measured case | Previous → new median |
 | --- | --- | --- |
-| Build nativo completo, incluindo escrita do ELF | ~1.800 funções, ~129 KB | 49,6 → 22,0 ms |
-| Build nativo completo | ~824 KB, funções com muitos locais | 456 → 214 ms |
-| Codegen nativo com AST pronta | ~1.800 funções simples | 1,10 → 0,67 ms |
-| Parser de programa, isolado | ~128 KB | 29,08 → 10,71 ms |
-| Lexer, linha longa | fixture de estresse | 25,31 → 4,00 ms |
-| Transpilador `mikasa check` | 1.800 funções, CLI completa | 645 → 159 ms |
-| Transpilador `mikasa run` | programa pequeno, dependências já compiladas | 42,8 → 25,9 ms |
-| LSP, diagnóstico de uma edição isolada | 900 funções, JSON-RPC por stdio | 21,59 → 9,07 ms |
-| LSP, tokens semânticos sem edição | mesmo documento, cache já populado | 18,69 → 1,34 ms |
-| LSP, rajada de 51 edições | mesmo documento, até diagnóstico final | 1.342 → 26,7 ms (51 → 1 publicação) |
-| Wasm, chamada escalar repetida | instância já criada, sem o build Cargo | ~160 → 82 ns |
-| Wasm, ida e volta de vetor de 64 inteiros | Rust/Wasm, sem instanciar novamente | ~1,60 → 0,84 µs |
+| Complete native build, including writing the ELF | About 1,800 functions, about 129 KB | 49.6 → 22.0 ms |
+| Complete native build | About 824 KB, functions with many locals | 456 → 214 ms |
+| Native code generation with an existing AST | About 1,800 simple functions | 1.10 → 0.67 ms |
+| Program parser in isolation | About 128 KB | 29.08 → 10.71 ms |
+| Lexer on a long line | Stress fixture | 25.31 → 4.00 ms |
+| Transpiler `mikasa check` | 1,800 functions, full CLI | 645 → 159 ms |
+| Transpiler `mikasa run` | Small program, dependencies already built | 42.8 → 25.9 ms |
+| LSP diagnostics for a single edit | 900 functions, JSON-RPC over stdio | 21.59 → 9.07 ms |
+| LSP semantic tokens without editing | Same document, populated cache | 18.69 → 1.34 ms |
+| LSP burst of 51 edits | Same document, through the final diagnostic | 1,342 → 26.7 ms (51 → 1 publication) |
+| Wasm repeated scalar calls | Existing instance; excludes Cargo build | About 160 → 82 ns |
+| Wasm round trip for a 64-integer vector | Rust/Wasm, no reinstantiation | About 1.60 → 0.84 µs |
 
-São cargas específicas, não promessas de latência de todos os programas.
-O tempo de uma rajada do LSP não representa o custo de analisar 51 versões:
-o editor passa a publicar a análise da última versão, sem aplicar versões
-intermediárias obsoletas. O benchmark Wasm mede a fronteira do runtime,
-não tempo do compilador Cargo nem ganho de JIT. A variação para strings
-não mostrou uma melhora consistente neste teste.
+These timings are for specific workloads, not latency guarantees for every program. An LSP edit burst does not represent the cost of analyzing 51 versions: the editor now publishes analysis for the newest version, omitting obsolete intermediate results. The Wasm benchmark measures the runtime boundary, not Cargo compile time or gains from JIT. The string variant showed no consistent improvement in this test.
 
-O transpilador agora faz uma contagem linear para o lint, limita a
-paralelização de módulos independentes e usa um único `cargo run` no modo
-normal, sem chamar `cargo build` antes. O resultado do check não mede o
-tempo do Cargo. O ganho nem sempre aparece em um build de arquivo único;
-vale medir também os pacotes a frio e a quente.
-Na repetição integrada, o pacote a frio variou de 334 para 314 ms com
-muita variação entre amostras, e editar um único dos 40 módulos ficou
-praticamente igual. O Rust gerado e o texto dos diagnósticos usados no
-comparativo ficaram idênticos byte a byte.
+The transpiler now makes a linear lint pass, limits parallelism among independent modules, and calls `cargo run` once in normal mode without first calling `cargo build`. The check measurement excludes Cargo time. Gains may not show up in a single-file build; measure packages with cold and warm caches as well. In the integrated repeat run, the cold package changed from 334 to 314 ms with substantial variation among samples, and an edit to one of its 40 modules was effectively unchanged. Generated Rust and diagnostic text were identical byte for byte.
 
-Novos benchmarks incluídos:
-`node crates/mikasa-lsp/benches/stdio.cjs /caminho/mikasa-lsp 900 24`
-`cargo run --release --locked -p mikasa-syntax --example syntax_bench`
-e `cargo run --release --locked -p astra-vm --example wasm_bridge_bench -- crates/astra-vm/examples/fixtures/wasm_bridge_rich.rs 60000`.
-Neste último, prepare o alvo Rust `wasm32-unknown-unknown` para compilar a
-fixture fora da janela de medição.
+New benchmarks:
+`node crates/mikasa-lsp/benches/stdio.cjs /caminho/mikasa-lsp 900 24`,
+`cargo run --release --locked -p mikasa-syntax --example syntax_bench`,
+and `cargo run --release --locked -p astra-vm --example wasm_bridge_bench -- crates/astra-vm/examples/fixtures/wasm_bridge_rich.rs 60000`.
+For the last one, prepare Rust's `wasm32-unknown-unknown` target so the fixture compiles outside the measured window.
 
-## Astra VM: chamadas sem copiar a árvore da função
+## Astra VM: calls without copying the function tree
 
-A VM passou a compartilhar definições imutáveis em vez de copiar o corpo a
-cada chamada. Escopos, parâmetros e valores locais continuam separados por
-chamada. O microbenchmark abaixo mede apenas a execução na VM: parsing e
-carga são feitos antes do cronômetro.
+The VM shares immutable definitions rather than copying the body on every call. Scopes, parameters, and local values remain separate for each call. The microbenchmark below measures VM execution only: parsing and loading happen before timing starts.
 
 ```sh
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked -p astra-vm --example vm_calls_bench
 ```
 
-Linux x86-64, AMD EPYC 9V74, preso a um núcleo, perfil Cargo dev sem
-otimizações, 20.000 chamadas por amostra e 21 amostras aquecidas:
+Linux x86-64, AMD EPYC 9V74, pinned to one core, unoptimized Cargo dev profile, 20,000 calls per sample and 21 samples after warm-up:
 
-| Corpo da função | Antes (mediana) | Depois (mediana) | Queda |
+| Function body | Previous median | New median | Reduction |
 | --- | ---: | ---: | ---: |
-| Uma instrução | 99,86 ms | 85,23 ms | 14,7% |
-| 24 instruções | 710,13 ms | 579,66 ms | 18,4% |
+| One statement | 99.86 ms | 85.23 ms | 14.7% |
+| 24 statements | 710.13 ms | 579.66 ms | 18.4% |
 
-O p95 foi de 117,14 para 115,86 ms no primeiro caso, e de 801,42 para
-630,93 ms no segundo. Não é uma medida do compilador nativo nem do tempo
-total de inicialização ou compilação.
+The p95 fell from 117.14 to 115.86 ms in the first case and from 801.42 to 630.93 ms in the second. This is not a measure of the native compiler or total startup or compilation time.
 
-## LSP: documentação no hover sem percorrer o arquivo
+## LSP: hover documentation without scanning the file
 
-O servidor lê os comentários adjacentes à declaração diretamente da estrutura
-do documento, em vez de varrer novamente as linhas anteriores a cada hover.
-As posições em UTF-16 e as edições incrementais continuam validadas nos
-testes do protocolo.
+The server reads comments adjacent to a declaration directly from the document structure instead of scanning earlier lines on each hover. Protocol tests still validate UTF-16 positions and incremental edits.
 
 ```sh
 cargo build --locked --release -p mikasa-lsp
 node crates/mikasa-lsp/benches/stdio.cjs target/release/mikasa-lsp 2400 24
 ```
 
-No benchmark local pelo protocolo real de stdio (build release), o hover
-documentado no fim de um arquivo de 166 KB com 2.400 funções passou de
-0,662 para 0,090 ms na mediana aquecida. O primeiro hover medido foi de
-1,034 para 0,348 ms. Em 900 funções, a mediana aquecida foi de aproximadamente
-0,338 para 0,125 ms. Os números se referem a esse hover, não à compilação
-ou a todos os pedidos do servidor.
+In the local benchmark over the real stdio protocol (release build), the median after warm-up for a documented hover near the end of a 166 KB file with 2,400 functions fell from 0.662 ms to 0.090 ms. The first measured hover fell from 1.034 ms to 0.348 ms. With 900 functions, the median after warm-up fell from around 0.338 ms to 0.125 ms. These figures apply to that hover, not compilation or every server request.
 
-## Astra VM: formatação de coleções
+## Astra VM: collection formatting
 
-Vetores, tuplas, structs e enums escrevem diretamente no destino de
-formatação, em vez de criar uma string intermediária para cada item.
-Referências cíclicas aparecem como `<cycle>`; compartilhar um valor sem
-formar um ciclo não altera a saída.
+Vectors, tuples, structs, and enums write directly to the formatting destination instead of allocating a separate string for every item. Cyclic references appear as `<cycle>`. Sharing a value without forming a cycle does not change the output.
 
 ```sh
 cargo run --locked --release -p astra-vm --example vm_value_display_bench
 ```
 
-No Linux x86-64, AMD EPYC 9V74, CPU lógica 8, comparando a mesma fixture
-no commit `64074bb` e na versão otimizada (builds release, ordem
-antes/depois/depois/antes, 21 amostras aquecidas por execução):
+Linux x86-64, AMD EPYC 9V74, logical CPU 8: same fixture at commit `64074bb` and the optimized revision (release builds, before/after/after/before order, 21 samples after warm-up per run):
 
-| Carga | Antes (faixa das medianas) | Depois (faixa das medianas) |
+| Workload | Previous median range | New median range |
 | --- | ---: | ---: |
-| 128 formatações de um vetor de 4.096 inteiros | 27,30–27,71 ms | 10,31–10,33 ms |
-| 128 formatações de um enum com 64 tuplas e vetores compartilhados | 28,65–28,75 ms | 10,49–10,70 ms |
+| Formatting a vector of 4,096 integers 128 times | 27.30–27.71 ms | 10.31–10.33 ms |
+| Formatting an enum with 64 tuples and shared vectors 128 times | 28.65–28.75 ms | 10.49–10.70 ms |
 
-Tamanho e checksum foram iguais. Isso mede a formatação de valores
-já construídos, sem parsing, I/O ou execução de comandos.
+Size and checksum matched. This measures formatting of already constructed values, not parsing, I/O, or command execution.

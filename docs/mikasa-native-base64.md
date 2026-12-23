@@ -1,10 +1,6 @@
-# Base64 nativo freestanding
+# Freestanding native Base64
 
-A biblioteca Mikasa em `std/native/base64.mika` codifica e decodifica bytes
-sem interpretar UTF-8. Em Linux x86-64, o Astra emite diretamente um ELF
-que não requer VM, Rust, Cargo, linker do sistema ou outro `base64` em
-tempo de execução. O próprio comando de compilação também não chama
-rustc ou Cargo:
+The Mikasa library in `std/native/base64.mika` encodes and decodes bytes without interpreting UTF-8. On Linux x86-64, Astra emits an ELF directly. Running it requires no VM, Rust, Cargo, system linker, or separate `base64` program. The build command itself does not call rustc or Cargo:
 
 ```sh
 astra build --native --target linux-x86_64 examples/native/base64.mika -o mika-base64
@@ -13,62 +9,34 @@ astra build --native --target linux-x86_64 examples/native/base64.mika -o mika-b
 cmp arquivo.bin restaurado.bin
 ```
 
-Sem arquivo, ou com `-`, lê stdin. Aceita `-d`/`--decode`,
-`-e`/`--encode` e `--` para encerrar a leitura de opções. A saída
-codificada é Base64 canônico RFC 4648, com alfabeto padrão, padding
-quando exigido e sem quebra de linha. A decodificação rejeita espaços,
-quebras de linha, caracteres URL-safe, padding incorreto, bits finais
-diferentes de zero e bytes após padding. Status: 0 sucesso, 1 Base64
-inválido, 2 erro de uso ou I/O. Em um fluxo inválido, blocos válidos
-anteriores podem já ter chegado a stdout: descarte a saída se o status
-não for zero. Base64 não é criptografia.
+With no file, or with `-`, it reads standard input. It accepts `-d`/`--decode`, `-e`/`--encode`, and `--` to stop parsing options. Encoded output is canonical RFC 4648 Base64 with the standard alphabet, padding when required, and no line breaks. Decoding rejects spaces, line breaks, URL-safe characters, incorrect padding, nonzero trailing bits, and bytes after padding. Exit status: 0 success, 1 invalid Base64, 2 usage or I/O error. On an invalid stream, preceding valid blocks may already have been written to standard output; discard the output when the status is nonzero. Base64 is not encryption.
 
-O módulo é incluído no Astra. Importe as funções de um programa nativo:
+The module is bundled with Astra. Import its functions from a native program:
 
 ```mika
 import { base64_encode_stream, base64_decode_stream } from native_base64
 ```
 
-As funções `base64_encode_stream()` e `base64_decode_stream()` leem a
-entrada nativa atual e escrevem em stdout; só a segunda retorna
-`bool` (validade). O chamador escolhe stdin ou abre o arquivo antes.
-Durante a chamada, o módulo reserva os bytes `0..152920` e
-`160000..160256` do banco nativo. Processa blocos de até 64 KiB e
-preserva a parte incompleta de um grupo entre leituras curtas. Não
-carrega o arquivo inteiro na memória.
+`base64_encode_stream()` and `base64_decode_stream()` read the current native input and write to standard output. Only the decoder returns a `bool`, indicating validity. The caller chooses standard input or opens the file before the call. During the call, the module reserves bytes `0..152920` and `160000..160256` of the native byte bank. It processes blocks of up to 64 KiB and carries any incomplete group across short reads. It does not load the entire file into memory.
 
-## Verificação e tempo
+## Verification and timing
 
 ```sh
 cargo test --locked -p astra-vm --test native_base64
 taskset -c 8 bash examples/native/bench-base64.sh ./mika-base64
 ```
 
-O teste usa o Astra real para gerar o ELF e roda o resultado sem `PATH`,
-incluindo vetores RFC 4648, entradas binárias, fronteiras de bloco,
-pipes com leituras curtas e rejeição de padding não canônico. O script
-de benchmark verifica a igualdade byte a byte com GNU coreutils e
-mede os executáveis já compilados, incluindo I/O e inicialização do
-processo. GNU `base64` só é usado como referência no teste externo.
+The test uses Astra to emit the ELF and runs it without `PATH`. It covers RFC 4648 vectors, binary inputs, block boundaries, pipes with short reads, and rejection of noncanonical padding. The benchmark script verifies byte-for-byte equality with GNU coreutils and times the already compiled executables, including I/O and process startup. GNU `base64` is only a reference for this external test.
 
-Linux x86-64, AMD EPYC 9V74, CPU lógica 8, GNU coreutils 9.7. Mediana
-(intervalo), sete amostras após aquecimento, entrada binária de 16 MiB:
+Linux x86-64, AMD EPYC 9V74, logical CPU 8, GNU coreutils 9.7. Median (range), seven samples after warm-up, 16 MiB of binary input:
 
-| Operação | Mikasa nativo | GNU coreutils |
+| Operation | Native Mikasa | GNU coreutils |
 | --- | ---: | ---: |
-| Codificar | 50,24 ms (49,78–68,68) | 11,40 ms (11,33–12,52) |
-| Decodificar | 64,29 ms (62,09–75,56) | 25,91 ms (23,48–26,38) |
+| Encode | 50.24 ms (49.78–68.68) | 11.40 ms (11.33–12.52) |
+| Decode | 64.29 ms (62.09–75.56) | 25.91 ms (23.48–26.38) |
 
-Neste teste o GNU foi mais rápido nas duas operações. O ganho entregue
-aqui é independência de runtime, processamento em fluxo e validação
-canônica, não liderança de desempenho.
+GNU was faster on both operations in this test. The benefits here are runtime independence, stream processing, and canonical validation, not top performance.
 
-### Caminho rápido do decodificador
+### Decoder fast path
 
-A checagem combinada de quatro sextetos aceita o grupo comum de uma vez;
-grupos com padding ou bytes inválidos seguem a validação estrita. Em uma
-rodada pareada com 32 MiB binários e 11 amostras alternadas após três
-aquecimentos no mesmo host, a mediana da decodificação caiu de
-**115,89 ms para 105,05 ms** (−9,4%). Intervalos: 113,86–162,27 ms antes,
-103,21–115,96 ms depois. A codificação não foi alterada. A saída das duas
-versões foi conferida contra o GNU coreutils antes da medição.
+The combined check for four sextets accepts the common group all at once. Groups with padding or invalid bytes fall back to strict validation. In a paired run with 32 MiB of binary input and 11 alternating samples after three warm-ups on the same host, median decoding time fell from **115.89 ms to 105.05 ms** (−9.4%). The ranges were 113.86–162.27 ms before and 103.21–115.96 ms after. Encoding is unchanged. Output from both versions was checked against GNU coreutils before measurement.

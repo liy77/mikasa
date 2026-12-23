@@ -1,30 +1,27 @@
-# MocidaUI (MUI) — guia atualizado
+# MocidaUI (MUI) guide
 
-> Data: 2026-11-24  
-> Escopo: documentos `.mui` / `.mika` com `view` ou `App()`, host Astra GUI,
-> e o runtime mocida. Branding: **Mikasa** (linguagem) / **Astra** (VM+GUI) /
-> **MocidaUI** (UI). Extensões legadas `.crs` / `.crm` ainda abrem.
+> Date: 2026-11-24
+> Scope: `.mui` / `.mika` documents with `view` or `App()`, the Astra GUI host, and the mocida runtime. Branding: **Mikasa** (language), **Astra** (VM and GUI), and **MocidaUI** (UI). Legacy `.crs` / `.crm` files can still be opened.
 
-## O que é
+## What it is
 
-MocidaUI é a UI declarativa do mocida. Um arquivo é documento MUI quando:
+MocidaUI is mocida's declarative UI. A file is an MUI document if:
 
-- a extensão é `.mui`, **ou**
-- a extensão é `.mika` e declara `view` / `App()` (`source_is_mui`).
+- Its extension is `.mui`, **or**
+- Its extension is `.mika` and it declares `view` or `App()` (`source_is_mui`).
 
-Caso contrário, `.mika` transpila / interpreta como Mikasa puro.
+Otherwise, a `.mika` file is transpiled or interpreted as plain Mikasa.
 
-Dois verbos no toolchain:
+The toolchain has two entry points:
 
-| Comando | Efeito |
+| Command | Effect |
 | --- | --- |
-| `mikasa run foo.mui` | Dev render via `mui-dev` (nunca linka mocida no crate portátil) |
-| `mikasa -c [-r] [-b] foo.mui` | Codegen M5 → projeto cargo em `<out>/mui/` |
+| `mikasa run foo.mui` | Renders for development via `mui-dev` without linking mocida into the portable crate |
+| `mikasa -c [-r] [-b] foo.mui` | M5 code generation writes a Cargo project to `<out>/mui/` |
 
-Astra GUI (`astra-gui/`) é um **host separado**: parseia `astra.mika`, linka
-mocida + `mui-runtime`, e injeta signals do backend.
+Astra GUI (`astra-gui/`) is a **separate host**. It parses `astra.mika`, links mocida and `mui-runtime`, and injects backend signals.
 
-## Anatomia de um documento
+## Anatomy of a document
 
 ```mika
 App() {
@@ -45,31 +42,28 @@ view AstraApp() {
 }
 ```
 
-- `App()` — config da janela (`window_config`).
-- `view Name(params…)` — árvore reativa; `signal` + rebuild em `take_dirty`.
-- Widgets: `Stack`, `Rectangle`, `Text`, `TextArea`, `Input`, `Image`,
-  `Switch`, `Button`, …
+- `App()` configures the window (`window_config`).
+- `view Name(params…)` defines a reactive tree using `signal` and a rebuild in `take_dirty`.
+- Widgets include `Stack`, `Rectangle`, `Text`, `TextArea`, `Input`, `Image`, `Switch`, and `Button`.
 
-## Layout (gotchas do runtime)
+## Layout and runtime caveats
 
-- `Stack.align` = eixo cruzado; `Stack.justify` = eixo principal.
-- `align: stretch` **não** é válido — para pin à esquerda em coluna stretch:
-  `width:` explícito + `justify: start`.
-- Resize é **host-driven**: poll `UIApp_GetWidthG/HeightG` e rebuild.
-- `Button` color é **literal-only** — `if/else` em `background:`/`textColor:`
-  cai no azul default. Preferir dois botões com cores literais.
-- `Input`/`TextField` = single-line; multi-line → `TextArea`.
-- `renderer: vulkan` falha no macOS — omitir (Metal).
+- `Stack.align` controls the cross axis; `Stack.justify` controls the main axis.
+- `align: stretch` is **not** valid. To pin to the left in a stretching column, set an explicit `width:` and `justify: start`.
+- Resizing is **host-driven**: poll `UIApp_GetWidthG/HeightG` and rebuild.
+- `Button` colors must be **literals**. `if/else` in `background:` or `textColor:` falls back to blue. Prefer two buttons with literal colors.
+- `Input`/`TextField` are single-line; use `TextArea` for multiple lines.
+- `renderer: vulkan` fails on macOS; omit it to use Metal.
 
-## Assets (`mocida://`) e `Icon`
+## Assets (`mocida://`) and `Icon`
 
-`Image("mocida://…")` só resolve se o host registrou caminho **absoluto**:
+`Image("mocida://…")` resolves only if the host registered an **absolute** path:
 
 ```rust
 mocida::bundle::set("mocida://icon", "/abs/path/to/app.png");
 ```
 
-Para ícones de UI, preferir o componente **`Icon`** (mocida `UIIcon`):
+For UI icons, prefer the **`Icon`** component (mocida's `UIIcon`):
 
 ```mika
 // SF no Apple; PNG em Android/Windows/Linux (obrigatório fora da Apple)
@@ -79,30 +73,25 @@ Icon(source: "mocida://logo.png", size: 24)         // imagem (todas as platafor
 Icon(glyph: "⌘", fontFamily: "SF Pro Text", size: 16, tint: #F5F5F7)  // glifo de fonte
 ```
 
-**Apple only:** nomes bare (`play.fill`) / `sf://…` → AppKit
-`NSImage systemSymbolName`. **Android / Windows / Linux / web:** nunca SF —
-`fallback:` (PNG/`mocida://`) ou o mapa built-in em `UIIcon_ResolveSourceEx`
-(`play.fill` → `mocida://icons/play.png`, etc.). Sem fallback e sem mapa →
-tenta `mocida://icons/<name>.png`.
+**Apple only:** a bare name (`play.fill`) or `sf://…` uses AppKit's `NSImage systemSymbolName`. **Android, Windows, Linux, and web:** SF Symbols are unavailable. Use `fallback:` (PNG or `mocida://`), or the built-in map in `UIIcon_ResolveSourceEx` (`play.fill` maps to `mocida://icons/play.png`, for example). If neither a fallback nor a map entry exists, the runtime tries `mocida://icons/<name>.png`.
 
-`app.bundle` aceita paths relativos ao CWD — no Astra GUI o host **sempre**
-re-registra absolutos após `load_manifest`.
+`app.bundle` accepts paths relative to the current working directory. In Astra GUI, the host always re-registers absolute paths after `load_manifest`.
 
-## Headless + screenshot (mocida)
+## Headless mode and screenshots (mocida)
 
-Já existe no C toolkit — não reinventar:
+The C toolkit already provides this functionality:
 
-| Env | Efeito |
+| Environment variable | Effect |
 | --- | --- |
-| `MOCIDA_WINDOW_HIDDEN=1` | Janela criada hidden; `ShowWindow` no-op; macOS background app |
-| `MOCIDA_SHOT_FRAME=N` + `MOCIDA_SHOT_PATH=file.png` | Salva o frame N como PNG |
-| `MOCIDA_SCREENSHOT_DIR=…` | Destino do screenshot do device simulator |
-| `MOCIDA_WINDOW_MINIMIZED=1` | Inicia minimizado |
-| `MOCIDA_WINDOW_DISPLAY=N` | Centraliza no display N (1-based) |
+| `MOCIDA_WINDOW_HIDDEN=1` | Creates a hidden window; `ShowWindow` is a no-op, and macOS uses a background app |
+| `MOCIDA_SHOT_FRAME=N` and `MOCIDA_SHOT_PATH=file.png` | Saves frame N as PNG |
+| `MOCIDA_SCREENSHOT_DIR=…` | Sets the destination for device simulator screenshots |
+| `MOCIDA_WINDOW_MINIMIZED=1` | Starts minimized |
+| `MOCIDA_WINDOW_DISPLAY=N` | Centers on display N (one-based) |
 
-API programática: `UIWindow_RequestShot(path)` (próximo frame).
+The programmatic API is `UIWindow_RequestShot(path)` (the next frame).
 
-Astra GUI expõe isso de forma amigável:
+Astra GUI exposes these options from the command line:
 
 ```sh
 # Usuário normal — janela em primeiro plano
@@ -114,38 +103,34 @@ astra gui --headless --shot /tmp/astra.png --shot-frame 8
 ASTRA_GUI_HEADLESS=1 ASTRA_GUI_SHOT=/tmp/astra.png astra gui
 ```
 
-`--shot` implica headless. O host chama `UIApp_CloseG` após o frame da captura.
+`--shot` implies headless mode. The host calls `UIApp_CloseG` after capturing the frame.
 
-## Text + signals
+## Text and signals
 
-- Prefer `Text(name)` or `Text(format("v{}", name))` for live string signals.
-  A literal `"v${name}"` can drop the interpolated part in some parse paths
-  (only the static `"v"` remains).
-- `SegmentedControl` exists in mocida, but destroying it on structural rebuild
-  (`UIApp_SetChildren`) currently crashes — keep ModeChip-style stacks for now.
+- Prefer `Text(name)` or `Text(format("v{}", name))` for live string signals. A literal `"v${name}"` can drop the interpolated portion in some parse paths, leaving the static `"v"`.
+- `SegmentedControl` exists in mocida, but destroying it on structural rebuild (`UIApp_SetChildren`) currently crashes. Keep ModeChip-style stacks for now.
 
 ## Design language (Apple HIG)
 
-O `astra.mika` de referência segue o HIG macOS (dark):
+The reference `astra.mika` follows the macOS HIG in dark mode:
 
-| Token | Valor | Uso |
+| Token | Value | Use |
 | --- | --- | --- |
 | Background | `#1C1C1E` | `systemBackground` |
-| Sidebar / elevated | `#2C2C2E` | secondary grouped |
-| Card / field | `#3A3A3C` | tertiary fill |
-| Separator | `#38383A` | hairline |
-| Label | `#F5F5F7` | primary |
-| Secondary label | `#98989D` | captions |
+| Sidebar / elevated | `#2C2C2E` | Secondary grouped |
+| Card / field | `#3A3A3C` | Tertiary fill |
+| Separator | `#38383A` | Hairline |
+| Label | `#F5F5F7` | Primary |
+| Secondary label | `#98989D` | Captions |
 | Accent | `#0A84FF` | systemBlue (dark) |
-| Destructive / Run | `#0A84FF` (primário) | CTA |
-| Radius | 8–12 | controles; 10 sidebar row |
-| Font | `SF Pro Text` | corpo; Display só em títulos grandes |
-| Spacing | 8 / 12 / 16 / 20 | ritmo HIG |
+| Destructive / Run | `#0A84FF` (primary) | Primary action |
+| Radius | 8–12 | Controls; 10 for a sidebar row |
+| Font | `SF Pro Text` | Body; use Display only for large headings |
+| Spacing | 8 / 12 / 16 / 20 | HIG spacing |
 
-Evitar: vermelho neon como “selecionado”, pills excessivos, glow, cards
-aninhados sem necessidade. Uma coluna de nav + um painel de conteúdo.
+Avoid neon red for selection, excessive pills, glow, or unnecessarily nested cards. Use a navigation column and a content panel.
 
-## Pipeline de hosts
+## Host pipeline
 
 ```
 astra.mika ──parse──► mui-syntax AST
@@ -159,17 +144,13 @@ astra.mika ──parse──► mui-syntax AST
         on_tick: dirty / resize / hot-reload / backend I/O
 ```
 
-**Astra playground (built-in):** `backend.mika` → `src/backend_gen.rs` (lógica
-sem mocida). O host Rust só faz janela, interpreter I/O, file dialog e curl de
-update.
+**Built-in Astra playground:** `backend.mika` generates `src/backend_gen.rs` for logic without mocida. The Rust host handles only the window, interpreter I/O, file dialogs, and update downloads through curl.
 
-**Apps externos (MoonLight, …):** `ASTRA_MUI_PATH=/path/app.mika` faz o
-`astra-gui` carregar a UI e o sibling `backend.mika` **interpretado pelo Astra**
-(`gui_seed` / `gui_watch` / `gui_on` / `gui_poll`). Zero Rust no app.
+**External apps (MoonLight, …):** `ASTRA_MUI_PATH=/path/app.mika` makes `astra-gui` load the UI and the sibling `backend.mika`, **interpreted by Astra** (`gui_seed` / `gui_watch` / `gui_on` / `gui_poll`). No Rust is required in the app.
 
-## Referências
+## References
 
-- Spec GUI: [`docs/superpowers/specs/2026-06-22-astra-gui-design.md`](./superpowers/specs/2026-06-22-astra-gui-design.md)
-- Codegen M5: [`docs/superpowers/specs/2026-06-17-mui-structural-codegen-design.md`](./superpowers/specs/2026-06-17-mui-structural-codegen-design.md)
+- Historical GUI specification: [2026-06-22 design](./superpowers/specs/2026-06-22-alloy-gui-design.md)
+- M5 code generation: [`docs/superpowers/specs/2026-06-17-mui-structural-codegen-design.md`](./superpowers/specs/2026-06-17-mui-structural-codegen-design.md)
 - Host README: [`astra-gui/README.md`](../astra-gui/README.md)
 - Backlog: [`docs/TODO-astra.md`](./TODO-astra.md)
