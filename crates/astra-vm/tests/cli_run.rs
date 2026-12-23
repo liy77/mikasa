@@ -134,3 +134,80 @@ fn runtime_error_shows_source_line_and_call_stack() {
     assert!(stderr.contains("in inner"), "{stderr}");
     assert!(stderr.contains("in outer"), "{stderr}");
 }
+
+#[test]
+fn vector_iteration_in_source_and_standalone_artifact() {
+    let root = std::env::temp_dir().join(format!("astra-for-vector-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let src = root.join("loop.mika");
+    let ast = root.join("loop.ast");
+    std::fs::write(
+        &src,
+        r#"
+func first(xs: Vec<int>) {
+    for item in xs { return item }
+    return 0
+}
+func produce() {
+    println("once")
+    return [1, 2, 3]
+}
+mut items = [1, 2, 3]
+mut item = 42
+for item in items {
+    items.push(9)
+    if item == 2 { continue }
+    println(item)
+}
+println(item)
+println(items.len())
+for v in produce() {
+    if v == 2 { break }
+    println(v)
+}
+println(first([]))
+println(first([7, 8]))
+for _ in ["s"] { println("wildcard") }
+"#,
+    )
+    .unwrap();
+    let run = |path: &std::path::Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .arg("run")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"1\n3\n42\n6\nonce\n1\n0\n7\nwildcard\n");
+    };
+    run(&src);
+    let build = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("build")
+        .arg(&src)
+        .arg("-o")
+        .arg(&ast)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    std::fs::remove_file(src).unwrap();
+    run(&ast);
+    std::fs::remove_file(ast).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn non_iterable_for_input_is_a_language_error() {
+    let out = astra_output("for x in true { println(x) }");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr)
+        .contains("for expects a vector or integer range, got bool"));
+    assert!(out.stdout.is_empty());
+}

@@ -62,3 +62,7 @@ last.push(6)
 - `rows.pop().unwrap()` and `rows.swap_remove(i)` return an owned child. `rows[i][j]` and `rows[i].len()` read without copying a child. A bare `rows[i]` cannot move or store the child.
 - `rows.pop();`, `rows.clear()`, and `rows.truncate(n)` release removed children’s allocations. At scope exit or on `drop(rows)`, the parent and its remaining children are freed.
 - Two-level vectors cross function boundaries by value. The **64 MiB** total includes parents and children. More than two levels, references to children, and methods that mutate a child in place are outside this subset.
+
+## Ordinary VM: iterate a vector
+
+`for value in [2, 3] { println(value) }` runs both from source and from an ordinary standalone `.ast`. Astra evaluates the vector expression once and snapshots its elements before the first iteration: pushing to the original vector does not extend the loop. This is a shallow snapshot (nested collections are not deep-copied). Use a name or `_` for the binding. This is not a claim about the checked ownership, JIT or native AOT profiles.

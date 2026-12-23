@@ -39,3 +39,8 @@ quick-xml = "0.40.1"
 walkdir = "2.5.0"
 sha2 = "0.10"
 lson = { path = "lson-src" }
+
+# Opt-in distribution build for the host tools, not the programs Astra emits.
+[profile.compact-sdk]
+inherits = "release"
+strip = "symbols"

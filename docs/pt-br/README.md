@@ -9,6 +9,8 @@ Guias de instalação, ferramentas, linguagem e backends.
 - [Índice de funções da biblioteca padrão](stdlib-reference.md)
 - [Entenda um conflito de empréstimos](borrow-explain.md)
 - [Instalação do Mikasa](INSTALL.md)
+- [Tamanho dos executáveis nativos e compilador inicial](native-size.md)
+- [Compilar um SDK menor](compact-sdk.md)
 - [Contratos, invariantes, verificador e exemplo de UI](checked-programs.md)
 - [Arquivos de prova e obrigações em aberto](mikasa-proof.md)
 - [Arquitetura do repositório](architecture.md)

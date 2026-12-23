@@ -9,6 +9,8 @@ Installation, language, backends, tooling, and benchmark references.
 - [Standard-library function index](stdlib-reference.md)
 - [Explain a borrow conflict](borrow-explain.md)
 - [Installing Mikasa](INSTALL.md)
+- [Native executable size and bootstrap](native-size.md)
+- [Building a smaller SDK](compact-sdk.md)
 - [Contracts, invariants, verification and UI example](checked-programs.md)
 - [Proof files and open verification goals](mikasa-proof.md)
 - [Repository architecture](architecture.md)

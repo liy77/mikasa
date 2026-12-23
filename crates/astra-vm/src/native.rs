@@ -203,6 +203,7 @@ impl<'ast> Compiler<'ast> {
             .rt
             .stream_entry(&mut self.code, entry, start, start_pos);
         self.code.finish_pool()?;
+        self.code.compact_branches()?;
         match target {
             Target::LinuxX64 => image::elf(
                 self.code,

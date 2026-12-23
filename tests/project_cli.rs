@@ -288,6 +288,13 @@ fn vm_native_lock_uses_the_same_project_defaults_and_never_needs_cargo() {
     );
     assert!(!f.0.join("native dist").exists());
     stdout(f.command("src", false, &["vm", "lock", "--update"]));
+    let over = failure(f.command(
+        "src",
+        false,
+        &["vm", "build", "--native", "--locked", "--max-bytes", "1"],
+    ));
+    assert!(over.contains("1-byte limit"), "{over}");
+    assert!(!f.0.join("native dist").exists());
     stdout(f.command("src", false, &["vm", "build", "--native", "--locked"]));
     assert!(fs::read(f.0.join("native dist/app.native"))
         .unwrap()

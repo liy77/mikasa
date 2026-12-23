@@ -143,8 +143,27 @@ pub fn build_with_config(
     configured_output: Option<&Path>,
     lock: Option<SourceLockOptions<'_>>,
 ) -> Result<PathBuf, String> {
+    build_with_size_limit(file, output, name, configured_output, lock, None)
+}
+
+/// Refuse an over-budget native artifact before creating any output path.
+pub fn build_with_size_limit(
+    file: &Path,
+    output: Option<&Path>,
+    name: Option<&str>,
+    configured_output: Option<&Path>,
+    lock: Option<SourceLockOptions<'_>>,
+    max_bytes: Option<u64>,
+) -> Result<PathBuf, String> {
     let target = target(name)?;
     let bytes = verify(file, target, lock)?;
+    if let Some(limit) = max_bytes.filter(|limit| bytes.len() as u64 > *limit) {
+        return Err(format!(
+            "native executable is {} bytes and exceeds the {}-byte limit; no output written",
+            bytes.len(),
+            limit
+        ));
+    }
     let file_name = file.with_extension(match target {
         Target::LinuxX64 => "native",
         Target::WindowsX64 => "exe",

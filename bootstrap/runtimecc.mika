@@ -1,0 +1,1099 @@
+// Mikasa source to static position-independent Linux x86-64 machine code.
+func fail() {
+    eprintln("runtimecc: invalid or unsupported source")
+    native_exit(2)
+}
+func int cursor() {
+    return native_byte_get(65537) + native_byte_get(65538)*256 + native_byte_get(65539)*65536
+}
+func advance(p: int) {
+    native_byte_set(65537,p%256)
+    native_byte_set(65538,p/256%256)
+    native_byte_set(65539,p/65536)
+}
+func bool digit(c: int) { return c >= 48 && c <= 57 }
+func bool letter(c: int) {
+    return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+// Return the first byte of the next token, or -1 at EOF. Do not consume it.
+func int peek(n: int) {
+    mut p = cursor()
+    while p < n {
+        mut c = native_byte_get(p)
+        if c == 32 || c == 10 || c == 13 || c == 9 {
+            p += 1
+        } else if c == 47 && p + 1 < n && native_byte_get(p+1) == 47 {
+            p += 2
+            while p < n && native_byte_get(p) != 10 && native_byte_get(p) != 13 { p += 1 }
+        } else { break }
+    }
+    advance(p)
+    if p == n { return -1 }
+    return native_byte_get(p)
+}
+func need(n: int, c: int) {
+    if peek(n) != c { fail() }
+    advance(cursor()+1)
+}
+// Compare a whole identifier token. The caller stages the expected spelling.
+func word(n: int, size: int) {
+    if !letter(peek(n)) { fail() }
+    mut start = cursor()
+    mut p = start
+    while p < n && (letter(native_byte_get(p)) || digit(native_byte_get(p))) { p += 1 }
+    if p - start != size { fail() }
+    for j in 0..size {
+        if native_byte_get(start+j) != native_byte_get(65545+j) { fail() }
+    }
+    advance(p)
+}
+func put(offset: int, value: int, width: int) {
+    mut v = value
+    for j in 0..width {
+        native_byte_set(65545 + offset + j, v % 256)
+        v = v / 256
+    }
+}
+func bool spelling(start: int, length: int, first: int, second: int, third: int) {
+    put(0,first,4)
+    put(4,second,4)
+    put(8,third,4)
+    for i in 0..length {
+        if i >= 12 || native_byte_get(start+i) != native_byte_get(65545+i) { return false }
+    }
+    return true
+}
+// Output cursor occupies three bytes disjoint from source and ELF.
+func int pc() {
+    return native_byte_get(65540)+native_byte_get(65541)*256+native_byte_get(65542)*65536
+}
+func emit(value: int, width: int) {
+    mut p = pc()
+    put(p,value,width)
+    p += width
+    if p >= 131072 { fail() }
+    native_byte_set(65540,p%256)
+    native_byte_set(65541,p/256%256)
+    native_byte_set(65542,p/65536)
+}
+func exit_error() {
+    emit(191,1)
+    emit(2,4)
+    emit(184,1)
+    emit(60,4)
+    emit(1295,2)
+}
+func overflow() {
+    emit(113,1) // JNO skips a 12-byte exit(2) stub.
+    emit(12,1)
+    exit_error()
+}
+func bool equal(a: int, b: int, span_len: int) {
+    for j in 0..span_len {
+        if native_byte_get(a+j) != native_byte_get(b+j) { return false }
+    }
+    return true
+}
+// Name spans are compiler-only data beyond the bounded output bank. Each
+// real guest local lives in a distinct eight-byte RBP-relative stack slot.
+func int slot_read(at: int) {
+    return native_byte_get(at)+native_byte_get(at+1)*256+native_byte_get(at+2)*65536
+}
+func slot_write(at: int, v: int) {
+    native_byte_set(at,v%256)
+    native_byte_set(at+1,v/256%256)
+    native_byte_set(at+2,v/65536)
+}
+func int local_count() { return native_byte_get(200000) }
+func int lookup(start: int, span_len: int) {
+    for j in 0..local_count() {
+        mut at = 200001 + j*9
+        if span_len == slot_read(at+3) && equal(start,slot_read(at),span_len) { return j }
+    }
+    return -1
+}
+// Name and entry offset are recorded only after the complete helper is
+// emitted. This makes the callable graph acyclic without runtime detection.
+func int function_count() { return native_byte_get(210000) }
+func int function_find(start: int, span_len: int) {
+    for i in 0..function_count() {
+        mut at = 210001 + i*21
+        if span_len == slot_read(at+3) && equal(start,slot_read(at),span_len) {
+            return at
+        }
+    }
+    return -1
+}
+func function_add(start: int, span_len: int, entry: int, argc: int, mode: int, mask: int) {
+    mut count = function_count()
+    mut at = 210001 + count*21
+    slot_write(at,start)
+    slot_write(at+3,span_len)
+    slot_write(at+6,entry)
+    slot_write(at+9,argc)
+    slot_write(at+12,mode)
+    slot_write(at+18,mask)
+    native_byte_set(210000,count+1)
+}
+func int parameter_find(start: int, span_len: int) {
+    for i in 0..native_byte_get(220000) {
+        mut at = 220001+i*9
+        if span_len == slot_read(at+3) && equal(start,slot_read(at),span_len) { return i }
+    }
+    return -1
+}
+func int numeric_kind(start: int, size: int) {
+    if size == 3 && spelling(start,size,7630441,0,0) { return 1 }
+    if size == 4 && spelling(start,size,1819242338,0,0) { return 3 }
+    return 0
+}
+func int type_mask() {
+    mut mask = 0
+    mut bit = 1
+    for i in 0..native_byte_get(220000) {
+        if slot_read(220001+i*9+6) == 3 { mask += bit }
+        bit = bit * 2
+    }
+    return mask
+}
+func set_type(kind: int) { native_byte_set(230000,kind) }
+func int get_type() { return native_byte_get(230000) }
+func expect_type(kind: int) { if get_type() != kind { fail() } }
+func int parameters(n: int) {
+    native_byte_set(220000,0)
+    need(n,40)
+    mut count = 0
+    if peek(n) != 41 {
+        loop {
+            if count == 8 { fail() }
+            mut name = identifier(n)
+            mut span_len = cursor()-name
+            validate_name(name,span_len)
+            if parameter_find(name,span_len) >= 0 { fail() }
+            need(n,58)
+            mut start = identifier(n)
+            mut tag = numeric_kind(start,cursor()-start)
+            if tag == 0 { fail() }
+            mut at = 220001+count*9
+            slot_write(at,name)
+            slot_write(at+3,span_len)
+            slot_write(at+6,tag)
+            count += 1
+            native_byte_set(220000,count)
+            if peek(n) != 44 { break }
+            need(n,44)
+        }
+    }
+    need(n,41)
+    return count
+}
+func finish_helper() {
+    emit(13041481,3) // inc r14, restore call depth budget
+    emit(201,1) // leave (including saved rbp)
+    emit(195,1) // ret
+}
+// Arguments travel on the guest stack in source order. RBP-relative loads
+// remain valid across expression pushes and nested calls; caller pops args.
+func call_args(n: int, depth: int, param: int, psize: int, argc: int, mask: int) {
+    mut tags = mask
+    need(n,40)
+    for i in 0..argc {
+        if i > 0 { need(n,44) }
+        expr(n,depth+1,param,psize)
+        if tags%2 == 0 { expect_type(1) } else { expect_type(3) }
+        tags = tags / 2
+        emit(80,1)
+    }
+    need(n,41)
+}
+func user_call(n: int, depth: int, param: int, psize: int, fn_slot: int) {
+    mut argc = slot_read(fn_slot+9)
+    call_args(n,depth,param,psize,argc,slot_read(fn_slot+18))
+    emit(232,1)
+    mut edge = pc()
+    emit(slot_read(fn_slot+15),4) // temporary backward chain of call sites
+    slot_write(fn_slot+15,edge)
+    if argc > 0 {
+        emit(12878664,3) // add rsp,imm8
+        emit(argc*8,1)
+    }
+    set_type(slot_read(fn_slot+12))
+}
+func atom(n: int, depth: int, param: int, psize: int) {
+    if depth >= 32 { fail() }
+    mut c = peek(n)
+    if c == 40 {
+        need(n,40)
+        expr(n,depth+1,param,psize)
+        need(n,41)
+    } else if c == 45 {
+        need(n,45)
+        atom(n,depth+1,param,psize)
+        expect_type(1)
+        emit(14219080,3) // neg rax
+        overflow()
+    } else if c == 33 {
+        need(n,33)
+        atom(n,depth+1,param,psize)
+        expect_type(3)
+        emit(32539464,4) // xor rax,1
+    } else if letter(c) {
+        mut name = identifier(n)
+        mut size = cursor()-name
+        if size == 4 && spelling(name,size,1702195828,0,0) {
+            emit(184,1)
+            emit(1,4)
+            set_type(3)
+        } else if size == 5 && spelling(name,size,1936482662,101,0) {
+            emit(184,1)
+            emit(0,4)
+            set_type(3)
+        } else if peek(n) == 40 {
+            mut op = stream_lookup(name,size)
+            if op == 1 || op == 3 {
+                call_args(n,depth,param,psize,stream_arity(op),0)
+                stream_emit_call(op)
+                set_type(1)
+            } else if op != 0 { fail() }
+            else if psize == 0 && size == 11 && spelling(name,size,1769234798,1633641846,6514546) {
+                need(n,40)
+                need(n,41)
+                emit(14715212,3) // mov rax,r12
+                set_type(1)
+            } else {
+                mut fn_slot = function_find(name,size)
+                if fn_slot < 0 || slot_read(fn_slot+12) == 2 { fail() }
+                user_call(n,depth,param,psize,fn_slot)
+            }
+        } else {
+            mut index = -1
+            if psize != 0 { index = parameter_find(name,size) }
+            if index >= 0 {
+                emit(8751944,3) // mov rax,[rbp+disp32]
+                emit(16+8*(native_byte_get(220000)-index-1),4)
+                set_type(slot_read(220001+index*9+6))
+            } else {
+                mut local_idx = lookup(name,size)
+                if local_idx < 0 { fail() }
+                emit(8751944,3) // mov rax,[rbp+disp32]
+                emit(4294967296-8*(local_idx+1),4)
+                set_type(slot_read(200001+local_idx*9+6)%10)
+            }
+        }
+    } else {
+        if !digit(c) { fail() }
+        mut pos = cursor()
+        mut value = 0
+        while pos < n && digit(native_byte_get(pos)) {
+            mut d = native_byte_get(pos)-48
+            if value > 922337203685477580 || (value == 922337203685477580 && d > 7) { fail() }
+            value = value*10+d
+            pos += 1
+        }
+        advance(pos)
+        if value > 2147483647 {
+            emit(47176,2) // movabs rax,imm64
+            emit(value,8)
+        } else {
+            emit(12633928,3) // mov rax,sign-extended imm32
+            emit(value,4)
+        }
+        set_type(1)
+    }
+}
+func product(n: int, depth: int, param: int, psize: int) {
+    atom(n,depth,param,psize)
+    loop {
+        mut op = peek(n)
+        if op != 42 && op != 47 && op != 37 { break }
+        need(n,op)
+        expect_type(1)
+        emit(80,1) // push rax
+        atom(n,depth,param,psize)
+        expect_type(1)
+        emit(89,1) // pop rcx (dividend)
+        if op == 42 {
+            emit(3249475400,4) // imul rax,rcx
+            overflow()
+        } else {
+            emit(12617032,3) // test rax,rax
+            emit(3189,2) // jnz over exit(2)
+            exit_error()
+            emit(4294476616,4) // cmp rax,-1
+            emit(7029,2) // jne over MIN/-1 check (10+3+2+12 bytes)
+            emit(47688,2) // movabs rdx, i64::MIN (opcode)
+            emit(0,4) // immediate low dword
+            emit(2147483648,4) // immediate high dword
+            emit(13711688,3) // cmp rcx,rdx
+            emit(3189,2) // jne over exit(2)
+            exit_error()
+            emit(37192,2) // xchg rax,rcx
+            emit(39240,2) // cqo
+            emit(16381768,3) // idiv rcx
+            if op == 37 { emit(13666632,3) } // mov rax,rdx
+        }
+    }
+}
+func sum(n: int, depth: int, param: int, psize: int) {
+    product(n,depth,param,psize)
+    loop {
+        mut op = peek(n)
+        if op != 43 && op != 45 { break }
+        need(n,op)
+        expect_type(1)
+        emit(80,1)
+        product(n,depth,param,psize)
+        expect_type(1)
+        emit(89,1)
+        if op == 43 {
+            emit(13107528,3) // add rax,rcx
+            overflow()
+        } else {
+            emit(12659016,3) // sub rcx,rax
+            overflow()
+            emit(13142344,3) // mov rax,rcx
+        }
+    }
+}
+func validate_name(start: int, span_len: int) {
+    // The native_* namespace is always reserved, including new builtins.
+    if span_len >= 7 && spelling(start,7,1769234798,6251894,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1852399981,0,0) { fail() }
+    if span_len == 2 && spelling(start,span_len,26217,0,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1702063205,0,0) { fail() }
+    if span_len == 6 && spelling(start,span_len,1970562418,28274,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1668183398,0,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,7630441,0,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,7632237,0,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,7628140,0,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1702195828,0,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1936482662,101,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1852404336,116,0) { fail() }
+    if span_len == 7 && spelling(start,span_len,1852404336,7236724,0) { fail() }
+    if span_len == 6 && spelling(start,span_len,1769107557,29806,0) { fail() }
+    if span_len == 8 && spelling(start,span_len,1769107557,1852601454,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,7234924,0,0) { fail() }
+    if span_len == 6 && spelling(start,span_len,1702064993,29810,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1818847351,101,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,7499622,0,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1886351212,0,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1668571501,104,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1634038370,107,0) { fail() }
+    if span_len == 8 && spelling(start,span_len,1953394531,1702194793,0) { fail() }
+    if span_len == 6 && spelling(start,span_len,1970435187,29795,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1836412517,0,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1935764579,115,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,7172961,0,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1701869940,0,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1718379891,0,0) { fail() }
+    if span_len == 5 && spelling(start,span_len,1936617315,116,0) { fail() }
+    if span_len == 2 && spelling(start,span_len,28262,0,0) { fail() }
+    if span_len == 4 && spelling(start,span_len,1684631414,0,0) { fail() }
+    if span_len == 6 && spelling(start,span_len,1634954869,25958,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,6452592,0,0) { fail() }
+    if span_len == 3 && spelling(start,span_len,6648693,0,0) { fail() }
+    if span_len == 6 && spelling(start,span_len,1869639017,29810,0) { fail() }
+}
+func return_expr(n: int, param: int, psize: int) {
+    put(0,1970562418,4)
+    put(4,28274,2)
+    word(n,6)
+    expr(n,0,param,psize)
+}
+func bool immediately_equals(n: int) {
+    mut p = cursor()
+    if p < n && native_byte_get(p) == 61 {
+        advance(p+1)
+        return true
+    }
+    return false
+}
+func comparison(n: int, depth: int, param: int, psize: int) {
+    sum(n,depth,param,psize)
+    mut op = peek(n)
+    if op != 60 && op != 62 && op != 61 && op != 33 { return }
+    if op == 61 || op == 33 {
+        mut i = cursor()
+        if i+1 >= n || native_byte_get(i+1) != 61 { return }
+    }
+    mut inverse = 0
+    if op == 60 {
+        need(n,60)
+        inverse = 141 // JGE
+        if immediately_equals(n) { inverse = 143 } // JG
+    } else if op == 62 {
+        need(n,62)
+        inverse = 142 // JLE
+        if immediately_equals(n) { inverse = 140 } // JL
+    } else if op == 61 {
+        need(n,61)
+        if !immediately_equals(n) { fail() }
+        inverse = 133 // JNE
+    } else if op == 33 {
+        need(n,33)
+        if !immediately_equals(n) { fail() }
+        inverse = 132 // JE
+    } else { fail() }
+    mut left = get_type()
+    emit(80,1)
+    sum(n,depth,param,psize)
+    expect_type(left)
+    if inverse != 132 && inverse != 133 && left != 1 { fail() }
+    emit(89,1)
+    emit(12663112,3) // cmp rcx,rax
+    emit(15,1)
+    if inverse % 2 == 0 { emit(inverse+17,1) } else { emit(inverse+15,1) }
+    emit(192,1) // setcc al
+    emit(12629519,3) // movzx eax,al
+    set_type(3)
+}
+func int bool_edge(op: int) {
+    emit(12617032,3) // test rax,rax
+    emit(15,1)
+    emit(op,1)
+    mut edge = pc()
+    emit(0,4)
+    return edge
+}
+func conjunction(n: int, depth: int, param: int, psize: int) {
+    comparison(n,depth,param,psize)
+    while peek(n) == 38 {
+        expect_type(3)
+        need(n,38)
+        mut p = cursor()
+        if p >= n || native_byte_get(p) != 38 { fail() }
+        advance(p+1)
+        mut edge = bool_edge(132)
+        comparison(n,depth,param,psize)
+        expect_type(3)
+        put(edge,pc()-edge-4,4)
+    }
+}
+func expr(n: int, depth: int, param: int, psize: int) {
+    conjunction(n,depth,param,psize)
+    while peek(n) == 124 {
+        expect_type(3)
+        need(n,124)
+        mut p = cursor()
+        if p >= n || native_byte_get(p) != 124 { fail() }
+        advance(p+1)
+        mut edge = bool_edge(133)
+        conjunction(n,depth,param,psize)
+        expect_type(3)
+        put(edge,pc()-edge-4,4)
+    }
+}
+func int compare_false(n: int, param: int, psize: int) {
+    expr(n,0,param,psize)
+    expect_type(3)
+    return bool_edge(132)
+}
+func bool consume_mut(n: int) {
+    if peek(n) != 109 { return false }
+    mut name = identifier(n)
+    mut size = cursor()-name
+    if size == 3 && spelling(name,size,7632237,0,0) { return true }
+    advance(name)
+    return false
+}
+func load_local(index: int) {
+    emit(8751944,3) // mov rax,[rbp+disp32]
+    emit(4294967296-8*(index+1),4)
+}
+func store_local(index: int) {
+    emit(8751432,3) // mov [rbp+disp32],rax
+    emit(4294967296-8*(index+1),4)
+}
+func add_local(name: int, span_len: int, tag: int) {
+    mut index = local_count()
+    mut at = 200001+index*9
+    slot_write(at,name)
+    slot_write(at+3,span_len)
+    slot_write(at+6,tag)
+    native_byte_set(200000,index+1)
+}
+func assignment(n: int, param: int, psize: int, declare: bool) {
+    mut name = identifier(n)
+    mut span_len = cursor()-name
+    mut index = lookup(name,span_len)
+    if declare {
+        validate_name(name,span_len)
+        if index >= 0 || local_count() >= 32 || parameter_find(name,span_len) >= 0 { fail() }
+        index = local_count()
+    } else if index < 0 || slot_read(200001+index*9+6) >= 10 { fail() }
+    mut op = peek(n)
+    if !declare && (op == 43 || op == 45) {
+        if slot_read(200001+index*9+6) != 1 { fail() }
+        need(n,op)
+        if !immediately_equals(n) { fail() }
+        load_local(index)
+        emit(80,1)
+        expr(n,0,param,psize)
+        expect_type(1)
+        emit(89,1)
+        if op == 43 {
+            emit(13107528,3) // add rax,rcx
+            overflow()
+        } else {
+            emit(12659016,3) // sub rcx,rax
+            overflow()
+            emit(13142344,3) // mov rax,rcx
+        }
+    } else {
+        need(n,61)
+        expr(n,0,param,psize)
+        if !declare { expect_type(slot_read(200001+index*9+6)) }
+    }
+    store_local(index)
+    if declare { add_local(name,span_len,get_type()) }
+}
+
+func statement_call(n: int, param: int, psize: int, name: int, size: int) {
+    if size == 8 && spelling(name,size,1769107557,1852601454,0) {
+        diagnostic(n)
+        return
+    }
+    mut op = stream_lookup(name,size)
+    if op == 1 || op == 3 { fail() }
+    if op != 0 {
+        call_args(n,0,param,psize,stream_arity(op),0)
+        stream_emit_call(op)
+        return
+    }
+    mut fn_slot = function_find(name,size)
+    if fn_slot < 0 { fail() }
+    user_call(n,0,param,psize,fn_slot)
+}
+func int forward() {
+    emit(233,1)
+    mut edge = pc()
+    emit(0,4)
+    return edge
+}
+// Returns whether every fallthrough path executes a return. Scope counts
+// restore at each closing brace, so siblings can reuse frame slots.
+func begin_loop(nesting: int) {
+    slot_write(240000+nesting*3,0)
+}
+func finish_loop(nesting: int) {
+    mut edge = slot_read(240000+nesting*3)
+    while edge > 0 {
+        mut prev = slot_read(65545+edge)
+        put(edge,pc()-edge-4,4)
+        edge = prev
+    }
+}
+func jump_back(head: int) {
+    emit(233,1)
+    emit(4294967296+head-pc()-4,4)
+}
+func for_range(n: int, param: int, psize: int, nesting: int) {
+    mut name = identifier(n)
+    mut span_len = cursor()-name
+    validate_name(name,span_len)
+    mut index = local_count()
+    if index >= 31 || lookup(name,span_len) >= 0 || parameter_find(name,span_len) >= 0 { fail() }
+    put(0,28265,2)
+    word(n,2) // in
+    expr(n,0,param,psize)
+    expect_type(1)
+    store_local(index)
+    need(n,46)
+    mut p = cursor()
+    if p >= n || native_byte_get(p) != 46 { fail() }
+    advance(p+1)
+    expr(n,0,param,psize)
+    expect_type(1)
+    store_local(index+1)
+    // Iterator is readable but cannot be reassigned by source; reserve the
+    // second slot under an impossible zero-length name for the upper bound.
+    add_local(name,span_len,11)
+    add_local(0,0,11)
+    mut head = pc()
+    load_local(index)
+    emit(80,1)
+    load_local(index+1)
+    emit(89,1)
+    emit(12663112,3) // cmp rcx,rax
+    emit(15,1)
+    emit(141,1) // JGE leaves an empty/completed half-open range
+    mut edge = pc()
+    emit(0,4)
+    begin_loop(nesting)
+    block(n,param,psize,nesting+1,nesting)
+    // i < end <= MAX, so i+1 cannot overflow.
+    load_local(index)
+    emit(12616520,3) // add rax,imm8
+    emit(1,1)
+    store_local(index)
+    jump_back(head)
+    put(edge,pc()-edge-4,4)
+    finish_loop(nesting)
+    native_byte_set(200000,index)
+}
+func bool conditional(n: int, param: int, psize: int, nesting: int, loop_scope: int) {
+    if nesting >= 32 { fail() }
+    mut edge = compare_false(n,param,psize)
+    mut left = block(n,param,psize,nesting+1,loop_scope)
+    if peek(n) == 101 {
+        mut possible = identifier(n)
+        mut count = cursor()-possible
+        if count == 4 && spelling(possible,count,1702063205,0,0) {
+            mut done = forward()
+            put(edge,pc()-edge-4,4)
+            mut right = false
+            if peek(n) == 105 {
+                put(0,26217,2)
+                word(n,2)
+                right = conditional(n,param,psize,nesting+1,loop_scope)
+            } else { right = block(n,param,psize,nesting+1,loop_scope) }
+            put(done,pc()-done-4,4)
+            return left && right
+        }
+        advance(possible)
+    }
+    put(edge,pc()-edge-4,4)
+    return false
+}
+func bool block(n: int, param: int, psize: int, nesting: int, loop_scope: int) {
+    if nesting >= 32 { fail() }
+    mut saved = local_count()
+    mut closed = false
+    need(n,123)
+    while peek(n) != 125 {
+        mut name = identifier(n)
+        mut size = cursor()-name
+        if size == 3 && spelling(name,size,7632237,0,0) {
+            assignment(n,param,psize,true)
+        } else if size == 6 && spelling(name,size,1970562418,28274,0) {
+            if psize == 0 {
+                emit(184,1) // eax = SYS_exit
+                emit(60,4)
+                emit(65329,2) // xor edi,edi
+                emit(1295,2)
+            } else {
+                if psize != 2 { expr(n,0,param,psize); expect_type(psize) }
+                finish_helper()
+            }
+            closed = true
+        } else if size == 5 && spelling(name,size,1818847351,101,0) {
+            mut head = pc()
+            mut edge = compare_false(n,param,psize)
+            begin_loop(nesting)
+            block(n,param,psize,nesting+1,nesting)
+            jump_back(head)
+            put(edge,pc()-edge-4,4)
+            finish_loop(nesting)
+        } else if size == 4 && spelling(name,size,1886351212,0,0) {
+            mut head = pc()
+            begin_loop(nesting)
+            block(n,param,psize,nesting+1,nesting)
+            jump_back(head)
+            finish_loop(nesting)
+        } else if size == 3 && spelling(name,size,7499622,0,0) {
+            for_range(n,param,psize,nesting)
+        } else if size == 5 && spelling(name,size,1634038370,107,0) {
+            if loop_scope < 0 { fail() }
+            mut edge = forward()
+            mut chain = 240000+loop_scope*3
+            put(edge,slot_read(chain),4)
+            slot_write(chain,edge)
+        } else if size == 2 && spelling(name,size,26217,0,0) {
+            if conditional(n,param,psize,nesting,loop_scope) { closed = true }
+        } else if peek(n) == 40 {
+            statement_call(n,param,psize,name,size)
+        } else {
+            advance(name)
+            assignment(n,param,psize,false)
+        }
+        if peek(n) == 59 { need(n,59) }
+    }
+    need(n,125)
+    native_byte_set(200000,saved)
+    return closed
+}
+// Index complete headers before any function body is emitted. Unresolved
+// call sites carry a temporary link to the previous relocation for the target.
+func index_headers(n: int) {
+    loop {
+        take_needs(n)
+        put(0,1668183398,4)
+        word(n,4)
+        mut kind = identifier(n)
+        mut size = cursor()-kind
+        if size == 4 && spelling(kind,size,1852399981,0,0) { break }
+        mut mode = 2
+        mut name = kind
+        mut tag = numeric_kind(kind,size)
+        if tag > 0 {
+            mode = tag
+            name = identifier(n)
+        }
+        mut span_len = cursor()-name
+        validate_name(name,span_len)
+        if function_count() >= 96 || function_find(name,span_len) >= 0 { fail() }
+        mut argc = parameters(n)
+        function_add(name,span_len,0,argc,mode,type_mask())
+        need(n,123)
+        mut braces = 1
+        while braces > 0 {
+            mut c = peek(n)
+            if c < 0 { fail() }
+            if c == 34 {
+                quoted(n)
+            } else {
+                if c == 123 { braces += 1 }
+                if c == 125 { braces -= 1 }
+                advance(cursor()+1)
+            }
+        }
+    }
+    advance(0)
+}
+func apply_calls() {
+    for i in 0..function_count() {
+        mut at = 210001+i*21
+        mut dest = slot_read(at+6)
+        if dest < 176 { fail() }
+        mut edge = slot_read(at+15)
+        while edge > 0 {
+            mut next = slot_read(65545+edge)
+            mut delta = dest-edge-4
+            if delta < 0 { delta += 4294967296 }
+            put(edge,delta,4)
+            edge = next
+        }
+    }
+}
+func int identifier(n: int) {
+    if !letter(peek(n)) { fail() }
+    mut start = cursor()
+    mut end = start
+    while end < n && (letter(native_byte_get(end)) || digit(native_byte_get(end))) { end += 1 }
+    advance(end)
+    return start
+}
+
+// Checked Linux byte bank. No interpreter, external libc or system assembler is
+// required by generated guests. The per-process bank is a zero-filled RW PT_LOAD.
+func bool stream_spelling(start: int, span_len: int, a: int, b: int, c: int, d: int, e: int) {
+    put(0,a,4)
+    put(4,b,4)
+    put(8,c,4)
+    put(12,d,4)
+    put(16,e,4)
+    for i in 0..span_len {
+        if native_byte_get(start+i) != native_byte_get(65545+i) { return false }
+    }
+    return true
+}
+func int stream_lookup(start: int, span_len: int) {
+    if span_len == 15 && stream_spelling(start,span_len,1769234798,1650419062,1600484473,7628135,0) { return 1 }
+    if span_len == 15 && stream_spelling(start,span_len,1769234798,1650419062,1600484473,7628147,0) { return 2 }
+    if span_len == 11 && stream_spelling(start,span_len,1769234798,1918854518,6578533,0,0) { return 3 }
+    if span_len == 12 && stream_spelling(start,span_len,1769234798,2002740598,1702127986,0,0) { return 4 }
+    if span_len == 11 && stream_spelling(start,span_len,1769234798,1700750710,7629176,0,0) { return 6 }
+    return 0
+}
+func int stream_arity(op: int) {
+    if op == 1 || op == 6 { return 1 }
+    return 2
+}
+func stream_emit_call(op: int) {
+    if stream_arity(op) == 2 { emit(94,1) } // pop rsi
+    emit(95,1) // pop rdi
+    mut target = 0
+    if op == 1 { target = 232 }
+    if op == 2 { target = 251 }
+    if op == 3 { target = 314 }
+    if op == 4 { target = 337 }
+    if op == 5 { target = 345 }
+    if op == 6 { target = 393 }
+    if target == 0 { fail() }
+    emit(232,1)
+    emit(4294967296+target-pc()-4,4)
+}
+func stream_emit_entry() {
+    emit(4033868,3) // lea r15,[rip+disp32]; bank begins at RVA 0x40000.
+    emit(262144-pc()-4,4)
+}
+func stream_header(entry: int, size: int) {
+    put(0,1179403647,4)
+    put(4,65794,4)
+    put(8,0,8)
+    put(16,3,2)
+    put(18,62,2)
+    put(20,1,4)
+    put(24,entry,8)
+    put(32,64,8)
+    put(52,64,2)
+    put(54,56,2)
+    put(56,3,2)
+    // RX text. The byte bank is never mapped executable.
+    put(64,1,4)
+    put(68,5,4)
+    put(96,size,8)
+    put(104,size,8)
+    put(112,4096,8)
+    put(120,1685382481,4)
+    put(124,6,4)
+    put(168,16,8)
+    // Zero file bytes, RW only. Keep the RVA page-aligned and above all text.
+    put(176,1,4)
+    put(180,6,4)
+    put(184,262144,8)
+    put(192,262144,8)
+    put(208,0,8)
+    put(216,1048576,8)
+    put(224,4096,8)
+}
+func stream_emit_helpers() {
+    if pc() != 232 { fail() }
+    // stream_get:
+    emit(16744776,3) // cmp $0x100000,%rdi
+    emit(1048576,3)
+    emit(0,1)
+    emit(10912527,3) // jae b3 <bad>
+    emit(0,3)
+    emit(11931457,3) // movzbl (%r15,%rdi,1),%eax
+    emit(16132,2)
+    emit(195,1) // ret
+    // stream_set:
+    emit(16744776,3) // cmp $0x100000,%rdi
+    emit(1048576,3)
+    emit(0,1)
+    emit(9667343,3) // jae b3 <bad>
+    emit(0,3)
+    emit(16679240,3) // cmp $0xff,%rsi
+    emit(255,3)
+    emit(0,1)
+    emit(8816399,3) // ja b3 <bad>
+    emit(0,3)
+    emit(3442753,3) // mov %sil,(%r15,%rdi,1)
+    emit(63,1)
+    emit(49201,2) // xor %eax,%eax
+    emit(195,1) // ret
+    // range:
+    emit(16744776,3) // cmp $0x100000,%rdi
+    emit(1048576,3)
+    emit(0,1)
+    emit(30327,2) // ja b3 <bad>
+    emit(186,3) // mov $0x100000,%edx
+    emit(16,2)
+    emit(16394568,3) // sub %rdi,%rdx
+    emit(14039368,3) // cmp %rdx,%rsi
+    emit(26999,2) // ja b3 <bad>
+    emit(15894856,3) // mov %rsi,%rdx
+    emit(3444041,3) // lea (%r15,%rdi,1),%rsi
+    emit(63,1)
+    emit(195,1) // ret
+    // stream_read:
+    emit(16768488,3) // call 34 <range>
+    emit(65535,2)
+    emit(65329,2) // xor %edi,%edi
+    // again_read:
+    emit(49201,2) // xor %eax,%eax
+    emit(1295,2) // syscall
+    emit(16286536,3) // cmp $0xfffffffffffffffc,%rax
+    emit(252,1)
+    emit(63092,2) // je 59 <again_read>
+    emit(12617032,3) // test %rax,%rax
+    emit(19320,2) // js b3 <bad>
+    emit(195,1) // ret
+    // stream_write:
+    emit(112705,3) // mov $0x1,%r8d
+    emit(0,3)
+    emit(1771,2) // jmp 77 <write_both>
+    // stream_err:
+    emit(178241,3) // mov $0x2,%r8d
+    emit(0,3)
+    // write_both:
+    emit(16759016,3) // call 34 <range>
+    emit(65535,2)
+    emit(13076804,3) // mov %r8d,%edi
+    // write_more:
+    emit(13796680,3) // test %rdx,%rdx
+    emit(6772,2) // je 9e <write_done>
+    emit(440,3) // mov $0x1,%eax
+    emit(0,2)
+    emit(1295,2) // syscall
+    emit(16286536,3) // cmp $0xfffffffffffffffc,%rax
+    emit(252,1)
+    emit(61044,2) // je 7f <write_more>
+    emit(12617032,3) // test %rax,%rax
+    emit(7550,2) // jle b3 <bad>
+    emit(12976456,3) // add %rax,%rsi
+    emit(12724552,3) // sub %rax,%rdx
+    emit(57835,2) // jmp 7f <write_more>
+    // write_done:
+    emit(49201,2) // xor %eax,%eax
+    emit(195,1) // ret
+    // stream_exit:
+    emit(16744776,3) // cmp $0xff,%rdi
+    emit(255,3)
+    emit(0,1)
+    emit(2423,2) // ja b3 <bad>
+    emit(15544,3) // mov $0x3c,%eax
+    emit(0,2)
+    emit(1295,2) // syscall
+    emit(2831,2) // ud2
+    // bad:
+    emit(3509576,3) // lea 0x1f(%rip),%rsi # d9 <message>
+    emit(31,3)
+    emit(0,1)
+    emit(703,3) // mov $0x2,%edi
+    emit(0,2)
+    emit(6842,3) // mov $0x1a,%edx
+    emit(0,2)
+    emit(440,3) // mov $0x1,%eax
+    emit(0,2)
+    emit(1295,2) // syscall
+    emit(703,3) // mov $0x2,%edi
+    emit(0,2)
+    emit(15544,3) // mov $0x3c,%eax
+    emit(0,2)
+    emit(1295,2) // syscall
+    emit(2831,2) // ud2
+    emit(7239026,3) // stream diagnostic bytes
+    emit(7170420,3) // stream diagnostic bytes
+    emit(6513509,3) // stream diagnostic bytes
+    emit(6430778,3) // stream diagnostic bytes
+    emit(6648953,3) // stream diagnostic bytes
+    emit(3098912,3) // stream diagnostic bytes
+    emit(6627407,3) // stream diagnostic bytes
+    emit(7303794,3) // stream diagnostic bytes
+    emit(2674,2) // stream diagnostic bytes
+    if pc() != 475 { fail() }
+}
+
+func int quoted(n: int) {
+    need(n,34)
+    mut begin = cursor()
+    mut pos = begin
+    while pos < n {
+        mut c = native_byte_get(pos)
+        if c == 34 {
+            advance(pos+1)
+            return begin
+        }
+        if c < 32 || c > 126 || c == 92 || pos-begin >= 256 { fail() }
+        pos += 1
+    }
+    fail()
+    return 0
+}
+func diagnostic(n: int) {
+    need(n,40)
+    mut start = quoted(n)
+    mut size = cursor()-start-1
+    need(n,41)
+    // Inline the diagnostic as unreachable text and pass its address to the
+    // checked write loop with a fixed stderr descriptor. No format escapes.
+    mut edge = forward()
+    mut data = pc()
+    for i in 0..size { emit(native_byte_get(start+i),1) }
+    emit(10,1)
+    put(edge,pc()-edge-4,4)
+    emit(3509576,3) // lea rsi,[rip+signed disp32]
+    emit(4294967296+data-pc()-4,4)
+    emit(186,1) // mov edx,size+1
+    emit(size+1,4)
+    emit(191,1) // mov edi,2
+    emit(2,4)
+    emit(232,1) // call common write loop at text RVA 359
+    emit(4294967296+359-pc()-4,4)
+}
+
+func take_needs(n: int) {
+    if peek(n) != 35 { return }
+    need(n,35)
+    need(n,91)
+    put(0,1684366702,4)
+    put(4,115,1)
+    word(n,5)
+    need(n,40)
+    put(0,28521,2)
+    word(n,2)
+    need(n,44)
+    put(0,29542,2)
+    word(n,2)
+    need(n,44)
+    put(0,1668248176,4)
+    put(4,7566181,3)
+    word(n,7)
+    need(n,41)
+    need(n,93)
+}
+
+#[needs(io, fs, process)]
+func main() {
+    mut n = 0
+    while n < 65537 {
+        mut count = native_read(n,65537-n)
+        if count == 0 { break }
+        n += count
+    }
+    if n > 65536 { fail() }
+    native_byte_set(65540,232)
+    stream_emit_helpers()
+    index_headers(n)
+    loop {
+        take_needs(n)
+        put(0,1668183398,4)
+        word(n,4)
+        mut kind = identifier(n)
+        mut ksize = cursor()-kind
+        if ksize == 4 && spelling(kind,ksize,1852399981,0,0) {
+            break
+        }
+        mut mode = 2
+        mut label = kind
+        mut tag = numeric_kind(kind,ksize)
+        if tag > 0 {
+            mode = tag
+            label = identifier(n)
+        }
+        mut lsize = cursor()-label
+        validate_name(label,lsize)
+        mut at = function_find(label,lsize)
+        if at < 0 { fail() }
+        parameters(n)
+        native_byte_set(200000,0)
+        slot_write(at+6,pc())
+        emit(13565769,3) // dec r14 (bounded guest call depth)
+        emit(117,1) // JNZ skips a 12-byte exit(2) stub.
+        emit(12,1)
+        exit_error()
+        emit(85,1) // push rbp
+        emit(15042888,3) // mov rbp,rsp
+        emit(15499592,3) // sub rsp,256
+        emit(256,4)
+        mut returns = block(n,0,mode,0,-1)
+        if mode != 2 && !returns { fail() }
+        if mode == 2 && !returns { finish_helper() }
+    }
+    mut entry = pc()
+    need(n,40)
+    need(n,41)
+    stream_emit_entry()
+    emit(48705,2) // mov r14d,imm32
+    emit(256,4)
+    emit(606374732,4) // mov r12,[rsp]
+    emit(13434697,3) // dec r12 (exclude argv[0])
+    emit(85,1) // push rbp
+    emit(15042888,3) // mov rbp,rsp
+    emit(15499592,3) // sub rsp,256
+    emit(256,4)
+    native_byte_set(200000,0)
+    native_byte_set(220000,0)
+    block(n,0,0,0,-1)
+    if peek(n) != -1 { fail() }
+    emit(184,1) // Return from main without native_exit: exit zero.
+    emit(60,4)
+    emit(65329,2)
+    emit(1295,2)
+    apply_calls()
+    mut size = pc()
+    stream_header(entry,size)
+    native_write(65545,size)
+}

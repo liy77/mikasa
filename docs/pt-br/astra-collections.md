@@ -103,3 +103,7 @@ last.push(6)
   **64 MiB** inclui tanto pais quanto filhos. Mais de dois níveis,
   referências para um filho e métodos que mutam um filho no lugar não
   fazem parte deste subconjunto.
+
+## VM comum: percorrer um vetor
+
+`for valor in [2, 3] { println(valor) }` funciona tanto no fonte quanto no `.ast` comum independente. O Astra avalia a expressão do vetor uma vez e copia seus elementos antes da primeira iteração: acrescentar itens ao vetor original não prolonga o laço. A cópia é rasa (coleções internas não são duplicadas). Use um nome ou `_` na variável do laço. Esse suporte não se estende automaticamente aos perfis de ownership verificado, JIT ou AOT nativo.

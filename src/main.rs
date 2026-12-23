@@ -333,6 +333,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .help("Verify and package source for 'mikasa vm run --owned'"))
                 .arg(Arg::new("target").long("target").requires("native")
                     .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS)))
+                .arg(Arg::new("max-bytes").long("max-bytes").requires("native").value_name("BYTES")
+                    .value_parser(clap::value_parser!(u64).range(1..))
+                    .help("Refuse to write a native executable larger than this many bytes"))
                 .arg(Arg::new("locked").long("locked").requires("native")
                     .action(clap::ArgAction::SetTrue)
                     .help("Require unchanged inputs from the native source lock"))
@@ -777,12 +780,13 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
                 root: project.root(),
                 path: lockfile.as_deref(),
             });
-        match astra_vm::native_cli::build_with_config(
+        match astra_vm::native_cli::build_with_size_limit(
             &input,
             explicit_output.as_deref(),
             target,
             configured.and_then(|cfg| cfg.output_dir.as_deref()),
             lock,
+            args.get_one::<u64>("max-bytes").copied(),
         ) {
             Ok(out) => {
                 println!("compiled: {}", out.display());

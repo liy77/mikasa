@@ -516,13 +516,14 @@ Arguments:
   [FILE]
 
 Options:
-      --native           Emit a standalone native executable instead of .ast bytecode
-      --owned            Verify and package source for 'mikasa vm run --owned'
-      --target <target>  [possible values: linux-x86_64, windows-x86_64]
-      --locked           Require unchanged inputs from the native source lock
-      --lockfile <FILE>  Override the default astra.<target>.lock path
+      --native             Emit a standalone native executable instead of .ast bytecode
+      --owned              Verify and package source for 'mikasa vm run --owned'
+      --target <target>    [possible values: linux-x86_64, windows-x86_64]
+      --max-bytes <BYTES>  Refuse to write a native executable larger than this many bytes
+      --locked             Require unchanged inputs from the native source lock
+      --lockfile <FILE>    Override the default astra.<target>.lock path
   -o, --output <FILE>
-  -h, --help             Print help
+  -h, --help               Print help
 ```
 
 ## mikasa vm lock
@@ -686,13 +687,14 @@ Arguments:
   [FILE]  Source file (defaults to the configured entry or main.mika)
 
 Options:
-  -o, --output <OUTPUT>  Output file (default: same name with the matching extension)
-      --native           Emit a native executable instead of .ast bytecode
-      --owned            Verify and package source for 'astra run --owned'
-      --target <TARGET>  Native target (defaults to configuration or host) [possible values: linux-x86_64, windows-x86_64]
-      --locked           Require unchanged inputs from the target's native source lock
-      --lockfile <FILE>  Override the default astra.<target>.lock path
-  -h, --help             Print help
+  -o, --output <OUTPUT>    Output file (default: same name with the matching extension)
+      --native             Emit a native executable instead of .ast bytecode
+      --owned              Verify and package source for 'astra run --owned'
+      --target <TARGET>    Native target (defaults to configuration or host) [possible values: linux-x86_64, windows-x86_64]
+      --max-bytes <BYTES>  Refuse to write a native executable larger than this many bytes
+      --locked             Require unchanged inputs from the target's native source lock
+      --lockfile <FILE>    Override the default astra.<target>.lock path
+  -h, --help               Print help
 
 Examples:
   astra build main.mika -o main.ast
@@ -740,11 +742,12 @@ Arguments:
   [FILE]  Source file (defaults to the configured entry or main.mika)
 
 Options:
-  -o, --output <OUTPUT>  Output executable path
-      --target <TARGET>  Native target (defaults to configuration or host) [possible values: linux-x86_64, windows-x86_64]
-      --locked           Require unchanged inputs from the target's native source lock
-      --lockfile <FILE>  Override the default astra.<target>.lock path
-  -h, --help             Print help
+  -o, --output <OUTPUT>    Output executable path
+      --target <TARGET>    Native target (defaults to configuration or host) [possible values: linux-x86_64, windows-x86_64]
+      --max-bytes <BYTES>  Refuse to write a native executable larger than this many bytes
+      --locked             Require unchanged inputs from the target's native source lock
+      --lockfile <FILE>    Override the default astra.<target>.lock path
+  -h, --help               Print help
 ```
 
 ## astra jit

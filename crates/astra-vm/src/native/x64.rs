@@ -60,6 +60,8 @@ pub(super) struct Code {
     bytes: Vec<u8>,
     labels: Vec<Option<usize>>,
     fixups: Vec<(usize, Label)>,
+    // (rel32 fixup index, instruction start, short opcode), in emission order.
+    branches: Vec<(usize, usize, u8)>,
     // Intern equal literal strings to save image space. The vec (not hash
     // iteration) controls output order.
     literals: Vec<(Label, String)>,
@@ -99,11 +101,14 @@ impl Code {
     }
 
     pub fn jump(&mut self, label: Label) {
+        self.branches.push((self.fixups.len(), self.len(), 0xeb));
         self.emit(&[0xe9]);
         self.relative(label);
     }
 
     pub fn branch(&mut self, cond: Cond, label: Label) {
+        self.branches
+            .push((self.fixups.len(), self.len(), 0x70 + cond as u8));
         self.emit(&[0x0f, 0x80 + cond as u8]);
         self.relative(label);
     }
@@ -201,6 +206,65 @@ impl Code {
             self.emit(&len.to_le_bytes());
             self.emit(value.as_bytes());
         }
+        Ok(())
+    }
+
+    /// Shrink only explicitly emitted jumps. Never decode instructions or scan
+    /// literal bytes. Decide against the original layout in one pass: removing
+    /// bytes between an instruction and its target can only bring them closer.
+    /// Container-specific BSS/import positions are assigned *after* this pass.
+    pub fn compact_branches(&mut self) -> Result<(), String> {
+        let mut cuts = Vec::new();
+        let mut removed = 0;
+        let mut short = Vec::new();
+        for (idx, start, op) in self.branches.drain(..) {
+            let (at, label) = self.fixups[idx];
+            let Some(target) = self.labels[label.0] else {
+                continue;
+            };
+            let end = at + 4;
+            let disp = if target >= end {
+                target as i128 - end as i128
+            } else {
+                target as i128 - (start + 2) as i128
+            };
+            if i8::try_from(disp).is_ok() {
+                removed += end - start - 2;
+                cuts.push((end, removed));
+                short.push((idx, start, end, op, target));
+            }
+        }
+        if short.is_empty() {
+            return Ok(());
+        }
+        let map = |old: usize| {
+            let i = cuts.partition_point(|&(end, _)| end <= old);
+            old - if i == 0 { 0 } else { cuts[i - 1].1 }
+        };
+        let mut out = Vec::with_capacity(self.len() - removed);
+        let mut from = 0;
+        for &(_, start, end, op, target) in &short {
+            out.extend_from_slice(&self.bytes[from..start]);
+            let disp = i8::try_from(map(target) as i128 - (out.len() + 2) as i128)
+                .map_err(|_| "internal: compact branch out of range")?;
+            out.extend_from_slice(&[op, disp as u8]);
+            from = end;
+        }
+        out.extend_from_slice(&self.bytes[from..]);
+        self.bytes = out;
+        for pos in self.labels.iter_mut().flatten() {
+            *pos = map(*pos);
+        }
+        let mut idx = 0;
+        let mut replaced = short.iter().peekable();
+        self.fixups.retain_mut(|(at, _)| {
+            let keep = replaced.next_if(|b| b.0 == idx).is_none();
+            if keep {
+                *at = map(*at);
+            }
+            idx += 1;
+            keep
+        });
         Ok(())
     }
 
@@ -350,5 +414,76 @@ impl Code {
             self.emit(&[0x41, 0x5e, 0x41, 0x5d, 0x41, 0x5c, 0x5b]);
         }
         self.bytes.push(0xc3);
+    }
+}
+
+#[cfg(test)]
+mod compact_tests {
+    use super::*;
+
+    #[test]
+    fn signed_byte_boundaries_in_both_directions() {
+        for conditional in [false, true] {
+            for backwards in [false, true] {
+                for gap in [0, 126, 127, 128] {
+                    let mut c = Code::default();
+                    let dest = c.label();
+                    if backwards {
+                        c.bind(dest);
+                        c.emit(&vec![0x90; gap]);
+                    }
+                    let start = c.len();
+                    if conditional {
+                        c.branch(Cond::Overflow, dest);
+                    } else {
+                        c.jump(dest);
+                    }
+                    if !backwards {
+                        c.emit(&vec![0x90; gap]);
+                        c.bind(dest);
+                    }
+                    c.compact_branches().unwrap();
+                    let out = c.link().unwrap();
+                    let disp = if backwards {
+                        -(gap as i32) - 2
+                    } else {
+                        gap as i32
+                    };
+                    if let Ok(byte) = i8::try_from(disp) {
+                        assert_eq!(
+                            &out[start..start + 2],
+                            &[if conditional { 0x70 } else { 0xeb }, byte as u8]
+                        );
+                    } else {
+                        let len = if conditional { 6 } else { 5 };
+                        let n = i32::from_le_bytes(
+                            out[start + len - 4..start + len].try_into().unwrap(),
+                        );
+                        assert_eq!(
+                            start as i32 + len as i32 + n,
+                            if backwards { 0 } else { out.len() as i32 }
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn remaps_calls_across_cuts_but_not_opcodes_inside_data() {
+        let mut c = Code::default();
+        let end = c.label();
+        let footer = c.label();
+        c.call(footer);
+        c.jump(end);
+        c.branch(Cond::Equal, end);
+        c.emit(&[0xe9, 0x0f, 0x84]);
+        c.bind(end);
+        c.compact_branches().unwrap();
+        c.bind_at(footer, 4096);
+        let out = c.link().unwrap();
+        assert_eq!(out[0], 0xe8);
+        assert_eq!(i32::from_le_bytes(out[1..5].try_into().unwrap()), 4096 - 5);
+        assert_eq!(&out[5..], &[0xeb, 5, 0x74, 3, 0xe9, 0x0f, 0x84]);
     }
 }

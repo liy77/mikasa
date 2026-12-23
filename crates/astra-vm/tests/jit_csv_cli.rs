@@ -43,8 +43,7 @@ impl Project {
 
 impl Drop for Project {
     fn drop(&mut self) {
-        let _ = fs::remove_file(self.0.join("main.mika"));
-        let _ = fs::remove_dir(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -56,14 +55,21 @@ fn stdout(output: &Output) -> String {
 }
 
 #[test]
-fn materialized_rows_cells_and_stringify_match_vm() {
+fn materialized_rows_cells_and_stringify_match_vm_jit_and_aot() {
     let project = Project::with(SOURCE);
     let gold = GOLDEN.replace("\r\n", "\n");
     assert_eq!(stdout(&project.run("run", &[])), gold);
     let jit = project.run("jit", &["--repeat", "2", "--timings"]);
     assert_eq!(stdout(&jit), gold.repeat(2));
     assert!(String::from_utf8_lossy(&jit.stderr).contains("astra jit: compile_us="));
-    assert!(!project.run("native", &[]).status.success());
+    let built = project.run("native", &["-o", "native-csv.exe"]);
+    assert!(built.status.success(), "{built:?}");
+    let native = Command::new(project.0.join("native-csv.exe"))
+        .current_dir(&project.0)
+        .env("PATH", project.0.join("no-tools"))
+        .output()
+        .unwrap();
+    assert_eq!(stdout(&native), gold);
 }
 
 #[test]

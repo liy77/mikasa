@@ -2116,6 +2116,27 @@ impl Interpreter {
         self.run_block_in(block, &scope)
     }
 
+    fn for_values(
+        &mut self,
+        values: impl IntoIterator<Item = Value>,
+        var: Option<&String>,
+        body: &Block,
+        env: &Rc<RefCell<Env>>,
+    ) -> Result<Outcome, RuntimeError> {
+        for value in values {
+            let scope = Env::child(env);
+            if let Some(name) = var {
+                scope.borrow_mut().define(name.clone(), value);
+            }
+            match self.run_block_in(body, &scope)? {
+                Outcome::Break => break,
+                Outcome::Return(value) => return Ok(Outcome::Return(value)),
+                Outcome::Continue | Outcome::Normal(_) => {}
+            }
+        }
+        Ok(Outcome::Normal(Value::Unit))
+    }
+
     /// Like `run_block`, but without creating an extra child scope (the caller
     /// already created one — used by `for`, which injects the loop variable).
     ///
@@ -2356,49 +2377,43 @@ impl Interpreter {
                         ))
                     }
                 };
-                let (start, end, inclusive) = match &iter.kind {
-                    ExprKind::Range {
-                        start,
-                        end,
-                        inclusive,
-                    } => {
-                        let s = self.eval_expr(start, env)?;
-                        let e = self.eval_expr(end, env)?;
-                        match (s, e) {
-                            (Value::Int(s), Value::Int(e)) => (s, e, *inclusive),
-                            _ => {
-                                return Err(RuntimeError::new(
-                                    "`for` only iterates int ranges in the MVP",
-                                    *span,
-                                ))
-                            }
-                        }
-                    }
-                    _ => {
+                if let ExprKind::Range {
+                    start,
+                    end,
+                    inclusive,
+                } = &iter.kind
+                {
+                    let start = self.eval_expr(start, env)?;
+                    let end = self.eval_expr(end, env)?;
+                    let (Value::Int(start), Value::Int(end)) = (start, end) else {
                         return Err(RuntimeError::new(
-                            "`for` only iterates ranges in the MVP",
+                            "integer endpoints required in a for range",
+                            *span,
+                        ));
+                    };
+                    if *inclusive {
+                        self.for_values((start..=end).map(Value::Int), var, body, env)
+                    } else {
+                        self.for_values((start..end).map(Value::Int), var, body, env)
+                    }
+                } else {
+                    match self.eval_expr(iter, env)? {
+                        Value::Vec(items) => {
+                            // Freeze element order before running user code. A body can
+                            // mutate the source without extending the loop or re-borrowing
+                            // a live RefCell guard. Composite elements keep their identity.
+                            let snapshot = items.borrow().clone();
+                            self.for_values(snapshot, var, body, env)
+                        }
+                        value => Err(RuntimeError::new(
+                            format!(
+                                "for expects a vector or integer range, got {}",
+                                value.type_name()
+                            ),
                             iter.span,
-                        ))
-                    }
-                };
-                let mut i = start;
-                // Do not compute end+1: an inclusive range may end at MAX.
-                while i < end || (inclusive && i == end) {
-                    let scope = Env::child(env);
-                    if let Some(name) = var {
-                        scope.borrow_mut().define(name.clone(), Value::Int(i));
-                    }
-                    match self.run_block_in(body, &scope)? {
-                        Outcome::Break => break,
-                        Outcome::Return(v) => return Ok(Outcome::Return(v)),
-                        _ => {}
-                    }
-                    match i.checked_add(1) {
-                        Some(n) => i = n,
-                        None => break,
+                        )),
                     }
                 }
-                Ok(Outcome::Normal(Value::Unit))
             }
             Stmt::BlockStmt(b) => self.run_block(b, env),
             // `unsafe { ... }` — no special semantics in the interpreter.

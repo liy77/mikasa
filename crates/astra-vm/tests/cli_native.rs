@@ -117,6 +117,37 @@ fn cross_compiles_pe_with_no_external_tool() {
 }
 
 #[test]
+fn size_budget_is_exact_and_does_not_create_or_overwrite_outputs() {
+    let dir = Scratch::new();
+    let input = dir.put("budget.mika", "func main() { println(42) }");
+    let output = input.with_extension("native");
+    success(&dir.astra("build", &input, &["--max-bytes", "999999"]));
+    let bytes = fs::read(&output).unwrap();
+    assert!(bytes.len() < 1_000_000);
+    fs::remove_file(&output).unwrap();
+    let too_small = (bytes.len() - 1).to_string();
+    let rejected = dir.astra("build", &input, &["--max-bytes", &too_small]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("no output written"));
+    assert!(!output.exists());
+    let exact = bytes.len().to_string();
+    success(&dir.astra("build", &input, &["--max-bytes", &exact]));
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+
+    let windows = input.with_extension("exe");
+    fs::write(&windows, "keep this file").unwrap();
+    let rejected_pe = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("native")
+        .arg(&input)
+        .args(["--target", "windows-x86_64", "--max-bytes", "1"])
+        .output()
+        .unwrap();
+    assert!(!rejected_pe.status.success());
+    assert!(String::from_utf8_lossy(&rejected_pe.stderr).contains("1-byte limit"));
+    assert_eq!(fs::read_to_string(windows).unwrap(), "keep this file");
+}
+
+#[test]
 fn renamed_bytecode_is_not_treated_as_native_source() {
     let dir = Scratch::new();
     let input = dir.put("legacy.mika", "func main() { println(\"hello\") }");

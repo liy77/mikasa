@@ -274,6 +274,9 @@ enum Cmd {
         /// Native target (defaults to configuration or host).
         #[arg(long, requires = "native", value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
+        /// Refuse to write a native executable larger than this many bytes.
+        #[arg(long, requires = "native", value_name = "BYTES", value_parser = clap::value_parser!(u64).range(1..))]
+        max_bytes: Option<u64>,
         #[command(flatten)]
         lock: LockedBuild,
     },
@@ -288,6 +291,9 @@ enum Cmd {
         /// Native target (defaults to configuration or host).
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(native_cli::TARGETS))]
         target: Option<String>,
+        /// Refuse to write a native executable larger than this many bytes.
+        #[arg(long, value_name = "BYTES", value_parser = clap::value_parser!(u64).range(1..))]
+        max_bytes: Option<u64>,
         #[command(flatten)]
         lock: LockedBuild,
     },
@@ -729,6 +735,7 @@ fn main() -> ExitCode {
             output,
             native: true,
             target,
+            max_bytes,
             lock,
             ..
         }
@@ -736,10 +743,11 @@ fn main() -> ExitCode {
             file,
             output,
             target,
+            max_bytes,
             lock,
         } => with_project(file, |p| {
             report_native(
-                native_cli::build_with_config(
+                native_cli::build_with_size_limit(
                     &p.file,
                     output.as_deref(),
                     p.native_target(target.as_deref()),
@@ -747,6 +755,7 @@ fn main() -> ExitCode {
                         .as_ref()
                         .and_then(|config| config.output_dir.as_deref()),
                     lock.options(&p),
+                    max_bytes,
                 )
                 .map(|out| terminal::success(format_args!("compiled: {}", out.display()))),
             )
