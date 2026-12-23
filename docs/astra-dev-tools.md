@@ -1,41 +1,37 @@
-# Edição, testes e avaliação antecipada no Astra
+# Editing, testing, and build-time evaluation in Astra
 
-## Checagem contínua
+[Portuguese edition](pt-br/astra-dev-tools.md)
+
+<a id="checagem-contínua"></a>
+
+## Continuous checking
 
 ```sh
 astra watch examples/mikasa/capabilities/main.mika
 astra watch examples/mikasa/capabilities/main.mika --once --target linux-x86_64
 ```
 
-`watch` faz checagem no subconjunto nativo. Mantém a sessão em memória e
-reaproveita resultados de funções inalteradas quando as entradas relevantes
-continuam iguais. Mudanças nas assinaturas ou na resolução de imports podem
-invalidar mais funções. Não grava um executável e não persiste o cache entre
-processos. O backend ainda pode revalidar ou regenerar código internamente;
-não é link incremental. Use `--once` para uma checagem que termina com código
-de status de sucesso/erro e `--interval-ms` para ajustar a frequência do
-monitoramento.
+`watch` checks the native subset. It keeps the session in memory and reuses results for unchanged functions when relevant inputs stay the same. Signature or import-resolution changes can invalidate more functions. It writes no executable or cross-process cache. The backend may still revalidate or regenerate code internally; this is not incremental linking. Use --once for a single check with a success/error exit status and --interval-ms to adjust the polling interval.
 
-## Builds reproduzíveis em CI
+<a id="builds-reproduzíveis-em-ci"></a>
 
-Para conferir a integridade dos fontes e reproduzir executáveis do AOT em CI,
-use [`astra lock` e `astra native --locked`](astra-native-lock.md).
+## Reproducible CI builds
 
-## Arquivos e relógio de teste
+To verify source integrity and reproduce AOT executables in CI, use [astra lock and astra native --locked](astra-native-lock.md).
+
+<a id="arquivos-e-relógio-de-teste"></a>
+
+## Test files and clock
 
 ```sh
 astra test examples/mikasa/dev-tools/services.mika --time-ms 1700000000000 --file input.txt=examples/mikasa/dev-tools/input.txt
 ```
 
-O programa roda na VM com arquivos virtuais e um relógio por execução.
-`--file` lê explicitamente a fixture local nomeada e a copia para o caminho
-virtual. Um arquivo inexistente no ambiente virtual não cai no disco real;
-alterações são descartadas ao final. `sleep_ms` avança o relógio virtual sem
-pausar a execução do host. O modo não carrega Rust/Cargo/Wasm nem delega ao
-MocidaUI. Isso não é uma sandbox geral: não use `astra test` como isolamento
-para programas de origem desconhecida.
+Each VM test run gets virtual files and a clock. --file explicitly reads the named local fixture and copies it to the virtual path. Missing virtual files do not fall back to real disk, and changes are discarded afterward. sleep_ms advances virtual time without pausing the host. This mode neither loads Rust/Cargo/Wasm nor delegates to MocidaUI. It is not a general sandbox: do not use astra test to isolate untrusted programs.
 
-## Expressões computadas no build
+<a id="expressões-computadas-no-build"></a>
+
+## Build-time expressions
 
 ```mika
 func int answer() {
@@ -43,25 +39,17 @@ func int answer() {
 }
 ```
 
-O compilador avalia expressões escalares puras e limitadas, depois de
-selecionar `#[config]` e antes de verificar `#[needs]`. É o mesmo
-avaliador usado pela VM, emissão nativa e transpiler para Rust. Não
-executa funções do usuário, não lê arquivos e não chama Cargo. Operações
-inválidas ou que ultrapassem os limites produzem erro no build, não durante
-a execução. É uma versão inicial, não metaprogramação cheia nem um
-interpretador geral executado pelo compilador.
+The compiler evaluates bounded, pure scalar expressions after selecting #[config] and before checking #[needs]. The VM, native emitter, and Rust transpiler share this evaluator. It does not execute user functions, read files, or invoke Cargo. Invalid or over-limit operations fail at build time rather than runtime. This initial implementation is neither full metaprogramming nor a general compiler-time interpreter.
 
-O subconjunto inclui `i64`, booleanos e strings UTF-8 simples, operações
-aritméticas verificadas, comparações e condicionais. O limite é de 4 KiB,
-128 tokens e 32 níveis de aninhamento por expressão. A substituição
-preserva as quebras de linha e, quando o valor cabe no espaço disponível,
-também os deslocamentos em bytes das partes seguintes do fonte.
+The subset includes i64, booleans, simple UTF-8 strings, checked arithmetic, comparisons, and conditionals. Each expression is limited to 4 KiB, 128 tokens, and 32 nesting levels. Substitution preserves line breaks and, when the value fits the available space, subsequent source byte offsets.
 
-## Testar uma propriedade inteira no executável nativo
+<a id="testar-uma-propriedade-inteira-no-executável-nativo"></a>
 
-Declare um predicado, por exemplo `func bool property(n: int)`, em um arquivo
-independente. O Astra compila uma vez para a máquina atual e executa o predicado
-para cada inteiro do intervalo, sem VM, linker ou ferramenta externa de testes.
+## Check a bounded integer property in native code
+
+Write a standalone file with a predicate such as `func bool property(n: int)`.
+Astra builds one executable for the host and runs the predicate on every integer
+in the selected interval; no VM, linker or external test runner is used.
 
 ```sh
 astra property examples/mikasa/property/bounded.mika --radius 512
@@ -69,28 +57,28 @@ astra property examples/mikasa/property/bounded.mika --radius 512
 astra property examples/mikasa/property/bounded.mika --case -3
 ```
 
-A ordem é 0, −1, +1, −2, +2, … . O primeiro resultado falso é um
-contraexemplo de menor valor absoluto; no empate, sai o negativo. O raio
-padrão é 128 e o máximo é 65535. Passar cobre **apenas esse intervalo**,
-não todos os inteiros nem todos os estados. Use `--case` ou `--radius`,
-não ambos; a reprodução usa o mesmo compilador e o mesmo arquivo.
+Cases run in the order 0, −1, +1, −2, +2, …, so the first false result
+is a smallest-magnitude counterexample; ties choose the negative value.
+The default radius is 128, maximum 65535. A passing result covers **only**
+this finite interval, not all integers or possible program states. Replay
+uses the same compiler and file; `--case` and `--radius` are alternatives.
 
-Aceita funções escalares em fontes confiáveis, no Linux ou Windows x86-64,
-sem `main`, imports ou instruções soltas. O predicado pode chamar funções
-locais, mas precisa satisfazer `#[needs()]`. Saída 0: todos passaram; 1:
-o predicado retornou falso; 2: sem veredito (por exemplo, erro de compilação,
-falha nativa ou tempo esgotado). O processo nativo tem limite padrão de
-5000 ms, ajustável com `--timeout-ms` (1–60000). Não é uma sandbox.
+Only trusted, standalone scalar functions on Linux/Windows x86-64 are supported.
+The input has no `main`, imports, or top-level statements. The checked predicate
+may call local helpers but must satisfy `#[needs()]`. Exit 0 means all cases
+passed; 1 means the predicate returned false; 2 means no verdict (including a
+compile error, native trap or timeout). The default child timeout is 5000 ms;
+use `--timeout-ms` (1–60000) to adjust it. This is not a sandbox.
 
-Os [testes de propriedades do Blood](https://blood-lang.org/)
-procuram contraexemplos reproduzíveis. O Astra percorre um intervalo inteiro
-limitado: não implementa geradores aleatórios nem redução de casos arbitrários.
+[Blood's property testing](https://blood-lang.org/) searches for
+reproducible counterexamples. This Astra command instead exhausts a bounded
+integer interval; it does not implement random generators or general shrinking.
 
-Para testar uma relação entre dois inteiros, declare o predicado com dois
-parâmetros `int`. Por exemplo, `func bool property(x: int, y: int) {
-return x + y == y + x }` com `--radius 2` testa os 25 pares ordenados de
-`[-2,2] × [-2,2]`. O teste começa na origem e percorre bordas de quadrados
-cada vez maiores. A primeira falha minimiza `max(abs(x), abs(y))` entre os
-pares testados. Reproduza com `--case=-2,1`; a primeira coordenada corresponde
-ao primeiro parâmetro. A enumeração aceita raio até 180 (130.321 pares);
-no replay, cada coordenada pode ir de −65.535 a 65.535.
+For an invariant relating two signed integers, give the predicate two
+`int` parameters. For example, `func bool property(x: int, y: int) {
+return x + y == y + x }` with `--radius 2` checks all 25 ordered pairs in
+`[-2,2] × [-2,2]`. It visits the origin, then successive square borders,
+so the first failure minimizes `max(abs(x), abs(y))` among the tested
+pairs. Replay a failing pair with `--case=-2,1`; the first coordinate
+is the first parameter. Two-input enumeration caps the radius at 180
+(130,321 pairs); replay permits either coordinate up to ±65,535.

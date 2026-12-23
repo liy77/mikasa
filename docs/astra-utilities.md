@@ -1,11 +1,12 @@
-# Bibliotecas de utilitários do Astra
+# Astra utility libraries
 
-## Comandos do executável
+[Portuguese edition](pt-br/astra-utilities.md)
 
-Além das bibliotecas abaixo, `astra jq`, `astra fd` e `astra du` são
-comandos compilados no executável do Astra. Não executam a VM, um shell
-ou as ferramentas externas de mesmo nome. Para o subconjunto de filtros,
-limites e códigos de retorno, veja [`astra jq`](astra-jq.md).
+<a id="comandos-do-executável"></a>
+
+## Executable commands
+
+In addition to the libraries below, `astra jq`, `astra fd` and `astra du` are commands compiled into the Astra executable. They do not invoke the VM, a shell or the external tools of the same names. For the supported filters, limits and exit codes, see [`astra jq`](astra-jq.md).
 
 ```sh
 astra jq -r '.items[] | .name' events.json
@@ -14,25 +15,16 @@ astra fd --type dir --hidden cache .
 astra du ./dados
 ```
 
-- **`fd`** procura uma substring literal no nome. Selecione arquivos,
-  diretórios ou ambos com `--type`. Use `--hidden` para incluir entradas
-  iniciadas por ponto e `-0` para separar caminhos com NUL. No Unix, os
-  bytes originais do nome são preservados. A ordem é a do sistema de arquivos.
-- **`du`** imprime os bytes lógicos de arquivos regulares por raiz (não soma
-  o tamanho do diretório em si). No Unix, reduz duplicatas de *hard links*
-  dentro de cada raiz por padrão; `--count-links` conta cada caminho,
-  e `--allocated` mede os blocos de arquivos regulares. No Windows os
-  caminhos são contados separadamente. `-0` separa os registros com NUL.
+- **`fd`** looks for a literal substring in the name. Select files, directories or both with `--type`. Use `--hidden` to include dot-prefixed entries and `-0` for NUL-separated paths. Unix preserves original filename bytes. Results follow filesystem order.
+- **`du`** prints logical regular-file bytes per root (excluding the directory's own size). On Unix, it deduplicates hard links within each root by default; `--count-links` counts each path and `--allocated` measures regular-file blocks. On Windows, paths are counted separately. `-0` separates records with NUL.
 
-Ambos caminham árvore por árvore, sem carregar toda a lista de caminhos.
-Não seguem links simbólicos encontrados na caminhada e relatam falhas
-de leitura. Não isolam a operação de alterações concorrentes na árvore.
+Both traverse one tree at a time without loading the entire path list. They skip symbolic links encountered during traversal and report read failures. They do not isolate traversal from concurrent tree changes.
 
-## grep independente, escrito em Mikasa
+<a id="grep-independente-escrito-em-mikasa"></a>
 
-Em Linux x86-64, o Astra compila [`grep.mika`](../examples/native/grep.mika)
-para um ELF independente. O executável usa operações nativas de leitura e
-escrita com limites, sem VM, Cargo, rustc ou subprocessos:
+## Standalone grep written in Mikasa
+
+On Linux x86-64, Astra compiles [`grep.mika`](../examples/native/grep.mika) into a standalone ELF. The executable uses bounded native read and write operations without a VM, Cargo, rustc or subprocesses:
 
 ```sh
 astra native examples/native/grep.mika -o /tmp/mikasa-grep
@@ -40,31 +32,21 @@ astra native examples/native/grep.mika -o /tmp/mikasa-grep
 cat arquivo.log | /tmp/mikasa-grep 'ALERTA'
 ```
 
-É uma busca literal em bytes, não um motor de regex. Suporta arquivo único
-ou stdin, `-i` para ignorar caixa ASCII e `-v` para inverter a seleção.
-Preserva os bytes das linhas selecionadas, inclusive a ausência de quebra
-de linha final. Os limites são 4 KiB por padrão de busca e 948 KiB por linha,
-incluindo a quebra de linha. Os códigos 0, 1 e 2 significam correspondência,
-ausência de correspondência e erro, respectivamente.
-O [teste de pipeline](../scripts/check-astra-data-pipeline.sh) passa JSONL
-por `astra jq` e por esse `grep`, e confere cada linha de saída.
-Na validação Linux x86-64, o teste leu 240.000 registros (33.008.895 bytes)
-e conferiu 60.000 linhas selecionadas, tanto por arquivo quanto por stdin.
+This is a literal byte search, not a regex engine. It supports a single file or stdin, `-i` for ASCII case-insensitive matching and `-v` to invert selection. It preserves selected lines byte for byte, including a missing final newline. Limits are 4 KiB per search pattern and 948 KiB per line including its line break. Exit codes 0, 1 and 2 mean match, no match and error respectively.
 
-## CSV independente, escrito em Mikasa
+The [pipeline test](../scripts/check-astra-data-pipeline.sh) passes JSONL through `astra jq` and this grep and checks every output line. On Linux x86-64 the test read 240,000 records (33,008,895 bytes) and verified 60,000 selected lines using both file input and stdin.
 
-Em Linux x86-64, `astra native examples/native/csv_filter.mika -o mika-csv`
-compila a CLI que valida e normaliza arquivos ou stdin. O módulo
-[`csv`](astra-csv.md) também pode ser importado diretamente por um programa
-nativo, sem VM ou comando externo.
+<a id="csv-independente-escrito-em-mikasa"></a>
 
-## Módulos embutidos na VM
+## Standalone CSV written in Mikasa
 
-Estes módulos em Mikasa são incorporados ao Astra. Não abrem shell nem
-invocam os programas de mesmo nome. Use importações nomeadas ou `import *`.
-Um módulo local homônimo tem precedência. O carregador inclui o código na
-árvore do programa e no artefato portátil. São APIs em memória da VM, não
-implementações completas das CLIs Unix, nem suporte no backend nativo.
+On Linux x86-64, `astra native examples/native/csv_filter.mika -o mika-csv` compiles the CLI for validating and normalizing files or stdin. A native program can also import the [`csv` module](astra-csv.md) directly without a VM or external command.
+
+<a id="módulos-embutidos-na-vm"></a>
+
+## Modules embedded in the VM
+
+These Mikasa modules are built into Astra. They do not open a shell or invoke programs of the same names. Use named imports or `import *`. A local module of the same name takes precedence. The loader includes the code in the program tree and portable artifact. These are in-memory VM APIs, not complete Unix CLI implementations or native-backend support.
 
 ```sh
 astra run examples/mikasa/astra-utilities.mika
@@ -72,31 +54,10 @@ astra build examples/mikasa/astra-utilities.mika -o demo.ast
 astra run demo.ast
 ```
 
-- **grep**: `grep(texto, padrão)` retorna as linhas que contêm o texto
-  literal (não regex). `grep_select(texto, padrão, ignorar_caixa, inverter)`
-  compara em minúsculas Unicode quando solicitado. Mantém a grafia original.
-- **awk**: `awk(texto, coluna, separador)` retorna uma coluna por linha;
-  `awk_field(linha, coluna, separador)` retorna um campo. A coluna 0 devolve
-  a linha, 1 é o primeiro campo e campos ausentes viram uma string vazia.
-  Um espaço agrupa espaços e tabulações; outros separadores são literais.
-  Coluna negativa e separador vazio são erros. Não interpreta scripts ou CSV.
-- **fd**: `fd(raiz, padrão)` procura por substring literal no nome de arquivos
-  regulares e devolve caminhos ordenados. O padrão vazio seleciona todos.
-  Por padrão ignora entradas iniciadas por ponto; `fd_all` inclui essas entradas.
-- **du**: `du(raiz)` soma bytes lógicos, não blocos alocados. Inclui entradas
-  iniciadas por ponto e conta cada caminho de um *hard link* separadamente.
-  Tanto `fd` quanto `du` aceitam um arquivo ou diretório. A caminhada é
-  iterativa, ignora links simbólicos e arquivos especiais e relata erros de
-  leitura, inclusive caminhos não representáveis em UTF-8. Não é um mecanismo
-  de isolamento contra alterações concorrentes na árvore.
-- **jq**: `jq(documento, seletor)` retorna um vetor de fragmentos JSON compactos;
-  `jq_raw` retira as aspas e decodifica escapes dos resultados do tipo string.
-  Suporta identidade (`.`), campos com letras ASCII, dígitos e sublinhado,
-  índices não negativos (`.[0]`) e expansão de objetos ou arrays (`.items[].id`).
-  Campo ou índice ausente produz `null`. JSON, seletor ou tipo incompatível
-  gera erro. A ponte usa o mesmo leitor de JSON da VM. Não há filtros arbitrários.
+- **grep**: `grep(text, pattern)` returns lines containing literal text (not a regex). `grep_select(text, pattern, ignore_case, invert)` compares Unicode lowercase forms when requested and preserves the original spelling.
+- **awk**: `awk(text, column, separator)` returns one column per line; `awk_field(line, column, separator)` returns one field. Column 0 returns the whole line, 1 is the first field and missing fields become empty strings. A space separator groups spaces and tabs; other separators are literal. Negative columns and empty separators are errors. It does not interpret scripts or CSV.
+- **fd**: `fd(root, pattern)` looks for a literal substring in regular filenames and returns sorted paths. An empty pattern selects all. Dot-prefixed entries are skipped by default; `fd_all` includes them.
+- **du**: `du(root)` sums logical bytes, not allocated blocks. It includes dot-prefixed entries and counts each hard-link path separately. Both `fd` and `du` accept a file or directory. Traversal is iterative, skips symbolic links and special files and reports read failures, including paths not representable in UTF-8. It does not isolate traversal from concurrent tree changes.
+- **jq**: `jq(document, selector)` returns a vector of compact JSON fragments; `jq_raw` unquotes string results and decodes their escapes. It supports identity (`.`), fields with ASCII letters, digits and underscores, nonnegative indices (`.[0]`) and object or array expansion (`.items[].id`). Missing fields or indices produce `null`. Invalid JSON, invalid selectors and incompatible types are errors. The bridge uses the VM's JSON reader. Arbitrary filters are not supported.
 
-Os algoritmos residem em `std/*.mika`. A VM existente, construída em Rust,
-fornece as operações básicas de sistema de arquivos e o codec de JSON.
-Nenhuma toolchain externa é necessária para executar esses módulos uma vez
-instalado o binário Astra atualizado.
+The algorithms live in `std/*.mika`. The existing Rust-built VM provides basic filesystem operations and the JSON codec. Once the updated Astra binary is installed, no external toolchain is needed to run these modules.

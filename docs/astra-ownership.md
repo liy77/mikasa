@@ -1,8 +1,8 @@
-# Empréstimos locais no Astra
+# Local borrowing in Astra
 
-Em um programa nativo, não é preciso abrir outro bloco apenas para encerrar
-um empréstimo. O compilador verifica se ainda há algum caminho que use a
-referência, inclusive na próxima iteração de um laço.
+[Portuguese edition](pt-br/astra-ownership.md)
+
+In a native program, you do not need a separate block just to end a borrow. The compiler checks whether any path still uses the reference, including the next iteration of a loop.
 
 ```mika
 func main() {
@@ -16,22 +16,16 @@ func main() {
 }
 ```
 
-O exemplo imprime `16`. A última escrita por `parcela` libera `editar`.
-A última escrita por `editar` libera `pontos`. O ponto e vírgula antes de uma
-linha que começa com `*` separa o novo comando de uma multiplicação.
+The example prints `16`. The last write through `parcela` releases `editar`. The last write through `editar` releases `pontos`. The semicolon before a line starting with `*` distinguishes a new statement from multiplication.
 
-- `ler = &pontos` permite ler com `*ler`. Leituras compartilhadas podem coexistir.
-- `editar = &mut pontos` exige um local mutável e permissão exclusiva. Enquanto
-  ainda houver um uso futuro de `editar`, não leia nem altere `pontos` diretamente.
-- `outra = &*editar` empresta a mesma posição para leitura. Não é possível
-  obter uma referência mutável a partir de um empréstimo somente de leitura.
-  Uma referência compartilhada derivada de uma mutável ainda preserva a
-  exclusividade da referência original em relação ao dono.
-- A referência não pode ser retornada, usada como valor escalar ou levada
-  para fora do bloco em que foi declarada. Use `*ler` para copiar o valor ou
-  `&*ler` para reemprestar a posição a um parâmetro de referência explícito.
+- `ler = &pontos` allows reading through `*ler`. Shared reads can coexist.
+- `editar = &mut pontos` requires a mutable location and exclusive access. While any future use of `editar` remains, do not read or change `pontos` directly.
+- `outra = &*editar` borrows the same location for reading. A read-only borrow cannot yield a mutable reference. A shared reference derived from a mutable one still preserves the original reference's exclusivity with respect to the owner.
+- A reference cannot be returned, used as a scalar value, or taken outside its declaration block. Use `*ler` to copy the value or `&*ler` to reborrow the location for an explicit reference parameter.
 
-## O que um laço muda
+<a id="o-que-um-laço-muda"></a>
+
+## What a loop changes
 
 ```mika
 func main() {
@@ -43,36 +37,26 @@ func main() {
 }
 ```
 
-O compilador rejeita a escrita em `n`: a próxima avaliação da condição ainda
-precisa de `ler`. Usar `while n > 0 { n-- }` resolve o problema. Também é
-possível criar uma referência **dentro** do laço e terminar de usá-la antes
-de escrever no dono. `break`, `continue` e `return` têm destinos próprios na
-análise de fluxo; cada ramo de um `if` pode ter um último uso diferente.
+The compiler rejects the write to `n`: the next condition evaluation still needs `ler`. Using `while n > 0 { n-- }` solves this. You can also create a reference **inside** the loop and finish using it before writing to the owner. Flow analysis tracks distinct destinations for `break`, `continue`, and `return`; each branch of an `if` may have a different last use.
 
-## Verificação e limites
+<a id="verificação-e-limites"></a>
+
+## Checking and limits
 
 ```sh
 astra check --native main.mika
 cargo test --locked -p astra-vm --test native_contract --test cli_native
 ```
 
-Os empréstimos são verificados e reduzidos a acessos ao local original.
-Não há endereços expostos nem custo de contagem de referências no executável.
-Os testes da CLI em Linux x86-64 comparam a aceitação e rejeição de programas
-pareados com o verificador de Rust. O compilador Rust é usado como referência
-no teste, não para compilar ou executar o programa nativo.
+Borrows are checked and lowered to accesses to the original location. The executable exposes no addresses and incurs no reference-counting cost. On Linux x86-64 the CLI tests compare acceptance and rejection of paired programs with Rust's checker. The Rust compiler serves as a test reference, not as the compiler or runtime for the native program.
 
-Essa verificação de empréstimos cobre locais do subconjunto nativo e os
-caminhos que usam o mesmo verificador. Não equivale ao modelo geral de
-ownership do Rust: não há empréstimos de campos independentes, retornos
-por referência ou lifetimes entre funções. O interpretador comum não ganha
-essas garantias automaticamente.
+Borrow checking covers locals in the native subset and paths using the same checker. It is not Rust's general ownership model: independent field borrows, reference returns, and cross-function lifetimes are not supported here. The ordinary interpreter does not automatically gain these aliasing guarantees. It does write a `&mut int` or `&mut bool` argument back to the named local when the call returns, including when the call omitted `&mut`.
 
-## Emprestar um valor a uma função
+<a id="emprestar-um-valor-a-uma-função"></a>
 
-Use `&int` ou `&bool` para leitura. Uma função que não retorna um valor
-pode receber também **um** parâmetro exclusivo `&mut int` ou `&mut bool`.
-Escreva `&` ou `&mut` na chamada para deixar o empréstimo explícito.
+## Lending a value to a function
+
+Use `&int` or `&bool` for reading. A function returning no value may also take **one** exclusive `&mut int` or `&mut bool` parameter. When a named local is passed directly, the signature supplies the borrow: `mostrar(saldo)` or `somar(saldo, 2)`. Explicit `&value` and `&mut value` work as before. No temporary, clone, or ownership transfer is introduced. An explicit operator is never changed to repair a mismatch.
 
 ```mika
 func mostrar(pontos: &int) {
@@ -91,26 +75,15 @@ func main() {
 }
 ```
 
-O programa imprime `40` e `42`. Um empréstimo que já existe pode ser
-emprestado de novo, como em `somar(&mut *editar, 2)`. Os argumentos são
-avaliados da esquerda para a direita. As referências são mantidas até
-o fim da chamada: não se pode emprestar o mesmo local de modo exclusivo
-e compartilhado na mesma chamada, nem alterar o dono ao calcular um
-argumento posterior.
+The program prints `40` and `42`. An existing borrow can be reborrowed, as in `somar(&mut *editar, 2)`. Arguments are evaluated left to right. References remain live until the call ends: you cannot borrow the same location both exclusively and shared in one call, or change the owner while computing a later argument.
 
-No nativo e no JIT, referências compartilhadas de escalares são reduzidas
-a leituras. Uma referência mutável carrega o valor na entrada e grava o
-resultado no local original no retorno, inclusive em retornos antecipados.
-A análise rejeita referências que escapam, sem criar ponteiros para esses
-empréstimos. Ainda não há parâmetros de referência a objetos de heap,
-mais de um parâmetro exclusivo, retorno por referência ou lifetimes
-expressos em assinaturas.
+In native code and the JIT, shared scalar references lower to reads. A mutable reference loads the value on entry and writes the result back to its original location on return, including early returns. Analysis rejects escaping references without creating pointers for these borrows. Heap-object reference parameters, more than one exclusive parameter, reference returns, and lifetimes expressed in signatures are not yet supported here.
 
-## Vetores com ownership
+<a id="vetores-com-ownership"></a>
 
-Uma anotação `Vec<int>` ou `Vec<bool>` cria um dono no heap. O vetor cresce
-com `push`, verifica os limites de índices e é descartado quando o escopo
-termina, inclusive em saídas por `return`, `break` e `continue`.
+## Owned vectors
+
+A `Vec<int>` or `Vec<bool>` annotation creates an owner for heap storage. The vector grows with `push`, checks index bounds, and is dropped at scope exit, including exits via `return`, `break`, and `continue`.
 
 ```mika
 func main() {
@@ -124,12 +97,7 @@ func main() {
 }
 ```
 
-A última utilização de `vista` libera `dados`. A atribuição
-`outro = dados` transfere o ownership; usar `dados` depois é erro até
-reinicializar o local mutável. Um empréstimo compartilhado permite ler,
-mas não escrever nem mover o dono enquanto ainda houver usos da
-referência. Uma referência não substitui um vetor dono em atribuições,
-retornos ou argumentos por valor.
+The last use of `vista` releases `dados`. Assigning `outro = dados` transfers ownership; using `dados` afterward is an error until the mutable location is reinitialized. A shared borrow permits reading, but not writing or moving the owner while the reference still has uses. A reference cannot stand in for an owned vector in assignments, returns, or by-value arguments.
 
 ```sh
 astra run --owned examples/mikasa/owned-vec.mika
@@ -138,24 +106,15 @@ astra native examples/mikasa/owned-vec.mika
 astra jit examples/mikasa/owned-vec.mika
 ```
 
-O modo `run --owned` executa na VM com o mesmo verificador da compilação.
-Ele aceita fontes ou [pacotes portáteis de fonte](./astra-owned-artifact.md)
-gerados com `build --owned`. Bytecode dinâmico comum continua recusado
-nesse modo. O interpretador comum mantém a semântica anterior. O caminho
-para Rust usa o borrow checker do próprio Rust.
+The `run --owned` mode executes on the VM using the same checker as compilation. It accepts source or [portable source packages](astra-owned-artifact.md) generated with `build --owned`. Ordinary dynamic bytecode is still rejected in this mode. The regular interpreter retains its previous semantics. The Rust path uses Rust's own borrow checker.
 
-O nativo com heap emite Linux x86-64 (ELF) e Windows x86-64 (PE). No PE,
-a primeira inserção reserva espaço virtual, confirma apenas as páginas em
-uso e libera a reserva inteira no descarte. As páginas são de leitura e
-escrita, nunca executáveis. Os limites continuam em 8 MiB por vetor e 64 MiB
-de páginas vivas no processo. Falhas de alocação encerram a execução sem
-publicar um novo tamanho. A emissão PE foi validada por compilação e
-inspeção; os testes de execução no Windows são habilitados no CI do alvo.
+Native code with heap support targets Linux x86-64 (ELF) and Windows x86-64 (PE). On PE, the first insertion reserves virtual space, commits only the pages in use, and releases the entire reservation on drop. Pages are readable and writable but never executable. Limits remain 8 MiB per vector and 64 MiB of live pages per process. Allocation failures terminate execution without publishing a new length. PE emission was validated by compilation and inspection; Windows execution tests are enabled in target CI.
 
-Nos pontos de retorno de laços, o estado dos donos externos precisa
-permanecer igual; sombreamento de um dono visível também é rejeitado.
+At loop back edges, the state of outer owners must remain unchanged; shadowing a visible owner is also rejected.
 
-### Transferir um vetor a uma função
+<a id="transferir-um-vetor-a-uma-função"></a>
+
+### Transferring a vector to a function
 
 ```mika
 func Vec<int> adicionar(entrada: Vec<int>, item: int) {
@@ -171,25 +130,15 @@ func main() {
 }
 ```
 
-Um parâmetro por valor passa a ser dono. Pode consumi-lo em outra
-chamada, descartá-lo ou retorná-lo; para editá-lo, mova-o para um local
-com `mut`. O chamador não pode continuar usando o vetor passado, exceto
-se reinicializar o local. No exemplo, a atribuição instala o novo dono
-somente depois da chamada. Retornos podem produzir um vetor diretamente
-com `return [1, 2]` ou transferir um vetor existente.
+A by-value parameter becomes the owner. The function may consume it in another call, drop it, or return it; to edit it, move it to a `mut` local. The caller cannot continue using the passed vector unless it reinitializes the location. In the example, assignment installs the new owner only after the call. Returns can produce a vector directly with `return [1, 2]` or transfer an existing vector.
 
-Os argumentos são avaliados da esquerda para a direita. Se um argumento
-move o dono, os seguintes não podem usar esse dono nem suas referências.
-No retorno, um vetor transferido escapa da limpeza do callee; outros donos
-vivos são descartados. O resultado de uma chamada usada como comando,
-como `criar();`, também é descartado. Dentro de um bloco usado como valor,
-`return`, `break` e `continue` não são permitidos no modo verificado.
+Arguments are evaluated left to right. If an argument moves the owner, subsequent arguments cannot use that owner or its references. On return, a transferred vector escapes callee cleanup; other live owners are dropped. A call used as a statement, such as `criar();`, also drops its result. Checked mode does not permit `return`, `break`, or `continue` inside a block used as a value.
 
-Este ABI aceita `Vec<int>`, `Vec<bool>` e os pares escalares descritos
-abaixo, por valor. Não inclui tipos de elemento com destrutor, endereços
-expostos nem paridade geral com Rust.
+This ABI accepts `Vec<int>`, `Vec<bool>`, and the scalar pairs described below by value. It does not include element types with destructors, exposed addresses, or general Rust parity.
 
-### Emprestar um vetor para leitura
+<a id="emprestar-um-vetor-para-leitura"></a>
+
+### Borrowing a vector for reading
 
 ```mika
 func int primeiro(dados: &Vec<int>) {
@@ -203,20 +152,13 @@ func main() {
 }
 ```
 
-`&Vec<int>` e `&Vec<bool>` deixam o dono no chamador. A função pode ler
-índices e encaminhar a referência, mas não pode alterar, mover, descartar
-ou retornar o vetor emprestado. Use `&dono` na chamada ou passe um empréstimo
-existente. `&*emprestimo` cria um reempréstimo explícito, inclusive a partir
-de um empréstimo mutável local.
+`&Vec<int>` and `&Vec<bool>` leave ownership with the caller. The function can read indexed elements and forward the reference, but cannot modify, move, drop, or return the borrowed vector. Pass the named owner directly, write `&dono`, or pass an existing borrow. `&*emprestimo` creates an explicit reborrow, including from a local mutable borrow.
 
-O empréstimo de chamada fica vivo enquanto os demais argumentos são
-avaliados. Em `ler(&dados, { dados.push(8); 0 })`, a alteração é rejeitada
-antes da execução. Depois da chamada, outros usos do dono voltam a ser
-possíveis desde que não haja um empréstimo local ainda vivo. Os alvos
-nativos e o JIT passam apenas o identificador interno do armazenamento.
-Não há cópia do conteúdo, ponteiro de usuário ou descarte no callee.
+The call borrow stays live while the remaining arguments are evaluated. In `ler(&dados, { dados.push(8); 0 })`, mutation is rejected before execution. After the call, the owner can be used again provided no local borrow is still live. Native targets and the JIT pass only the internal storage handle. There is no content copy, user pointer, or callee-side drop.
 
-### Emprestar um vetor para edição
+<a id="emprestar-um-vetor-para-edição"></a>
+
+### Borrowing a vector for editing
 
 ```mika
 func acrescentar(dados: &mut Vec<int>, item: int) {
@@ -230,29 +172,17 @@ func main() {
 }
 ```
 
-Uma função sem resultado pode ter um parâmetro `&mut Vec<int>` ou
-`&mut Vec<bool>`. Ela pode alterar elementos, crescer o vetor, reemprestá-lo
-ou substituir o conteúdo com `*dados = [1, 2]`. A exclusividade começa na
-avaliação desse argumento: `acrescentar(&mut dados, dados[0])` é rejeitado.
-Calcule o segundo argumento antes da chamada se precisar ler o vetor.
+A function without a result may take one `&mut Vec<int>` or `&mut Vec<bool>` parameter. It can modify elements, grow the vector, reborrow it, or replace its contents with `*dados = [1, 2]`. Exclusivity starts when that argument is evaluated: `acrescentar(&mut dados, dados[0])` is rejected. Compute the second argument before the call if you need to read the vector.
 
-O chamador recupera o mesmo lugar atualizado em todo retorno normal,
-inclusive num `return` antecipado. Se o armazenamento mudar de endereço
-ao crescer, o identificador atualizado volta ao chamador. Nenhum elemento
-é copiado pela chamada. Para editar através de um empréstimo local, use
-`&mut *emprestimo` ou encaminhe a referência mutável.
+On every normal return, including an early `return`, the caller regains the same updated location. If growth changes the storage address, the updated handle goes back to the caller. The call copies no elements. To edit through a local borrow, use `&mut *emprestimo` or forward the mutable reference.
 
-O subconjunto não inclui mais de um parâmetro exclusivo de vetor, combinar
-um resultado separado com esse parâmetro, retorno por referência,
-empréstimos de vetores de pares em assinaturas nem mistura de empréstimos
-de vetores e referências a escalares na mesma assinatura. Tipos de
-elemento com destrutor e lifetimes gerais do Rust também ficam fora deste
-subconjunto.
+This subset does not include multiple exclusive vector parameters, combining a separate result with such a parameter, reference returns, borrows of pair vectors in signatures, or mixing vector borrows and scalar references in one signature. Element types with destructors and general Rust lifetimes are also outside this subset.
 
-## Vetores de pares escalares
+<a id="vetores-de-pares-escalares"></a>
 
-O modo verificado também aceita um vetor local de pares com campos `int` ou
-`bool`, como `Vec<(int, bool)>` e `Vec<(bool, int)>`:
+## Vectors of scalar pairs
+
+Checked mode also accepts a local vector of pairs with `int` or `bool` fields, such as `Vec<(int, bool)>` and `Vec<(bool, int)>`:
 
 ```mika
 func main() {
@@ -265,23 +195,9 @@ func main() {
 }
 ```
 
-Use `.0` ou `.1` para ler um campo. `push` e a atribuição a um índice
-recebem os dois campos. `pop()` em uma instrução descarta a última linha;
-`pop().unwrap().0` ou `pop().unwrap().1` tira a linha e retorna o campo
-escolhido. Movimentos, empréstimos locais e descarte seguem as regras dos
-vetores escalares. Um parâmetro ou retorno por valor transfere o vetor
-quando o formato do par coincide exatamente. Por exemplo,
-`Vec<(int, bool)>` e `Vec<(bool, int)>` não são intercambiáveis, mesmo
-usando o mesmo tamanho de armazenamento. Um empréstimo não pode ser
-transferido como dono e um vetor de pares não pode virar vetor escalar.
-Veja [o exemplo de transferência entre funções](../examples/mikasa/tuple-vec-functions.mika).
-Ainda não há aninhamento de vetores de pares, campos com destrutor ou
-empréstimos independentes a cada campo.
+Read fields with `.0` or `.1`. Both `push` and indexed assignment take both fields. A `pop()` statement discards the last row; `pop().unwrap().0` or `pop().unwrap().1` removes the row and returns the selected field. Moves, local borrows, and drops follow scalar vector rules. A by-value parameter or return transfers the vector when the pair shape matches exactly. For example, `Vec<(int, bool)>` and `Vec<(bool, int)>` are not interchangeable even though they use the same storage size. A borrow cannot be transferred as an owner, and a pair vector cannot become a scalar vector. See the [cross-function transfer example](../examples/mikasa/tuple-vec-functions.mika). Nested vectors of pairs, fields with destructors, and independent borrows of individual fields are not yet supported.
 
-A VM verificada, o JIT e o AOT usam um único vetor de armazenamento, com
-dois slots de 64 bits por linha. Isso preserva todo o intervalo de `int`
-e verifica os limites antes de ler ou gravar. Não há endereço ou slot bruto
-na API. O transpiler usa o próprio `Vec<(i64, bool)>` do Rust.
+The checked VM, JIT, and AOT use a single backing vector with two 64-bit slots per row. This preserves the full `int` range and checks bounds before reading or writing. The API exposes no raw address or slot. The transpiler uses Rust's own `Vec<(i64, bool)>`.
 
 ```sh
 astra run --owned examples/mikasa/tuple-vec.mika

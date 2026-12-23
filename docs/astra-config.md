@@ -1,8 +1,8 @@
-# Configuração condicional no Mikasa
+# Conditional configuration in Mikasa
 
-Use `#[config(...)]` para escolher imports e itens de nível superior antes de
-resolver as bibliotecas. A condição vale para **o próximo item**, não para
-o arquivo inteiro. Duas condições empilhadas precisam ser verdadeiras.
+[Portuguese edition](pt-br/astra-config.md)
+
+Use `#[config(...)]` to select imports and top-level items before libraries are resolved. Each condition applies to **the next item**, not the entire file. Two stacked conditions must both be true.
 
 ```mika
 #[config(target_os = "windows")]
@@ -15,28 +15,17 @@ import { open_data } from unix_impl
 import { fd } from fd
 ```
 
-Isso não instala bibliotecas e não abre uma DLL ou `.so` diretamente. Permite
-escolher entre módulos Mikasa, bibliotecas que o backend já oferece e as
-formas de interoperabilidade que ele já suporta. Um caminho inativo não é
-procurado. Um import ativo obedece às mesmas regras de resolução de sempre.
+This neither installs libraries nor opens a DLL or .so directly. It selects among Mikasa modules, libraries already exposed by the backend, and supported forms of interoperability. Inactive paths are not searched. Active imports follow normal resolution rules.
 
-| Condição | Seleciona |
+| Condition | Selects |
 | --- | --- |
-| `target_os = "windows"`, `target_os = "linux"` | Sistema operacional alvo. |
-| `target_arch = "x86_64"` | Arquitetura alvo. |
-| `target_family = "unix"`, `windows`, `unix` | Família alvo. Os atalhos equivalem a testar a família. |
-| `backend = "vm"`, `backend = "native"`, `backend = "rust"` | VM do Astra, backend de máquina do Astra ou transpiler do Mikasa. |
-| `all(...)`, `any(...)`, `not(...)` | E, ou, negação. `not` recebe exatamente uma condição. |
+| `target_os = "windows"`, `target_os = "linux"` | Target operating system. |
+| `target_arch = "x86_64"` | Target architecture. |
+| `target_family = "unix"`, `windows`, `unix` | Target family; the shortcuts test family membership. |
+| `backend = "vm"`, `backend = "native"`, `backend = "rust"` | Astra VM, Astra machine-code backend, or Mikasa transpiler. |
+| `all(...)`, `any(...)`, `not(...)` | AND, OR, negation. Negation takes exactly one condition. |
 
-A VM usa a plataforma que está rodando o Astra. No `astra build`
-de bytecode, a seleção é gravada no conteúdo do `.ast`; mover esse arquivo
-para outro sistema não reavalia as condições. Em `astra build --native`,
-a seleção segue `--target` (ou o alvo padrão do host). Um cruzamento
-Linux → Windows seleciona a implementação Windows durante o build.
-O transpiler `mikasa build` usa o alvo efetivo do build Rust, incluindo
-`--target`. Para dependências com configuração Cargo personalizada que
-não aponta para um único alvo, especifique um alvo suportado explicitamente.
-Os diagnósticos do editor usam o alvo da máquina local e o backend `rust`.
+The VM uses the platform running Astra. Bytecode builds with `astra build` record the selection in the .ast contents; moving the file does not reevaluate conditions. With `astra build --native`, selection follows --target or the host default. A Linux-to-Windows build selects the Windows implementation at build time. The `mikasa build` transpiler uses the effective Rust build target, including --target. For dependencies with custom Cargo configuration that does not identify a single target, specify a supported target explicitly. Editor diagnostics use the local machine's target and the rust backend.
 
 ```sh
 astra run examples/mikasa/config/main.mika
@@ -44,7 +33,7 @@ astra build --native --target linux-x86_64 examples/mikasa/config/main.mika -o c
 astra build --native --target windows-x86_64 examples/mikasa/config/main.mika -o config.exe
 ```
 
-Para usar import de uma biblioteca de sistema já exposta na VM, por exemplo:
+For example, to import a system library already exposed in the VM:
 
 ```mika
 #[config(backend = "vm")]
@@ -61,13 +50,11 @@ func main() {
 }
 ```
 
-As anotações são para itens de nível superior (por exemplo, imports,
-funções e declarações de tipos), não para instruções dentro de funções
-nem para declarar ou baixar dependências do sistema. Uma condição inválida
-produz erro no fonte; o código selecionado continua sujeito aos limites
-e à checagem do backend.
+Annotations apply to top-level items such as imports, functions, and type declarations, not statements inside functions. They do not declare or download system dependencies. Invalid conditions produce source errors; selected code remains subject to backend checks and limits.
 
-## Verificação e medição
+<a id="verificação-e-medição"></a>
+
+## Verification and measurement
 
 ```sh
 cargo test --locked -p mikasa-syntax -p astra-vm -p mikasa-lsp
@@ -75,9 +62,4 @@ cargo test --locked -p mikasa --test transpiler_config
 cargo run --release --locked -p astra-vm --example native_owned_bench
 ```
 
-Sem marcador de configuração, a etapa de seleção devolve o texto original
-por referência, sem copiar ou tokenizar. O backend nativo recebe a AST da
-linha de comando por valor, sem cloná-la. O microbenchmark compara as duas
-interfaces com uma AST de 700 funções já analisadas; ele não mede a
-inicialização do CLI, leitura de disco, parsing, nem o tempo de execução
-do programa gerado.
+Without a configuration marker, selection returns the original text by reference without copying or tokenizing. The native backend takes the CLI's AST by value without cloning. The microbenchmark compares both interfaces using an already parsed 700-function AST; it excludes CLI startup, disk reads, parsing, and generated program execution.

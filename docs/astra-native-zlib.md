@@ -1,9 +1,8 @@
-# Zlib no Astra nativo
+# Zlib in native Astra
 
-A biblioteca `zlib` comprime e descomprime bytes no formato RFC 1950
-(zlib com DEFLATE e Adler-32). Ela roda no executável nativo Linux
-x86-64, sem Rust, Cargo, VM, processo auxiliar ou biblioteca de
-compressão externa no build do programa nem na execução.
+[Portuguese edition](pt-br/astra-native-zlib.md)
+
+The `zlib` library compresses and decompresses bytes in RFC 1950 format (zlib with DEFLATE and Adler-32). It runs in the native Linux x86-64 executable without Rust, Cargo, a VM, a helper process or an external compression library at build time or runtime.
 
 ```sh
 astra build --native examples/native/zlib_filter.mika -o zlib-filter
@@ -11,11 +10,11 @@ printf 'lua lua lua\n' | ./zlib-filter c > message.z
 ./zlib-filter d < message.z
 ```
 
-O [programa de exemplo](../examples/native/zlib_filter.mika) limita a
-entrada a 400.000 bytes e a saída a 484.736 bytes. Ele não escreve
-saída parcial em caso de erro.
+The [sample program](../examples/native/zlib_filter.mika) limits input to 400,000 bytes and output to 484,736 bytes. It emits no partial output on error.
 
-## Use dentro de um programa Mikasa
+<a id="use-dentro-de-um-programa-mikasa"></a>
+
+## Use in a Mikasa program
 
 ```mika
 import { zlib_compress, zlib_decompress, zlib_buffer_limit } from zlib
@@ -26,55 +25,28 @@ func int compress_buffer(input_size: int) {
 }
 ```
 
-- `zlib_compress(src, len, dst, capacity)` grava um fluxo zlib e retorna
-  o tamanho desse fluxo.
-- `zlib_decompress(src, len, dst, capacity)` aceita blocos armazenados,
-  Huffman fixo e Huffman dinâmico. Retorna o tamanho dos bytes descomprimidos.
-- `zlib_buffer_limit()` retorna 884.736, o fim exclusivo da área
-  reservada ao chamador no banco nativo de bytes. O restante é scratch
-  da biblioteca. As duas regiões fornecidas devem caber nessa área e
-  não devem se sobrepor.
+- `zlib_compress(src, len, dst, capacity)` writes a zlib stream and returns its size.
+- `zlib_decompress(src, len, dst, capacity)` accepts stored, fixed-Huffman and dynamic-Huffman blocks and returns the decompressed byte count.
+- `zlib_buffer_limit()` returns 884,736, the exclusive end of caller space in the native byte bank. The library uses the rest as scratch space. Both supplied regions must fit in caller space and must not overlap.
 
-Os endereços acima são **deslocamentos no banco de bytes**, não ponteiros.
-Os valores de retorno negativos são `-1` para dados inválidos, truncados
-ou bytes após o fluxo; `-2` para capacidade de saída insuficiente;
-`-3` para dicionário predefinido; e `-4` para regiões inválidas. A saída
-pode ter sido alterada quando a função devolve um erro.
+These addresses are **byte-bank offsets**, not pointers. Negative results are `-1` for invalid or truncated data or trailing bytes, `-2` for insufficient output capacity, `-3` for a preset dictionary and `-4` for invalid regions. The output may have changed on error.
 
-O decoder verifica o cabeçalho, as árvores canônicas, as distâncias de
-retorno, a janela indicada e o checksum antes de dar sucesso. A tabela
-rápida usa no máximo nove bits; códigos de dez a quinze bits usam a
-árvore canônica diretamente. A capacidade do chamador é um limite
-absoluto, inclusive para entradas que expandiriam muito. A biblioteca
-processa somente um fluxo por chamada, sem gzip, DEFLATE cru, dicionários
-predefinidos ou API incremental. A compressão usa LZ77 com Huffman fixo
-e troca para blocos armazenados quando a codificação fixa não cabe ou
-ficaria maior. Esta API requer o banco de bytes de **Linux x86-64
-nativo**; ainda não é exportada pela VM/JIT nem pelo transpiler.
+Before reporting success, the decoder checks the header, canonical trees, back-reference distances, declared window and checksum. Its fast table uses at most nine bits; ten- to fifteen-bit codes use the canonical tree directly. Caller capacity is a hard limit even for highly expanding input. Each call processes a single stream; gzip, raw DEFLATE, preset dictionaries and incremental operation are unsupported. Compression uses LZ77 with fixed Huffman coding and switches to stored blocks when fixed coding would not fit or would be larger. This API requires the **native Linux x86-64** byte bank; neither the VM/JIT nor the transpiler exports it yet.
 
-## Medição reproduzível
+<a id="medição-reproduzível"></a>
+
+## Reproducible measurement
 
 ```sh
 ASTRA=astra ./scripts/bench_zlib_native.sh 21
 ```
 
-O script de medição, diferente do próprio programa, usa Node 20+ e um
-compilador C ligado à zlib do sistema. Primeiro cruza a saída de cada
-implementação com a outra. Também testa o decoder Mikasa com vetores
-armazenados, fixos, dinâmicos e Huffman sem LZ77 gerados pela referência.
-Mede 21 execuções por célula, em ordem alternada, incluindo processo,
-leitura e escrita. Os dois lados descomprimem exatamente o mesmo
-fluxo, emitido por zlib C em `Z_BEST_SPEED`. Valores em ms,
-mediana / p95, de uma execução fixada em um núcleo x86-64:
+Unlike the program itself, the measurement script uses Node 20+ and a C compiler linked against system zlib. First it cross-checks each implementation's output with the other. It also tests the Mikasa decoder against reference-generated stored, fixed, dynamic and Huffman-only (no LZ77) vectors. It times 21 runs per cell in alternating order, including process startup, reading and writing. Both sides decompress the same stream produced by C zlib at `Z_BEST_SPEED`. Times below are median / p95 in milliseconds from a run pinned to one x86-64 core:
 
-| Dados | Bytes de entrada | Bytes comprimidos Mikasa / C | Compressão Mikasa | Compressão C | Descompressão Mikasa | Descompressão C |
+| Data | Input bytes | Compressed bytes Mikasa / C | Compress Mikasa | Compress C | Decompress Mikasa | Decompress C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Repetições | 288.000 | 3.112 / 1.603 | 1,707 / 2,267 | 1,730 / 2,285 | 1,225 / 1,687 | 1,477 / 2,088 |
-| JSON Lines | 170.470 | 33.466 / 22.604 | 2,594 / 2,769 | 1,802 / 2,204 | 2,452 / 2,782 | 1,516 / 1,866 |
-| Bytes pseudoaleatórios | 320.000 | 320.031 / 320.106 | 15,377 / 16,794 | 7,897 / 8,273 | 1,365 / 2,207 | 1,745 / 2,186 |
+| Repetitions | 288,000 | 3,112 / 1,603 | 1.707 / 2.267 | 1.730 / 2.285 | 1.225 / 1.687 | 1.477 / 2.088 |
+| JSON Lines | 170,470 | 33,466 / 22,604 | 2.594 / 2.769 | 1.802 / 2.204 | 2.452 / 2.782 | 1.516 / 1.866 |
+| Pseudorandom bytes | 320,000 | 320,031 / 320,106 | 15.377 / 16.794 | 7.897 / 8.273 | 1.365 / 2.207 | 1.745 / 2.186 |
 
-O decoder nativo teve mediana menor nas repetições e nos bytes
-pseudoaleatórios. A compressão em C foi mais rápida nos casos JSON Lines
-e pseudoaleatório e comprimiu melhor os dados estruturados e repetitivos.
-A medição inclui custos de processo e não representa todos os formatos,
-níveis de compressão ou cargas de trabalho.
+The native decoder had lower median times for repetitions and pseudorandom bytes. C compression was faster on JSON Lines and pseudorandom input and compressed structured and repetitive data more tightly. The measurement includes process overhead and is not representative of all formats, compression levels or workloads.

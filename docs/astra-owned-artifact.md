@@ -1,4 +1,6 @@
-# Pacotes portáteis de fonte com ownership verificado
+# Portable source packages with checked ownership
+
+[Portuguese edition](pt-br/astra-owned-artifact.md)
 
 ```sh
 astra build --owned examples/mikasa/owned-vec.mika -o demo.ast
@@ -11,34 +13,13 @@ mikasa vm check --owned demo.ast
 mikasa vm run --owned demo.ast
 ```
 
-O pacote `.ast` v3 guarda uma cópia das fontes Mikasa originais e da
-configuração de alvo usada no build. Leve apenas o pacote para outra
-máquina com uma versão compatível do Astra. Ele não precisa das fontes
-originais no disco, de Cargo ou de rustc para rodar.
+A v3 .ast package contains the original Mikasa sources and build target configuration. Move only the package to another machine with a compatible Astra version. Running it requires neither the original sources on disk nor Cargo or rustc.
 
-O build verifica o programa antes de gravar. Ao executar, o Astra
-resolve os imports dentro do pacote, aplica o `#[config(...)]` do alvo
-registrado, analisa o fonte e **refaz a verificação de efeitos e
-ownership**. Só então habilita o heap verificado. O pacote não inclui
-IR reduzida, operações privadas do compilador ou uma prova que o
-interpretador possa aceitar sem conferir.
+The build checks the program before writing. At execution Astra resolves imports inside the package, applies the recorded target's #[config(...)], parses the source, and **checks effects and ownership again**. Only then does it enable the checked heap. The package contains no lowered IR, private compiler operations, or proof the interpreter could accept without verification.
 
-Com `check --owned`, o Astra refaz essa mesma verificação para um fonte
-ou pacote, sem executar o programa nem criar um executável. Um programa
-verificado ainda pode gerar erros em execução, como acessar um índice
-inválido. Esse modo não aceita bytecode dinâmico, `--native` ou `--target`.
+check --owned repeats the same verification for a source or package without running the program or producing an executable. A verified program can still fail at runtime, for example on an invalid index. This mode rejects dynamic bytecode, --native, and --target.
 
-- Use `--owned` também na execução. A VM comum recusa esses pacotes;
-  a rota verificada recusa os artefatos dinâmicos `.ast` antigos.
-  O formato antigo continua disponível no fluxo comum.
-- Empacote imports locais `.mika`/ `.crs` abaixo do diretório do fonte
-  de entrada. O pacote não permite links simbólicos para os fontes,
-  imports nativos do host, Rust ou Wasm. Um import ausente gera erro:
-  a execução não procura substitutos no disco.
-- O formato limita o arquivo a 8 MiB, o total de fontes a 2 MiB e
-  cada fonte a 256 KiB, com no máximo 128 arquivos. Também limita
-  aninhamento e o tamanho de expressões durante a leitura das fontes.
-- O SHA-256 detecta corrupção, não autentica a autoria do pacote;
-  qualquer pessoa pode editá-lo e recalcular o hash. O verificador
-  continua obrigatório. Não é uma sandbox para código não confiável
-  nem um substituto para autenticação.
+- Use --owned for execution as well. The ordinary VM rejects these packages; the checked path rejects legacy dynamic .ast artifacts. The old format remains available in the ordinary workflow.
+- Package local .mika/.crs imports beneath the entry source directory. Source symlinks and host-native, Rust, or Wasm imports are not allowed. Missing imports fail rather than searching disk for substitutes.
+- Maximums: 8 MiB per package, 2 MiB total source, 256 KiB per source, 128 files. Parsing also bounds nesting and expression size.
+- SHA-256 detects corruption, not authorship: anyone can edit a package and recompute its hash. Verification remains mandatory. This is neither a sandbox for untrusted code nor a substitute for authentication.

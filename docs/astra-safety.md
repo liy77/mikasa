@@ -1,22 +1,17 @@
-# O que cada backend verifica
+# What each backend checks
 
-**Astra nativo, Astra VM e o transpiler não dão as mesmas garantias.**
-Use `astra check --native` para validar o subconjunto de código aceito pelo
-backend nativo. O benchmark [Mikasa × Rust × C](astra-rust-c-benchmark.md) compara
-programas com a mesma semântica de overflow; não mede segurança de memória
-nem comprova equivalência dos sistemas de tipos.
+[Portuguese edition](pt-br/astra-safety.md)
 
-| Caminho | Garantias verificáveis | Limite |
+**Native Astra, the Astra VM, and the transpiler do not provide the same guarantees.** Use `astra check --native` to validate the subset accepted by the native backend. The [Mikasa × Rust × C benchmark](astra-rust-c-benchmark.md) compares programs with identical overflow semantics; it neither measures memory safety nor proves the type systems equivalent.
+
+| Path | Verifiable guarantees | Limit |
 | --- | --- | --- |
-| AOT nativo | Inteiros `i64` com operações verificadas, tipos escalares, refinamentos intervalares e [empréstimos de locais até o último uso alcançável](astra-ownership.md), inclusive reempréstimos. Rejeita código `unsafe` ou não suportado. `Pure<T>` verifica se há saída de texto no grafo de chamadas. | Não tem um modelo geral de heap, lifetimes, traits, threads, ponteiros ou FFI. As provas se aplicam às operações e aos alvos que o backend aceita. |
-| Astra VM | A execução usa valores gerenciados pelo runtime; aritmética inteira e acesso a índices são verificados. Erros de `abs` e `sum` não viram resultados truncados em release nem pânico do host em dev. A formatação de valores termina mesmo com referências cíclicas. | O modelo de objetos compartilhados da VM não é o borrow checker do Rust. Formatar um ciclo não libera a memória desse ciclo. Código e módulos da VM podem usar serviços do host; a VM não é um sandbox. |
-| Astra JIT | Valida e compila o subconjunto aceito num módulo WebAssembly executado pelo Wasmtime. A aritmética verificada permanece ativa e o limite de fuel é renovado a cada chamada. | O limite não mede tempo de parede. Não é paridade com Rust em todos os tipos, nem autorização para executar fontes ou dependências de origem desconhecida. |
-| Transpiler | O código gerado passa pelas verificações do Rust ao compilar com Cargo. Os contratos explícitos `#[needs(...)]` verificam as operações rastreadas nos chamadores anotados. | Gerar Rust não executa as verificações do Cargo. O transpiler ainda suporta interop e construções `unsafe`; bibliotecas externas não se tornam seguras por serem chamadas pelo Mikasa. |
+| Native AOT | Checked `i64` operations, scalar types, interval refinements, and [local borrows through the last reachable use](astra-ownership.md), including reborrows. Also runs `defer`, `guard`, `auto`, scalar and field contracts, `int`/`bool` invariants, records, enums, tuples, class methods, `Option` returns, `Option` of records, `if let`, vector `for`, and simple `map`/`filter`. Rejects `unsafe` and unsupported code. `Pure<T>` checks the call graph for text output. | No general model of heap, traits, threads, pointers, or FFI. AOT still rejects floats. Filesystem, JSON, and network host libraries stay on their hosted profiles. Proofs apply to supported operations and targets. |
+| Astra VM | Runtime-managed values; integer arithmetic and index accesses are checked. Errors in `abs` and `sum` do not yield truncated release results or host panics in development. Formatting terminates even on cyclic references. | Shared VM objects do not implement Rust's borrow checker. Formatting a cycle does not free its memory. VM code and modules can use host services; the VM is not a sandbox. |
+| Astra JIT | Validates and compiles the accepted subset into a WebAssembly module executed by Wasmtime. Arithmetic remains checked and the fuel allowance resets on every call. The same source lowering as native AOT covers records, `Option`, methods, contracts, and the other checked forms above. JIT also accepts floats. | Fuel does not measure wall-clock time. This does not imply Rust parity for every type or authorize running untrusted sources or dependencies. |
+| Transpiler | Cargo compilation applies Rust's checks to generated code. Explicit `#[needs(...)]` contracts check tracked operations in annotated callers. | Generating Rust alone does not run Cargo's checks. The transpiler still supports interop and `unsafe` constructs; calling an external library from Mikasa does not make it safe. |
 
-`#[needs(...)]` também é verificado nas rotas de fonte do Astra. É um
-contrato estático para os efeitos que o verificador conhece, não uma
-permissão concedida pelo sistema operacional. Quando quiser verificar o
-resultado de cada backend, exercite sua entrada real, não só o parser:
+Astra's source paths also check `#[needs(...)]`. It is a static contract for effects known to the checker, not an operating-system permission. To verify each backend's result, exercise its actual entry point, not just the parser:
 
 ```sh
 cargo test --locked -p astra-vm --test native_contract --test native_codegen
@@ -24,15 +19,10 @@ cargo test --locked -p astra-vm --test cli_run --test capability_cli
 cargo test --locked --release -p astra-vm --test cli_run
 ```
 
-## Antes de declarar paridade com Rust
+<a id="antes-de-declarar-paridade-com-rust"></a>
 
-- Para o nativo, ampliar o subconjunto com uma representação tipada para
-  agregados e heap e verificar movimento, empréstimos e destruição em todo
-  o fluxo de controle. Para cada recurso, testar o código aceito e o que
-  deve ser rejeitado antes da emissão.
-- Para interoperabilidade, especificar a fronteira entre código verificado
-  e dependências externas. Importar Cargo pela ponte Wasm ou pelo
-  transpiler não significa ter uma ABI Rust no nativo.
-- Para ampliar o [JIT](astra-jit.md) além de escalares, testar cada novo
-  tipo e operação contra o AOT e a VM, incluindo o caminho de erro. O AOT
-  gera um executável; o JIT paga preparação antes da primeira chamada.
+## Before claiming parity with Rust
+
+- For native code, extend the subset with a typed representation of aggregates and heap values and check moves, borrows, and destruction throughout control flow. For each feature, test both accepted programs and those that should be rejected before emission.
+- For interoperability, specify the boundary between checked code and external dependencies. Importing Cargo via the Wasm bridge or transpiler does not provide a native Rust ABI.
+- To extend the [JIT](astra-jit.md) beyond scalars, test each new type and operation against AOT and the VM, including the error path. AOT produces an executable; JIT pays a setup cost before the first call.

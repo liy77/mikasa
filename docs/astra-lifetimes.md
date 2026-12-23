@@ -1,8 +1,8 @@
-# Lifetimes de entrada no Astra
+# Input lifetimes in Astra
 
-Declare um lifetime no cabeçalho e use seu nome nas referências dos
-parâmetros. A chamada não precisa repetir o nome: ele é determinado pelos
-empréstimos locais.
+[Portuguese edition](pt-br/astra-lifetimes.md)
+
+Declare a lifetime in the function header and use its name in parameter references. The call does not repeat the name: local borrows determine it.
 
 ```mikasa
 func<'a> int read(value: &'a int) {
@@ -20,24 +20,15 @@ func main() {
 }
 ```
 
-O compilador valida que o lifetime é declarado no cabeçalho e usado em um
-parâmetro. Depois, AOT, JIT e VM verificada passam pelas regras já usadas
-para empréstimos locais: o nome do lifetime não permite sobrepor um
-empréstimo exclusivo a outro empréstimo do mesmo dono. Uma [projeção de fatia](astra-slices.md) pode devolver uma janela do único vetor de entrada sem transferir a propriedade.
+The compiler checks that the lifetime is declared in the header and used in a parameter. AOT, JIT, and the checked VM then apply their existing local borrowing rules: naming a lifetime does not allow an exclusive borrow to overlap another borrow of the same owner. A [slice projection](astra-slices.md) can return a window into its sole input vector without transferring ownership.
 
-Este recorte aceita lifetimes de entrada para referências escalares
-(`int`, `bool`) e empréstimos compartilhados dos vetores escalares já
-suportados. Podem ser combinados com parâmetros de tipo, na ordem
-`func<'a, T>`. Outros retornos de referências, lifetimes em campos ou aliases
-de tipo, relações `'a: 'b`, `'static`, `'_` e parâmetros de vetor
-mutáveis com lifetime explícito ficam fora deste recorte.
+This subset accepts input lifetimes on scalar references (`int`, `bool`) and shared borrows of supported scalar vectors. They can be combined with type parameters in the order `func<'a, T>`. Other reference returns, lifetimes in fields or type aliases, relations such as `'a: 'b`, `'static`, `'_`, and mutable vector parameters with explicit lifetimes are outside this subset.
 
-O transpilador preserva o lifetime na assinatura Rust. Para executar com
-verificação no Astra, use `astra run --owned`, `astra jit` ou compile com
-`astra build --native`. Veja
-[named_lifetimes.mika](../examples/mikasa/named_lifetimes.mika).
+The transpiler preserves the lifetime in the Rust signature. `astra run` executes the scalar examples and writes mutable arguments back. For the checked borrow rules, use `astra run --owned`, `astra jit`, or compile with `astra build --native`. See [named_lifetimes.mika](../examples/mikasa/named_lifetimes.mika).
 
-## Omitir o lifetime de uma fatia retornada
+<a id="omitir-o-lifetime-de-uma-fatia-retornada"></a>
+
+## Omit the lifetime of a returned slice
 
 ```mika
 func &[int] window(v: &Vec<int>, lo: usize, hi: usize) {
@@ -45,18 +36,20 @@ func &[int] window(v: &Vec<int>, lo: usize, hi: usize) {
 }
 ```
 
-O Astra infere que a fatia empresta `v`: a função precisa de uma única
-entrada compartilhada `Vec<int>` ou `Vec<bool>`, os demais parâmetros
-devem ser inteiros e o retorno deve ser uma faixa dessa mesma entrada.
-Na VM verificada, no JIT e no AOT, o empréstimo vai até o último uso da
-fatia; mover ou modificar o vetor antes disso é erro. Não há cópia dos
-elementos. O transpilador emite a assinatura Rust sem anotações. Omitir
-o lifetime não permite devolver dados de um vetor local nem retornar
-referências arbitrárias.
+Astra infers that the slice borrows `v`: it must find exactly one shared
+`Vec<int>` or `Vec<bool>` parameter, with any remaining parameters being
+integers, and verify a direct range projection of that same input. `astra run` evaluates the returned window. The
+checked VM, JIT and native AOT keep the source borrowed through the last
+use of the slice; moving or mutating it earlier is an error. No elements
+are copied. The transpiler emits Rust's elided signature. An omitted
+lifetime does **not** let Astra return a local vector's data or an arbitrary
+reference.
 
-[Exemplo executável](../examples/mikasa/inferred-window.mika).
+[Runnable example](../examples/mikasa/inferred-window.mika).
 
-## Escolher entre duas entradas emprestadas
+<a id="escolher-entre-duas-entradas-emprestadas"></a>
+
+## Choose between two borrowed inputs
 
 ```mika
 func &[int] choose(a: &Vec<int>, b: &Vec<int>, first: bool, end: usize) {
@@ -64,13 +57,13 @@ func &[int] choose(a: &Vec<int>, b: &Vec<int>, first: bool, end: usize) {
 }
 ```
 
-As duas entradas precisam ser vetores compartilhados do mesmo tipo, `int`
-ou `bool`. Um parâmetro booleano seleciona um intervalo semiaberto. A VM
-verificada, o AOT e o JIT conferem o intervalo escolhido, mas mantêm
-**ambos** os vetores emprestados até o último uso da fatia. Uma chamada
-como `parte = choose(a, b, true, 2)` também pode inferir os empréstimos
-dos argumentos. O transpilador escreve um lifetime compartilhado na
-assinatura Rust que gera, não no código Mikasa. Isso ainda não é inferência
-geral para retornos arbitrários de referências ou fatias mutáveis.
+Both inputs must be shared vectors of the same supported element type,
+`int` or `bool`. A Boolean parameter selects one direct half-open range.
+The checked VM, AOT and JIT check the selected range, but keep **both**
+owners borrowed until the last use of the returned slice. A call such as
+`part = choose(a, b, true, 2)` can also infer the argument borrows. The Rust
+transpiler writes a shared lifetime into the generated signature, not the
+Mikasa source. There is still no general inference for arbitrary reference
+returns or mutable views.
 
-[Exemplo executável](../examples/mikasa/conditional_borrowed_slice.mika).
+[Runnable example](../examples/mikasa/conditional_borrowed_slice.mika).

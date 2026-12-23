@@ -1,8 +1,8 @@
-# `astra jq`: fluxo JSON no binário Astra
+# `astra jq`: streaming JSON in the Astra executable
 
-`astra jq` roda dentro do executável Astra já compilado. Não inicia o
-programa `jq`, a VM, Cargo, rustc ou um shell para ler ou filtrar os dados.
-Não é um programa Mikasa freestanding nem uma implementação completa de jq.
+[Portuguese edition](pt-br/astra-jq.md)
+
+`astra jq` runs inside the compiled Astra executable. It does not start jq, the VM, Cargo, rustc or a shell to read or filter data. It is neither a freestanding Mikasa program nor a complete jq implementation.
 
 ```sh
 astra jq -r '.items[] | .["display name"]' response.json
@@ -12,30 +12,8 @@ astra jq -ce '.ok' checks.json
 astra jq -c '.status' first.json - second.json
 ```
 
-O filtro aceita identidade (`.`), campos (`.name`, `.["display name"]`),
-índices inteiros incluindo negativos, iteração de arrays e objetos
-(`.[]`), `length` para strings/arrays/objetos/null e pipelines (`|`).
-`select(caminho == valor)` e `select(caminho != valor)` mantêm o
-documento inteiro quando o teste passa. O caminho usa chaves/índices sem
-expansão; o valor de comparação é string JSON, booleano ou null.
-Campos e índices ausentes retornam null. Iteração de objetos é por chave
-ordenada, não pela ordem de entrada. Não aceita expressões gerais, módulos,
-variáveis, `--slurp`, nem as opções do jq completo.
+Supported filters include identity (`.`), fields (`.name`, `.["display name"]`), integer indices (including negative ones), array and object iteration (`.[]`), `length` for strings, arrays, objects and null, and pipelines (`|`). `select(path == value)` and `select(path != value)` retain the entire document when the test passes. Paths use keys and indices without expansion; comparison values can be JSON strings, booleans or null. Missing fields and indices return null. Objects are iterated in sorted key order, not input order. General expressions, modules, variables, `--slurp` and full jq's other options are not supported.
 
-Entrada: zero ou mais valores JSON por arquivo, inclusive JSON em várias
-linhas. Sem arquivo, ou com `-`, consome stdin. Cada documento é processado
-separadamente; não há uma lista com todos os documentos ou resultados em
-memória. O limite padrão é de 16 MiB de entrada por valor, incluindo espaço
-em branco inicial, configurável por `--max-value-bytes` até 64 MiB. O parser
-também limita a profundidade de aninhamento; a representação em memória de
-um valor pode ocupar mais bytes que seu JSON. O limite não é uma garantia de
-memória total do processo. Um erro pode ocorrer depois de resultados
-anteriores já terem sido emitidos.
+Input: zero or more JSON values per file, including multiline JSON. With no file or with `-`, the command reads stdin. It processes documents separately without keeping a list of all documents or results in memory. The default limit is 16 MiB of input per value including leading whitespace; `--max-value-bytes` can raise it to 64 MiB. The parser also limits nesting depth. A value in memory may be larger than its JSON representation; the limit does not bound total process memory. Errors can occur after earlier results have been emitted.
 
-Saída: JSON indentado por padrão; `-c` escreve um resultado compacto por
-linha, `-r` escreve strings sem aspas JSON e `--unbuffered` faz flush após
-cada resultado para pipelines longos. `-n` usa um único null como entrada.
-O retorno padrão é 0 em caso de sucesso. Com `-e`, o último resultado false
-ou null retorna 1, e nenhum resultado retorna 4. Erros: 2 para uso ou I/O,
-3 para filtro inválido, 4 para JSON inválido/limite excedido e 5 para tipo
-incompatível com o filtro.
+Output: indented JSON by default. `-c` writes one compact result per line, `-r` writes strings without JSON quotes and `--unbuffered` flushes after every result for long pipelines. `-n` uses a single null input. Success normally returns 0. With `-e`, a final false or null returns 1, and no results returns 4. Error codes: 2 for usage or I/O, 3 for invalid filters, 4 for invalid JSON or an exceeded limit and 5 for an incompatible filter input type.

@@ -1,17 +1,14 @@
-# Operações adicionais em vetores com ownership
+# Additional operations on owned vectors
 
-No Astra AOT Linux/Windows x86-64, na VM com `--owned` e no JIT, os
-vetores `Vec<int>` e `Vec<bool>` aceitam também:
+[Portuguese edition](pt-br/astra-vec-mutations.md)
 
-- `clear()`: esvazia sem reduzir a capacidade.
-- `truncate(n)`: mantém os primeiros `n` elementos. Se `n` for maior
-  que o comprimento, não muda nada. Um `n` negativo é erro.
-- `swap_remove(i)`: devolve o elemento da posição `i` e preenche essa
-  posição com o antigo último elemento, sem manter a ordem. É erro usar
-  índice negativo ou fora do comprimento.
+In Astra AOT for Linux/Windows x86-64, the VM with `--owned`, and the JIT, `Vec<int>` and `Vec<bool>` also support:
 
-Todas exigem um dono mutável ou empréstimo mutável. Elas não desalocam a
-capacidade já reservada; o descarte do dono devolve essa memória.
+- `clear()`: empties the vector without reducing capacity.
+- `truncate(n)`: keeps the first `n` elements. If `n` exceeds the length, nothing changes. Negative `n` is an error.
+- `swap_remove(i)`: returns the element at `i` and replaces it with the old last element, without preserving order. A negative or out-of-bounds index is an error.
+
+All three require a mutable owner or mutable borrow. They do not free reserved capacity; dropping the owner releases that memory.
 
 ```mika
 func main() {
@@ -23,8 +20,4 @@ func main() {
 }
 ```
 
-No backend que gera Rust, as chamadas usam diretamente os métodos de
-`Vec` do Rust (ex.: `Vec<i64>`). Para um índice ou tamanho em uma variável inteira
-assinada, faça a conversão explícita e verificada para `usize`, por
-exemplo `usize::try_from(n).expect("índice não negativo")`. Não se
-reescrevem métodos de tipos importados de Rust.
+The Rust backend calls Rust's `Vec` methods directly (for example, on `Vec<i64>`). For an index or size in a signed integer variable, use an explicit checked conversion to `usize`, such as `usize::try_from(n).expect("nonnegative index")`. Methods of types imported from Rust are not rewritten.

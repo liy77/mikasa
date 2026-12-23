@@ -1,117 +1,132 @@
-# Astra: otimizações de resto assinado e JIT
+# Astra: signed remainder and JIT optimizations
 
-Referência anterior: `57a386a` (código medido na época: `39c6b65`).
-AOT medido: `798b673`. JIT medido: `c79896d`.
-Linux x86-64, AMD EPYC 9V45, Rust 1.100.1, GCC 14.2.0. Os pares e
-comparações abaixo alternaram os executáveis na CPU lógica 2.
-O host é compartilhado; não trate diferenças pequenas como vitórias.
+[Portuguese edition](pt-br/astra-benchmark-speed-follow.md)
 
-O AOT teve a menor mediana de compilação nas sete cargas. Frente ao
-C comum, cinco cargas de execução tiveram diferença clara nas medianas;
-a travessia de vetor ficou praticamente empatada. Em relação à versão
-anterior, os maiores ganhos foram o resto com sinal no AOT e a
-recorrência no JIT, ambos com 20 de 20 pares favoráveis.
+Previous reference: `57a386a` (code measured then: `39c6b65`).
+AOT revision measured: `798b673`. JIT revision measured: `c79896d`.
+Linux x86-64, AMD EPYC 9V45, Rust 1.100.1, GCC 14.2.0. Paired runs
+and comparisons alternated executables on logical CPU 2. The host is
+shared; do not treat small differences as wins.
 
-## AOT: desempenho antes e depois
+AOT had the lowest compilation median on all seven workloads. Compared
+with plain C, five execution workloads had clearly different medians,
+while vector traversal was effectively tied. Compared with the previous
+version, the biggest improvements were signed remainder on AOT and
+recurrence on JIT, with all 20 pairs faster in both cases.
 
-Medianas em ms, 20 pares depois de quatro aquecimentos. A redução é
-calculada par a par, não dividindo as duas medianas mostradas.
+<a id="aot-desempenho-antes-e-depois"></a>
 
-| Carga | Antes (ms) | Depois (ms) | Menos tempo por par | Pares mais rápidos |
+## AOT: before and after
+
+Medians in ms, 20 pairs after four warmups. The reduction is calculated
+for each pair, not by dividing the two displayed medians.
+
+| Workload | Before (ms) | After (ms) | Time saved per pair | Faster pairs |
 | --- | ---: | ---: | ---: | ---: |
-| Recorrência | 36,39 | 36,59 | -0,55% | 7/20 |
-| Soma/subtração | 5,61 | 5,64 | 0,92% | 12/20 |
-| Desvio | 73,84 | 66,28 | 10,44% | 19/20 |
-| Chamadas | 61,29 | 60,91 | 0,61% | 14/20 |
-| Resto com sinal | 44,17 | 34,90 | 19,86% | 20/20 |
-| Vetor | 15,95 | 16,03 | -0,32% | 10/20 |
+| Recurrence | 36.39 | 36.59 | -0.55% | 7/20 |
+| Addition/subtraction | 5.61 | 5.64 | 0.92% | 12/20 |
+| Branch | 73.84 | 66.28 | 10.44% | 19/20 |
+| Calls | 61.29 | 60.91 | 0.61% | 14/20 |
+| Signed remainder | 44.17 | 34.90 | 19.86% | 20/20 |
+| Vector | 15.95 | 16.03 | -0.32% | 10/20 |
 
-Para resto por constante no laço, o caminho rápido verifica se o dividendo
-cabe em i32 com sinal, usa o produto exato de duas metades e preserva o sinal
-do resto. No domínio mais largo usa a implementação anterior. Potências
-de dois e divisores adjacentes mantêm a via especializada anterior.
-Nenhuma checagem sobre valores fornecidos pelo programa foi desligada.
+For remainder by a constant in a loop, the fast path checks whether the
+dividend fits in signed i32, uses the exact split product, and preserves
+the remainder's sign. It uses the previous implementation for the
+wider domain. Powers of two and adjacent divisors retain their previous
+specialized path. No checks on values supplied by the program were disabled.
 
-## AOT: contra Rust e C23 com checagens
+<a id="aot-contra-rust-e-c23-com-checagens"></a>
 
-Mediana (p90) em ms, 12 amostras após três aquecimentos. A suíte verifica
-todos os resultados e cinco falhas aritméticas. Compilar mede a produção
-do executável pronto; executar mede o processo completo daquele binário.
+## AOT: against Rust and checked C23
 
-### Compilação
+Median (p90) in ms, 12 samples after three warmups. The suite checks all
+results and five arithmetic failures. Compilation times production of a
+ready executable; execution times the entire process of that binary.
 
-| Carga | Mikasa | Rust | C23 |
+<a id="compilação"></a>
+
+### Compilation
+
+| Workload | Mikasa | Rust | C23 |
 | --- | ---: | ---: | ---: |
-| Recorrência | 1,26 (1,38) | 47,23 (49,35) | 26,76 (28,24) |
-| Soma/subtração | 1,30 (2,81) | 48,11 (51,64) | 26,72 (28,78) |
-| Desvio | 1,29 (1,45) | 50,71 (56,54) | 30,45 (32,81) |
-| Chamadas | 1,48 (1,79) | 56,90 (65,36) | 30,36 (39,96) |
-| Resto com sinal | 1,31 (1,55) | 59,63 (126,80) | 28,99 (30,78) |
-| Vetor | 1,36 (1,51) | 61,99 (65,19) | 34,26 (35,48) |
-| 512 funções | 4,18 (4,46) | 70,55 (75,62) | 57,44 (63,59) |
+| Recurrence | 1.26 (1.38) | 47.23 (49.35) | 26.76 (28.24) |
+| Addition/subtraction | 1.30 (2.81) | 48.11 (51.64) | 26.72 (28.78) |
+| Branch | 1.29 (1.45) | 50.71 (56.54) | 30.45 (32.81) |
+| Calls | 1.48 (1.79) | 56.90 (65.36) | 30.36 (39.96) |
+| Signed remainder | 1.31 (1.55) | 59.63 (126.80) | 28.99 (30.78) |
+| Vector | 1.36 (1.51) | 61.99 (65.19) | 34.26 (35.48) |
+| 512 functions | 4.18 (4.46) | 70.55 (75.62) | 57.44 (63.59) |
 
-### Execução
+<a id="execução"></a>
 
-| Carga | Mikasa | Rust | C23 |
+### Execution
+
+| Workload | Mikasa | Rust | C23 |
 | --- | ---: | ---: | ---: |
-| Recorrência | 35,30 (37,41) | 38,50 (40,38) | 38,53 (38,94) |
-| Soma/subtração | 5,34 (5,47) | 8,99 (9,09) | 8,57 (8,69) |
-| Desvio | 67,31 (76,03) | 81,32 (84,03) | 81,43 (93,94) |
-| Chamadas | 60,90 (64,76) | 83,60 (90,51) | 77,27 (82,38) |
-| Resto com sinal | 32,74 (33,70) | 41,80 (46,10) | 41,50 (44,15) |
-| Vetor | 15,97 (19,48) | 15,92 (19,96) | 16,21 (20,21) |
+| Recurrence | 35.30 (37.41) | 38.50 (40.38) | 38.53 (38.94) |
+| Addition/subtraction | 5.34 (5.47) | 8.99 (9.09) | 8.57 (8.69) |
+| Branch | 67.31 (76.03) | 81.32 (84.03) | 81.43 (93.94) |
+| Calls | 60.90 (64.76) | 83.60 (90.51) | 77.27 (82.38) |
+| Signed remainder | 32.74 (33.70) | 41.80 (46.10) | 41.50 (44.15) |
+| Vector | 15.97 (19.48) | 15.92 (19.96) | 16.21 (20.21) |
 
-## AOT: comparação direta com C comum
+<a id="aot-comparação-direta-com-c-comum"></a>
 
-Mediana (p90) em ms. Usa as mesmas entradas fixas, com os limites
-de C descritos no [relatório anterior](astra-benchmark-2026-12-17.md#comparação-direta-com-c-comum).
-Só o C de referência roda sem essas checagens explícitas, sob o
-pressuposto demonstrado de que essas entradas são seguras.
+## AOT: direct comparison with plain C
 
-| Carga | Mikasa com checagens | C comum, -O3 |
+Median (p90) in ms. This uses the same fixed inputs, with the C bounds
+described in the [previous report](astra-benchmark-2026-12-17.md#direct-comparison-with-plain-c).
+Only reference C runs without those explicit checks, based on the
+demonstrated safety of those inputs.
+
+| Workload | Mikasa with checks | Plain C, -O3 |
 | --- | ---: | ---: |
-| Recorrência | 35,50 (37,00) | 38,83 (39,20) |
-| Soma/subtração | 5,37 (5,45) | 8,70 (8,97) |
-| Desvio | 66,61 (68,97) | 80,76 (82,80) |
-| Chamadas | 63,19 (65,85) | 80,44 (83,06) |
-| Resto com sinal | 34,25 (35,88) | 41,05 (44,81) |
-| Vetor | 15,67 (16,77) | 15,87 (16,90) |
+| Recurrence | 35.50 (37.00) | 38.83 (39.20) |
+| Addition/subtraction | 5.37 (5.45) | 8.70 (8.97) |
+| Branch | 66.61 (68.97) | 80.76 (82.80) |
+| Calls | 63.19 (65.85) | 80.44 (83.06) |
+| Signed remainder | 34.25 (35.88) | 41.05 (44.81) |
+| Vector | 15.67 (16.77) | 15.87 (16.90) |
 
-## JIT: antes e depois
+<a id="jit-antes-e-depois"></a>
 
-Execução interna (tempo de máquina do convidado incluindo a saída),
-20 pares após quatro aquecimentos. A rotina também registra preparação
-e tempo do processo inteiro. Cada processo executa a carga uma vez;
-o combustível continua finito.
+## JIT: before and after
 
-A análise considera todas as escritas de cada local. Se não consegue
-provar que uma soma, subtração ou multiplicação cabe no tipo, a
-verificação de overflow permanece. Para certos restos não negativos
-por uma constante da forma `2^k-1`, soma os grupos de `k` bits e
-corrige uma vez, somente com limite provado. Os testes diferenciais
-incluem ramos que invalidariam uma inferência baseada só na inicialização.
+Internal execution (guest machine time including output), 20 pairs
+after four warmups. The harness also records preparation and total
+process time. Each process runs the workload once; fuel is still finite.
 
-| Carga | Antes (ms) | Depois (ms) | Menos tempo por par | Pares mais rápidos |
+The analysis considers every write to each local. If it cannot prove an
+addition, subtraction, or multiplication fits its type, the overflow
+check stays. For some nonnegative remainders by a constant of the form
+`2^k-1`, it adds groups of `k` bits and corrects the result once, but only
+with a proven bound. Differential tests include branches that would
+invalidate inference based solely on initialization.
+
+| Workload | Before (ms) | After (ms) | Time saved per pair | Faster pairs |
 | --- | ---: | ---: | ---: | ---: |
-| Recorrência | 46,90 | 21,71 | 53,63% | 20/20 |
-| Soma/subtração | 11,84 | 12,12 | -2,35% | 5/20 |
-| Desvio | 87,56 | 83,37 | 4,14% | 18/20 |
-| Chamadas | 91,91 | 91,42 | 0,63% | 12/20 |
-| Resto com sinal | 44,86 | 43,68 | 2,40% | 18/20 |
-| Vetor | 25,20 | 25,09 | 0,41% | 13/20 |
+| Recurrence | 46.90 | 21.71 | 53.63% | 20/20 |
+| Addition/subtraction | 11.84 | 12.12 | -2.35% | 5/20 |
+| Branch | 87.56 | 83.37 | 4.14% | 18/20 |
+| Calls | 91.91 | 91.42 | 0.63% | 12/20 |
+| Signed remainder | 44.86 | 43.68 | 2.40% | 18/20 |
+| Vector | 25.20 | 25.09 | 0.41% | 13/20 |
 
-Na [rodada direta JIT/AOT](benchmarks/jit-speed-follow-vs-aot.txt) da
-recorrência, a mediana do processo JIT foi **25,12 ms**, incluindo
-preparação e execução, contra **36,60 ms** para o binário AOT pronto.
-Com oito execuções, foram **185,97 ms** no mesmo processo JIT e
-**288,91 ms** em oito processos AOT. São 11 amostras em cada cenário;
-esse resultado não se estende às outras cargas.
+In the [direct JIT/AOT run](benchmarks/jit-speed-follow-vs-aot.txt)
+for recurrence, median JIT process time was **25.12 ms**, including
+preparation and execution, versus **36.60 ms** for the prebuilt AOT
+binary. For eight repetitions, the median was **185.97 ms** in one JIT
+process versus **288.91 ms** across eight AOT processes. Each scenario
+has 11 samples; this result does not extend to the other workloads.
 
-## Reproduzir
+<a id="reproduzir"></a>
 
-Salve a compilação anterior como um binário separado antes de compilar
-a nova. Os dois binários para a etapa `--jit` precisam do recurso
-`jit` ligado. Não se cronometra o tempo do Cargo para construir o Astra.
+## Reproduce
+
+Save the earlier build as a separate binary before building the new
+one. Both binaries for the `--jit` step need the `jit` feature enabled.
+Cargo's time to build Astra is not measured.
 
 ```sh
 taskset -c 2 bash scripts/bench_astra_revisions.sh ASTRA_ANTES ASTRA_DEPOIS
@@ -121,12 +136,12 @@ taskset -c 2 bash scripts/bench_astra_revisions.sh --jit JIT_ANTES JIT_DEPOIS
 taskset -c 2 bash scripts/bench_astra_jit.sh JIT_DEPOIS
 ```
 
-Dados brutos: [AOT antes/depois](benchmarks/native-speed-follow-paired.txt),
-[três compiladores](benchmarks/native-speed-follow-checked.txt),
-[C comum](benchmarks/native-speed-follow-bounded.txt) e
-[JIT antes/depois](benchmarks/jit-speed-follow-paired.txt).
-Não é uma comparação de todos os programas, plataformas ou compiladores de C.
+Raw data: [AOT before/after](benchmarks/native-speed-follow-paired.txt),
+[three compilers](benchmarks/native-speed-follow-checked.txt),
+[plain C](benchmarks/native-speed-follow-bounded.txt), and
+[JIT before/after](benchmarks/jit-speed-follow-paired.txt).
+This is not a comparison of all programs, platforms, or C compilers.
 
-Passaram 732 testes do workspace com JIT habilitado (um ignorado) e
-Clippy estrito. O PE para Windows é gerado nos testes, mas não foi
-executado ou medido nesta rodada.
+With JIT enabled, 732 workspace tests passed (one ignored), and strict
+Clippy passed. The tests generate a Windows PE executable but did not
+run or measure it in this round.

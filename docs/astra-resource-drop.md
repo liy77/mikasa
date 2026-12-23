@@ -1,7 +1,8 @@
-# Destrutores de recursos locais
+# Destructors for local resources
 
-Um recurso escalar pode declarar um destrutor real no subconjunto verificado
-do Mikasa:
+[Portuguese edition](pt-br/astra-resource-drop.md)
+
+A scalar resource can declare an actual destructor in Mikasa's checked subset:
 
 ```mika
 struct Resource { id: i64, ready: bool }
@@ -20,13 +21,7 @@ func main() {
 }
 ```
 
-Nesse exemplo, `second` é destruído na chamada explícita e `first` na
-saída de `main`. Cada destrutor roda uma vez. A saída léxica limpa os
-recursos ainda vivos em ordem inversa à construção. `return`, `break`
-e `continue` limpam os escopos que abandonam; uma expressão de retorno
-é avaliada antes dessa limpeza. O exemplo
-[`resource-drop.mika`](../examples/mikasa/resource-drop.mika) também
-exercita retorno antecipado e saídas de laço.
+Here, the explicit call destroys `second`, and leaving `main` destroys `first`. Each destructor runs once. Leaving a lexical scope cleans up live resources in reverse construction order. `return`, `break`, and `continue` clean up the scopes they leave; a return expression is evaluated before cleanup. The [resource-drop.mika example](../examples/mikasa/resource-drop.mika) also exercises early returns and loop exits.
 
 ```sh
 astra run --owned examples/mikasa/resource-drop.mika
@@ -35,26 +30,13 @@ astra jit examples/mikasa/resource-drop.mika
 mikasa build examples/mikasa/resource-drop.mika
 ```
 
-A VM verificada, o AOT e o JIT representam o recurso em locais escalares
-e emitem a chamada de limpeza. O Rust gerado usa o `Drop` real do Rust;
-o compilador não deriva `Copy` nem `Clone` automaticamente quando vê o
-`impl Drop` correspondente. Para a interoperabilidade mostrada, declare
-a struct e seu impl no mesmo arquivo. A VM dinâmica sem `--owned`
-rejeita esses programas em vez de omitir a limpeza.
+The checked VM, AOT, and JIT represent resources in scalar locals and emit the cleanup call. Generated Rust uses Rust's actual `Drop`; the compiler does not automatically derive `Copy` or `Clone` when it sees the corresponding `impl Drop`. For the interoperability shown here, declare the struct and its impl in the same file. Without `--owned`, the dynamic VM rejects these programs rather than skipping cleanup.
 
-## Limites intencionais
+<a id="limites-intencionais"></a>
 
-- A struct não pode ser genérica. Ela deve declarar de um a oito campos
-  `int`/`i64` e/ou `bool`, inicializados em um único literal local.
-  Nos backends verificados, campos são somente leitura e o corpo de
-  `Drop` só pode chamar os builtins de saída do console.
-- Não há transferência, cópia, empréstimo, captura, retorno, parâmetros,
-  composição em outros tipos ou reatribuição de recursos nesse
-  subconjunto. `drop(x)` só é aceito no escopo de declaração do dono;
-  ler ou destruir de novo após essa chamada é erro.
-- A garantia vale para fluxo de controle normal. Trap, aborto do processo,
-  `native_exit` e unwind por pânico não são mecanismos de limpeza
-  suportados pelos backends verificados.
-- Até que efeitos implícitos sejam modelados, o verificador rejeita
-  grafos com `#[needs(...)]` e `impl Drop`. As funções `Pure<T>` não
-  podem esconder saída produzida por um destrutor.
+## Intentional limits
+
+- The struct cannot be generic. Declare one to eight `int`/`i64` and/or `bool` fields initialized in a single local literal. On checked backends, fields are read-only and the `Drop` body may only call console output builtins.
+- This subset does not support transferring, copying, borrowing, capturing, returning, passing as parameters, embedding in other types, or reassigning resources. Only the owner's declaration scope accepts `drop(x)`; reading or destroying the resource again is an error.
+- The guarantee applies to normal control flow. Checked backends do not support cleanup on traps, process abort, `native_exit`, or panic unwinding.
+- Until implicit effects are modeled, the checker rejects graphs containing both `#[needs(...)]` and `impl Drop`. A `Pure<T>` function cannot hide output from a destructor.

@@ -1,17 +1,16 @@
-# Mikasa (Astra nativo) × Rust × C
+# Mikasa (native Astra) vs. Rust vs. C
 
-O tempo para criar um executável e o tempo que ele leva para rodar são
-medidas diferentes. Aqui o Mikasa usa **AOT nativo**: o Astra escreve o
-A [rodada de 17/12/2026](astra-benchmark-2026-12-17.md) inclui comparações
-com o C comum, revisão anterior e JIT, além de uma carga de vetores.
+[Portuguese edition](pt-br/astra-rust-c-benchmark.md)
 
-ELF diretamente, sem VM, JIT, Cargo ou etapa de link externa.
-O executável do compilador Astra é preparado antes do benchmark.
+Building an executable and running it are separate measurements. This benchmark uses Mikasa's **native AOT** backend: Astra writes ELF directly without a VM, JIT, Cargo, or external linker. The [December 17, 2026 round](astra-benchmark-2026-12-17.md) also compares plain C, an earlier revision, and JIT, and includes a vector workload.
 
-## Reproduzir
+The Astra compiler executable is prepared before benchmarking.
 
-Linux x86-64, Bash, Rust e um compilador C23 com `<stdckdint.h>` (por
-exemplo, GCC 14). Na raiz do repositório:
+<a id="reproduzir"></a>
+
+## Reproduce
+
+Linux x86-64, Bash, Rust, and a C23 compiler with `<stdckdint.h>` (e.g. GCC 14). From the repository root:
 
 ```sh
 git submodule update --init lson-src
@@ -20,195 +19,116 @@ bash scripts/bench_astra_rust_c.sh --smoke target/release/astra
 taskset -c 2 bash scripts/bench_astra_rust_c.sh target/release/astra | tee bench.log
 ```
 
-Troque `2` por uma CPU disponível. O teste rápido apenas valida saídas e
-erros. Para escolher compiladores, passe os caminhos de `rustc` e `cc`,
-nessa ordem, após o binário do Astra. O script registra a afinidade da
-CPU, o SHA-256 do Astra, versões, amostras brutas em nanossegundos,
-medianas e p90 em microssegundos. Use `--case links` antes do caminho
-do Astra para medir só a carga de coleção (ou passe outro nome de caso).
-Não exige Python.
+Replace 2 with an available CPU. The smoke test only validates output and errors. To select compilers, pass the rustc and cc paths in that order after the Astra binary. The script records CPU affinity, Astra's SHA-256, versions, raw nanosecond samples, and medians and p90 in microseconds. Pass --case links before the Astra path to measure only the collection workload, or supply another case name. Python is not required.
 
-## Protocolo
+<a id="protocolo"></a>
 
-- [Cinco programas escalares nos três idiomas](../scripts/benchmarks/native/) fazem
-  12 milhões de iterações cada: recorrência modular, soma/subtração com
-  condição, desvio dependente dos dados, chamadas aninhadas e restos com
-  sinal variável. Um programa adicional encadeia 512 funções e mede
-  apenas a compilação, pois o otimizador pode calcular a resposta inteira
-  antes da execução. Há também uma carga de coleção (`links`), descrita abaixo.
-- Inteiros com sinal de 64 bits. Rust:
-  `rustc --edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort`.
-  C padrão: `cc -std=c23 -O3`, sem biblioteca externa. O C usa as macros
-  `ckd_add`, `ckd_sub` e `ckd_mul` e verifica o divisor antes de usar
-  `%`. Os contadores limitados a 12 milhões não podem transbordar.
-  Nenhum compilador recebe restrições de inlining, nem otimizações
-  especiais para o processador local.
-- Antes de medir, os três executáveis devem rejeitar `MAX + 1`,
-  `MIN - 1`, `MAX * 2`, `MIN % -1` e `123 % 0`. Erros precisam de
-  diagnóstico aritmético e nenhuma saída numérica. Cada programa válido
-  precisa imprimir exatamente o resultado conhecido. Aprovar esses
-  testes não comprova equivalência de segurança de memória.
-- Cada fase descarta três aquecimentos e mede 12 amostras. As seis
-  permutações da ordem dos compiladores são usadas duas vezes. A mediana
-  é a média das posições 6 e 7; p90 é a posição 11 (ordem crescente).
-  O relógio monotônico mede processos completos. Compilar inclui ler o
-  fonte e produzir um executável novo, inclusive o linker de Rust e C.
-  Executar inclui iniciar o processo e imprimir uma linha. Cada artefato
-  gerado é executado e conferido; a conferência não entra no tempo.
-- Os arquivos e compiladores já estão em disco, com caches do sistema
-  aquecidos. Não se mede compilação incremental, download, construção das
-  ferramentas, nem o tempo de preparar ou executar um JIT. Os programas
-  não comparam aplicações completas, rede, concorrência ou
-  compatibilidade com bibliotecas.
+## Protocol
 
-## Resultados
+- [Five scalar programs in each of the three languages](../scripts/benchmarks/native) run 12 million iterations each: modular recurrence, conditional addition/subtraction, data-dependent branch, nested calls, and variable-sign remainders. An additional program chains 512 functions and times only compilation because the optimizer can compute the full result before execution. The collection workload (links) appears below.
+- Signed 64-bit integers. Rust: `rustc --edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort`. Standard C: `cc -std=c23 -O3`, no external library. C uses ckd_add, ckd_sub, and ckd_mul and checks the divisor before %. Counters bounded by 12 million cannot overflow. No compiler receives inlining restrictions or host-specific optimizations.
+- Before timing, all three executables must reject MAX + 1, MIN - 1, MAX * 2, MIN % -1, and 123 % 0. Errors must yield an arithmetic diagnostic and no numeric output. Valid programs must print exactly the expected result. Passing does not establish memory safety equivalence.
+- Each phase discards three warm-ups and collects 12 samples. Each of six compiler-order permutations is used twice. Median is the mean of positions 6 and 7; p90 is position 11 in ascending order. A monotonic clock measures full processes. Compilation includes source reads, new executable output, and the Rust and C linkers. Execution includes process startup and printing one line. Every artifact runs and is checked; verification is not timed.
+- Files and compilers are already on disk, with warm system caches. Timing excludes incremental compilation, downloads, tool builds, and JIT preparation and execution. The programs do not compare complete applications, networking, concurrency, or library compatibility.
 
-Linux 6.18.64 x86-64, AMD EPYC 9V74, CPU lógica 8, Rust 1.100.1
-(LLVM 23.1.5), GCC 14.2.0. Tempos em **milissegundos**: mediana (p90).
-Os resultados de outro host podem variar. Menor é melhor.
+<a id="resultados"></a>
 
-### Compilação de um executável novo
+## Results
 
-| Programa | Mikasa | Rust | C23 |
+Linux 6.18.64 x86-64, AMD EPYC 9V74, logical CPU 8, Rust 1.100.1 (LLVM 23.1.5), GCC 14.2.0. Times in **milliseconds**: median (p90). Other hosts may differ. Lower is better.
+
+<a id="compilação-de-um-executável-novo"></a>
+
+### Compilation of a new executable
+
+| Program | Mikasa | Rust | C23 |
 | --- | ---: | ---: | ---: |
-| Recorrência | 1,665 (2,524) | 62,327 (85,789) | 35,736 (49,617) |
-| Soma e subtração | 1,546 (1,611) | 61,225 (89,551) | 34,777 (36,392) |
-| Desvio | 1,581 (1,728) | 53,445 (91,158) | 36,719 (37,929) |
-| Chamadas aninhadas | 1,620 (1,715) | 53,625 (55,088) | 37,117 (37,615) |
-| Restos com sinal | 1,612 (2,391) | 54,028 (59,480) | 37,930 (39,573) |
-| 512 funções | 6,466 (9,374) | 91,027 (100,086) | 100,253 (106,500) |
+| Recurrence | 1.665 (2.524) | 62.327 (85.789) | 35.736 (49.617) |
+| Addition and subtraction | 1.546 (1.611) | 61.225 (89.551) | 34.777 (36.392) |
+| Branch | 1.581 (1.728) | 53.445 (91.158) | 36.719 (37.929) |
+| Nested calls | 1.620 (1.715) | 53.625 (55.088) | 37.117 (37.615) |
+| Signed remainders | 1.612 (2.391) | 54.028 (59.480) | 37.930 (39.573) |
+| 512 functions | 6.466 (9.374) | 91.027 (100.086) | 100.253 (106.500) |
 
-### Execução dos binários prontos
+<a id="execução-dos-binários-prontos"></a>
 
-| Programa | Mikasa | Rust | C23 |
+### Execution of prebuilt binaries
+
+| Program | Mikasa | Rust | C23 |
 | --- | ---: | ---: | ---: |
-| Recorrência | 44,883 (51,434) | 49,317 (58,597) | 48,532 (57,909) |
-| Soma e subtração | 6,792 (6,818) | 10,728 (11,542) | 10,577 (10,792) |
-| Desvio | 85,053 (87,337) | 87,661 (89,339) | 84,505 (88,300) |
-| Chamadas aninhadas | 95,107 (95,953) | 105,741 (121,999) | 96,478 (97,613) |
-| Restos com sinal | 52,958 (55,574) | 55,886 (63,642) | 61,763 (68,342) |
+| Recurrence | 44.883 (51.434) | 49.317 (58.597) | 48.532 (57.909) |
+| Addition and subtraction | 6.792 (6.818) | 10.728 (11.542) | 10.577 (10.792) |
+| Branch | 85.053 (87.337) | 87.661 (89.339) | 84.505 (88.300) |
+| Nested calls | 95.107 (95.953) | 105.741 (121.999) | 96.478 (97.613) |
+| Signed remainders | 52.958 (55.574) | 55.886 (63.642) | 61.763 (68.342) |
 
-Nessa rodada o Astra apresentou a menor mediana de compilação nos seis
-programas. Em execução foram cinco medianas menores que as de Rust e
-quatro menores que as de C23. **O ganho mais claro foi em soma e
-subtração:** 36,7% menos tempo que Rust e 35,8% menos que C23, sem
-sobreposição dos intervalos observados. No desvio, C23 foi 0,55 ms mais
-rápido que Mikasa, mas houve sobreposição. As faixas também se
-sobrepuseram nas demais cargas, exceto em chamadas entre Mikasa e Rust.
-Não é uma garantia para outros programas ou CPUs.
+Astra had the lowest compile median for all six programs. Execution medians were lower than Rust in five cases and lower than C23 in four. **Addition and subtraction showed the clearest gain:** 36.7% less time than Rust and 35.8% less than C23, with no overlap in observed ranges. In the branch case, C23 beat Mikasa by 0.55 ms, but ranges overlapped. Other workloads also overlapped except nested calls between Mikasa and Rust. This does not guarantee results for other programs or CPUs.
 
-Na [medição anterior à promoção de locais para registradores](benchmarks/native-fc35784.txt)
-(`fc35784`), as medianas do Astra eram 51,641 ms (recorrência), 11,028 ms
-(soma/subtração), 95,047 ms (desvio), 95,734 ms (chamadas) e 53,204 ms
-(restos com sinal). Em relação a essa medição, o tempo caiu cerca de 13%,
-38% e 11% nos primeiros três casos e variou menos de 1% nos dois últimos.
-Em compilação, as medianas do Astra passaram de 1,52–1,61 ms para
-1,55–1,67 ms nos programas menores e de 6,08 para 6,47 ms em 512 funções.
-São comparações entre rodadas de um host compartilhado; não isole o custo
-de uma única transformação a partir delas.
+In the [measurement before promotion of locals to registers](benchmarks/native-fc35784.txt) (fc35784), Astra medians were 51.641 ms (recurrence), 11.028 ms (add/subtract), 95.047 ms (branch), 95.734 ms (calls), and 53.204 ms (signed remainders). Relative to that round, the first three fell by about 13%, 38%, and 11%, and the last two changed by less than 1%. Compile medians moved from 1.52–1.61 ms to 1.55–1.67 ms for smaller programs and 6.08 to 6.47 ms for 512 functions. These rounds used a shared host; their differences do not isolate an individual transformation.
 
-[Amostras da comparação com os três compiladores](benchmarks/native-comparison.txt).
-A versão do Astra medida inclui a otimização nativa `62f2cd4`, com o
-recurso opcional de JIT desligado. O identificador SHA-256 completo do
-compilador está no arquivo de amostras.
+[Three-compiler comparison samples](benchmarks/native-comparison.txt). The measured Astra version includes native optimization 62f2cd4, with optional JIT disabled. The full compiler SHA-256 is in the samples file.
 
-### Confirmação com o verificador de empréstimos atualizado
+<a id="confirmação-com-o-verificador-de-empréstimos-atualizado"></a>
 
-Na [segunda medição](benchmarks/native-confirmation.txt), um build
-independente com o verificador de empréstimos de `37a972e` e o JIT
-desligado gerou os mesmos seis executáveis do teste anterior, byte por
-byte. As seis comparações de compilação e as cinco de execução repetiram
-a mesma ordem das medianas. O C continuou ligeiramente à frente no
-desvio, com variação maior que a diferença entre as medianas. Houve
-outra compilação em CPUs distintas do mesmo host durante esta confirmação.
+### Confirmation with the updated borrow checker
 
-| Programa | Mikasa | Rust | C23 |
+In the [second measurement](benchmarks/native-confirmation.txt), an independent build with the 37a972e borrow checker and JIT disabled generated the same six executables byte for byte. All six compile and five execution comparisons repeated the median ordering. C remained slightly ahead on the branch, with variation greater than the median difference. Another build was running on different CPUs of the same host during confirmation.
+
+| Program | Mikasa | Rust | C23 |
 | --- | ---: | ---: | ---: |
-| Recorrência | 44,080 (45,227) | 48,710 (49,762) | 48,352 (49,289) |
-| Soma e subtração | 7,630 (7,734) | 12,024 (12,206) | 11,679 (12,215) |
-| Desvio | 85,993 (91,026) | 88,719 (91,231) | 84,886 (88,460) |
-| Chamadas aninhadas | 95,786 (102,829) | 103,619 (105,214) | 96,521 (98,487) |
-| Restos com sinal | 52,964 (54,021) | 54,830 (55,703) | 60,271 (61,708) |
+| Recurrence | 44.080 (45.227) | 48.710 (49.762) | 48.352 (49.289) |
+| Addition and subtraction | 7.630 (7.734) | 12.024 (12.206) | 11.679 (12.215) |
+| Branch | 85.993 (91.026) | 88.719 (91.231) | 84.886 (88.460) |
+| Nested calls | 95.786 (102.829) | 103.619 (105.214) | 96.521 (98.487) |
+| Signed remainders | 52.964 (54.021) | 54.830 (55.703) | 60.271 (61.708) |
 
-A tabela mostra **execução**. Na compilação, os cinco programas pequenos
-ficaram em 1,54–1,68 ms no Astra, 53,78–56,66 ms no Rust e 34,91–38,64 ms
-no C23. Com 512 funções foram 6,62 ms, 103,42 ms e 108,69 ms,
-respectivamente.
+The table shows **execution**. Compile times for the five smaller programs were 1.54–1.68 ms with Astra, 53.78–56.66 ms with Rust, and 34.91–38.64 ms with C23. For 512 functions they were 6.62 ms, 103.42 ms, and 108.69 ms respectively.
 
-## Controle separado: C com operadores simples
+<a id="controle-separado-c-com-operadores-simples"></a>
+
+## Separate control: C with plain operators
 
 ```sh
 taskset -c 2 bash scripts/bench_astra_rust_c.sh --c-control
 ```
 
-Este controle alterna duas versões dos mesmos arquivos de C: a do teste
-principal e outra que troca somente o cabeçalho de aritmética verificada
-por operadores comuns. Mede apenas execução, com 3 aquecimentos e 12
-amostras por versão. As duas precisam imprimir o mesmo resultado. É uma
-rodada separada; compare as colunas entre si, não com outra rodada. Os
-casos de erro não passam pelo cabeçalho de controle.
+This control alternates two versions of the same C sources: the main benchmark version and one that replaces only the checked-arithmetic header with plain operators. It times execution alone, with 3 warm-ups and 12 samples per version. Both must print the same result. This is a separate round: compare its columns with each other, not another round. Error cases do not use the control header.
 
-Os limites das entradas fixas impedem overflow em C, mesmo sem as
-checagens. Todas as divisões usam divisores estritamente positivos. O
-índice vai de 0 a 11.999.999; além disso:
+Fixed input bounds prevent overflow in C even without the checks. All divisions have strictly positive divisors. The index ranges from 0 to 11,999,999; additionally:
 
-- **Recorrência:** `0 ≤ x < 2.147.483.647` e o maior intermediário fica
-  abaixo de 3,6 × 10¹⁵.
-- **Soma e subtração:** `0 ≤ x ≤ 1.056.767` e o acumulador não ultrapassa
-  12.000.000 vezes esse valor.
-- **Desvio:** `0 ≤ x < 1.000.033`. Mesmo o maior produto somado ao índice
-  fica abaixo de 84 milhões.
-- **Chamadas:** `0 ≤ x < 1.000.003` a cada passo; multiplicar por 31 e
-  somar o índice fica abaixo de 44 milhões.
-- **Restos com sinal:** `|x| < 1.000.003`, diferença abaixo de 86 milhões
-  em módulo e `|acumulador| ≤ 12.000.000 × 255`.
+- **Recurrence:** 0 ≤ x < 2,147,483,647, and the largest intermediate is below 3.6 × 10¹⁵.
+- **Addition and subtraction:** 0 ≤ x ≤ 1,056,767 and the accumulator cannot exceed 12,000,000 times that value.
+- **Branch:** 0 ≤ x < 1,000,033. Even the largest product plus the index stays under 84 million.
+- **Calls:** 0 ≤ x < 1,000,003 at every step; multiplying by 31 and adding the index stays under 44 million.
+- **Signed remainders:** |x| < 1,000,003, absolute difference below 86 million, and |accumulator| ≤ 12,000,000 × 255.
 
-Os dez programas de C (cinco por versão) também foram compilados e
-executados fora do cronômetro com `-std=c23 -O3 -pedantic-errors -Wall
--Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all`.
+All ten C programs (five per version) were also compiled and run outside timing with `-std=c23 -O3 -pedantic-errors -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all`.
 
-| Programa | C23 verificado | C23 com operadores simples |
+| Program | Checked C23 | Plain-operator C23 |
 | --- | ---: | ---: |
-| Recorrência | 48,481 (49,385) | 48,292 (65,403) |
-| Soma e subtração | 10,796 (10,987) | 10,279 (10,798) |
-| Desvio | 84,160 (86,078) | 86,620 (87,378) |
-| Chamadas aninhadas | 95,479 (99,474) | 95,202 (101,400) |
-| Restos com sinal | 60,570 (61,438) | 51,733 (70,863) |
+| Recurrence | 48.481 (49.385) | 48.292 (65.403) |
+| Addition and subtraction | 10.796 (10.987) | 10.279 (10.798) |
+| Branch | 84.160 (86.078) | 86.620 (87.378) |
+| Nested calls | 95.479 (99.474) | 95.202 (101.400) |
+| Signed remainders | 60.570 (61.438) | 51.733 (70.863) |
 
-Na [rodada de controle](benchmarks/native-c-control.txt), o custo de
-verificar as operações variou de acordo com o programa. Em restos com
-sinal, por exemplo, a versão sem checagens explícitas teve a menor
-mediana. Resultados do C verificado não devem ser apresentados como se
-valessem para qualquer compilação de C.
+In the [control round](benchmarks/native-c-control.txt), checking overhead varied by program. On signed remainders, for example, the version without explicit checks had the lowest median. Checked C results should not be generalized to all C builds.
 
-## Coleção: travessia de um vetor de índices
+<a id="coleção-travessia-de-um-vetor-de-índices"></a>
+
+## Collection: traversing a vector of indices
 
 ```sh
 taskset -c 7 bash scripts/bench_astra_rust_c.sh --case links target/release/astra
 ```
 
-As três versões começam com um vetor vazio, acrescentam 65.536 inteiros
-de 64 bits e embaralham os índices pelo algoritmo de Sattolo, com a mesma
-semente. Cada índice aponta para o seguinte em um único ciclo. A travessia
-faz 4 milhões de leituras dependentes da leitura anterior em 512 KiB de
-dados. Soma os índices visitados e o último índice: `131068846558`. A
-soma inclui 61 voltas completas e 2.304 passos adicionais. O tempo de
-execução inclui a criação, o embaralhamento, a travessia e a saída, não só
-as leituras. Em C o vetor cresce por duplicação com `realloc`; os acessos
-via índice calculado validam os limites. Rust e Mikasa usam seus vetores
-nativos. A estratégia interna de alocação não precisa ser idêntica.
+All three versions start with an empty vector, append 65,536 64-bit integers, and shuffle indices with Sattolo's algorithm and the same seed. Each index points to the next in a single cycle. Traversal performs 4 million dependent reads over 512 KiB. It adds the visited indices and the final index: 131068846558. The sum includes 61 full laps and 2,304 additional steps. Execution includes creation, shuffling, traversal, and output, not just reads. The C vector doubles via realloc and checks accesses through computed indices. Rust and Mikasa use native vectors; their allocation strategies need not match.
 
-[Uma rodada do caso](benchmarks/native-links-f0437d2.txt), Astra
-`f0437d2`, Linux x86-64, CPU lógica 7, GCC 14.2.0 e Rust 1.100.1.
-Milissegundos, mediana (p90), 12 amostras por célula:
+[One round of the case](benchmarks/native-links-f0437d2.txt), Astra f0437d2, Linux x86-64, logical CPU 7, GCC 14.2.0, Rust 1.100.1. Milliseconds, median (p90), 12 samples per cell:
 
-| Fase | Mikasa | Rust | C23 verificado |
+| Phase | Mikasa | Rust | Checked C23 |
 | --- | ---: | ---: | ---: |
-| Compilar | 1,487 (1,659) | 65,751 (106,724) | 36,615 (40,828) |
-| Executar | 15,399 (15,451) | 15,660 (15,897) | 15,458 (15,715) |
+| Compile | 1.487 (1.659) | 65.751 (106.724) | 36.615 (40.828) |
+| Run | 15.399 (15.451) | 15.660 (15.897) | 15.458 (15.715) |
 
-A diferença de execução entre Mikasa e C foi de apenas 0,059 ms (0,38%).
-As faixas observadas se sobrepõem nos três idiomas; não há base nessa
-rodada para dizer que Mikasa é mais rápido em coleções. Havia outros
-trabalhos em CPUs distintas no mesmo host. As tabelas escalares anteriores
-não incluem esta carga.
+Mikasa and C execution differed by only 0.059 ms (0.38%). Observed ranges overlap across all three languages, so this round does not establish that Mikasa is faster for collections. Other jobs were running on different CPUs of the same host. The preceding scalar tables do not include this workload.

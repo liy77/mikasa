@@ -1,76 +1,52 @@
 # Astra JIT
 
-O JIT é um modo explícito para executar um subconjunto verificado de Mikasa.
-O Astra gera WebAssembly a partir da fonte; o Wasmtime/Cranelift compila
-esse módulo em código de máquina no mesmo processo. Não chama `rustc`, Cargo
-ou um linker para executar o programa e não cai silenciosamente na VM.
-É separado tanto de `astra run` quanto do executável que `astra native` gera.
-O JIT e o AOT compartilham a resolução de funções, os tipos escalares e
-a verificação de contratos, efeitos e empréstimos. No JIT, uma representação
-intermediária tipada resolve também variáveis, chamadas e controle de fluxo
-antes de gerar Wasm. Ela não gera um ELF ou PE só para validar a fonte.
-O JIT aceita esse subconjunto no Linux e no Windows x86-64. Seu limite de
-pilha é imposto pelo Wasmtime, não pelos slots físicos do AOT. Não executa artefatos
-`.ast`, bibliotecas Cargo ou módulos Wasm de terceiros. Não fornece WASI,
-acesso a arquivos ou rede ao guest; a importação do host é a saída de texto.
-Isso inclui rejeitar as primitivas de fluxo de bytes exclusivas do AOT.
+[Portuguese edition](pt-br/astra-jit.md)
 
-## Instalar e usar
+The JIT explicitly runs a checked subset of Mikasa. Astra generates WebAssembly from source; Wasmtime/Cranelift compiles that module to machine code in-process. It does not invoke rustc, Cargo, or a linker, or silently fall back to the VM. It is separate from both astra run and the executable produced by astra native. JIT and AOT share function resolution, scalar types, and contract, effect, and borrow checks. A typed JIT intermediate representation also resolves variables, calls, and control flow before emitting Wasm; validation does not require generating ELF or PE. The JIT supports the subset on x86-64 Linux and Windows. Wasmtime enforces its stack limit rather than AOT physical slots. It does not run .ast artifacts, Cargo libraries, or third-party Wasm modules. Text output is the host import; guests have no WASI, filesystem, or network access. AOT-only byte-stream primitives are rejected.
 
-O recurso é opcional. Para instalar uma versão do Astra com JIT a partir da
-raiz do repositório:
+<a id="instalar-e-usar"></a>
+
+## Install and run
+
+JIT support is optional. From the repository root, install Astra with JIT:
 
 ```sh
 cargo install --locked --path crates/astra-vm --bin astra --features jit
 astra jit main.mika
 ```
 
-Com um `main.mika` no projeto, basta `astra jit`. Para repetir o mesmo
-programa usando a instância já preparada:
+With main.mika in the project, just run astra jit. To repeat the program using the prepared instance:
 
 ```sh
 astra jit main.mika --repeat 8 --timings
 ```
 
-Também dá para usar `mikasa jit` com o mesmo código e as mesmas opções.
-Para ativá-lo no binário `mikasa`, use
-`cargo install --locked --path . --bin mikasa --features jit`.
+mikasa jit accepts the same code and options. Enable it in the mikasa binary with `cargo install --locked --path . --bin mikasa --features jit`.
 
-Cada chamada executa o programa novamente, com os locais da função
-reinicializados. A preparação é paga uma vez por comando, não armazenada
-em disco. O limite `--fuel` é contado por chamada e limita instruções
-executadas pelo guest, não tempo de parede. A saída normal vai para
-stdout; `--timings` informa preparação e execução em stderr.
+Each call reruns the program with freshly initialized function locals. Preparation happens once per command and is not cached on disk. --fuel limits guest instructions per call, not wall time. Normal output goes to stdout; --timings reports preparation and execution on stderr.
 
-## Desempenho
+<a id="desempenho"></a>
 
-No Linux x86-64, compare o custo da preparação com a execução repetida:
+## Performance
+
+On Linux x86-64, compare preparation with repeated execution:
 
 ```sh
 cargo build --locked --release -p astra-vm --bin astra --features jit
 taskset -c 2 bash scripts/bench_astra_jit.sh target/release/astra
 ```
 
-Substitua `2` por uma CPU permitida no seu ambiente. O script mede a mesma
-recorrência de 12 milhões de iterações com resultado conferido, três vezes:
-preparação do JIT, tempo nas chamadas do JIT, e tempo total visto de fora
-do processo. A comparação AOT usa um executável preparado antes do timer
-e inicia um processo a cada repetição. O JIT prepara um módulo e repete
-as chamadas dentro do mesmo processo. Isso mede o custo dessas formas de
-uso, não o ganho de um JIT sobre todos os programas AOT. Veja também o
-[comparativo Astra, Rust e C](astra-rust-c-benchmark.md).
+Replace 2 with a CPU allowed in your environment. The script measures the same verified 12-million-iteration recurrence three ways: JIT preparation, time spent in JIT calls, and total time observed outside the process. The AOT executable is built before timing and starts a process per repetition. The JIT prepares one module and repeats calls in-process. This compares these usage patterns, not a universal JIT advantage. See the [Astra, Rust, and C comparison](astra-rust-c-benchmark.md).
 
-### Medição local
+<a id="medição-local"></a>
 
-Linux x86-64, AMD EPYC 9V74, Astra em release, Wasmtime 51.0.1,
-CPU lógica 8. O resultado foi `1766709249` em todas as chamadas, nos dois
-backends. Medianas de 11 amostras após duas rodadas de aquecimento:
+### Local measurement
 
-| Chamadas | Preparação JIT | Chamadas JIT (soma) | Total JIT | Total AOT |
+Linux x86-64, AMD EPYC 9V74, release Astra, Wasmtime 51.0.1, logical CPU 8. Every call returned 1766709249 on both backends. Medians of 11 samples after two warm-ups:
+
+| Calls | JIT preparation | JIT calls (sum) | Total JIT | Total AOT |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 1,84 ms | 66,03 ms | 71,17 ms | 50,07 ms |
-| 8 | 1,80 ms | 523,85 ms | 528,06 ms | 375,36 ms |
+| 1 | 1.84 ms | 66.03 ms | 71.17 ms | 50.07 ms |
+| 8 | 1.80 ms | 523.85 ms | 528.06 ms | 375.36 ms |
 
-O JIT reutilizou a compilação nas oito chamadas. Nesta carga, o executável
-AOT pronto teve menor tempo total em ambas as configurações. O tempo AOT
-não inclui compilar, e a configuração JIT manteve a contagem de fuel ativa.
+The JIT reused compilation across eight calls. On this workload the prebuilt AOT executable had lower total time in both configurations. AOT time excludes compilation; JIT fuel metering remained enabled.

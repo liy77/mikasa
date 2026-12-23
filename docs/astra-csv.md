@@ -1,9 +1,8 @@
-# CSV nativo em Mikasa
+# Native CSV in Mikasa
 
-O Astra compila o módulo `csv` e a CLI de exemplo para um ELF independente
-em Linux x86-64. Tanto a leitura quanto a escrita são implementadas em
-[Mikasa](../std/native/csv.mika). O executável gerado não usa a VM, Cargo,
-rustc, shell, bibliotecas dinâmicas ou um comando CSV externo.
+[Portuguese edition](pt-br/astra-csv.md)
+
+Astra compiles the CSV module and example CLI into a standalone Linux x86-64 ELF. Both reading and writing are implemented in [Mikasa](../std/native/csv.mika). The executable uses no VM, Cargo, rustc, shell, dynamic libraries or external CSV command.
 
 ```sh
 astra native examples/native/csv_filter.mika --target linux-x86_64 -o ./mika-csv
@@ -11,24 +10,13 @@ astra native examples/native/csv_filter.mika --target linux-x86_64 -o ./mika-csv
 printf 'nome,"cidade, uf"\n' | ./mika-csv
 ```
 
-O separador de campos é vírgula; são aceitos finais de registro LF e CRLF,
-campos vazios ou entre aspas, aspas duplicadas, quebras de linha em campos
-entre aspas e um registro final sem terminador. A saída põe **todos os
-campos entre aspas**, duplica aspas literais e encerra registros com CRLF.
-Preserva os bytes contidos nos campos, inclusive espaços, Unicode, NUL
-e CRLF internos. Não decodifica o conjunto de caracteres, não infere cabeçalho,
-não altera tipos de dados e não exige o mesmo número de campos por linha.
-Aspas inválidas e CR isolado fora de aspas são erros.
+Fields are comma-separated. The reader accepts LF and CRLF record endings, empty or quoted fields, doubled quotes, line breaks inside quoted fields and an unterminated final record. Output **quotes every field**, doubles literal quotes and ends records with CRLF. Field bytes are preserved, including spaces, Unicode, NUL and embedded CRLF. The reader does not decode a character set, infer headers, convert types or require the same number of fields per row. Invalid quotes and a lone CR outside quotes are errors.
 
-A CLI lê um arquivo, ou stdin quando não há caminho ou se ele for `-`.
-Use `--` antes de um nome de arquivo que pareça uma opção, e `--help` para
-ver o uso. Os códigos de saída são 0 (sucesso), 2 (CSV inválido, erro de
-uso ou E/S) e 3 (registro grande demais). Em erro de sintaxe ou de
-tamanho, a saída pode conter os registros válidos anteriores, nunca
-parte do registro inválido. O diagnóstico informa o deslocamento em
-bytes, contado a partir de zero.
+The CLI reads a file, or stdin if the path is absent or is `-`. Use `--` before a filename resembling an option and `--help` for usage. Exit codes: 0 for success, 2 for invalid CSV, usage or I/O errors, and 3 for an oversized record. Syntax and size errors may leave earlier valid records in the output, but never part of an invalid record. Diagnostics give zero-based byte offsets.
 
-## Reutilizar o módulo
+<a id="reutilizar-o-módulo"></a>
+
+## Reusing the module
 
 ```mika
 import { csv_rewrite } from csv
@@ -40,27 +28,15 @@ func IO<void> main() {
 }
 ```
 
-A assinatura de `csv_rewrite` é
-`func IO<IntRange<0,2>> csv_rewrite(maximum: IntRange<4,786432>, report: bool)`.
-Ele transforma a entrada nativa ativa em stdout e retorna 0, 1 ou 2 (sucesso,
-sintaxe e tamanho, nessa ordem). `report` controla o diagnóstico em stderr.
-O compilador confere o limite refinado e impede a chamada a partir de uma
-função `Pure<T>`. O limite inclui toda a linha **já normalizada**, com aspas
-e CRLF. A CLI usa o máximo de 768 KiB; o número de registros não é limitado
-por esse valor. A leitura é em blocos de 64 KiB e a área nativa total é 1 MiB.
-Não compartilhe essa área de bytes com uma operação concorrente. O módulo
-não é carregado pela VM nem pelo transpiler Rust.
+The signature of `csv_rewrite` is `func IO<IntRange<0,2>> csv_rewrite(maximum: IntRange<4,786432>, report: bool)`. It rewrites the active native input to stdout and returns 0, 1 or 2 for success, syntax error or size error respectively. `report` controls stderr diagnostics. The compiler checks the refined bound and rejects calls from a `Pure<T>` function. The limit applies to the **normalized** record, including quotes and CRLF. The CLI uses the maximum of 768 KiB; this does not limit the number of records. Input is read in 64 KiB blocks; the native buffer totals 1 MiB. Do not share this byte buffer with a concurrent operation. Neither the VM nor the Rust transpiler loads the module.
 
-## Validar e medir
+<a id="validar-e-medir"></a>
+
+## Validation and measurement
 
 ```sh
 cargo test --locked --release -p astra-vm --test native_csv
 taskset -c 2 node scripts/bench_astra_csv.mjs target/release/astra
 ```
 
-O benchmark gera 400.000 registros com aspas, vírgulas, Unicode e
-campos multilinha e confere cada byte gravado contra uma saída esperada
-gerada diretamente dos campos. A medição usa cache aquecido e direciona
-stdout para `/dev/null`; inclui iniciar o ELF, ler o CSV, analisá-lo e
-reescrever a saída, sem incluir a compilação. Três aquecimentos e doze
-amostras dão mediana, p90 e os tempos individuais.
+The benchmark generates 400,000 records containing quotes, commas, Unicode and multiline fields, checking every output byte against expected output generated directly from the fields. Timings use a warm cache and redirect stdout to `/dev/null`. They include ELF startup, reading, parsing and rewriting CSV, but not compilation. Three warmups and twelve samples yield the median, p90 and individual times.

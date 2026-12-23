@@ -1,43 +1,23 @@
-# Fluxos de bytes nativos do Astra
+# Native byte streams in Astra
 
-Estas operações existem no backend **nativo Linux x86-64**. O Astra gera um
-ELF diretamente, sem Cargo, rustc, libc, subprocesso ou VM para executar o
-programa. A linguagem continua sem ponteiros brutos: o programa acessa um
-banco privado de exatamente **1 MiB**, inicialmente zerado, por índices.
-O banco é compartilhado pelas funções do programa, mas pertence ao processo:
-cada execução começa com o seu. Não há fatias emprestadas nem referências
-que possam sobreviver a uma chamada. O banco é gravável e não executável.
+[Portuguese edition](pt-br/astra-native-streams.md)
 
-Um intervalo `(offset, len)` precisa caber inteiro no banco. Somente um
-intervalo de comprimento zero pode começar no índice 1048576. Os limites são
-validados antes de acessar a memória ou pedir ao kernel que a leia/escreva.
-Um argumento fora dos limites encerra o processo com status 2, assim como
-falha ao abrir, ler ou escrever. Não confunda ausência de entrada com erro:
-uma leitura bem-sucedida pede ao kernel até `len` bytes e retorna o número
-efetivamente lido. Com `len > 0`, o retorno 0 indica fim de entrada.
+These operations are available on the **native Linux x86-64** backend. Astra emits an ELF directly; the program runs without Cargo, rustc, libc, a subprocess or the VM. The language still has no raw pointers: the program indexes a private, initially zeroed byte bank of exactly **1 MiB**. Functions share the bank within the process, but each run starts with its own. There are no borrowed slices or references that can outlive a call. The bank is writable and non-executable.
 
-| Operação | Resultado |
+An entire `(offset, len)` range must fit in the bank. Only a zero-length range can start at index 1048576. Bounds are checked before accessing memory or asking the kernel to read or write it. An out-of-bounds argument terminates the process with status 2, as does an open, read or write failure. Do not confuse end of input with an error: a successful read asks the kernel for up to `len` bytes and returns the number actually read. When `len > 0`, zero means end of input.
+
+| Operation | Result |
 | --- | --- |
-| `native_argc()` | Número de argumentos, excluindo o nome do programa. |
-| `native_arg_load(indice, offset, limite)` | Copia um argumento para o banco e devolve seu tamanho em bytes; não inclui terminador. Exceder o limite é erro. |
-| `native_open_arg(indice)` | Interpreta o argumento como caminho de arquivo, abre apenas para leitura e o seleciona como entrada. Fecha o arquivo selecionado anteriormente, se houver. |
-| `native_read(offset, len)` | Lê até `len` bytes da entrada escolhida; sem arquivo selecionado, lê de stdin. |
-| `native_byte_get(offset)` | Retorna o byte como inteiro de 0 a 255. |
-| `native_byte_set(offset, byte)` | Escreve um inteiro de 0 a 255. |
-| `native_move(destino, origem, len)` | Copia um intervalo no banco, inclusive quando há sobreposição. |
-| `native_write(offset, len)` | Escreve em stdout, repetindo escritas parciais. |
-| `native_exit(status)` | Encerra imediatamente com status de 0 a 255. |
+| `native_argc()` | Number of arguments, excluding the program name. |
+| `native_arg_load(index, offset, limit)` | Copies an argument into the bank and returns its byte length without a terminator. Exceeding the limit is an error. |
+| `native_open_arg(index)` | Opens the argument as a read-only file path and selects it as input, closing the previously selected file if any. |
+| `native_read(offset, len)` | Reads up to `len` bytes from the selected input, or stdin if no file is selected. |
+| `native_byte_get(offset)` | Returns the byte as an integer from 0 to 255. |
+| `native_byte_set(offset, byte)` | Writes an integer from 0 to 255. |
+| `native_move(dest, src, len)` | Copies a range within the bank, including overlapping ranges. |
+| `native_write(offset, len)` | Writes to stdout, retrying partial writes. |
+| `native_exit(status)` | Exits immediately with status 0 to 255. |
 
-Todos os argumentos são `int`. Esses nomes são operações do backend; não
-são bibliotecas da VM nem estão disponíveis no JIT ou no transpilador. Em
-`#[needs(...)]`, consultar argumentos requer `env`, abrir arquivo requer
-`fs` e `env`, e encerrar requer `process`. Leitura, escrita e acesso ao
-banco requerem `io`. `Pure<T>` não permite nenhuma dessas operações.
-Isso verifica a declaração de efeitos, não restringe quais arquivos o
-processo pode ler no sistema operacional.
+All arguments are `int`. These names denote backend operations, not VM libraries; neither the JIT nor the transpiler supports them. In `#[needs(...)]`, reading arguments requires `env`, opening a file requires `fs` and `env`, and exiting requires `process`. Reading, writing and accessing the bank require `io`. None of these operations is allowed in `Pure<T>`. This checks declared effects; it does not restrict which files the process can read on the operating system.
 
-[`grep.mika`](../examples/native/grep.mika) usa essas operações para procurar
-texto de forma incremental, preservando os bytes originais da saída. O
-exemplo envia linhas inteiras diretamente do buffer de leitura e só guarda
-um fragmento se a linha atravessar a próxima leitura. Veja
-[como compilar e usar o exemplo](astra-utilities.md#grep-independente-escrito-em-mikasa).
+[`grep.mika`](../examples/native/grep.mika) uses these operations to search text incrementally while preserving original output bytes. It sends complete lines directly from the read buffer and saves a fragment only when a line spans reads. See [how to build and use the example](astra-utilities.md#standalone-grep-written-in-mikasa).

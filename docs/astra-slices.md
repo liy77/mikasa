@@ -1,19 +1,12 @@
-# Fatias compartilhadas no Astra
+# Shared slices in Astra
 
-`parte = &valores[inicio..fim]` empresta uma faixa de um proprietário
-local `Vec<int>` ou `Vec<bool>`, sem alocar outro vetor nem copiar seus
-elementos. O início é inclusivo e o fim, exclusivo: `[2..2]` é vazio.
-Os limites são avaliados uma vez e validados na criação, mesmo que a
-fatia não seja lida. Um índice tem de estar dentro da **fatia**, não
-apenas dentro do vetor. O Astra aceita índices inteiros; no Rust gerado
-variáveis usadas como índices precisam ser compatíveis com `usize`.
+[Portuguese edition](pt-br/astra-slices.md)
 
-Use `parte[i]`, `parte.len()` ou `parte.is_empty()`. O empréstimo
-compartilhado não permite alterar, mover nem descartar o vetor enquanto
-a fatia ainda for usada. Após o último uso, é possível voltar a alterá-lo.
-Não há fatias mutáveis, aninhadas, armazenadas em campos ou em vetores.
+`parte = &valores[inicio..fim]` borrows a range from a local `Vec<int>` or `Vec<bool>` owner without allocating a vector or copying elements. The start is inclusive and the end exclusive: `[2..2]` is empty. The bounds are evaluated once and checked at creation, even if the slice is never read. An index must be within the **slice**, not just the vector. Astra accepts integer indices; index variables in generated Rust must be compatible with `usize`.
 
-Uma projeção pode retornar uma fatia de **um único vetor emprestado** e receber limites como parâmetros inteiros:
+Use `parte[i]`, `parte.len()`, or `parte.is_empty()`. The shared borrow prevents modifying, moving, or dropping the vector while the slice is still in use. After its last use, the vector can be modified again. Mutable slices, nested slices, and slices stored in fields or vectors are not supported.
+
+A projection can return a slice of **one borrowed vector** and take bounds as integer parameters:
 
 ```mikasa
 func<'a> &'a [int] meio(v: &'a Vec<int>, inicio: usize, fim: usize) {
@@ -21,26 +14,17 @@ func<'a> &'a [int] meio(v: &'a Vec<int>, inicio: usize, fim: usize) {
 }
 ```
 
-Neste recorte o corpo precisa consistir nesse único retorno, com limites
-que sejam literais inteiros ou nomes dos parâmetros inteiros. Os argumentos
-são avaliados uma única vez, da esquerda para a direita, inclusive se um
-parâmetro aparecer duas vezes no intervalo. A fatia deve manter o lifetime
-e o tipo de elemento do vetor. Use o resultado
-diretamente numa declaração local, como `parte = meio(&valores, 1, 3)`.
-O Astra verifica a origem no corpo e insere a projeção no ponto de chamada.
-O acesso continua usando o mesmo proprietário e as verificações normais
-de empréstimo e índice. Não há uma ABI geral para referências retornadas.
+In this subset the body must consist of that single return, with integer literals or integer parameter names as bounds. Arguments are evaluated exactly once, left to right, even if a parameter occurs twice in the range. The slice must retain the vector's lifetime and element type. Use the result directly in a local declaration, such as `parte = meio(&valores, 1, 3)`. Astra verifies the origin in the body and inserts the projection at the call site. Access still uses the same owner and ordinary borrow and bounds checks. There is no general ABI for returned references.
 
-A assinatura segue a mesma ordem das outras funções do Mikasa: `func<'a>`, tipo de retorno `&'a [int]` e então o nome da função com os parâmetros. Para rodar o exemplo, use `astra run --owned examples/mikasa/borrowed_slices.mika`. A VM comum não oferece esse suporte verificado a fatias.
+The signature follows the same order as other Mikasa functions: `func<'a>`, return type `&'a [int]`, then the function name and parameters. To run the example, use `astra run --owned examples/mikasa/borrowed_slices.mika`. The ordinary VM is not the checked slice backend.
 
-Exemplo: [borrowed_slices.mika](../examples/mikasa/borrowed_slices.mika).
+Example: [borrowed_slices.mika](../examples/mikasa/borrowed_slices.mika).
 
-### Seleção entre dois vetores
+<a id="seleção-entre-dois-vetores"></a>
 
-Com dois `&Vec<int>` ou dois `&Vec<bool>`, uma projeção sem lifetimes
-explícitos pode usar um parâmetro `bool` como condição. Cada ramo deve
-retornar diretamente uma fatia de um dos vetores de entrada, com as mesmas
-regras para limites. Por exemplo:
+### Choose between two vectors
+
+An unannotated function may choose a direct range of either input vector using a Boolean parameter:
 
 ```mikasa
 func &[int] escolher(a: &Vec<int>, usar_a: bool, b: &Vec<int>, fim: usize) {
@@ -52,9 +36,4 @@ func &[int] escolher(a: &Vec<int>, usar_a: bool, b: &Vec<int>, fim: usize) {
 }
 ```
 
-A faixa é verificada apenas no vetor selecionado. O Astra mantém **ambos**
-os empréstimos ativos até o último uso da fatia; mesmo o vetor não selecionado
-não pode ser alterado, movido ou descartado antes disso. Os argumentos são
-avaliados uma vez, na ordem da chamada. A fatia não copia elementos.
-Este padrão funciona na VM verificada, no AOT e no JIT; não é inferência
-geral para retornos arbitrários de referências.
+The selected range is bounds-checked. Both owners stay borrowed until the last use of the slice, including the owner not selected; neither may be moved, mutated or dropped early. Arguments are evaluated once in call order and elements are not copied. This covers checked VM, AOT and JIT for this pattern, not arbitrary reference returns.
