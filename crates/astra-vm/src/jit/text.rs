@@ -142,6 +142,16 @@ pub(super) fn host_call(
         | TextOp::JsonBool
         | TextOp::JsonLen
         | TextOp::JsonEncode => super::json::call(caller, op, first, second),
+        TextOp::FsJoin | TextOp::FsRead | TextOp::FsList | TextOp::FsWrite => {
+            fs_call(&mut caller, op, first, second, third)
+        }
+        TextOp::FsListLen => Ok(caller.data().docs.get_keys(first)?.len() as i64),
+        TextOp::FsListGet => {
+            let size = caller.data().docs.key(first, second)?.len();
+            charge(&mut caller, size)?;
+            let name = caller.data().docs.key(first, second)?.to_owned();
+            caller.data_mut().text.own(name)
+        }
         TextOp::Count | TextOp::Slice | TextOp::Encode => {
             let bytes = get(caller.data(), first)?.len();
             charge(&mut caller, bytes.min(crate::text_data::MAX_TEXT_BYTES))?;
@@ -206,15 +216,18 @@ pub(super) fn host_call(
         | TextOp::TakeJsonBool
         | TextOp::TakeJsonFloat
         | TextOp::TakeJsonKeys
+        | TextOp::TakeFsList
+        | TextOp::TakeUnit
         | TextOp::TakeCsv => {
             let result = caller.data_mut().text.take_result(first)?;
             match (op, result) {
                 (TextOp::TakeCount, TextResult::Count(Ok(value))) => Ok(value),
                 (TextOp::TakeJsonBool, TextResult::Bool(Ok(value))) => Ok(i64::from(value)),
                 (TextOp::TakeJsonFloat, TextResult::Float(Ok(value))) => Ok(value.to_bits() as i64),
-                (TextOp::TakeJsonKeys, TextResult::Keys(Ok(value))) => {
+                (TextOp::TakeJsonKeys | TextOp::TakeFsList, TextResult::Keys(Ok(value))) => {
                     caller.data_mut().docs.own_keys(value)
                 }
+                (TextOp::TakeUnit, TextResult::Bool(Ok(_))) => Ok(0),
                 (TextOp::TakeCsv, TextResult::Csv(Ok(value))) => caller.data_mut().csv.own(value),
                 (
                     TextOp::TakeJson,
@@ -254,6 +267,8 @@ pub(super) fn host_call(
                     | TextOp::TakeJsonBool
                     | TextOp::TakeJsonFloat
                     | TextOp::TakeJsonKeys
+                    | TextOp::TakeFsList
+                    | TextOp::TakeUnit
                     | TextOp::TakeCsv,
                     TextResult::Count(Err(error))
                     | TextResult::Text(Err(error))
@@ -271,6 +286,45 @@ pub(super) fn host_call(
             }
         }
     }
+}
+
+fn fs_call(
+    caller: &mut Caller<'_, Host>,
+    op: TextOp,
+    first: i64,
+    second: i64,
+    third: i64,
+) -> wasmtime::Result<i64> {
+    let path = get(caller.data(), first)?.to_owned();
+    let result = match op {
+        TextOp::FsJoin => {
+            let child = get(caller.data(), second)?.to_owned();
+            let style = get(caller.data(), third)?.to_owned();
+            TextResult::Text(crate::stdlib::fs_portable::join_path(&path, &child, &style))
+        }
+        TextOp::FsRead => {
+            charge(caller, second.unsigned_abs().min(16 * 1024 * 1024) as usize)?;
+            TextResult::Text(crate::stdlib::fs_portable::read_text_bounded(&path, second))
+        }
+        TextOp::FsList => {
+            let listed = crate::stdlib::fs_portable::list_sorted(&path, second);
+            let weight = listed
+                .as_ref()
+                .map(|names| names.iter().map(String::len).sum())
+                .unwrap_or(1);
+            charge(caller, weight)?;
+            TextResult::Keys(listed.map(|names| super::json::KeyList { names, weight }))
+        }
+        TextOp::FsWrite => {
+            let text = get(caller.data(), second)?.to_owned();
+            charge(caller, text.len())?;
+            TextResult::Bool(
+                crate::stdlib::fs_portable::write_text_atomic(&path, &text).map(|()| true),
+            )
+        }
+        _ => wasmtime::bail!("invalid JIT filesystem operation"),
+    };
+    caller.data_mut().text.save_result(result)
 }
 
 fn source_op(module: &str, name: &str) -> Option<TextOp> {
@@ -293,12 +347,16 @@ fn source_op(module: &str, name: &str) -> Option<TextOp> {
         ("json", "encode") => JsonEncode,
         ("csv_text", "parse") => CsvParse,
         ("csv_text", "stringify") => CsvStringify,
+        ("fs", "join_path") => FsJoin,
+        ("fs", "read_text_bounded") => FsRead,
+        ("fs", "list_sorted") => FsList,
+        ("fs", "write_text_atomic") => FsWrite,
         _ => return None,
     })
 }
 
 fn supported_module(module: &str) -> bool {
-    matches!(module, "text_data" | "json" | "csv_text")
+    matches!(module, "text_data" | "json" | "csv_text" | "fs")
 }
 
 fn direct_value(op: TextOp) -> bool {
@@ -344,6 +402,8 @@ pub(super) fn prepare(program: &mut Program) -> Result<bool, String> {
                     "json"
                 } else if module.starts_with("<jit csv ") {
                     "csv_text"
+                } else if module.starts_with("<jit fs ") {
+                    "fs"
                 } else {
                     "text_data"
                 };
@@ -375,7 +435,9 @@ pub(super) fn prepare(program: &mut Program) -> Result<bool, String> {
             })
             .map(declaration),
     );
-    Ok(exposed.contains(&TextOp::CsvParse) || exposed.contains(&TextOp::JsonKeys))
+    Ok(exposed.contains(&TextOp::CsvParse)
+        || exposed.contains(&TextOp::JsonKeys)
+        || exposed.contains(&TextOp::FsList))
 }
 
 /// The existing checker sees real, type-safe signatures. The only backend
@@ -384,6 +446,7 @@ fn declaration(op: TextOp) -> Item {
     let span = Span::default();
     let document = || Type::Named("\0jit-json-document".into(), vec![]);
     let keys = || Type::Named("\0jit-json-keys".into(), vec![]);
+    let names = || Type::Named("\0jit-fs-names".into(), vec![]);
     let csv_rows = || Type::Named("\0jit-csv-rows".into(), vec![]);
     let params = match op {
         TextOp::Count | TextOp::Encode | TextOp::JsonDecode | TextOp::CsvParse => vec![Type::Str],
@@ -398,6 +461,11 @@ fn declaration(op: TextOp) -> Item {
         | TextOp::JsonLen
         | TextOp::JsonEncode => vec![document()],
         TextOp::Slice => vec![Type::Str, Type::Int, Type::Int],
+        TextOp::FsJoin => vec![Type::Str, Type::Str, Type::Str],
+        TextOp::FsRead | TextOp::FsList => vec![Type::Str, Type::Int],
+        TextOp::FsWrite => vec![Type::Str, Type::Str],
+        TextOp::FsListLen => vec![names()],
+        TextOp::FsListGet => vec![names(), Type::Int],
         TextOp::Decode | TextOp::StableUnique => vec![Type::Vec(Box::new(Type::Int))],
         _ => vec![Type::Int],
     }
@@ -422,6 +490,20 @@ fn declaration(op: TextOp) -> Item {
                 vec![Expr::new(E::Literal(Literal::Int(0)), span)],
                 span,
             ))),
+        ),
+        TextOp::TakeFsList => (
+            names(),
+            Some(Box::new(call(
+                TextOp::TakeFsList,
+                vec![Expr::new(E::Literal(Literal::Int(0)), span)],
+                span,
+            ))),
+        ),
+        TextOp::FsListGet => (
+            Type::Str,
+            literal(Literal::Str(StrTemplate {
+                parts: vec![StrPart::Lit(String::new())],
+            })),
         ),
         TextOp::TakeCsv => (
             csv_rows(),
@@ -449,7 +531,7 @@ fn declaration(op: TextOp) -> Item {
             Type::Vec(Box::new(Type::Int)),
             Some(Box::new(Expr::new(E::Array(vec![]), span))),
         ),
-        TextOp::Discard => (Type::Unit, None),
+        TextOp::Discard | TextOp::TakeUnit => (Type::Unit, None),
         _ => (Type::Int, literal(Literal::Int(0))),
     };
     Item::Function {
@@ -554,6 +636,10 @@ impl Rewrite {
                     | TextOp::JsonString
                     | TextOp::JsonLen
                     | TextOp::JsonEncode
+                    | TextOp::FsJoin
+                    | TextOp::FsRead
+                    | TextOp::FsList
+                    | TextOp::FsWrite
             )
         {
             let count = if borrowed_text { 1 } else { args.len() };
@@ -894,6 +980,9 @@ fn take(op: TextOp) -> TextOp {
         TextOp::JsonBool => TextOp::TakeJsonBool,
         TextOp::JsonFloat => TextOp::TakeJsonFloat,
         TextOp::JsonKeys => TextOp::TakeJsonKeys,
+        TextOp::FsJoin | TextOp::FsRead => TextOp::TakeText,
+        TextOp::FsList => TextOp::TakeFsList,
+        TextOp::FsWrite => TextOp::TakeUnit,
         TextOp::JsonKind | TextOp::JsonEncode => op,
         TextOp::Encode | TextOp::StableUnique => TextOp::TakeVector,
         _ => unreachable!("only exposed text data calls have a result type"),

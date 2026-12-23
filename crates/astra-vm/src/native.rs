@@ -19,8 +19,9 @@ mod x64;
 mod win_stdio_tests;
 
 use crate::native_contract::{
-    NATIVE_CSV_FROM_BYTES, NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE,
-    NATIVE_TEXT_UNPACK,
+    NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST, NATIVE_FS_NAMES_GET,
+    NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_FS_WRITE, NATIVE_TEXT_FROM_BYTES,
+    NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
 };
 use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
@@ -210,6 +211,7 @@ impl<'ast> Compiler<'ast> {
                 stream,
                 self.rt.vector_data(),
                 self.rt.string_data(),
+                self.rt.fs_data(),
             ),
             Target::WindowsX64 => image::pe(
                 self.code,
@@ -218,6 +220,7 @@ impl<'ast> Compiler<'ast> {
                 stream,
                 self.rt.stream_reads(),
                 self.rt.string_data(),
+                self.rt.fs_data(),
             ),
         }
     }
@@ -698,6 +701,49 @@ impl<'ast> Compiler<'ast> {
                                 Ty::Int
                             }
                         });
+                    }
+                    NATIVE_FS_HOST_WINDOWS | NATIVE_FS_STATUS => {
+                        let entry = self.rt.fs_entry(
+                            &mut self.code,
+                            if name == NATIVE_FS_HOST_WINDOWS {
+                                runtime::FsOp::HostWindows
+                            } else {
+                                runtime::FsOp::Status
+                            },
+                        );
+                        return self.call_fn(name, entry, 0, Ty::Int, args, |_, _| Ty::Int);
+                    }
+                    NATIVE_FS_READ => {
+                        let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::Read);
+                        return self.call_fn(name, entry, 2, Ty::Str, args, |_, index| {
+                            if index == 0 {
+                                Ty::Str
+                            } else {
+                                Ty::Int
+                            }
+                        });
+                    }
+                    NATIVE_FS_LIST => {
+                        let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::List);
+                        return self.call_fn(name, entry, 2, Ty::Int, args, |_, index| {
+                            if index == 0 {
+                                Ty::Str
+                            } else {
+                                Ty::Int
+                            }
+                        });
+                    }
+                    NATIVE_FS_WRITE => {
+                        let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::Write);
+                        return self.call_fn(name, entry, 2, Ty::Int, args, |_, _| Ty::Str);
+                    }
+                    NATIVE_FS_NAMES_LEN => {
+                        let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::NamesLen);
+                        return self.call_fn(name, entry, 1, Ty::Int, args, |_, _| Ty::Int);
+                    }
+                    NATIVE_FS_NAMES_GET => {
+                        let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::NamesGet);
+                        return self.call_fn(name, entry, 2, Ty::Str, args, |_, _| Ty::Int);
                     }
                     _ => {}
                 }

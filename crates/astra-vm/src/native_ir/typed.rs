@@ -125,6 +125,14 @@ pub(crate) enum TextOp {
     TakeJsonKeys,
     JsonKeysLen,
     JsonKeyGet,
+    FsJoin,
+    FsRead,
+    FsList,
+    FsWrite,
+    TakeUnit,
+    TakeFsList,
+    FsListLen,
+    FsListGet,
 }
 
 impl TextOp {
@@ -164,6 +172,14 @@ impl TextOp {
         Self::TakeJsonKeys,
         Self::JsonKeysLen,
         Self::JsonKeyGet,
+        Self::FsJoin,
+        Self::FsRead,
+        Self::FsList,
+        Self::FsWrite,
+        Self::TakeUnit,
+        Self::TakeFsList,
+        Self::FsListLen,
+        Self::FsListGet,
     ];
 
     pub(crate) fn symbol(self) -> &'static str {
@@ -203,6 +219,14 @@ impl TextOp {
             Self::TakeJsonKeys => "<jit json take object keys>",
             Self::JsonKeysLen => "<jit json key list length>",
             Self::JsonKeyGet => "<jit json key at index>",
+            Self::FsJoin => "<jit fs join path>",
+            Self::FsRead => "<jit fs read text>",
+            Self::FsList => "<jit fs list names>",
+            Self::FsWrite => "<jit fs write text>",
+            Self::TakeUnit => "<jit fs take unit>",
+            Self::TakeFsList => "<jit fs take name list>",
+            Self::FsListLen => "<jit fs name list length>",
+            Self::FsListGet => "<jit fs name at index>",
         }
     }
 
@@ -612,7 +636,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                                     .into(),
                             );
                         }
-                        if matches!(lhs.ty, T::JitJsonDocument | T::JitJsonKeys) {
+                        if matches!(lhs.ty, T::JitJsonDocument | T::JitJsonKeys | T::JitNameList) {
                             return Err(
                                 "JSON documents are opaque; compare typed projections".into()
                             );
@@ -659,6 +683,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     T::JitCsvRows => (T::JitCsvRow, TextOp::CsvRowGet),
                     T::JitCsvRow => (T::Str, TextOp::CsvCellGet),
                     T::JitJsonKeys => (T::Str, TextOp::JsonKeyGet),
+                    T::JitNameList => (T::Str, TextOp::FsListGet),
                     _ => {
                         return Err(
                             "unsupported indexed read; expected checked vector, parsed CSV or JSON key list"
@@ -696,6 +721,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                             T::JitCsvRows => TextOp::CsvRowsLen,
                             T::JitCsvRow => TextOp::CsvRowLen,
                             T::JitJsonKeys => TextOp::JsonKeysLen,
+                            T::JitNameList => TextOp::FsListLen,
                             _ => return Err("unsupported length receiver; expected checked vector, parsed CSV or JSON key list".into()),
                         };
                         self.has_text_data = true;
@@ -727,8 +753,10 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     return Err("only static function calls are supported".into());
                 };
                 use crate::native_contract::{
-                    NATIVE_CSV_FROM_BYTES, NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK,
-                    NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
+                    NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST,
+                    NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS,
+                    NATIVE_FS_WRITE, NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE,
+                    NATIVE_TEXT_UNPACK,
                 };
                 if self.native_text {
                     let operation: Option<(&[Scalar], Scalar)> = match name.as_str() {
@@ -738,6 +766,12 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         NATIVE_TEXT_FROM_BYTES | NATIVE_CSV_FROM_BYTES => {
                             Some((&[T::VecInt], T::Str))
                         }
+                        NATIVE_FS_HOST_WINDOWS | NATIVE_FS_STATUS => Some((&[], T::Int)),
+                        NATIVE_FS_READ => Some((&[T::Str, T::Int], T::Str)),
+                        NATIVE_FS_LIST => Some((&[T::Str, T::Int], T::Int)),
+                        NATIVE_FS_WRITE => Some((&[T::Str, T::Str], T::Int)),
+                        NATIVE_FS_NAMES_LEN => Some((&[T::Int], T::Int)),
+                        NATIVE_FS_NAMES_GET => Some((&[T::Int, T::Int], T::Str)),
                         _ => None,
                     };
                     if let Some((params, result)) = operation {
@@ -882,8 +916,8 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     "CSV storage handles are opaque; print a materialized cell or stringify".into(),
                 );
             }
-            if checked.ty == Scalar::JitJsonKeys {
-                return Err("JSON key lists are opaque; print a materialized name".into());
+            if matches!(checked.ty, Scalar::JitJsonKeys | Scalar::JitNameList) {
+                return Err("name lists are opaque; print a materialized name".into());
             }
             if checked.ty == Scalar::JitJsonDocument {
                 return Err("JSON documents are opaque; encode them explicitly".into());

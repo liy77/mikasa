@@ -689,8 +689,8 @@ impl<'a> Lower<'a> {
                         Scalar::Str => 2,
                         Scalar::Unit => 3,
                         Scalar::JitFloat => 4,
-                        Scalar::JitJsonKeys => {
-                            return Err("cannot print JSON key list handle".into())
+                        Scalar::JitJsonKeys | Scalar::JitNameList => {
+                            return Err("cannot print name list handle".into())
                         }
                         Scalar::JitJsonDocument => return Err("cannot print JSON handle".into()),
                         Scalar::JitCsvRows | Scalar::JitCsvRow => {

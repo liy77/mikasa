@@ -17,8 +17,8 @@ pub(super) struct Document {
 }
 
 pub(super) struct KeyList {
-    names: Vec<String>,
-    weight: usize,
+    pub(super) names: Vec<String>,
+    pub(super) weight: usize,
 }
 
 #[derive(Default)]
@@ -36,7 +36,7 @@ impl Documents {
             .ok_or_else(|| wasmtime::format_err!("invalid JIT JSON document handle"))
     }
 
-    fn get_keys(&self, id: i64) -> wasmtime::Result<&[String]> {
+    pub(super) fn get_keys(&self, id: i64) -> wasmtime::Result<&[String]> {
         usize::try_from(id)
             .ok()
             .and_then(|id| self.keys.get(id))
@@ -44,13 +44,13 @@ impl Documents {
             .ok_or_else(|| wasmtime::format_err!("invalid JIT JSON key list handle"))
     }
 
-    fn key(&self, list: i64, index: i64) -> wasmtime::Result<&str> {
+    pub(super) fn key(&self, list: i64, index: i64) -> wasmtime::Result<&str> {
         let keys = self.get_keys(list)?;
         usize::try_from(index)
             .ok()
             .and_then(|i| keys.get(i))
             .map(String::as_str)
-            .ok_or_else(|| wasmtime::format_err!("JSON key index out of bounds"))
+            .ok_or_else(|| wasmtime::format_err!("name index out of bounds"))
     }
 
     pub(super) fn own_keys(&mut self, list: KeyList) -> wasmtime::Result<i64> {

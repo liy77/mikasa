@@ -20,7 +20,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 | Hosted JSON documents · `hosted_json` | Not available | Not available | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not available |
 | Portable JSON lookup · `portable_json_locate` | Fixture verified | Verified | Executed in PE and ELF without a host | Fixture verified |
 | Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
-| Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Not supported | Not supported |
+| Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Named `join_path`, `read_text_bounded`, `list_sorted`, and `write_text_atomic` on Windows PE and Linux ELF | Named bounded functions on the feature-enabled JIT |
 | Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Feature-enabled `astra jit-hosted-file` only |
 | Hosted listing and atomic write · `hosted_file` | Not this profile | Not this profile | PE/ELF with separate grants and no fallback | Not available |
 | Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Windows PE and Linux ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |

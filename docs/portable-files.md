@@ -1,6 +1,6 @@
 # Bounded files and portable paths
 
-These opt-in functions are available from **fs** in the Mikasa Rust transpiler and Astra VM. Existing fs APIs keep their behavior. Astra's direct native AOT, JIT and checked owned mode do not provide these host filesystem functions.
+These opt-in functions are available from **fs** in the Mikasa Rust transpiler, the Astra VM, direct native AOT, and the feature-enabled JIT. Existing fs APIs keep their behavior. Checked owned mode still does not provide these host filesystem functions. Native and JIT accept the four named imports below.
 
 | Function | Result |
 | --- | --- |
@@ -36,7 +36,7 @@ The sample lists a.txt before z.txt, reports both bounds, and replaces the virtu
 
 ## Explicitly granted read-only JIT profile
 
-The ordinary JIT still does not dispatch the `fs` functions above. With an
+The ordinary feature-enabled JIT now runs the named `fs` functions above. Separately, with an
 Astra binary built with the optional `jit` feature on Windows or Linux x86-64,
 the separate closed `hosted_file` profile accepts exactly one host-selected
 regular UTF-8 file:

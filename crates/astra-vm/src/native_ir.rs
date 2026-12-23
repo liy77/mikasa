@@ -35,6 +35,8 @@ pub(crate) enum Scalar {
     JitJsonDocument,
     /// Immutable, invocation-owned list returned by json::object_keys.
     JitJsonKeys,
+    /// Immutable, invocation-owned list returned by fs::list_sorted.
+    JitNameList,
     /// IEEE f64 bits transported in the JIT's one-word ABI.
     JitFloat,
     /// Immutable rows and row views, only admitted to the typed JIT.
@@ -129,6 +131,7 @@ impl<'ast> Layout<'ast> {
                         match marker.as_str() {
                             "\0jit-json-document" => return Ok(Scalar::JitJsonDocument),
                             "\0jit-json-keys" => return Ok(Scalar::JitJsonKeys),
+                            "\0jit-fs-names" => return Ok(Scalar::JitNameList),
                             "\0jit-csv-rows" => return Ok(Scalar::JitCsvRows),
                             _ => {}
                         }

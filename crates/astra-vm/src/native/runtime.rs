@@ -6,10 +6,13 @@
 use super::x64::{Code, Cond, Label};
 use super::Target;
 
+mod files;
 mod stream;
 mod strings;
 mod vector;
 use crate::native_ir::vector::VecOp;
+use files::Files;
+pub(crate) use files::FsOp;
 use stream::Stream;
 pub(crate) use stream::StreamOp;
 use strings::Strings;
@@ -19,7 +22,7 @@ const WIN_ALLOC: usize = 3;
 const WIN_FREE: usize = 4;
 const WIN_READ: usize = 5;
 const WIN_LAST_ERROR: usize = 6;
-pub(super) const WIN_IMPORT_COUNT: usize = 7;
+pub(super) const WIN_IMPORT_COUNT: usize = files::WIN_FS_IMPORTS;
 
 pub(super) struct Runtime {
     target: Target,
@@ -33,6 +36,7 @@ pub(super) struct Runtime {
     stream: Option<Stream>,
     vectors: Option<Heap>,
     strings: Option<Strings>,
+    files: Option<Files>,
 }
 
 impl Runtime {
@@ -49,7 +53,26 @@ impl Runtime {
             stream: None,
             vectors: None,
             strings: None,
+            files: None,
         }
+    }
+
+    pub fn fs_entry(&mut self, c: &mut Code, op: FsOp) -> Label {
+        self.strings
+            .get_or_insert_with(Strings::default)
+            .allow_file_text(c);
+        let strings = self
+            .strings
+            .as_ref()
+            .and_then(Strings::arena_label)
+            .unwrap();
+        self.files
+            .get_or_insert_with(|| Files::new(c, strings))
+            .entry(op)
+    }
+
+    pub fn fs_data(&self) -> Option<(Label, u32)> {
+        self.files.as_ref().map(Files::data)
     }
 
     pub fn vector_op(&mut self, c: &mut Code, op: VecOp) -> Label {
@@ -205,6 +228,9 @@ impl Runtime {
         }
         if let Some(strings) = &self.strings {
             strings.emit(c, self);
+        }
+        if let Some(files) = &self.files {
+            files.emit(c, self);
         }
     }
 

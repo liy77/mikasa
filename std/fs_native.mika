@@ -1,0 +1,174 @@
+// Standalone native counterparts of the bounded fs API.
+// File access is sealed to the native runtime. join_path stays in this source.
+
+func int fs_host_windows() {
+    return 0
+}
+
+func int fs_native_status() {
+    return 0
+}
+
+func str fs_native_read(path: str, max: int) {
+    return ""
+}
+
+func int fs_native_list(path: str, max: int) {
+    return 0
+}
+
+func int fs_native_write(path: str, text: str) {
+    return 0
+}
+
+func int fs_native_names_len(names: int) {
+    return 0
+}
+
+func str fs_native_names_get(names: int, index: int) {
+    return ""
+}
+
+func bool fs_separator(code: int, windows: int) {
+    if code == 47 { return true }
+    if windows == 1 && code == 92 { return true }
+    return false
+}
+
+func Result<str,str> join_path(base: str, relative: str, style: str) {
+    mut windows = 0
+    if style == "windows" {
+        windows = 1
+    } else if style == "posix" {
+        windows = 0
+    } else if style == "host" {
+        windows = fs_host_windows()
+    } else {
+        return Err("invalid_path_style")
+    }
+    if base.byte_len() == 0 || relative.byte_len() == 0 {
+        return Err("invalid_path")
+    }
+    if base.byte_len() + relative.byte_len() + 1 > 32768 {
+        return Err("invalid_path")
+    }
+    mut i = 0
+    while i < base.byte_len() {
+        if base.byte_at(i) == 0 { return Err("invalid_path") }
+        i += 1
+    }
+    i = 0
+    mut byte = 0
+    while i < relative.byte_len() {
+        byte = relative.byte_at(i)
+        if byte == 0 { return Err("invalid_path") }
+        if windows == 1 && byte == 58 { return Err("expected_relative_path") }
+        i += 1
+    }
+    if fs_separator(relative.byte_at(0), windows) {
+        return Err("expected_relative_path")
+    }
+    if windows == 1 && base.byte_at(base.byte_len() - 1) == 58 {
+        return Err("invalid_base_path")
+    }
+    mut result = ""
+    i = 0
+    while i < base.byte_len() {
+        byte = base.byte_at(i)
+        if windows == 1 && byte == 47 { byte = 92 }
+        result = result + fs_char(byte)
+        i += 1
+    }
+    mut start = 0
+    mut segments = 0
+    mut at_end = false
+    mut split = false
+    mut last = 0
+    i = 0
+    while i <= relative.byte_len() {
+        at_end = i == relative.byte_len()
+        split = at_end
+        if !at_end && fs_separator(relative.byte_at(i), windows) { split = true }
+        if split {
+            if i > start {
+                mut same_dot = i == start + 1 && relative.byte_at(start) == 46
+                mut parent = i == start + 2 && relative.byte_at(start) == 46 && relative.byte_at(start + 1) == 46
+                if parent { return Err("parent_component_not_allowed") }
+                if !same_dot {
+                    if result.byte_len() > 0 {
+                        last = result.byte_at(result.byte_len() - 1)
+                        if !fs_separator(last, windows) {
+                            if windows == 1 { result = result + "\\" } else { result = result + "/" }
+                        }
+                    }
+                    mut cursor = start
+                    while cursor < i {
+                        result = result + fs_char(relative.byte_at(cursor))
+                        cursor += 1
+                    }
+                    segments += 1
+                }
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if segments == 0 { return Err("expected_relative_path") }
+    return Ok(result)
+}
+
+func str fs_char(code: int) {
+    mut bytes: Vec<int> = [code]
+    mut text = ""
+    match fs_native_text(bytes) {
+        Ok(value) => { text = value },
+        Err(_) => { text = "" },
+    }
+    return text
+}
+
+func Result<str,str> fs_native_text(input: Vec<int>) {
+    return Ok("")
+}
+
+func Result<str,str> read_text_bounded(path: str, max: int) {
+    text = fs_native_read(path, max)
+    code = fs_native_status()
+    if code == 0 { return Ok(text) }
+    if code == 1 { return Err("not_found") }
+    if code == 2 { return Err("permission_denied") }
+    if code == 4 { return Err("invalid_path") }
+    if code == 5 { return Err("invalid_byte_limit") }
+    if code == 6 { return Err("not_regular_file") }
+    if code == 7 { return Err("byte_limit_exceeded") }
+    if code == 8 { return Err("invalid_utf8") }
+    return Err("io_error")
+}
+
+func Result<int,str> list_sorted(path: str, max: int) {
+    names = fs_native_list(path, max)
+    code = fs_native_status()
+    if code == 0 { return Ok(names) }
+    if code == 1 { return Err("not_found") }
+    if code == 2 { return Err("permission_denied") }
+    if code == 4 { return Err("invalid_path") }
+    if code == 9 { return Err("not_directory") }
+    if code == 10 { return Err("invalid_entry_limit") }
+    if code == 11 { return Err("entry_limit_exceeded") }
+    if code == 12 { return Err("name_byte_limit_exceeded") }
+    if code == 13 { return Err("invalid_utf8_name") }
+    return Err("io_error")
+}
+
+func Result<int,str> write_text_atomic(path: str, text: str) {
+    fs_native_write(path, text)
+    code = fs_native_status()
+    if code == 0 { return Ok(0) }
+    if code == 1 { return Err("not_found") }
+    if code == 2 { return Err("permission_denied") }
+    if code == 4 { return Err("invalid_path") }
+    if code == 6 { return Err("not_regular_file") }
+    if code == 7 { return Err("byte_limit_exceeded") }
+    if code == 14 { return Err("temporary_name_exhausted") }
+    return Err("io_error")
+}
