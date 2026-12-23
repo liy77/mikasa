@@ -16,6 +16,7 @@ enum Lane {
     IntVector,
     NativeText,
     LiteralText,
+    JsonDocument,
 }
 
 impl Lane {
@@ -25,6 +26,7 @@ impl Lane {
             Self::Bool => Type::Bool,
             Self::IntVector => Type::Vec(Box::new(Type::Int)),
             Self::NativeText | Self::LiteralText => Type::Str,
+            Self::JsonDocument => Type::Named("JsonDocument".into(), vec![]),
         }
     }
 }
@@ -68,7 +70,7 @@ fn pair(t: Option<&Type>, span: Span, native_text: bool) -> Check<Option<Pair>> 
     let fail = || {
         error(
             span,
-            "checked Result requires Result<int|bool|Vec<int>, int|bool|literal str>",
+            "checked Result requires Result<int|bool|Vec<int>|str|JsonDocument, int|bool|literal str>",
         )
     };
     let (a, b) = args.split_once(',').ok_or_else(fail)?;
@@ -80,6 +82,7 @@ fn pair(t: Option<&Type>, span: Span, native_text: bool) -> Check<Option<Pair>> 
     let ok = match a {
         "Vec<int>" | "Vec<i64>" => Lane::IntVector,
         "str" | "String" if native_text => Lane::NativeText,
+        "JsonDocument" if native_text => Lane::JsonDocument,
         _ => scalar(a)?,
     };
     Ok(Some(Pair {
@@ -118,6 +121,16 @@ fn index_expr(base: Expr, i: i64, at: Span) -> Expr {
         E::Index {
             base: Box::new(base),
             index: Box::new(int(i, at)),
+        },
+        at,
+    )
+}
+fn method_field(owner: &str, field: &str, at: Span) -> Expr {
+    Expr::new(
+        E::Member {
+            base: Box::new(ident(owner, at)),
+            field: field.into(),
+            optional: false,
         },
         at,
     )
@@ -195,6 +208,14 @@ fn payload(s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
         Lane::Bool => truth(v, at),
         Lane::LiteralText => invoke(ERROR_TEXT, vec![v], at),
         Lane::NativeText => invoke(NATIVE_TEXT_UNPACK, vec![v], at),
+        Lane::JsonDocument => Expr::new(
+            E::StructLit {
+                name: "JsonDocument".into(),
+                fields: vec![("text".into(), invoke(NATIVE_TEXT_UNPACK, vec![v], at))],
+                spread: None,
+            },
+            at,
+        ),
         _ => v,
     }
 }
@@ -453,20 +474,33 @@ impl Lower<'_> {
     fn pack(&mut self, p: Pair, err: bool, arg: Expr, out: &mut Vec<Stmt>, at: Span) -> Expr {
         let lane = if err { p.error_storage_lane() } else { p.ok };
         let n = self.temp();
-        out.push(bind(&n, lane.ty(), arg, at));
+        let (stored, lane) = if lane == Lane::JsonDocument {
+            out.push(bind(
+                &n,
+                Type::Named("JsonDocument".into(), vec![]),
+                arg,
+                at,
+            ));
+            let text = self.temp();
+            out.push(bind(&text, Type::Str, method_field(&n, "text", at), at));
+            (text, Lane::NativeText)
+        } else {
+            out.push(bind(&n, lane.ty(), arg, at));
+            (n, lane)
+        };
         let v = if lane == Lane::Bool {
             Expr::new(
                 E::If {
-                    cond: Box::new(ident(&n, at)),
+                    cond: Box::new(ident(&stored, at)),
                     then: Box::new(int(1, at)),
                     els: Some(Box::new(int(0, at))),
                 },
                 at,
             )
         } else if lane == Lane::NativeText {
-            invoke(NATIVE_TEXT_PACK, vec![ident(&n, at)], at)
+            invoke(NATIVE_TEXT_PACK, vec![ident(&stored, at)], at)
         } else {
-            ident(&n, at)
+            ident(&stored, at)
         };
         let tag = int(i64::from(err), at);
         let members = match (p.owns_payload(), err) {
@@ -659,15 +693,104 @@ impl Lower<'_> {
         }
         Ok(())
     }
+    fn hoist_unwraps(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
+        match &mut e.kind {
+            E::Literal(Literal::Str(template)) => {
+                for part in &mut template.parts {
+                    if let StrPart::Expr(inner) = part {
+                        self.hoist_unwraps(inner, out)?;
+                    }
+                }
+            }
+            E::Member { base, .. } | E::Unary { expr: base, .. } | E::Try { expr: base } => {
+                self.hoist_unwraps(base, out)?;
+            }
+            E::Call { callee, args, .. } => {
+                self.hoist_unwraps(callee, out)?;
+                for arg in args {
+                    self.hoist_unwraps(arg, out)?;
+                }
+            }
+            E::Index { base, index } => {
+                self.hoist_unwraps(base, out)?;
+                self.hoist_unwraps(index, out)?;
+            }
+            E::Binary { lhs, rhs, .. }
+            | E::NullCoalesce { lhs, rhs }
+            | E::Assign {
+                target: lhs,
+                value: rhs,
+                ..
+            }
+            | E::Range {
+                start: lhs,
+                end: rhs,
+                ..
+            } => {
+                self.hoist_unwraps(lhs, out)?;
+                self.hoist_unwraps(rhs, out)?;
+            }
+            E::Ternary { cond, then, els } => {
+                self.hoist_unwraps(cond, out)?;
+                self.hoist_unwraps(then, out)?;
+                self.hoist_unwraps(els, out)?;
+            }
+            E::Array(items) | E::Tuple(items) => {
+                for item in items {
+                    self.hoist_unwraps(item, out)?;
+                }
+            }
+            E::StructLit { fields, spread, .. } => {
+                for (_, value) in fields {
+                    self.hoist_unwraps(value, out)?;
+                }
+                if let Some(spread) = spread {
+                    self.hoist_unwraps(spread, out)?;
+                }
+            }
+            E::If { cond, .. } => self.hoist_unwraps(cond, out)?,
+            E::Match { scrutinee, .. } => self.hoist_unwraps(scrutinee, out)?,
+            _ => {}
+        }
+        self.unwrap_literal_result(e, out)
+    }
+
+    fn hoist_stmt(&mut self, stmt: &mut Stmt, out: &mut Vec<Stmt>) -> Check<()> {
+        match stmt {
+            Stmt::Let {
+                value: Some(value), ..
+            }
+            | Stmt::Return {
+                value: Some(value), ..
+            }
+            | Stmt::Expr(value)
+            | Stmt::Yield {
+                value: Some(value), ..
+            } => self.hoist_unwraps(value, out),
+            Stmt::IncDec { target, .. } => self.hoist_unwraps(target, out),
+            Stmt::If { cond, .. } | Stmt::While { cond, .. } => self.hoist_unwraps(cond, out),
+            Stmt::For { iter, .. } => self.hoist_unwraps(iter, out),
+            _ => Ok(()),
+        }
+    }
+
     fn block(&mut self, b: &mut Block, function: bool) -> Check<()> {
         self.locals.push(HashMap::new());
         let mut out = vec![];
         for s in std::mem::take(&mut b.stmts) {
             self.stmt(s, &mut out)?
         }
+        if let Some(tail) = &mut b.tail {
+            self.hoist_unwraps(tail, &mut out)?;
+        }
         if let Some(tail) = b.tail.take() {
+            let result_match = matches!(&tail.kind, E::Match { scrutinee, .. } if self.value(&mut scrutinee.clone()).is_some());
             if function && (self.result.is_some() || matches!(tail.kind, E::Match { .. })) {
                 self.stmt(ret(*tail, b.span), &mut out)?
+            } else if result_match {
+                // A nested arm block keeps a Result match as its tail. Lower it
+                // here so named-enum lowering does not see Ok/Err arms.
+                self.stmt(Stmt::Expr(*tail), &mut out)?
             } else {
                 b.tail = Some(tail)
             }
@@ -678,6 +801,7 @@ impl Lower<'_> {
     }
     fn stmt(&mut self, mut s: Stmt, out: &mut Vec<Stmt>) -> Check<()> {
         let at = s.span();
+        self.hoist_stmt(&mut s, out)?;
         match &mut s {
             Stmt::Return { value: Some(e), .. } | Stmt::Expr(e)
                 if matches!(&e.kind, E::Match { .. }) =>
@@ -731,6 +855,10 @@ impl Lower<'_> {
                             } else {
                                 ret(a.body.clone(), at)
                             }
+                        } else if let E::Block(arm) = a.body.kind.clone() {
+                            // Keep returns inside a statement arm as statements.
+                            // A block expression would make ownership reject them.
+                            Stmt::BlockStmt(arm)
                         } else {
                             Stmt::Expr(a.body.clone())
                         });

@@ -1,0 +1,439 @@
+// Standalone typed JSON. A document is the exact source span of one value.
+// Missing lookup is the empty string; no JSON value has an empty span.
+struct JsonDocument { text: str }
+
+func Result<str,str> json_native_slice(input: &str, first: int, after: int) {
+    return Ok("")
+}
+
+func Result<str,str> json_native_text(input: Vec<int>) {
+    return Ok("")
+}
+
+func str json_digit(value: int) {
+    if value == 0 { return "0" }
+    if value == 1 { return "1" }
+    if value == 2 { return "2" }
+    if value == 3 { return "3" }
+    if value == 4 { return "4" }
+    if value == 5 { return "5" }
+    if value == 6 { return "6" }
+    if value == 7 { return "7" }
+    if value == 8 { return "8" }
+    return "9"
+}
+
+func str json_decimal(value: int) {
+    mut remaining = value
+    if remaining < 0 { remaining = 0 }
+    mut out = json_digit(remaining % 10)
+    remaining /= 10
+    while remaining > 0 {
+        out = json_digit(remaining % 10) + out
+        remaining /= 10
+    }
+    return out
+}
+
+func str json_code(code: int) {
+    if code == -1 { return "json_invalid" }
+    if code == -2 { return "json_pointer" }
+    if code == -4 { return "json_limit" }
+    if code == -5 { return "json_index" }
+    return "json_invalid"
+}
+
+func str json_scalar(code: int) {
+    mut bytes: Vec<int> = []
+    if code < 128 {
+        bytes.push(code)
+    } else if code < 2048 {
+        bytes.push(192 + code / 64)
+        bytes.push(128 + code % 64)
+    } else if code < 65536 {
+        bytes.push(224 + code / 4096)
+        bytes.push(128 + (code / 64) % 64)
+        bytes.push(128 + code % 64)
+    } else {
+        bytes.push(240 + code / 262144)
+        bytes.push(128 + (code / 4096) % 64)
+        bytes.push(128 + (code / 64) % 64)
+        bytes.push(128 + code % 64)
+    }
+    mut text = ""
+    match json_native_text(bytes) {
+        Ok(value) => { text = value },
+        Err(_) => { text = "" },
+    }
+    return text
+}
+
+func str json_escape_char(code: int) {
+    if code == 34 { return "\\\"" }
+    if code == 92 { return "\\\\" }
+    if code == 8 { return "\\b" }
+    if code == 12 { return "\\f" }
+    if code == 10 { return "\\n" }
+    if code == 13 { return "\\r" }
+    if code == 9 { return "\\t" }
+    if code < 32 {
+        hex = "0123456789abcdef"
+        hi = (code / 16) % 16
+        lo = code % 16
+        return "\\u00" + json_native_slice(hex, hi, hi + 1).unwrap() + json_native_slice(hex, lo, lo + 1).unwrap()
+    }
+    return json_scalar(code)
+}
+
+func bool json_number_float(token: &str) {
+    for i in 0..token.byte_len() {
+        byte = token.byte_at(i)
+        if byte == 46 || byte == 101 || byte == 69 { return true }
+    }
+    return false
+}
+
+func bool json_digits_above(token: &str, start: int, limit: &str) {
+    size = token.byte_len() - start
+    if size > limit.byte_len() { return true }
+    if size < limit.byte_len() { return false }
+    for i in 0..size {
+        left = token.byte_at(start + i)
+        right = limit.byte_at(i)
+        if left > right { return true }
+        if left < right { return false }
+    }
+    return false
+}
+
+func int json_integer_status(token: &str) {
+    size = token.byte_len()
+    if size == 0 { return 1 }
+    if token.byte_at(0) == 45 {
+        if json_digits_above(token, 1, "9223372036854775808") { return 1 }
+    } else if json_digits_above(token, 0, "18446744073709551615") {
+        return 1
+    }
+    return 0
+}
+
+func int json_scan_integers(text: &str) {
+    mut quoted = false
+    mut i = 0
+    size = text.byte_len()
+    while i < size {
+        byte = text.byte_at(i)
+        if byte == 34 {
+            quoted = !quoted
+            i += 1
+        } else if quoted && byte == 92 {
+            i += 2
+        } else if !quoted && ((byte >= 48 && byte <= 57) || byte == 45) {
+            start = i
+            i += 1
+            while i < size {
+                next = text.byte_at(i)
+                if (next >= 48 && next <= 57) || next == 46 || next == 101 || next == 69 || next == 43 || next == 45 {
+                    i += 1
+                } else {
+                    break
+                }
+            }
+            match json_native_slice(text, start, i) {
+                Ok(token) => {
+                    if !json_number_float(token) && json_integer_status(token) != 0 { return 1 }
+                },
+                Err(_) => { return 1 },
+            }
+        } else {
+            i += 1
+        }
+    }
+    return 0
+}
+
+func Result<JsonDocument,str> decode(text: &str) {
+    if text.byte_len() > 262144 { return Err("json_limit") }
+    match portable_json_locate(text, "") {
+        Ok(location) => {
+            if json_scan_integers(text) != 0 { return Err("json_integer_range") }
+            match json_native_slice(text, location[1], location[2]) {
+                Ok(span) => { return Ok(JsonDocument { text: span }) },
+                Err(_) => { return Err("json_invalid") },
+            }
+        },
+        Err(code) => { return Err(json_code(code)) },
+    }
+}
+
+func str json_parent(pointer: &str) {
+    mut last = 0
+    for i in 1..pointer.byte_len() {
+        if pointer.byte_at(i) == 47 { last = i }
+    }
+    if last == 0 { return "" }
+    match json_native_slice(pointer, 0, last) {
+        Ok(prefix) => { return prefix },
+        Err(_) => { return "" },
+    }
+}
+
+func Result<str,str> json_lookup_text(doc: JsonDocument, pointer: &str) {
+    text = doc.text
+    if pointer.byte_len() > 4096 { return Err("json_limit") }
+    mut segments = 0
+    for i in 0..pointer.byte_len() {
+        if pointer.byte_at(i) == 47 { segments += 1 }
+    }
+    if segments > 128 { return Err("json_limit") }
+    match portable_json_locate(text, pointer) {
+        Ok(location) => {
+            match json_native_slice(text, location[1], location[2]) {
+                Ok(span) => { return Ok(span) },
+                Err(_) => { return Err("json_invalid") },
+            }
+        },
+        Err(code) => {
+            if code != -3 { return Err(json_code(code)) }
+            parent = json_parent(pointer)
+            match portable_json_locate(text, parent) {
+                Ok(location) => {
+                    kind = location[0]
+                    if kind == 4 || kind == 5 { return Ok("") }
+                    return Err("json_type")
+                },
+                Err(parent_code) => {
+                    if parent_code == -3 { return Ok("") }
+                    return Err(json_code(parent_code))
+                },
+            }
+        },
+    }
+}
+
+func str kind(doc: JsonDocument) {
+    text = doc.text
+    byte = text.byte_at(0)
+    if byte == 110 { return "null" }
+    if byte == 116 || byte == 102 { return "bool" }
+    if byte == 34 { return "string" }
+    if byte == 91 { return "array" }
+    if byte == 123 { return "object" }
+    if json_number_float(text) { return "float" }
+    return "integer"
+}
+
+func Result<int,str> as_int(doc: JsonDocument) {
+    if kind(doc) != "integer" { return Err("json_type") }
+    token = doc.text
+    negative = token.byte_at(0) == 45
+    mut start = 0
+    if negative { start = 1 }
+    if negative {
+        if json_digits_above(token, start, "9223372036854775808") { return Err("json_integer_range") }
+        if !json_digits_above(token, start, "9223372036854775807") {
+            // The minimum is the only negative value whose magnitude is not a positive int.
+        } else {
+            return Ok(0 - 9223372036854775807 - 1)
+        }
+    } else if json_digits_above(token, start, "9223372036854775807") {
+        return Err("json_integer_range")
+    }
+    mut value = 0
+    mut i = start
+    while i < token.byte_len() {
+        digit = token.byte_at(i) - 48
+        if negative { value = value * 10 - digit } else { value = value * 10 + digit }
+        i += 1
+    }
+    return Ok(value)
+}
+
+func Result<bool,str> as_bool(doc: JsonDocument) {
+    text = doc.text
+    if text == "true" { return Ok(true) }
+    if text == "false" { return Ok(false) }
+    return Err("json_type")
+}
+
+func Result<str,str> as_string(doc: JsonDocument) {
+    text = doc.text
+    if text.byte_len() < 2 || text.byte_at(0) != 34 { return Err("json_type") }
+    mut out = ""
+    mut i = 1
+    last = text.byte_len() - 1
+    while i < last {
+        byte = text.byte_at(i)
+        mut code = 0
+        if byte == 92 {
+            code = pj_doc_escape(text, i + 1)
+            if code < 0 { return Err("json_invalid") }
+            i += 1 + pj_doc_escape_width(text, i + 1, code)
+        } else {
+            width = pj_doc_width(byte)
+            code = pj_doc_scalar(text, i, width)
+            i += width
+        }
+        out = out + json_scalar(code)
+    }
+    return Ok(out)
+}
+
+func Result<int,str> array_len(doc: JsonDocument) {
+    text = doc.text
+    if text.byte_len() == 0 || text.byte_at(0) != 91 { return Err("json_type") }
+    if text == "[]" { return Ok(0) }
+    mut depth = 0
+    mut count = 1
+    mut quoted = false
+    for i in 0..text.byte_len() {
+        byte = text.byte_at(i)
+        if quoted {
+            if byte == 92 { continue }
+            if byte == 34 { quoted = false }
+        } else if byte == 34 {
+            quoted = true
+        } else if byte == 91 || byte == 123 {
+            depth += 1
+        } else if byte == 93 || byte == 125 {
+            depth -= 1
+        } else if byte == 44 && depth == 1 {
+            count += 1
+        }
+    }
+    return Ok(count)
+}
+
+func str json_encode_span(text: &str, start: int, end: int) {
+    match json_native_slice(text, start, end) {
+        Ok(span) => {
+            if span.byte_len() == 0 { return "null" }
+            lead = span.byte_at(0)
+            if lead == 34 { return json_encode_string(span) }
+            if lead == 91 { return json_encode_array(span) }
+            if lead == 123 { return json_encode_object(span) }
+            return span
+        },
+        Err(_) => { return "null" },
+    }
+}
+
+func str json_encode_string(span: str) {
+    doc = JsonDocument { text: span }
+    match as_string(doc) {
+        Ok(value) => {
+            mut out = "\""
+            mut i = 0
+            while i < value.byte_len() {
+                byte = value.byte_at(i)
+                width = pj_doc_width(byte)
+                code = pj_doc_scalar(value, i, width)
+                out = out + json_escape_char(code)
+                i += width
+            }
+            return out + "\""
+        },
+        Err(_) => { return span },
+    }
+}
+
+func str json_encode_array(span: str) {
+    mut out = "["
+    mut i = 1
+    mut first = true
+    while i < span.byte_len() && span.byte_at(i) != 93 {
+        while pj_doc_space(span.byte_at(i)) { i += 1 }
+        if span.byte_at(i) == 93 { break }
+        end = pj_doc_value(span, i)
+        if !first { out = out + "," }
+        out = out + json_encode_span(span, i, end)
+        first = false
+        i = pj_doc_skip(span, end)
+        if span.byte_at(i) == 44 { i = pj_doc_skip(span, i + 1) }
+    }
+    return out + "]"
+}
+
+func str json_encode_object(span: str) {
+    mut keys: Vec<int> = []
+    mut ends: Vec<int> = []
+    mut values: Vec<int> = []
+    mut value_ends: Vec<int> = []
+    mut i = 1
+    while i < span.byte_len() && span.byte_at(i) != 125 {
+        while pj_doc_space(span.byte_at(i)) { i += 1 }
+        if span.byte_at(i) == 125 { break }
+        key_end = pj_doc_string(span, i)
+        value = pj_doc_after_key(span, i)
+        value_end = pj_doc_value(span, value)
+        keys.push(i)
+        ends.push(key_end)
+        values.push(value)
+        value_ends.push(value_end)
+        i = pj_doc_skip(span, value_end)
+        if span.byte_at(i) == 44 { i = pj_doc_skip(span, i + 1) }
+    }
+    count = keys.len()
+    for a in 0..count {
+        for b in a + 1..count {
+            left = json_key_text(span, keys[a], ends[a])
+            right = json_key_text(span, keys[b], ends[b])
+            if json_less(right, left) {
+                ka = keys[a]
+                keys[a] = keys[b]
+                keys[b] = ka
+                ea = ends[a]
+                ends[a] = ends[b]
+                ends[b] = ea
+                va = values[a]
+                values[a] = values[b]
+                values[b] = va
+                ve = value_ends[a]
+                value_ends[a] = value_ends[b]
+                value_ends[b] = ve
+            }
+        }
+    }
+    mut out = "{"
+    mut previous = ""
+    mut started = false
+    for n in 0..count {
+        key = json_key_text(span, keys[n], ends[n])
+        if started && key == previous { continue }
+        if started { out = out + "," }
+        out = out + "\"" + key + "\":" + json_encode_span(span, values[n], value_ends[n])
+        previous = key
+        started = true
+    }
+    return out + "}"
+}
+
+func bool json_less(left: &str, right: &str) {
+    mut i = 0
+    while i < left.byte_len() && i < right.byte_len() {
+        a = left.byte_at(i)
+        b = right.byte_at(i)
+        if a < b { return true }
+        if a > b { return false }
+        i += 1
+    }
+    return left.byte_len() < right.byte_len()
+}
+
+func str json_key_text(span: &str, start: int, end: int) {
+    match json_native_slice(span, start, end) {
+        Ok(token) => {
+            doc = JsonDocument { text: token }
+            match as_string(doc) {
+                Ok(key) => { return key },
+                Err(_) => { return "" },
+            }
+        },
+        Err(_) => { return "" },
+    }
+}
+
+func str encode(doc: JsonDocument) {
+    text = doc.text
+    return json_encode_span(text, 0, text.byte_len())
+}

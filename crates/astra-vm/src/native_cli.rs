@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod csv_text;
+mod fs;
+mod json;
 mod text_data;
 
 use crate::native::{self, Target};
@@ -80,7 +82,9 @@ fn artifact(
     }
     let native_text = text_data::link(&mut resolved.program, manifest.is_some())?;
     let native_csv = csv_text::link(&mut resolved.program, manifest.is_some())?;
-    let bytes = if native_text || native_csv {
+    let native_json = json::link(&mut resolved.program, manifest.is_some())?;
+    let native_fs = fs::link(&mut resolved.program, manifest.is_some(), target)?;
+    let bytes = if native_text || native_csv || native_json || native_fs {
         let checked = crate::native_contract::prepare_native_text(resolved.program)?;
         native::compile_checked(&checked, target)?
     } else {

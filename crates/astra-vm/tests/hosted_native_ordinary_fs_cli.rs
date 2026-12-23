@@ -147,9 +147,18 @@ fn same_source_hosted_and_vm_under_separate_grants() {
         !denied.status.success() && denied.stdout.is_empty(),
         "{denied:?}"
     );
-    let denied = s.run(READ, "native", None);
-    assert!(
-        !denied.status.success() && denied.stdout.is_empty(),
-        "{denied:?}"
+    fs::write(&file, "some-é").unwrap();
+    let built = s.run(READ, "native", None);
+    assert!(built.status.success(), "{built:?}");
+    let image = if cfg!(windows) {
+        s.0.join("main.exe")
+    } else {
+        s.0.join("main.native")
+    };
+    let native_read = Command::new(&image).current_dir(&s.0).output().unwrap();
+    assert!(native_read.status.success(), "{native_read:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&native_read.stdout).replace("\r\n", "\n"),
+        text(s.run(READ, "run", None))
     );
 }

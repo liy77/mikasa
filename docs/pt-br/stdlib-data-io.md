@@ -8,8 +8,8 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
-| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | Não disponível | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
-| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | Não disponível; o [CSV nativo de fluxo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-csv.md) Linux é separado | Analisa e serializa tabelas somente leitura; não cria matrizes |
+| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
+| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | `parse`, `stringify` e `normalize` | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
 | CSV de tabelas com host · perfil de `csv_text` | Não se aplica ao perfil | Não se aplica ao perfil | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil |
 | Tabela CSV portátil por bytes · `portable_csv_table.mika` | Caso de teste verificado | Verificado | PE e ELF realmente executados, sem host | Não verificado nesta matriz |
@@ -20,7 +20,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 | Documentos JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
 | Consulta JSON portátil · `portable_json_locate` | Caso de teste verificado | Verificado | PE e ELF executados, sem host | Caso de teste verificado |
 | UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
-| Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | Não disponível | Não disponível |
+| Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | `join_path`, `read_text_bounded`, `list_sorted` e `write_text_atomic` nomeados no PE Windows e no ELF Linux | Funções com limites nomeadas no JIT com a opção ativada |
 | Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
 | Listagem e gravação com host · `hosted_file` | Não se aplica ao perfil | Não se aplica ao perfil | PE/ELF com concessões separadas e sem fallback | Não disponível |
 | HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | PE Windows ou ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |

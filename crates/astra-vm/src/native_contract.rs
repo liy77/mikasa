@@ -255,6 +255,13 @@ pub(crate) const NATIVE_TEXT_FROM_BYTES: &str = "<native text from bytes>";
 pub(crate) const NATIVE_CSV_FROM_BYTES: &str = "<native csv from bytes>";
 pub(crate) const NATIVE_TEXT_PACK: &str = "<native text pack>";
 pub(crate) const NATIVE_TEXT_UNPACK: &str = "<native text unpack>";
+pub(crate) const NATIVE_FS_HOST_WINDOWS: &str = "<native fs host windows>";
+pub(crate) const NATIVE_FS_STATUS: &str = "<native fs status>";
+pub(crate) const NATIVE_FS_READ: &str = "<native fs read>";
+pub(crate) const NATIVE_FS_LIST: &str = "<native fs list>";
+pub(crate) const NATIVE_FS_WRITE: &str = "<native fs write>";
+pub(crate) const NATIVE_FS_NAMES_LEN: &str = "<native fs names len>";
+pub(crate) const NATIVE_FS_NAMES_GET: &str = "<native fs names get>";
 
 // Only the standalone CLI reaches this after sealing the bundled text source.
 pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {
@@ -1089,9 +1096,23 @@ impl<'a> Checker<'a> {
                             | NATIVE_TEXT_UNPACK
                             | NATIVE_TEXT_FROM_BYTES
                             | NATIVE_CSV_FROM_BYTES
+                            | NATIVE_FS_HOST_WINDOWS
+                            | NATIVE_FS_STATUS
+                            | NATIVE_FS_READ
+                            | NATIVE_FS_LIST
+                            | NATIVE_FS_WRITE
+                            | NATIVE_FS_NAMES_LEN
+                            | NATIVE_FS_NAMES_GET
                     )
                 {
-                    let arity = if name == NATIVE_TEXT_SLICE { 3 } else { 1 };
+                    let arity = match name.as_str() {
+                        NATIVE_TEXT_SLICE => 3,
+                        NATIVE_FS_READ | NATIVE_FS_LIST | NATIVE_FS_WRITE | NATIVE_FS_NAMES_GET => {
+                            2
+                        }
+                        NATIVE_FS_HOST_WINDOWS | NATIVE_FS_STATUS => 0,
+                        _ => 1,
+                    };
                     if args.len() != arity {
                         return Err(error(at, "invalid private native text operation arity"));
                     }

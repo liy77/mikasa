@@ -2,7 +2,7 @@
 
 [English](../en/portable-files.md)
 
-As funções abaixo estão no módulo **fs** do transpilador Rust do Mikasa e da VM comum do Astra. Os atalhos já existentes mantêm o comportamento. O AOT direto, o JIT e o modo com ownership verificado do Astra não oferecem estas funções do sistema de arquivos do host.
+As funções abaixo estão no módulo **fs** do transpilador Rust do Mikasa, da VM do Astra, do AOT nativo direto e do JIT com a opção ativada. Os atalhos já existentes mantêm o comportamento. O modo com ownership verificado ainda não oferece estas funções do sistema de arquivos do host. O nativo e o JIT aceitam os quatro imports nomeados abaixo.
 
 | Função | Resultado |
 | --- | --- |
@@ -34,7 +34,7 @@ O exemplo lista a.txt antes de z.txt, informa os dois limites rejeitados e subst
 
 ## Perfil JIT de leitura com autorização explícita
 
-Com o recurso `jit`, `astra jit-hosted-file` executa o mesmo subconjunto fechado em código de máquina gerado por Cranelift. O host confere e compila a fonte antes de ler o único caminho autorizado. O programa recebe um conjunto fixo de bytes UTF-8 para a execução; não pode abrir outros arquivos, listar ou escrever. A saída tem limite de 64 KiB e só é entregue após sucesso. Não usa VM ou WSL, não amplia o `fs` do JIT comum e não é uma sandbox.
+Com o recurso `jit`, `astra jit-hosted-file` executa o mesmo subconjunto fechado em código de máquina gerado por Cranelift. O host confere e compila a fonte antes de ler o único caminho autorizado. O programa recebe um conjunto fixo de bytes UTF-8 para a execução; não pode abrir outros arquivos, listar ou escrever. A saída tem limite de 64 KiB e só é entregue após sucesso. Não usa VM ou WSL e não é uma sandbox. O JIT comum, com o recurso `jit`, já executa as funções nomeadas de `fs` acima; este perfil hospedado continua sendo só a leitura autorizada de um arquivo.
 
 ```sh
 astra jit-hosted-file tests/fixtures/hosted_file_main.mika --allow-read examples/mikasa/portable-fs-a.txt --trace

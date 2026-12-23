@@ -5,6 +5,7 @@
 use super::{vector, Code, Cond, Label, Runtime};
 
 const CAPACITY: u32 = 1024 * 1024;
+const FS_CAPACITY: u32 = 16 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Strings {
@@ -14,6 +15,7 @@ pub(super) struct Strings {
     from_bytes: Option<Label>,
     csv_from_bytes: Option<Label>,
     compare: Option<Label>,
+    capacity: u32,
 }
 
 impl Strings {
@@ -44,7 +46,24 @@ impl Strings {
     }
 
     pub fn data(&self) -> Option<(Label, u32)> {
-        self.arena.map(|label| (label, 4 + CAPACITY))
+        self.arena.map(|label| (label, 4 + self.limit()))
+    }
+
+    fn limit(&self) -> u32 {
+        if self.capacity == 0 {
+            CAPACITY
+        } else {
+            self.capacity
+        }
+    }
+
+    pub fn allow_file_text(&mut self, c: &mut Code) {
+        self.arena.get_or_insert_with(|| c.label());
+        self.capacity = FS_CAPACITY;
+    }
+
+    pub fn arena_label(&self) -> Option<Label> {
+        self.arena
     }
 
     pub fn emit(&self, c: &mut Code, rt: &Runtime) {
@@ -53,14 +72,15 @@ impl Strings {
         }
         if let Some(data) = self.arena {
             let full = c.label();
+            let capacity = self.limit();
             if let Some(entry) = self.concat {
-                Self::emit_concat(c, entry, data, full);
+                Self::emit_concat(c, entry, data, full, capacity);
             }
             if let Some(entry) = self.slice {
-                Self::emit_slice(c, rt, entry, data, full);
+                Self::emit_slice(c, rt, entry, data, full, capacity);
             }
             if let Some(entry) = self.from_bytes {
-                Self::emit_from_bytes(c, rt, entry, data, full, 65_536);
+                Self::emit_from_bytes(c, rt, entry, data, full, 65_536, capacity);
             }
             if let Some(entry) = self.csv_from_bytes {
                 Self::emit_from_bytes(
@@ -70,10 +90,15 @@ impl Strings {
                     data,
                     full,
                     crate::stdlib_data::csv_text::CSV_TEXT_LIMIT as u32,
+                    capacity,
                 );
             }
             c.bind(full);
-            Self::trap(c, rt, "astra: native UTF-8 arena exceeds 1 MiB\n");
+            if self.limit() == CAPACITY {
+                Self::trap(c, rt, "astra: native UTF-8 arena exceeds 1 MiB\n");
+            } else {
+                Self::trap(c, rt, "astra: native UTF-8 arena exceeds 16 MiB\n");
+            }
         }
     }
 
@@ -94,12 +119,12 @@ impl Strings {
     }
 
     /// RAX/RCX = string records. Return the new record in RAX.
-    fn emit_concat(c: &mut Code, entry: Label, data: Label, full: Label) {
+    fn emit_concat(c: &mut Code, entry: Label, data: Label, full: Label, capacity: u32) {
         c.bind(entry);
         c.emit(&[0x49, 0x89, 0xc0, 0x49, 0x89, 0xc9]); // mov r8,rax; mov r9,rcx
         c.emit(&[0x8b, 0x08, 0x41, 0x8b, 0x11]); // mov ecx,[rax]; mov edx,[r9]
         c.emit(&[0x4c, 0x8d, 0x14, 0x11]); // lea r10,[rcx+rdx] (full-width sum)
-        Self::reserve(c, data, full);
+        Self::reserve(c, data, full, capacity);
         c.emit(&[0x49, 0x89, 0xfa, 0x48, 0x83, 0xc7, 4]); // mov r10,rdi; add rdi,4
         c.emit(&[0x49, 0x8d, 0x70, 4, 0xfc, 0xf3, 0xa4]); // lea rsi,[r8+4]; cld; rep movsb
         c.emit(&[0x89, 0xd1, 0x49, 0x8d, 0x71, 4, 0xf3, 0xa4]); // mov ecx,edx; lea rsi,[r9+4]; rep movsb
@@ -107,7 +132,14 @@ impl Strings {
     }
 
     /// Arguments in contiguous caller slots: string, start and exclusive end.
-    fn emit_slice(c: &mut Code, rt: &Runtime, entry: Label, data: Label, full: Label) {
+    fn emit_slice(
+        c: &mut Code,
+        rt: &Runtime,
+        entry: Label,
+        data: Label,
+        full: Label,
+        capacity: u32,
+    ) {
         let invalid = c.label();
         let start_ok = c.label();
         let end_ok = c.label();
@@ -135,7 +167,7 @@ impl Strings {
         c.emit(&[0x48, 0x81, 0xfa, 0x00, 0x00, 0x01, 0x00]); // cmp rdx,65536
         c.branch(Cond::Above, invalid);
         c.emit(&[0x49, 0x89, 0xd2]); // mov r10,rdx
-        Self::reserve(c, data, full);
+        Self::reserve(c, data, full, capacity);
         c.emit(&[0x49, 0x89, 0xfa, 0x48, 0x83, 0xc7, 4]); // mov r10,rdi; add rdi,4
         c.emit(&[0x89, 0xd1, 0xfc, 0xf3, 0xa4]); // mov ecx,edx; cld; rep movsb
         c.emit(&[0x4c, 0x89, 0xd0, 0xc3]); // mov rax,r10; ret
@@ -152,6 +184,7 @@ impl Strings {
         data: Label,
         full: Label,
         cap: u32,
+        capacity: u32,
     ) {
         let empty = c.label();
         let invalid = c.label();
@@ -164,7 +197,7 @@ impl Strings {
         c.emit(&cap.to_le_bytes());
         c.branch(Cond::Above, invalid);
         vector::int_vector_data(c); // RSI = data, preserved by reserve
-        Self::reserve(c, data, full);
+        Self::reserve(c, data, full, capacity);
         c.emit(&[0x49, 0x89, 0xf8, 0x48, 0x83, 0xc7, 4]); // mov r8,rdi; add rdi,4
         c.bind(next);
         c.emit(&[0x48, 0x8b, 0x06, 0x48, 0x3d, 0xff, 0, 0, 0]); // mov rax,[rsi]; cmp rax,255
@@ -182,13 +215,13 @@ impl Strings {
 
     // r10 = new byte length; return its record in rdi. Native code cannot
     // write any user bytes until the whole record fits in the bounded arena.
-    fn reserve(c: &mut Code, data: Label, full: Label) {
+    fn reserve(c: &mut Code, data: Label, full: Label, capacity: u32) {
         c.emit(&[0x4c, 0x8d, 0x1d]); // lea r11,[rip+data]
         c.relative(data);
         c.emit(&[0x41, 0x8b, 0x03]); // mov eax,[r11] (used bytes, excluding arena header)
         c.emit(&[0x49, 0x8d, 0x7c, 0x03, 4]); // lea rdi,[r11+rax+4] (new record)
         c.emit(&[0x4a, 0x8d, 0x44, 0x10, 4, 0x48, 0x3d]); // lea rax,[rax+r10+4]; cmp rax,cap
-        c.emit(&CAPACITY.to_le_bytes());
+        c.emit(&capacity.to_le_bytes());
         c.branch(Cond::Above, full);
         c.emit(&[0x41, 0x89, 0x03, 0x44, 0x89, 0x17]); // mov [r11],eax; mov [rdi],r10d
     }
