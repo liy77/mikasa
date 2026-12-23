@@ -8,8 +8,8 @@
 - **Regenerate references:** `generate-cli-reference.mjs` reads help from
   the built `mikasa` and `astra` binaries; `stdlib-reference.mjs` reads
   declarations from source. Both support `--check`.
-- **Publish the website:** [`publish-pages.sh`](publish-pages.sh). Follow
-  the [site workflow](../site/README.md) from the already-pushed commit.
+- **Publish the website:** push changes to `main`. See the
+  [GitHub Pages workflow](../site/README.md) for deployment and verification.
 - **Benchmarks and validation:** `benchmarks/`, `bench-*`, `bench_*`
   and `check-*`. Use the command in the relevant documentation page so
   the chosen backend, inputs and measurement method match.

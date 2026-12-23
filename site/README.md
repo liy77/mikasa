@@ -31,13 +31,14 @@ the site still follows the system theme.
 
 ## Publish an update
 
-1. Commit the sources and push `main`.
-2. From that same clean checkout, run `bash scripts/publish-pages.sh` using
-   a GitHub account with write access. This stages a clean artifact on the
-   `gh-pages` branch, without force-pushing or modifying your worktree.
-3. In the repository's Pages settings, use **Deploy from a branch**,
-   **gh-pages**, **/ (root)**. This is configured once, not on each publish.
-4. Open the site. The deployed source commit is available at [version.txt](https://liy77.github.io/mikasa/version.txt).
+1. In the repository's **Settings → Pages**, set the source to **GitHub Actions**.
+   This is a one-time setting. The `github-pages` environment must allow `main`.
+2. Commit the site sources and push `main`. The
+   [Deploy GitHub Pages workflow](../.github/workflows/pages.yml) tests the site,
+   builds the public artifact and deploys it without a separate branch.
+3. Check the deployment in the Actions tab, then check the public
+   [version.txt](https://liy77.github.io/mikasa/version.txt) for the deployed
+   commit. To redeploy from `main` without another commit, use **Run workflow**.
 
-The deployment branch contains only the public artifact. Edit source on
-`main`, not directly on `gh-pages`.
+The project site stays at [liy77.github.io/mikasa/](https://liy77.github.io/mikasa/).
+Edit source under `site/`; the generated artifact is not checked into Git.
