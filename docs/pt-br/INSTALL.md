@@ -4,7 +4,25 @@
 
 O SDK inclui o transpilador Rust e CLI de projetos (`mikasa`), a VM e o compilador nativo (`astra`) e o servidor de linguagem (`mikasa-lsp`). A extensão principal é `.mika`. Não é necessário instalar Python.
 
-## Instalar uma versão publicada
+## Instalar pelo terminal com curl
+
+Use Bash no Linux ou macOS, ou Git Bash no Windows. Tenha Git, curl e Rust/Cargo estáveis no PATH. Este caminho compila o código oficial em vez de baixar uma versão antiga. O script instala `mikasa` e `astra` em `$HOME/.local/bin`, não altera o PATH e não precisa de sudo nem de Python.
+
+```sh
+curl -fLSs https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh -o install-mikasa.sh &&
+  bash install-mikasa.sh
+```
+
+Você pode abrir o script antes de executá-lo. Use `--with-lsp` para instalar também o servidor de linguagem, `--bin-dir DIR` para mudar o diretório e `--version REF` para fixar um commit completo ou uma tag.
+
+## Instalar com um agente
+
+> Instale o SDK do Mikasa seguindo o [INSTALL.md oficial](https://github.com/liy77/mikasa/blob/main/INSTALL.md). Confira a plataforma e os pré-requisitos, use o diretório do usuário sem sudo nem Python, e confirme com `mikasa --version` e `astra --version`.
+
+## Instalar uma versão publicada manualmente
+
+Escolha a versão pelo recurso que você precisa. A versão estável `v0.26.6` é da época do Copper e não equivale à `main` atual.
+
 
 Baixe em [GitHub Releases](https://github.com/liy77/mikasa/releases) o binário para seu sistema operacional e CPU. Renomeie, por exemplo, `mikasa-linux-x86_64` para `mikasa`, ou `mikasa-windows-x86_64.exe` para `mikasa.exe`. Faça o mesmo com Astra e o servidor de linguagem, se precisar deles.
 

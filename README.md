@@ -19,23 +19,13 @@ References: [Mikasa and Astra commands](./docs/en/cli-reference.md) ·
 
 ## Install
 
-Download the `mikasa` and `astra` binaries for your OS from
-[GitHub Releases](https://github.com/liy77/mikasa/releases). Put them on
-your `PATH` under those names (`.exe` on Windows). On Unix, make the
-downloads executable.
-
-To install from source with Git and a current stable Rust toolchain:
-
-```sh
-git clone --recurse-submodules https://github.com/liy77/mikasa.git
-cd mikasa
-cargo install --locked --path . --bin mikasa
-cargo install --locked --path crates/astra-vm --bin astra
-```
-
-Make sure Cargo's bin directory is on your `PATH`. Building the tools
-from source requires Rust and Cargo. An installed Astra can interpret
-plain Mikasa or compile its native subset without either.
+Start with [INSTALL.md](./INSTALL.md), or open the website in
+[English](https://liy77.github.io/mikasa/docs/install/) or
+[Português](https://liy77.github.io/mikasa/docs/pt-br/install/).
+Choose the curl installer or copy the setup request for your coding agent.
+The curl installer builds the current source with Git and Rust/Cargo; an
+installed Astra can interpret supported Mikasa or compile its native
+subset without invoking Rust or Cargo.
 
 ## Quickstart
 
