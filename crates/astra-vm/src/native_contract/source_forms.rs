@@ -624,10 +624,13 @@ fn writeback_assignment(expr: &Expr, methods: &MethodTable) -> Option<Stmt> {
     let E::Ident(owner) = &base.kind else {
         return None;
     };
-    let info = methods
+    if !methods
         .methods
         .iter()
-        .find_map(|((_, method), info)| (method == field && info.writeback).then_some(*info))?;
+        .any(|((_, method), info)| method == field && info.writeback)
+    {
+        return None;
+    }
     let _ = args;
     Some(Stmt::Expr(Expr::new(
         E::Assign {
@@ -637,7 +640,6 @@ fn writeback_assignment(expr: &Expr, methods: &MethodTable) -> Option<Stmt> {
         },
         expr.span,
     )))
-    .filter(|_| info.writeback)
 }
 
 fn rewrite_method_stmt(stmt: &mut Stmt, methods: &MethodTable) -> Check<()> {
@@ -1905,14 +1907,13 @@ fn closure_block(block: &mut Block) -> Check<()> {
 }
 
 fn closure_stmt(stmt: &Stmt) -> Check<Option<Vec<Stmt>>> {
-    let (name, mutable, value, span) = match stmt {
+    let (name, value, span) = match stmt {
         Stmt::Let {
             name,
-            mutable,
             value: Some(value),
             span,
             ..
-        } => (name, *mutable, value, *span),
+        } => (name, value, *span),
         _ => return Ok(None),
     };
     let E::Call { callee, args, .. } = &value.kind else {
@@ -1991,10 +1992,6 @@ fn closure_stmt(stmt: &Stmt) -> Check<Option<Vec<Stmt>>> {
             span,
         },
     ]))
-    .map(|stmts| {
-        let _ = mutable;
-        stmts
-    })
 }
 
 fn closure_stmt_walk(stmt: &mut Stmt) -> Check<()> {

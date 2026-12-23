@@ -55,21 +55,64 @@ impl Drop for Fixture {
     }
 }
 
+fn host_native_target() -> Option<&'static str> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("linux-x86_64")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("windows-x86_64")
+    } else {
+        None
+    }
+}
+
+fn succeeds(fixture: &Fixture, args: &[&str]) {
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .current_dir(&fixture.0)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+}
+
+fn stops_without_body(fixture: &Fixture, args: &[&str]) {
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .current_dir(&fixture.0)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{args:?}: {out:?}");
+    assert!(out.stdout.is_empty(), "{args:?}: {out:?}");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !error.contains("body ran"),
+        "{args:?}: contract body ran: {error}"
+    );
+}
+
 #[test]
 fn imported_contract_is_checked_in_vm_but_not_erased_by_other_backends() {
     let fixture = Fixture::new();
     fixture.refuses(&["run", "main.mika"], "contract requires failed");
-    for args in [
-        &["run", "--owned", "main.mika"][..],
-        &["check", "--owned", "main.mika"][..],
-        &["build", "--owned", "main.mika", "-o", "owned.ast"][..],
+    stops_without_body(&fixture, &["run", "--owned", "main.mika"]);
+    succeeds(&fixture, &["check", "--owned", "main.mika"]);
+    succeeds(
+        &fixture,
+        &["build", "--owned", "main.mika", "-o", "owned.ast"],
+    );
+    assert!(fixture.0.join("owned.ast").exists());
+    stops_without_body(&fixture, &["run", "--owned", "owned.ast"]);
+    succeeds(
+        &fixture,
         &[
             "check",
             "--native",
             "--target",
             "windows-x86_64",
             "main.mika",
-        ][..],
+        ],
+    );
+    succeeds(
+        &fixture,
         &[
             "build",
             "--native",
@@ -78,12 +121,27 @@ fn imported_contract_is_checked_in_vm_but_not_erased_by_other_backends() {
             "main.mika",
             "-o",
             "native.exe",
-        ][..],
-    ] {
-        fixture.refuses(args, "requires/ensures/ghost are not supported");
+        ],
+    );
+    assert!(fixture.0.join("native.exe").exists());
+    if let Some(target) = host_native_target() {
+        let image = if cfg!(windows) { "host.exe" } else { "host" };
+        succeeds(
+            &fixture,
+            &[
+                "build",
+                "--native",
+                "--target",
+                target,
+                "main.mika",
+                "-o",
+                image,
+            ],
+        );
+        let out = Command::new(fixture.0.join(image)).output().unwrap();
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
     }
-    assert!(!fixture.0.join("owned.ast").exists());
-    assert!(!fixture.0.join("native.exe").exists());
 }
 
 #[cfg(all(
@@ -93,8 +151,5 @@ fn imported_contract_is_checked_in_vm_but_not_erased_by_other_backends() {
 ))]
 #[test]
 fn enabled_jit_refuses_imported_contract_before_execution() {
-    Fixture::new().refuses(
-        &["jit", "main.mika"],
-        "requires/ensures/ghost are not supported",
-    );
+    stops_without_body(&Fixture::new(), &["jit", "main.mika"]);
 }

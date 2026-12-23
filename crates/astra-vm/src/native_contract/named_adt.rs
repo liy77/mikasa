@@ -332,7 +332,6 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             name,
             params,
             return_type,
-            span: _,
             ..
         } = it
         {

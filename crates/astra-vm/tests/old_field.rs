@@ -101,30 +101,38 @@ println("unreachable")
             "{out:?}"
         );
     }
-    for (sub, options) in [
-        ("run", &["--owned"][..]),
-        ("build", &["--owned", "-o", "rejected.ast"][..]),
-        (
-            "build",
-            &[
-                "--native",
-                "--target",
-                "windows-x86_64",
-                "-o",
-                "rejected.exe",
-            ][..],
-        ),
-    ] {
-        let out = case.astra(sub, &source, options);
-        assert!(!out.status.success() && out.stdout.is_empty());
-        assert!(
-            String::from_utf8_lossy(&out.stderr)
-                .contains("requires/ensures/ghost are not supported"),
-            "{out:?}"
-        );
-    }
-    assert!(!case.0.join("rejected.ast").exists());
-    assert!(!case.0.join("rejected.exe").exists());
+    let owned = case.astra("run", &source, &["--owned"]);
+    assert!(!owned.status.success(), "{owned:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&owned.stdout).replace("\r\n", "\n"),
+        "12\n12\n12\n"
+    );
+    assert!(
+        !String::from_utf8_lossy(&owned.stdout).contains("unreachable"),
+        "{owned:?}"
+    );
+    let built = case.astra("build", &source, &["--owned", "-o", "rejected.ast"]);
+    assert!(built.status.success(), "{built:?}");
+    let artifact = case.0.join("rejected.ast");
+    let from_owned = case.astra("run", &artifact, &["--owned"]);
+    assert!(!from_owned.status.success(), "{from_owned:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&from_owned.stdout).replace("\r\n", "\n"),
+        "12\n12\n12\n"
+    );
+    let native = case.astra(
+        "build",
+        &source,
+        &[
+            "--native",
+            "--target",
+            "windows-x86_64",
+            "-o",
+            "rejected.exe",
+        ],
+    );
+    assert!(native.status.success(), "{native:?}");
+    assert!(case.0.join("rejected.exe").exists());
 }
 
 #[test]
