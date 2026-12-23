@@ -4,6 +4,10 @@
 
 Guias de instalação, ferramentas, linguagem e backends.
 
+- [Novidades do Mikasa e Astra](whats-new.md)
+- [Referência de comandos e opções](cli-reference.md)
+- [Índice de funções da biblioteca padrão](stdlib-reference.md)
+- [Entenda um conflito de empréstimos](borrow-explain.md)
 - [Instalação do Mikasa](INSTALL.md)
 - [Contratos, invariantes, verificador e exemplo de UI](checked-programs.md)
 - [Arquivos de prova e obrigações em aberto](mikasa-proof.md)

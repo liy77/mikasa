@@ -4,6 +4,10 @@
 
 Installation, language, backends, tooling, and benchmark references.
 
+- [What's new in Mikasa and Astra](whats-new.md)
+- [Complete command and flag reference](cli-reference.md)
+- [Standard-library function index](stdlib-reference.md)
+- [Explain a borrow conflict](borrow-explain.md)
 - [Installing Mikasa](INSTALL.md)
 - [Contracts, invariants, verification and UI example](checked-programs.md)
 - [Proof files and open verification goals](mikasa-proof.md)
