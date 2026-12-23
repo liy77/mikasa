@@ -64,8 +64,19 @@
       <p class="eyebrow">Getting started</p>
       <h1 id="install">Install Mikasa</h1>
       <p class="lead">Get <code>mikasa</code> for project commands and the Rust backend, <code>astra</code> for the VM and native compiler, and optionally <code>mikasa-lsp</code> for your editor.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#release">Release binaries</a> <a href="#source">Build from source</a> <a href="#first-program">First program</a> <a href="#troubleshooting">Troubleshooting</a></nav>
-      <h2 id="release">Use a release</h2>
+      <nav class="docs-toc" aria-label="On this page"><a href="#agent">Install with an agent</a> <a href="#curl">Install via curl</a> <a href="#release">Release binaries</a> <a href="#source">Build from source</a> <a href="#first-program">First program</a> <a href="#troubleshooting">Troubleshooting</a></nav>
+      <h2 id="agent">Install with an agent</h2>
+<p>Paste this request into a coding agent that can access your terminal. It installs the SDK, not the optional <a href="../agents/">agent skills</a>.</p>
+<blockquote id="install-agent-prompt">Install the Mikasa SDK for my user account using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Detect the OS and CPU architecture. Build current main with the official installer after checking Git and stable Rust/Cargo. Explain if only older release binaries are available. Do not use sudo or change system settings. Verify mikasa --version and show which executable ran.</blockquote>
+<button class="copy-button" type="button" hidden data-copy="#install-agent-prompt">Copy agent request</button>
+<h2 id="curl">Install via curl</h2>
+<p>Requires Bash, curl, Git, and stable Rust/Cargo. In a fresh directory, download the official installer and build the current main branch. The second command runs only if the download succeeds. To inspect the script first, stop after the download and read it before invoking Bash.</p>
+<pre id="install-commands"><code data-lang="shell">curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh &amp;&amp; \
+  bash install-mikasa.sh</code></pre>
+<button class="copy-button" type="button" hidden data-copy="#install-commands">Copy install commands</button>
+<p>The installer puts <code>mikasa</code> and <code>astra</code> in <code>$HOME/.local/bin</code> without editing your PATH. Verify with <code>"$HOME/.local/bin/mikasa" --version</code>. Add <code>--with-lsp</code> for editor support or <code>--version REF</code> to build a specific tag or full commit.</p>
+<p>Prefer a binary or native Windows PowerShell? Check the <a href="#release">manual download</a>. The older v0.26.6 release uses the Copper toolchain and is not a substitute for current Mikasa/Astra. See the <a href="https://github.com/liy77/mikasa/blob/main/INSTALL.md">full installation guide</a>.</p>
+<h2 id="release">Use a release</h2>
       <p>Open <a href="https://github.com/liy77/mikasa/releases">GitHub Releases</a> and choose an asset for your operating system and CPU, if available. Rename the binary to the command name, for example <code>mikasa-linux-x86_64</code> to <code>mikasa</code> or <code>mikasa-windows-x86_64.exe</code> to <code>mikasa.exe</code>. Repeat for Astra and the language server as needed.</p>
       <p>On Linux or macOS, make the files executable and place them in a directory on <code>PATH</code>. On Windows, put the <code>.exe</code> files in a directory on your user <code>Path</code> and open a fresh PowerShell window.</p>
       <pre><code data-lang="shell">mikasa --version
