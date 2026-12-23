@@ -12,6 +12,11 @@ Repository documentation: [English](./docs/en/) · [Português (Brasil)](./docs/
 
 [Contracts, invariants and verification](https://liy77.github.io/mikasa/docs/contracts/) · [Contratos e verificação (PT-BR)](https://liy77.github.io/mikasa/docs/pt-br/contracts/).
 
+References: [Mikasa and Astra commands](./docs/en/cli-reference.md) ·
+[Standard-library functions](./docs/en/stdlib-reference.md) ·
+[Comandos em PT-BR](./docs/pt-br/cli-reference.md) ·
+[Funções em PT-BR](./docs/pt-br/stdlib-reference.md).
+
 ## Install
 
 Download the `mikasa` and `astra` binaries for your OS from
@@ -118,6 +123,31 @@ Use `.mika` for source and `.ast` for portable VM artifacts. Older
 The [advanced language guide](https://liy77.github.io/mikasa/docs/advanced/)
 shows scope cleanup with `defer`, checked ownership, `Drop` and `Result`,
 and which backends implement them.
+
+## Testing and verification tools
+
+- [Automatic borrows and slice lifetimes](./docs/en/astra-lifetimes.md):
+  the checked VM, AOT and JIT can infer the supported shared and exclusive
+  loans. A returned slice can borrow from one shared vector or select between
+  two compatible shared inputs; the compiler keeps their owners live until
+  the last use. This is not general reference-return inference.
+- [Native integer refinements](./docs/en/blood-inspiracao.md): a compound
+  condition can establish an immutable interval for a branch. Runtime
+  comparisons still execute.
+- [Deterministic native property tests](./docs/en/astra-dev-tools.md):
+  `astra property` checks one or two bounded integer inputs, reports the
+  smallest counterexample in the tested ordering, and supports replay
+  with `--case`.
+- [Proof files and named goals](./docs/en/mikasa-proof.md):
+  `mikasa proof` checks bounded dependent proof terms. An open hole is not
+  a proof. `mikasa verify --format goals` reports a separate set of scoped
+  source obligations; a proof file does not discharge them yet.
+- [Compact output for agents](./docs/en/agent-workflow.md) and
+  [borrow diagnostics](./docs/en/borrow-explain.md): use `--format compact`
+  on `mikasa inspect` or `mikasa verify`. For a supported conflict,
+  `mikasa fix --explain FILE.mika` shows its source, the access that
+  conflicts, and a reachable use of the borrow when identifiable. It
+  never applies edits.
 
 ## Benchmarks
 
