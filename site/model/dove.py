@@ -75,12 +75,13 @@ def profile(name,knots,rgb,part,n=32,m=18):
 
 white=(249,248,245)
 # A continuous surface from the rump through the keel, neck and forehead.
-profile('01 • Breast, neck and head',[
+body_knots=[
     (205,293,294,.3),(227,275,306,14),(259,249,318,31),
     (305,224,330,50),(348,218,333,58),(383,217,327,59),
     (412,207,315,54),(431,180,298,47),(448,155,275,42),
     (468,144,244,39),(490,146,216,33),(506,155,202,23),
-    (516,168,193,12),(519,181,182,.4)],white,0,84,42)
+    (516,168,193,12),(519,181,182,.4)]
+profile('Breast, neck and head',body_knots,white,0,100,60)
 profile('Beak • upper',[(499,171,193,10),(516,175,189,12),(536,181,188,6),
                        (554,186,190,.8)],(230,163,128),1,19,16)
 profile('Beak • lower',[(503,189,201,9),(520,190,197,9),(537,189,194,5),
@@ -140,20 +141,48 @@ for side in (1,-1):
     def arm(u,v):
         w=pow(max(.0001,sin(pi*u)),.61)
         return 332+30*u+62*w*cos(v*2*pi),244-41*u+21*w*sin(v*2*pi),side*(13+97*u)
-    patch('Scapulars',28,24,arm,white,4,True)
+    patch('Scapulars',36,32,arm,white,9,True)
 
-# Fitted, gathered red silk. A separate strip for each end gives a real
-# thickness to the folded edge and independently phased motion.
+# Fit the silk to the breast/neck cross-section perpendicular to the
+# neck axis. Ray cast against the same body profile as the render mesh.
+def inside_body(x,y,z):
+    if x<=body_knots[0][0] or x>=body_knots[-1][0]: return False
+    lo,hi=0.,1.
+    for _ in range(14):
+        u=(lo+hi)/2
+        if curve(body_knots,u)[0]<x: lo=u
+        else: hi=u
+    _,top,bottom,width=curve(body_knots,(lo+hi)/2)
+    return ((y-(top+bottom)/2)/max(.01,(bottom-top)/2))**2+(z/max(.01,width))**2 < 1.
+
 def collar(u,v):
     a=v*2*pi
-    r=1.03+.05*cos(u*pi*4+.8*sin(3*a))+.03*sin(a*3)
-    return (441+47*cos(a)*r-14*u,189+29*u+23*cos(a)+10*sin(pi*v),49*sin(a)*r)
-patch('Scarf • wrapped silk',18,64,collar,(223,16,42),6,True)
-ball('Scarf • knot',(394,212,48),(19,16,15),(217,16,44),6,10)
+    cx,cy=434.+17.*u,235.-24.*u
+    direction=(.816*cos(a),.578*cos(a),sin(a))
+    lo,hi=0.,105.
+    for _ in range(15):
+        r=(lo+hi)/2
+        if inside_body(cx+r*direction[0],cy+r*direction[1],r*direction[2]): lo=r
+        else: hi=r
+    pleats=1.45+1.25*(.5+.5*cos(4*pi*u+.60*sin(2*a)))
+    hems=1.9*(exp(-((u-.04)/.06)**2)+exp(-((u-.96)/.06)**2))
+    r=hi+pleats+hems
+    return cx+r*direction[0],cy+r*direction[1],r*direction[2]
+
+patch('Scarf | fitted band',30,96,collar,(220,16,42),6,True)
+kx,ky,kz=collar(.47,.31)
+kx-=2.; ky+=1.; kz+=5.
+ball('Scarf | fabric knot',(kx,ky,kz),(13,10,8.2),(208,12,39),6,18)
+# Both tails start inside the knot. Flutter fades out at the tie.
 for j in range(2):
     def scarf(s,t):
-        return 392-(268-31*j)*s+pow(s,16)*(t-.5)*27,214+(t-.5)*(26+7*s)+j*4,56+3*sin(pi*t)+j*9
-    patch('Scarf • tail %d'%j,82,9,scarf,[(181,6,33),(238,21,50)][j],7+j)
+        q=t-.5
+        width=7.+(24.+3*j)*sin(pi*s*.63)**.68
+        cx=kx-6.-(263.-30*j)*s
+        cy=ky+2.+j*4.+s*(16.+10*j)
+        cz=kz+2.+j*4.+s*7.
+        return cx+pow(s,12)*q*25,cy+q*width,cz+2.6*sin(pi*t)*sin(pi*s)
+    patch('Scarf | tail %d'%j,96,12,scarf,[(182,7,32),(234,18,48)][j],7+j)
 
 with out.open('wb') as f:
     f.write(struct.pack('<II',len(records)//24,len(faces)))
@@ -170,7 +199,7 @@ if '--' in sys.argv:
                 v.co.z+=span*.84
                 v.co.y=math.copysign(.24+span*.49,v.co.y)
                 v.co.x-=span*.43
-        if obj.name.startswith('Scarf • tail'):
+        if obj.name.startswith('Scarf | tail'):
             for v in obj.data.vertices:
                 s=(.72-v.co.x)/3
                 v.co.z+=s*(.4+.26*sin(s*9+obj.name.endswith('1')*2))

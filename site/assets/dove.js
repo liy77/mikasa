@@ -21,7 +21,7 @@ fn rot(v:vec2f,a:f32)->vec2f {
   let part=attr.w;
   var p=bind;
   var n=vec3f(attr.xyz)/127.;
-  if part==4 {
+  if part==4 || part==9 {
     let side=sign(p.z);
     let span=max(0.,abs(p.z)-22.);
     let wrist=smoothstep(50.,219.,span);
@@ -33,13 +33,15 @@ fn rot(v:vec2f,a:f32)->vec2f {
   } else if part==5 {
     p.y+=uv.x*(sin(beat-.7)*11.+6.);
     p.z+=uv.x*6.*cos(beat-.4);
-  } else if part>=7 {
+  } else if part==7 || part==8 {
     let u=uv.x;
-    let phase=9.*u-beat+f32(part-7)*1.5;
-    let a=.87*sin(phase-.7);
-    let fold=rot(vec2f(p.y-214.,p.z-60.),a);
-    p.y=215.+fold.x+u*(25.*sin(phase)-select(15.,51.,part==8));
-    p.z=62.+fold.y+u*(14.*cos(phase)+42.+.28*(392.-p.x));
+    let phase=8.6*u-beat+f32(part-7)*1.3;
+    let loose=smoothstep(0.,.45,u);
+    let a=.65*sin(phase-.7)*loose;
+    let transverse=(uv.y-.5)*(7.+27.*pow(sin(3.14159*u*.63),.68));
+    let fold=rot(vec2f(transverse,0.),a);
+    p.y+=fold.x-transverse+loose*u*(23.*sin(phase)-select(11.,19.,part==8));
+    p.z+=fold.y+loose*u*(16.*cos(phase)+40.);
     n=vec3f(n.x,rot(n.yz,a));
   }
   let yaw=.34+.06*sin(beat-.48);
@@ -59,10 +61,11 @@ fn rot(v:vec2f,a:f32)->vec2f {
   var n=normalize(i.normal);
   if n.z<0. {n=-n;}
   let uv=i.uv;
+  let pixel=fwidth(uv);
   let part=i.part;
   let light=normalize(vec3f(-.38,-.78,.55));
   let rim=pow(1.-abs(n.z),3.);
-  let silk=part>=6;
+  let silk=part>=6 && part<=8;
   let key=dot(n,light);
   let shine=pow(max(dot(n,normalize(light+vec3f(0,0,1))),0.),select(14.,39.,silk));
   var base=i.color;
@@ -74,20 +77,51 @@ fn rot(v:vec2f,a:f32)->vec2f {
     let chest=(i.pos.xy-vec2f(318,265))/vec2f(70,24);
     ao-=.12*exp(-dot(chest,chest));
   }
+  // Soft contour feathers with staggered, irregular overlapping ends.
+  // Keep the head mostly downy instead of stamping a tile pattern over it.
+  if part==0 || part==9 {
+    let head=smoothstep(430.,488.,i.pos.x)*select(1.,0.,part==9);
+    let scale=1.+.55*head;
+    let row=uv.y*35.*scale;
+    let rowID=floor(row);
+    let shift=.5*rowID+.21*sin(rowID*2.4);
+    let col=uv.x*45.*scale+shift+.11*sin(row*3.1+uv.x*18.);
+    let along=fract(col);
+    let across=abs(fract(row)-.5)*2.;
+    let tint=sin(floor(col)*12.9898+rowID*78.233);
+    let outline=abs(along-(.79-.34*across*across+.075*tint));
+    let aa=max(pixel.x*45.*scale,.035);
+    let seam=(1.-smoothstep(.01,.065+aa,outline))*(1.-smoothstep(.5,1.,across));
+    let lightFeather=smoothstep(.17,.68,along)*(1.-smoothstep(.6,1.,across));
+    let grainPhase=uv.x*99.*scale+across*2.6+sin(row*1.9)*.18;
+    let grain=sin(grainPhase*6.28318)*clamp(1.-pixel.x*99.*scale,0.,1.);
+    let down=sin(uv.y*348.+sin(uv.x*173.)*.8)*clamp(1.-pixel.y*55.,0.,1.);
+    ao*=.98+.012*tint+.022*lightFeather-.043*seam*(1.-.77*head)+.018*grain+.012*head*down;
+    base*=vec3f(1.,.998,.994);
+  }
   if part==4 || part==5 {
     let shaft=abs(uv.y-.5)*2.;
-    let vane=1.-smoothstep(.01,.045,shaft);
-    let edge=smoothstep(.58,1.,shaft);
-    let grain=sin(uv.x*158.-shaft*11.)*.009;
-    ao*=.966+.03*uv.x-.05*edge+grain+.037*vane;
+    let vane=1.-smoothstep(.008,.04+pixel.y*2.,shaft);
+    let edge=smoothstep(.69,1.,shaft);
+    // Barbs follow the rachis on both vanes, with curved grain, darker
+    // feather margins and a slightly raised center shaft.
+    let phase=uv.x*27.-shaft*4.3+sin(uv.x*21.)*.12;
+    let barbFilter=clamp(1.-dot(pixel,vec2f(30.,8.6)),0.,1.);
+    let barbs=sin(phase*6.28318)*barbFilter;
+    let finePhase=uv.x*54.-shaft*8.;
+    let fine=sin(finePhase*6.28318)*clamp(1.-dot(pixel,vec2f(54.,16.)),0.,1.);
+    ao*=.965+.04*uv.x-.11*edge+.061*barbs+.024*fine+.055*vane;
     if i.pos.z<0. && part==4 {ao*=.86;}
-    if part==4 {ao*=.955+.045*uv.x;}
+    if part==4 {ao*=.92+.08*uv.x;}
   }
   let soft=.81+.22*key;
   var rgb=base*vec3f(soft,soft+.004,soft+.032)*ao+vec3f(.055*shine+.098*rim);
   rgb+=vec3f(.049,.023,.028)*max(n.y,0.);
   if silk {
-    rgb=base*(.71+.39*key)+vec3f(.21,.092,.097)*shine+vec3f(.17,.045,.035)*rim;
+    let weave=uv*vec2f(90.,40.);
+    let thread=sin(weave.x*6.28318)*sin(weave.y*6.28318);
+    let clean=clamp(1.-max(pixel.x*90.,pixel.y*40.),0.,1.);
+    rgb=base*(.70+.38*key+.025*thread*clean)+vec3f(.19,.078,.085)*shine+vec3f(.15,.035,.03)*rim;
   }
   if part==2 {rgb=base*(.6+.22*key)+.3*shine;}
   if part==3 {rgb=vec3f(1.);}

@@ -1,0 +1,7 @@
+Rust logo
+Copyright Rust Foundation.
+Source: https://github.com/rust-lang/rust-artwork/blob/main/logo/rust-logo-single-path.svg
+License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+The SVG is unmodified. The site renders it in the caption color using a CSS mask.
+Trademark policy: https://foundation.rust-lang.org/policies/logo-policy-and-media-guide/
+Used only to identify the Rust programming language in code comparisons, without implying endorsement or affiliation.
