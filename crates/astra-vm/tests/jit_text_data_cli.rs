@@ -63,7 +63,14 @@ fn jit_produces_owned_utf8_and_matches_vm_by_value_and_error() {
     let jit = project.run("jit", &["--repeat", "2", "--timings"]);
     assert_eq!(stdout(&jit), gold.repeat(2));
     assert!(String::from_utf8_lossy(&jit.stderr).contains("astra jit: compile_us="));
-    assert!(!project.run("native", &[]).status.success());
+    let built = project.run("native", &["-o", "native-text.exe"]);
+    assert!(built.status.success(), "{built:?}");
+    let native = Command::new(project.0.join("native-text.exe"))
+        .current_dir(&project.0)
+        .env("PATH", project.0.join("no-tools"))
+        .output()
+        .unwrap();
+    assert_eq!(stdout(&native), gold);
 }
 
 #[test]
