@@ -40,6 +40,8 @@ struct FuncDef {
     param_types: Vec<Option<mikasa_syntax::expr::Type>>,
 }
 
+type MutWriteback<'a> = (&'a Rc<RefCell<Env>>, &'a [Option<String>]);
+
 fn mut_ref_type(ty: &Option<mikasa_syntax::expr::Type>) -> bool {
     matches!(ty, Some(mikasa_syntax::expr::Type::Named(name, _)) if name.starts_with('&') && name.contains("mut"))
 }
@@ -770,7 +772,7 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
         span: mikasa_syntax::ast::Span,
-        writeback: Option<(&Rc<RefCell<Env>>, &[Option<String>])>,
+        writeback: Option<MutWriteback<'_>>,
     ) -> Result<Value, RuntimeError> {
         let def = match self.funcs.get(name).cloned() {
             Some(d) => d,
