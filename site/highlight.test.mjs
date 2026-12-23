@@ -104,6 +104,16 @@ line"""`,
       ['keyword', 'return'], ['function', 'println'], ['string', '"primeira limpeza"'],
     ],
   },
+  {
+    language: 'mikasa',
+    source: `auto n = 7
+test "adds" {
+    assert n == 7
+}`,
+    spans: [
+      ['keyword', 'auto'], ['keyword', 'test'], ['keyword', 'assert'],
+    ],
+  },
 ];
 
 for (const { language, source, spans } of cases) {

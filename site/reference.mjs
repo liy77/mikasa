@@ -6,6 +6,8 @@ const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&g
 
 export const guides=[
   {key:'whats-new', file:'whats-new.md', en:'What’s new', pt:'Novidades'},
+  {key:'tests', file:'named-tests.md', en:'Tests', pt:'Testes'},
+  {key:'simpler', file:'simpler-code.md', en:'Simpler code', pt:'Código mais simples'},
   {key:'cli-reference', file:'cli-reference.md', en:'CLI reference', pt:'Referência da CLI'},
   {key:'stdlib-reference', file:'stdlib-reference.md', en:'Standard library API', pt:'API da biblioteca padrão'},
   {key:'generics', file:'mikasa-generics.md', en:'Generics', pt:'Funções genéricas'},

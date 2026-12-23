@@ -46,6 +46,8 @@
 <a data-reference-nav href="/mikasa/docs/collections/">Collections</a>
 <a data-reference-nav href="/mikasa/docs/ownership/">Ownership</a>
 <a data-reference-nav href="/mikasa/docs/lifetimes/">Lifetimes</a>
+<a data-reference-nav href="/mikasa/docs/tests/">Tests</a>
+<a data-reference-nav href="/mikasa/docs/simpler/">Simpler code</a>
 <a data-reference-nav href="/mikasa/docs/slices/">Slices</a>
 <a data-reference-nav href="/mikasa/docs/result/">Result</a>
 <a href="/mikasa/docs/advanced/">Advanced features</a>
@@ -146,6 +148,7 @@ result = sum_to(limit)
 result += 1
 println(result)</code></pre>
       <p>This prints <code>11</code>: <code>sum_to</code> takes one integer argument and returns 10, then <code>+=</code> adds one. Other common types include <code>bool</code> for <code>true</code> or <code>false</code> and <code>string</code> for text in double quotes.</p>
+      <p><code>auto n = 7</code> infers the type from the value, as in C++. <code>func auto twice(x: int)</code> infers the return type from the <code>return</code>. A named local can be passed to a reference parameter without repeating <code>&amp;</code>. See <a href="../simpler/">simpler code</a> and <a href="../tests/">tests</a>.</p>
       <h2 id="collections">Choose and sum values in a vector</h2>
       <p>Try this as the next body of <code>main</code>. A vector stores a sequence of values. Here <code>Vec&lt;int&gt;</code> says its elements are integers and <code>values[i]</code> reads the element at position <code>i</code>, counting from zero.</p>
       <pre><code data-lang="mikasa">values: Vec&lt;int&gt; = [2, 5, 8]

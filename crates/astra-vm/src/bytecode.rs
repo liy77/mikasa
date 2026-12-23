@@ -58,7 +58,11 @@ pub fn compile(items: &[Item], wasm: &[WasmModule]) -> Vec<u8> {
     let ver = bincode::serialize(ASTRA_VERSION).unwrap_or_default();
     out.extend_from_slice(&ver);
     let payload = Payload {
-        items: items.to_vec(),
+        items: items
+            .iter()
+            .filter(|item| !matches!(item, Item::Test { .. }))
+            .cloned()
+            .collect(),
         wasm: wasm.to_vec(),
     };
     let body = bincode::serialize(&payload).unwrap_or_default();

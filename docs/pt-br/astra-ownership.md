@@ -68,7 +68,7 @@ Essa verificação de empréstimos cobre locais do subconjunto nativo e os
 caminhos que usam o mesmo verificador. Não equivale ao modelo geral de
 ownership do Rust: não há empréstimos de campos independentes, retornos
 por referência ou lifetimes entre funções. O interpretador comum não ganha
-essas garantias automaticamente.
+essas garantias de aliasing. Ele grava de volta um argumento `&mut int` ou `&mut bool` no local nomeado quando a chamada retorna, inclusive quando a chamada omitiu `&mut`.
 
 ## Emprestar um valor a uma função
 

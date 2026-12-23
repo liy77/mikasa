@@ -2,6 +2,10 @@
 
 [Português (Brasil)](../pt-br/whats-new.md)
 
+## Named tests, `auto`, and shorter calls
+
+`astra test` and `mikasa test` run `test "name"` blocks with `assert`, including a seeded property test. `auto` infers a binding or a return type. A named local can be passed where the parameter is a reference, and a returned slice can omit its lifetime. `astra run` writes a `&mut` argument back and evaluates those slice examples. See [tests](named-tests.md) and [simpler code](simpler-code.md).
+
 ## Write fewer borrow annotations
 
 A supported call can borrow a compatible local owner automatically when the parameter expects a reference. This does not copy the owner or permit a second conflicting mutable loan. For a direct range into a shared vector of integers or booleans, omit the return lifetime. When a Boolean chooses a slice from two inputs, both owners remain borrowed until the result’s last use. There is no general inference for mutable returned slices. See [lifetimes and runnable examples](astra-lifetimes.md).

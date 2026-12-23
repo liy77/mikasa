@@ -36,6 +36,42 @@ struct FuncDef {
     return_type: Option<mikasa_syntax::expr::Type>,
     /// Name, for clearer error messages.
     name: String,
+    /// Declared parameter types, used to write `&mut` arguments back.
+    param_types: Vec<Option<mikasa_syntax::expr::Type>>,
+}
+
+fn mut_ref_type(ty: &Option<mikasa_syntax::expr::Type>) -> bool {
+    matches!(ty, Some(mikasa_syntax::expr::Type::Named(name, _)) if name.starts_with('&') && name.contains("mut"))
+}
+
+fn borrow_place(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Ident(name) => Some(name.clone()),
+        ExprKind::Unary {
+            op: UnOp::Ref | UnOp::RefMut | UnOp::Deref,
+            expr,
+        } => borrow_place(expr),
+        _ => None,
+    }
+}
+
+fn write_back_mut_refs(
+    def: &FuncDef,
+    scope: &Rc<RefCell<Env>>,
+    caller: &Rc<RefCell<Env>>,
+    places: &[Option<String>],
+) {
+    for (index, name) in def.params.iter().enumerate() {
+        if !mut_ref_type(def.param_types.get(index).unwrap_or(&None)) {
+            continue;
+        }
+        let Some(Some(place)) = places.get(index) else {
+            continue;
+        };
+        if let Some(value) = scope.borrow().get(name) {
+            caller.borrow_mut().set(place, value);
+        }
+    }
 }
 
 fn contract_field_key(parameter: &str, field: &str) -> String {
@@ -294,6 +330,21 @@ impl Interpreter {
         Ok(Value::ok(Value::Int(n as i64)))
     }
 
+    /// Run one statement from a named test body.
+    pub fn exec_test_stmt(
+        &mut self,
+        stmt: &Stmt,
+        env: &Rc<RefCell<Env>>,
+    ) -> Result<(), RuntimeError> {
+        match self.exec_stmt(stmt, env)? {
+            Outcome::Return(_) | Outcome::Normal(_) => Ok(()),
+            Outcome::Break | Outcome::Continue => Err(RuntimeError::new(
+                "break or continue outside a loop",
+                stmt.span(),
+            )),
+        }
+    }
+
     pub fn load_program(&mut self, prog: &Program) {
         use mikasa_syntax::program::ClassMember;
         self.invariant_error = prog
@@ -331,6 +382,7 @@ impl Interpreter {
                             body: body.clone(),
                             return_type: return_type.clone(),
                             name: name.clone(),
+                            param_types: params.iter().map(|p| p.ty.clone()).collect(),
                         }),
                     );
                 }
@@ -359,6 +411,7 @@ impl Interpreter {
                                     body: body.clone(),
                                     return_type: return_type.clone(),
                                     name: name.clone(),
+                                    param_types: params.iter().map(|p| p.ty.clone()).collect(),
                                 }),
                             );
                         }
@@ -389,6 +442,7 @@ impl Interpreter {
                                         body: body.clone(),
                                         return_type: return_type.clone(),
                                         name: mname.clone(),
+                                        param_types: params.iter().map(|p| p.ty.clone()).collect(),
                                     }),
                                 );
                             }
@@ -408,6 +462,7 @@ impl Interpreter {
                                         body: body.clone(),
                                         return_type: None,
                                         name: format!("{name}::new"),
+                                        param_types: params.iter().map(|p| p.ty.clone()).collect(),
                                     }),
                                 );
                             }
@@ -530,7 +585,7 @@ impl Interpreter {
             }
         }
         if self.funcs.contains_key("main") {
-            return self.call_user("main", vec![], mikasa_syntax::ast::Span::default());
+            return self.call_user("main", vec![], mikasa_syntax::ast::Span::default(), None);
         }
         Ok(last)
     }
@@ -702,7 +757,7 @@ impl Interpreter {
         if let Some(err) = self.invariant_error.clone() {
             return Err(err);
         }
-        self.call_user(name, args, mikasa_syntax::ast::Span::default())
+        self.call_user(name, args, mikasa_syntax::ast::Span::default(), None)
     }
 
     /// True when a function with this name was loaded into the interpreter.
@@ -715,6 +770,7 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
         span: mikasa_syntax::ast::Span,
+        writeback: Option<(&Rc<RefCell<Env>>, &[Option<String>])>,
     ) -> Result<Value, RuntimeError> {
         let def = match self.funcs.get(name).cloned() {
             Some(d) => d,
@@ -772,7 +828,11 @@ impl Interpreter {
         for (p, a) in def.params.iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        self.invoke_bound(&def, &scope, span, self.owned_vectors.is_some())
+        let result = self.invoke_bound(&def, &scope, span, self.owned_vectors.is_some())?;
+        if let Some((caller, places)) = writeback {
+            write_back_mut_refs(&def, &scope, caller, places);
+        }
+        Ok(result)
     }
 
     fn invoke_bound(
@@ -1273,6 +1333,14 @@ impl Interpreter {
             }
             ExprKind::Index { base, index } => {
                 let b = self.eval_expr(base, env)?;
+                if let ExprKind::Range {
+                    start,
+                    end,
+                    inclusive,
+                } = &index.kind
+                {
+                    return self.slice_range(b, start, end, *inclusive, env, expr.span);
+                }
                 let i = self.eval_expr(index, env)?;
                 match i {
                     Value::Str(k) => self.index_str(b, &k, expr.span),
@@ -1398,6 +1466,7 @@ impl Interpreter {
                     .iter()
                     .map(|a| self.eval_expr(a, env))
                     .collect::<Result<_, _>>()?;
+                let places: Vec<Option<String>> = args.iter().map(borrow_place).collect();
                 match &callee.kind {
                     // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
                     ExprKind::Ident(name) if name == "vec" => {
@@ -1421,6 +1490,9 @@ impl Interpreter {
                         let line = render_print(&arg_vals);
                         self.emit_err(&line, name == "eprintln");
                         Ok(Value::Unit)
+                    }
+                    ExprKind::Ident(name) if name == "assert" => {
+                        self.eval_assert(&arg_vals, expr.span)
                     }
                     ExprKind::Ident(name) if name == "panic" || name == "unreachable" => {
                         let msg = if arg_vals.is_empty() {
@@ -1490,7 +1562,7 @@ impl Interpreter {
                                 return res;
                             }
                         }
-                        self.call_user(&name, arg_vals, expr.span)
+                        self.call_user(&name, arg_vals, expr.span, Some((env, &places)))
                     }
                     // Method call: `recv.method(args)`.
                     ExprKind::Member {
@@ -1552,6 +1624,81 @@ impl Interpreter {
                 expr.span,
             )),
         }
+    }
+
+    fn eval_assert(
+        &mut self,
+        args: &[Value],
+        span: mikasa_syntax::ast::Span,
+    ) -> Result<Value, RuntimeError> {
+        let Some(cond) = args.first() else {
+            return Err(RuntimeError::new("assert expects a condition", span));
+        };
+        if cond.as_bool() == Some(true) {
+            return Ok(Value::Unit);
+        }
+        let message = args
+            .get(1)
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "assertion failed".into());
+        Err(RuntimeError::new(message, span))
+    }
+
+    fn slice_range(
+        &mut self,
+        base: Value,
+        start: &Expr,
+        end: &Expr,
+        inclusive: bool,
+        env: &Rc<RefCell<Env>>,
+        span: mikasa_syntax::ast::Span,
+    ) -> Result<Value, RuntimeError> {
+        let Value::Vec(items) = base else {
+            return Err(RuntimeError::new(
+                format!("cannot slice {}", base.type_name()),
+                span,
+            ));
+        };
+        let start = match self.eval_expr(start, env)? {
+            Value::Int(n) if n >= 0 => n as usize,
+            other => {
+                return Err(RuntimeError::new(
+                    format!(
+                        "slice start must be a non-negative int, got {}",
+                        other.type_name()
+                    ),
+                    span,
+                ))
+            }
+        };
+        let mut end = match self.eval_expr(end, env)? {
+            Value::Int(n) if n >= 0 => n as usize,
+            other => {
+                return Err(RuntimeError::new(
+                    format!(
+                        "slice end must be a non-negative int, got {}",
+                        other.type_name()
+                    ),
+                    span,
+                ))
+            }
+        };
+        if inclusive {
+            end = end.saturating_add(1);
+        }
+        let items = items.borrow();
+        if start > end || end > items.len() {
+            return Err(RuntimeError::new(
+                format!(
+                    "slice {start}..{end} is out of bounds for length {}",
+                    items.len()
+                ),
+                span,
+            ));
+        }
+        Ok(Value::Vec(Rc::new(RefCell::new(
+            items[start..end].to_vec(),
+        ))))
     }
 
     /// `base[index]` — indexing into a `Vec` (by int) or tuple (by int).

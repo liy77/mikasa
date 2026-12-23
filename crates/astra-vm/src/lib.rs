@@ -16,6 +16,7 @@ pub mod intrinsics;
 pub mod jit;
 mod lifetimes;
 pub mod loader;
+pub mod named_tests;
 pub mod native;
 pub mod native_cli;
 pub mod native_contract;

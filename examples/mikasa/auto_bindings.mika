@@ -1,0 +1,8 @@
+func auto twice(x: int) {
+    return x + x
+}
+
+func main() {
+    auto n = 7
+    println(twice(n))
+}

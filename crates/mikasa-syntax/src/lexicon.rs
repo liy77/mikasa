@@ -58,6 +58,9 @@ pub fn convert_type(value: &str) -> String {
         (value, false, false)
     };
 
+    if base == "auto" {
+        return "_".to_string();
+    }
     let kind = if let Some(referent) = base.strip_prefix('&') {
         let referent = referent.trim_start();
         let (lifetime, referent) = split_reference_lifetime(referent)

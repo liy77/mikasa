@@ -71,12 +71,12 @@
         },
         {
           "name": "keyword.control.mikasa",
-          "match": "\\b(if|else|guard|defer|match|loop|while|for|in|break|continue|return|yield)\\b"
+          "match": "\\b(if|else|guard|defer|match|loop|while|for|in|break|continue|return|yield|test|assert)\\b"
         },
         {
           "comment": "Visibility / memory / safety / linkage / async modifiers.",
           "name": "storage.modifier.mikasa",
-          "match": "\\b(pub|public|unsafe|extern|async|await|static|const|dyn|where|mut|ref|move|own)\\b"
+          "match": "\\b(pub|public|unsafe|extern|async|await|static|const|dyn|where|mut|ref|move|own|auto)\\b"
         },
         {
           "name": "keyword.declaration.mikasa",

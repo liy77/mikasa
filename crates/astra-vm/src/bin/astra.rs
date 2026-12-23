@@ -239,11 +239,19 @@ enum Cmd {
         #[arg(long)]
         trace: bool,
     },
-    /// Run a test program in the VM with in-memory files and a deterministic clock.
+    /// Run named `test` blocks, or a program with virtual files and a deterministic clock.
     #[command(display_order = 6)]
     Test {
         /// Source or .ast artifact (defaults to the configured entry or main.mika).
         file: Option<PathBuf>,
+        /// Only run tests whose name contains this text.
+        filter: Option<String>,
+        /// List test names without running them.
+        #[arg(long)]
+        list: bool,
+        /// Number of seeds for a property test.
+        #[arg(long, default_value_t = 16)]
+        cases: usize,
         /// Initial Unix epoch in milliseconds.
         #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
         time_ms: i64,
@@ -687,16 +695,49 @@ fn main() -> ExitCode {
         }
         Cmd::Test {
             file,
+            filter,
+            list,
+            cases,
             time_ms,
             fixtures,
-        } => with_entry(file, |file| match test_services(time_ms, &fixtures) {
-            Ok(services) => {
-                astra_vm::script_args::set(Vec::new());
-                run(file, Some(services), false, None)
+        } => with_entry(file, |file| {
+            let named = std::fs::read_to_string(file)
+                .ok()
+                .map(|source| {
+                    mikasa_syntax::program::parse_program(&source)
+                        .items
+                        .iter()
+                        .any(|item| matches!(item, mikasa_syntax::program::Item::Test { .. }))
+                })
+                .unwrap_or(false);
+            if named {
+                return match astra_vm::named_tests::run_file(
+                    file,
+                    astra_vm::named_tests::TestOptions {
+                        list,
+                        filter: filter.as_deref(),
+                        cases,
+                    },
+                ) {
+                    Ok(report) => {
+                        print!("{report}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(report) => {
+                        eprint!("{report}");
+                        ExitCode::FAILURE
+                    }
+                };
             }
-            Err(error) => {
-                terminal::error("astra test", error);
-                ExitCode::FAILURE
+            match test_services(time_ms, &fixtures) {
+                Ok(services) => {
+                    astra_vm::script_args::set(Vec::new());
+                    run(file, Some(services), false, None)
+                }
+                Err(error) => {
+                    terminal::error("astra test", error);
+                    ExitCode::FAILURE
+                }
             }
         }),
         Cmd::Build {

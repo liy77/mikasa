@@ -24,7 +24,7 @@ The compiler checks that the lifetime is declared in the header and used in a pa
 
 This subset accepts input lifetimes on scalar references (`int`, `bool`) and shared borrows of supported scalar vectors. They can be combined with type parameters in the order `func<'a, T>`. Other reference returns, lifetimes in fields or type aliases, relations such as `'a: 'b`, `'static`, `'_`, and mutable vector parameters with explicit lifetimes are outside this subset.
 
-The transpiler preserves the lifetime in the Rust signature. For checked execution in Astra, use `astra run --owned`, `astra jit`, or compile with `astra build --native`. See [named_lifetimes.mika](../../examples/mikasa/named_lifetimes.mika).
+The transpiler preserves the lifetime in the Rust signature. `astra run` executes the scalar examples and writes mutable arguments back. For the checked borrow rules, use `astra run --owned`, `astra jit`, or compile with `astra build --native`. See [named_lifetimes.mika](../../examples/mikasa/named_lifetimes.mika).
 
 ## Omit the lifetime of a returned slice
 
@@ -36,7 +36,7 @@ func &[int] window(v: &Vec<int>, lo: usize, hi: usize) {
 
 Astra infers that the slice borrows `v`: it must find exactly one shared
 `Vec<int>` or `Vec<bool>` parameter, with any remaining parameters being
-integers, and verify a direct range projection of that same input. The
+integers, and verify a direct range projection of that same input. `astra run` evaluates the returned window. The
 checked VM, JIT and native AOT keep the source borrowed through the last
 use of the slice; moving or mutating it earlier is an error. No elements
 are copied. The transpiler emits Rust's elided signature. An omitted

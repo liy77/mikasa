@@ -2,6 +2,10 @@
 
 [English](../en/whats-new.md)
 
+## Testes nomeados, `auto` e chamadas mais curtas
+
+`astra test` e `mikasa test` executam blocos `test "nome"` com `assert`, inclusive um teste de propriedade com semente. `auto` infere uma ligação ou um retorno. Um local nomeado pode ser passado onde o parâmetro é referência, e uma fatia devolvida pode omitir o lifetime. `astra run` grava de volta um argumento `&mut` e avalia esses exemplos de fatia. Veja [testes](named-tests.md) e [código mais simples](simpler-code.md).
+
 ## Escreva menos anotações de empréstimo
 
 Em chamadas compatíveis, o compilador empresta um valor local quando o parâmetro espera uma referência. Isso não copia o valor nem libera dois empréstimos mutáveis conflitantes. Também dá para omitir o lifetime ao devolver uma faixa de um vetor compartilhado de inteiros ou booleanos. Se uma condição escolhe entre fatias de dois vetores, ambos ficam emprestados até o último uso do resultado. Não há inferência geral para retorno de fatias mutáveis. [Lifetimes e exemplos executáveis](astra-lifetimes.md).

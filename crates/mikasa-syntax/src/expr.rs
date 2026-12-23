@@ -1690,12 +1690,46 @@ impl<'a> Parser<'a> {
             // (including `obj.field = x`) is an expression statement.
             let next_is = self.toks.get(self.pos + 1).map(|t| t.value.as_str());
             let is_binding = self.peek_val() == Some("mut")
-                || (self.at_ident() && matches!(next_is, Some("=") | Some(":")));
+                || (self.at_ident() && matches!(next_is, Some("=") | Some(":")))
+                || (self.peek_val() == Some("auto")
+                    && self.toks.get(self.pos + 1).is_some_and(|t| {
+                        matches!(
+                            t.kind,
+                            TokenKind::Identifier | TokenKind::Keyword | TokenKind::Type
+                        )
+                    }));
             match self.peek_val() {
                 _ if is_binding => {
                     if let Some(s) = self.parse_bind_stmt() {
                         stmts.push(s);
                     }
+                }
+                Some("assert")
+                    if !matches!(
+                        self.toks.get(self.pos + 1).map(|t| t.value.as_str()),
+                        Some("(")
+                    ) =>
+                {
+                    let sp = self.cur_span();
+                    self.bump();
+                    let cond = self
+                        .parse_expr_bp(0)
+                        .unwrap_or_else(|| Expr::new(ExprKind::Literal(Literal::Bool(false)), sp));
+                    let mut args = vec![cond];
+                    if self.eat(",") {
+                        if let Some(message) = self.parse_expr_bp(0) {
+                            args.push(message);
+                        }
+                    }
+                    let span = Span::merge(sp, self.span_at(self.pos.saturating_sub(1)));
+                    stmts.push(Stmt::Expr(Expr::new(
+                        ExprKind::Call {
+                            callee: Box::new(Expr::new(ExprKind::Ident("assert".into()), sp)),
+                            args,
+                            turbofish: None,
+                        },
+                        span,
+                    )));
                 }
                 Some("return") => {
                     let sp = self.cur_span();
@@ -1807,6 +1841,11 @@ impl<'a> Parser<'a> {
         if mutable {
             self.bump(); // `mut`
         }
+        // `auto name = value` infers the type, as in C++.
+        let inferred = self.peek_val() == Some("auto");
+        if inferred {
+            self.bump();
+        }
         let name = self.expect_ident("binding name");
         // Optional `: Type` annotation (`mut doubled: Vec<i32> = ...`).
         let ty = if self.eat(":") {
@@ -1818,6 +1857,8 @@ impl<'a> Parser<'a> {
                 );
             }
             Some(ty)
+        } else if inferred {
+            Some(Type::Unknown)
         } else {
             None
         };
@@ -2169,7 +2210,7 @@ fn bin_op(op: &str) -> Option<(BinOp, u8, u8)> {
 /// transpiler does) and a few structural forms.
 fn type_from_str(s: &str) -> Type {
     let s = s.trim();
-    if s.is_empty() {
+    if s.is_empty() || s == "auto" {
         return Type::Unknown;
     }
     if let Some(inner) = s.strip_suffix('?') {

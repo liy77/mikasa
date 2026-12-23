@@ -34,8 +34,7 @@ suportados. Podem ser combinados com parâmetros de tipo, na ordem
 de tipo, relações `'a: 'b`, `'static`, `'_` e parâmetros de vetor
 mutáveis com lifetime explícito ficam fora deste recorte.
 
-O transpilador preserva o lifetime na assinatura Rust. Para executar com
-verificação no Astra, use `astra run --owned`, `astra jit` ou compile com
+O transpilador preserva o lifetime na assinatura Rust. `astra run` executa os exemplos escalares e grava argumentos mutáveis de volta. Para as regras verificadas de empréstimo, use `astra run --owned`, `astra jit` ou compile com
 `astra build --native`. Veja
 [named_lifetimes.mika](../../examples/mikasa/named_lifetimes.mika).
 
@@ -50,7 +49,7 @@ func &[int] window(v: &Vec<int>, lo: usize, hi: usize) {
 O Astra infere que a fatia empresta `v`: a função precisa de uma única
 entrada compartilhada `Vec<int>` ou `Vec<bool>`, os demais parâmetros
 devem ser inteiros e o retorno deve ser uma faixa dessa mesma entrada.
-Na VM verificada, no JIT e no AOT, o empréstimo vai até o último uso da
+`astra run` avalia a janela devolvida. Na VM verificada, no JIT e no AOT, o empréstimo vai até o último uso da
 fatia; mover ou modificar o vetor antes disso é erro. Não há cópia dos
 elementos. O transpilador emite a assinatura Rust sem anotações. Omitir
 o lifetime não permite devolver dados de um vetor local nem retornar

@@ -1,0 +1,22 @@
+func int add(a: int, b: int) {
+    return a + b
+}
+
+func somar(pontos: &mut int, extra: int) {
+    *pontos += extra
+}
+
+test "adds two integers" {
+    assert add(2, 3) == 5
+}
+
+test "mutable borrow writes back" {
+    mut saldo = 40
+    somar(saldo, 2)
+    assert saldo == 42
+}
+
+test "a seed stays positive" (seed: int) {
+    assert seed >= 1
+    assert add(seed, 0) == seed
+}

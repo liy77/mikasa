@@ -46,7 +46,7 @@ cargo test --locked -p astra-vm --test native_contract --test cli_native
 
 Borrows are checked and lowered to accesses to the original location. The executable exposes no addresses and incurs no reference-counting cost. On Linux x86-64 the CLI tests compare acceptance and rejection of paired programs with Rust's checker. The Rust compiler serves as a test reference, not as the compiler or runtime for the native program.
 
-Borrow checking covers locals in the native subset and paths using the same checker. It is not Rust's general ownership model: independent field borrows, reference returns, and cross-function lifetimes are not supported here. The ordinary interpreter does not automatically gain these guarantees.
+Borrow checking covers locals in the native subset and paths using the same checker. It is not Rust's general ownership model: independent field borrows, reference returns, and cross-function lifetimes are not supported here. The ordinary interpreter does not automatically gain these aliasing guarantees. It does write a `&mut int` or `&mut bool` argument back to the named local when the call returns, including when the call omitted `&mut`.
 
 ## Lending a value to a function
 

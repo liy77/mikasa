@@ -39,7 +39,10 @@
     { "name": "yield", "detail": "yield value", "doc": "Yields a value from a generator." },
     { "name": "in", "detail": "for x in iter", "doc": "Separates the loop variable from its iterator." },
     { "name": "true", "detail": "true", "doc": "Boolean literal." },
-    { "name": "false", "detail": "false", "doc": "Boolean literal." }
+    { "name": "false", "detail": "false", "doc": "Boolean literal." },
+    { "name": "auto", "detail": "auto name = value", "doc": "Infer the type from the value, as in C++. Also accepted as a function return type: `func auto name(...)`." },
+    { "name": "test", "detail": "test \"name\" { ... }", "doc": "Declares a named test. `astra test` and `mikasa test` run these blocks. A property test adds a seed: `test \"name\" (seed: int) { ... }`." },
+    { "name": "assert", "detail": "assert condition", "doc": "Fails the current test when the condition is false. `assert condition, \"message\"` adds a message." }
   ],
   "types": [
     { "name": "int", "detail": "int", "doc": "64-bit signed integer (alias for i64)." },

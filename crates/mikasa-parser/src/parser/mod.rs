@@ -722,6 +722,16 @@ impl Parser {
         }
 
         // `mut identifier [= expr]` → `let mut identifier [= expr]`
+        if self.peek_value().as_deref() == Some("auto")
+            && self
+                .select(self.current + 1)
+                .is_some_and(|t| t.kind == TokenKind::Identifier)
+        {
+            let name = self.select(self.current + 1).unwrap().value.clone();
+            self.fn_locals.insert(name.clone());
+            self.append(&format!("let mut {name}"), AppendMode::AppendWithSpace);
+            return Consumed::consume(3);
+        }
         if self.peek_kind() == Some(TokenKind::Identifier) {
             // `&mut name` / `&mut name as ...` is a borrow expression — skip.
             if self.current > 0 {
@@ -978,6 +988,82 @@ impl Parser {
                     _ => {}
                 }
             }
+        }
+        if self.value() == "auto"
+            && self
+                .select(self.current + 1)
+                .is_some_and(|t| t.kind == TokenKind::Identifier)
+        {
+            let name = self.select(self.current + 1).unwrap().value.clone();
+            self.fn_locals.insert(name.clone());
+            self.append(&format!("let {name}"), AppendMode::AppendWithSpace);
+            return Consumed::consume(2);
+        }
+        if self.value() == "assert"
+            && self.peek_value().as_deref() != Some("(".to_string()).as_deref()
+            && self.kind() == TokenKind::Identifier
+        {
+            self.append("assert!", AppendMode::Append);
+            self.append("(", AppendMode::Append);
+            self.next();
+            let mut depth = 0i32;
+            while let Some(token) = self.current() {
+                if depth == 0
+                    && matches!(token.value.as_str(), ";" | "}")
+                    && token.kind != TokenKind::String
+                {
+                    break;
+                }
+                if matches!(token.value.as_str(), "(" | "[" | "{") {
+                    depth += 1;
+                } else if matches!(token.value.as_str(), ")" | "]" | "}") {
+                    depth -= 1;
+                }
+                self.parse_any().consume_var(&mut self.current);
+            }
+            self.append(")", AppendMode::Append);
+            return Consumed::Consumed(0);
+        }
+        if self.value() == "test"
+            && self
+                .select(self.current + 1)
+                .is_some_and(|t| t.kind == TokenKind::String)
+        {
+            self.next();
+            self.next();
+            if self.value() == "(" {
+                let mut depth = 0i32;
+                while let Some(token) = self.current() {
+                    if token.value == "(" {
+                        depth += 1;
+                    } else if token.value == ")" {
+                        depth -= 1;
+                        self.next();
+                        if depth == 0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    self.next();
+                }
+            }
+            if self.value() == "{" {
+                let mut depth = 0i32;
+                while let Some(token) = self.current() {
+                    if token.value == "{" {
+                        depth += 1;
+                    } else if token.value == "}" {
+                        depth -= 1;
+                        self.next();
+                        if depth == 0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    self.next();
+                }
+            }
+            return Consumed::Consumed(0);
         }
         if self.kind() == TokenKind::Identifier && self.peek_value() == Some("=".to_string()) {
             // `cfg!(...)` is a macro invocation, not an assignment. Injecting
@@ -2259,6 +2345,63 @@ impl Parser {
         Consumed::consume(0)
     }
 
+    /// Infer a Rust return type for `func auto`. Looks at `return` expressions
+    /// in the upcoming body. Falls back to `i64` when every returned value is
+    /// an integer expression, and to `String` for a string return.
+    fn infer_auto_return(&self, name_at: usize) -> String {
+        let mut index = name_at;
+        while let Some(token) = self.select(index) {
+            if token.value == "{" {
+                break;
+            }
+            index += 1;
+        }
+        let mut returns = Vec::new();
+        let mut depth = 0i32;
+        while let Some(token) = self.select(index) {
+            if token.value == "{" {
+                depth += 1;
+            } else if token.value == "}" {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            } else if depth == 1 && token.value == "return" {
+                let mut expr = String::new();
+                index += 1;
+                while let Some(part) = self.select(index) {
+                    if matches!(part.value.as_str(), ";" | "}" | "\n")
+                        || part.kind == TokenKind::Newline
+                    {
+                        break;
+                    }
+                    expr.push_str(&part.value);
+                    index += 1;
+                }
+                returns.push(expr);
+                continue;
+            }
+            index += 1;
+        }
+        if returns.iter().any(|expr| expr.contains('"')) {
+            return "String".into();
+        }
+        if returns.iter().any(|expr| expr == "true" || expr == "false") {
+            return "bool".into();
+        }
+        if !returns.is_empty()
+            && returns.iter().all(|expr| {
+                expr.chars().all(|ch| {
+                    ch.is_ascii_alphanumeric()
+                        || matches!(ch, '_' | '+' | '-' | '*' | '/' | '%' | ' ')
+                })
+            })
+        {
+            return "i64".into();
+        }
+        "i64".into()
+    }
+
     pub fn parse_function_params(&mut self) -> Consumed {
         let mut consumed = 0;
         if self.value() == "(" && self.kind() == TokenKind::ParametersStart {
@@ -2270,12 +2413,14 @@ impl Parser {
                 self.append(&self.value(), AppendMode::Append);
                 // Only add return type for Mikasa syntax
                 if self.result.is_mikasa_function {
-                    let return_type = if self.result.return_type.is_empty() {
-                        "()"
-                    } else {
-                        &self.result.return_type
-                    };
-                    self.append(&format!(" -> {}", return_type), AppendMode::Append);
+                    if self.result.return_type != "__mikasa_auto" {
+                        let return_type = if self.result.return_type.is_empty() {
+                            "()"
+                        } else {
+                            &self.result.return_type
+                        };
+                        self.append(&format!(" -> {}", return_type), AppendMode::Append);
+                    }
                 }
                 self.result.exit_function();
                 self.result.is_inside_function = true;
@@ -2301,8 +2446,10 @@ impl Parser {
                 if let Some(contract) = self.contracts.start.remove(&at) {
                     self.append(&contract.prefix, AppendMode::Append);
                     if let Some(slot) = contract.return_slot {
-                        let ty = if self.result.return_type.is_empty() {
-                            "()"
+                        let ty = if self.result.return_type.is_empty()
+                            || self.result.return_type == "__mikasa_auto"
+                        {
+                            "_"
                         } else {
                             &self.result.return_type
                         };
@@ -6034,7 +6181,12 @@ impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
                                 continue;
                             }
                         }
-                        self.append(&convert_type(&self.value()), AppendMode::Append);
+                        let rendered = convert_type(&self.value());
+                        if rendered == "_" {
+                            self.append("impl Clone", AppendMode::Append);
+                        } else {
+                            self.append(&rendered, AppendMode::Append);
+                        }
                         self.next();
                     }
                     TokenKind::Param => {
@@ -6142,7 +6294,12 @@ impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
                             consumed += 1;
                         }
 
-                        self.result.return_type(convert_type(&full));
+                        if self.value() == "auto" {
+                            let inferred = self.infer_auto_return(self.current + consumed);
+                            self.result.return_type(inferred);
+                        } else {
+                            self.result.return_type(convert_type(&full));
+                        }
                         for _ in 0..consumed {
                             self.next();
                         }

@@ -52,6 +52,16 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
                     }
                 }
             }
+            Item::Test { seed, body, .. } => {
+                let mut scope = Scope::new();
+                if let Some(seed) = seed {
+                    scope.bind(seed.clone(), body.span, false);
+                }
+                for stmt in &body.stmts {
+                    walk_stmt(stmt, &mut scope, &globals, &mut out);
+                }
+                scope.flush_unused(&mut out);
+            }
             Item::Stmt(stmt) => {
                 let mut scope = Scope::new();
                 walk_stmt(stmt, &mut scope, &globals, &mut out);
@@ -77,6 +87,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
         "Err",
         "vec",
         "format",
+        "assert",
         "true",
         "false",
     ] {
@@ -107,7 +118,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
                 }
                 ImportKind::Glob | ImportKind::File => {}
             },
-            Item::Impl { .. } | Item::Stmt(_) => {}
+            Item::Impl { .. } | Item::Stmt(_) | Item::Test { .. } => {}
         }
     }
 }

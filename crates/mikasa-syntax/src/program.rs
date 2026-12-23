@@ -166,6 +166,16 @@ pub enum Item {
     },
     /// A sealed named struct. Appended for legacy bytecode compatibility.
     InvariantStruct(crate::invariants::Spec),
+    /// `test "name" { ... }` or `test "name" (seed: int) { ... }`.
+    /// Appended so older bytecode discriminants stay unchanged. Builders strip
+    /// tests before writing an artifact.
+    Test {
+        name: String,
+        /// `Some("seed")` when the test draws integer cases from a seed.
+        seed: Option<String>,
+        body: Block,
+        span: Span,
+    },
 }
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
@@ -362,6 +372,7 @@ impl ItemParser {
             Some("impl") => self.parse_impl(),
             Some("trait") => self.parse_trait(),
             Some("enum") => self.parse_enum(),
+            Some("test") => self.parse_test(),
             // Anything else is one or more free-standing statements (the
             // transpiler wraps these into `fn main`). These can yield several
             // `Item::Stmt`s from a single slice, so push directly.
@@ -444,6 +455,42 @@ impl ItemParser {
         }
         let span = Span::merge(start, self.prev_end_span());
         Some(Item::Import { kind, path, span })
+    }
+
+    fn parse_test(&mut self) -> Option<Item> {
+        let start = self.cur_span();
+        self.bump(); // test
+        let name = match self.toks.get(self.pos) {
+            Some(token) if token.kind == TokenKind::String => {
+                let raw = self.bump().unwrap().value;
+                raw.trim_matches('"').to_string()
+            }
+            _ => {
+                self.err("expected a test name in quotes");
+                return None;
+            }
+        };
+        let mut seed = None;
+        if self.eat("(") {
+            let param = self.expect_ident("seed name");
+            if self.eat(":") {
+                let ty = self.parse_type_until(&[")"]);
+                if ty != Type::Int && ty != Type::Unknown {
+                    self.err("a property test seed must be an int");
+                }
+            }
+            if !self.eat(")") {
+                self.err("expected `)` after the test seed");
+            }
+            seed = Some(param);
+        }
+        let body = self.parse_braced_block();
+        Some(Item::Test {
+            name,
+            seed,
+            span: Span::merge(start, body.span),
+            body,
+        })
     }
 
     // --- function ---------------------------------------------------------
@@ -1240,6 +1287,33 @@ mod tests {
             assert_eq!(*return_type, Some(Type::Named(ty.into(), Vec::new())));
             assert!(!matches!(body.stmts.first(), Some(Stmt::Contracts { .. })));
         }
+    }
+
+    #[test]
+    fn parses_auto_bindings_and_named_tests() {
+        let program = parse_program(
+            "auto n = 7\nfunc auto twice(x: auto) { return x + x }\ntest \"adds\" {\n  assert n == 7\n}\ntest \"seeded\" (seed: int) {\n  assert seed >= 1\n}\n",
+        );
+        assert!(program.errors.is_empty(), "{:?}", program.errors);
+        assert!(matches!(program.items[0], Item::Stmt(Stmt::Let { .. })));
+        let Item::Function {
+            return_type,
+            params,
+            ..
+        } = &program.items[1]
+        else {
+            panic!("expected function");
+        };
+        assert_eq!(*return_type, Some(Type::Unknown));
+        assert_eq!(params[0].ty, Some(Type::Unknown));
+        assert!(matches!(
+            &program.items[2],
+            Item::Test { name, seed: None, .. } if name == "adds"
+        ));
+        assert!(matches!(
+            &program.items[3],
+            Item::Test { seed: Some(seed), .. } if seed == "seed"
+        ));
     }
 
     #[test]

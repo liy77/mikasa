@@ -362,6 +362,15 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .about("Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed)")
         )
         // Fast static check by default (no cargo). Heavy Rust/Miri via --miri.
+        .subcommand(ClapCommand::new("test")
+            .about("Run named test blocks in a Mikasa file")
+            .arg(Arg::new("input").value_name("FILE").index(1))
+            .arg(Arg::new("filter").value_name("FILTER").index(2)
+                .help("Only run tests whose name contains this text"))
+            .arg(Arg::new("list").long("list").action(clap::ArgAction::SetTrue)
+                .help("List test names without running them"))
+            .arg(Arg::new("cases").long("cases").value_name("N").default_value("16")
+                .help("Number of seeds for a property test")))
         .subcommand(ClapCommand::new("check")
             .about("Check source syntax, imports, and warnings without compiling")
             .arg(Arg::new("input")
@@ -1182,6 +1191,33 @@ async fn main() {
                 args.get_flag("no-miri"),
                 &build_dir,
             ));
+        }
+        Some(("test", args)) => {
+            let explicit = args.get_one::<String>("input").map(path::Path::new);
+            let project = project(explicit);
+            let input = project.input(explicit, "main.mika");
+            let cases = args
+                .get_one::<String>("cases")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(16);
+            let filter = args.get_one::<String>("filter").map(String::as_str);
+            match astra_vm::named_tests::run_file(
+                &input,
+                astra_vm::named_tests::TestOptions {
+                    list: args.get_flag("list"),
+                    filter,
+                    cases,
+                },
+            ) {
+                Ok(report) => {
+                    print!("{report}");
+                    std::process::exit(0);
+                }
+                Err(report) => {
+                    eprint!("{report}");
+                    std::process::exit(1);
+                }
+            }
         }
         Some(("vm", args)) => std::process::exit(run_vm_command(args)),
         _ => {}

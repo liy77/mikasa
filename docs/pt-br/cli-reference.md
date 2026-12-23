@@ -35,6 +35,7 @@ Cada entrada inclui a ajuda literal do binário: `<VALOR>` é obrigatório, `[VA
 - [`mikasa vm build`](#mikasa-vm-build)
 - [`mikasa vm lock`](#mikasa-vm-lock)
 - [`mikasa update`](#mikasa-update)
+- [`mikasa test`](#mikasa-test)
 - [`mikasa check`](#mikasa-check)
 - [`astra`](#astra)
 - [`astra property`](#astra-property)
@@ -91,6 +92,7 @@ Commands:
   format            Pretty-print Mikasa (.mika/.crs) and MocidaUI (.mui / .mika with a view): indentation, spacing, blank lines (comments preserved). [aliases: fmt]
   vm                Run a .mika through the Astra interpreter (no Rust build) [aliases: virtual]
   update            Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed) [aliases: upgrade]
+  test              Run named test blocks in a Mikasa file
   check             Check source syntax, imports, and warnings without compiling
   help              Print this message or the help of the given subcommand(s)
 
@@ -558,6 +560,25 @@ Options:
   -h, --help  Print help
 ```
 
+## mikasa test
+
+Roda os blocos de teste nomeados de um arquivo Mikasa.
+
+```text
+Run named test blocks in a Mikasa file
+
+Usage: mikasa test [OPTIONS] [FILE] [FILTER]
+
+Arguments:
+  [FILE]
+  [FILTER]  Only run tests whose name contains this text
+
+Options:
+      --list       List test names without running them
+      --cases <N>  Number of seeds for a property test [default: 16]
+  -h, --help       Print help
+```
+
 ## mikasa check
 
 Verifica sintaxe, imports e avisos sem compilar.
@@ -596,7 +617,7 @@ Commands:
   jit                  Compile and execute checked scalar Mikasa in process with Cranelift
   native-hosted-json   Execute checked JSON on Windows PE or Linux ELF with a typed broker
   watch                Recheck native Mikasa on source changes, reusing verified contracts
-  test                 Run a test program in the VM with in-memory files and a deterministic clock
+  test                 Run named `test` blocks, or a program with virtual files and a deterministic clock
   lock                 Record exact project-local inputs for a direct native build
   native-hosted-pqc    Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF
   targets              List the native targets and the host default
@@ -808,17 +829,22 @@ Options:
 
 ## astra test
 
-Roda o programa de teste na VM com arquivos em memória e relógio determinístico.
+Roda testes nomeados, ou o programa na VM com arquivos em memória e relógio determinístico.
 
 ```text
-Run a test program in the VM with in-memory files and a deterministic clock
+Run named `test` blocks, or a program with virtual files and a deterministic clock
 
-Usage: astra test [OPTIONS] [FILE]
+Usage: astra test [OPTIONS] [FILE] [FILTER]
 
 Arguments:
-  [FILE]  Source or .ast artifact (defaults to the configured entry or main.mika)
+  [FILE]    Source or .ast artifact (defaults to the configured entry or main.mika)
+  [FILTER]  Only run tests whose name contains this text
 
 Options:
+      --list
+          List test names without running them
+      --cases <CASES>
+          Number of seeds for a property test [default: 16]
       --time-ms <TIME_MS>
           Initial Unix epoch in milliseconds [default: 0]
       --file <VIRTUAL_PATH=HOST_SOURCE>
