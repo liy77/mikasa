@@ -1,0 +1,41 @@
+// Requires a trusted local MQTT broker at 127.0.0.1:18883.
+import { Buffer } from @buffer
+import { MqttClient, MqttReceived } from @mqtt
+
+func main() {
+    first = MqttClient::connect("127.0.0.1",18883,"mikasa-class-first",false,3000)
+    second = MqttClient::connect("127.0.0.1",18883,"mikasa-class-second",false,3000)
+    println(first.valid() && second.valid() && first.connected() && second.connected())
+    if !first.connected() || !second.connected() { return }
+    println(first.endpointHost() == "127.0.0.1" && second.endpointPort() == 18883)
+    println(first.subscribe("mikasa/class/a",1) == 1)
+    println(second.subscribe("mikasa/class/b",1) == 1)
+    println(first.publish("mikasa/class/b","hello",1,false) == 1)
+    data = Buffer::alloc(128)
+    received = second.receiveInto(data,3000)
+    println(received.status == 32 + received.topic_len + 5 && received.payload_len == 5 && received.qos == 1 && !received.retained)
+    message = data.slice(32 + received.topic_len,received.status)
+    println(message.toString() == "hello")
+    message.free()
+    idle_1 = first.receiveInto(data,50)
+    println(idle_1.status == 0)
+    println(first.disconnect() == 1 && first.valid() && !first.connected())
+    println(first.reconnect() == 1 && first.connected())
+    binary = Buffer::fromBytes([0,255,65])
+    println(second.publishBuffer("mikasa/class/a",binary,1,false) == 1)
+    got = first.receiveInto(data,3000)
+    println(got.payload_len == 3 && data.get(32+got.topic_len) == 0 && data.get(33+got.topic_len) == 255)
+    println(first.unsubscribe("mikasa/class/a") == 1)
+    alias = first
+    println(first.close() == 1 && !alias.valid() && alias.endpointHost() == "")
+    println(second.connected() && second.ping() == 1 && second.endpointHost() == "127.0.0.1")
+    println(second.publishBuffer("mikasa/class/b",binary,1,false) == 1)
+    got2 = second.receiveInto(data,3000)
+    println(got2.status > 0 && got2.payload_len == 3 && data.get(34+got2.topic_len) == 65)
+    println(second.unsubscribe("mikasa/class/b") == 1)
+    println(second.disconnect() == 1 && second.close() == 1 && !second.valid())
+    failed = MqttClient::connect("127.0.0.1",0,"invalid-port",false,50)
+    println(!failed.valid() && failed.status() == -1 && failed.endpointHost() == "")
+    data.free()
+    binary.free()
+}

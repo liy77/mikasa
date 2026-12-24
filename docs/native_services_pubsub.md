@@ -6,6 +6,42 @@
 
 Use `import { ... } from @pubsub` for the reserved built-in library (canonical `native_pubsub`). Use `@buffer` to write UTF-8 or binary data and little-endian i64 descriptors. The byte bank is 1 MiB per execution; all offsets and lengths are signed `int` byte counts. Invalid bank ranges trap before access; negative results are expected failures. Positive handles refer to the owning runtime only; they are not OS socket descriptors and are never reused.
 
+## Object-oriented API (recommended)
+
+`Publisher::bind(address: &str) -> Publisher` and `Subscriber::connect(address: &str, timeout_ms: int) -> Subscriber` create **independent real TCP resources**. Each instance stores its own checked runtime handle; copying an object only aliases the same handle, and closing any alias invalidates all copies. Always check `status()` or `valid()` after construction. Close explicitly; runtime teardown is the final cleanup, not per-object RAII.
+
+| Publisher method | Result |
+| --- | --- |
+| `status() -> int` / `valid() -> bool` | 0 / true if handle is usable; negative original bind error or stale handle |
+| `subscribers() -> int` | Number of peers with subscriptions or negative error |
+| `localInto(output: Buffer) -> int` | Actual bound address UTF-8 bytes, truncates output on success |
+| `publish(topic: &str, text: &str) -> int` | Queued matching peers |
+| `publishBuffer(topic: &str, payload: Buffer) -> int` | Binary payload |
+| `publishBytes(topic: Buffer, payload: Buffer) -> int` | Binary topic and payload |
+| `close() -> int` | 0 on close; -2 on stale handle |
+
+| Subscriber method | Result |
+| --- | --- |
+| `status() -> int` / `valid() -> bool` | 0 / true for a registered socket; negative original connect error or stale handle. Not a remote liveness probe. |
+| `subscribe(prefix: &str, timeout_ms: int) -> int` | 0 after acknowledged subscription |
+| `unsubscribe(prefix: &str, timeout_ms: int) -> int` | 0 after acknowledged removal |
+| `subscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix |
+| `unsubscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix removal |
+| `receiveInto(topic: Buffer, payload: Buffer, timeout_ms: int) -> PubSubReceived` | `status` 1 on success, -4 timeout, -6 too small with required lengths, other negative errors |
+| `localInto(output: Buffer) -> int` / `peerInto(output: Buffer) -> int` | Local or remote socket address bytes; truncates on success |
+| `close() -> int` | 0 on close; -2 on stale handle |
+
+`PubSubReceived` contains `status`, `topic_len`, and `payload_len` (all int). The caller owns every supplied Buffer and must free it. Successful receive shrinks both buffers to the actual message; allocate sufficient fresh capacity for a larger next message. Failed receive leaves outputs unmodified. Socket errors can invalidate a subscriber even when the registered socket's address is still available.
+
+Runnable example with multiple independent instances: [`pubsub_classes.mika`](../examples/native/pubsub_classes.mika).
+
+```sh
+astra run examples/native/pubsub_classes.mika
+astra run --owned examples/native/pubsub_classes.mika
+astra jit examples/native/pubsub_classes.mika
+astra native-services examples/native/pubsub_classes.mika
+```
+
 ## Execution
 
 ```sh

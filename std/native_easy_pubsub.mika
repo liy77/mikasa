@@ -102,3 +102,135 @@ func PubSubReceived pubsub_receive_into(handle: int, topic: Buffer, payload: Buf
     _released_d = native_service(753,d.handle,0,0,0)
     return PubSubReceived { status: status, topic_len: topic_len, payload_len: payload_len }
 }
+
+
+// Class copies alias one checked handle; independent constructors allocate separate sockets.
+func int __mika_pubsub_invalid(handle: int) {
+    if handle < 0 { return handle }
+    return -2
+}
+
+func int __mika_pubsub_endpoint(op: int, handle: int, output: Buffer) {
+    if handle <= 0 { return __mika_pubsub_invalid(handle) }
+    size = __mika_buffer_size(output)
+    at = __mika_buffer_base(output,size)
+    n = native_service(op,handle,at,size,0)
+    if n >= 0 { _truncated = native_service(754,output.handle,n,0,0) }
+    return n
+}
+
+class Publisher {
+    handle: int
+
+    static Publisher bind(address: &str) {
+        if address.byte_len() > 128 { return Publisher { handle: -3 } }
+        return Publisher { handle: pubsub_bind_on(address) }
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        result = native_service(787,self.handle,0,0,0)
+        if result < 0 { return result }
+        return 0
+    }
+
+    bool valid() { return self.status() == 0 }
+
+    int subscribers() {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        return native_service(787,self.handle,0,0,0)
+    }
+
+    int localInto(output: Buffer) {
+        return __mika_pubsub_endpoint(786,self.handle,output)
+    }
+
+    int publish(topic: &str, text: &str) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        if topic.byte_len() > 256 || text.byte_len() > 65536 { return -3 }
+        payload = Buffer::from(text)
+        result = pubsub_publish_buffer(self.handle,topic,payload)
+        _released = native_service(753,payload.handle,0,0,0)
+        return result
+    }
+
+    int publishBuffer(topic: &str, payload: Buffer) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        if topic.byte_len() > 256 { return -3 }
+        return pubsub_publish_buffer(self.handle,topic,payload)
+    }
+
+    int publishBytes(topic: Buffer, payload: Buffer) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        return pubsub_publish_bytes(self.handle,topic,payload)
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        return native_service(788,self.handle,0,0,0)
+    }
+}
+
+class Subscriber {
+    handle: int
+
+    static Subscriber connect(address: &str, timeout_ms: int) {
+        if address.byte_len() > 128 { return Subscriber { handle: -3 } }
+        return Subscriber { handle: pubsub_connect_to(address,timeout_ms) }
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        output = Buffer::alloc(128)
+        result = __mika_pubsub_endpoint(789,self.handle,output)
+        _released = native_service(753,output.handle,0,0,0)
+        if result < 0 { return result }
+        return 0
+    }
+
+    bool valid() { return self.status() == 0 }
+
+    int subscribe(prefix: &str, timeout_ms: int) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        if prefix.byte_len() > 256 { return -3 }
+        return pubsub_subscribe_to(self.handle,prefix,timeout_ms)
+    }
+
+    int unsubscribe(prefix: &str, timeout_ms: int) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        if prefix.byte_len() > 256 { return -3 }
+        return pubsub_unsubscribe_from(self.handle,prefix,timeout_ms)
+    }
+
+    int subscribeBuffer(prefix: Buffer, timeout_ms: int) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        return pubsub_subscribe_buffer(self.handle,prefix,timeout_ms)
+    }
+
+    int unsubscribeBuffer(prefix: Buffer, timeout_ms: int) {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        n = __mika_buffer_size(prefix)
+        at = __mika_buffer_base(prefix,n)
+        return native_service(783,self.handle,at,n,timeout_ms)
+    }
+
+    PubSubReceived receiveInto(topic: Buffer, payload: Buffer, timeout_ms: int) {
+        if self.handle <= 0 {
+            return PubSubReceived { status: __mika_pubsub_invalid(self.handle), topic_len: 0, payload_len: 0 }
+        }
+        return pubsub_receive_into(self.handle,topic,payload,timeout_ms)
+    }
+
+    int localInto(output: Buffer) {
+        return __mika_pubsub_endpoint(786,self.handle,output)
+    }
+
+    int peerInto(output: Buffer) {
+        return __mika_pubsub_endpoint(789,self.handle,output)
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
+        return native_service(788,self.handle,0,0,0)
+    }
+}

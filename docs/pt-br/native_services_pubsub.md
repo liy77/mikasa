@@ -6,6 +6,42 @@
 
 Use `import { ... } from @pubsub` para a biblioteca reservada (nome canônico `native_pubsub`). Use `@buffer` para gravar UTF-8, dados binários e descritores i64 little-endian. O banco possui 1 MiB por execução; deslocamentos e comprimentos são quantidades de bytes `int` com sinal. Intervalos inválidos causam erro fatal antes de acesso; retornos negativos são falhas previstas. Handles positivos pertencem apenas ao runtime que os cria; não são descritores do sistema e não são reutilizados.
 
+## API orientada a objetos (recomendada)
+
+`Publisher::bind(address: &str) -> Publisher` e `Subscriber::connect(address: &str, timeout_ms: int) -> Subscriber` criam **recursos TCP reais e independentes**. Cada instância guarda seu próprio identificador verificado pelo runtime; copiar um objeto cria apenas outro alias do mesmo identificador, e fechar qualquer cópia invalida todas. Confira `status()` ou `valid()` após construir. Feche explicitamente; o encerramento do runtime é a limpeza final, não RAII por objeto.
+
+| Método de Publisher | Resultado |
+| --- | --- |
+| `status() -> int` / `valid() -> bool` | 0 / true se o identificador está utilizável; erro original de bind ou identificador vencido |
+| `subscribers() -> int` | Quantidade de peers com assinaturas ou erro negativo |
+| `localInto(output: Buffer) -> int` | Bytes UTF-8 do endereço local real; trunca a saída no sucesso |
+| `publish(topic: &str, text: &str) -> int` | Número de peers correspondentes enfileirados |
+| `publishBuffer(topic: &str, payload: Buffer) -> int` | Conteúdo binário |
+| `publishBytes(topic: Buffer, payload: Buffer) -> int` | Tópico e conteúdo binários |
+| `close() -> int` | 0 ao fechar; -2 para identificador vencido |
+
+| Método de Subscriber | Resultado |
+| --- | --- |
+| `status() -> int` / `valid() -> bool` | 0 / true para socket registrado; erro original de conexão ou identificador vencido. Não testa se o peer remoto está vivo. |
+| `subscribe(prefix: &str, timeout_ms: int) -> int` | 0 após confirmar a assinatura |
+| `unsubscribe(prefix: &str, timeout_ms: int) -> int` | 0 após confirmar a remoção |
+| `subscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Prefixo binário |
+| `unsubscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Remove prefixo binário |
+| `receiveInto(topic: Buffer, payload: Buffer, timeout_ms: int) -> PubSubReceived` | `status` 1 no sucesso, -4 timeout, -6 capacidade insuficiente com tamanhos necessários, demais erros negativos |
+| `localInto(output: Buffer) -> int` / `peerInto(output: Buffer) -> int` | Bytes dos endereços local e remoto; trunca no sucesso |
+| `close() -> int` | 0 ao fechar; -2 para identificador vencido |
+
+`PubSubReceived` contém `status`, `topic_len` e `payload_len` (todos int). Quem chama possui os Buffers fornecidos e deve liberá-los. Receber com êxito reduz os dois Buffers ao tamanho real da mensagem; aloque outros grandes o suficiente para nova mensagem maior. Em caso de erro, as saídas não são alteradas. Erros de socket podem invalidar um assinante mesmo quando o endereço do socket registrado ainda está disponível.
+
+Exemplo executável com múltiplas instâncias independentes: [`pubsub_classes.mika`](../../examples/native/pubsub_classes.mika).
+
+```sh
+astra run examples/native/pubsub_classes.mika
+astra run --owned examples/native/pubsub_classes.mika
+astra jit examples/native/pubsub_classes.mika
+astra native-services examples/native/pubsub_classes.mika
+```
+
 ## Execução
 
 ```sh

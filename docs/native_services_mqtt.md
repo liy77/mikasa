@@ -4,6 +4,39 @@
 
 Import `@mqtt` (also available as `mqtt`) for real MQTT 3.1.1 messaging over TCP or TLS. The shared host runtime uses [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) and rustls. Use it for publishing binary telemetry, subscribing to topics and receiving broker notifications. It connects to an actual broker; it is not a simulated transport.
 
+## Object-oriented API (recommended)
+
+`MqttClient::connect(host: &str, port: int, client_id: &str, use_tls: bool, timeout_ms: int) -> MqttClient` creates an independent anonymous MQTT 3.1.1 session. Use distinct MQTT client IDs when connecting multiple instances to one broker. With TLS, public roots and hostname verification are enabled. Use the original raw connection descriptor for credentials, custom CA and custom keepalive.
+
+| Method | Result |
+| --- | --- |
+| `status() -> int` | 1 last-known connected, 0 disconnected, negative constructor/handle error |
+| `valid() -> bool` | True for an existing session, even disconnected |
+| `connected() -> bool` | Last-known connected state (not a network probe) |
+| `endpointHost() -> str` / `endpointPort() -> int` | Configured broker host and port, not resolved socket endpoints; host is empty if construction failed or session closed |
+| `subscribe(topic: &str, qos: int) -> int` | 1 after SUBACK |
+| `unsubscribe(topic: &str) -> int` | 1 after UNSUBACK |
+| `publish(topic: &str, text: &str, qos: int, retain: bool) -> int` | 1 after QoS-dependent completion |
+| `publishBuffer(topic: &str, payload: Buffer, qos: int, retain: bool) -> int` | Same with binary payload |
+| `receiveInto(output: Buffer, timeout_ms: int) -> MqttReceived` | Positive total packet bytes, 0 idle, negative error |
+| `ping() -> int` | 1 after PINGRESP |
+| `disconnect() -> int` | 1; keeps handle for reconnect |
+| `reconnect() -> int` | 1; reconnects and restores acknowledged subscriptions |
+| `close() -> int` | 1; releases session and invalidates all aliases |
+
+`MqttReceived` contains `status: int`, `topic_len: int`, `payload_len: int`, `qos: int`, `retained: bool`. On positive status, the supplied Buffer contains the same 32-byte little-endian header as the raw poll, followed by topic and payload; the helper truncates output to exactly the bytes received. Derive payload using `output.slice(32 + received.topic_len, received.status)` and free that new Buffer after use. Zero or negative status leaves the Buffer unchanged; -6 retains the pending message for retry. Allocate fresh capacity for larger future packets. Returned metadata is zero/false on idle or error.
+
+Copies alias a session; they do not reconnect or allocate new resources. Explicit `close()` on any alias invalidates its siblings, but not separately constructed clients. Runtime teardown is the final cleanup, not per-object RAII. Poll regularly for keepalive. Use `ping()` for actual broker responsiveness.
+
+Runnable example with multiple independent instances: [`mqtt_classes.mika`](../examples/native/mqtt_classes.mika). Start a trusted local test broker on 127.0.0.1:18883 first.
+
+```sh
+astra run examples/native/mqtt_classes.mika
+astra run --owned examples/native/mqtt_classes.mika
+astra jit examples/native/mqtt_classes.mika
+astra native-services examples/native/mqtt_classes.mika
+```
+
 ## Supported backends and execution
 
 The same checked API is available in the Astra VM, owned VM, optional Cranelift JIT and service-backed x86-64 AOT. Service-backed AOT emits real PE/ELF machine code and uses the companion runtime to own the sockets. It is not standalone freestanding AOT; the companion is necessary and no Rust transpilation is involved. These are unrestricted host network operations for trusted programs; the guarded sandbox does not expose them.

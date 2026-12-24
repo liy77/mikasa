@@ -4,6 +4,39 @@
 
 Importe `@mqtt` (também disponível como `mqtt`) para trocar mensagens pelo protocolo MQTT 3.1.1 real, via TCP ou TLS. O runtime compartilhado utiliza [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) e rustls. Use a biblioteca para publicar telemetria binária, assinar tópicos e receber notificações do broker. A comunicação é feita com um broker real, sem simulação de transporte.
 
+## API orientada a objetos (recomendada)
+
+`MqttClient::connect(host: &str, port: int, client_id: &str, use_tls: bool, timeout_ms: int) -> MqttClient` cria uma sessão MQTT 3.1.1 anônima e independente. Use IDs de cliente distintos quando várias instâncias se conectarem ao mesmo broker. Em TLS, há raízes públicas e verificação do hostname. Para credenciais, CA personalizada e keepalive específico, use o descritor de conexão original.
+
+| Método | Resultado |
+| --- | --- |
+| `status() -> int` | 1 último estado conectado, 0 desconectado, erro negativo de construção ou identificador |
+| `valid() -> bool` | True para sessão existente, mesmo desconectada |
+| `connected() -> bool` | Último estado conectado (não testa a rede) |
+| `endpointHost() -> str` / `endpointPort() -> int` | Host e porta configurados, não endereço de socket resolvido; host vazio se a construção falhou ou a sessão foi fechada |
+| `subscribe(topic: &str, qos: int) -> int` | 1 após SUBACK |
+| `unsubscribe(topic: &str) -> int` | 1 após UNSUBACK |
+| `publish(topic: &str, text: &str, qos: int, retain: bool) -> int` | 1 após conclusão conforme QoS |
+| `publishBuffer(topic: &str, payload: Buffer, qos: int, retain: bool) -> int` | O mesmo com conteúdo binário |
+| `receiveInto(output: Buffer, timeout_ms: int) -> MqttReceived` | Total positivo de bytes, 0 sem mensagem, erro negativo |
+| `ping() -> int` | 1 após PINGRESP |
+| `disconnect() -> int` | 1; preserva identificador para reconectar |
+| `reconnect() -> int` | 1; reconecta e restaura assinaturas confirmadas |
+| `close() -> int` | 1; libera sessão e invalida aliases |
+
+`MqttReceived` contém `status: int`, `topic_len: int`, `payload_len: int`, `qos: int`, `retained: bool`. Se o status for positivo, o Buffer fornecido contém o mesmo cabeçalho little-endian de 32 bytes do poll bruto, seguido do tópico e conteúdo; a função trunca a saída aos bytes recebidos. Obtenha o conteúdo com `output.slice(32 + received.topic_len, received.status)` e libere esse novo Buffer após usar. Status zero ou negativo não modifica o Buffer; -6 mantém a mensagem pendente para tentar novamente. Aloque capacidade nova para pacotes maiores depois. Metadados retornados são zero/false quando não há mensagem ou há erro.
+
+Copiar um objeto cria um alias de sessão, não reconecta nem aloca novo recurso. `close()` explícito em qualquer alias invalida os outros, mas não os clientes construídos separadamente. O encerramento do runtime é a limpeza final, não RAII por objeto. Faça poll regularmente para manter a conexão ativa; use `ping()` para verificar se o broker responde.
+
+Exemplo executável com múltiplas instâncias independentes: [`mqtt_classes.mika`](../../examples/native/mqtt_classes.mika). Inicie primeiro um broker local de teste em 127.0.0.1:18883.
+
+```sh
+astra run examples/native/mqtt_classes.mika
+astra run --owned examples/native/mqtt_classes.mika
+astra jit examples/native/mqtt_classes.mika
+astra native-services examples/native/mqtt_classes.mika
+```
+
 ## Backends suportados e execução
 
 A mesma API verificada funciona no VM Astra, VM com verificação de ownership, JIT opcional via Cranelift e AOT x86-64 com serviços. O AOT com serviços emite código de máquina PE/ELF real e usa o runtime auxiliar para controlar os sockets. Não é AOT autônomo: requer esse runtime e não depende de transpilação para Rust. As operações de rede têm acesso ao host e devem ser usadas somente por programas confiáveis; o sandbox restrito não as disponibiliza.
