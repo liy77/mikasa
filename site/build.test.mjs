@@ -145,7 +145,8 @@ test('invalidates the complete asset graph when only the animated mesh changes',
   const assets=join(dir,'assets');
   await cp(new URL('./assets/', import.meta.url),assets,{recursive:true});
   await writeFile(join(dir,'index.html'),'<head></head><img src="./assets/mikasa-bird.png"><img src="./assets/dove.webp"><link href="./assets/mikasa.css" rel="stylesheet">');
-  await writeFile(join(dir,'docs','index.html'),'<head></head><main></main>');
+  await writeFile(join(dir,'docs','index.html'),'<head><link href="docs.css" rel="stylesheet"></head><main></main>');
+  await writeFile(join(dir,'docs','docs.css'),'.breadcrumbs li { margin: 0; }');
   const first=join(dir,'first');
   const second=join(dir,'second');
   assert.equal(run(dir,'--out',first).status,0);
@@ -156,6 +157,7 @@ test('invalidates the complete asset graph when only the animated mesh changes',
     const page=await readFile(join(out,'index.html'),'utf8');
     const version=page.match(/interface\.js\?v=([0-9a-f]{10})/)?.[1];
     assert.ok(version);
+    assert.ok((await readFile(join(out,'docs','index.html'),'utf8')).includes('docs.css?v='+version));
     stamps.push(version);
     for (const path of ['dove.webp','mikasa.css']) assert.ok(page.includes(path+'?v='+version));
     for (const [file,refs] of [

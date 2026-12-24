@@ -69,11 +69,7 @@ async function start(){
   const res=await fetch(new URL('./mikasa.mui',import.meta.url));
   if(!res.ok)throw Error('Missing Mikasa view');
   let source=await res.text();
-  const sidebar=$('.docs-sidebar');
-  const portuguese=document.documentElement.lang.toLowerCase().startsWith('pt');
-  const prompt=portuguese?'Buscar guias':'Search guides';
   if(!landing)source=source.replace(/\/\/ Landing[\s\S]*?\/\/ End landing/,'');
-  if(sidebar)source=source.replace('// Guide search','TextField(value: query, onChange: { |v| query = v })');
   const links=[...document.querySelectorAll('.main-nav a,.hero-actions a,.docs-sidebar nav a,.footer-inner nav a')]
     .filter(a=>a.childElementCount===0&&a.protocol.startsWith('http')&&a.textContent.trim());
   source=source.replace('// Navigation',()=>links.map(a=>'Link('+JSON.stringify(a.textContent.trim())+
@@ -85,7 +81,7 @@ async function start(){
     }
   });
   const view=root.querySelector('.mui'),controls=[...view.querySelectorAll('.control')];
-  if(controls.length!==links.length+(landing?6:0)+(sidebar?1:0))throw Error('Unexpected control count');
+  if(controls.length!==links.length+(landing?6:0))throw Error('Unexpected control count');
   if(landing){
     const [canvas,toggle,slider,minus,count,plus]=controls.splice(0,6);
     canvas2d=canvas.dataset.renderer==='2d';
@@ -110,52 +106,11 @@ async function start(){
     refresh();
   }
   for(const [i,a] of links.entries()){
-    const link=controls[sidebar?i+1:i];
+    const link=controls[i];
     for(const attr of a.attributes) if(attr.name!=='class') link.setAttribute(attr.name,attr.value);
     link.classList.add(...a.classList);
     if(!a.target)link.removeAttribute('target');
     a.replaceWith(link);
-  }
-  if(sidebar){
-    const field=controls[0];
-    field.placeholder=prompt;
-    field.setAttribute('aria-label',prompt);
-    const box=sidebar.querySelector('.guide-search');
-    const clear=box.querySelector('button');
-    clear.setAttribute('aria-label',portuguese?'Limpar pesquisa':'Clear search');
-    clear.onclick=()=>{field.value='';field.dispatchEvent(new Event('input'));field.focus()};
-    field.setAttribute('aria-keyshortcuts','/');
-    field.autocomplete='off';
-    box.prepend(field);
-    box.hidden=false;
-    const list=[...sidebar.querySelectorAll('.docs-guide-list a')];
-    const empty=document.createElement('p');
-    empty.setAttribute('role','status');
-    empty.className='guide-empty';
-    empty.hidden=true;
-    sidebar.querySelector('.docs-guide-list').after(empty);
-    field.addEventListener('input',()=>{
-      const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-      const q=normalize(field.value);
-      sidebar.scrollTop=0;
-      sidebar.querySelector('.guide-body').scrollTop=0;
-      list.forEach(a=>a.hidden=!normalize(a.textContent).includes(q));
-      empty.hidden=list.some(a=>!a.hidden);
-      empty.textContent=empty.hidden?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
-      sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
-    });
-    field.addEventListener('keydown',e=>{
-      if(e.key==='Enter'&&!e.isComposing)list.find(a=>!a.hidden)?.click();
-      if(e.key==='Escape'){field.value='';field.dispatchEvent(new Event('input'))}
-    });
-    document.addEventListener('keydown',e=>{
-      if(e.key==='/'&&!e.target.matches('input,textarea,[contenteditable]')&&!e.ctrlKey&&!e.metaKey){
-        e.preventDefault();
-        const disclosure=sidebar.querySelector('.guide-disclosure');
-        if(disclosure)disclosure.open=true;
-        field.focus();field.select();
-      }
-    });
   }
   document.body.dataset.mocida=view.dataset.renderer;
 }

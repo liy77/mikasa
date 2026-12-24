@@ -116,7 +116,7 @@ export function appendGuideNav(html,locale) {
     if(!added.length) continue;
     const target='<a data-reference-nav href="'+sitePath(locale,anchor)+'">'+esc(guides.find(g=>g.key===anchor)[locale==='en'?'en':'pt'])+'</a>';
     const links=added.map(g=>'<a data-reference-nav href="'+sitePath(locale,g.key)+'">'+esc(g[locale==='en'?'en':'pt'])+'</a>');
-    html=html.replace(target,target+'\\n'+links.join('\\n'));
+    html=html.replace(target,target+'\n'+links.join('\n'));
   }
   return html;
 }

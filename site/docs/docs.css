@@ -10,13 +10,14 @@
 .breadcrumbs ol {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 0.25rem 0.5rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.breadcrumbs li { margin: 0; }
+.prose .breadcrumbs li { margin: 0; }
 
 .breadcrumbs li + li::before {
   content: "/";

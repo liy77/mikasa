@@ -22,5 +22,7 @@ test('new native library guides are discoverable in both localized menus',()=>{
      assert.ok(markdown('[guide]('+guides.find(g=>g.key===key).file+')',locale).includes('href="'+prefix+key+'/"'));
    }
    assert.equal(appendGuideNav(extended,locale),extended);
+   assert.ok(!extended.includes(String.fromCharCode(92)+'n'), 'guide nav must not emit literal backslash-n text');
+   assert.equal(extended.split('\n').length,5);
  }
 });

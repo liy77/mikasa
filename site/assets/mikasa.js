@@ -108,3 +108,61 @@ function setupGuideNavigation() {
   });
 }
 setupGuideNavigation();
+
+// Search is a semantic TextField in the compiled Guide.mui document. Its
+// behavior must not wait for WebGPU, the optional WASM demo mount or a fetch.
+// Resolve links at each interaction: the optional mount can replace anchors
+// after this enhancement has initialized.
+function setupGuideSearch() {
+  const sidebar=document.querySelector('.docs-sidebar');
+  const box=sidebar?.querySelector('.guide-search');
+  const field=box?.querySelector('input');
+  const guideNav=sidebar?.querySelector('.docs-guide-list');
+  const disclosure=sidebar?.querySelector('.guide-disclosure');
+  if(!field || !guideNav || !disclosure) return;
+  const clear=box.querySelector('button');
+  const portuguese=document.documentElement.lang.toLowerCase().startsWith('pt');
+  const prompt=portuguese?'Buscar guias':'Search guides';
+  field.placeholder=prompt;
+  field.setAttribute('aria-label',prompt);
+  field.setAttribute('aria-keyshortcuts','/');
+  clear.setAttribute('aria-label',portuguese?'Limpar pesquisa':'Clear search');
+  const empty=document.createElement('p');
+  empty.setAttribute('role','status');
+  empty.className='guide-empty';
+  empty.hidden=true;
+  guideNav.after(empty);
+  const links=()=>[...guideNav.querySelectorAll('a')];
+  const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  const filter=()=>{
+    const q=normalize(field.value);
+    sidebar.scrollTop=0;
+    sidebar.querySelector('.guide-body').scrollTop=0;
+    const list=links();
+    list.forEach(a=>a.hidden=!normalize(a.textContent).includes(q));
+    empty.hidden=list.some(a=>!a.hidden);
+    empty.textContent=empty.hidden?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
+    sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
+  };
+  const reset=()=>{field.value='';filter()};
+  clear.addEventListener('click',()=>{reset();field.focus()});
+  field.addEventListener('input',filter);
+  field.addEventListener('keydown',e=>{
+    if(e.isComposing) return;
+    if(e.key==='Enter') {e.preventDefault();links().find(a=>!a.hidden)?.click()}
+    if(e.key==='Escape'){e.preventDefault();reset()}
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='/' || e.defaultPrevented || e.isComposing || e.metaKey) return;
+    // Some international layouts produce / using AltGraph. Do not capture
+    // Ctrl-/ or Alt-/ shortcuts unless AltGraph is producing the character.
+    if((e.ctrlKey||e.altKey) && !e.getModifierState?.('AltGraph')) return;
+    if(e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
+    e.preventDefault();
+    disclosure.open=true;
+    field.focus();
+    field.select();
+  });
+  box.hidden=false;
+}
+setupGuideSearch();

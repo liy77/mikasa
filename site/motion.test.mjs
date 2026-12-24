@@ -18,7 +18,7 @@ function boot({ reduced = false, supported = true, withFlow = true, withBenchmar
     navigator: {},
     document: {
       querySelector(selector) {
-        assert.equal(selector, '.guide-disclosure');
+        assert.ok(['.guide-disclosure','.docs-sidebar'].includes(selector));
         return null;
       },
       querySelectorAll(selector) {

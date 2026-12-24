@@ -12,6 +12,7 @@ view Guide() {
         }
         VStack(class: "guide-body") {
           VStack(class: "guide-search", hidden: "") {
+            TextField(type: "text", autocomplete: "off", aria_hkeyshortcuts: "/")
             Keyboard(aria_hhidden: "true") { Text("/") }
             Button(type: "button") { Text("×") }
           }

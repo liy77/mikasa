@@ -159,7 +159,12 @@ ${art}
 // pages always fetch a consistent set of resources.
 async function stampAssetGraph(stage) {
   const assets = join(stage, 'assets');
-  const files = (await list(assets)).sort();
+  // The shared breadcrumb / guide stylesheet lives alongside authored docs,
+  // but must invalidate with the rest of the site's styling.
+  const docsCss = join(stage, 'docs', 'docs.css');
+  const files = await list(assets);
+  if ((await readdir(join(stage, 'docs'))).includes('docs.css')) files.push(docsCss);
+  files.sort();
   const paths = new Set(files.map(file => relative(stage, file).split(sep).join('/')));
   const hash = createHash('sha256');
   for (const file of files) {
