@@ -257,7 +257,8 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
     thread::spawn(move || {
         let mut state = ServiceState::default();
         let value = broker(output, input, io::stdout(), |op, mut args, bank| {
-            if op == 215 && (1..=60_000).contains(&args[2]) {
+            let timeout_index = match op { 215 => Some(2), 223 => Some(3), _ => None };
+            if let Some(idx) = timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])) {
                 // Bound direct subprocess waits by the outer guest deadline.
                 let remaining = deadline
                     .saturating_duration_since(Instant::now())
@@ -266,7 +267,7 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                 if remaining == 0 {
                     return Ok(-8);
                 }
-                args[2] = args[2].min(remaining.min(60_000) as i64);
+                args[idx] = args[idx].min(remaining.min(60_000) as i64);
             }
             state.invoke(op, args, bank)
         });

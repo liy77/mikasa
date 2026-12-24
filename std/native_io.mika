@@ -90,3 +90,27 @@ func int file_rename(old_path: int, old_length: int, new_path: int, new_length: 
 func int process_output_len(handle: int, stream: int) {
     return native_service(222,handle,stream,0,0)
 }
+
+func int process_run_with_input(manifest: int, length: int, input_descriptor: int, timeout_ms: int) {
+    return native_service(223,manifest,length,input_descriptor,timeout_ms)
+}
+
+func int stdin_read(offset: int, capacity: int) {
+    return native_service(224,offset,capacity,0,0)
+}
+
+func int stdout_write(offset: int, length: int) {
+    return native_service(225,offset,length,0,0)
+}
+
+func int stderr_write(offset: int, length: int) {
+    return native_service(226,offset,length,0,0)
+}
+
+func int stdout_flush() {
+    return native_service(227,0,0,0,0)
+}
+
+func int stderr_flush() {
+    return native_service(228,0,0,0,0)
+}

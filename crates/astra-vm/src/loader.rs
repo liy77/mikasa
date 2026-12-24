@@ -487,6 +487,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "file_set_len",
             "file_rename",
             "process_output_len",
+            "process_run_with_input",
+            "stdin_read",
+            "stdout_write",
+            "stderr_write",
+            "stdout_flush",
+            "stderr_flush",
         ],
     },
     SourceModule {
