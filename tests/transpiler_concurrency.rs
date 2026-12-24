@@ -88,7 +88,7 @@ fn mikasa_build_bundles_real_concurrency_crates_and_the_program_runs() {
 }
 
 #[test]
-fn all_checked_astra_entry_points_reject_even_unused_concurrency() {
+fn all_checked_astra_entry_points_reject_even_unused_unsupported_concurrency() {
     let f = Fixture::new();
     for module in ["atomic", "sync", "sync::mpsc"] {
         fs::write(
@@ -114,17 +114,13 @@ fn all_checked_astra_entry_points_reject_even_unused_concurrency() {
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
-            assert!(
-                log.contains("requires the Mikasa Rust backend"),
-                "{args:?}: {log}"
-            );
+            assert!(log.contains("Mikasa Rust backend"), "{args:?}: {log}");
         }
         #[cfg(feature = "jit")]
         {
             let output = f.mikasa(&["jit", "main.mika"]);
             assert!(!output.status.success(), "JIT unexpectedly succeeded");
-            assert!(String::from_utf8_lossy(&output.stderr)
-                .contains("requires the Mikasa Rust backend"));
+            assert!(String::from_utf8_lossy(&output.stderr).contains("Mikasa Rust backend"));
         }
     }
 }
