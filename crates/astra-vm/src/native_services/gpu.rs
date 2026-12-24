@@ -966,8 +966,8 @@ mod tests {
         ] {
             assert_eq!(gpu.invoke(op, [a, b, c, 4], &mut bank).unwrap(), 4);
             assert_eq!(gpu.invoke(928, [c, 0, 32, 16], &mut bank).unwrap(), 16);
-            for i in 0..4 {
-                assert!((decode(&bank, 32 + i * 4) - expected[i]).abs() < 1e-6)
+            for (i, expected) in expected.iter().enumerate() {
+                assert!((decode(&bank, 32 + i * 4) - expected).abs() < 1e-6)
             }
         }
         for (i, v) in [a, b, c, 2, 2, 2].iter().enumerate() {
