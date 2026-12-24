@@ -36,7 +36,69 @@ Cada nome abaixo tem uma segunda forma que termina em `_f32`, com a mesma assina
 | math_pow, math_atan2, math_hypot, math_log | (x: f64, y: f64) -> f64; atan2 recebe primeiro a coordenada y e depois x; log usa o segundo argumento como base |
 | math_lerp | (a: f64, b: f64, t: f64) -> f64; permite extrapolação |
 
-## Buffers numéricos gerenciados (recomendado)
+## Classes de vetores e matrizes (API de objetos recomendada)
+
+```mika
+import { VectorF64, MatrixF64 } from @math
+
+func main() {
+    vector = VectorF64::alloc(2)
+    vector.set(0,3.0)
+    vector.set(1,4.0)
+    println(vector.dot(vector) == 25.0)
+
+    matrix = MatrixF64::alloc(2,2)
+    matrix.set(0,0,1.0)
+    matrix.set(1,1,2.0)
+    result = matrix.multiplyVector(vector)
+    println(result.get(0) == 3.0 && result.get(1) == 8.0)
+    result.free()
+    matrix.free()
+    vector.free()
+}
+```
+
+As duas linhas imprimem true. Importe `VectorF64`, `VectorF32`, `MatrixF64` ou `MatrixF32` diretamente de `@math`. As classes utilizam o mesmo conjunto de Buffer gerenciado e os mesmos núcleos da API procedural, não um acelerador novo. Não há deslocamentos, ponteiros brutos, argumentos de descritor nem dimensões externas nas operações comuns de objetos.
+
+Nas assinaturas seguintes, V representa VectorF64 ou VectorF32, M representa a classe MatrixF64 ou MatrixF32 correspondente, e F representa o escalar correspondente f64 ou f32.
+
+| Construtor ou método de vetor | Assinatura / significado |
+| --- | --- |
+| V::alloc | (count: int) -> V; count elementos inicializados com zero |
+| V::fromBuffer | (data: Buffer) -> V; referência à mesma alocação ativa, alinhada à largura |
+| V::copyFrom | (data: Buffer) -> V; nova alocação e cópia de bytes |
+| buffer | () -> Buffer; referência à mesma alocação ativa |
+| copy | () -> V; alocação independente |
+| length | () -> int; quantidade de elementos |
+| get, set | (index: int) -> F; (index: int, value: F) -> void |
+| sum, mean, variance, sampleVariance, stddev, min, max, norm | () -> F |
+| dot, distance, cosineSimilarity, covariance | (other: V) -> F; comprimentos iguais |
+| add, sub, mul, div | (other: V) -> V; elemento a elemento, saída nova |
+| scale | (value: F) -> V; saída nova |
+| normalize | () -> V; nova saída com norma unitária |
+| fft | (inverse: int) -> V; amostras complexas intercaladas, 0 direta / 1 inversa |
+| free | () -> void; libera a alocação gerenciada |
+
+| Construtor ou método de matriz | Assinatura / significado |
+| --- | --- |
+| M::alloc | (rows: int, cols: int) -> M; matriz densa inicializada com zero |
+| M::fromBuffer, M::copyFrom | (data: Buffer, rows: int, cols: int) -> M; referência à mesma alocação ou cópia independente |
+| buffer, copy | () -> Buffer (referência à mesma alocação); () -> M (cópia independente) |
+| rows, cols, length | () -> int; dimensões ou quantidade total de elementos |
+| get, set | (row: int, col: int) -> F; (row: int, col: int, value: F) -> void |
+| multiply | (other: M) -> M; colunas da esquerda iguais às linhas da direita |
+| multiplyVector | (other: V) -> V; comprimento do vetor igual ao número de colunas |
+| transpose | () -> M; troca as dimensões |
+| add, sub | (other: M) -> M; exige dimensões idênticas |
+| scale | (value: F) -> M |
+| norm | () -> F; norma de Frobenius |
+| free | () -> void; libera a alocação gerenciada |
+
+Todos os índices começam em zero; matrizes são densas e organizadas por linhas. Cada método de matriz que lê dados valida dimensões positivas em relação à extensão exata de bytes da alocação ativa antes da indexação ou cálculo. Operações vetoriais validam o alinhamento de elementos e os comprimentos dos operandos. A FFT aceita o mesmo limite de amostras complexas em potência de dois da API procedural gerenciada. Não ocorre inferência automática de geometria nem conversão de precisão.
+
+As regras de vida útil são explícitas: classes são registros escalares com identificadores. Passar ou atribuir um objeto copia o identificador, não os elementos. `fromBuffer` e `buffer()` também referenciam a mesma alocação; mudanças feitas por uma referência aparecem em todos os objetos que referenciam a alocação, e `free()` invalida todas essas referências. Chame `copy()` ou `copyFrom()` para obter uma alocação independente. Não libere referências à mesma alocação separadamente nem utilize qualquer referência após a liberação. Aritmética e transformações sempre criam novas alocações de saída e deixam as entradas intactas. Formas e identificadores podem ser verificados, mas o Buffer subjacente não possui etiqueta de precisão; não reinterprete uma alocação f64 ativa como f32. O conjunto gerenciado de 512 KiB é compartilhado entre alocações ativas e descritores temporários. Veja o [exemplo completo de classes](../../examples/native/math_classes.mika) e a API procedural abaixo.
+
+## Buffers numéricos gerenciados (procedural)
 
 ```mika
 import { alloc_f64, set_f64, dot_f64, norm_f64 } from @math

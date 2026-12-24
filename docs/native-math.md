@@ -36,7 +36,69 @@ Each following name has a second form ending in `_f32`, with the same signature 
 | math_pow, math_atan2, math_hypot, math_log | (x: f64, y: f64) -> f64; atan2(y-coordinate,x-coordinate) uses first then second argument; log uses second argument as base |
 | math_lerp | (a: f64, b: f64, t: f64) -> f64; extrapolation is allowed |
 
-## Managed numerical buffers (recommended)
+## Vector and matrix classes (preferred object API)
+
+```mika
+import { VectorF64, MatrixF64 } from @math
+
+func main() {
+    vector = VectorF64::alloc(2)
+    vector.set(0,3.0)
+    vector.set(1,4.0)
+    println(vector.dot(vector) == 25.0)
+
+    matrix = MatrixF64::alloc(2,2)
+    matrix.set(0,0,1.0)
+    matrix.set(1,1,2.0)
+    result = matrix.multiplyVector(vector)
+    println(result.get(0) == 3.0 && result.get(1) == 8.0)
+    result.free()
+    matrix.free()
+    vector.free()
+}
+```
+
+Both lines print true. Import `VectorF64`, `VectorF32`, `MatrixF64`, or `MatrixF32` directly from `@math`. The classes use the same managed Buffer pool and kernels as the procedural API, not a new accelerator. There are no offsets, raw pointers, descriptor arguments or external dimension arguments for ordinary object operations.
+
+For the following signatures, V means VectorF64 or VectorF32, M means its matching MatrixF64 or MatrixF32, and F means the matching scalar f64 or f32.
+
+| Vector constructor or method | Signature / meaning |
+| --- | --- |
+| V::alloc | (count: int) -> V; zero-initialized count elements |
+| V::fromBuffer | (data: Buffer) -> V; aliases the live, width-aligned allocation |
+| V::copyFrom | (data: Buffer) -> V; new allocation and byte copy |
+| buffer | () -> Buffer; alias of the same live allocation |
+| copy | () -> V; independent allocation |
+| length | () -> int; count of elements |
+| get, set | (index: int) -> F; (index: int, value: F) -> void |
+| sum, mean, variance, sampleVariance, stddev, min, max, norm | () -> F |
+| dot, distance, cosineSimilarity, covariance | (other: V) -> F; equal lengths |
+| add, sub, mul, div | (other: V) -> V; elementwise, fresh output |
+| scale | (value: F) -> V; fresh output |
+| normalize | () -> V; fresh unit-norm output |
+| fft | (inverse: int) -> V; interleaved complex samples, 0 forward / 1 inverse |
+| free | () -> void; releases managed allocation |
+
+| Matrix constructor or method | Signature / meaning |
+| --- | --- |
+| M::alloc | (rows: int, cols: int) -> M; zero-initialized dense matrix |
+| M::fromBuffer, M::copyFrom | (data: Buffer, rows: int, cols: int) -> M; alias or independent copy |
+| buffer, copy | () -> Buffer (alias); () -> M (independent copy) |
+| rows, cols, length | () -> int; dimensions or total element count |
+| get, set | (row: int, col: int) -> F; (row: int, col: int, value: F) -> void |
+| multiply | (other: M) -> M; left columns must equal right rows |
+| multiplyVector | (other: V) -> V; vector length must equal columns |
+| transpose | () -> M; swaps dimensions |
+| add, sub | (other: M) -> M; identical dimensions required |
+| scale | (value: F) -> M |
+| norm | () -> F; Frobenius norm |
+| free | () -> void; releases managed allocation |
+
+All indices are zero-based; matrices are dense row-major. Each matrix method that reads data validates positive dimensions against its exact live byte length before indexing or calculation. Vector operations validate element alignment and operand lengths. FFT accepts the same power-of-two complex sample limit as the managed procedural API. No automatic geometry inference or precision conversion occurs.
+
+Lifetime rules are explicit: classes are scalar handle records. Passing or assigning an object copies its handle, not its elements. `fromBuffer` and `buffer()` also alias; mutation through an alias is visible to all aliasing objects, and `free()` invalidates all aliases. Call `copy()` or `copyFrom()` for an independent allocation. Do not free aliases separately or use any alias after free. Arithmetic and transforms always create new output allocations and leave inputs unchanged. Shapes and handles can be checked but the underlying Buffer has no precision tag; don't reinterpret a live f64 allocation as f32. The 512 KiB managed pool is shared across live allocations and temporary descriptors. See the full [class example](../examples/native/math_classes.mika) and procedural API below.
+
+## Managed numerical buffers (procedural)
 
 ```mika
 import { alloc_f64, set_f64, dot_f64, norm_f64 } from @math
