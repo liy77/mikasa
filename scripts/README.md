@@ -6,8 +6,10 @@
 - **Install agent skills:** [`install-skills.mjs`](install-skills.mjs). See
   the [skills guide](../skills/README.md).
 - **Regenerate references:** `generate-cli-reference.mjs` reads help from
-  the built `mikasa` and `astra` binaries; `stdlib-reference.mjs` reads
-  declarations from source. Both support `--check`.
+  the built `mikasa` and `astra` binaries. `stdlib-reference.mjs --check`
+  validates the bilingual library catalogue against the registered modules,
+  public raw-service declarations, guide links and examples. Running it
+  without flags also validates; it never rewrites the manual descriptions.
 - **Publish the website:** push changes to `main`. See the
   [GitHub Pages workflow](../site/README.md) for deployment and verification.
 - **Benchmarks and validation:** `benchmarks/`, `bench-*`, `bench_*`

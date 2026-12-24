@@ -190,7 +190,7 @@ export async function renderReferences(source,stage){
             const lib=allLibraries.find(l=>l.section===module);
             return lib?label+'('+lib.file+')':match;
           });
-          md=md.replace(/^(## (?:Module index|Índice de módulos))$/m,'$1\n\n'+(locale==='en'?'[Open the complete library catalogue, including native QUIC, MQTT and network services](library-index.md).':'[Abra o catálogo completo de bibliotecas, incluindo QUIC, MQTT e serviços de rede nativos](library-index.md).'));
+          md=md.replace(/^(## (?:Module index|Índice de módulos))$/m,'$1\n\n'+(locale==='en'?'[Open the complete library catalogue, including math, documents, QUIC, MQTT, WebSocket and ZIP](library-index.md).':'[Abra o catálogo completo de bibliotecas, incluindo matemática, documentos, QUIC, MQTT, WebSocket e ZIP](library-index.md).'));
         }
       }
       const article=articleFor(md, locale, guide.key, label);

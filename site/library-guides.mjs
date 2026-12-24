@@ -10,13 +10,13 @@ const groups = [
   {id:'utilities', en:'Utilities and file modules', pt:'Utilitários e módulos de arquivo'},
 ];
 export const libraryGroups=groups;
-const native=(key,file,en,pt,group,module)=>({key,file,en,pt,group,module,library:true});
+const native=(key,file,en,pt,group,module,options={})=>({key,file,en,pt,group,module,library:true,...options});
 const legacy=(module,en,pt,group,options={})=>{
-  const names={mika:'@std',net:'@net_legacy',http:'@http_legacy',native_base64:'@base64'};
+  const names={mika:'@std',net:'@net_legacy',http:'@http_legacy',native_base64:'@base64',ws:'@ws_legacy'};
   if(!module.startsWith('std/')&&!['dbg','derives'].includes(module)){
     const name=names[module]||'@'+module;
-    en=en.replace(/^.*? - /,name+' - ');
-    pt=pt.replace(/^.*? - /,name+' - ');
+    en=en.replace(/^.*? [—–-] /,name+' — ');
+    pt=pt.replace(/^.*? [—–-] /,name+' — ');
   }
   const slug=module.replace(/^std\//,'').replace(/\.mika$/,'').replaceAll('_','-');
   return {key:'lib-'+slug,file:'library-module-'+slug+'.md',module,en,pt,group,library:true,section:module,...options};
@@ -26,15 +26,28 @@ const demo=(body,name)=>({demo:body,example:name});
 export const nativeLibraryGuides=[
  native('quic','native_services_quic.md','QUIC (@quic)','QUIC (@quic)','network','native_quic'),
  native('mqtt','native_services_mqtt.md','MQTT (@mqtt)','MQTT (@mqtt)','network','native_mqtt'),
+ native('ws','native_services_ws.md','WebSocket / WSS (@ws)','WebSocket / WSS (@ws)','network','native_ws'),
+ native('pubsub','native_services_pubsub.md','Topic publish/subscribe (@pubsub)','Publicação e assinatura de tópicos (@pubsub)','network','native_pubsub'),
  native('tcp','native_services_tcp.md','TCP sockets (@tcp)','Sockets TCP (@tcp)','network','tcp'),
  native('udp','native_services_udp.md','UDP sockets (@udp)','Sockets UDP (@udp)','network','udp'),
  native('tls','native_services_tls.md','TLS (@tls)','TLS (@tls)','network','native_tls'),
  native('native-http','native_services_http.md','HTTP / HTTPS (@http)','HTTP / HTTPS (@http)','network','native_http'),
+ native('http-guarded','astra-guarded-http.md','Guarded HTTP (@http_guarded)','HTTP restrito (@http_guarded)','network','http_guarded',{gateway:false}),
  native('native-net','native_services_net.md','Sockets and DNS (@net)','Sockets e DNS (@net)','network','native_net'),
  native('native-io','native_services_io.md','Native I/O (@io)','I/O nativo (@io)','system','native_io'),
  native('native-system','native_services_system.md','System and clocks (@system)','Sistema e relógios (@system)','system','native_system'),
  native('native-buffer','native_services_buffer.md','Byte buffer (@buffer)','Buffer de bytes (@buffer)','data','native_buffer'),
  native('native-data','native_services_data.md','Binary data and crypto (@data)','Dados binários e crypto (@data)','data','native_data'),
+ native('zlib-fast','native_services_zlib_fast.md','Fast zlib / gzip / DEFLATE (@zlib_fast)','zlib / gzip / DEFLATE rápidos (@zlib_fast)','data','native_zlib_fast'),
+ native('zip','native_services_zip.md','ZIP archives (@zip)','Arquivos ZIP (@zip)','data','native_zip'),
+ native('native-math','native-math.md','Numerical kernels (@math)','Operações matemáticas (@math)','numeric','native_math',{groupedSignatures:true}),
+ native('native-formats','native-formats.md','Shared document API (@formats)','API de documentos compartilhada (@formats)','data','native_formats'),
+ native('native-json-documents','native-json-documents.md','JSON documents (@json / @json_native)','Documentos JSON (@json / @json_native)','data','json_native',{sharedApi:'native-formats.md'}),
+ native('native-toml-documents','native-toml-documents.md','TOML documents (@toml)','Documentos TOML (@toml)','data','toml',{sharedApi:'native-formats.md'}),
+ native('native-kson-documents','native-kson-documents.md','KSON documents (@kson)','Documentos KSON (@kson)','data','kson',{sharedApi:'native-formats.md'}),
+ native('native-xml-documents','native-xml-documents.md','XML documents (@xml)','Documentos XML (@xml)','data','xml',{sharedApi:'native-formats.md'}),
+ native('macros','macros.md','Declarative macros','Macros declarativas','language','macros'),
+ native('native-reflect','native_reflect.md','Checked record reflection (@reflect)','Reflexão verificada de registros (@reflect)','language','native_reflect',{gateway:false}),
 ];
 const n='examples/mikasa/native-collections-bits.mika';
 const p='examples/mikasa/portable-math.mika';
@@ -57,14 +70,14 @@ export const legacyLibraryGuides=[
  legacy('net','net — Host networking','net — Rede legada','network',example('examples/mikasa/net.mika',{related:['tcp','udp','tls','quic','mqtt','native-net']})),
  legacy('http','http — Legacy HTTP','http — HTTP legado','network',example('examples/mikasa/http.mika',{related:['native-http']})),
  legacy('url','url — URL utilities','url — Utilitários de URL','network',example('examples/mikasa/url.mika')),
- legacy('ws','ws — WebSocket','ws — WebSocket','network',example('examples/mikasa/ws.mika')),
- legacy('json','json — JSON data','json — Dados JSON','data',example('examples/mikasa/stdlib-typed-json.mika')),
+ legacy('ws','ws — Legacy WebSocket','ws — WebSocket legado','network',example('examples/mikasa/ws.mika',{related:['ws']})),
+ legacy('json','json — Legacy typed JSON','json — JSON tipado legado','data',example('examples/mikasa/stdlib-typed-json.mika',{related:['native-json-documents','native-formats']})),
  legacy('csv_text','csv_text — Text CSV','csv_text — CSV textual','data',example('examples/mikasa/csv_normalize.mika')),
  legacy('kv','kv — Local key/value store','kv — Armazenamento chave/valor','data',{manual:'mikasa-kv.md'}),
  legacy('text_data','text_data — UTF-8 and bytes','text_data — UTF-8 e bytes','data',{manual:'text-data.md',example:'examples/mikasa/text_data.mika',related:['native-buffer','native-data']}),
  legacy('crypto','crypto — Hashes and cryptography','crypto — Hashes e criptografia','security',example('examples/mikasa/crypto.mika',{related:['native-data']})),
  legacy('pqc','pqc — Post-quantum keys','pqc — Chaves pós-quânticas','security',{manual:'pqc-quickstart.md'}),
- legacy('reflect','reflect — Runtime reflection','reflect — Reflexão','language',{demo:'import { of } from @reflect\nstruct Point { x: int, y: int }\nfunc main() {\n    p = Point { x: 1, y: 2 }\n    r = of(p)\n    println(r.get("x").unwrap())\n}'}),
+ legacy('reflect','reflect — Dynamic reflection','reflect — Reflexão dinâmica','language',{related:['native-reflect'],demo:'import { of } from @reflect\nstruct Point { x: int, y: int }\nfunc main() {\n    p = Point { x: 1, y: 2 }\n    r = of(p)\n    println(r.get("x").unwrap())\n}'}),
  legacy('zlib_bytes','zlib_bytes — Portable zlib','zlib_bytes — Zlib portátil','data',{manual:'astra-portable-zlib.md',related:['native-data']}),
  legacy('portable_data','portable_data — Checked data','portable_data — Dados verificados','data',{demo:'import { portable_scalar_count } from @portable_data\nfunc main() {\n    match portable_scalar_count("café") {\n        Ok(count) => { println(count) },\n        Err(code) => { println(code) },\n    }\n}'}),
  legacy('grep','grep — Search lines','grep — Busca de linhas','utilities',example('examples/native/grep.mika',{manual:'astra-utilities.md'})),
@@ -81,6 +94,29 @@ export const legacyLibraryGuides=[
  legacy('std/portable_json.mika','portable_json.mika — JSON atoms','portable_json.mika — Átomos JSON','utilities',example('examples/mikasa/stdlib-typed-json.mika')),
  legacy('std/portable_json_document.mika','portable_json_document.mika — JSON Pointer','portable_json_document.mika — JSON Pointer','utilities',example('examples/mikasa/stdlib-typed-json.mika')),
 ];
+// Only the canonical shared-service pages own raw gateway signatures.
+// Aliases (TCP/UDP, document format guides) link to the shared API instead.
+// New ergonomic adapters/classes are documented independently from the raw
+// wrapper file; private functions in that file are not public signatures.
+export function rawServiceGuides(){
+ return nativeLibraryGuides.filter(g=>g.module.startsWith('native_')&&g.gateway!==false&&!g.sharedApi);
+}
+export function rawServiceSymbols(guide,loader,source){
+ const block=new RegExp('name:\\s*"'+guide.module+'"\\s*,[\\s\\S]*?exports:\\s*&\\[([^\\]]*)\\]').exec(loader);
+ if(!block)throw Error('Missing native service export list: '+guide.module);
+ const allowed=new Set([...block[1].matchAll(/"(\w+)"/g)].map(m=>m[1]));
+ const names=[...source.matchAll(/^\s*(?:pub\s+)?func\s+[^\r\n(]+?\b(\w+)\s*\(/gm)].map(m=>m[1]);
+ const exported=[...new Set(names.filter(name=>allowed.has(name)))];
+ if(!exported.length)throw Error('Missing public raw wrappers: '+guide.module);
+ return exported;
+}
+export function documentsSymbol(guide,markdown,name){
+ const exact=new RegExp('\\b'+name+'\\b');
+ if(!guide.groupedSignatures)return new RegExp('\\b'+name+'\\s*\\(').test(markdown);
+ if(exact.test(markdown))return true;
+ // Math groups binary64/binary32 counterparts using a documented suffix.
+ return name.endsWith('_f32')&&markdown.includes('_f32')&&new RegExp('\\b'+name.slice(0,-4)+'\\b').test(markdown);
+}
 export const allLibraries=[...nativeLibraryGuides,...legacyLibraryGuides];
 export const catalogGuide={key:'library-index',file:'library-index.md',en:'Library catalogue',pt:'Catálogo de bibliotecas',after:'stdlib-reference',catalog:true};
 export function catalogMarkdown(locale){
@@ -88,7 +124,7 @@ export function catalogMarkdown(locale){
  const lines=['# '+(pt?'Catálogo de bibliotecas':'Library catalogue'),'',
    pt?'Cada módulo tem sua própria página. Escolha pela função ou protocolo; confira as assinaturas, o backend aceito, o exemplo e os limites.':'Each module has its own page. Choose by operation or protocol, then check signatures, backend support, examples and limits.','',
    pt?'[Referência das bibliotecas padrão](stdlib-reference.md) · [Serviços nativos compartilhados](native-services.md)':'[Standard library reference](stdlib-reference.md) · [Shared native services](native-services.md)',''];
- lines.push(pt?'Use imports reservados como `import { quic_client } from @quic` e `import { read_file } from @std`. Os nomes antigos seguem compatíveis.':'Use reserved imports such as `import { quic_client } from @quic` and `import { read_file } from @std`. Existing names remain compatible.','');
+ lines.push(pt?'Use imports reservados como `import { quic_client } from @quic` e `import { read_file } from @std`. WebSocket antigo permanece em @ws_legacy; as funções JSON tipadas legadas continuam disponíveis em @json.':'Use reserved imports such as `import { quic_client } from @quic` and `import { read_file } from @std`. The old WebSocket library remains at @ws_legacy; the legacy typed JSON functions are still available from @json.','');
  for(const group of groups){
   lines.push('## '+group[pt?'pt':'en'],'');
   for(const lib of allLibraries.filter(l=>l.group===group.id)) lines.push('- ['+lib[pt?'pt':'en']+']('+lib.file+')');

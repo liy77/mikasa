@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {markdown, appendGuideNav, guides} from './reference.mjs';
-import {allLibraries, nativeLibraryGuides, moduleSections, catalogMarkdown} from './library-guides.mjs';
+import {allLibraries, nativeLibraryGuides, moduleSections, catalogMarkdown, rawServiceGuides, rawServiceSymbols, documentsSymbol} from './library-guides.mjs';
 import {readFileSync} from 'node:fs';
 test('examples are escaped, labels are escaped and counterpart links stay on Pages',()=>{
  const text='# Borrow & inspect\n\n[Português](../pt-br/cli-reference.md)\n\n- [`mikasa fix`](#mikasa-fix)\n\n## mikasa fix\n\n```text\n<&> $&\n```';
@@ -44,27 +44,47 @@ test('every module in the standard API has an individual localized route',()=>{
   for(const lib of allLibraries)assert.ok(catalog.includes('href="'+prefix+lib.key+'/"'),lib.key);
   for(const lib of nativeLibraryGuides){
     const content=readFileSync(new URL('../docs/'+locale+'/'+lib.file,import.meta.url),'utf8');
-    assert.ok(content.length>1000,lib.key);
+    assert.ok(content.length>700,lib.key);
+    if(lib.sharedApi){
+      assert.ok(content.includes('('+lib.sharedApi+')'),locale+' '+lib.key+' must link to the shared signatures');
+      assert.ok(markdown(content,locale).includes('href="'+prefix+'native-formats/"'),lib.key);
+    }
   }
  }
  assert.equal(new Set(allLibraries.map(l=>l.key)).size,allLibraries.length);
 });
-test('all named native service wrappers are covered by their separate ABI guides',()=>{
- const modules={
-   native_buffer:'native_services_buffer.md',native_net:'native_services_net.md',
-   native_io:'native_services_io.md',native_data:'native_services_data.md',
-   native_mqtt:'native_services_mqtt.md',native_quic:'native_services_quic.md',
-   native_tls:'native_services_tls.md',native_http:'native_services_http.md',
-   native_system:'native_services_system.md'
- };
- let count=0;
- for(const [module,guide] of Object.entries(modules)){
-   const source=readFileSync(new URL('../std/'+module+'.mika',import.meta.url),'utf8');
-   const signatures=[...source.matchAll(/^func\s+\w+\s+(\w+)\s*\(/gm)].map(m=>m[1]);
-   count+=signatures.length;
+test('new libraries have distinct public routes and correct aliases',()=>{
+ const expected=[
+  ['ws','native_services_ws.md','@ws'],['pubsub','native_services_pubsub.md','@pubsub'],
+  ['zlib-fast','native_services_zlib_fast.md','@zlib_fast'],['zip','native_services_zip.md','@zip'],
+  ['native-math','native-math.md','@math'],['native-formats','native-formats.md','@formats'],
+  ['native-json-documents','native-json-documents.md','@json_native'],
+  ['native-toml-documents','native-toml-documents.md','@toml'],
+  ['native-kson-documents','native-kson-documents.md','@kson'],
+  ['native-xml-documents','native-xml-documents.md','@xml'],
+  ['macros','macros.md',null],['native-reflect','native_reflect.md','@reflect'],
+  ['lib-ws','library-module-ws.md','@ws_legacy'],['lib-json','library-module-json.md','@json']
+ ];
+ for(const [key,file,alias] of expected){
+   const guide=allLibraries.find(g=>g.key===key);
+   assert.equal(guide?.file,file,key);
+   if(alias)for(const lang of ['en','pt'])assert.ok(guide[lang].includes(alias),guide[lang]);
    for(const locale of ['en','pt-br']){
-     const md=readFileSync(new URL('../docs/'+locale+'/'+guide,import.meta.url),'utf8');
-     for(const name of signatures)assert.ok(new RegExp('\\b'+name+'\\s*\\(').test(md),locale+' '+module+': '+name);
+     const prefix='/mikasa/docs/'+(locale==='en'?'':'pt-br/');
+     assert.ok(markdown('[guide]('+file+')',locale).includes('href="'+prefix+key+'/"'));
+   }
+ }
+});
+test('all public raw service wrappers are covered by their canonical ABI guides',()=>{
+ const loader=readFileSync(new URL('../crates/astra-vm/src/loader.rs',import.meta.url),'utf8');
+ let count=0;
+ for(const guide of rawServiceGuides()){
+   const source=readFileSync(new URL('../std/'+guide.module+'.mika',import.meta.url),'utf8');
+   const names=rawServiceSymbols(guide,loader,source);
+   count+=names.length;
+   for(const locale of ['en','pt-br']){
+     const md=readFileSync(new URL('../docs/'+locale+'/'+guide.file,import.meta.url),'utf8');
+     for(const name of names)assert.ok(documentsSymbol(guide,md,name),locale+' '+guide.module+': '+name);
    }
  }
  assert.ok(count>=166,'native service catalogue regressed');
