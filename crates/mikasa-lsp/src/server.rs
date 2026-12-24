@@ -422,7 +422,17 @@ impl LanguageServer for Backend {
                         Some(format_signature(name, params, return_type.as_deref())),
                     ),
                     AstNode::Struct { name, .. } => (name.clone(), SymbolKind::STRUCT, None),
-                    AstNode::Class { name, .. } => (name.clone(), SymbolKind::CLASS, None),
+                    AstNode::Class {
+                        name, is_interface, ..
+                    } => (
+                        name.clone(),
+                        if *is_interface {
+                            SymbolKind::INTERFACE
+                        } else {
+                            SymbolKind::CLASS
+                        },
+                        None,
+                    ),
                     AstNode::Impl { target, .. } => (target.clone(), SymbolKind::INTERFACE, None),
                     AstNode::Use { path, .. } => (path.clone(), SymbolKind::MODULE, None),
                     AstNode::Let { name, mutable, .. } => (
@@ -689,10 +699,7 @@ impl LanguageServer for Backend {
         //    both tables.
         if let Some(receiver_type) = member_receiver_type(&doc, pos, &word) {
             // 5a) Class in this file.
-            if let Some(members) = doc.parsed().nodes.iter().find_map(|n| match n {
-                AstNode::Class { name, members, .. } if name == &receiver_type => Some(members),
-                _ => None,
-            }) {
+            if let Some(members) = doc.class_members(&receiver_type) {
                 // Constructor lookup: `ClassName::new` → the synthesised
                 // `new` from the Mikasa-syntax constructor.
                 if word == "new" {
@@ -841,9 +848,15 @@ impl LanguageServer for Backend {
                     kind: Some(CompletionItemKind::STRUCT),
                     ..Default::default()
                 }),
-                AstNode::Class { name, .. } => items.push(CompletionItem {
+                AstNode::Class {
+                    name, is_interface, ..
+                } => items.push(CompletionItem {
                     label: name.clone(),
-                    kind: Some(CompletionItemKind::CLASS),
+                    kind: Some(if *is_interface {
+                        CompletionItemKind::INTERFACE
+                    } else {
+                        CompletionItemKind::CLASS
+                    }),
                     ..Default::default()
                 }),
                 AstNode::Let { name, .. } => items.push(CompletionItem {
@@ -1800,10 +1813,7 @@ fn static_members_of(doc: &Document, class_name: &str) -> Option<Vec<CompletionI
                 .collect(),
         );
     }
-    let members = doc.parsed().nodes.iter().find_map(|n| match n {
-        AstNode::Class { name, members, .. } if name == class_name => Some(members),
-        _ => None,
-    })?;
+    let members = doc.class_members(class_name)?;
 
     let mut items = Vec::new();
 
@@ -1936,10 +1946,7 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
 
     // 1) Class defined in this file → its fields + methods.
     if let Some(ref tn) = resolved_type {
-        if let Some(class_members) = doc.parsed().nodes.iter().find_map(|n| match n {
-            AstNode::Class { name, members, .. } if name == tn => Some(members),
-            _ => None,
-        }) {
+        if let Some(class_members) = doc.class_members(tn) {
             return Some(
                 class_members
                     .iter()
@@ -2192,6 +2199,9 @@ fn enclosing_class(doc: &Document, pos: Position) -> Option<String> {
 ///      `self.` path; this covers shorthand cases too).
 ///   3. The latest `let`/`mut` binding's annotation or RHS literal.
 fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<String> {
+    if let Some(ty) = infer_local_class_binding(doc, name, pos) {
+        return Some(ty);
+    }
     // Step 1: enclosing function param.
     if let Some(byte) = position_to_byte(&doc.text, pos) {
         let byte = byte as u32;
@@ -2383,6 +2393,117 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     } else {
         None
     }
+}
+
+// Parse the enclosing original function independently so inheritance's
+// generated class bodies cannot shift the editor's source offsets.
+fn infer_local_class_binding(doc: &Document, name: &str, pos: Position) -> Option<String> {
+    use mikasa_syntax::{
+        expr::{Expr, ExprKind, Stmt, Type},
+        program::Item,
+    };
+    use std::collections::BTreeMap;
+    let byte = position_to_byte(&doc.text, pos)? as u32;
+    let span = doc.parsed().nodes.iter().find_map(|node| match node {
+        AstNode::Function {
+            span,
+            body: Some(body),
+            ..
+        } if body.contains(byte) => Some(*span),
+        _ => None,
+    })?;
+    let source = doc.source().get(span.start as usize..span.end as usize)?;
+    let program = mikasa_syntax::program::parse_diagnostics(source);
+    let Item::Function { params, body, .. } = program.items.first()? else {
+        return None;
+    };
+    let known = |ty: &str| doc.class_members(ty).is_some();
+    let annotation = |ty: &Type| match ty {
+        Type::Named(n, args) if args.is_empty() && known(n) => Some(n.clone()),
+        _ => None,
+    };
+    fn rhs(doc: &Document, e: &Expr, bindings: &BTreeMap<String, String>) -> Option<String> {
+        match &e.kind {
+            ExprKind::Ident(n) => bindings.get(n).cloned(),
+            ExprKind::StructLit { name, .. } if doc.class_members(name).is_some() => {
+                Some(name.clone())
+            }
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Path { segments } if segments.len() == 2 => {
+                    let ty = &segments[0];
+                    let method = &segments[1];
+                    let members = doc.class_members(ty)?;
+                    if method == "new" {
+                        return Some(ty.clone());
+                    }
+                    members.iter().find_map(|m| match m {
+                        ClassMember::Method {
+                            name,
+                            return_type: Some(rt),
+                            ..
+                        } if name == method => {
+                            let rt = if rt == "Self" { ty } else { rt };
+                            doc.class_members(rt).map(|_| rt.clone())
+                        }
+                        _ => None,
+                    })
+                }
+                ExprKind::Member { base, field, .. } => {
+                    let ty = rhs(doc, base, bindings)?;
+                    doc.class_members(&ty)?.iter().find_map(|m| match m {
+                        ClassMember::Method {
+                            name,
+                            return_type: Some(rt),
+                            ..
+                        } if name == field => {
+                            let rt = if rt == "Self" { &ty } else { rt };
+                            doc.class_members(rt).map(|_| rt.clone())
+                        }
+                        _ => None,
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    let mut bindings = BTreeMap::new();
+    for p in params {
+        if let Some(ty) = p.ty.as_ref().and_then(annotation) {
+            bindings.insert(p.name.clone(), ty);
+        }
+    }
+    for stmt in &body.stmts {
+        if stmt.span().start >= byte.saturating_sub(span.start) {
+            break;
+        }
+        let binding = match stmt {
+            Stmt::Let {
+                name, ty, value, ..
+            } => Some((
+                name,
+                ty.as_ref()
+                    .and_then(annotation)
+                    .or_else(|| value.as_ref().and_then(|e| rhs(doc, e, &bindings))),
+            )),
+            Stmt::Expr(e) => match &e.kind {
+                ExprKind::Assign { target, value, .. } => match &target.kind {
+                    ExprKind::Ident(name) => Some((name, rhs(doc, value, &bindings))),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((name, ty)) = binding {
+            if let Some(ty) = ty {
+                bindings.insert(name.clone(), ty);
+            } else {
+                bindings.remove(name);
+            }
+        }
+    }
+    bindings.remove(name)
 }
 
 fn position_to_byte(rope: &ropey::Rope, pos: Position) -> Option<usize> {

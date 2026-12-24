@@ -108,6 +108,7 @@ pub enum AstNode {
     },
     Class {
         name: String,
+        is_interface: bool,
         body: Option<Span>,
         members: Vec<ClassMember>,
         span: Span,
@@ -489,7 +490,9 @@ impl Builder {
             TokenKind::Keyword if tok.value == "func" => self.parse_function(),
             TokenKind::Keyword if tok.value == "struct" => self.parse_struct(),
             TokenKind::Struct => self.parse_struct(),
-            TokenKind::Keyword if tok.value == "class" => self.parse_class(),
+            TokenKind::Keyword if tok.value == "class" || tok.value == "interface" => {
+                self.parse_class()
+            }
             TokenKind::Keyword if tok.value == "impl" => self.parse_impl(),
             TokenKind::Impl => self.parse_impl(),
             TokenKind::Import | TokenKind::ImportAll => self.parse_use(),
@@ -643,6 +646,7 @@ impl Builder {
 
     fn parse_class(&mut self) -> bool {
         let start = span_of(&self.tokens[self.cursor]).start;
+        let is_interface = self.tokens[self.cursor].value == "interface";
         self.cursor += 1;
         let name = match self.tokens.get(self.cursor) {
             Some(t) if matches!(t.kind, TokenKind::Identifier) => {
@@ -655,6 +659,25 @@ impl Builder {
                 return true;
             }
         };
+        // The declaration outline keeps the original source spans. Contract
+        // and inheritance validation lives in the shared whole-program pass.
+        if self
+            .tokens
+            .get(self.cursor)
+            .is_some_and(|t| matches!(t.value.as_str(), "extends" | "implements"))
+        {
+            while self.tokens.get(self.cursor).is_some_and(|t| {
+                matches!(
+                    t.kind,
+                    TokenKind::Identifier
+                        | TokenKind::Keyword
+                        | TokenKind::Newline
+                        | TokenKind::Comma
+                ) || t.value == ","
+            }) {
+                self.cursor += 1;
+            }
+        }
         let body = self.consume_braced_span();
         let members = body
             .map(|b| self.collect_class_members(&name, b))
@@ -662,6 +685,7 @@ impl Builder {
         let end = body.map(|s| s.end).unwrap_or(start + name.len() as u32);
         self.out.nodes.push(AstNode::Class {
             name,
+            is_interface,
             body,
             members,
             span: Span::new(start, end),

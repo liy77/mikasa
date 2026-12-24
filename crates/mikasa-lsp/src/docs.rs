@@ -5,12 +5,13 @@
 
 use dashmap::{mapref::entry::Entry, DashMap};
 use mikasa_syntax::{
-    ast::{ParsedFile, Span},
+    ast::{AstNode, ClassMember, ParsedFile, Span},
     tokenizer::{tokenizer::Tokenizer, tokens::Token},
 };
 use ropey::Rope;
 use std::{
     borrow::Cow,
+    collections::BTreeMap,
     ops::Range as ByteRange,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -30,6 +31,7 @@ pub struct Document {
     pub version: i32,
     source: OnceLock<String>,
     parsed: OnceLock<ParsedFile>,
+    inherited_members: OnceLock<BTreeMap<String, Vec<ClassMember>>>,
     imports: OnceLock<Vec<ImportRef>>,
     lexemes: OnceLock<Vec<(Token, ByteRange<usize>)>>,
     pub semantic: OnceLock<Vec<SemanticToken>>,
@@ -44,6 +46,7 @@ impl Document {
             version,
             source: OnceLock::new(),
             parsed: OnceLock::new(),
+            inherited_members: OnceLock::new(),
             imports: OnceLock::new(),
             lexemes: OnceLock::new(),
             semantic: OnceLock::new(),
@@ -65,6 +68,24 @@ impl Document {
     pub fn parsed(&self) -> &ParsedFile {
         self.parsed
             .get_or_init(|| mikasa_syntax::ast::parse(self.source()))
+    }
+    pub fn class_members(&self, name: &str) -> Option<&[ClassMember]> {
+        let classes = self.inherited_members.get_or_init(|| {
+            mikasa_syntax::inheritance::lower_source(self.source())
+                .map(|lowered| lowered.classes)
+                .unwrap_or_default()
+        });
+        if let Some(members) = classes.get(name) {
+            return Some(members);
+        }
+        self.parsed().nodes.iter().find_map(|node| match node {
+            AstNode::Class {
+                name: class_name,
+                members,
+                ..
+            } if class_name == name => Some(members.as_slice()),
+            _ => None,
+        })
     }
 
     /// Both syntax diagnostics and editor features need the declaration AST.

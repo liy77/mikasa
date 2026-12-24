@@ -30,6 +30,7 @@ pub mod derives;
 pub mod expr;
 pub mod ext;
 pub mod file_import;
+pub mod inheritance;
 pub mod invariants;
 pub mod lexicon;
 pub mod macros;

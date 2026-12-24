@@ -182,10 +182,23 @@ pub enum Item {
 pub fn parse_program(source: &str) -> Program {
     match crate::macros::expand_source(source) {
         Ok(expansion) => {
-            let text = expansion.source.as_ref();
+            let inheritance = match crate::inheritance::lower_source(&expansion.source) {
+                Ok(lowered) => lowered,
+                Err(error) => {
+                    return Program {
+                        items: vec![],
+                        errors: vec![ProgramError {
+                            span: expansion.original_span(error.span),
+                            message: error.message,
+                        }],
+                        source: source.to_owned(),
+                    }
+                }
+            };
+            let text = inheritance.source.as_ref();
             let mut program = parse_tokenized(text, Tokenizer::new(text.to_owned()).into_tokens());
             for error in &mut program.errors {
-                error.span = expansion.original_span(error.span);
+                error.span = expansion.original_span(inheritance.original_span(error.span));
             }
             program
         }
@@ -215,7 +228,20 @@ pub fn parse_diagnostics(source: &str) -> Program {
             }
         }
     };
-    let expanded = expansion.source.as_ref();
+    let inheritance = match crate::inheritance::lower_source(&expansion.source) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![ProgramError {
+                    span: expansion.original_span(error.span),
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
+    let expanded = inheritance.source.as_ref();
     let tokens = Tokenizer::source_tokens(expanded)
         .map(|(mut token, range)| {
             if let Some(info) = &mut token.location_data {
@@ -226,7 +252,7 @@ pub fn parse_diagnostics(source: &str) -> Program {
         .collect();
     let mut program = parse_tokenized(expanded, tokens);
     for error in &mut program.errors {
-        error.span = expansion.original_span(error.span);
+        error.span = expansion.original_span(inheritance.original_span(error.span));
     }
     program
 }

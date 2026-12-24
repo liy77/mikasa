@@ -304,13 +304,27 @@ const RUST_KEYWORDS: &[&str] = &[
 
 const MIKASA_KEYWORDS: &[&str] = &[
     // Function Definition and Implementation Keywords
-    "func", "$init", "$child", // Module Handling Keywords
-    "import", "from", // Class Keywords
-    "class", "extends", // Struct and Impl Keywords
-    "struct", "impl", "trait", "for", // Data Format Types
-    "json", "xml", "toml",   // Visibility (alias for `pub`)
+    "func",
+    "$init",
+    "$child", // Module Handling Keywords
+    "import",
+    "from", // Class Keywords
+    "class",
+    "extends",
+    "implements",
+    "interface", // Struct and Impl Keywords
+    "struct",
+    "impl",
+    "trait",
+    "for", // Data Format Types
+    "json",
+    "xml",
+    "toml",   // Visibility (alias for `pub`)
     "public", // Language features
-    "codable", "actor", "willSet", "didSet",
+    "codable",
+    "actor",
+    "willSet",
+    "didSet",
 ];
 
 pub struct Tokenizer {

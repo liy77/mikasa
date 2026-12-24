@@ -89,7 +89,14 @@ impl RustTarget {
             Cow::Borrowed(_) => None,
             Cow::Owned(text) => Some(text),
         };
-        Ok(lowered.map(Cow::Owned).unwrap_or(selected))
+        let lowered = lowered.map(Cow::Owned).unwrap_or(selected);
+        let classes = mikasa_syntax::inheritance::lower_source(&lowered)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let classes = match classes.source {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(text) => Some(text),
+        };
+        Ok(classes.map(Cow::Owned).unwrap_or(lowered))
     }
 
     fn discover(&self) -> Result<TargetFacts, String> {

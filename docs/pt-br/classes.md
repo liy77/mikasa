@@ -2,7 +2,48 @@
 
 [English](../en/classes.md) · [Documentação da linguagem](README.md) · [Site](https://liy77.github.io/mikasa/docs/pt-br/classes/)
 
-Use uma classe para reunir campos, construtor e métodos. O Mikasa gera uma `struct` e blocos `impl` no Rust. Isso não adiciona herança, despacho virtual nem coleta de lixo. Rode programas com classes pelo transpiler com Cargo. A VM dinâmica, a VM verificada, o JIT e o compilador nativo do Astra não oferecem suporte equivalente; para compartilhar código entre backends, use as declarações `struct` e funções que eles aceitam.
+Classes reúnem campos, construção e métodos. O subconjunto de classes concretas funciona no transpiler Rust e na VM Astra, VM verificada, JIT e AOT nativo. Classes genéricas e propriedades avançadas têm limites específicos por backend.
+
+## Herança, interfaces e sobrescrita
+
+```mika
+interface Readable {
+    int value();
+}
+
+class Base {
+    count: int
+    Base(initial: int) { self.count = initial }
+    virtual int value() { return self.count }
+    final int baseOnly() { return self.count + 1 }
+}
+
+class Child extends Base implements Readable {
+    extra: int
+    Child(initial: int, bonus: int) {
+        super(initial)
+        self.extra = bonus
+    }
+    override int value() { return super.value() + self.extra }
+}
+
+func main() {
+    child = Child::new(40,2)
+    println(child.value())     // 42
+    println(child.baseOnly())  // 41
+}
+```
+
+- `extends Base` herda campos, métodos e construção de uma única classe base; campos herdados não podem ser redeclarados. Uma classe pode implementar várias interfaces com `implements A, B`. Interfaces podem herdar interfaces com `extends A, B`.
+- Interfaces declaram assinaturas tipadas de métodos de instância, terminadas por ponto e vírgula. Os argumentos, retorno e mutabilidade do receptor devem corresponder. Contratos ausentes, ciclos, bases desconhecidas e overrides incompatíveis são rejeitados antes da execução.
+- Um método de instância herdado pode ser sobrescrito com `override` e assinatura equivalente. `virtual` indica um método sobrescrevível; métodos de instância são sobrescrevíveis por padrão. `final` impede sobrescrever o método ou estender a classe. Métodos estáticos não são sobrescritos.
+- `super(...)` deve ser a primeira instrução do construtor derivado se a base tem construtor. O construtor real da base executa uma vez e seus campos são herdados. `super.method(...)` chama a implementação não mutável da base. Sem construtor derivado, um construtor comum da base é herdado. O construtor herdado verificado atualmente inicializa novos campos `int`/`bool` por padrão.
+- `abstract class` pode declarar assinaturas de métodos abstratos. Descendentes concretos devem implementá-los; a classe abstrata não pode ser instanciada diretamente.
+
+O verificador compartilhado resolve e reduz a hierarquia antes da execução, usando o override do receptor concreto no transpiler Rust, VM, VM verificada, JIT e AOT PE/ELF independente. São **classes por valor**, com despacho estático pelo tipo concreto, não upcasting implícito, trait objects com despacho em runtime ou coleta de lixo. Declarações de herança e interfaces precisam estar no mesmo arquivo; herança genérica, chamadas mutáveis via `super.method` e armazenamento genérico de objetos de interface ainda não estão implementados. O AOT utiliza os layouts de registro/retorno já suportados.
+
+Execute o [exemplo completo](../../examples/mikasa/inheritance.mika) com `mikasa run`, `astra run`, `astra run --owned`, `astra jit` ou compile com `astra native` e execute o binário.
+
 
 ## Campos, construtor e métodos
 

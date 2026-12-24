@@ -1,0 +1,60 @@
+interface Describable {
+    int value();
+}
+
+interface Identified extends Describable {
+    int id();
+}
+
+class Base {
+    count: int
+
+    Base(initial: int) {
+        self.count = initial
+    }
+
+    virtual int value() { return self.count }
+    final int baseOnly() { return self.count + 1 }
+    void set(mut self, n: int) { self.count = n }
+}
+
+class Child extends Base implements Identified {
+    extra: int
+
+    Child(initial: int, bonus: int) {
+        super(initial)
+        self.extra = bonus
+    }
+
+    override int value() { return super.value() + self.extra }
+    override void set(mut self, n: int) { self.count = n + 1 }
+    int id() { return self.extra }
+}
+
+final class Grandchild extends Child {
+    override int value() { return super.value() * 2 }
+}
+
+abstract class Shape {
+    abstract int area();
+}
+
+class Square extends Shape {
+    side: int
+    Square(side: int) { self.side = side }
+    override int area() { return self.side * self.side }
+}
+
+func main() {
+    mut child = Child::new(40,2)
+    grandchild = Grandchild::new(40,2)
+    println(child.value())
+    println(child.baseOnly())
+    println(child.id())
+    println(grandchild.value())
+    println(grandchild.baseOnly())
+    child.set(9)
+    println(child.value())
+    square = Square::new(3)
+    println(square.area())
+}

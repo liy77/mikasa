@@ -817,3 +817,65 @@ fn event_and_websocket_classes_expose_source_backed_methods() {
         assert!(labels.contains(&method), "{fragment}: {labels:?}");
     }
 }
+
+#[test]
+fn inherited_class_members_are_available_in_local_completion_and_hover() {
+    let source = concat!(
+        "interface Readable { int value(); }\n",
+        "class Base {\n",
+        "    count: int\n",
+        "    Base(n: int) { self.count = n }\n",
+        "    int value() { return self.count }\n",
+        "    final int inherited() { return self.count + 1 }\n",
+        "}\n",
+        "class Child extends Base implements Readable {\n",
+        "    override int value() { return super.value() * 2 }\n",
+        "}\n",
+        "func main() {\n",
+        "    child = Child::new(2)\n",
+        "    println(child.inherited())\n",
+        "}\n",
+    );
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    let diagnostics = lsp.diagnostics(1);
+    assert!(
+        !diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["severity"] == 1),
+        "{diagnostics}"
+    );
+    let line = 12;
+    let fragment = "child.";
+    let at = source.lines().nth(line).unwrap().find(fragment).unwrap() + fragment.len();
+    let items = lsp.request(
+        "textDocument/completion",
+        json!({"textDocument":{"uri":URI},"position":{"line":line,"character":at}}),
+    );
+    let labels: Vec<_> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(
+        labels.contains(&"inherited") && labels.contains(&"value"),
+        "{labels:?}"
+    );
+    assert!(!labels
+        .iter()
+        .any(|label| label.starts_with("__mika_super_")));
+    let hover = lsp.request(
+        "textDocument/hover",
+        json!({"textDocument":{"uri":URI},"position":{"line":line,"character":at+2}}),
+    );
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("inherited"),
+        "{hover}"
+    );
+}
