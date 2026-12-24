@@ -69,6 +69,20 @@ impl RustTarget {
         source: &'a str,
     ) -> Result<Cow<'a, str>, String> {
         let selected = self.filter(path, source)?;
+        let macro_text = match mikasa_syntax::macros::expand_source(&selected)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .source
+        {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(text) => Some(text),
+        };
+        let selected = macro_text.map(Cow::Owned).unwrap_or(selected);
+        // Templates may generate target-dependent declarations.
+        let reselected = match self.filter(path, &selected)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(text) => Some(text),
+        };
+        let selected = reselected.map(Cow::Owned).unwrap_or(selected);
         let lowered = match mikasa_syntax::comptime::lower_source(&selected)
             .map_err(|e| format!("{}: {e}", path.display()))?
         {

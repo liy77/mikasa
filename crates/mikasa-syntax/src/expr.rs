@@ -446,6 +446,25 @@ pub fn parse_expr(source: &str) -> (Option<Expr>, Vec<ParseError>) {
 /// Parse a single expression from an already validated const-expression
 /// token stream. Unlike the forgiving embedded parser, require full input
 /// consumption, so malformed source cannot fold a valid prefix.
+/// Validate a declarative macro expression fragment using the ordinary grammar.
+/// Unlike comptime evaluation, this recognizes other language macro calls.
+pub(crate) fn parse_macro_expr(tokens: &[Token]) -> Result<Expr, ParseError> {
+    let mut p = Parser::from_tokens(tokens);
+    let expression = p.parse_expr_bp(0);
+    if !p.errors.is_empty() {
+        return Err(p.errors.remove(0));
+    }
+    if p.pos != p.toks.len() {
+        return Err(ParseError {
+            span: p.cur_span(),
+            message: "unexpected trailing token in macro expression".into(),
+        });
+    }
+    expression.ok_or_else(|| ParseError {
+        span: p.cur_span(),
+        message: "expected a macro expression".into(),
+    })
+}
 pub(crate) fn parse_complete_expr(tokens: &[Token]) -> Result<Expr, ParseError> {
     let mut p = Parser::from_tokens(tokens);
     p.allow_macros = false;

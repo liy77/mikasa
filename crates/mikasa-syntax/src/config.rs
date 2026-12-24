@@ -121,8 +121,9 @@ pub fn filter_source<'s>(
             }
             if let Some(guard) = guard {
                 let end = item_end(&tokens, i, guard.clone())?;
+                let declaration_is_macro = tokens.get(i).is_some_and(|t| t.0.value == "macro");
                 for j in i..end {
-                    if is_config_marker_at(&tokens, j) {
+                    if !declaration_is_macro && is_config_marker_at(&tokens, j) {
                         return Err(ConfigError::at(
                             tokens[j].1.clone(),
                             "config is only allowed before a top-level declaration or import",
@@ -135,6 +136,13 @@ pub fn filter_source<'s>(
                 i = end;
                 at_item_start = true;
             }
+            continue;
+        }
+        // A macro template is itself not executable source. Its config
+        // attributes are evaluated only if the template is expanded.
+        if t.0.value == "macro" && at_item_start && nesting.is_empty() {
+            i = item_end(&tokens, i, t.1.clone())?;
+            at_item_start = true;
             continue;
         }
         if is_config_marker_at(&tokens, i) {
@@ -291,7 +299,8 @@ pub(crate) fn item_end(
             }
         }
         "type" | "const" | "static" => statement_end(tokens, head + 1, &guard),
-        "func" | "fn" | "struct" | "class" | "enum" | "trait" | "impl" | "view" | "app" | "App" => {
+        "func" | "fn" | "struct" | "class" | "enum" | "trait" | "impl" | "view" | "app" | "App"
+        | "macro" => {
             let mut i = head + 1;
             while let Some(t) = tokens.get(i) {
                 if attribute(t).is_some() || closer(t).is_some() || t.0.kind == TokenKind::Semicolon
@@ -339,6 +348,7 @@ fn is_new_item(head: &str) -> bool {
         "import"
             | "use"
             | "func"
+            | "macro"
             | "fn"
             | "struct"
             | "class"

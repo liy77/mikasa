@@ -129,6 +129,9 @@ fn signature<'a>(name: &'a str, header: &[&str]) -> Result<Export<'a>, String> {
 
 fn prepare<'a>(source: &str, names: &[&'a str]) -> Result<(String, Vec<Export<'a>>), String> {
     let enabled = filter_source(source, ConfigTarget::host("rust")).map_err(|e| e.to_string())?;
+    let expansion = mikasa_syntax::macros::expand_source(&enabled).map_err(|e| e.to_string())?;
+    let enabled =
+        filter_source(&expansion.source, ConfigTarget::host("rust")).map_err(|e| e.to_string())?;
     let lowered = lower_source(&enabled).map_err(|e| e.to_string())?;
     let (source, contracts) = strip_declarations(&lowered).map_err(|e| e.to_string())?;
     let (tokens, errors) = Tokenizer::new(source.as_ref().to_owned()).into_parts();

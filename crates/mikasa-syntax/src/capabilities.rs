@@ -331,6 +331,20 @@ pub fn strip_declarations(
 /// The existing parser and AST are reused; unresolved macros and constructs
 /// are marked explicitly. Never execute this checking-only AST.
 pub fn parse_for_check(source: &str) -> Program {
+    let expansion = match crate::macros::expand_source(source) {
+        Ok(expansion) => expansion,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![crate::program::ProgramError {
+                    span: error.span,
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
+    let source = expansion.source.as_ref();
     let tokens = source_tokens(source)
         .map(|(mut t, r)| {
             if let Some(info) = &mut t.location_data {
@@ -339,12 +353,25 @@ pub fn parse_for_check(source: &str) -> Program {
             t
         })
         .collect();
-    parse_effect_tokens(source, tokens)
+    let mut program = parse_effect_tokens(source, tokens);
+    for error in &mut program.errors {
+        error.span = expansion.original_span(error.span);
+    }
+    program
 }
 
 /// Check and strip annotations in a single file or textually expanded source.
 pub fn prepare_source(source: &str) -> Result<Cow<'_, str>, CapabilityError> {
-    let (source, decls) = strip_declarations(source)?;
+    let expansion = crate::macros::expand_source(source).map_err(|e| CapabilityError {
+        span: e.span,
+        message: e.message,
+        function: None,
+    })?;
+    let (stripped, decls) = strip_declarations(&expansion.source)?;
+    let source = match stripped {
+        Cow::Owned(text) => Cow::Owned(text),
+        Cow::Borrowed(_) => expansion.source,
+    };
     if !decls.is_empty() {
         check_program(&parse_for_check(&source), &decls)?;
     }
@@ -362,7 +389,16 @@ pub fn prepare_sources<'a>(
 ) -> Result<Vec<Cow<'a, str>>, CapabilityError> {
     let (mut all, mut decls) = (Vec::new(), Vec::new());
     for source in sources {
-        let (input, mut ds) = strip_declarations(source)?;
+        let expansion = crate::macros::expand_source(source).map_err(|e| CapabilityError {
+            span: e.span,
+            message: e.message,
+            function: None,
+        })?;
+        let (stripped, mut ds) = strip_declarations(&expansion.source)?;
+        let input = match stripped {
+            Cow::Owned(text) => Cow::Owned(text),
+            Cow::Borrowed(_) => expansion.source,
+        };
         all.push(input);
         decls.append(&mut ds);
     }

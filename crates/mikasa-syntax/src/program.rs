@@ -180,7 +180,24 @@ pub enum Item {
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
 pub fn parse_program(source: &str) -> Program {
-    parse_tokenized(source, Tokenizer::new(source.to_owned()).into_tokens())
+    match crate::macros::expand_source(source) {
+        Ok(expansion) => {
+            let text = expansion.source.as_ref();
+            let mut program = parse_tokenized(text, Tokenizer::new(text.to_owned()).into_tokens());
+            for error in &mut program.errors {
+                error.span = expansion.original_span(error.span);
+            }
+            program
+        }
+        Err(error) => Program {
+            items: vec![],
+            errors: vec![ProgramError {
+                span: error.span,
+                message: error.message,
+            }],
+            source: source.to_owned(),
+        },
+    }
 }
 
 /// Parse the ordinary language with exact source byte spans for diagnostics.

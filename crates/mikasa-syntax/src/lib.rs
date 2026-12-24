@@ -32,6 +32,7 @@ pub mod ext;
 pub mod file_import;
 pub mod invariants;
 pub mod lexicon;
+pub mod macros;
 pub mod portable_data;
 pub mod portable_std;
 pub mod program;

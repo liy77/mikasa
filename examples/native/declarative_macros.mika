@@ -1,0 +1,29 @@
+// All declarations expand before type/capability checking.
+macro sum(a: expr, b: expr) { $a + $b }
+macro define(name: ident, body: block) { func int $name() $body }
+macro accumulate(target: ident, values: expr...) {
+    repeat(values) { $target += $values }
+}
+macro double_once(target: ident, value: expr) {
+    mut $$temporary = $value
+    $target = $$temporary + $$temporary
+}
+macro when(condition: expr, body: block) { if $condition $body }
+macro choose(a: expr) { $a }
+macro choose(a: expr, b: expr) { sum!($a,$b) }
+
+define!(answer,{ return comptime(3 * 7) })
+
+func main() {
+    mut total = 0
+    accumulate!(total, 1, sum!(2,3), 4)
+    println(total == 10)
+    mut temporary = 99
+    double_once!(total,total + 1)
+    println(total == 22 && temporary == 99)
+    double_once!(total,choose!(2,3))
+    println(total == 10)
+    when!(total == 10,{ println(answer() == 21) })
+    accumulate!(total)
+    println(total == 10)
+}

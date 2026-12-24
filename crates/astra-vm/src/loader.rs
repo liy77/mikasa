@@ -138,7 +138,11 @@ impl<'target> Visited<'target> {
     }
 
     fn parse_user_source(&mut self, source: &str, path: &Path) -> Result<Program, String> {
-        let lowered = mikasa_syntax::comptime::lower_source(source)
+        let expansion = mikasa_syntax::macros::expand_source(source)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let selected = filter_source(&expansion.source, self.target)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let lowered = mikasa_syntax::comptime::lower_source(&selected)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let (source, declarations) =
             strip_declarations(&lowered).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -147,7 +151,13 @@ impl<'target> Visited<'target> {
                 .extend(std::iter::repeat_n(path.to_path_buf(), declarations.len()));
             self.declarations.extend(declarations);
         }
-        parse_checked(&source, path.display(), self.target.backend == "native")
+        let mapping = (lowered.len() == selected.len()).then_some(&expansion);
+        parse_checked_mapped(
+            &source,
+            path.display(),
+            self.target.backend == "native",
+            mapping,
+        )
     }
 
     fn check_capabilities(&self, program: &Program, root: &Path) -> Result<(), String> {
@@ -322,8 +332,18 @@ fn parse_checked(
     name: impl Display,
     allow_native_default: bool,
 ) -> Result<Program, String> {
+    parse_checked_mapped(source, name, allow_native_default, None)
+}
+
+fn parse_checked_mapped(
+    source: &str,
+    name: impl Display,
+    allow_native_default: bool,
+    mapping: Option<&mikasa_syntax::macros::Expansion<'_>>,
+) -> Result<Program, String> {
     if !allow_native_default {
         if let Some(span) = mikasa_syntax::derives::first_explicit(source) {
+            let span = mapping.map_or(span, |m| m.original_span(span));
             return Err(format!(
                 "{name}: {}..{}: {}",
                 span.start,
@@ -343,9 +363,10 @@ fn parse_checked(
             .errors
             .iter()
             .map(|e| {
+                let span = mapping.map_or(e.span, |m| m.original_span(e.span));
                 format!(
                     "{name}: sintaxe @ {}..{}: {}",
-                    e.span.start, e.span.end, e.message
+                    span.start, span.end, e.message
                 )
             })
             .collect::<Vec<_>>()
