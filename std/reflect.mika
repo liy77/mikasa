@@ -98,10 +98,10 @@ impl Reflected {
     // Shared scalar inspection methods: alphabetical field enumeration and
     // a typed fallback for absent or differently typed fields.
     func String field_name(&self, index: i64) {
-        if index < 0 { return "".to_string() }
+        if index < 0 || index >= self.len() { return "".to_string() }
         mut names = self.keys()
         names.sort()
-        return names.get(index as usize).cloned().unwrap_or_default()
+        return names[index as usize].clone()
     }
     func String field_type(&self, name: &str) {
         return match self.get(name) {
