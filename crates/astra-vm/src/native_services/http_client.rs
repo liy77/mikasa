@@ -403,6 +403,16 @@ impl HttpState {
                     _ => BAD_HANDLE,
                 }
             }
+            663 => {
+                if [b, c, d] != [0; 3] {
+                    return Ok(INVALID);
+                }
+                match self.table.get(&a) {
+                    Some(Handle::Request(_)) => 1,
+                    Some(Handle::Response(_)) => 2,
+                    None => BAD_HANDLE,
+                }
+            }
             _ => return Err(format!("unknown HTTP operation {op}")),
         };
         Ok(result)
@@ -492,6 +502,7 @@ mod tests {
         let mut h = Harness::new();
         let q = h.request("POST", &format!("{url}/binary"));
         assert!(q > 0);
+        assert_eq!(h.op(663, q, 0, 0, 0), 1);
         assert_eq!(h.header(q, "X-Test", b"hello"), 0);
         assert_eq!(h.header(q, "Content-Length", b"999"), INVALID);
         assert_eq!(h.header(q, "X-Bad", b"a\r\nb"), INVALID);
@@ -499,6 +510,8 @@ mod tests {
         assert_eq!(h.op(652, q, 0, 4, 0), 0);
         let r = h.op(655, q, 0, 0, 0);
         assert!(r > 0, "send {r}");
+        assert_eq!(h.op(663, r, 0, 0, 0), 2);
+        assert_eq!(h.op(663, q, 0, 0, 0), 1);
         assert_eq!(h.op(656, r, 0, 0, 0), 201);
         assert_eq!(h.op(662, r, 0, 0, 0), 4);
         assert_eq!(h.op(657, r, 0, 1, 0), TOO_SMALL);
@@ -521,6 +534,10 @@ mod tests {
         assert_eq!(&h.bank[..4], &[1, 128, 255, 0]);
         assert_eq!(h.op(659, r, 0, 0, 0), 0);
         assert_eq!(h.op(659, r, 0, 0, 0), BAD_HANDLE);
+        assert_eq!(h.op(663, r, 0, 0, 0), BAD_HANDLE);
+        assert_eq!(h.op(663, q, 0, 0, 0), 1);
+        assert_eq!(h.op(659, q, 0, 0, 0), 0);
+        assert_eq!(h.op(663, q, 0, 0, 0), BAD_HANDLE);
         worker.join().unwrap();
     }
     #[test]
@@ -549,6 +566,8 @@ mod tests {
         assert_eq!(h.op(654, q, 2, 0, 0), 0);
         let r = h.op(655, q, 0, 0, 0);
         assert!(r > 0, "send {r}");
+        assert_eq!(h.op(663, r, 0, 0, 0), 2);
+        assert_eq!(h.op(663, q, 0, 0, 0), 1);
         assert_eq!(h.op(656, r, 0, 0, 0), 404);
         let n = h.op(661, r, 0, 1024, 0);
         assert_eq!(&h.bank[..n as usize], format!("{url}/final").as_bytes());

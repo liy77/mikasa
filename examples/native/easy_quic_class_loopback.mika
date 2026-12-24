@@ -1,0 +1,47 @@
+// Use native_quic_service::mikasa_quic_echo_peer, peer.addr and ca.der.
+import { Buffer } from @buffer
+import { file_open_path, file_read_into, io_close } from @io
+import { QuicEndpoint, QuicConnection, QuicStream } from @quic
+
+func Buffer fixture(path: &str, capacity: int) {
+    data = Buffer::alloc(capacity)
+    h = file_open_path(path,1)
+    if h <= 0 { data.truncate(0); return data }
+    count = file_read_into(h,data)
+    io_close(h)
+    if count < 0 { data.truncate(0) } else { data.truncate(count) }
+    return data
+}
+
+func main() {
+    trust = fixture("ca.der",8192)
+    address = fixture("peer.addr",128)
+    endpoint = QuicEndpoint::clientWithRoot("127.0.0.1:0","mika-quic/1",trust)
+    trust.free()
+    println(endpoint.valid())
+    connection = endpoint.connect(address.toString(),"localhost",10000)
+    address.free()
+    println(connection.valid())
+    stream = connection.openBidi(5000)
+    println(stream.valid())
+    payload = Buffer::fromBytes([0,255,1,0,128,32,9,10,13,0,42])
+    println(stream.writeAll(payload,5000) == payload.length() && stream.finish() == 0)
+    mut received: Vec<int> = []
+    chunk = Buffer::alloc(64)
+    mut count = stream.readInto(chunk,5000)
+    while count > 0 {
+        for i in 0..count { received.push(chunk.get(i)) }
+        count = stream.readInto(chunk,5000)
+    }
+    mut same = received.len() == payload.length() && count == 0
+    if same {
+        for i in 0..payload.length() {
+            if received[i] != payload.get(i) { same = false }
+        }
+    }
+    println(same)
+    payload.free()
+    chunk.free()
+    println(connection.close() == 0 && !stream.valid() && stream.status() == -2)
+    println(endpoint.close() == 0 && !connection.valid())
+}

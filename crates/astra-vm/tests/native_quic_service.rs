@@ -144,14 +144,18 @@ fn real_tls_quic_binary_bidi_uni_datagram_and_cleanup() {
         .unwrap();
     let mut h = Harness::new();
     let ep = h.client(true, ALPN);
+    assert_eq!(h.ok(423, [ep, 0, 0, 0]), 1);
     let conn = h.connect(ep, &addr, b"localhost").unwrap();
+    assert_eq!(h.ok(423, [conn, 0, 0, 0]), 2);
     let n = h.ok(405, [conn, 0, 128, 0]) as usize;
     assert_eq!(&h.bank[..n], addr);
     let bi = h.ok(410, [conn, TIMEOUT, 0, 0]);
+    assert_eq!(h.ok(423, [bi, 0, 0, 0]), 3);
     h.write(bi, PAYLOAD);
     assert_eq!(h.read(bi), PAYLOAD);
     h.ok(419, [bi, 0, 0, 0]);
     assert!(h.call(415, [bi, 0, 1, 100]).is_err());
+    assert_eq!(h.ok(423, [bi, 0, 0, 0]), -2);
     let uni = h.ok(412, [conn, TIMEOUT, 0, 0]);
     assert!(h
         .call(415, [uni, 0, 1, 100])
@@ -166,7 +170,9 @@ fn real_tls_quic_binary_bidi_uni_datagram_and_cleanup() {
     assert_eq!(h.datagram_recv(conn), PAYLOAD);
     done_send.send(()).unwrap();
     h.ok(407, [conn, 0, 0, 0]);
+    assert_eq!(h.ok(423, [conn, 0, 0, 0]), -2);
     h.ok(406, [ep, 0, 0, 0]);
+    assert_eq!(h.ok(423, [ep, 0, 0, 0]), -2);
     server.join().unwrap();
 }
 

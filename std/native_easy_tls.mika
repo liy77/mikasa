@@ -38,3 +38,192 @@ func int tls_local_into(handle: int, data: Buffer) {
     data_at = __mika_buffer_base(data,data_n)
     return native_service(611,handle,data_at,data_n,0)
 }
+
+func int __mika_tls_check(handle: int, kind: int) {
+    if handle < 0 { return handle }
+    if handle == 0 { return -2 }
+    actual = native_service(620,handle,0,0,0)
+    if actual < 0 { return actual }
+    if kind == 0 {
+        if actual == 1 || actual == 2 { return 0 }
+        return -2
+    }
+    if actual != kind { return -2 }
+    return 0
+}
+
+func int __mika_tls_config_server(op: int, cert: Buffer, private: Buffer) {
+    cert_n = __mika_buffer_size(cert)
+    cert_at = __mika_buffer_base(cert,cert_n)
+    key_n = __mika_buffer_size(private)
+    key_at = __mika_buffer_base(private,key_n)
+    return native_service(op,cert_at,cert_n,key_at,key_n)
+}
+
+func int __mika_tls_output(handle: int, kind: int, op: int, data: Buffer, trim: bool) {
+    status_code = __mika_tls_check(handle,kind)
+    if status_code < 0 { return status_code }
+    capacity = __mika_buffer_size(data)
+    at = __mika_buffer_base(data,capacity)
+    count = native_service(op,handle,at,capacity,0)
+    if count >= 0 && trim { _truncated = native_service(754,data.handle,count,0,0) }
+    return count
+}
+
+class TlsConfig {
+    handle: int
+
+    static TlsConfig client() {
+        return TlsConfig { handle: native_service(600,1,0,0,0) }
+    }
+    static TlsConfig privateClient() {
+        return TlsConfig { handle: native_service(600,0,0,0,0) }
+    }
+    static TlsConfig server(certificate: Buffer, privateKey: Buffer) {
+        return TlsConfig { handle: __mika_tls_config_server(602,certificate,privateKey) }
+    }
+    static TlsConfig serverChain(chain: Buffer, privateKey: Buffer) {
+        return TlsConfig { handle: __mika_tls_config_server(619,chain,privateKey) }
+    }
+    int status() { return __mika_tls_check(self.handle,0) }
+    bool valid() { return __mika_tls_check(self.handle,0) == 0 }
+    int addRoot(certificate: Buffer) {
+        status_code = __mika_tls_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return tls_add_root_buffer(self.handle,certificate)
+    }
+    int alpn(protocol: &str) {
+        status_code = __mika_tls_check(self.handle,0)
+        if status_code < 0 { return status_code }
+        size = protocol.byte_len()
+        if size > 255 { return -3 }
+        if size == 0 { return native_service(603,self.handle,0,0,0) }
+        data = Buffer::alloc(size + 1)
+        at = __mika_buffer_base(data,size+1)
+        native_byte_set(at,size)
+        for i in 0..size { native_byte_set(at + i + 1,protocol.byte_at(i)) }
+        result = native_service(603,self.handle,at,size+1,0)
+        _released = native_service(753,data.handle,0,0,0)
+        return result
+    }
+    int alpnList(wire: Buffer) {
+        status_code = __mika_tls_check(self.handle,0)
+        if status_code < 0 { return status_code }
+        size = __mika_buffer_size(wire)
+        at = __mika_buffer_base(wire,size)
+        return native_service(603,self.handle,at,size,0)
+    }
+    TlsStream connect(address: &str, verifiedName: &str, timeout_ms: int) {
+        current = self.handle
+        status_code = __mika_tls_check(current,1)
+        if status_code < 0 { return TlsStream { handle: status_code } }
+        if address.byte_len() > 1024 || verifiedName.byte_len() > 1024 {
+            return TlsStream { handle: -3 }
+        }
+        return TlsStream { handle: tls_connect_to(current,address,verifiedName,timeout_ms) }
+    }
+    TlsListener listen(address: &str) {
+        current = self.handle
+        status_code = __mika_tls_check(current,2)
+        if status_code < 0 { return TlsListener { handle: status_code } }
+        size = address.byte_len()
+        if size <= 0 || size > 1024 { return TlsListener { handle: -3 } }
+        data = Buffer::from(address)
+        at = __mika_buffer_base(data,size)
+        result = native_service(605,current,at,size,0)
+        _released = native_service(753,data.handle,0,0,0)
+        return TlsListener { handle: result }
+    }
+    int close() {
+        status_code = __mika_tls_check(self.handle,0)
+        if status_code < 0 { return status_code }
+        return native_service(610,self.handle,0,0,0)
+    }
+}
+
+class TlsListener {
+    handle: int
+
+    int status() { return __mika_tls_check(self.handle,3) }
+    bool valid() { return __mika_tls_check(self.handle,3) == 0 }
+    int localAddress(output: Buffer) {
+        return __mika_tls_output(self.handle,3,611,output,true)
+    }
+    TlsStream accept(timeout_ms: int) {
+        current = self.handle
+        status_code = __mika_tls_check(current,3)
+        if status_code < 0 { return TlsStream { handle: status_code } }
+        return TlsStream { handle: native_service(606,current,timeout_ms,0,0) }
+    }
+    int close() {
+        status_code = __mika_tls_check(self.handle,3)
+        if status_code < 0 { return status_code }
+        return native_service(610,self.handle,0,0,0)
+    }
+}
+
+class TlsStream {
+    handle: int
+
+    int status() { return __mika_tls_check(self.handle,4) }
+    bool valid() { return __mika_tls_check(self.handle,4) == 0 }
+    int receive(data: Buffer) { return __mika_tls_output(self.handle,4,607,data,true) }
+    int readInto(data: Buffer) { return __mika_tls_output(self.handle,4,607,data,false) }
+    int write(data: Buffer) {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return tls_write_from(self.handle,data)
+    }
+    int writeAll(data: Buffer) {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        size = __mika_buffer_size(data)
+        at = __mika_buffer_base(data,size)
+        mut sent = 0
+        while sent < size {
+            count = native_service(608,self.handle,at+sent,size-sent,0)
+            if count < 0 { return count }
+            if count == 0 { return -9 }
+            sent += count
+        }
+        return sent
+    }
+    int readTimeout(milliseconds: int) {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(613,self.handle,milliseconds,0,0)
+    }
+    int writeTimeout(milliseconds: int) {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(614,self.handle,milliseconds,0,0)
+    }
+    int localAddress(data: Buffer) { return __mika_tls_output(self.handle,4,611,data,true) }
+    int peerAddress(data: Buffer) { return __mika_tls_output(self.handle,4,612,data,true) }
+    int alpn(data: Buffer) { return __mika_tls_output(self.handle,4,615,data,true) }
+    int version() {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(616,self.handle,0,0,0)
+    }
+    int cipher() {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(617,self.handle,0,0,0)
+    }
+    int flush() {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(618,self.handle,0,0,0)
+    }
+    int shutdown() {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(609,self.handle,0,0,0)
+    }
+    int close() {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        return native_service(610,self.handle,0,0,0)
+    }
+}

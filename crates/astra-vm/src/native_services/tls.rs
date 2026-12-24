@@ -588,6 +588,18 @@ impl TlsState {
                     .unwrap_or(TLS_ERROR),
                 _ => BAD_HANDLE,
             },
+            620 => {
+                if [b, c, d] != [0; 3] {
+                    return Ok(INVALID);
+                }
+                match self.table.get(&a) {
+                    Some(Handle::Client(_)) => 1,
+                    Some(Handle::Server(_)) => 2,
+                    Some(Handle::Listener(_, _)) => 3,
+                    Some(Handle::Stream(_)) => 4,
+                    None => BAD_HANDLE,
+                }
+            }
             _ => return Err(format!("unknown TLS operation {op}")),
         };
         Ok(result)
@@ -686,10 +698,14 @@ mod tests {
     fn exchange(bind: &str, name: &str, chain: bool) {
         let mut server = Harness::new();
         let config = server.server(CERT, chain);
+        assert_eq!(server.op(620, config, 0, 0, 0), 2);
         server.alpn(config);
         let (listener, address) = server.listen(config, bind);
+        assert_eq!(server.op(620, listener, 0, 0, 0), 3);
         assert_eq!(server.op(606, listener, 20, 0, 0), TIMEOUT);
         assert_eq!(server.op(610, config, 0, 0, 0), 0);
+        assert_eq!(server.op(620, config, 0, 0, 0), BAD_HANDLE);
+        assert_eq!(server.op(620, listener, 0, 0, 0), 3);
         let worker = thread::spawn(move || {
             let mut server = server;
             let s = server.op(606, listener, 5000, 0, 0);
@@ -706,9 +722,11 @@ mod tests {
         });
         let mut client = Harness::new();
         let config = client.client(false, true);
+        assert_eq!(client.op(620, config, 0, 0, 0), 1);
         client.alpn(config);
         let h = client.connect(config, &address, name, 5000);
         assert!(h > 0, "connect {h}");
+        assert_eq!(client.op(620, h, 0, 0, 0), 4);
         client.inspect(h);
         assert_eq!(client.op(612, h, 0, 128, 0), address.len() as i64);
         assert_eq!(&client.bank[..address.len()], address.as_bytes());
@@ -724,6 +742,7 @@ mod tests {
         assert_eq!(client.op(608, h, 2048, 4, 0), DISCONNECTED);
         assert_eq!(client.op(610, h, 0, 0, 0), 0);
         assert_eq!(client.op(610, h, 0, 0, 0), BAD_HANDLE);
+        assert_eq!(client.op(620, h, 0, 0, 0), BAD_HANDLE);
         worker.join().unwrap();
     }
     #[test]

@@ -45,3 +45,200 @@ func int http_add_root_buffer(handle: int, data: Buffer) {
     data_at = __mika_buffer_base(data,data_n)
     return native_service(660,handle,data_at,data_n,0)
 }
+
+// Object facade; copies alias the same service handle.
+func int __mika_http_check(handle: int, kind: int) {
+    if handle < 0 { return handle }
+    if handle == 0 { return -2 }
+    actual = native_service(663,handle,0,0,0)
+    if actual < 0 { return actual }
+    if actual != kind { return -2 }
+    return 0
+}
+
+func int __mika_http_request(method: &str, url: &str) {
+    mn = method.byte_len()
+    un = url.byte_len()
+    if mn <= 0 || mn > 32 || un <= 0 || un > 4096 { return -3 }
+    return http_request_url(method,url)
+}
+
+func int __mika_http_output(handle: int, op: int, data: Buffer, trim: bool) {
+    status_code = __mika_http_check(handle,2)
+    if status_code < 0 { return status_code }
+    capacity = __mika_buffer_size(data)
+    at = __mika_buffer_base(data,capacity)
+    count = native_service(op,handle,at,capacity,0)
+    if count >= 0 && trim {
+        _truncated = native_service(754,data.handle,count,0,0)
+    }
+    return count
+}
+
+func int __mika_http_lower(byte: int) {
+    if byte >= 65 && byte <= 90 { return byte + 32 }
+    return byte
+}
+
+// Read a selected duplicate header without exposing the serialized record
+// layout to callers. -15 is the facade's missing-header status.
+func int __mika_http_header_at(handle: int, name: &str, occurrence: int, output: Buffer) {
+    status_code = __mika_http_check(handle,2)
+    if status_code < 0 { return status_code }
+    name_n = name.byte_len()
+    if occurrence < 0 || name_n <= 0 || name_n > 256 { return -3 }
+    temp = Buffer::alloc(65536)
+    start = __mika_buffer_base(temp,65536)
+    written = native_service(657,handle,start,65536,0)
+    mut result = -15
+    if written < 0 {
+        result = written
+    } else {
+        mut cursor = 0
+        mut hits = 0
+        while cursor < written {
+            if cursor + 6 > written { result = -13; break }
+            pos = start + cursor
+            nn = native_byte_get(pos) + native_byte_get(pos+1)*256
+            vn = native_byte_get(pos+2) + native_byte_get(pos+3)*256 + native_byte_get(pos+4)*65536 + native_byte_get(pos+5)*16777216
+            if cursor + 6 + nn + vn > written { result = -13; break }
+            if nn == name_n {
+                mut same = true
+                for i in 0..nn {
+                    if __mika_http_lower(native_byte_get(pos+6+i)) != __mika_http_lower(name.byte_at(i)) { same = false }
+                }
+                if same {
+                    if hits == occurrence {
+                        capacity = __mika_buffer_size(output)
+                        if capacity < vn {
+                            result = -6
+                        } else {
+                            dst = __mika_buffer_base(output,capacity)
+                            native_move(dst,pos+6+nn,vn)
+                            _truncated = native_service(754,output.handle,vn,0,0)
+                            result = vn
+                        }
+                        break
+                    }
+                    hits += 1
+                }
+            }
+            cursor += 6 + nn + vn
+        }
+    }
+    _released = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+class HttpRequest {
+    handle: int
+
+    static HttpRequest create(method: &str, url: &str) {
+        return HttpRequest { handle: __mika_http_request(method,url) }
+    }
+    static HttpRequest get(url: &str) {
+        return HttpRequest { handle: __mika_http_request("GET",url) }
+    }
+    static HttpRequest post(url: &str) {
+        return HttpRequest { handle: __mika_http_request("POST",url) }
+    }
+    int status() { return __mika_http_check(self.handle,1) }
+    bool valid() { return __mika_http_check(self.handle,1) == 0 }
+    int header(name: &str, value: &str) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        if name.byte_len() <= 0 || name.byte_len() > 256 || value.byte_len() > 8192 { return -3 }
+        return http_header_text(self.handle,name,value)
+    }
+    int headerBytes(name: &str, value: Buffer) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        n_n = name.byte_len()
+        v_n = __mika_buffer_size(value)
+        if n_n <= 0 || n_n > 256 || v_n > 8192 { return -3 }
+        n = Buffer::from(name)
+        n_at = __mika_buffer_base(n,n_n)
+        v_at = __mika_buffer_base(value,v_n)
+        desc = __mika_buffer_words([v_at,v_n])
+        desc_at = __mika_buffer_base(desc,16)
+        result = native_service(651,self.handle,n_at,n_n,desc_at)
+        _released_desc = native_service(753,desc.handle,0,0,0)
+        _released_n = native_service(753,n.handle,0,0,0)
+        return result
+    }
+    int body(data: Buffer) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return http_set_body_buffer(self.handle,data)
+    }
+    int bodyText(text: &str) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        if text.byte_len() > 524288 { return -6 }
+        data = Buffer::from(text)
+        result = http_set_body_buffer(self.handle,data)
+        _released = native_service(753,data.handle,0,0,0)
+        return result
+    }
+    int timeout(milliseconds: int) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return native_service(653,self.handle,milliseconds,0,0)
+    }
+    int redirects(limit: int) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return native_service(654,self.handle,limit,0,0)
+    }
+    int addRoot(certificate: Buffer) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return http_add_root_buffer(self.handle,certificate)
+    }
+    HttpResponse send() {
+        current = self.handle
+        status_code = __mika_http_check(current,1)
+        if status_code < 0 { return HttpResponse { handle: status_code } }
+        return HttpResponse { handle: native_service(655,current,0,0,0) }
+    }
+    int close() {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return native_service(659,self.handle,0,0,0)
+    }
+}
+
+class HttpResponse {
+    handle: int
+
+    bool valid() { return __mika_http_check(self.handle,2) == 0 }
+    int status() {
+        status_code = __mika_http_check(self.handle,2)
+        if status_code < 0 { return status_code }
+        return native_service(656,self.handle,0,0,0)
+    }
+    bool ok() {
+        status_code = __mika_http_check(self.handle,2)
+        if status_code < 0 { return false }
+        code = native_service(656,self.handle,0,0,0)
+        return code >= 200 && code < 300
+    }
+    int bodyLength() {
+        status_code = __mika_http_check(self.handle,2)
+        if status_code < 0 { return status_code }
+        return native_service(662,self.handle,0,0,0)
+    }
+    int receive(data: Buffer) { return __mika_http_output(self.handle,658,data,true) }
+    int readInto(data: Buffer) { return __mika_http_output(self.handle,658,data,false) }
+    int finalUrl(data: Buffer) { return __mika_http_output(self.handle,661,data,true) }
+    int headers(data: Buffer) { return __mika_http_output(self.handle,657,data,true) }
+    int header(name: &str, data: Buffer) { return __mika_http_header_at(self.handle,name,0,data) }
+    int headerAt(name: &str, occurrence: int, data: Buffer) {
+        return __mika_http_header_at(self.handle,name,occurrence,data)
+    }
+    int close() {
+        status_code = __mika_http_check(self.handle,2)
+        if status_code < 0 { return status_code }
+        return native_service(659,self.handle,0,0,0)
+    }
+}

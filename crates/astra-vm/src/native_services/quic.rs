@@ -240,6 +240,21 @@ impl QuicState {
         bank: &mut [u8],
     ) -> ServiceResult<i64> {
         let [a, b, c, d] = args;
+        // A read-only resource probe must not create a runtime or perform I/O.
+        if op == 423 {
+            if [b, c, d] != [0; 3] {
+                return Err("QUIC reserved operation arguments must be zero".into());
+            }
+            return Ok(if self.endpoints.contains_key(&a) {
+                1
+            } else if self.connections.contains_key(&a) {
+                2
+            } else if self.streams.contains_key(&a) {
+                3
+            } else {
+                -2
+            });
+        }
         if !matches!(op, 400..=407 | 410..=422) {
             return Err(format!("QUIC unknown operation {op}"));
         }
