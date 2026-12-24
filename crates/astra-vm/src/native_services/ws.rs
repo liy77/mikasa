@@ -410,6 +410,11 @@ pub(crate) struct WsState {
     handles: BTreeMap<i64, Handle>,
     next: i64,
 }
+impl WsState {
+    pub(crate) fn contains(&self, handle: i64) -> bool {
+        self.handles.contains_key(&handle)
+    }
+}
 fn server_config(chain: &[u8], private: &[u8]) -> Result<Arc<ServerConfig>, i64> {
     if private.is_empty() || private.len() > MAX_CERT {
         return Err(INVALID);

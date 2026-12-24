@@ -123,6 +123,11 @@ fn build(module: &str) -> Library {
         _ => module,
     };
     let extras: &[(&str, Option<&[&str]>, &str)] = match module {
+        "native_ws" => &[(
+            "native_easy_events.mika",
+            Some(&["EventEmitter", "EventSubscription", "Event"]),
+            "Managed native event classes",
+        )],
         "fs" => &[
             ("fs_portable.rs", None, "Rust bounded filesystem API"),
             (

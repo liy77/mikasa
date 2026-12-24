@@ -92,6 +92,7 @@ These are shared service APIs, not a claim of complete Rust language/trait or ar
 
 - [@buffer](native_services_buffer.md): managed Buffer class and object-based interfaces.
 - [@ws](native_services_ws.md): real WebSocket and WSS.
+- [@events](native-events.md): local emitters, subscriptions and instance-specific event queues.
 - [@pubsub](native_services_pubsub.md): local TCP prefix publication/subscription.
 - [@math](native-math.md): f32/f64 calculations, statistics, matrices and FFT.
 - [@zlib_fast](native_services_zlib_fast.md) and [@zip](native_services_zip.md): measured compression and ZIP archives.

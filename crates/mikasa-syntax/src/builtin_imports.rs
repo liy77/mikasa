@@ -20,6 +20,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("data", "native_data"),
     ("system", "native_system"),
     ("pubsub", "native_pubsub"),
+    ("events", "native_events"),
     ("zip", "native_zip"),
     ("zlib_fast", "native_zlib_fast"),
     ("math", "native_math"),
@@ -172,6 +173,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_io"
             | "native_mqtt"
             | "native_pubsub"
+            | "native_events"
             | "native_quic"
             | "native_tls"
             | "native_http"

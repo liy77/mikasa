@@ -434,3 +434,18 @@ fn archive_and_codec_objects_keep_independent_state() {
         );
     }
 }
+
+#[test]
+fn event_emitters_fan_out_and_keep_independent_subscriptions() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/event_objects.mika");
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 1100);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(24),
+            "{mode:?}"
+        );
+    }
+}

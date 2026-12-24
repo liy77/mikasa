@@ -88,7 +88,7 @@ fn broker(
                 let op = word(&mut from_guest)?;
                 // Dispatch is closed by the host's ServiceState as well. The
                 // reserved ranges alone do not grant unknown operations.
-                if !(100..900).contains(&op) {
+                if !(100..920).contains(&op) {
                     return Err(format!("unknown native service opcode {op}"));
                 }
                 let mut args = [0; 4];

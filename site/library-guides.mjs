@@ -29,6 +29,7 @@ export const nativeLibraryGuides=[
  native('mqtt','native_services_mqtt.md','MQTT (@mqtt)','MQTT (@mqtt)','network','native_mqtt'),
  native('ws','native_services_ws.md','WebSocket / WSS (@ws)','WebSocket / WSS (@ws)','network','native_ws'),
  native('pubsub','native_services_pubsub.md','Topic publish/subscribe (@pubsub)','Publicação e assinatura de tópicos (@pubsub)','network','native_pubsub'),
+ native('native-events','native-events.md','Event emitters (@events)','Emissores e assinaturas de eventos (@events)','language','native_events'),
  native('tcp','native_services_tcp.md','TCP sockets (@tcp)','Sockets TCP (@tcp)','network','tcp'),
  native('udp','native_services_udp.md','UDP sockets (@udp)','Sockets UDP (@udp)','network','udp'),
  native('tls','native_services_tls.md','TLS (@tls)','TLS (@tls)','network','native_tls'),

@@ -8,6 +8,56 @@
 
 A mesma API está disponível na VM, VM com ownership, JIT quando habilitado e AOT x86-64 com broker. O AOT executa código de máquina PE/ELF; o broker possui os sockets e TLS. Não é suporte ao AOT freestanding. É uma capacidade de rede host irrestrita, portanto execute somente programas confiáveis. O modo guardado não permite esta API.
 
+## Eventos de conexões e mensagens
+
+`WebSocketServer.on("connection")` assina handshakes bem-sucedidos. Dirija o I/O com `poll(timeout_ms)` (equivalente a `accept`); cada conexão aceita é independente. `WebSocket::fromEvent(event)` recupera a conexão existente (alias, não uma nova conexão).
+
+```mika
+import { WebSocketServer, WebSocket, EventSubscription, Event } from @ws
+import { Buffer } from @buffer
+
+func main() {
+    server = WebSocketServer::listen("127.0.0.1:8080")
+    connections = server.on("connection")
+    peer = server.poll(10000)
+    buffer = Buffer::alloc(0)
+    connection = connections.receiveInto(buffer)
+    if connection.status >= 0 {
+        socket = WebSocket::fromEvent(connection)
+        messages = socket.on("message")
+        frame = Buffer::alloc(4096)
+        polled = socket.poll(frame,10000)
+        data = Buffer::alloc(4096)
+        received = messages.receiveInto(data)
+        if polled.status >= 0 && received.status >= 0 && received.code == 1 {
+            println(data.toString())
+        }
+        messages.close()
+        frame.free()
+        data.free()
+    }
+    peer.dispose()
+    connections.close()
+    server.close()
+    buffer.free()
+}
+```
+
+As duas classes oferecem `events()` (EventEmitter local à instância), `on(name)`, `once(name)`, `off(subscription)`. `WebSocket.poll(Buffer,timeout_ms)` lê um frame com timeout, assim como `receive`, e publica eventos nas assinaturas. Não existe thread oculta executando código do usuário. O programa dirige o I/O; use timeout finito. Accept/receive continuam retornando os resultados originais.
+
+| Nome | Payload | Origem / código |
+|---|---|---|
+| connection | vazio | handle da conexão aceita / 0 |
+| message | texto ou binário | conexão / 1 texto, 2 binário |
+| text, binary | bytes do frame | conexão / 0 |
+| ping, pong | bytes do frame | conexão / 0 |
+| close | motivo de fechamento recebido | conexão / código WebSocket |
+| dispose | vazio | listener/socket descartado / 0 |
+| error | vazio | listener/socket / erro negativo de I/O (exceto timeout/capacidade) |
+
+O curinga recebe tanto "message" quanto o evento específico "text"/"binary". `send` transmite frames; `socket.events().emitText(...)` notifica apenas o aplicativo local. O emissor se desvincula quando o recurso real é descartado; assinaturas pendentes podem ser consumidas e fechadas depois, e o emissor é liberado ao fechar a última. Apenas o frame close não descarta o socket. Saiba mais sobre filas e limites em [Eventos](native-events.md).
+
+
 ## API recomendada: classes WebSocketServer e WebSocket
 
 `WebSocketServer` representa **um listener independente**; `WebSocket` representa **uma conexão** aceita ou iniciada por um cliente. Não existe servidor global. Use quantos objetos forem necessários dentro do limite de 64 handles de listener/conexão por execução. Portas `:0` são escolhidas pelo SO; `address()` devolve a porta real. O objeto retorna erros negativos em `status()`, sem que seja necessário conhecer offsets do banco ou handles do SO.

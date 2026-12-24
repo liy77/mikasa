@@ -158,6 +158,24 @@ func str __mika_ws_text_property(op: int, handle: int, capacity: int) {
 class WebSocketServer {
     handle: int
 
+    EventEmitter events() {
+        if self.handle <= 0 { return EventEmitter { handle: __mika_ws_invalid(self.handle) } }
+        return EventEmitter { handle: native_service(909,self.handle,0,0,0) }
+    }
+    EventSubscription on(name: &str) {
+        bus = self.events()
+        return bus.on(name)
+    }
+    EventSubscription once(name: &str) {
+        bus = self.events()
+        return bus.once(name)
+    }
+    int off(subscription: EventSubscription) {
+        bus = self.events()
+        return bus.off(subscription)
+    }
+    WebSocket poll(timeout_ms: int) { return self.accept(timeout_ms) }
+
     static WebSocketServer listen(address: &str) {
         return WebSocketServer { handle: ws_listen_on(address) }
     }
@@ -196,6 +214,34 @@ class WebSocketServer {
 
 class WebSocket {
     handle: int
+
+    static WebSocket fromEvent(event: Event) {
+        if event.status < 0 || event.source <= 0 { return WebSocket { handle: -2 } }
+        state = native_service(777,event.source,0,0,0)
+        if state < 0 { return WebSocket { handle: state } }
+        return WebSocket { handle: event.source }
+    }
+    EventEmitter events() {
+        if self.handle <= 0 { return EventEmitter { handle: __mika_ws_invalid(self.handle) } }
+        return EventEmitter { handle: native_service(909,self.handle,0,0,0) }
+    }
+    EventSubscription on(name: &str) {
+        bus = self.events()
+        return bus.on(name)
+    }
+    EventSubscription once(name: &str) {
+        bus = self.events()
+        return bus.once(name)
+    }
+    int off(subscription: EventSubscription) {
+        bus = self.events()
+        return bus.off(subscription)
+    }
+    WsMessage poll(data: Buffer, timeout_ms: int) {
+        result = self.readTimeout(timeout_ms)
+        if result < 0 { return WsMessage { status: result, kind: 0, close_code: 0 } }
+        return self.receive(data)
+    }
 
     static WebSocket connect(url: &str, timeout_ms: int) {
         return WebSocket { handle: ws_open(url,timeout_ms) }

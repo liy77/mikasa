@@ -1,0 +1,12 @@
+// Checked native event bus. See the managed @events classes.
+func int event_create() { return native_service(900,0,0,0,0) }
+func int event_subscribe(emitter: int, name_offset: int, name_length: int, once: int) { return native_service(901,emitter,name_offset,name_length,once) }
+func int event_emit(emitter: int, name_offset: int, name_length: int, descriptor: int) { return native_service(902,emitter,name_offset,name_length,descriptor) }
+func int event_receive(subscription: int, payload_offset: int, capacity: int, descriptor: int) { return native_service(903,subscription,payload_offset,capacity,descriptor) }
+func int event_pending(subscription: int) { return native_service(904,subscription,0,0,0) }
+func int event_off(emitter: int, subscription: int) { return native_service(905,emitter,subscription,0,0) }
+func int event_unsubscribe(subscription: int) { return native_service(906,subscription,0,0,0) }
+func int event_close(emitter: int) { return native_service(907,emitter,0,0,0) }
+func int event_status(handle: int, kind: int) { return native_service(908,handle,kind,0,0) }
+func int event_pending_length(subscription: int) { return native_service(910,subscription,0,0,0) }
+func int event_dropped(subscription: int) { return native_service(911,subscription,0,0,0) }

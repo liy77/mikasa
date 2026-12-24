@@ -242,16 +242,29 @@ func main() {
     socket = WebSocket::connect("ws://ADDRESS/native",5000)
     println(socket.valid() && socket.status() == 0 && socket.path() == "/native")
     println(socket.timeout(5000) == 0 && socket.peerAddress().byte_len() > 0 && socket.address().byte_len() > 0)
+    incoming_ping = socket.on("ping")
+    incoming_pong = socket.on("pong")
+    closing = socket.once("close")
     sent = socket.send("hello")
     buffer = Buffer::alloc(32)
     message = socket.receive(buffer)
     println(sent == 5 && message.status == 3 && message.kind == 2 && buffer.get(0) == 0 && buffer.get(1) == 255 && buffer.get(2) == 128)
+    ping_frame = socket.receive(buffer)
+    signal = Buffer::alloc(8)
+    ping_event = incoming_ping.receiveInto(signal)
+    println(ping_frame.kind == 3 && ping_event.status == 1 && signal.get(0) == 5 && socket.flush() == 0)
     ping = socket.pingEmpty()
     pong = socket.receive(buffer)
     println(ping == 0 && pong.status == 0 && pong.kind == 4)
+    pong_event = incoming_pong.receiveInto(signal)
+    println(pong_event.status == 0 && incoming_pong.pending() == 0)
     shut = socket.close(1000,"")
     closed = socket.receive(buffer)
     println(shut == 0 && closed.status == 0 && closed.kind == 5 && closed.close_code == 1000)
+    close_event = closing.receiveInto(signal)
+    println(close_event.status == 0 && close_event.code == 1000 && closing.pending() == 0)
+    println(incoming_ping.close() == 0 && incoming_pong.close() == 0 && closing.close() == 0)
+    signal.free()
     buffer.free()
     println(socket.dispose() == 0 && !socket.valid() && socket.status() == -2)
 }
@@ -267,6 +280,8 @@ fn websocket_object_client_all_backends() {
             let mut ws = tungstenite::accept(incoming(&listener)).unwrap();
             assert_eq!(ws.read().unwrap(), Message::Text("hello".into()));
             ws.send(Message::Binary(vec![0, 255, 128].into())).unwrap();
+            ws.send(Message::Ping(vec![5].into())).unwrap();
+            assert_eq!(ws.read().unwrap(), Message::Pong(vec![5].into()));
             assert_eq!(ws.read().unwrap(), Message::Ping(Vec::new().into()));
             ws.flush().unwrap();
             assert!(matches!(
@@ -280,7 +295,7 @@ fn websocket_object_client_all_backends() {
         });
         let p = Project::new();
         let out = p.run(&mode, &OOP_CLIENT.replace("ADDRESS", &address));
-        assert_output(&mode, out, "true\ntrue\ntrue\ntrue\ntrue\ntrue\n");
+        assert_output(&mode, out, &"true\n".repeat(10));
         worker.join().unwrap();
     }
 }
@@ -368,7 +383,7 @@ fn websocket_objects_multiple_listeners_and_peers_all_backends() {
         assert_eq!(third.read().unwrap(), Message::Text("three".into()));
         assert_eq!(right.read().unwrap(), Message::Text("still-live".into()));
 
-        for _ in 0..13 {
+        for _ in 0..22 {
             assert_eq!(next(), "true", "{mode:?}");
         }
         let deadline = Instant::now() + Duration::from_secs(15);

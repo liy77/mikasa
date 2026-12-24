@@ -5,6 +5,7 @@
 mod buffer;
 mod compression;
 mod data;
+mod events;
 mod formats;
 mod io;
 mod math;
@@ -24,6 +25,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 pub(crate) struct ServiceState {
     buffers: buffer::Buffers,
     formats: formats::FormatsState,
+    events: events::Events,
     net: net::NetState,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
@@ -53,12 +55,24 @@ impl ServiceState {
             600..=699 => self.tls.invoke(op, args, bank),
             700..=749 => self.system.invoke(op, args, bank),
             750..=759 => self.buffers.invoke(op, args, bank),
-            760..=779 => self.ws.invoke(op, args, bank),
+            760..=779 => {
+                let result = self.ws.invoke(op, args, bank)?;
+                self.events.ws_result(op, args, result, bank);
+                Ok(result)
+            }
             780..=799 => self.pubsub.invoke(op, args, bank),
             800..=805 => zip::invoke(op, args, bank),
             810..=821 => compression::invoke(op, args, bank),
             850..=879 => math::invoke(op, args, bank),
             880..=899 => self.formats.invoke(op, args, bank),
+            909 => {
+                if self.ws.contains(args[0]) {
+                    Ok(self.events.attach_ws(args[0]))
+                } else {
+                    Ok(-2)
+                }
+            }
+            900..=919 => self.events.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

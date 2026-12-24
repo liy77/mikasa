@@ -1,0 +1,98 @@
+// Independent local event emitters with bounded, typed FIFO subscriptions.
+struct Event { status: int, source: int, code: int, name_length: int }
+
+func int __mika_event_status(handle: int, kind: int) {
+    if handle < 0 { return handle }
+    return native_service(908,handle,kind,0,0)
+}
+
+func int __mika_event_subscribe(handle: int, name: &str, once: int) {
+    status_code = __mika_event_status(handle,1)
+    if status_code < 0 { return status_code }
+    n = name.byte_len()
+    if n == 0 || n > 128 { return -3 }
+    value = Buffer::from(name)
+    at = __mika_buffer_base(value,n)
+    result = native_service(901,handle,at,n,once)
+    value.free()
+    return result
+}
+
+class EventEmitter {
+    handle: int
+    static EventEmitter create() { return EventEmitter { handle: native_service(900,0,0,0,0) } }
+    static EventEmitter new() { return EventEmitter { handle: native_service(900,0,0,0,0) } }
+    int status() { return __mika_event_status(self.handle,1) }
+    bool valid() { return __mika_event_status(self.handle,1) == 0 }
+    EventSubscription on(name: &str) {
+        return EventSubscription { handle: __mika_event_subscribe(self.handle,name,0) }
+    }
+    EventSubscription once(name: &str) {
+        return EventSubscription { handle: __mika_event_subscribe(self.handle,name,1) }
+    }
+    int emit(name: &str, payload: Buffer) {
+        status_code = __mika_event_status(self.handle,1)
+        if status_code < 0 { return status_code }
+        n = name.byte_len()
+        if n == 0 || n > 128 { return -3 }
+        value = Buffer::from(name)
+        size = __mika_buffer_size(payload)
+        desc = __mika_buffer_words([__mika_buffer_base(payload,size),size])
+        result = native_service(902,self.handle,__mika_buffer_base(value,n),n,__mika_buffer_base(desc,16))
+        desc.free()
+        value.free()
+        return result
+    }
+    int emitText(name: &str, payload: &str) {
+        data = Buffer::from(payload)
+        result = self.emit(name,data)
+        data.free()
+        return result
+    }
+    int emitEmpty(name: &str) {
+        data = Buffer::alloc(0)
+        result = self.emit(name,data)
+        data.free()
+        return result
+    }
+    int off(subscription: EventSubscription) {
+        return native_service(905,self.handle,subscription.handle,0,0)
+    }
+    int close() { return native_service(907,self.handle,0,0,0) }
+}
+
+class EventSubscription {
+    handle: int
+    int status() { return __mika_event_status(self.handle,2) }
+    bool valid() { return __mika_event_status(self.handle,2) == 0 }
+    int pending() { return native_service(904,self.handle,0,0,0) }
+    int pendingLength() { return native_service(910,self.handle,0,0,0) }
+    int dropped() { return native_service(911,self.handle,0,0,0) }
+    Event receive(data: Buffer, name: Buffer) {
+        status_code = __mika_event_status(self.handle,2)
+        if status_code < 0 { return Event { status: status_code, source: 0, code: 0, name_length: 0 } }
+        name_n = __mika_buffer_size(name)
+        data_n = __mika_buffer_size(data)
+        desc = __mika_buffer_words([__mika_buffer_base(name,name_n),name_n,0,0,0])
+        result = native_service(903,self.handle,__mika_buffer_base(data,data_n),data_n,__mika_buffer_base(desc,40))
+        mut source = 0
+        mut code = 0
+        mut name_length = 0
+        if result >= 0 {
+            name_length = desc.readInt64LE(16)
+            source = desc.readInt64LE(24)
+            code = desc.readInt64LE(32)
+            data.truncate(result)
+            name.truncate(name_length)
+        }
+        desc.free()
+        return Event { status: result, source: source, code: code, name_length: name_length }
+    }
+    Event receiveInto(data: Buffer) {
+        name = Buffer::alloc(128)
+        event = self.receive(data,name)
+        name.free()
+        return event
+    }
+    int close() { return native_service(906,self.handle,0,0,0) }
+}

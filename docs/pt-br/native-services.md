@@ -92,6 +92,7 @@ São APIs de serviços compartilhados, não uma declaração de paridade complet
 
 - [@buffer](native_services_buffer.md): classe Buffer gerenciada e interfaces por objeto.
 - [@ws](native_services_ws.md): WebSocket e WSS real.
+- [@events](native-events.md): emissores locais, assinaturas e filas de eventos por instância.
 - [@pubsub](native_services_pubsub.md): publicação e assinatura TCP local por prefixos.
 - [@math](native-math.md): cálculos f32/f64, estatística, matrizes e FFT.
 - [@zlib_fast](native_services_zlib_fast.md) e [@zip](native_services_zip.md): compressão medida e arquivos ZIP.

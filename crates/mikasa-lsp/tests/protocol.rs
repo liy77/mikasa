@@ -776,3 +776,44 @@ fn managed_service_classes_share_source_backed_completion_metadata() {
         "{value}"
     );
 }
+
+#[test]
+fn event_and_websocket_classes_expose_source_backed_methods() {
+    let source = concat!(
+        "import { EventEmitter } from @events\n",
+        "import { WebSocketServer } from @ws\n",
+        "func main() {\n",
+        "    bus = EventEmitter::new()\n",
+        "    sub = bus.once(\"hello\")\n",
+        "    server = WebSocketServer::listen(\"127.0.0.1:0\")\n",
+        "    peers = server.on(\"connection\")\n",
+        "    bus.emitText(\"hello\",\"world\")\n",
+        "    sub.pending()\n",
+        "    peers.receiveInto(data)\n",
+        "    server.poll(1000)\n",
+        "}\n",
+    );
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    let _ = lsp.diagnostics(1);
+    for (line, fragment, method) in [
+        (3, "EventEmitter::", "new"),
+        (7, "bus.", "emitText"),
+        (8, "sub.", "receiveInto"),
+        (9, "peers.", "pending"),
+        (10, "server.", "poll"),
+    ] {
+        let position = source.lines().nth(line).unwrap().find(fragment).unwrap() + fragment.len();
+        let result = lsp.request(
+            "textDocument/completion",
+            json!({"textDocument":{"uri":URI},"position":{"line":line,"character":position}}),
+        );
+        let labels: Vec<_> = result
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
+        assert!(labels.contains(&method), "{fragment}: {labels:?}");
+    }
+}

@@ -1,0 +1,82 @@
+# Eventos (@events)
+
+[English](../en/native-events.md)
+
+Emissores independentes e filas tipadas de assinaturas, disponíveis na VM Astra, VM com ownership, JIT e AOT PE/ELF com serviços. A fila é local ao processo, não um broker distribuído. Para tópicos pela rede, use [MQTT](native_services_mqtt.md) ou [PubSub](native_services_pubsub.md).
+
+## Assinar, emitir e receber
+
+```mika
+import { EventEmitter, EventSubscription, Event } from @events
+import { Buffer } from @buffer
+
+func main() {
+    bus = EventEmitter::new()
+    messages = bus.on("message")
+    first = bus.once("message")
+
+    println(bus.emitText("message","hello"))
+    payload = Buffer::alloc(64)
+    event = messages.receiveInto(payload)
+    if event.status >= 0 {
+        println(payload.toString())
+    }
+    println(bus.off(messages))
+    println(first.close())
+    println(bus.close())
+    payload.free()
+}
+```
+
+Cada emissor possui assinaturas distintas. Cada assinatura correspondente recebe sua própria cópia FIFO dos bytes, mesmo se o Buffer original for editado ou liberado. `once` enfileira no máximo um evento e deixa de assinar; consuma o evento e feche a assinatura explicitamente. O nome exato ou `"*"` (curinga) seleciona eventos; "*" não pode ser emitido. Esta é uma API cooperativa de filas, não um agendador assíncrono de callbacks. Ainda não há armazenamento geral de closures/ponteiros de função no compilador nativo; chame seu handler após uma recepção bem-sucedida.
+
+## EventEmitter
+
+| Método | Significado |
+|---|---|
+| `EventEmitter::new()` / `create()` | Novo emissor independente |
+| `on(name: &str)` | Nova EventSubscription |
+| `once(name: &str)` | Assinatura de um único evento |
+| `emit(name: &str, payload: Buffer)` | Copia bytes para as assinaturas correspondentes; devolve quantidade de entregas |
+| `emitText(name: &str, payload: &str)` | Emite texto UTF-8 |
+| `emitEmpty(name: &str)` | Emite sem dados |
+| `off(subscription: EventSubscription)` | Remove assinatura pertencente a este emissor |
+| `valid()` / `status()` | Verifica o recurso e o resultado |
+| `close()` | Fecha emissor e suas assinaturas |
+
+## EventSubscription e Event
+
+| Método | Significado |
+|---|---|
+| `receive(data: Buffer, name: Buffer)` | Recebe dados e nome; reduz ambos somente no sucesso |
+| `receiveInto(data: Buffer)` | Recebe dados; útil em assinaturas de nome exato |
+| `pending()` | Quantidade de eventos pendentes |
+| `pendingLength()` | Tamanho do próximo dado; -4 se vazio |
+| `dropped()` | Contagem acumulada de notificações perdidas por capacidade nas observações de protocolo |
+| `valid()` / `status()` / `close()` | Ciclo de vida |
+
+`Event.status` é a quantidade de bytes recebidos, inclusive zero para sucesso sem dados. -4 indica fila vazia; -6 indica Buffer pequeno (o evento continua pendente), -2 handle inválido, -3 argumento inválido, -11 limite. `Event.source` é o handle do recurso de protocolo (0 para eventos locais); `code` é específico do protocolo e `name_length` é o tamanho do nome. Após receber, os Buffers têm tamanho exato: aloque nova capacidade para a próxima recepção. Atribuição cria um alias; libere explicitamente. Fechar um emissor não afeta outro.
+
+Limites: 128 emissores, 512 assinaturas, nomes UTF-8 até 128 bytes (não vazios, sem caracteres de controle), payload até 512 KiB sujeito à capacidade dos Buffers, 64 eventos por assinatura, 4096 no total, 8 MiB de bytes lógicos em fila. Emissão personalizada é atômica: se qualquer fila correspondente estiver cheia, ninguém recebe e retorna -11. Para uma operação de protocolo já realizada, o resultado original é preservado e notificações perdidas são contabilizadas.
+
+## Eventos reais do WebSocket
+
+Veja [WebSocket](native_services_ws.md) para `server.on("connection")`, `socket.on("message")`, `socket.on("close")` e polling. Cada servidor/conexão possui ouvintes independentes.
+
+## ABI de baixo nível
+
+| Função | Argumentos e resultado |
+|---|---|
+| `event_create()` | handle positivo ou erro |
+| `event_subscribe(emitter,name_offset,name_length,once)` | handle de assinatura; once 0/1 |
+| `event_emit(emitter,name_offset,name_length,descriptor)` | quantidade entregue; descritor de 16 bytes [offset payload, tamanho payload] |
+| `event_receive(subscription,payload_offset,capacity,descriptor)` | descritor de 40 bytes [offset nome, capacidade nome, tamanho real nome (saída), origem (saída), código (saída)]; tamanho payload ou erro |
+| `event_pending(subscription)` | tamanho da fila |
+| `event_off(emitter,subscription)` | 0 ou -2 |
+| `event_unsubscribe(subscription)` | 0 ou -2 |
+| `event_close(emitter)` | 0 ou -2 |
+| `event_status(handle,kind)` | kind 1 emissor, 2 assinatura; 0 se válido |
+| `event_pending_length(subscription)` | bytes do payload ou -4 |
+| `event_dropped(subscription)` | quantidade de notificações perdidas |
+
+Descritores contêm valores i64 little-endian; nome, payload e descritores não podem se sobrepor. Prefira as classes gerenciadas.

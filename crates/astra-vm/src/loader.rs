@@ -479,6 +479,15 @@ func str __mika_buffer_decode(start: int, size: int) {
 
 const EASY_SERVICES: &[(&str, SourceModule)] = &[
     (
+        "native_events",
+        SourceModule {
+            name: "easy_events",
+            label: "bundled std/native_easy_events.mika",
+            source: include_str!("../../../std/native_easy_events.mika"),
+            exports: &["EventEmitter", "EventSubscription", "Event"],
+        },
+    ),
+    (
         "native_formats",
         SourceModule {
             name: "easy_formats",
@@ -496,6 +505,9 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             exports: &[
                 "WebSocketServer",
                 "WebSocket",
+                "EventEmitter",
+                "EventSubscription",
+                "Event",
                 "ws_open",
                 "ws_listen_on",
                 "ws_open_ca",
@@ -805,6 +817,24 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
 ];
 
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_events",
+        label: "bundled std/native_events.mika",
+        source: include_str!("../../../std/native_events.mika"),
+        exports: &[
+            "event_create",
+            "event_subscribe",
+            "event_emit",
+            "event_receive",
+            "event_pending",
+            "event_off",
+            "event_unsubscribe",
+            "event_close",
+            "event_status",
+            "event_pending_length",
+            "event_dropped",
+        ],
+    },
     SourceModule {
         name: "native_ws",
         label: "bundled std/native_ws.mika",
@@ -2002,6 +2032,19 @@ fn collect(
                         .collect();
                     if !selected.is_empty() {
                         merge_buffer_object(out, visited)?;
+                        if library.name == "native_ws" {
+                            let events = &EASY_SERVICES
+                                .iter()
+                                .find(|(name, _)| *name == "native_events")
+                                .unwrap()
+                                .1;
+                            merge_source_library(
+                                events,
+                                &ImportKind::Items(vec!["EventEmitter".into()]),
+                                out,
+                                visited,
+                            )?;
+                        }
                         merge_source_library(easy, &ImportKind::Items(selected), out, visited)?;
                         let rest: Vec<_> = names
                             .iter()
