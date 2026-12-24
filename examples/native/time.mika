@@ -1,0 +1,11 @@
+// Real OS time and typed elapsed duration, directly compiled by Astra.
+import { Instant, Duration, sleep_duration, now_iso } from time
+
+func main() {
+    started: Instant = Instant::now()
+    delay: Duration = Duration::from_millis(60)
+    sleep_duration(delay)
+    elapsed = started.elapsed()
+    println(elapsed.as_millis() >= 59)
+    println(now_iso())
+}

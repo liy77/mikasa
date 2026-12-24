@@ -1,0 +1,138 @@
+// Concrete direct-native time records; validate incoming scalar fields.
+struct Duration { nanoseconds: int }
+struct Instant { nanoseconds: int }
+struct SystemTime { unix_nanoseconds: int }
+
+func Duration duration_from_nanos(n: int) {
+    value = __astra_time_nonnegative(n)
+    return Duration { nanoseconds: value }
+}
+func Duration duration_from_millis(ms: int) {
+    value = __astra_time_nonnegative(ms) * 1000000
+    return Duration { nanoseconds: value }
+}
+func Duration duration_from_secs(s: int) {
+    value = __astra_time_nonnegative(s) * 1000000000
+    return Duration { nanoseconds: value }
+}
+func int duration_as_nanos(d: Duration) {
+    return __astra_time_nonnegative(d.nanoseconds)
+}
+func int duration_as_millis(d: Duration) {
+    return __astra_time_nonnegative(d.nanoseconds) / 1000000
+}
+func int duration_as_secs(d: Duration) {
+    return __astra_time_nonnegative(d.nanoseconds) / 1000000000
+}
+func Duration duration_add(a: Duration, b: Duration) {
+    value = __astra_time_nonnegative(a.nanoseconds) + __astra_time_nonnegative(b.nanoseconds)
+    return Duration { nanoseconds: value }
+}
+func Duration duration_sub(a: Duration, b: Duration) {
+    value = __astra_time_nonnegative(__astra_time_nonnegative(a.nanoseconds) - __astra_time_nonnegative(b.nanoseconds))
+    return Duration { nanoseconds: value }
+}
+func Instant instant_now() {
+    value = mono_nanos()
+    return Instant { nanoseconds: value }
+}
+func Duration instant_elapsed(i: Instant) {
+    value = __astra_time_nonnegative(mono_nanos() - __astra_time_nonnegative(i.nanoseconds))
+    return Duration { nanoseconds: value }
+}
+func Duration instant_duration_since(later: Instant, earlier: Instant) {
+    value = __astra_time_nonnegative(__astra_time_nonnegative(later.nanoseconds) - __astra_time_nonnegative(earlier.nanoseconds))
+    return Duration { nanoseconds: value }
+}
+func Instant instant_add(i: Instant, d: Duration) {
+    value = __astra_time_nonnegative(i.nanoseconds) + __astra_time_nonnegative(d.nanoseconds)
+    return Instant { nanoseconds: value }
+}
+func SystemTime system_time_now() {
+    value = now_nanos()
+    return SystemTime { unix_nanoseconds: value }
+}
+func Duration system_time_since_epoch(t: SystemTime) {
+    value = __astra_time_nonnegative(t.unix_nanoseconds)
+    return Duration { nanoseconds: value }
+}
+func Duration system_time_duration_since(later: SystemTime, earlier: SystemTime) {
+    value = __astra_time_nonnegative(__astra_time_nonnegative(later.unix_nanoseconds) - __astra_time_nonnegative(earlier.unix_nanoseconds))
+    return Duration { nanoseconds: value }
+}
+func void sleep_duration(d: Duration) {
+    sleep_nanos(__astra_time_nonnegative(d.nanoseconds))
+}
+
+// Civil-from-days conversion; native formatting supports UTC years 0000..9999.
+func str __astra_time_digit(n: int) {
+    if n == 0 { return "0" }
+    if n == 1 { return "1" }
+    if n == 2 { return "2" }
+    if n == 3 { return "3" }
+    if n == 4 { return "4" }
+    if n == 5 { return "5" }
+    if n == 6 { return "6" }
+    if n == 7 { return "7" }
+    if n == 8 { return "8" }
+    if n == 9 { return "9" }
+    __astra_time_nonnegative(-1)
+    return ""
+}
+func str __astra_time_pad2(n: int) {
+    return __astra_time_digit(n / 10) + __astra_time_digit(n % 10)
+}
+func str __astra_time_pad4(n: int) {
+    return __astra_time_pad2(n / 100) + __astra_time_pad2(n % 100)
+}
+func str iso8601(secs: int) {
+    mut days = secs / 86400
+    mut rem = secs % 86400
+    if rem < 0 {
+        days -= 1
+        rem += 86400
+    }
+    hh = rem / 3600
+    mm = (rem % 3600) / 60
+    ss = rem % 60
+    z = days + 719468
+    mut era = z
+    if z < 0 { era = z - 146096 }
+    era = era / 146097
+    doe = z - era * 146097
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    mp = (5 * doy + 2) / 153
+    d = doy - (153 * mp + 2) / 5 + 1
+    mut m = mp + 3
+    if mp >= 10 { m = mp - 9 }
+    mut year = y
+    if m <= 2 { year = y + 1 }
+    __astra_time_nonnegative(year)
+    __astra_time_nonnegative(9999 - year)
+    return __astra_time_pad4(year) + "-" + __astra_time_pad2(m) + "-" + __astra_time_pad2(d) + "T" + __astra_time_pad2(hh) + ":" + __astra_time_pad2(mm) + ":" + __astra_time_pad2(ss) + "Z"
+}
+func str now_iso() {
+    return iso8601(now_secs())
+}
+
+// Associated constructors and unambiguous methods, using the same checked
+// direct-native operations as the free functions.
+impl Duration {
+    func Duration from_nanos(n: int) { return duration_from_nanos(n) }
+    func Duration from_millis(ms: int) { return duration_from_millis(ms) }
+    func Duration from_secs(s: int) { return duration_from_secs(s) }
+    func int as_nanos(self) { return duration_as_nanos(self) }
+    func int as_millis(self) { return duration_as_millis(self) }
+    func int as_secs(self) { return duration_as_secs(self) }
+}
+impl Instant {
+    func Instant now() { return instant_now() }
+    func Duration elapsed(self) { return instant_elapsed(self) }
+    func Duration duration_since(self, earlier: Instant) { return instant_duration_since(self, earlier) }
+}
+impl SystemTime {
+    func SystemTime now() { return system_time_now() }
+    func Duration since_epoch(self) { return system_time_since_epoch(self) }
+}

@@ -1102,6 +1102,18 @@ impl<'a> Checker<'a> {
                     };
                 }
                 if self.native_text {
+                    if let Some(op) = crate::native_time::TimeOp::from_private(name) {
+                        if args.len() != op.signature().0.len() {
+                            return Err(error(at, "invalid private native time operation arity"));
+                        }
+                        if op.effectful() {
+                            self.output = true;
+                        }
+                        for arg in args {
+                            self.expr(arg)?;
+                        }
+                        return Ok(Bounds::ANY);
+                    }
                     if let Some(arity) = crate::native_sync::arity(name) {
                         if args.len() != arity {
                             return Err(error(at, "invalid private native sync operation arity"));

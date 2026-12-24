@@ -9,6 +9,7 @@ use super::Target;
 mod files;
 mod stream;
 mod strings;
+mod time;
 mod vector;
 use crate::native_ir::vector::VecOp;
 use files::Files;
@@ -16,6 +17,8 @@ pub(crate) use files::FsOp;
 use stream::Stream;
 pub(crate) use stream::StreamOp;
 use strings::Strings;
+use time::Time;
+pub(super) use time::TimeImports;
 use vector::Heap;
 
 const WIN_ALLOC: usize = 3;
@@ -26,7 +29,10 @@ pub(super) const WIN_CREATE_THREAD: usize = files::WIN_FS_IMPORTS;
 pub(super) const WIN_WAIT_THREAD: usize = WIN_CREATE_THREAD + 1;
 pub(super) const WIN_SLEEP: usize = WIN_CREATE_THREAD + 2;
 pub(super) const WIN_CURRENT_THREAD: usize = WIN_CREATE_THREAD + 3;
-pub(super) const WIN_IMPORT_COUNT: usize = WIN_CREATE_THREAD + 4;
+pub(super) const WIN_SYSTEM_TIME: usize = WIN_CURRENT_THREAD + 1;
+pub(super) const WIN_QPC: usize = WIN_SYSTEM_TIME + 1;
+pub(super) const WIN_QPF: usize = WIN_QPC + 1;
+pub(super) const WIN_IMPORT_COUNT: usize = WIN_QPF + 1;
 
 pub(super) struct Runtime {
     target: Target,
@@ -42,6 +48,7 @@ pub(super) struct Runtime {
     vectors: Option<Heap>,
     strings: Option<Strings>,
     files: Option<Files>,
+    time: Option<Time>,
 }
 
 impl Runtime {
@@ -60,7 +67,18 @@ impl Runtime {
             vectors: None,
             strings: None,
             files: None,
+            time: None,
         }
+    }
+
+    pub fn time_entry(&mut self, c: &mut Code, op: crate::native_time::TimeOp) -> Label {
+        self.time
+            .get_or_insert_with(Time::default)
+            .entry(c, op, self.target)
+    }
+
+    pub(super) fn time_imports(&self) -> TimeImports {
+        self.time.as_ref().map(Time::imports).unwrap_or_default()
     }
 
     pub fn fs_entry(&mut self, c: &mut Code, op: FsOp) -> Label {
@@ -252,6 +270,9 @@ impl Runtime {
         }
         if let Some(files) = &self.files {
             files.emit(c, self);
+        }
+        if let Some(time) = &self.time {
+            time.emit(c, self);
         }
     }
 

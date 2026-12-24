@@ -14,7 +14,7 @@ pub(super) fn reject_unsupported_imports(items: &[Item]) -> Result<(), String> {
                 let module = path.trim_matches(['\'', '"']);
                 if matches!(
                     module,
-                    "json" | "csv_text" | "text_data" | "fs" | "http_guarded"
+                    "json" | "csv_text" | "text_data" | "fs" | "http_guarded" | "time"
                 ) {
                     return Err(format!(
                         "Astra direct native, JIT and checked ownership do not support the `{module}` host library"

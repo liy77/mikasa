@@ -1,6 +1,9 @@
 //! Executable containers. There are no absolute addresses in the code: branches,
 //! constants and the Windows import-address table all use RIP-relative fixups.
-use super::runtime::WIN_IMPORT_COUNT;
+use super::runtime::{
+    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_IMPORT_COUNT, WIN_QPC, WIN_QPF,
+    WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
+};
 use super::x64::{Code, Label};
 
 fn u16_at(buf: &mut [u8], off: usize, n: u16) {
@@ -23,6 +26,7 @@ pub(super) struct ImageState {
     pub files: Option<(Label, u32)>,
     pub atomic: Option<(Label, u32)>,
     pub threads: Option<(Label, u32)>,
+    pub time: TimeImports,
 }
 
 pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> {
@@ -33,6 +37,7 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
         files,
         atomic,
         threads,
+        time: _,
     } = state;
     let has_data = stream.is_some()
         || vector_budget.is_some()
@@ -129,6 +134,7 @@ pub(super) fn pe(
         files,
         atomic,
         threads,
+        time,
     } = state;
     let fs = files.is_some();
     if code.len() > i32::MAX as usize - 2 * PAGE {
@@ -162,13 +168,19 @@ pub(super) fn pe(
         "WaitForSingleObject",
         "Sleep",
         "GetCurrentThreadId",
+        "GetSystemTimePreciseAsFileTime",
+        "QueryPerformanceCounter",
+        "QueryPerformanceFrequency",
     ];
     let needed = |index: usize| match index {
         0..=2 => true,
         3..=4 => vector_budget.is_some(),
         5..=6 => stream_reads || fs,
         8 => fs || threads.is_some(),
-        18..=21 => threads.is_some(),
+        WIN_CREATE_THREAD | WIN_WAIT_THREAD | WIN_CURRENT_THREAD => threads.is_some(),
+        WIN_SLEEP => threads.is_some() || time.sleep,
+        WIN_SYSTEM_TIME => time.wall,
+        WIN_QPC | WIN_QPF => time.mono,
         _ => fs,
     };
     let count = (0..WIN_IMPORT_COUNT).filter(|&index| needed(index)).count();

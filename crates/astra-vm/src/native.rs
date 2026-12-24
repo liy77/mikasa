@@ -231,6 +231,7 @@ impl<'ast> Compiler<'ast> {
             files: self.rt.fs_data(),
             atomic,
             threads,
+            time: self.rt.time_imports(),
         };
         match target {
             Target::LinuxX64 => image::elf(self.code, state),
@@ -689,6 +690,11 @@ impl<'ast> Compiler<'ast> {
                 };
                 // Private names contain spaces and angle brackets. User source
                 // cannot construct the identifiers, including through imports.
+                if let Some(op) = crate::native_time::TimeOp::from_private(name) {
+                    let entry = self.rt.time_entry(&mut self.code, op);
+                    let (params, result) = op.signature();
+                    return self.call_fn(name, entry, params.len(), result, args, |_, _| Ty::Int);
+                }
                 if crate::native_sync::arity(name).is_some() {
                     return self.thread_intrinsic(name, args);
                 }
