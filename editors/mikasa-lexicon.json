@@ -21,6 +21,7 @@
     { "name": "impl", "detail": "impl Type { ... }", "doc": "Implementation block for a type." },
     { "name": "trait", "detail": "trait Name { ... }", "doc": "Defines a trait (shared behavior)." },
     { "name": "enum", "detail": "enum Name { Variant, ... }", "doc": "Defines an enumeration type." },
+    { "name": "macro", "detail": "macro name(value: expr) { $value }", "doc": "Declarative, file-local macro expanded before compilation; supports typed arguments, repetition and hygienic $names." },
     { "name": "import", "detail": "import { items } from module", "doc": "Imports items from a module." },
     { "name": "from", "detail": "import x from module", "doc": "Module path in `import`." },
     { "name": "as", "detail": "import x as y from module", "doc": "Rename an import or cast a value." },

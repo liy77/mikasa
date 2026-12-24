@@ -67,6 +67,7 @@ fn malformed_macro_and_expanded_capability_are_rejected() {
         "bad.mika",
         "macro only(x: ident) { $x }\nfunc main() { only!(1+2) }",
     );
+    #[allow(unused_mut)]
     let mut modes = vec![
         vec!["run"],
         vec!["run", "--owned"],

@@ -634,11 +634,10 @@ Importação por arquivo. Use portable_json_locate para consultas limitadas por 
 
 - [`func Result<Vec<int>,int> portable_json_locate(text: &str, pointer: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json_document.mika#L306)
 
-## Escopo e regeneração
+## Escopo e validação
 
 Este índice cobre funções e métodos públicos declarados pelos módulos distribuídos acima e as APIs indicadas para importação por arquivo. Não é um inventário de intrínsecos do compilador, primitivas exclusivas do despachante da VM, dependências Rust, métodos de GUI nem de cada perfil com host. Adaptadores internos, funções de teste e auxiliares privados do carregador não são imports públicos.
 
 ```sh
 node scripts/stdlib-reference.mjs --check
-node scripts/stdlib-reference.mjs
 ```

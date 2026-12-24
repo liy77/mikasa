@@ -87,3 +87,13 @@ São APIs de serviços compartilhados, não uma declaração de paridade complet
 | [`@tls`](native_services_tls.md) | `tls_client_config`, `tls_add_root`, `tls_server_config`, `tls_set_alpn`, `tls_connect`, `tls_listen`, `tls_accept`, `tls_read`, `tls_write`, `tls_shutdown`, `tls_close`, `tls_local_addr`, `tls_peer_addr`, `tls_read_timeout`, `tls_write_timeout`, `tls_alpn`, `tls_version`, `tls_cipher`, `tls_flush`, `tls_server_chain_config` |
 | [`@system`](native_services_system.md) | `wall_ns`, `wall_ms`, `monotonic_ns`, `monotonic_ms`, `system_sleep_ns`, `system_sleep_ms`, `process_id`, `available_parallelism`, `current_dir`, `temp_dir`, `current_exe`, `platform`, `architecture` |
 | [`@http`](native_services_http.md) | `http_request`, `http_append_header`, `http_set_body`, `http_set_timeout`, `http_set_redirect_limit`, `http_send`, `http_status`, `http_headers`, `http_body_read`, `http_close`, `http_add_root`, `http_final_url`, `http_body_len` |
+
+## Mais bibliotecas nativas
+
+- [@buffer](native_services_buffer.md): classe Buffer gerenciada e interfaces por objeto.
+- [@ws](native_services_ws.md): WebSocket e WSS real.
+- [@pubsub](native_services_pubsub.md): publicação e assinatura TCP local por prefixos.
+- [@math](native-math.md): cálculos f32/f64, estatística, matrizes e FFT.
+- [@zlib_fast](native_services_zlib_fast.md) e [@zip](native_services_zip.md): compressão medida e arquivos ZIP.
+- [Document](native-easy-formats.md) e [@formats](native-formats.md): JSON, TOML, KSON e XML com parse, consultas, edição e serialização.
+- [@system](native_services_system.md): métricas e informações do sistema host.

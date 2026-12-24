@@ -634,11 +634,10 @@ File import. Use portable_json_locate for a bounded JSON Pointer query. Internal
 
 - [`func Result<Vec<int>,int> portable_json_locate(text: &str, pointer: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json_document.mika#L306)
 
-## Scope and regeneration
+## Scope and validation
 
 This index covers the public functions and methods declared by the bundled source modules listed above plus the identified file-import APIs. It is not an inventory of compiler intrinsics, VM dispatcher-only primitives, Rust dependencies, GUI toolkit methods or every hosted profile. Internal adapters, test functions and private loader helpers are not public imports.
 
 ```sh
 node scripts/stdlib-reference.mjs --check
-node scripts/stdlib-reference.mjs
 ```

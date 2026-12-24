@@ -182,6 +182,8 @@ fn stmt_uses_self(stmt: &Stmt) -> bool {
                 || body_uses_self(then)
                 || els.as_deref().is_some_and(stmt_uses_self)
         }
+        Stmt::IncDec { target, .. } => expr_uses_self(target),
+        Stmt::Yield { value, .. } => value.as_ref().is_some_and(expr_uses_self),
         Stmt::While { cond, body, .. } => expr_uses_self(cond) || body_uses_self(body),
         Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
             body_uses_self(body)
@@ -198,8 +200,16 @@ fn expr_uses_self(expr: &Expr) -> bool {
         E::Member { base, .. } => expr_uses_self(base) || member_root_is_self(expr),
         E::Call { callee, args, .. } => expr_uses_self(callee) || args.iter().any(expr_uses_self),
         E::Unary { expr, .. } | E::Cast { expr, .. } | E::Try { expr } => expr_uses_self(expr),
-        E::Binary { lhs, rhs, .. } => expr_uses_self(lhs) || expr_uses_self(rhs),
+        E::Binary { lhs, rhs, .. } | E::Range {start:lhs,end:rhs,..} | E::NullCoalesce {lhs,rhs} => expr_uses_self(lhs) || expr_uses_self(rhs),
         E::Assign { target, value, .. } => expr_uses_self(target) || expr_uses_self(value),
+        E::Index {base,index} => expr_uses_self(base) || expr_uses_self(index),
+        E::Array(items) | E::Tuple(items) => items.iter().any(expr_uses_self),
+        E::StructLit {fields,spread,..} => fields.iter().any(|(_,value)|expr_uses_self(value)) || spread.as_ref().is_some_and(|value|expr_uses_self(value)),
+        E::Ternary {cond,then,els} => expr_uses_self(cond) || expr_uses_self(then) || expr_uses_self(els),
+        E::If {cond,then,els} => expr_uses_self(cond) || expr_uses_self(then) || els.as_ref().is_some_and(|value|expr_uses_self(value)),
+        E::Match {scrutinee,arms} => expr_uses_self(scrutinee) || arms.iter().any(|arm|expr_uses_self(&arm.body)),
+        E::Closure {body,..} => expr_uses_self(body),
+        E::Literal(Literal::Str(text)) => text.parts.iter().any(|part|matches!(part, mikasa_syntax::expr::StrPart::Expr(inner) if expr_uses_self(inner))),
         E::Block(block) => body_uses_self(block),
         _ => false,
     }

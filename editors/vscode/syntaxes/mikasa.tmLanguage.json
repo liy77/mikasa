@@ -92,7 +92,12 @@
         },
         {
           "name": "keyword.declaration.mikasa",
-          "match": "\\b(func|struct|class|impl|trait|enum|let|import|from|as|use|type|mod)\\b"
+          "match": "\\b(func|struct|class|impl|trait|enum|let|import|from|as|use|type|mod|macro)\\b"
+        },
+        {
+          "comment": "Declarative macro substitutions and explicit hygienic identifiers.",
+          "name": "variable.parameter.macro.mikasa",
+          "match": "\\$\\$?[A-Za-z_][A-Za-z0-9_]*"
         },
         {
           "name": "constant.language.mikasa",

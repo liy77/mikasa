@@ -17,6 +17,9 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 
 ### Added
+- Managed Buffer and Document classes; ergonomic wrappers for file/network/data/math/compression APIs, native WS/WSS and local TCP pub/sub, advanced host system information and shared data format services.
+- Declarative macro expansion with typed parameters, variadic repetition, explicit hygiene and bounded diagnostics; checked scalar record reflection and receiver-aware method lowering.
+- Built-in import and export suggestions, completion and signature help; bilingual library catalogue and syntax-colored examples.
 - **Shared native services**: checked runtime APIs for TCP/UDP, binary I/O, MQTT 3.1.1, QUIC, TLS, HTTP(S), SHA/HMAC, codecs, compression and system clocks. Same service implementation for VM/JIT and brokered PE/ELF AOT. See [native services](docs/en/native-services.md).
 - **Astra native standard library**: seven portable modules (`cmp`,
   `num`, `bits`, `collections`, `iter`, `convert`, `slice`), verified

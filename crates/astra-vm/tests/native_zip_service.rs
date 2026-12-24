@@ -3,6 +3,7 @@
 mod compression;
 #[path = "../src/native_services/zip.rs"]
 mod zip;
+#[allow(unused_imports)]
 #[path = "../../../std/zlib_bytes.rs"]
 mod zlib_bytes;
 
