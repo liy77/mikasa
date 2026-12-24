@@ -23,7 +23,35 @@ fn option_payload_name() -> String {
     )
 }
 
-pub(super) fn lower(program: &mut Program) -> Check<()> {
+pub(super) fn lower(program: &mut Program) -> Check<HashSet<String>> {
+    // Record actual mutating methods before rewriting their signatures.
+    // An ordinary method returning a new record is not a writeback.
+    let mut writebacks = HashSet::new();
+    for item in &program.items {
+        match item {
+            Item::Class { name, members, .. } => {
+                for member in members {
+                    if let ClassMember::Method { name: method, params, body, .. } = member {
+                        if method_needs_writeback(params, body) {
+                            writebacks.insert(format!("{name}_{method}"));
+                        }
+                    }
+                }
+            }
+            Item::Impl { target, items, trait_name: None, .. } => {
+                for method in items {
+                    if let Item::Function { name, params, body, .. } = method {
+                        if params.iter().any(|param| param.name == "self")
+                            && method_needs_writeback(params, body)
+                        {
+                            writebacks.insert(format!("{target}_{name}"));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     wrap_top_level(program);
     lower_classes(program)?;
     lower_impls(program)?;
@@ -47,7 +75,7 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
     lower_option_sugar(program)?;
     lower_closures(program)?;
     lower_control_forms(program)?;
-    Ok(())
+    Ok(writebacks)
 }
 
 fn wrap_top_level(program: &mut Program) {
@@ -1149,7 +1177,7 @@ fn literal_type(expr: &Expr) -> Option<Type> {
     }
 }
 
-pub(super) fn lower_record_refs(program: &mut Program) -> Check<()> {
+pub(super) fn lower_record_refs(program: &mut Program, mut mutating_functions: HashSet<String>) -> Check<()> {
     let records = struct_names(program);
     let mut writebacks = Vec::new();
     for item in &mut program.items {
@@ -1181,6 +1209,7 @@ pub(super) fn lower_record_refs(program: &mut Program) -> Check<()> {
             param.ty = Some(Type::Named(record.name, vec![]));
         }
         if let Some((param, record)) = mut_record {
+            mutating_functions.insert(name.clone());
             let original = return_type.clone();
             let pair = original.as_ref().filter(|ty| !is_unit(ty)).map(|ty| {
                 let pair = pair_name(&record, ty);
@@ -1219,7 +1248,7 @@ pub(super) fn lower_record_refs(program: &mut Program) -> Check<()> {
             },
         );
     }
-    rewrite_record_ref_calls(program, &records)
+    rewrite_record_ref_calls(program, &mutating_functions)
 }
 
 struct BorrowedRecord {
@@ -1338,24 +1367,16 @@ fn rewrite_record_return_stmt(
     }
 }
 
-fn rewrite_record_ref_calls(program: &mut Program, records: &HashSet<String>) -> Check<()> {
+fn rewrite_record_ref_calls(program: &mut Program, mutating_functions: &HashSet<String>) -> Check<()> {
     let mut mut_fns = HashMap::new();
     for item in &program.items {
         if let Item::Function {
             name,
-            params,
             return_type,
             ..
         } = item
         {
-            if params.iter().any(|param| {
-                param
-                    .ty
-                    .as_ref()
-                    .is_some_and(|ty| matches!(ty, Type::Named(n, _) if records.contains(n)))
-            }) && return_type.as_ref().is_some_and(|ty| {
-                matches!(ty, Type::Named(n, _) if n.starts_with("__Writeback_") || records.contains(n))
-            }) {
+            if mutating_functions.contains(name) {
                 mut_fns.insert(name.clone(), return_type.clone());
             }
         }

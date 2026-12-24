@@ -385,3 +385,29 @@ fn socket_classes_keep_multiple_endpoints_independent() {
         assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(20), "{mode:?}");
     }
 }
+
+#[test]
+fn record_returning_methods_do_not_write_back_an_immutable_receiver() {
+    let p = Project::new();
+    let source = r#"
+class LocalResponse { status: int }
+class LocalService {
+    handle: int
+    static LocalService create() { return LocalService { handle: 1 } }
+    LocalResponse receive() { return LocalResponse { status: self.handle } }
+    LocalService copy() { return LocalService { handle: self.handle + 1 } }
+    int get() { return self.handle }
+}
+func main() {
+    s = LocalService::create()
+    println(s.receive().status == 1)
+    println(s.copy().get() == 2)
+    println(s.get() == 1)
+}
+"#;
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 950);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(3));
+    }
+}

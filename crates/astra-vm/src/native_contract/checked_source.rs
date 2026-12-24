@@ -24,12 +24,12 @@ pub(super) fn prepare_early(program: &mut Program, jit: bool) -> Check<()> {
     program
         .items
         .retain(|item| !matches!(item, Item::Test { .. }));
-    super::source_forms::lower(program)?;
+    let writebacks = super::source_forms::lower(program)?;
     infer_auto(program)?;
     lower_invariants(program, jit)?;
     lower_contracts(program, jit)?;
     rewrite_options(program)?;
-    super::source_forms::lower_record_refs(program)?;
+    super::source_forms::lower_record_refs(program, writebacks)?;
     lower_defer_and_guard(program, false)?;
     Ok(())
 }
