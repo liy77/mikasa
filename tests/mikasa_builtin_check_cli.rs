@@ -78,3 +78,37 @@ fn reserved_libraries_are_known_to_fast_check_and_typos_match_lsp() {
     }
     assert!(!all.contains("install @"), "{all}");
 }
+
+#[test]
+fn every_registered_library_export_and_managed_class_is_known_to_check() {
+    use mikasa_syntax::{builtin_catalog, builtin_imports};
+    let temp = Scratch::new();
+    for alias in builtin_imports::reserved_names() {
+        let lib = builtin_catalog::get(&alias).unwrap();
+        // Check every class and closed-export symbol, and one representative
+        // from backend-dependent modules rather than assuming universal availability.
+        let names = if lib.closed_exports {
+            lib.symbols.keys().map(String::as_str).collect::<Vec<_>>()
+        } else {
+            lib.classes
+                .keys()
+                .chain(lib.symbols.keys().take(1))
+                .map(String::as_str)
+                .collect()
+        };
+        assert!(!names.is_empty(), "{alias}");
+        let source = format!(
+            "import {{ {} }} from {alias}\nfunc main() {{}}\n",
+            names.join(", ")
+        );
+        let result = temp.check(&source);
+        assert!(
+            result.status.success(),
+            "{alias}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let bad = temp.check("import { __mika_event_status } from @events\nfunc main() {}\n");
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown Mikasa built-in export"));
+}

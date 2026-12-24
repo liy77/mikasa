@@ -879,3 +879,104 @@ fn inherited_class_members_are_available_in_local_completion_and_hover() {
         "{hover}"
     );
 }
+
+#[test]
+fn each_reserved_service_class_is_completed_from_its_source() {
+    use mikasa_syntax::{builtin_catalog, builtin_imports};
+    let aliases: Vec<_> = builtin_imports::reserved_names().collect();
+    let imports = aliases
+        .iter()
+        .map(|alias| format!("import {{ }} from {alias}\n"))
+        .collect::<String>();
+    let mut lsp = Lsp::start();
+    lsp.open(&imports, 1);
+    let _ = lsp.diagnostics(1);
+    for (line, alias) in aliases.iter().enumerate() {
+        let lib = builtin_catalog::get(alias).unwrap();
+        let items = lsp.request(
+            "textDocument/completion",
+            json!({"textDocument":{"uri":URI},"position":{"line":line,"character":9}}),
+        );
+        let labels: std::collections::BTreeSet<_> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
+        assert!(
+            lib.symbols.keys().all(|key| labels.contains(key.as_str())),
+            "{alias}: missing import completion"
+        );
+        if lib.closed_exports {
+            assert_eq!(
+                labels,
+                lib.symbols.keys().map(String::as_str).collect(),
+                "{alias}: unexpected import completion"
+            );
+        }
+    }
+    let mut version = 1;
+    let mut checked = std::collections::BTreeSet::new();
+    for alias in &aliases {
+        let identity = builtin_imports::resolve(alias).unwrap();
+        if !checked.insert(identity) {
+            continue;
+        }
+        let lib = builtin_catalog::get(alias).unwrap();
+        for (name, class) in &lib.classes {
+            for mode in [true, false] {
+                let Some(method) = class
+                    .methods
+                    .values()
+                    .find(|method| method.is_static == mode)
+                else {
+                    continue;
+                };
+                let receiver = if mode {
+                    format!("{name}::")
+                } else {
+                    "value.".to_owned()
+                };
+                let source = format!("import {{ {name} }} from {alias}\nfunc probe(value: {name}) {{\n    {receiver}{}()\n}}\n", method.name);
+                version += 1;
+                lsp.notify("textDocument/didChange", json!({"textDocument":{"uri":URI,"version":version},"contentChanges":[{"text":source}]}));
+                let diagnostics = lsp.diagnostics(version);
+                assert!(
+                    !diagnostics.as_array().unwrap().iter().any(|d| d["message"]
+                        .as_str()
+                        .unwrap_or("")
+                        .contains("unknown Mikasa built-in export")),
+                    "{alias} {name}: {diagnostics}"
+                );
+                let at = 4 + receiver.len();
+                let items = lsp.request(
+                    "textDocument/completion",
+                    json!({"textDocument":{"uri":URI},"position":{"line":2,"character":at}}),
+                );
+                let labels: std::collections::BTreeSet<_> = items
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|item| item["label"].as_str())
+                    .collect();
+                let expected: std::collections::BTreeSet<_> = class
+                    .methods
+                    .values()
+                    .filter(|method| method.is_static == mode)
+                    .map(|method| method.name.as_str())
+                    .collect();
+                assert_eq!(labels, expected, "{alias} {receiver}");
+                let hover = lsp.request(
+                    "textDocument/hover",
+                    json!({"textDocument":{"uri":URI},"position":{"line":2,"character":at+1}}),
+                );
+                let value = hover["contents"]["value"].as_str().unwrap_or("");
+                assert!(
+                    value.contains(&method.name) && value.contains(name),
+                    "{alias} {receiver}{}: {hover}",
+                    method.name
+                );
+            }
+        }
+    }
+}

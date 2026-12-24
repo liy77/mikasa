@@ -3,7 +3,7 @@
 //! backend-dependent modules; portable and simple service exports are closed.
 use crate::{
     ast::{self, AstNode, Param, Span},
-    builtin_imports, portable_std,
+    builtin_imports, portable_data, portable_std,
 };
 use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
@@ -67,7 +67,9 @@ pub fn documentation(name: &str) -> String {
     let canonical = builtin_imports::bundled_module(name).unwrap_or(name);
     let backend = if builtin_imports::is_service(canonical) {
         "Astra shared services: VM, owned VM, optional JIT, and service-backed native AOT. Not Rust transpilation or freestanding AOT."
-    } else if portable_std::module(canonical).is_some() {
+    } else if NATIVE_MODULES.iter().any(|m| m.name == canonical) {
+        "Direct Astra native Linux x86-64 utility, not Rust transpilation or a portable VM library."
+    } else if canonical == portable_data::NAME || portable_std::module(canonical).is_some() {
         "Bundled portable library. Backend-specific type restrictions may apply."
     } else {
         "Bundled library. Available operations and types depend on the selected backend."
@@ -94,8 +96,77 @@ fn source(name: &str) -> Option<&'static str> {
         .find_map(|(path, source)| (*path == name).then_some(*source))
 }
 
+fn add_contract(lib: &mut Library, contract: &SourceModule, allowed: &[&str], description: &str) {
+    debug_assert!(
+        !contract.label.is_empty(),
+        "{} lacks source label",
+        contract.name
+    );
+    add_mika(lib, contract.source, Some(allowed), description);
+    for name in allowed {
+        lib.symbols
+            .entry((*name).into())
+            .or_insert_with(|| named(name, description, false));
+    }
+}
+
 fn build(module: &str) -> Library {
     let mut lib = Library::default();
+    if let Some(contract) = SERVICE_MODULES
+        .iter()
+        .chain(NATIVE_MODULES)
+        .find(|c| c.name == module)
+    {
+        let description = if builtin_imports::is_service(module) {
+            "Astra shared service"
+        } else {
+            "Direct native Linux x86-64 utility"
+        };
+        add_contract(&mut lib, contract, contract.exports, description);
+        if let Some((_, easy)) = EASY_SERVICES.iter().find(|(name, _)| *name == module) {
+            // WebSocket explicitly re-exports the local event classes; their
+            // definitions are supplied as a separate module by the loader.
+            if module == "native_ws" {
+                let (_, events) = EASY_SERVICES
+                    .iter()
+                    .find(|(name, _)| *name == "native_events")
+                    .expect("event contract");
+                let shared: Vec<_> = events
+                    .exports
+                    .iter()
+                    .copied()
+                    .filter(|name| easy.exports.contains(name))
+                    .collect();
+                add_contract(&mut lib, events, &shared, "Managed native event classes");
+            }
+            add_contract(
+                &mut lib,
+                easy,
+                easy.exports,
+                "Ergonomic Astra service adapter",
+            );
+        }
+        if module == "native_buffer" {
+            add_contract(
+                &mut lib,
+                &BUFFER_OBJECT,
+                BUFFER_OBJECT.exports,
+                "Checked Astra Buffer class",
+            );
+        }
+        lib.closed_exports = true;
+        return lib;
+    }
+    if module == portable_data::NAME {
+        add_mika(
+            &mut lib,
+            portable_data::SOURCE,
+            Some(portable_data::EXPORTS),
+            "Portable Mikasa source",
+        );
+        lib.closed_exports = true;
+        return lib;
+    }
     if let Some(portable) = portable_std::module(module) {
         add_mika(
             &mut lib,
@@ -123,11 +194,6 @@ fn build(module: &str) -> Library {
         _ => module,
     };
     let extras: &[(&str, Option<&[&str]>, &str)] = match module {
-        "native_ws" => &[(
-            "native_easy_events.mika",
-            Some(&["EventEmitter", "EventSubscription", "Event"]),
-            "Managed native event classes",
-        )],
         "fs" => &[
             ("fs_portable.rs", None, "Rust bounded filesystem API"),
             (
@@ -176,7 +242,6 @@ fn build(module: &str) -> Library {
         "json" => &[
             ("json_checked.rs", None, "Checked Rust JSON API"),
             ("json_native.mika", None, "Native checked JSON API"),
-            ("native_formats.mika", None, "Shared native document API"),
             (
                 "native_easy_formats.mika",
                 Some(&["Document"]),
@@ -190,29 +255,8 @@ fn build(module: &str) -> Library {
         )],
         _ => &[],
     };
-    let restricted: Option<&[&str]> = match module {
-        "native_base64" => Some(&["base64_encode_stream", "base64_decode_stream"]),
-        "csv" => Some(&["csv_rewrite"]),
-        "zlib" => Some(&["zlib_buffer_limit", "zlib_compress", "zlib_decompress"]),
-        _ => None,
-    };
     if let Some(code) = source(&format!("{primary}.mika")) {
-        add_mika(&mut lib, code, restricted, "Bundled Mikasa source");
-        lib.closed_exports = builtin_imports::is_service(module)
-            // The class-based buffer API is also an actual declared export.
-            || restricted.is_some();
-    }
-    // Ergonomic adapters live alongside the raw service wrappers. The
-    // generated source index automatically includes new adapters and classes.
-    if let Some(suffix) = module.strip_prefix("native_") {
-        if let Some(code) = source(&format!("native_easy_{suffix}.mika")) {
-            add_mika(&mut lib, code, None, "Ergonomic Astra service adapter");
-        }
-        if suffix == "buffer" {
-            if let Some(code) = source("buffer.mika") {
-                add_mika(&mut lib, code, None, "Checked Astra Buffer class");
-            }
-        }
+        add_mika(&mut lib, code, None, "Bundled Mikasa source");
     }
     if let Some(code) = source(&format!("{primary}.rs")) {
         add_rust(&mut lib, code, "Rust standard library");
@@ -242,6 +286,27 @@ fn build(module: &str) -> Library {
                     }
                 }
             }
+        }
+    }
+    if module == "json" {
+        let contract = SERVICE_MODULES
+            .iter()
+            .find(|c| c.name == "native_formats")
+            .expect("document contract");
+        add_contract(
+            &mut lib,
+            contract,
+            contract.exports,
+            "Shared native document API",
+        );
+    }
+    // The old declaration outline does not include enum/trait nodes, but these
+    // are genuine public types of reflect's source library.
+    if module == "reflect" {
+        for name in ["Value", "Reflect"] {
+            lib.symbols
+                .entry(name.into())
+                .or_insert_with(|| named(name, "Backend-dependent reflection type", false));
         }
     }
     if module == "http_guarded" {
@@ -598,6 +663,9 @@ fn add_rust(lib: &mut Library, code: &str, description: &str) {
                 declaration.push(' ');
                 declaration.push_str(next.trim());
             }
+            let namespace = declaration
+                .split_once("::{")
+                .and_then(|(prefix, _)| prefix.rsplit("::").next());
             let inner = declaration
                 .split_once('{')
                 .and_then(|(_, tail)| tail.split_once('}').map(|(v, _)| v))
@@ -612,6 +680,11 @@ fn add_rust(lib: &mut Library, code: &str, description: &str) {
                     .last()
                     .unwrap_or("")
                     .trim();
+                let name = if name == "self" {
+                    namespace.unwrap_or("")
+                } else {
+                    name
+                };
                 if !name.is_empty()
                     && name != "self"
                     && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -629,6 +702,103 @@ fn add_rust(lib: &mut Library, code: &str, description: &str) {
 mod tests {
     use super::*;
     #[test]
+    fn every_reserved_alias_has_metadata_and_service_exports_match_loader() {
+        use std::collections::BTreeSet;
+        for alias in builtin_imports::reserved_names() {
+            let lib = get(&alias).expect("registered library metadata");
+            assert!(!lib.symbols.is_empty(), "{alias} has no metadata");
+            let canonical = builtin_imports::resolve(&alias).unwrap();
+            assert!(
+                std::ptr::eq(lib, get(canonical).unwrap()),
+                "{alias} identity"
+            );
+        }
+        for contract in SERVICE_MODULES.iter().chain(NATIVE_MODULES) {
+            let lib = get(contract.name).unwrap();
+            let mut expected: BTreeSet<_> = contract.exports.iter().copied().collect();
+            if let Some((_, easy)) = EASY_SERVICES
+                .iter()
+                .find(|(name, _)| *name == contract.name)
+            {
+                expected.extend(easy.exports.iter().copied());
+                for item in crate::program::parse_program(easy.source).items {
+                    if let crate::program::Item::Class { name, members, .. } = item {
+                        if easy.exports.contains(&name.as_str()) {
+                            let expected_methods: BTreeSet<_> = members
+                                .iter()
+                                .filter_map(|member| match member {
+                                    crate::program::ClassMember::Method { name, .. } => {
+                                        Some(name.as_str())
+                                    }
+                                    _ => None,
+                                })
+                                .collect();
+                            let actual = lib
+                                .classes
+                                .get(&name)
+                                .unwrap_or_else(|| panic!("{}: missing {name}", contract.name));
+                            assert_eq!(
+                                actual
+                                    .methods
+                                    .keys()
+                                    .map(String::as_str)
+                                    .collect::<BTreeSet<_>>(),
+                                expected_methods,
+                                "{}.{name}",
+                                contract.name
+                            );
+                        }
+                    }
+                }
+                for node in ast::parse(easy.source).nodes {
+                    if let AstNode::Class { name, .. } = node {
+                        if easy.exports.contains(&name.as_str()) {
+                            let class = lib.classes.get(&name).unwrap_or_else(|| {
+                                panic!("{}: missing methods for {name}", contract.name)
+                            });
+                            assert!(!class.methods.is_empty());
+                            for method in class.methods.values() {
+                                assert!(method.signature.contains(&method.name));
+                            }
+                        } else {
+                            assert!(!lib.classes.contains_key(&name));
+                        }
+                    }
+                }
+            }
+            if contract.name == "native_buffer" {
+                expected.extend(BUFFER_OBJECT.exports.iter().copied());
+            }
+            assert!(lib.closed_exports);
+            assert_eq!(
+                lib.symbols
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<BTreeSet<_>>(),
+                expected,
+                "{}",
+                contract.name
+            );
+            assert!(lib.missing_export("__private_non_export").is_some());
+        }
+        assert!(get("@ws")
+            .unwrap()
+            .classes
+            .contains_key("EventSubscription"));
+        assert!(get("@events")
+            .unwrap()
+            .classes
+            .contains_key("EventSubscription"));
+        assert!(get("@fs").unwrap().classes.contains_key("File"));
+        assert!(!get("@fs").unwrap().symbols.contains_key("Process"));
+        assert!(get("@json").unwrap().classes.contains_key("Document"));
+        assert!(!get("@portable_data")
+            .unwrap()
+            .symbols
+            .contains_key("portable_path_sep"));
+    }
+
+    #[test]
     fn bundled_registry_drives_metadata_and_safe_closest_match() {
         for (module, export) in [
             ("@std", "input"),
@@ -636,6 +806,7 @@ mod tests {
             ("@fs", "join_path"),
             ("@time", "instant_now"),
             ("@sync", "Arc"),
+            ("@sync", "thread"),
             ("@sync", "mutex_lock"),
             ("@cmp", "min"),
             ("@mqtt", "mqtt_publish"),

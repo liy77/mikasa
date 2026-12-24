@@ -38,6 +38,36 @@ fn main() {
          (\"astra_native_sync.rs\", include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../astra-vm/src/native_sync.rs\"))),\n\
          ];\n"
     );
+    // Consume the actual loader's declarative source/exports tables, not a
+    // duplicate editor allowlist. Recompile these Rust declarations with the
+    // same embedded Mikasa sources. Missing/renamed tables fail the build.
+    let loader_path = "../astra-vm/src/loader.rs";
+    println!("cargo:rerun-if-changed={loader_path}");
+    let loader = fs::read_to_string(loader_path).expect("Astra builtin loader registry");
+    generated.push_str("struct SourceModule { name: &'static str, label: &'static str, source: &'static str, exports: &'static [&'static str] }\n");
+    for (name, terminator) in [
+        ("NATIVE_MODULES", "\n];"),
+        ("SERVICE_MODULES", "\n];"),
+        ("EASY_SERVICES", "\n];"),
+        ("BUFFER_OBJECT", "\n};"),
+    ] {
+        let start = loader
+            .find(&format!("const {name}:"))
+            .unwrap_or_else(|| panic!("missing Astra registry {name}"));
+        let tail = &loader[start..];
+        let end = tail
+            .find(terminator)
+            .unwrap_or_else(|| panic!("unterminated Astra registry {name}"))
+            + terminator.len();
+        let declaration = tail[..end]
+            .replace(
+                "include_str!(\"../../../std/",
+                "include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../std/",
+            )
+            .replace(".mika\"),", ".mika\")),");
+        generated.push_str(&declaration);
+        generated.push('\n');
+    }
     fs::write(
         Path::new(&env::var_os("OUT_DIR").unwrap()).join("builtin_sources.rs"),
         generated,
