@@ -1,0 +1,117 @@
+// Managed object facade. Handle copies alias the original GPU resource.
+// Every host byte range comes from a checked live Buffer.
+func int gpu_name_into(index: int, output: Buffer) {
+    size = __mika_buffer_size(output)
+    at = __mika_buffer_base(output,size)
+    return native_service(922,index,at,size,0)
+}
+func int gpu_driver_into(index: int, output: Buffer) {
+    size = __mika_buffer_size(output)
+    at = __mika_buffer_base(output,size)
+    return native_service(939,index,at,size,0)
+}
+func int gpu_upload_from(handle: int, gpu_offset: int, data: Buffer) {
+    size = __mika_buffer_size(data)
+    at = __mika_buffer_base(data,size)
+    return native_service(927,handle,gpu_offset,at,size)
+}
+func int gpu_download_into(handle: int, gpu_offset: int, output: Buffer) {
+    size = __mika_buffer_size(output)
+    at = __mika_buffer_base(output,size)
+    return native_service(928,handle,gpu_offset,at,size)
+}
+func int gpu_matmul_buffers(left: int, right: int, output: int, rows: int, inner: int, cols: int) {
+    desc = __mika_buffer_words([left,right,output,rows,inner,cols])
+    at = __mika_buffer_base(desc,48)
+    result = native_service(938,at,48,0,0)
+    _released = native_service(753,desc.handle,0,0,0)
+    return result
+}
+
+class GpuAdapter {
+    index: int
+
+    static int refresh(backend: int) { return native_service(920,backend,0,0,0) }
+    static int count() { return native_service(921,0,0,0,0) }
+    static GpuAdapter at(index: int) { return GpuAdapter { index: index } }
+    bool valid() { return native_service(923,self.index,3,0,0) > 0 }
+    int name(output: Buffer) { return gpu_name_into(self.index,output) }
+    int driver(output: Buffer) { return gpu_driver_into(self.index,output) }
+    int vendor() { return native_service(923,self.index,0,0,0) }
+    int deviceId() { return native_service(923,self.index,1,0,0) }
+    int backend() { return native_service(923,self.index,2,0,0) }
+    int kind() { return native_service(923,self.index,3,0,0) }
+    int maxBufferBytes() { return native_service(923,self.index,4,0,0) }
+    int maxStorageBindingBytes() { return native_service(923,self.index,5,0,0) }
+    int maxWorkgroups() { return native_service(923,self.index,6,0,0) }
+    int maxInvocations() { return native_service(923,self.index,7,0,0) }
+    GpuDevice open() {
+        return GpuDevice { handle: native_service(924,self.index,0,0,0) }
+    }
+}
+
+class GpuDevice {
+    handle: int
+    static GpuDevice open(index: int) {
+        return GpuDevice { handle: native_service(924,index,0,0,0) }
+    }
+    int status() {
+        if self.handle <= 0 { return self.handle }
+        index = native_service(937,self.handle,0,0,0)
+        if index < 0 { return index }
+        return 0
+    }
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(937,self.handle,0,0,0) >= 0
+    }
+    GpuAdapter adapter() {
+        return GpuAdapter { index: native_service(937,self.handle,0,0,0) }
+    }
+    GpuBuffer alloc(bytes: int) {
+        return GpuBuffer { handle: native_service(926,self.handle,bytes,0,0) }
+    }
+    int wait(timeout_ms: int) {
+        return native_service(935,self.handle,timeout_ms,0,0)
+    }
+    int close() { return native_service(925,self.handle,0,0,0) }
+}
+class GpuBuffer {
+    handle: int
+    int status() {
+        if self.handle <= 0 { return self.handle }
+        n = native_service(936,self.handle,0,0,0)
+        if n < 0 { return n }
+        return 0
+    }
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(936,self.handle,0,0,0) > 0
+    }
+    int length() { return native_service(936,self.handle,0,0,0) }
+    int upload(data: Buffer, offset: int) {
+        return gpu_upload_from(self.handle,offset,data)
+    }
+    int download(output: Buffer, offset: int) {
+        return gpu_download_into(self.handle,offset,output)
+    }
+    int copyTo(target: GpuBuffer, bytes: int) {
+        return native_service(934,self.handle,target.handle,bytes,0)
+    }
+    int addF32(other: GpuBuffer, output: GpuBuffer, count: int) {
+        return native_service(930,self.handle,other.handle,output.handle,count)
+    }
+    int mulF32(other: GpuBuffer, output: GpuBuffer, count: int) {
+        return native_service(931,self.handle,other.handle,output.handle,count)
+    }
+    int subF32(other: GpuBuffer, output: GpuBuffer, count: int) {
+        return native_service(932,self.handle,other.handle,output.handle,count)
+    }
+    int divF32(other: GpuBuffer, output: GpuBuffer, count: int) {
+        return native_service(933,self.handle,other.handle,output.handle,count)
+    }
+    int matmulF32(other: GpuBuffer, output: GpuBuffer, rows: int, inner: int, cols: int) {
+        return gpu_matmul_buffers(self.handle,other.handle,output.handle,rows,inner,cols)
+    }
+    int free() { return native_service(929,self.handle,0,0,0) }
+}

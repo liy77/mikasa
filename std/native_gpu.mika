@@ -1,0 +1,28 @@
+// Checked low-level GPU interface: native hardware queues and service-local handles.
+func int gpu_refresh(backend: int) { return native_service(920,backend,0,0,0) }
+func int gpu_count() { return native_service(921,0,0,0,0) }
+func int gpu_name(index: int, output: int, capacity: int) { return native_service(922,index,output,capacity,0) }
+func int gpu_vendor(index: int) { return native_service(923,index,0,0,0) }
+func int gpu_device_id(index: int) { return native_service(923,index,1,0,0) }
+func int gpu_backend(index: int) { return native_service(923,index,2,0,0) }
+func int gpu_type(index: int) { return native_service(923,index,3,0,0) }
+func int gpu_max_buffer(index: int) { return native_service(923,index,4,0,0) }
+func int gpu_max_binding(index: int) { return native_service(923,index,5,0,0) }
+func int gpu_max_workgroups(index: int) { return native_service(923,index,6,0,0) }
+func int gpu_max_invocations(index: int) { return native_service(923,index,7,0,0) }
+func int gpu_open(index: int) { return native_service(924,index,0,0,0) }
+func int gpu_close(device: int) { return native_service(925,device,0,0,0) }
+func int gpu_alloc(device: int, bytes: int) { return native_service(926,device,bytes,0,0) }
+func int gpu_upload(buffer: int, gpu_offset: int, data: int, length: int) { return native_service(927,buffer,gpu_offset,data,length) }
+func int gpu_download(buffer: int, gpu_offset: int, output: int, capacity: int) { return native_service(928,buffer,gpu_offset,output,capacity) }
+func int gpu_free(buffer: int) { return native_service(929,buffer,0,0,0) }
+func int gpu_add_f32(left: int, right: int, output: int, count: int) { return native_service(930,left,right,output,count) }
+func int gpu_mul_f32(left: int, right: int, output: int, count: int) { return native_service(931,left,right,output,count) }
+func int gpu_sub_f32(left: int, right: int, output: int, count: int) { return native_service(932,left,right,output,count) }
+func int gpu_div_f32(left: int, right: int, output: int, count: int) { return native_service(933,left,right,output,count) }
+func int gpu_copy(source: int, target: int, bytes: int) { return native_service(934,source,target,bytes,0) }
+func int gpu_wait(device: int, timeout_ms: int) { return native_service(935,device,timeout_ms,0,0) }
+func int gpu_size(buffer: int) { return native_service(936,buffer,0,0,0) }
+func int gpu_adapter_index(device: int) { return native_service(937,device,0,0,0) }
+func int gpu_matmul_f32(descriptor: int, length: int) { return native_service(938,descriptor,length,0,0) }
+func int gpu_driver(index: int, output: int, capacity: int) { return native_service(939,index,output,capacity,0) }

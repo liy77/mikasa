@@ -1,0 +1,75 @@
+// Enumerate hardware and run checked compute; never use software fallback.
+import { GpuAdapter, GpuDevice, GpuBuffer } from @gpu
+import { Buffer } from @buffer
+import { alloc_f32, set_f32, get_f32 } from @math
+
+func main() {
+    count = GpuAdapter::refresh(0)
+    if count <= 0 {
+        println("GPU unavailable")
+        return
+    }
+    adapter = GpuAdapter::at(0)
+    name = Buffer::alloc(512)
+    name_len = adapter.name(name)
+    if name_len < 0 {
+        name.free()
+        println(false)
+        return
+    }
+    name.truncate(name_len)
+    println(name.toString())
+    name.free()
+    println(adapter.backend() > 0 && adapter.kind() > 0)
+    device = adapter.open()
+    if !device.valid() {
+        println(false)
+        return
+    }
+    a = device.alloc(16)
+    b = device.alloc(16)
+    out = device.alloc(16)
+    println(a.valid() && b.valid() && out.valid())
+    if !(a.valid() && b.valid() && out.valid()) { return }
+    lhs = alloc_f32(4)
+    rhs = alloc_f32(4)
+    result = alloc_f32(4)
+    x1: f32 = 1.0
+    x2: f32 = 2.0
+    x3: f32 = 3.0
+    x4: f32 = 4.0
+    x5: f32 = 5.0
+    x6: f32 = 6.0
+    x7: f32 = 7.0
+    x8: f32 = 8.0
+    set_f32(lhs,0,x1)
+    set_f32(lhs,1,x2)
+    set_f32(lhs,2,x3)
+    set_f32(lhs,3,x4)
+    set_f32(rhs,0,x5)
+    set_f32(rhs,1,x6)
+    set_f32(rhs,2,x7)
+    set_f32(rhs,3,x8)
+    uploaded_a = a.upload(lhs,0)
+    uploaded_b = b.upload(rhs,0)
+    println(uploaded_a == 16 && uploaded_b == 16)
+    added = a.addF32(b,out,4)
+    downloaded = out.download(result,0)
+    x12: f32 = 12.0
+    println(added == 4 && downloaded == 16 && get_f32(result,0) == x6 && get_f32(result,3) == x12)
+    multiplied = a.matmulF32(b,out,2,2,2)
+    matrix_download = out.download(result,0)
+    x19: f32 = 19.0
+    x50: f32 = 50.0
+    println(multiplied == 4 && matrix_download == 16 && get_f32(result,0) == x19 && get_f32(result,3) == x50)
+    println(a.addF32(b,a,4) < 0 && device.close() < 0)
+    println(device.wait(10000) == 0)
+    close_a = a.free()
+    close_b = b.free()
+    close_out = out.free()
+    println(close_a == 0 && close_b == 0 && close_out == 0 && !out.valid())
+    println(device.close() == 0)
+    lhs.free()
+    rhs.free()
+    result.free()
+}
