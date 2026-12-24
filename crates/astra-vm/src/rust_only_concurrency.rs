@@ -12,7 +12,11 @@ pub(crate) fn module_name(path: &str) -> Option<&str> {
 }
 
 pub(crate) fn diagnostic(module: &str) -> String {
-    format!("the `{module}` library requires the Mikasa Rust backend; Astra VM, direct native, JIT and checked ownership do not support its concurrency primitives")
+    if module == "atomic" {
+        "this `atomic` import requires the Mikasa Rust backend; direct native only accepts named atomic bank functions, and VM, JIT and checked ownership do not support atomic imports".into()
+    } else {
+        format!("the `{module}` library requires the Mikasa Rust backend; Astra VM, direct native, JIT and checked ownership do not support its concurrency primitives")
+    }
 }
 
 /// Inspect already-parsed programs as well as source-loader imports so a
@@ -25,6 +29,91 @@ pub(crate) fn find_import(items: &[Item]) -> Option<(&str, Span)> {
         Item::Impl { items, .. } | Item::Trait { items, .. } => find_import(items),
         _ => None,
     })
+}
+
+/// Checked standalone x86-64 subset. These operations are sealed by the
+/// native CLI: ordinary VM, bytecode, JIT and owned programs never link them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NativeAtomicOp {
+    Load,
+    Store,
+    Swap,
+    FetchAdd,
+    FetchSub,
+    CompareExchange,
+    Fence,
+}
+
+impl NativeAtomicOp {
+    pub(crate) const CELLS: i64 = 64;
+    pub(crate) const BANK_SIZE: u32 = Self::CELLS as u32 * 8;
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Load,
+        Self::Store,
+        Self::Swap,
+        Self::FetchAdd,
+        Self::FetchSub,
+        Self::CompareExchange,
+        Self::Fence,
+    ];
+
+    pub(crate) fn export(self) -> &'static str {
+        match self {
+            Self::Load => "atomic_load",
+            Self::Store => "atomic_store",
+            Self::Swap => "atomic_swap",
+            Self::FetchAdd => "atomic_fetch_add",
+            Self::FetchSub => "atomic_fetch_sub",
+            Self::CompareExchange => "atomic_compare_exchange",
+            Self::Fence => "atomic_fence",
+        }
+    }
+
+    pub(crate) fn private(self) -> &'static str {
+        match self {
+            Self::Load => "<native atomic load>",
+            Self::Store => "<native atomic store>",
+            Self::Swap => "<native atomic swap>",
+            Self::FetchAdd => "<native atomic fetch add>",
+            Self::FetchSub => "<native atomic fetch sub>",
+            Self::CompareExchange => "<native atomic compare exchange>",
+            Self::Fence => "<native atomic fence>",
+        }
+    }
+
+    pub(crate) fn from_private(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|op| op.private() == name)
+    }
+
+    pub(crate) fn supported_import(kind: &ImportKind) -> bool {
+        matches!(kind, ImportKind::Items(names)
+            if !names.is_empty() && names.iter().all(|name| Self::ALL.iter().any(|op| op.export() == name)))
+    }
+
+    pub(crate) fn params(self) -> &'static [&'static str] {
+        match self {
+            Self::Load => &["index"],
+            Self::Fence => &[],
+            Self::CompareExchange => &["index", "expected", "value"],
+            _ => &["index", "value"],
+        }
+    }
+
+    pub(crate) fn signature(
+        self,
+    ) -> (
+        &'static [crate::native_ir::Scalar],
+        crate::native_ir::Scalar,
+    ) {
+        use crate::native_ir::Scalar::{Bool, Int, Unit};
+        match self {
+            Self::Load => (&[Int], Int),
+            Self::Store => (&[Int, Int], Unit),
+            Self::Fence => (&[], Unit),
+            Self::CompareExchange => (&[Int, Int, Int], Bool),
+            _ => (&[Int, Int], Int),
+        }
+    }
 }
 
 #[cfg(test)]

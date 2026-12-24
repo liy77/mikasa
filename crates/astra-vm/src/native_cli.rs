@@ -1,6 +1,7 @@
 //! Native build entry point shared by the Astra and Mikasa command lines.
 #![forbid(unsafe_code)]
 
+mod atomic;
 mod csv_text;
 mod fs;
 mod json;
@@ -84,7 +85,8 @@ fn artifact(
     let native_csv = csv_text::link(&mut resolved.program, manifest.is_some())?;
     let native_json = json::link(&mut resolved.program, manifest.is_some())?;
     let native_fs = fs::link(&mut resolved.program, manifest.is_some(), target)?;
-    let bytes = if native_text || native_csv || native_json || native_fs {
+    let native_atomic = atomic::link(&mut resolved.program, manifest.is_some())?;
+    let bytes = if native_text || native_csv || native_json || native_fs || native_atomic {
         let checked = crate::native_contract::prepare_native_text(resolved.program)?;
         native::compile_checked(&checked, target)?
     } else {

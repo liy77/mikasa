@@ -1100,6 +1100,23 @@ impl<'a> Checker<'a> {
                         _ => Err(error(at, "native/JIT dbg accepts zero or one operand; tuple results are not supported")),
                     };
                 }
+                if self.native_text {
+                    if let Some(op) =
+                        crate::rust_only_concurrency::NativeAtomicOp::from_private(name)
+                    {
+                        if op.params().len() != args.len() {
+                            return Err(error(at, "invalid private native atomic operation arity"));
+                        }
+                        // Reads and fences observe global process state too.
+                        // The existing effect graph conservatively rejects all
+                        // atomic calls from Pure functions and their callees.
+                        self.output = true;
+                        for arg in args {
+                            self.expr(arg)?;
+                        }
+                        return Ok(Bounds::ANY);
+                    }
+                }
                 if self.native_text
                     && matches!(
                         name.as_str(),

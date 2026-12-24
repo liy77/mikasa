@@ -775,7 +775,8 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         NATIVE_FS_WRITE => Some((&[T::Str, T::Str], T::Int)),
                         NATIVE_FS_NAMES_LEN => Some((&[T::Int], T::Int)),
                         NATIVE_FS_NAMES_GET => Some((&[T::Int, T::Int], T::Str)),
-                        _ => None,
+                        _ => crate::rust_only_concurrency::NativeAtomicOp::from_private(name)
+                            .map(|op| op.signature()),
                     };
                     if let Some((params, result)) = operation {
                         if args.len() != params.len() {

@@ -11,3 +11,44 @@ pub use std::sync::atomic::{
 pub type AtomicInt = AtomicI64;
 /// Unsigned 64-bit atomic counter.
 pub type AtomicUInt = AtomicU64;
+
+// The direct-native x86-64 backend exposes this same bounded process-global
+// bank. Index-based access is intentional; there is no raw pointer ABI.
+static CELLS: [AtomicI64; 64] = [const { AtomicI64::new(0) }; 64];
+
+fn cell(index: i64) -> &'static AtomicI64 {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| CELLS.get(index))
+        .expect("atomic index must be 0..63")
+}
+
+pub fn atomic_load(index: i64) -> i64 {
+    cell(index).load(Ordering::SeqCst)
+}
+
+pub fn atomic_store(index: i64, value: i64) {
+    cell(index).store(value, Ordering::SeqCst);
+}
+
+pub fn atomic_swap(index: i64, value: i64) -> i64 {
+    cell(index).swap(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_add(index: i64, value: i64) -> i64 {
+    cell(index).fetch_add(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_sub(index: i64, value: i64) -> i64 {
+    cell(index).fetch_sub(value, Ordering::SeqCst)
+}
+
+pub fn atomic_compare_exchange(index: i64, expected: i64, value: i64) -> bool {
+    cell(index)
+        .compare_exchange(expected, value, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+}
+
+pub fn atomic_fence() {
+    fence(Ordering::SeqCst);
+}

@@ -1,0 +1,25 @@
+// Build directly with Astra: mikasa vm build --native examples/native/atomic_bank.mika
+// All operations use a real process-global bank of 64 sequentially consistent
+// atomic i64 cells. No threads are created by the direct-native backend.
+import { atomic_load, atomic_store, atomic_swap, atomic_fetch_add, atomic_fetch_sub, atomic_compare_exchange, atomic_fence } from atomic
+
+func int add(index: int, value: int) {
+    return atomic_fetch_add(index, value)
+}
+
+func main() {
+    println(atomic_load(0))
+    atomic_store(0, 5)
+    println(add(0, 7))
+    println(atomic_load(0))
+    println(atomic_fetch_sub(0, 2))
+    println(atomic_compare_exchange(0, 10, 3))
+    println(atomic_compare_exchange(0, 10, 4))
+    println(atomic_swap(0, 99))
+    println(atomic_load(0))
+    println(atomic_load(63))
+    atomic_store(63, 9223372036854775807)
+    println(add(63, 1))
+    println(atomic_load(63))
+    atomic_fence()
+}

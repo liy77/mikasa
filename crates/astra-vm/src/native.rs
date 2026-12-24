@@ -10,6 +10,7 @@
 //! bounded byte-stream I/O.
 #![forbid(unsafe_code)]
 
+mod atomic;
 mod image;
 mod output;
 mod runtime;
@@ -157,6 +158,7 @@ struct Compiler<'ast> {
     entries: Vec<Label>,
     code: Code,
     rt: Runtime,
+    atomic_bank: Option<Label>,
     frame: Frame<'ast>,
 }
 
@@ -170,6 +172,7 @@ impl<'ast> Compiler<'ast> {
             entries,
             code,
             rt,
+            atomic_bank: None,
             frame: Frame::default(),
         }
     }
@@ -205,6 +208,12 @@ impl<'ast> Compiler<'ast> {
             .stream_entry(&mut self.code, entry, start, start_pos);
         self.code.finish_pool()?;
         self.code.compact_branches()?;
+        let atomic = self.atomic_bank.map(|label| {
+            (
+                label,
+                crate::rust_only_concurrency::NativeAtomicOp::BANK_SIZE,
+            )
+        });
         match target {
             Target::LinuxX64 => image::elf(
                 self.code,
@@ -212,6 +221,7 @@ impl<'ast> Compiler<'ast> {
                 self.rt.vector_data(),
                 self.rt.string_data(),
                 self.rt.fs_data(),
+                atomic,
             ),
             Target::WindowsX64 => image::pe(
                 self.code,
@@ -221,6 +231,7 @@ impl<'ast> Compiler<'ast> {
                 self.rt.stream_reads(),
                 self.rt.string_data(),
                 self.rt.fs_data(),
+                atomic,
             ),
         }
     }
@@ -674,6 +685,9 @@ impl<'ast> Compiler<'ast> {
                 };
                 // Private names contain spaces and angle brackets. User source
                 // cannot construct the identifiers, including through imports.
+                if let Some(op) = crate::rust_only_concurrency::NativeAtomicOp::from_private(name) {
+                    return self.atomic_intrinsic(op, args);
+                }
                 match name.as_str() {
                     NATIVE_TEXT_PACK | NATIVE_TEXT_UNPACK => {
                         let [arg] = args.as_slice() else {

@@ -29,6 +29,7 @@ pub(super) struct Runtime {
     hosted_stream: bool,
     pub imports: [Label; WIN_IMPORT_COUNT],
     pub arithmetic_error: Label,
+    atomic_error: Option<Label>,
     pub stack_error: Label,
     pub number: Label,
     write: Label,
@@ -46,6 +47,7 @@ impl Runtime {
             hosted_stream,
             imports: std::array::from_fn(|_| c.label()),
             arithmetic_error: c.label(),
+            atomic_error: None,
             stack_error: c.label(),
             number: c.label(),
             write: c.label(),
@@ -191,6 +193,10 @@ impl Runtime {
         c.call(self.write);
     }
 
+    pub fn atomic_index_error(&mut self, c: &mut Code) -> Label {
+        *self.atomic_error.get_or_insert_with(|| c.label())
+    }
+
     pub fn emit(&self, c: &mut Code) {
         for (label, message) in [
             (
@@ -201,6 +207,13 @@ impl Runtime {
         ] {
             c.bind(label);
             c.string(message);
+            c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
+            self.string(c);
+            self.exit(c, 1);
+        }
+        if let Some(label) = self.atomic_error {
+            c.bind(label);
+            c.string("astra: atomic index must be 0..63\n");
             c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
             self.string(c);
             self.exit(c, 1);

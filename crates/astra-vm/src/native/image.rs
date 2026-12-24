@@ -22,9 +22,13 @@ pub(super) fn elf(
     vector_budget: Option<Label>,
     strings: Option<(Label, u32)>,
     files: Option<(Label, u32)>,
+    atomic: Option<(Label, u32)>,
 ) -> Result<Vec<u8>, String> {
-    let has_data =
-        stream.is_some() || vector_budget.is_some() || strings.is_some() || files.is_some();
+    let has_data = stream.is_some()
+        || vector_budget.is_some()
+        || strings.is_some()
+        || files.is_some()
+        || atomic.is_some();
     let headers = if has_data { 3 } else { 2 };
     let entry = 64 + headers * 56;
     let data_at = (entry + code.len()).next_multiple_of(PAGE);
@@ -44,6 +48,11 @@ pub(super) fn elf(
         data_size += size;
     }
     if let Some((label, size)) = files {
+        data_size = data_size.next_multiple_of(8);
+        code.bind_at(label, data_at - entry + data_size as usize);
+        data_size += size;
+    }
+    if let Some((label, size)) = atomic {
         data_size = data_size.next_multiple_of(8);
         code.bind_at(label, data_at - entry + data_size as usize);
         data_size += size;
@@ -99,6 +108,7 @@ pub(super) fn pe(
     stream_reads: bool,
     strings: Option<(Label, u32)>,
     files: Option<(Label, u32)>,
+    atomic: Option<(Label, u32)>,
 ) -> Result<Vec<u8>, String> {
     let fs = files.is_some();
     if code.len() > i32::MAX as usize - 2 * PAGE {
@@ -187,6 +197,11 @@ pub(super) fn pe(
         bank_size += size as usize;
     }
     if let Some((label, size)) = files {
+        bank_size = bank_size.next_multiple_of(8);
+        code.bind_at(label, bss_rva - PAGE + bank_size);
+        bank_size += size as usize;
+    }
+    if let Some((label, size)) = atomic {
         bank_size = bank_size.next_multiple_of(8);
         code.bind_at(label, bss_rva - PAGE + bank_size);
         bank_size += size as usize;
