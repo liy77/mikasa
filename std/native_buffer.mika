@@ -5,14 +5,30 @@ func void buffer_fill(offset: int, length: int, value: int) { native_buffer_fill
 func void buffer_copy(dest: int, src: int, length: int) { native_move(dest,src,length) }
 func int buffer_write_text(offset: int, value: &str) {
     size = value.byte_len()
+    native_buffer_fill(offset,0,0)
+    native_buffer_fill(offset + size,0,0)
     for i in 0..size { native_byte_set(offset + i,value.byte_at(i)) }
     return size
 }
 func void buffer_write_i64(offset: int, value: int) {
-    for i in 0..8 { native_byte_set(offset + i,(value >> (i * 8)) & 255) }
+    native_buffer_fill(offset,0,0)
+    native_buffer_fill(offset + 8,0,0)
+    mut n = value
+    for i in 0..8 {
+        low = n & 255
+        native_byte_set(offset + i,low)
+        n = (n - low) / 256
+    }
 }
 func int buffer_read_i64(offset: int) {
-    mut result = 0
-    for i in 0..8 { result = result | (native_byte_get(offset + i) << (i * 8)) }
+    native_buffer_fill(offset,0,0)
+    native_buffer_fill(offset + 8,0,0)
+    mut result = native_byte_get(offset + 7)
+    if result >= 128 { result -= 256 }
+    mut i = 6
+    while i >= 0 {
+        result = result * 256 + native_byte_get(offset + i)
+        i -= 1
+    }
     return result
 }
