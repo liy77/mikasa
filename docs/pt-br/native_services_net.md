@@ -1,0 +1,112 @@
+# Shared native-services network ABI (TCP and UDP)
+
+[English](../en/native_services_net.md)
+
+Referência técnica do ABI compartilhado pelo VM, JIT e AOT hospedado. Consulte o [guia em português](native-services.md) para execução, banco binário, limites e exemplos; os identificadores e descritores abaixo são mantidos iguais ao contrato do runtime.
+
+This is the low-level network service contract used by the common runtime, not
+a claim that the legacy self-contained Astra machine-code socket intrinsics
+support it. The calling backend must implement the service/bank ABI and apply
+its network capability checks before invoking these operations.
+
+The socket table is owned by a single runtime instance, with a maximum of
+1,024 open sockets. Each successful create/accept returns a positive opaque
+handle. Handle IDs are strictly increasing and never reused, even after close.
+The OS resource is dropped on close or runtime destruction. The caller never
+gets an OS file descriptor or pointer.
+
+All offsets and lengths are signed 64-bit values validated against the byte
+bank before an operation can access memory. Invalid bank ranges trap, rather
+than becoming ordinary I/O errors. Addresses are UTF-8 host:port strings
+without NUL, whitespace or delimiters other than address syntax. IPv6
+literals use brackets, e.g. [::1]:9000. Hostnames use the OS DNS resolver.
+Numeric addresses returned by the runtime use the standard SocketAddr format.
+Unspecified local addresses and port 0 are accepted on bind (OS chooses port).
+Input addresses are limited to 1,024 bytes. Binary data is arbitrary bytes.
+No string terminator is copied. Length and handle results are signed i64.
+
+## Operation table
+
+Each call takes op and four i64 arguments in this order. Unused arguments are
+zero. Negative result means failure. Address output copies nothing when the
+capacity is insufficient.
+
+| Op | Name | Arguments a,b,c,d | Successful result |
+|---:|---|---|---|
+| 100 | TCP connect | addr offset, addr len, timeout ms, 0 | TCP handle |
+| 101 | TCP listen | addr offset, addr len, 0, 0 | listener handle |
+| 102 | TCP accept | listener, timeout ms, 0, 0 | connected TCP handle |
+| 103 | TCP read | handle, data offset, max len, 0 | bytes, 0 EOF/empty request |
+| 104 | TCP write | handle, data offset, len, 0 | bytes written |
+| 105 | TCP shutdown | handle, 0 read / 1 write / 2 both, 0, 0 | 0 |
+| 106 | Socket close | handle, 0, 0, 0 | 0 |
+| 107 | Local address | handle, out offset, capacity, 0 | address byte count |
+| 108 | Peer address | TCP/connected UDP handle, out offset, capacity, 0 | address byte count |
+| 109 | Read timeout | TCP/UDP handle, timeout ms, 0, 0 | 0 |
+| 110 | Write timeout | TCP/UDP handle, timeout ms, 0, 0 | 0 |
+| 111 | Set TCP_NODELAY | TCP handle, 0 false / 1 true, 0, 0 | 0 |
+| 112 | UDP bind | addr offset, addr len, 0, 0 | UDP handle |
+| 113 | UDP connect | UDP handle, addr offset, addr len, 0 | 0 |
+| 114 | UDP send | UDP handle, data offset, len, 0 | datagram bytes sent |
+| 115 | UDP receive | UDP handle, data offset, capacity, 0 | datagram bytes |
+| 116 | UDP send_to | UDP handle, data offset, len, descriptor offset | datagram bytes sent |
+| 117 | UDP recv_from | UDP handle, data offset, capacity, descriptor offset | datagram bytes |
+| 118 | Set UDP broadcast | UDP handle, 0 false / 1 true, 0, 0 | 0 |
+| 119 | Set IP TTL | handle, 1..255, 0, 0 | 0 |
+| 120 | TCP peek | handle, data offset, max len, 0 | bytes |
+| 121 | UDP peek | handle, data offset, capacity, 0 | datagram bytes |
+| 122 | Nonblocking | TCP/UDP/listener handle, 0 false / 1 true, 0, 0 | 0 |
+| 123 | Resolve DNS/numeric | input addr offset, len, output offset, cap | newline-delimited numeric address bytes |
+| 124 | Get IP TTL | handle, 0, 0, 0 | TTL |
+| 125 | Get TCP_NODELAY | TCP handle, 0, 0, 0 | 0/1 |
+| 126 | Get UDP broadcast | UDP handle, 0, 0, 0 | 0/1 |
+
+UDP send_to/recv_from descriptor: exactly sixteen bytes in the bank, holding
+two little-endian i64 fields: address buffer offset and length/capacity.
+For send_to, the second field is the input text length. For recv_from, the
+second field is address output capacity and is replaced with the actual
+address byte count on success. Descriptor, address and data ranges must not
+overlap. The caller must reset capacity before the next recv_from.
+
+A TCP stream read/write can transfer fewer bytes than requested: callers must
+loop to implement read_exact/write_all. UDP is message-oriented. A 65,535-byte
+internal scratch buffer prevents silent truncation. A datagram larger than the
+caller capacity returns -6 and leaves data/address/descriptor untouched; the
+datagram has been consumed by receive, but not by peek. Zero length is a
+legitimate UDP datagram, not EOF. UDP receive/peek can also operate on
+unconnected bound sockets, discarding the sender address.
+
+Timeouts accept 0 for infinite (clear a configured timeout) or 1..86,400,000
+milliseconds. Connect attempts share the elapsed-time budget across resolved
+addresses. OS DNS can itself block independently of that timeout. Nonblocking
+mode takes precedence over configured timeouts. Listener accept is implemented
+using nonblocking OS accept and a bounded 2 ms sleep loop when waiting; accepted
+streams start in blocking mode. Socket options may be subject to OS and address
+family support.
+
+## Error codes
+
+| Result | Meaning |
+|---:|---|
+| -1 | Other OS or resolver error |
+| -2 | Unknown/closed handle or inappropriate socket type |
+| -3 | Invalid input (including timeout, boolean, address, overlap) |
+| -4 | Timeout |
+| -5 | Would block (nonblocking socket) |
+| -6 | Output or datagram capacity too small |
+| -7 | Connection refused |
+| -8 | Address unavailable or in use |
+| -9 | Connection closed/reset/not connected or broken pipe |
+| -10 | OS permission denied |
+| -11 | Handle table limit or ID exhaustion |
+
+No TLS, custom DNS server, asynchronous event loop, QUIC, MQTT, multicasting,
+raw socket protocol, Unix-domain sockets, arbitrary native descriptors, or
+caller-defined OS socket options are implemented by this TCP/UDP module.
+MQTT and QUIC require separate protocol services. Network security and
+permissions are properties of the calling backend, not this byte-bank API.
+
+The runtime unit tests use only localhost: IPv4 and IPv6 (where available),
+multiple simultaneous handles, bind/listen/accept, connected and unconnected
+UDP, DNS localhost, binary data, truncation, shutdown, errors and both timeout
+and nonblocking behavior. They do not contact external services.

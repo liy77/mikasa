@@ -1,5 +1,7 @@
 # Serviços nativos compartilhados
 
+[English](../en/native-services.md)
+
 As bibliotecas de serviços compartilham uma implementação nativa entre o interpretador Astra, o JIT Cranelift e código de máquina x86-64 compilado Ahead-of-Time (AOT). Não convertem Mikasa em Rust nem substituem execução nativa pelo interpretador.
 
 ## Execução
@@ -35,7 +37,7 @@ Use native_buffer para ler e escrever bytes, preencher e copiar intervalos, escr
 | `native_http` | HTTP(S) cliente, métodos, headers, body, status, redirects de mesma origem |
 | `native_system` | relógio Unix, monotônico por execução, sleep, PID, paralelismo e caminhos do host |
 
-TCP/UDP e I/O usam APIs do sistema operacional; MQTT usa uma implementação real do protocolo e QUIC uma biblioteca de QUIC com TLS. Nenhuma criptografia ou transporte é simulado. Consulte os ABIs detalhados no repositório: [TCP/UDP](../native_services_net.md), [I/O](../native_services_io.md), [MQTT](../native_services_mqtt.md), [QUIC](../native_services_quic.md), [TLS](../native_services_tls.md), [HTTP](../native_services_http.md), [sistema](../native_services_system.md).
+TCP/UDP e I/O usam APIs do sistema operacional; MQTT usa uma implementação real do protocolo e QUIC uma biblioteca de QUIC com TLS. Nenhuma criptografia ou transporte é simulado. Consulte os ABIs detalhados no repositório: [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md), [TLS](native_services_tls.md), [HTTP](native_services_http.md), [sistema](native_services_system.md).
 
 Os módulos também aceitam os nomes curtos tcp, udp, io, mqtt, quic e tls. O comando equivalente pelo compilador é mikasa vm native-services FILE.mika.
 
