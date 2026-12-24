@@ -57,7 +57,7 @@ functions or methods when they have the same name.
 | `spawn({ ... })` | Schedules an async move block. |
 | `timeout(ms, future)` | Awaits a future with a timer; returns a Rust `Result`. |
 | `join!(a, b, ...)` | Concurrently polls futures in the enclosing task and returns their values as a tuple. |
-| `select!(...)` | Tokio's select macro; polls branches and completes the selected branch. |
+| `select!(...)` | Tokio's select macro; polls branches and completes the selected branch. Use the parentheses shown below. |
 
 The historical bare forms of sleep, yield and timeout implicitly await.
 Explicit prefix await or a direct postfix `.await` on those same calls also
@@ -86,6 +86,11 @@ async func int worker(gate: &tokio::sync::Barrier, n: int) {
     return n
 }
 
+async func int delayed(ms: int, value: int) {
+    await sleep(ms)
+    return value
+}
+
 async func int main() {
     gate = tokio::sync::Barrier::new(2)
     result = timeout(5000, async {
@@ -102,6 +107,12 @@ async func int main() {
     })
     answer = (await task).unwrap()
     if answer != 42 { return 2 }
+
+    winner = select!(
+        first = delayed(0, 42) => first,
+        second = delayed(30000, 0) => second,
+    )
+    if winner != 42 { return 3 }
 
     await sleep(0)
     sleep(0).await

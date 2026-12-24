@@ -4,6 +4,11 @@ async func int worker(gate: &tokio::sync::Barrier, n: int) {
     return n
 }
 
+async func int delayed(ms: int, value: int) {
+    await sleep(ms)
+    return value
+}
+
 async func int main() {
     gate = tokio::sync::Barrier::new(2)
     result = timeout(5000, async {
@@ -20,6 +25,12 @@ async func int main() {
     })
     answer = (await task).unwrap()
     if answer != 42 { return 2 }
+
+    winner = select!(
+        first = delayed(0, 42) => first,
+        second = delayed(30000, 0) => second,
+    )
+    if winner != 42 { return 3 }
 
     await sleep(0)
     sleep(0).await
