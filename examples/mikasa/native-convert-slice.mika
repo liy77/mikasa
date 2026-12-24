@@ -1,0 +1,44 @@
+import { try_i8, try_i16, try_i32, try_u8, try_u16, try_u32, bool_to_int, try_bool } from convert
+import { equal_ints, starts_with_ints, ends_with_ints, copy_range_ints } from slice
+
+func int tiny(n: int) { return match try_i8(n) { Ok(v) => v, Err(e) => -e } }
+func int medium(n: int) { return match try_i16(n) { Ok(v) => v, Err(e) => -e } }
+func int large(n: int) { return match try_i32(n) { Ok(v) => v, Err(e) => -e } }
+func int byte(n: int) { return match try_u8(n) { Ok(v) => v, Err(e) => -e } }
+func int word(n: int) { return match try_u16(n) { Ok(v) => v, Err(e) => -e } }
+func int dword(n: int) { return match try_u32(n) { Ok(v) => v, Err(e) => -e } }
+func int boolean(n: int) { return match try_bool(n) { Ok(v) => bool_to_int(v), Err(e) => -e } }
+func int range_length(values: &Vec<int>, start: usize, end: usize) {
+    return match copy_range_ints(values,start,end) {
+        Ok(v) => if v.is_empty() { 0 } else { v[0] },
+        Err(e) => -e
+    }
+}
+func main() {
+    println(tiny(127))
+    println(tiny(128))
+    println(medium(-32768))
+    println(medium(-32769))
+    println(large(2147483647))
+    println(large(2147483648))
+    println(byte(255))
+    println(byte(256))
+    println(word(65535))
+    println(word(65536))
+    println(dword(4294967295))
+    println(dword(4294967296))
+    println(boolean(0))
+    println(boolean(1))
+    println(boolean(2))
+    values: Vec<int> = [10,20,30,40]
+    prefix: Vec<int> = [10,20]
+    suffix: Vec<int> = [30,40]
+    println(starts_with_ints(&values,&prefix))
+    println(ends_with_ints(&values,&suffix))
+    println(equal_ints(&prefix,&suffix))
+    println(equal_ints(&values,&values))
+    println(range_length(&values,1,3))
+    println(range_length(&values,4,4))
+    println(range_length(&values,4,5))
+    println(range_length(&values,3,2))
+}

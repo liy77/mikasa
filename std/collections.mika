@@ -1,0 +1,86 @@
+// Owning Vec<int> operations: no host allocation or imported runtime code.
+// Reverse and sort consume and reuse the allocation; dedup returns a new vector.
+func Vec<int> reverse_ints(values: Vec<int>) {
+    mut out = values
+    mut left: usize = 0
+    mut right = out.len()
+    while left < right {
+        right -= 1
+        if left < right {
+            tmp = out[left]
+            out[left] = out[right]
+            out[right] = tmp
+        }
+        left += 1
+    }
+    return out
+}
+
+// In-place heapsort, O(n log n) time and O(1) extra memory.
+func Vec<int> sort_unstable_ints(values: Vec<int>) {
+    mut out = values
+    mut length = out.len()
+    mut build = length / 2
+    // A build phase sifts internal nodes; an extraction phase then sifts
+    // the new root after moving the maximum to its final position.
+    while length > 1 {
+        mut root: usize = 0
+        if build > 0 {
+            build -= 1
+            root = build
+        } else {
+            length -= 1
+            tmp = out[0]
+            out[0] = out[length]
+            out[length] = tmp
+        }
+        mut child = root * 2 + 1
+        while child < length {
+            if child + 1 < length && out[child] < out[child + 1] { child += 1 }
+            if out[root] >= out[child] { break }
+            tmp = out[root]
+            out[root] = out[child]
+            out[child] = tmp
+            root = child
+            child = root * 2 + 1
+        }
+    }
+    return out
+}
+
+// Lower bound (the first equal element or its insertion position).
+// As with Rust partition_point, the input must already be sorted ascending.
+func usize lower_bound_ints(values: &Vec<int>, needle: int) {
+    mut lo: usize = 0
+    mut hi = values.len()
+    while lo < hi {
+        mid = lo + (hi - lo) / 2
+        if values[mid] < needle { lo = mid + 1 }
+        else { hi = mid }
+    }
+    return lo
+}
+
+func bool contains_sorted_ints(values: &Vec<int>, needle: int) {
+    pos = lower_bound_ints(values, needle)
+    if pos >= values.len() { return false }
+    return values[pos] == needle
+}
+
+// Remove consecutive duplicate items; sort first to remove all duplicates.
+func Vec<int> dedup_ints(values: Vec<int>) {
+    mut out: Vec<int> = []
+    if values.is_empty() { return out }
+    mut prev = values[0]
+    out.push(prev)
+    mut read: usize = 1
+    while read < values.len() {
+        item = values[read]
+        if item != prev {
+            out.push(item)
+            prev = item
+        }
+        read += 1
+    }
+    return out
+}

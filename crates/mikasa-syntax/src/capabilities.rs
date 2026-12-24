@@ -472,7 +472,7 @@ fn builtin(name: &str) -> Option<u8> {
 }
 
 fn imported(module: &str, name: &str) -> Option<u8> {
-    if crate::portable_math::module(module).is_some_and(|(_, exports)| exports.contains(&name)) {
+    if crate::portable_std::module(module).is_some_and(|library| library.exports.contains(&name)) {
         return Some(0);
     }
     match (module, name) {

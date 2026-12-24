@@ -1,0 +1,61 @@
+import { count_ones, count_zeros, is_power_of_two, test_bit, set_bit, clear_bit, toggle_bit } from bits
+import { count, position, any_equal, all_equal, min_value, max_value } from iter
+import { reverse_ints, sort_unstable_ints, lower_bound_ints, contains_sorted_ints, dedup_ints } from collections
+
+func int bit_test(a: int, b: int) {
+    return match test_bit(a, b) { Ok(v) => if v { 1 } else { 0 }, Err(e) => -e }
+}
+func int bit_set(a: int, b: int) {
+    return match set_bit(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int bit_clear(a: int, b: int) {
+    return match clear_bit(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int bit_toggle(a: int, b: int) {
+    return match toggle_bit(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int index_of(values: &Vec<int>, needle: int) {
+    return match position(values, needle) { Ok(v) => v, Err(e) => -e }
+}
+func int min_of(values: &Vec<int>) {
+    return match min_value(values) { Ok(v) => v, Err(e) => -e }
+}
+func int max_of(values: &Vec<int>) {
+    return match max_value(values) { Ok(v) => v, Err(e) => -e }
+}
+func main() {
+    println(count_ones(-1))
+    println(count_zeros(0))
+    println(count_ones(-9223372036854775807 - 1))
+    println(count_ones(42))
+    println(is_power_of_two(8))
+    println(is_power_of_two(12))
+    println(bit_test(-1, 63))
+    println(bit_test(1, 64))
+    println(bit_set(0, 63))
+    println(bit_clear(-1, 63))
+    println(bit_toggle(5, 0))
+    values: Vec<int> = [8, -4, 2, 8, 0]
+    println(count(&values, 8))
+    println(index_of(&values, 2))
+    println(index_of(&values, 19))
+    println(any_equal(&values, 0))
+    println(all_equal(&values, 8))
+    println(min_of(&values))
+    println(max_of(&values))
+    sorted = sort_unstable_ints(values)
+    println(sorted[0], sorted[1], sorted[2], sorted[3], sorted[4])
+    println(lower_bound_ints(&sorted, 8))
+    println(contains_sorted_ints(&sorted, 8))
+    println(lower_bound_ints(&sorted, 1))
+    println(contains_sorted_ints(&sorted, 1))
+    unique = dedup_ints(sorted)
+    println(unique.len())
+    reversed = reverse_ints(unique)
+    println(reversed[0], reversed[1], reversed[2], reversed[3])
+    empty: Vec<int> = []
+    println(all_equal(&empty, 99))
+    println(min_of(&empty))
+    empty_reversed = reverse_ints(empty)
+    println(empty_reversed.len())
+}

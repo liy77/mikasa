@@ -1,0 +1,70 @@
+// Signed int bit operations with exact 64-bit two's-complement semantics.
+// Arithmetic avoids depending on a backend's bitwise lowering. Err(1)
+// means a bit index outside 0..63.
+func int count_ones(value: int) {
+    mut lower = value
+    mut count = 0
+    if lower < 0 {
+        lower = lower - (-9223372036854775807 - 1)
+        count = 1
+    }
+    while lower > 0 {
+        count += lower % 2
+        lower = lower / 2
+    }
+    return count
+}
+
+func int count_zeros(value: int) {
+    return 64 - count_ones(value)
+}
+
+func bool is_power_of_two(value: int) {
+    if value <= 0 { return false }
+    mut n = value
+    while n % 2 == 0 { n = n / 2 }
+    return n == 1
+}
+
+// Only called with a checked bit index below 63.
+func int bits_mask(index: int) {
+    mut mask = 1
+    mut i = 0
+    while i < index {
+        mask = mask * 2
+        i += 1
+    }
+    return mask
+}
+
+func bool bits_has_bit(value: int, index: int) {
+    if index == 63 { return value < 0 }
+    mut lower = value
+    if lower < 0 { lower = lower - (-9223372036854775807 - 1) }
+    return (lower / bits_mask(index)) % 2 == 1
+}
+
+func Result<bool,int> test_bit(value: int, index: int) {
+    if index < 0 || index > 63 { return Err(1) }
+    return Ok(bits_has_bit(value, index))
+}
+
+func Result<int,int> set_bit(value: int, index: int) {
+    if index < 0 || index > 63 { return Err(1) }
+    if bits_has_bit(value, index) { return Ok(value) }
+    if index == 63 { return Ok(value + (-9223372036854775807 - 1)) }
+    return Ok(value + bits_mask(index))
+}
+
+func Result<int,int> clear_bit(value: int, index: int) {
+    if index < 0 || index > 63 { return Err(1) }
+    if !bits_has_bit(value, index) { return Ok(value) }
+    if index == 63 { return Ok(value - (-9223372036854775807 - 1)) }
+    return Ok(value - bits_mask(index))
+}
+
+func Result<int,int> toggle_bit(value: int, index: int) {
+    if index < 0 || index > 63 { return Err(1) }
+    if bits_has_bit(value, index) { return clear_bit(value, index) }
+    return set_bit(value, index)
+}

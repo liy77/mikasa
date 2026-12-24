@@ -4,7 +4,7 @@ use mikasa_syntax::tokenizer::{
     tokenizer::Tokenizer,
     tokens::{Data, Token},
 };
-use mikasa_syntax::{portable_data, portable_math};
+use mikasa_syntax::{portable_data, portable_std};
 use std::collections::HashSet;
 use std::vec;
 
@@ -2580,14 +2580,14 @@ impl Parser {
                             "\n::core::compile_error!(\"import named public functions from portable_data\");\n",
                         );
                     }
-                    if let Some((_, exports)) = portable_math::module(root) {
+                    if let Some(library) = portable_std::module(root) {
                         if module != root
                             || !self.is_import_list
                             || self.current_import_vars.is_empty()
                             || self
                                 .current_import_vars
                                 .iter()
-                                .any(|name| !exports.contains(&name.as_str()))
+                                .any(|name| !library.exports.contains(&name.as_str()))
                         {
                             self.result.prepend_value(&format!(
                                 "\n::core::compile_error!(\"import named public functions from {root}\");\n"
@@ -5759,7 +5759,7 @@ impl Parser {
                 | "portable_data"
                 | "zlib_bytes"
                 | "csv_text"
-        ) || portable_math::module(name).is_some()
+        ) || portable_std::module(name).is_some()
     }
 
     /// (crs surface, native helpers) for a native std module name.
@@ -5782,7 +5782,7 @@ impl Parser {
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
-            _ => portable_math::module(name).map(|(source, _)| (source, "")),
+            _ => portable_std::module(name).map(|library| (library.source, "")),
         }
     }
 
@@ -5819,7 +5819,7 @@ impl Parser {
             let exports = if mod_name == portable_data::NAME {
                 Some(portable_data::EXPORTS)
             } else {
-                portable_math::module(mod_name).map(|(_, exports)| exports)
+                portable_std::module(mod_name).map(|library| library.exports)
             };
             exports.is_none_or(|exports| {
                 line.strip_prefix("fn ").is_some_and(|function| {

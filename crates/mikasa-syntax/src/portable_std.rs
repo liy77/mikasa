@@ -1,0 +1,111 @@
+//! Bundled host-independent standard libraries, shared by Rust and Astra.
+pub struct Library {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub source: &'static str,
+    pub exports: &'static [&'static str],
+    pub private_helpers: &'static [&'static str],
+}
+pub const LIBRARIES: &[Library] = &[
+    Library {
+        name: "cmp",
+        label: "bundled std/cmp.mika",
+        source: include_str!("../../../std/cmp.mika"),
+        exports: &["min", "max", "compare", "clamp"],
+        private_helpers: &[],
+    },
+    Library {
+        name: "num",
+        label: "bundled std/num.mika",
+        source: include_str!("../../../std/num.mika"),
+        exports: &[
+            "checked_add",
+            "checked_sub",
+            "checked_mul",
+            "checked_div",
+            "checked_rem",
+            "checked_neg",
+            "checked_abs",
+            "checked_pow",
+            "saturating_add",
+            "saturating_sub",
+            "saturating_mul",
+            "saturating_neg",
+            "saturating_abs",
+        ],
+        private_helpers: &["num_mul_overflows"],
+    },
+    Library {
+        name: "bits",
+        label: "bundled std/bits.mika",
+        source: include_str!("../../../std/bits.mika"),
+        exports: &[
+            "count_ones",
+            "count_zeros",
+            "is_power_of_two",
+            "test_bit",
+            "set_bit",
+            "clear_bit",
+            "toggle_bit",
+        ],
+        private_helpers: &["bits_mask", "bits_has_bit"],
+    },
+    Library {
+        name: "iter",
+        label: "bundled std/iter.mika",
+        source: include_str!("../../../std/iter.mika"),
+        exports: &[
+            "count",
+            "position",
+            "any_equal",
+            "all_equal",
+            "min_value",
+            "max_value",
+        ],
+        private_helpers: &[],
+    },
+    Library {
+        name: "collections",
+        label: "bundled std/collections.mika",
+        source: include_str!("../../../std/collections.mika"),
+        exports: &[
+            "reverse_ints",
+            "sort_unstable_ints",
+            "lower_bound_ints",
+            "contains_sorted_ints",
+            "dedup_ints",
+        ],
+        private_helpers: &[],
+    },
+    Library {
+        name: "convert",
+        label: "bundled std/convert.mika",
+        source: include_str!("../../../std/convert.mika"),
+        exports: &[
+            "try_i8",
+            "try_i16",
+            "try_i32",
+            "try_u8",
+            "try_u16",
+            "try_u32",
+            "bool_to_int",
+            "try_bool",
+        ],
+        private_helpers: &[],
+    },
+    Library {
+        name: "slice",
+        label: "bundled std/slice.mika",
+        source: include_str!("../../../std/slice.mika"),
+        exports: &[
+            "equal_ints",
+            "starts_with_ints",
+            "ends_with_ints",
+            "copy_range_ints",
+        ],
+        private_helpers: &[],
+    },
+];
+pub fn module(name: &str) -> Option<&'static Library> {
+    LIBRARIES.iter().find(|lib| lib.name == name)
+}

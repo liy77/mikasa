@@ -1,0 +1,38 @@
+// Read-only operations and explicitly owned range copies. The inputs are
+// borrowed Vec<int> rather than generic slices so all current backends share
+// identical ownership semantics. No pointer or memory address is exposed.
+func bool equal_ints(a: &Vec<int>, b: &Vec<int>) {
+    if a.len() != b.len() { return false }
+    return starts_with_ints(a, b)
+}
+func bool starts_with_ints(values: &Vec<int>, prefix: &Vec<int>) {
+    if prefix.len() > values.len() { return false }
+    mut i: usize = 0
+    while i < prefix.len() {
+        if values[i] != prefix[i] { return false }
+        i += 1
+    }
+    return true
+}
+func bool ends_with_ints(values: &Vec<int>, suffix: &Vec<int>) {
+    if suffix.len() > values.len() { return false }
+    offset = values.len() - suffix.len()
+    mut i: usize = 0
+    while i < suffix.len() {
+        if values[offset + i] != suffix[i] { return false }
+        i += 1
+    }
+    return true
+}
+// Half-open [start,end); validation happens before indexing and allocation.
+// Negative checks matter for Astra's signed index lane.
+func Result<Vec<int>,int> copy_range_ints(values: &Vec<int>, start: usize, end: usize) {
+    if start < 0 || end < 0 || start > end || end > values.len() { return Err(1) }
+    mut out: Vec<int> = []
+    mut i = start
+    while i < end {
+        out.push(values[i])
+        i += 1
+    }
+    return Ok(out)
+}

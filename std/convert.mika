@@ -1,0 +1,36 @@
+// Portable range checks and conversions for Astra's signed int lane.
+// Success retains an int, not a promise of a different storage width.
+// Err(1) = input cannot be represented by the requested range.
+func Result<int,int> try_i8(value: int) {
+    if value < -128 || value > 127 { return Err(1) }
+    return Ok(value)
+}
+func Result<int,int> try_i16(value: int) {
+    if value < -32768 || value > 32767 { return Err(1) }
+    return Ok(value)
+}
+func Result<int,int> try_i32(value: int) {
+    if value < -2147483648 || value > 2147483647 { return Err(1) }
+    return Ok(value)
+}
+func Result<int,int> try_u8(value: int) {
+    if value < 0 || value > 255 { return Err(1) }
+    return Ok(value)
+}
+func Result<int,int> try_u16(value: int) {
+    if value < 0 || value > 65535 { return Err(1) }
+    return Ok(value)
+}
+func Result<int,int> try_u32(value: int) {
+    if value < 0 || value > 4294967295 { return Err(1) }
+    return Ok(value)
+}
+func int bool_to_int(value: bool) {
+    if value { return 1 }
+    return 0
+}
+func Result<bool,int> try_bool(value: int) {
+    if value == 0 { return Ok(false) }
+    if value == 1 { return Ok(true) }
+    return Err(1)
+}

@@ -79,6 +79,43 @@ fn portable_math_matches_boundaries_in_vm_bytecode_and_rust() {
         .output()
         .unwrap();
     assert_eq!(stdout(out), EXPECTED);
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "windows", target_os = "linux")
+    ))]
+    {
+        let target = if cfg!(windows) {
+            "windows-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        let exe = if cfg!(windows) {
+            "standalone.exe"
+        } else {
+            "standalone"
+        };
+        stdout(p.run(&[
+            "vm",
+            "build",
+            "main.mika",
+            "--native",
+            "--target",
+            target,
+            "-o",
+            exe,
+        ]));
+        assert_eq!(
+            stdout(
+                Command::new(p.0.join(exe))
+                    .current_dir(&p.0)
+                    .output()
+                    .unwrap()
+            ),
+            EXPECTED
+        );
+    }
+    #[cfg(feature = "jit")]
+    assert_eq!(stdout(p.run(&["jit", "main.mika"])), EXPECTED);
 }
 
 #[test]

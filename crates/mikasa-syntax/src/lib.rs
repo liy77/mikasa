@@ -31,7 +31,7 @@ pub mod file_import;
 pub mod invariants;
 pub mod lexicon;
 pub mod portable_data;
-pub mod portable_math;
+pub mod portable_std;
 pub mod program;
 pub mod tokenizer;
 pub mod utils;

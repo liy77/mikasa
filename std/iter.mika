@@ -1,0 +1,61 @@
+// Read-only integer vector queries; no host iterator objects or closures.
+func int count(values: &Vec<int>, needle: int) {
+    mut i: usize = 0
+    mut total = 0
+    while i < values.len() {
+        if values[i] == needle { total += 1 }
+        i += 1
+    }
+    return total
+}
+
+func Result<int,int> position(values: &Vec<int>, needle: int) {
+    mut i: usize = 0
+    mut index = 0
+    while i < values.len() {
+        if values[i] == needle { return Ok(index) }
+        i += 1
+        index += 1
+    }
+    return Err(1)
+}
+
+func bool any_equal(values: &Vec<int>, needle: int) {
+    mut i: usize = 0
+    while i < values.len() {
+        if values[i] == needle { return true }
+        i += 1
+    }
+    return false
+}
+
+func bool all_equal(values: &Vec<int>, needle: int) {
+    mut i: usize = 0
+    while i < values.len() {
+        if values[i] != needle { return false }
+        i += 1
+    }
+    return true
+}
+
+func Result<int,int> min_value(values: &Vec<int>) {
+    if values.is_empty() { return Err(1) }
+    mut best = values[0]
+    mut i: usize = 1
+    while i < values.len() {
+        if values[i] < best { best = values[i] }
+        i += 1
+    }
+    return Ok(best)
+}
+
+func Result<int,int> max_value(values: &Vec<int>) {
+    if values.is_empty() { return Err(1) }
+    mut best = values[0]
+    mut i: usize = 1
+    while i < values.len() {
+        if values[i] > best { best = values[i] }
+        i += 1
+    }
+    return Ok(best)
+}
