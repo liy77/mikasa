@@ -1,5 +1,7 @@
 # QUIC networking (@quic)
 
+**Recommended API:** [QUIC classes](native-quic-classes.md), with independent instances and managed Buffers.
+
 [Português (Brasil)](../pt-br/native_services_quic.md)
 
 The `@quic` module implements real QUIC v1 over UDP using Quinn and Rustls TLS 1.3. It provides encrypted connections, independent reliable ordered byte streams (bidirectional and unidirectional), and unreliable QUIC datagrams. It is not raw UDP, a TCP tunnel or HTTP/3. Import functions from `@quic` (alias `quic`); use `@buffer` for binary data and descriptors.

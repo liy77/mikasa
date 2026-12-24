@@ -1,5 +1,7 @@
 # @tls — TLS client and server
 
+**Recommended API:** [TLS classes](native-tls-classes.md), with independent instances and managed Buffers.
+
 [Português (Brasil)](pt-br/native_services_tls.md)
 
 `@tls` implements real synchronous TLS 1.2/1.3 streams over TCP using rustls 0.23 with ring. It is independent of the origin-restricted `http_guarded` API; it does not modify that policy. Import named functions from `@tls` (alias `tls`) and binary helpers from `@buffer`. The 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts; invalid physical ranges trap. Text is UTF-8 without NUL; TLS payloads are arbitrary bytes. Positive handles are opaque, not OS sockets or pointers. Negative results are errors; check before reuse and close all resources.

@@ -1,5 +1,7 @@
 # @http — HTTP and HTTPS client
 
+**Recommended API:** [HTTP classes](native-http-classes.md), with independent instances and managed Buffers.
+
 [Português (Brasil)](pt-br/native_services_http.md)
 
 `@http` is a real synchronous HTTP(S) client built on reqwest, an internal Tokio runtime and rustls with ring. It provides request methods, duplicate headers, binary bodies, response status, bounded same-origin redirects and verified HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.

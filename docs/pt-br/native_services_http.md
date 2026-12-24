@@ -1,5 +1,7 @@
 # @http — Cliente HTTP e HTTPS
 
+**API recomendada:** [Classes HTTP](native-http-classes.md), com instâncias independentes e Buffers gerenciados.
+
 [English](../en/native_services_http.md)
 
 `@http` é um cliente HTTP(S) síncrono real, baseado em reqwest, runtime Tokio interno e rustls com ring. Fornece métodos de requisição, cabeçalhos duplicados, corpos binários, status de resposta, redirecionamentos limitados de mesma origem e HTTPS verificado. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.

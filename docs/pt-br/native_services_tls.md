@@ -1,5 +1,7 @@
 # @tls — Cliente e servidor TLS
 
+**API recomendada:** [Classes TLS](native-tls-classes.md), com instâncias independentes e Buffers gerenciados.
+
 [English](../en/native_services_tls.md)
 
 `@tls` implementa streams TLS 1.2/1.3 síncronos e reais sobre TCP, com rustls 0.23 e o provedor ring. É independente da API `http_guarded` com restrição de origem; não altera sua política. Importe funções nomeadas de `@tls` (alias `tls`) e auxiliares binários de `@buffer`. O banco de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal; intervalos físicos inválidos causam erro fatal. Textos usam UTF-8 sem NUL; dados TLS podem conter bytes arbitrários. Handles positivos são opacos, não sockets do sistema nem ponteiros. Resultados negativos são erros; verifique antes de usar e feche todos os recursos.

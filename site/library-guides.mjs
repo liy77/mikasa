@@ -25,13 +25,16 @@ const example=(path,details)=>({example:path,...details});
 const demo=(body,name)=>({demo:body,example:name});
 export const nativeLibraryGuides=[
  native('quic','native_services_quic.md','QUIC (@quic)','QUIC (@quic)','network','native_quic'),
+ native('native-quic-classes','native-quic-classes.md','QUIC endpoint and stream classes','Classes de endpoints e streams QUIC','network','native_quic_classes',{gateway:false}),
  native('mqtt','native_services_mqtt.md','MQTT (@mqtt)','MQTT (@mqtt)','network','native_mqtt'),
  native('ws','native_services_ws.md','WebSocket / WSS (@ws)','WebSocket / WSS (@ws)','network','native_ws'),
  native('pubsub','native_services_pubsub.md','Topic publish/subscribe (@pubsub)','Publicação e assinatura de tópicos (@pubsub)','network','native_pubsub'),
  native('tcp','native_services_tcp.md','TCP sockets (@tcp)','Sockets TCP (@tcp)','network','tcp'),
  native('udp','native_services_udp.md','UDP sockets (@udp)','Sockets UDP (@udp)','network','udp'),
  native('tls','native_services_tls.md','TLS (@tls)','TLS (@tls)','network','native_tls'),
+ native('native-tls-classes','native-tls-classes.md','TLS configuration, listener and stream classes','Classes de configuração, listener e stream TLS','network','native_tls_classes',{gateway:false}),
  native('native-http','native_services_http.md','HTTP / HTTPS (@http)','HTTP / HTTPS (@http)','network','native_http'),
+ native('native-http-classes','native-http-classes.md','HTTP request and response classes','Classes de requisição e resposta HTTP','network','native_http_classes',{gateway:false}),
  native('http-guarded','astra-guarded-http.md','Guarded HTTP (@http_guarded)','HTTP restrito (@http_guarded)','network','http_guarded',{gateway:false}),
  native('native-net','native_services_net.md','Sockets and DNS (@net)','Sockets e DNS (@net)','network','native_net'),
  native('native-io','native_services_io.md','Native I/O (@io)','I/O nativo (@io)','system','native_io'),
