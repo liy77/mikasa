@@ -1,0 +1,17 @@
+// Checked raw native task gateway. Timeouts are 0..60000 ms.
+func int task_sleep(ms: int, value: int) { return native_service(960,ms,value,0,0) }
+func int task_sum(first: int, last: int) { return native_service(961,first,last,0,0) }
+func int task_hash(offset: int, length: int) { return native_service(962,offset,length,0,0) }
+func int task_status(handle: int) { return native_service(963,handle,0,0,0) }
+func int task_wait(handle: int, timeout_ms: int, out_offset: int) { return native_service(964,handle,timeout_ms,out_offset,0) }
+func int task_cancel(handle: int) { return native_service(965,handle,0,0,0) }
+func int task_close(handle: int) { return native_service(966,handle,0,0,0) }
+func int task_select(offset: int, count: int, timeout_ms: int) { return native_service(967,offset,count,timeout_ms,0) }
+func int task_all(offset: int, count: int, timeout_ms: int) { return native_service(968,offset,count,timeout_ms,0) }
+func int task_promise() { return native_service(969,0,0,0,0) }
+func int task_resolve(handle: int, value: int) { return native_service(970,handle,value,0,0) }
+func int task_set_worker_limit(limit: int) { return native_service(971,limit,0,0,0) }
+func int task_active_workers() { return native_service(972,0,0,0,0) }
+func int task_worker_limit() { return native_service(973,0,0,0,0) }
+func int task_live_count() { return native_service(974,0,0,0,0) }
+func int task_reject(handle: int, code: int) { return native_service(975,handle,code,0,0) }
