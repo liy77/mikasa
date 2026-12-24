@@ -394,11 +394,8 @@ impl CpuState {
                 }
                 let raw = &bank[range(bank, a, b.checked_mul(8).ok_or(INVALID)?)?];
                 let mut ids = Vec::with_capacity(n);
-                for bytes in raw.chunks_exact(8) {
-                    ids.push(
-                        usize::try_from(i64::from_le_bytes(bytes.try_into().unwrap()))
-                            .map_err(|_| INVALID)?,
-                    );
+                for bytes in raw.as_chunks::<8>().0 {
+                    ids.push(usize::try_from(i64::from_le_bytes(*bytes)).map_err(|_| INVALID)?);
                 }
                 self.select(ids)
             }

@@ -70,7 +70,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_cpu" {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
     } else if canonical == "native_tasks" {
-        "Astra shared asynchronous tasks and promises; actual bounded OS workers for supported jobs. VM, owned VM, JIT and service-backed AOT. Arbitrary coroutine callbacks are not supported by the native worker runtime."
+        "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if builtin_imports::is_service(canonical) {
         "Astra shared services: VM, owned VM, optional JIT, and service-backed native AOT. Not Rust transpilation or freestanding AOT."
     } else if NATIVE_MODULES.iter().any(|m| m.name == canonical) {

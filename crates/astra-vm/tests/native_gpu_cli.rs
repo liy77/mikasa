@@ -3,8 +3,10 @@
 use std::{
     fs,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 struct Fixture(PathBuf);
 impl Fixture {
@@ -20,12 +22,36 @@ impl Fixture {
         Self(dir)
     }
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_astra"))
+        let out = self.0.join("stdout");
+        let err = self.0.join("stderr");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_astra"))
             .current_dir(&self.0)
             .args(args)
             .arg("main.mika")
-            .output()
-            .unwrap()
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(&out).unwrap())
+            .stderr(fs::File::create(&err).unwrap())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(90);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return Output {
+                    status,
+                    stdout: fs::read(&out).unwrap(),
+                    stderr: fs::read(&err).unwrap(),
+                };
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!(
+                    "GPU fixture timed out {args:?}: {}",
+                    String::from_utf8_lossy(&fs::read(&err).unwrap())
+                );
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 impl Drop for Fixture {

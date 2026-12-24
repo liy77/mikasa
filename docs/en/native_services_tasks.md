@@ -6,6 +6,8 @@ Native task workers execute real bounded background jobs on host OS threads. The
 
 This is **not** a general executor for arbitrary user functions, closures, futures, goroutines or a reusable worker pool. The supported jobs are independently asynchronous timers, bounded integer sums, and FNV-1a byte hashes. Unlike synchronous fallback or simulated concurrency, each background job really runs in its own bounded, dynamically created host thread. Promise settlement is synchronous; promises represent completion signals rather than thread creation.
 
+For futures and promises in the Rust transpiler, see [Rust async with Tokio](async-rust.md). For native syntax, see [Native async/await](native-async-syntax.md).
+
 ## Run the example
 
 The [full runnable fixture](../../examples/native/task_workers.mika) creates overlapping real timer workers, proves independent cancellation and capacity, computes a sum and hash of a copied Buffer, settles two independent promises, races and waits for tasks, and closes resources.

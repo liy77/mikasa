@@ -6,6 +6,8 @@ Workers nativos executam trabalhos reais e limitados em threads do sistema opera
 
 Esta biblioteca **não** é executor genérico de funções, closures, futures, goroutines ou pool reutilizável de workers. Os trabalhos suportados são timers assíncronos independentes, somas inteiras limitadas e hash FNV-1a. Diferente de fallback síncrono ou concorrência simulada, cada trabalho de fundo executa em uma thread real e limitada, criada dinamicamente. Resolver uma promessa é síncrono; a promessa representa um sinal de conclusão, não criação de thread.
 
+Para futures e promises no transpiler Rust, veja [Async no Rust com Tokio](async-rust.md). Para a sintaxe nativa, veja [Async/await nativo](native-async-syntax.md).
+
 ## Execute o exemplo
 
 O [exemplo completo executável](../../examples/native/task_workers.mika) cria workers de timer reais simultâneos, comprova cancelamento independente e limite de capacidade, calcula soma e hash de Buffer copiado, resolve duas promessas independentes, aguarda tarefas e fecha recursos.

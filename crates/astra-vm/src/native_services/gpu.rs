@@ -71,9 +71,9 @@ impl Drop for GpuState {
 fn linux_wsl() -> bool {
     #[cfg(target_os = "linux")]
     {
-        return std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        std::fs::read_to_string("/proc/sys/kernel/osrelease")
             .map(|release| release.to_ascii_lowercase().contains("microsoft"))
-            .unwrap_or_else(|_| std::env::var_os("WSL_INTEROP").is_some());
+            .unwrap_or_else(|_| std::env::var_os("WSL_INTEROP").is_some())
     }
     #[cfg(not(target_os = "linux"))]
     {

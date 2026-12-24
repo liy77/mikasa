@@ -105,6 +105,9 @@ São APIs de serviços compartilhados, não uma declaração de paridade complet
 
 - [@buffer](native_services_buffer.md): classe Buffer gerenciada e interfaces por objeto.
 - [@ws](native_services_ws.md): WebSocket e WSS real.
+- [@cpu](native-cpu.md): métricas por núcleo e afinidade onde suportada.
+- [@gpu](native_services_gpu.md): seleção de GPU e cálculos reais no dispositivo.
+- [@async](native_services_tasks.md): tarefas e promises nativas com workers limitados.
 - [@events](native-events.md): emissores locais, assinaturas e filas de eventos por instância.
 - [@pubsub](native_services_pubsub.md): publicação e assinatura TCP local por prefixos.
 - [@math](native-math.md): cálculos f32/f64, estatística, matrizes e FFT.

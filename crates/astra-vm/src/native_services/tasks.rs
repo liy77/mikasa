@@ -190,8 +190,10 @@ fn range(bank: &[u8], offset: i64, count: i64) -> Result<Range<usize>, String> {
 fn ids(bank: &[u8], offset: i64, count: i64) -> Result<Vec<i64>, String> {
     let bytes = range(bank, offset, count * 8)?;
     Ok(bank[bytes]
-        .chunks_exact(8)
-        .map(|b| i64::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| i64::from_le_bytes(*b))
         .collect())
 }
 

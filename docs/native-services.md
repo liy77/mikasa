@@ -103,6 +103,9 @@ These are shared service APIs, not a claim of complete Rust language/trait or ar
 
 - [@buffer](native_services_buffer.md): managed Buffer class and object-based interfaces.
 - [@ws](native_services_ws.md): real WebSocket and WSS.
+- [@cpu](native-cpu.md): per-core metrics and affinity where supported.
+- [@gpu](native_services_gpu.md): GPU selection and real device computation.
+- [@async](native_services_tasks.md): native tasks and promises with bounded workers.
 - [@events](native-events.md): local emitters, subscriptions and instance-specific event queues.
 - [@pubsub](native_services_pubsub.md): local TCP prefix publication/subscription.
 - [@math](native-math.md): f32/f64 calculations, statistics, matrices and FFT.
