@@ -85,25 +85,159 @@ func main() {
     assert_output(dir.call(&["run", "debug.ast"]));
 }
 
+const SCALAR_DEBUG: &str = r#"
+#[needs(io)]
+func int tick() {
+    eprintln("tick")
+    return 40
+}
+#[needs(io)]
+func main() {
+    x = dbg(dbg!(tick()) + 1)
+    println(x + 1)
+    flag = dbg(x == 41)
+    println(flag)
+    text = dbg("hello")
+    println(text)
+    dbg(dbg())
+}
+"#;
+
+fn assert_compiled_output(output: Output) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "42\ntrue\nhello\n"
+    );
+    // The operand's side effect occurs only once and before either dbg.
+    assert_eq!(stderr.matches("tick").count(), 1, "{stderr}");
+    let tick = stderr.find("tick").unwrap();
+    let inner = stderr.find("dbg int = 40").unwrap();
+    let outer = stderr.find("dbg int = 41").unwrap();
+    let flag = stderr.find("dbg bool = true").unwrap();
+    let text = stderr.find("dbg str = hello").unwrap();
+    assert!(
+        tick < inner && inner < outer && outer < flag && flag < text,
+        "{stderr}"
+    );
+    assert!(stderr.contains("dbg unit = ()"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 7, "{stderr}");
+}
+
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
 #[test]
-fn debug_is_rejected_without_io_or_on_compiled_backend() {
+fn native_debug_runs_in_the_emitted_executable_without_a_toolchain() {
+    let dir = Scratch::new();
+    dir.write("native.mika", SCALAR_DEBUG);
+    let target = if cfg!(windows) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let executable = if cfg!(windows) {
+        "debug.exe"
+    } else {
+        "debug-program"
+    };
+    let result = dir.call(&[
+        "build",
+        "--native",
+        "--target",
+        target,
+        "native.mika",
+        "-o",
+        executable,
+    ]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let binary = dir.0.join(executable);
+    assert!(fs::read(&binary).unwrap().starts_with(if cfg!(windows) {
+        b"MZ".as_slice()
+    } else {
+        b"\x7fELF".as_slice()
+    }));
+    fs::remove_file(dir.0.join("native.mika")).unwrap();
+    // The OS loads the PE/ELF directly; no VM, JIT, rustc or cargo.
+    assert_compiled_output(
+        Command::new(binary)
+            .current_dir(&dir.0)
+            .env("PATH", dir.0.join("no-tools"))
+            .output()
+            .unwrap(),
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn jit_debug_uses_the_checked_scalar_output_path() {
+    let dir = Scratch::new();
+    dir.write("jit.mika", SCALAR_DEBUG);
+    assert_compiled_output(dir.call(&["jit", "jit.mika"]));
+}
+
+#[test]
+fn debug_requires_io_and_compiled_backend_rejects_tuples_and_handles() {
     let dir = Scratch::new();
     dir.write("pure.mika", "#[needs()]\nfunc main() { dbg!(7) }");
     let bad = dir.call(&["run", "pure.mika"]);
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stderr).contains("capability io"));
-    dir.write("native.mika", "func main() { dbg(7) }");
-    let bad = dir.call(&[
+    let native_check =
+        |file: &str| dir.call(&["check", "--native", "--target", "windows-x86_64", file]);
+    let bad = native_check("pure.mika");
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("capability io"));
+    dir.write(
+        "pure_type.mika",
+        "func f() -> Pure<int> { return dbg(7) }\nfunc main() {}",
+    );
+    let bad = native_check("pure_type.mika");
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("Pure function"),
+        "{}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+    dir.write("tuple.mika", "func main() { dbg(7, 8) }");
+    let bad = native_check("tuple.mika");
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("tuple results are not supported"),
+        "{}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+    dir.write("vec.mika", "func main() { xs = [1, 2]; dbg(xs) }");
+    let bad = native_check("vec.mika");
+    assert!(
+        !bad.status.success(),
+        "native must not print an opaque owner handle"
+    );
+}
+
+#[test]
+fn native_debug_preserves_integer_contract_bounds() {
+    let dir = Scratch::new();
+    dir.write(
+        "bounds.mika",
+        "func IntRange<0, 10> f() { return dbg(7) }\nfunc main() { println(f()) }",
+    );
+    let checked = dir.call(&[
         "check",
         "--native",
         "--target",
         "windows-x86_64",
-        "native.mika",
+        "bounds.mika",
     ]);
-    assert!(!bad.status.success());
     assert!(
-        String::from_utf8_lossy(&bad.stderr).contains("dbg is supported"),
+        checked.status.success(),
         "{}",
-        String::from_utf8_lossy(&bad.stderr)
+        String::from_utf8_lossy(&checked.stderr)
     );
 }

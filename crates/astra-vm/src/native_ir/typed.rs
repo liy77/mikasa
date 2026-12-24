@@ -753,7 +753,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     return Err("only static function calls are supported".into());
                 };
                 if name == "dbg" {
-                    return Err("dbg is supported by the Rust transpiler and Astra VM, not this compiled backend".into());
+                    return self.debug_output(callee.span, args);
                 }
                 use crate::native_contract::{
                     NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST,
@@ -937,6 +937,65 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             values.push(checked);
         }
         Ok(())
+    }
+
+    /// Reuse the typed IR's ordinary local, output, and value-block nodes;
+    /// the operand occurs once in Store, and all diagnostic reads are Gets.
+    /// This also keeps the existing bounds/write-analysis honest.
+    fn debug_output(
+        &mut self,
+        at: mikasa_syntax::ast::Span,
+        args: &'ast [ast::Expr],
+    ) -> Check<Expr<'ast>> {
+        use ExprNode as N;
+        use Scalar as T;
+        let output = Output {
+            stderr: true,
+            newline: true,
+        };
+        let site = self.layout.debug_site(at);
+        match args {
+            [] => Ok(Expr {
+                ty: T::Unit,
+                kind: N::Output(Emission {
+                    output,
+                    values: vec![],
+                    pieces: vec![Piece::Text(Cow::Owned(site))],
+                }),
+            }),
+            [operand] => {
+                let operand = self.expr(operand)?;
+                let ty = operand.ty;
+                let name = ty.debug_name()?;
+                let local = self.alloc()?;
+                let get = || Expr {
+                    ty,
+                    kind: N::Get(local),
+                };
+                let emission = Expr {
+                    ty: T::Unit,
+                    kind: N::Output(Emission {
+                        output,
+                        values: vec![get()],
+                        pieces: vec![
+                            Piece::Text(Cow::Owned(format!("{site} {name} = "))),
+                            Piece::Value(0),
+                        ],
+                    }),
+                };
+                Ok(Expr {
+                    ty,
+                    kind: N::Block(Block {
+                        stmts: vec![Statement::Store(local, operand), Statement::Eval(emission)],
+                        tail: Some(Box::new(get())),
+                    }),
+                })
+            }
+            _ => Err(
+                "native/JIT dbg accepts zero or one operand; tuple results are not supported"
+                    .into(),
+            ),
+        }
     }
 
     fn output(&mut self, output: Output, args: &'ast [ast::Expr]) -> Check<Emission<'ast>> {

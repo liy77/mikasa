@@ -242,7 +242,12 @@ fn infer_expr(
             | BinOp::Or => Some(Type::Bool),
             _ => infer_expr(lhs, env, returns).or_else(|| infer_expr(rhs, env, returns)),
         },
-        E::Call { callee, .. } => match &callee.kind {
+        E::Call { callee, args, .. } => match &callee.kind {
+            E::Ident(name) if name == "dbg" => match args.as_slice() {
+                [] => Some(Type::Unit),
+                [operand] => infer_expr(operand, env, returns),
+                _ => None,
+            },
             E::Ident(name) => returns.get(name).cloned(),
             _ => None,
         },

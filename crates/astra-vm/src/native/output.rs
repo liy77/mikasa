@@ -33,6 +33,49 @@ impl<'ast> Compiler<'ast> {
         }
     }
 
+    /// Value-producing stderr output. The operand is evaluated exactly once,
+    /// stored before any output syscall, and loaded after those calls.
+    pub(super) fn debug_output(
+        &mut self,
+        at: mikasa_syntax::ast::Span,
+        args: &'ast [Expr],
+    ) -> NativeResult<Ty> {
+        let site = self.layout.debug_site(at);
+        let frame = self.frame.mark();
+        let result =
+            match args {
+                [] => {
+                    self.write_text(2, &site);
+                    self.write_text(2, "\n");
+                    self.code.constant(0);
+                    Ty::Unit
+                }
+                [operand] => {
+                    let ty = self.expr(operand)?;
+                    let name = ty.debug_name()?;
+                    let slot = self.frame.slot()?;
+                    self.code.store(slot);
+                    self.write_text(2, &format!("{site} {name} = "));
+                    // Native strings use length-prefixed UTF-8; render their
+                    // actual bytes, not their pointer or a fabricated value.
+                    self.write_pieces(2, &[Piece::Value(ty, slot)]);
+                    self.write_text(2, "\n");
+                    if ty == Ty::Unit {
+                        self.code.constant(0);
+                    } else {
+                        self.code.load(slot);
+                    }
+                    ty
+                }
+                _ => return Err(
+                    "native/JIT dbg accepts zero or one operand; tuple results are not supported"
+                        .into(),
+                ),
+            };
+        self.frame.restore(frame);
+        Ok(result)
+    }
+
     pub(super) fn output(&mut self, output: Output, args: &'ast [Expr]) -> NativeResult<()> {
         let frame = self.frame.mark();
         let parts = args

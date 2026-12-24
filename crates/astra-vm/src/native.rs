@@ -755,6 +755,9 @@ impl<'ast> Compiler<'ast> {
                     }
                     _ => {}
                 }
+                if name == "dbg" {
+                    return self.debug_output(callee.span, args);
+                }
                 if let Some(output) = Output::named(name) {
                     self.output(output, args)?;
                     return Ok(Ty::Unit);

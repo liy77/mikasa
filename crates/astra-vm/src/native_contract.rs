@@ -1090,7 +1090,14 @@ impl<'a> Checker<'a> {
                     return Err(error(at, "indirect calls are not supported in native mode"));
                 };
                 if name == "dbg" {
-                    return Err(error(at, "dbg is supported by the Rust transpiler and Astra VM, not this compiled backend"));
+                    self.output = true;
+                    // The checked one-word ABI cannot return a tuple. Preserve
+                    // the exact bounds of a single operand and its effects.
+                    return match args.as_mut_slice() {
+                        [] => Ok(Bounds::ANY),
+                        [operand] => self.expr(operand),
+                        _ => Err(error(at, "native/JIT dbg accepts zero or one operand; tuple results are not supported")),
+                    };
                 }
                 if self.native_text
                     && matches!(

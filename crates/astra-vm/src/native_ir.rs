@@ -70,6 +70,17 @@ impl Scalar {
         )
     }
 
+    pub(crate) fn debug_name(self) -> Result<&'static str, String> {
+        match self {
+            Self::Int => Ok("int"),
+            Self::Bool => Ok("bool"),
+            Self::Str => Ok("str"),
+            Self::Unit => Ok("unit"),
+            Self::JitFloat => Ok("float"),
+            _ => Err("native/JIT dbg supports only scalar values; inspect elements or encode the collection first".into()),
+        }
+    }
+
     pub(crate) fn expect(self, required: Self, context: &str) -> Result<(), String> {
         if self == required {
             Ok(())
@@ -97,6 +108,9 @@ pub(crate) struct Layout<'ast> {
     pub(crate) top: Vec<&'ast Stmt>,
     pub(crate) main: Option<FunctionId>,
     symbols: HashMap<&'ast str, FunctionId>,
+    source: &'ast str,
+    // Compute locations lazily only in programs that actually use dbg.
+    source_lines: std::cell::OnceCell<Vec<usize>>,
     jit: bool,
 }
 
@@ -109,6 +123,29 @@ impl<'ast> Layout<'ast> {
     #[cfg(feature = "jit")]
     pub(crate) fn new_jit(program: &'ast Program) -> Result<Self, String> {
         Self::new_backend(program, true)
+    }
+
+    pub(crate) fn debug_site(&self, span: mikasa_syntax::ast::Span) -> String {
+        if self.source.is_empty() {
+            return "dbg".to_owned();
+        }
+        // Same source-span convention as Interpreter::line_of. A prepared
+        // program may be assembled from several files; do not invent a file.
+        let at = (span.start as usize)
+            .saturating_sub(2)
+            .min(self.source.len().saturating_sub(1));
+        let starts = self.source_lines.get_or_init(|| {
+            std::iter::once(0)
+                .chain(
+                    self.source
+                        .bytes()
+                        .enumerate()
+                        .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
+                )
+                .collect()
+        });
+        let line = starts.partition_point(|start| *start <= at.saturating_add(1));
+        format!("[line {line}] dbg")
     }
 
     pub(crate) fn value_type(&self, ty: &Type) -> Result<Scalar, String> {
@@ -146,6 +183,8 @@ impl<'ast> Layout<'ast> {
             top: Vec::new(),
             main: None,
             symbols: HashMap::new(),
+            source: &program.source,
+            source_lines: std::cell::OnceCell::new(),
             jit,
         };
         for item in &program.items {
@@ -162,6 +201,7 @@ impl<'ast> Layout<'ast> {
                         return Err(format!("unsafe function `{name}` is forbidden"));
                     }
                     if Output::named(name).is_some()
+                        || name == "dbg"
                         || crate::native::StreamOp::named(name).is_some()
                         || vector::VecOp::named(name).is_some()
                     {
