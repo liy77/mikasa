@@ -42,6 +42,7 @@ export const nativeLibraryGuides=[
  native('zip','native_services_zip.md','ZIP archives (@zip)','Arquivos ZIP (@zip)','data','native_zip'),
  native('native-math','native-math.md','Numerical kernels (@math)','Operações matemáticas (@math)','numeric','native_math',{groupedSignatures:true}),
  native('native-formats','native-formats.md','Shared document API (@formats)','API de documentos compartilhada (@formats)','data','native_formats'),
+ native('native-easy-formats','native-easy-formats.md','Managed Document class','Classe Document gerenciada','data','document_objects',{sharedApi:'native-formats.md',gateway:false}),
  native('native-json-documents','native-json-documents.md','JSON documents (@json / @json_native)','Documentos JSON (@json / @json_native)','data','json_native',{sharedApi:'native-formats.md'}),
  native('native-toml-documents','native-toml-documents.md','TOML documents (@toml)','Documentos TOML (@toml)','data','toml',{sharedApi:'native-formats.md'}),
  native('native-kson-documents','native-kson-documents.md','KSON documents (@kson)','Documentos KSON (@kson)','data','kson',{sharedApi:'native-formats.md'}),

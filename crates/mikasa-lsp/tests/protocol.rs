@@ -629,3 +629,80 @@ fn reserved_library_diagnostics_completions_hover_and_signature_help() {
         .iter()
         .any(|item| item["label"] == "mqtt_publish"));
 }
+
+#[test]
+fn managed_native_classes_offer_only_real_static_and_instance_members() {
+    let source = concat!(
+        "import { Buffer } from @buffer\n",
+        "import { Document } from @json\n",
+        "func main() {\n",
+        "    b = Buffer::from(\"abc\")\n",
+        "    doc = Document::parseJSON(\"{}\")\n",
+        "    typed: Buffer = Buffer::alloc(4)\n",
+        "    b.length()\n",
+        "    doc.valid()\n",
+        "    typed.get(0)\n",
+        "    unknown.someMethod()\n",
+        "}\n",
+    );
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    let diagnostics = lsp.diagnostics(1);
+    assert!(
+        !diagnostics.as_array().unwrap().iter().any(|d| d["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("unknown Mikasa built-in export")),
+        "{diagnostics}"
+    );
+    let at = |line: usize, fragment: &str, extra: usize| {
+        let line_text = source.lines().nth(line).unwrap();
+        json!({"textDocument":{"uri":URI},"position":{"line":line,"character":line_text.find(fragment).unwrap()+extra}})
+    };
+    for (line, part, yes, no) in [
+        (3, "Buffer::", "fromBytes", "length"),
+        (4, "Document::", "parseXML", "valid"),
+        (6, "b.", "readInt64LE", "alloc"),
+        (7, "doc.", "serialize", "parseJSON"),
+        (8, "typed.", "toString", "from"),
+        (9, "unknown.", "", "readInt64LE"),
+    ] {
+        let items = lsp.request("textDocument/completion", at(line, part, part.len()));
+        let labels: Vec<&str> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect();
+        if !yes.is_empty() {
+            assert!(
+                labels.contains(&yes),
+                "{part} should offer {yes}: {labels:?}"
+            );
+        }
+        assert!(
+            !labels.contains(&no),
+            "{part} should not offer {no}: {labels:?}"
+        );
+        if part == "b." {
+            assert!(!labels.contains(&"handle"), "internal handle: {labels:?}");
+        }
+    }
+    let hover = lsp.request("textDocument/hover", at(7, "valid", 2));
+    let text = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        text.contains("bool valid(") && text.contains("Document"),
+        "{text}"
+    );
+    let hover = lsp.request("textDocument/hover", at(3, "from", 2));
+    let text = hover["contents"]["value"].as_str().unwrap();
+    assert!(text.contains("static Buffer from("), "{text}");
+    let import = lsp.request("textDocument/completion", at(1, "Document", 3));
+    let item = import
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "Document")
+        .unwrap();
+    assert_eq!(item["kind"], 7); // LSP CompletionItemKind.Class
+}

@@ -19,9 +19,26 @@ pub struct Symbol {
     pub rust: bool,
 }
 
+/// Methods of a managed native class, derived from the bundled declaration.
+/// Explicit static syntax is preserved; instance methods have implicit self.
+#[derive(Debug, Clone)]
+pub struct ManagedMethod {
+    pub name: String,
+    pub signature: String,
+    pub params: Vec<Param>,
+    pub return_type: Option<String>,
+    pub is_static: bool,
+}
+#[derive(Debug, Clone)]
+pub struct ManagedClass {
+    pub methods: BTreeMap<String, ManagedMethod>,
+    pub description: String,
+}
+
 #[derive(Debug, Default)]
 pub struct Library {
     pub symbols: BTreeMap<String, Symbol>,
+    pub classes: BTreeMap<String, ManagedClass>,
     pub closed_exports: bool,
 }
 
@@ -149,12 +166,12 @@ fn build(module: &str) -> Library {
         "json" => &[
             ("json_checked.rs", None, "Checked Rust JSON API"),
             ("json_native.mika", None, "Native checked JSON API"),
+            ("native_formats.mika", None, "Shared native document API"),
             (
-                "native_formats.mika",
-                None,
-                "Shared native document service",
+                "native_easy_formats.mika",
+                Some(&["Document"]),
+                "Managed native Document class",
             ),
-            ("native_easy_formats.mika", None, "Managed Document API"),
         ],
         "sync" => &[(
             "astra_native_sync.mika",
@@ -294,9 +311,30 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
                     rust: false,
                 }
             }
-            AstNode::Struct { name, .. } | AstNode::Class { name, .. } => {
-                named(&name, description, false)
+            AstNode::Class { name, span, .. } => {
+                if matches!(name.as_str(), "Buffer" | "Document")
+                    && allowed.is_none_or(|names| names.contains(&name.as_str()))
+                {
+                    let methods = managed_class_methods(code, span);
+                    if !methods.is_empty() {
+                        lib.classes.insert(
+                            name.clone(),
+                            ManagedClass {
+                                methods,
+                                description: doc_comment(code, span.start as usize, description),
+                            },
+                        );
+                    }
+                }
+                Symbol {
+                    name: name.clone(),
+                    signature: format!("class {name}"),
+                    params: None,
+                    description: description.into(),
+                    rust: false,
+                }
             }
+            AstNode::Struct { name, .. } => named(&name, description, false),
             _ => continue,
         };
         if allowed.is_some_and(|names| !names.contains(&symbol.name.as_str()))
@@ -317,6 +355,57 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
             })
             .or_insert(symbol);
     }
+}
+
+/// Collect method headers at class depth one from source token ranges. The
+/// bundled class form permits implicit self and explicit static, neither of
+/// which should be guessed from the first parameter. Parse each header as
+/// an ordinary function after stripping its static marker; this also covers
+/// primitive return keywords that the legacy class outline does not lift.
+fn managed_class_methods(code: &str, class: Span) -> BTreeMap<String, ManagedMethod> {
+    use crate::tokenizer::tokenizer::Tokenizer;
+    let mut depth = 0usize;
+    let mut result = BTreeMap::new();
+    for (token, range) in Tokenizer::source_tokens(code) {
+        if range.start < class.start as usize || range.end > class.end as usize {
+            continue;
+        }
+        match token.value.as_str() {
+            "{" => {
+                if depth == 1 {
+                    let before = code.get(..range.start).unwrap_or("");
+                    let header = before.rsplit('\n').next().unwrap_or("").trim();
+                    let is_static = header.starts_with("static ");
+                    let signature = header.strip_prefix("static ").unwrap_or(header);
+                    if signature.ends_with(')') && signature.contains('(') {
+                        let fake = format!("func {signature} {{}}");
+                        if let Some(AstNode::Function {
+                            name,
+                            params,
+                            return_type,
+                            ..
+                        }) = ast::parse(&fake).nodes.into_iter().next()
+                        {
+                            result.insert(
+                                name.clone(),
+                                ManagedMethod {
+                                    name,
+                                    signature: header.to_owned(),
+                                    params,
+                                    return_type,
+                                    is_static,
+                                },
+                            );
+                        }
+                    }
+                }
+                depth += 1;
+            }
+            "}" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    result
 }
 
 fn doc_comment(source: &str, offset: usize, fallback: &str) -> String {

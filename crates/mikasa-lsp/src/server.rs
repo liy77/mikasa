@@ -522,6 +522,10 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        if let Some(hover) = managed_member_hover(&doc, pos, &word) {
+            return Ok(Some(hover));
+        }
+
         // Only a loop header is a keyword. A function or method named
         // `repeat` should keep its normal hover, even in the same file.
         let repeat_loop = word == "repeat"
@@ -1098,7 +1102,11 @@ fn symbol_completion(module: &str, symbol: &builtin_catalog::Symbol, call: bool)
     CompletionItem {
         label: symbol.name.clone(),
         kind: Some(
-            if symbol.params.is_some() || symbol.signature.starts_with("pub fn ") {
+            if builtin_catalog::get(module)
+                .is_some_and(|lib| lib.classes.contains_key(&symbol.name))
+            {
+                CompletionItemKind::CLASS
+            } else if symbol.params.is_some() || symbol.signature.starts_with("pub fn ") {
                 CompletionItemKind::FUNCTION
             } else {
                 CompletionItemKind::REFERENCE
@@ -1463,7 +1471,230 @@ fn receiver_before_colons(rope: &ropey::Rope, pos: Position) -> Option<String> {
 /// Static members of `class_name`: `new` (synthesised from a Mikasa-style
 /// constructor) plus methods that don't take `self` as their first param.
 /// Returns `None` when no class with that name exists in the file.
+/// Only imported, source-backed managed classes participate. Do not infer
+/// Buffer/Document by name alone or offer their methods to an unknown type.
+fn imported_managed_class<'a>(
+    doc: &'a Document,
+    ty: &str,
+) -> Option<(&'a str, &'static builtin_catalog::ManagedClass)> {
+    if doc
+        .parsed()
+        .nodes
+        .iter()
+        .any(|n| matches!(n, AstNode::Class {name,..} | AstNode::Struct {name,..} if name==ty))
+    {
+        return None;
+    }
+    for imp in doc.imports() {
+        if !imp.module.starts_with('@')
+            || !(imp.glob || imp.named && imp.names.iter().any(|(name, _)| name == ty))
+        {
+            continue;
+        }
+        if let Some(class) = builtin_catalog::get(&imp.module).and_then(|lib| lib.classes.get(ty)) {
+            return Some((&imp.module, class));
+        }
+    }
+    None
+}
+
+fn managed_method_markdown(
+    module: &str,
+    ty: &str,
+    method: &builtin_catalog::ManagedMethod,
+) -> String {
+    format!(
+        "```mikasa\n{}\n```\n\nOn `{ty}` from `{module}`.\n\n{}",
+        method.signature,
+        builtin_catalog::documentation(module)
+    )
+}
+fn managed_method_completion(
+    module: &str,
+    ty: &str,
+    method: &builtin_catalog::ManagedMethod,
+) -> CompletionItem {
+    CompletionItem {
+        label: method.name.clone(),
+        kind: Some(if method.is_static {
+            CompletionItemKind::FUNCTION
+        } else {
+            CompletionItemKind::METHOD
+        }),
+        detail: Some(method.signature.clone()),
+        insert_text: Some(snippet_for_call(&method.name, &method.params)),
+        insert_text_format: Some(InsertTextFormat::SNIPPET),
+        documentation: Some(Documentation::MarkupContent(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: managed_method_markdown(module, ty, method),
+        })),
+        ..Default::default()
+    }
+}
+
+fn managed_return_type(doc: &Document, ty: &str, method: &str) -> Option<String> {
+    let (_, class) = imported_managed_class(doc, ty)?;
+    let method = class.methods.get(method)?;
+    if !method.is_static {
+        return None;
+    }
+    let rt = method.return_type.as_deref()?;
+    let rt = if rt == "Self" { ty } else { rt };
+    imported_managed_class(doc, rt)?;
+    Some(rt.to_owned())
+}
+
+fn managed_type_annotation(doc: &Document, ty: &mikasa_syntax::expr::Type) -> Option<String> {
+    use mikasa_syntax::expr::Type;
+    if let Type::Named(name, args) = ty {
+        if args.is_empty() && imported_managed_class(doc, name).is_some() {
+            return Some(name.clone());
+        }
+    }
+    None
+}
+
+fn managed_rhs_type(doc: &Document, expr: &mikasa_syntax::expr::Expr) -> Option<String> {
+    use mikasa_syntax::expr::ExprKind;
+    if let ExprKind::Call { callee, .. } = &expr.kind {
+        if let ExprKind::Path { segments } = &callee.kind {
+            if let [ty, method] = segments.as_slice() {
+                return managed_return_type(doc, ty, method);
+            }
+        }
+    }
+    None
+}
+
+// Sequential bindings in the enclosing function (or top-level) only. The
+// real parser handles bare auto-bindings and explicit native class types.
+// Ambiguous nested/shadowed flow and arbitrary RHS expressions are left to the
+// normal editor fallback rather than inventing managed methods.
+fn managed_variable_type(doc: &Document, name: &str, pos: Position) -> Option<String> {
+    use mikasa_syntax::{
+        expr::{ExprKind, Stmt},
+        program::Item,
+    };
+    if !["Buffer", "Document"]
+        .iter()
+        .any(|ty| imported_managed_class(doc, ty).is_some())
+    {
+        return None;
+    }
+    let byte = position_to_byte(&doc.text, pos)? as u32;
+    let program = mikasa_syntax::program::parse_diagnostics(doc.source());
+    let binding = |stmt: &Stmt| -> Option<Option<String>> {
+        match stmt {
+            Stmt::Let {
+                name: local,
+                ty,
+                value,
+                ..
+            } if local == name => Some(if let Some(ty) = ty {
+                managed_type_annotation(doc, ty)
+            } else {
+                value.as_ref().and_then(|v| managed_rhs_type(doc, v))
+            }),
+            Stmt::Expr(expr) => {
+                if let ExprKind::Assign { target, op, value } = &expr.kind {
+                    if matches!(&target.kind,ExprKind::Ident(local) if local==name) {
+                        return Some(if *op == mikasa_syntax::expr::AssignOp::Plain {
+                            managed_rhs_type(doc, value)
+                        } else {
+                            None
+                        });
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    };
+    for item in &program.items {
+        if let Item::Function { params, body, .. } | Item::GenericFunction { params, body, .. } =
+            item
+        {
+            if body.span.contains(byte) {
+                let mut result = params
+                    .iter()
+                    .find(|p| p.name == name)
+                    .and_then(|p| p.ty.as_ref())
+                    .and_then(|ty| managed_type_annotation(doc, ty));
+                for stmt in &body.stmts {
+                    let span = stmt.span();
+                    if span.start >= byte {
+                        break;
+                    }
+                    if span.contains(byte)
+                        && matches!(
+                            stmt,
+                            Stmt::If { .. }
+                                | Stmt::Loop { .. }
+                                | Stmt::For { .. }
+                                | Stmt::While { .. }
+                                | Stmt::BlockStmt(_)
+                        )
+                    {
+                        return None;
+                    }
+                    if let Some(new) = binding(stmt) {
+                        result = new;
+                    }
+                }
+                return result;
+            }
+        }
+    }
+    let mut result = None;
+    for item in &program.items {
+        if let Item::Stmt(stmt) = item {
+            if stmt.span().start >= byte {
+                break;
+            }
+            if let Some(new) = binding(stmt) {
+                result = new;
+            }
+        }
+    }
+    result
+}
+fn managed_receiver_type(doc: &Document, receiver: &Receiver, pos: Position) -> Option<String> {
+    match receiver {
+        Receiver::Plain(name) => managed_variable_type(doc, name, pos),
+        Receiver::StaticCall { ty, method } => managed_return_type(doc, ty, method),
+    }
+}
+fn managed_member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
+    let (ty, is_static) = if let Some(ty) = receiver_before_colons(&doc.text, pos) {
+        (ty, true)
+    } else {
+        (
+            managed_receiver_type(doc, &receiver_before_dot(&doc.text, pos)?, pos)?,
+            false,
+        )
+    };
+    let (module, class) = imported_managed_class(doc, &ty)?;
+    let method = class.methods.get(word)?;
+    if method.is_static != is_static {
+        return None;
+    }
+    Some(markdown_hover(
+        managed_method_markdown(module, &ty, method),
+        None,
+    ))
+}
+
 fn static_members_of(doc: &Document, class_name: &str) -> Option<Vec<CompletionItem>> {
+    if let Some((module, class)) = imported_managed_class(doc, class_name) {
+        return Some(
+            class
+                .methods
+                .values()
+                .filter(|method| method.is_static)
+                .map(|method| managed_method_completion(module, class_name, method))
+                .collect(),
+        );
+    }
     let members = doc.parsed().nodes.iter().find_map(|n| match n {
         AstNode::Class { name, members, .. } if name == class_name => Some(members),
         _ => None,
@@ -1547,6 +1778,17 @@ fn static_members_of(doc: &Document, class_name: &str) -> Option<Vec<CompletionI
 ///   * `varname` — finds the matching `let`/`mut` and infers the type from
 ///     the source text immediately after `=`
 fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<CompletionItem>> {
+    if let Some(ty) = managed_receiver_type(doc, receiver, pos) {
+        let (module, class) = imported_managed_class(doc, &ty)?;
+        return Some(
+            class
+                .methods
+                .values()
+                .filter(|method| !method.is_static)
+                .map(|method| managed_method_completion(module, &ty, method))
+                .collect(),
+        );
+    }
     let resolved_type = match receiver {
         Receiver::Plain(name) if name == "self" => enclosing_class(doc, pos),
         Receiver::Plain(name) => infer_variable_type(doc, name, pos),

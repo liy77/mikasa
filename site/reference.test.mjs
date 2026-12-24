@@ -58,6 +58,7 @@ test('new libraries have distinct public routes and correct aliases',()=>{
   ['ws','native_services_ws.md','@ws'],['pubsub','native_services_pubsub.md','@pubsub'],
   ['zlib-fast','native_services_zlib_fast.md','@zlib_fast'],['zip','native_services_zip.md','@zip'],
   ['native-math','native-math.md','@math'],['native-formats','native-formats.md','@formats'],
+  ['native-easy-formats','native-easy-formats.md',null],
   ['native-json-documents','native-json-documents.md','@json_native'],
   ['native-toml-documents','native-toml-documents.md','@toml'],
   ['native-kson-documents','native-kson-documents.md','@kson'],
