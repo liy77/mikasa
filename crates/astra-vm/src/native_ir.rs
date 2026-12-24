@@ -109,8 +109,8 @@ pub(crate) struct Layout<'ast> {
     pub(crate) main: Option<FunctionId>,
     symbols: HashMap<&'ast str, FunctionId>,
     source: &'ast str,
-    // Compute locations lazily only in programs that actually use dbg.
-    source_lines: std::cell::OnceCell<Vec<usize>>,
+    // Compute source-token correspondence only for programs that use dbg.
+    debug_locations: std::cell::OnceCell<crate::debug_location::DebugLocations>,
     jit: bool,
 }
 
@@ -126,26 +126,9 @@ impl<'ast> Layout<'ast> {
     }
 
     pub(crate) fn debug_site(&self, span: mikasa_syntax::ast::Span) -> String {
-        if self.source.is_empty() {
-            return "dbg".to_owned();
-        }
-        // Same source-span convention as Interpreter::line_of. A prepared
-        // program may be assembled from several files; do not invent a file.
-        let at = (span.start as usize)
-            .saturating_sub(2)
-            .min(self.source.len().saturating_sub(1));
-        let starts = self.source_lines.get_or_init(|| {
-            std::iter::once(0)
-                .chain(
-                    self.source
-                        .bytes()
-                        .enumerate()
-                        .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
-                )
-                .collect()
-        });
-        let line = starts.partition_point(|start| *start <= at.saturating_add(1));
-        format!("[line {line}] dbg")
+        self.debug_locations
+            .get_or_init(|| crate::debug_location::DebugLocations::from_source(self.source))
+            .site(span)
     }
 
     pub(crate) fn value_type(&self, ty: &Type) -> Result<Scalar, String> {
@@ -184,7 +167,7 @@ impl<'ast> Layout<'ast> {
             main: None,
             symbols: HashMap::new(),
             source: &program.source,
-            source_lines: std::cell::OnceCell::new(),
+            debug_locations: std::cell::OnceCell::new(),
             jit,
         };
         for item in &program.items {

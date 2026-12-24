@@ -40,7 +40,7 @@ impl Drop for Scratch {
     }
 }
 
-fn assert_output(output: Output) {
+fn assert_output(output: Output, source: bool) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert_eq!(
@@ -50,7 +50,12 @@ fn assert_output(output: Output) {
     assert!(stderr.contains("dbg int = 41"), "{stderr}");
     assert!(stderr.contains("dbg str = \"x=41\""), "{stderr}");
     assert!(stderr.contains("dbg int = 9"), "{stderr}");
-    assert!(stderr.contains("[line "), "{stderr}");
+    if source {
+        assert!(stderr.contains("[line 9] dbg int = 41"), "{stderr}");
+    } else {
+        // Bytecode does not retain source, so no fabricated line markers.
+        assert!(!stderr.contains("[line "), "{stderr}");
+    }
 }
 
 #[test]
@@ -74,7 +79,7 @@ func main() {
 }
 "#,
     );
-    assert_output(dir.call(&["run", "main.mika"]));
+    assert_output(dir.call(&["run", "main.mika"]), true);
     let build = dir.call(&["build", "main.mika", "-o", "debug.ast"]);
     assert!(
         build.status.success(),
@@ -82,7 +87,7 @@ func main() {
         String::from_utf8_lossy(&build.stderr)
     );
     fs::remove_file(dir.0.join("main.mika")).unwrap();
-    assert_output(dir.call(&["run", "debug.ast"]));
+    assert_output(dir.call(&["run", "debug.ast"]), false);
 }
 
 const SCALAR_DEBUG: &str = r#"

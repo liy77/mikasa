@@ -130,6 +130,7 @@ pub struct Interpreter {
     source: String,
     /// Byte offset of each source line for O(log n) breakpoint lookup.
     source_line_starts: Vec<usize>,
+    debug_locations: std::cell::OnceCell<crate::debug_location::DebugLocations>,
 }
 
 /// What a debugger tells the interpreter to do when a breakpoint fires.
@@ -564,6 +565,7 @@ impl Interpreter {
             ));
         }
         self.source = prog.source.clone();
+        self.debug_locations = std::cell::OnceCell::new();
         self.source_line_starts.clear();
         self.source_line_starts.push(0);
         self.source_line_starts.extend(
@@ -1459,20 +1461,21 @@ impl Interpreter {
                 // Do this before generic argument collection so the debug
                 // output is interleaved with operand side-effects in order.
                 if matches!(&callee.kind, ExprKind::Ident(name) if name == "dbg") {
-                    let line = self.line_of(callee.span);
+                    let site = self
+                        .debug_locations
+                        .get_or_init(|| {
+                            crate::debug_location::DebugLocations::from_source(&self.source)
+                        })
+                        .site(callee.span);
                     if args.is_empty() {
-                        self.emit_err(&format!("[line {line}] dbg"), true);
+                        self.emit_err(&site, true);
                         return Ok(Value::Unit);
                     }
                     let mut values = Vec::with_capacity(args.len());
                     for arg in args {
                         let value = self.eval_expr(arg, env)?;
                         self.emit_err(
-                            &format!(
-                                "[line {line}] dbg {} = {}",
-                                value.type_name(),
-                                value.debug_view()
-                            ),
+                            &format!("{site} {} = {}", value.type_name(), value.debug_view()),
                             true,
                         );
                         values.push(value);
