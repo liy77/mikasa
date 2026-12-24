@@ -637,7 +637,7 @@ impl<'a> Lower<'a> {
             ));
         }
         if let Some(slot) = clone_slot {
-            *callee = Box::new(ident(sync_name("typed_arc_clone"), span));
+            **callee = ident(sync_name("typed_arc_clone"), span);
             args.push(ident(slot, span));
         } else {
             if args.len() != 1 {
@@ -647,7 +647,7 @@ impl<'a> Lower<'a> {
                 ));
             }
             self.expr(&mut args[0])?;
-            *callee = Box::new(ident(sync_name(kind.constructor()), span));
+            **callee = ident(sync_name(kind.constructor()), span);
         }
         Ok(Some(spec))
     }

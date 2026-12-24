@@ -8,6 +8,7 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 
 | API family | Mikasa · generated Rust | Astra · VM | Astra · direct native (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
+| Native OS byte-bank I/O, env/process, IPv4 TCP/UDP | Not this API | Not this API | Windows x86-64 PE and Linux ELF; bounded byte bank and client sockets [limits](astra-native-streams.md) | Not this API |
 | Time | Legacy scalar time APIs | Legacy scalar time APIs | Real wall/monotonic clocks, checked sleep, typed Duration/Instant/SystemTime [limits](native-time.md) | New typed helpers not ported |
 | Generic collections | Rust companion module | int/bool scalar lanes | Open-addressed HashMap/HashSet, circular VecDeque and scalar iterators [limits](native-collections.md) | Not verified for this expansion |
 | Native numeric and collection helpers | Seven portable modules | Named portable modules | Windows PE and Linux ELF executed | Not verified for this expansion |

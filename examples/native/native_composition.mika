@@ -14,6 +14,10 @@ func int worker(input: Arc<int>) {
     return held.get()
 }
 
+func int vector_worker(values: Arc<Vec<int>>) {
+    return values.len() + values.get(0)
+}
+
 func main() {
     started: Instant = Instant::now()
     input: Arc<int> = Arc::new(3)
@@ -45,4 +49,10 @@ func main() {
     a64: f64 = a32 as f64
     println(a32 == b32, a64 + 1.0 != a64)
     println(4.0.sqrt() == 2.0)
+    println(0.5.sin() > 0.479 && 0.5.sin() < 0.480)
+    values: Vec<int> = [10,20]
+    vector_owner: Arc<Vec<int>> = Arc::new(values)
+    c = spawn_arc(vector_owner, vector_worker)
+    drop(vector_owner)
+    println(join(c))
 }

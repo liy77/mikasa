@@ -212,13 +212,13 @@ fn atomic_indices_trap_before_access() {
 fn native_atomic_is_not_a_pure_or_general_vm_library() {
     let f = Fixture::new();
     f.source("import { atomic_load } from atomic\nfunc main() { println(atomic_load(0)) }\n");
-    let mut unsupported = vec![
+    let unsupported = [
         vec!["vm", "run", "main.mika"],
         vec!["vm", "build", "main.mika"],
         vec!["vm", "check", "main.mika", "--owned"],
+        #[cfg(feature = "jit")]
+        vec!["jit", "main.mika"],
     ];
-    #[cfg(feature = "jit")]
-    unsupported.push(vec!["jit", "main.mika"]);
     for args in unsupported {
         let output = f.mikasa(&args);
         assert!(!output.status.success(), "{args:?} unexpectedly succeeded");

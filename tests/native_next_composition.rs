@@ -14,18 +14,13 @@ impl Drop for Scratch {
     }
 }
 
-#[test]
-fn native_libraries_and_language_features_interoperate_through_mikasa_cli() {
+fn run_native(source: &str, name: &str) -> String {
     let dir = Scratch(std::env::temp_dir().join(format!(
-        "mikasa-native-next-composition-{}",
+        "mikasa-native-next-composition-{}-{name}",
         std::process::id()
     )));
     fs::create_dir(&dir.0).unwrap();
-    fs::write(
-        dir.0.join("main.mika"),
-        include_str!("../examples/native/native_composition.mika"),
-    )
-    .unwrap();
+    fs::write(dir.0.join("main.mika"), source).unwrap();
     let built = Command::new(env!("CARGO_BIN_EXE_mikasa"))
         .current_dir(&dir.0)
         .env("PATH", "")
@@ -58,8 +53,37 @@ fn native_libraries_and_language_features_interoperate_through_mikasa_cli() {
     }
     let output = process.wait_with_output().unwrap();
     assert!(output.status.success(), "{:?}", output);
+    String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+}
+
+#[test]
+fn native_libraries_and_language_features_interoperate_through_mikasa_cli() {
     assert_eq!(
-        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "9\n6\ntrue\ntrue\ntrue\ntrue true\ntrue\n"
+        run_native(
+            include_str!("../examples/native/native_composition.mika"),
+            "libraries"
+        ),
+        "9\n6\ntrue\ntrue\ntrue\ntrue true\ntrue\ntrue\n12\n"
+    );
+}
+
+#[test]
+fn os_io_and_time_import_masks_compose_through_mikasa_cli() {
+    assert_eq!(
+        run_native(
+            r#"
+import { mono_ms, sleep_ms } from time
+func main() {
+    started = mono_ms()
+    native_buffer_fill(0,3,65)
+    native_write(0,3)
+    println("")
+    sleep_ms(4)
+    println(mono_ms() - started >= 3)
+}
+"#,
+            "os"
+        ),
+        "AAA\ntrue\n"
     );
 }

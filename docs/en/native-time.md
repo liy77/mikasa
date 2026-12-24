@@ -1,5 +1,7 @@
 # Native time
 
+[Portugues (Brasil)](../pt-br/native-time.md)
+
 The direct Astra compiler supports the named time imports in this guide on
 Linux x86-64 ELF and Windows x86-64 PE. Programs execute the operating
 system's clocks and sleep primitives directly; there is no embedded Rust

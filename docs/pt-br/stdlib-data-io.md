@@ -8,6 +8,7 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
+| I/O nativo com banco de bytes, ambiente/processos e TCP/UDP IPv4 | Nao esta API | Nao esta API | PE Windows x86-64 e ELF Linux; banco de bytes e sockets cliente limitados [limites](astra-native-streams.md) | Nao esta API |
 | Tempo | APIs escalares existentes | APIs escalares existentes | Relogios reais, sleep verificado, Duration/Instant/SystemTime tipados [limites](native-time.md) | Novos auxiliares tipados nao portados |
 | Colecoes genericas | Modulo Rust complementar | Tipos int/bool | HashMap/HashSet, VecDeque circular e iteradores escalares [limites](native-collections.md) | Nao verificado nesta expansao |
 | Auxiliares numericos e de colecoes | Sete modulos portateis | Modulos portateis nomeados | PE Windows e ELF Linux executados | Nao verificado nesta expansao |

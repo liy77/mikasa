@@ -4,7 +4,7 @@
 
 ## Native standard library and real OS threads
 
-The standalone Windows PE and Linux ELF backend now supports seven portable numeric modules, typed scalar HashMap/HashSet/VecDeque and iterators, real OS clocks/sleep and Duration/Instant/SystemTime, binary32/binary64 scalars and math, and nine concrete scalar-record derives. Native sync supports up to 64 workers with on-demand stacks, scoped Mutex/RwLock guards and checked immutable Arc payloads. See the specific guides for supported payloads, bounds and backend differences; this is not wholesale Rust trait or ownership parity.
+The standalone Windows PE and Linux ELF backend now supports seven portable numeric modules, typed scalar HashMap/HashSet/VecDeque and iterators, real OS clocks/sleep and Duration/Instant/SystemTime, binary32/binary64 scalars and bounded transcendental math, and nine concrete scalar-record derives. Direct AOT can also fill buffers, look up the process environment, run an explicit executable, and communicate over numeric IPv4 TCP/UDP client sockets. Native sync supports up to 64 workers with on-demand stacks, scoped Mutex/RwLock guards and checked immutable Arc payloads (int, bool, string, Vec<int> and Vec<bool>). See the specific guides for supported payloads, bounds and backend differences; this is not wholesale Rust trait or ownership parity.
 
 [Numbers and floats](stdlib-numeric.md) / [Native collections](native-collections.md) / [Native time](native-time.md) / [Native sync](concurrency.md) / [Derives](derives.md) / [Debug diagnostics](debugging-library.md) / [Native I/O](astra-native-streams.md)
 

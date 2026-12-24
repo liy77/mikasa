@@ -61,7 +61,10 @@ fn ordinary_vm_rejects_even_supported_native_derives() {
             "explicit #[derive(...)] is not supported by ordinary Astra VM",
         );
     }
-    success(astra(&["check", "--native"], &path));
+    success(astra(
+        &["check", "--native", "--target", "linux-x86_64"],
+        &path,
+    ));
 }
 
 #[cfg(all(
@@ -236,7 +239,7 @@ fn nominal_derive_dispatch_cannot_reinterpret_types_or_infer_missing_traits() {
             &format!("bad-{index}.mika"),
             &format!("{header}func main() {{ {body} }}"),
         );
-        let output = astra(&["check", "--native"], &file);
+        let output = astra(&["check", "--native", "--target", "linux-x86_64"], &file);
         assert!(!output.status.success(), "{body}: {output:?}");
     }
 }

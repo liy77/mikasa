@@ -4,7 +4,7 @@
 
 ## Biblioteca nativa, tipos e threads reais
 
-O backend PE Windows e ELF Linux independente agora oferece sete modulos numericos portateis, HashMap/HashSet/VecDeque e iteradores escalares tipados, relogios reais/sleep e Duration/Instant/SystemTime, escalares binary32/binary64 e matematica, e nove derives para registros concretos. Sync nativo suporta ate 64 workers com pilhas sob demanda, guardas Mutex/RwLock RAII e valores Arc imutaveis verificados. Os guias detalham tipos, limites e diferencas entre backends; isso nao representa paridade geral de traits e ownership do Rust.
+O backend PE Windows e ELF Linux independente agora oferece sete modulos numericos portateis, HashMap/HashSet/VecDeque e iteradores escalares tipados, relogios reais/sleep e Duration/Instant/SystemTime, escalares binary32/binary64 e matematica transcendental limitada, e nove derives para registros concretos. O AOT direto tambem preenche buffers, consulta o ambiente, executa um binario explicito e comunica por sockets cliente TCP/UDP IPv4 numericos. Sync nativo suporta ate 64 workers com pilhas sob demanda, guardas Mutex/RwLock RAII e valores Arc imutaveis verificados (int, bool, string, Vec<int> e Vec<bool>). Os guias detalham tipos, limites e diferencas entre backends; isso nao representa paridade geral de traits e ownership do Rust.
 
 [Numeros e floats](stdlib-numeric.md) / [Colecoes nativas](native-collections.md) / [Tempo nativo](native-time.md) / [Sync nativo](concurrency.md) / [Derives](derives.md) / [Diagnosticos](debugging-library.md) / [I/O nativo](astra-native-streams.md)
 

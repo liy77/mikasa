@@ -1319,7 +1319,7 @@ impl Tokenizer {
             // A decimal exponent belongs to this same source token only
             // when it contains at least one digit. Preserve the legacy
             // member/range split and never swallow an adjacent identifier.
-            let rest = self.chunk[self.chunk_column..].as_bytes();
+            let rest = &self.chunk.as_bytes()[self.chunk_column..];
             if matches!(rest.first(), Some(b'e' | b'E')) {
                 let start = if matches!(rest.get(1), Some(b'+' | b'-')) {
                     2

@@ -1,5 +1,7 @@
 # Tempo no nativo
 
+[English](../en/native-time.md)
+
 O compilador Astra direto aceita os imports nomeados de time deste guia
 em Linux x86-64 ELF e Windows x86-64 PE. Os executáveis utilizam os
 relógios e as primitivas de espera do sistema operacional, sem runtime

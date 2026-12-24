@@ -23,7 +23,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - **Native concurrency**: real OS threads and the hardware SeqCst atomic
   bank, now with up to 64 live workers and on-demand Linux/Windows stacks,
   scoped noncopyable Mutex/RwLock guards, condition waits, and typed immutable
-  Arc ownership. See [concurrency](docs/en/concurrency.md) for the supported
+  Arc ownership of int, bool, string, Vec<int>, and Vec<bool>. See [concurrency](docs/en/concurrency.md) for the supported
   lanes and the limits on generic Rust types or arbitrary transfers.
 - **Native time**: 26 named functions, concrete Duration, Instant and
   SystemTime records, wall and monotonic clocks, checked sleeps and UTC
@@ -32,7 +32,13 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
   VecDeque and snapshot iterators with checked ownership and exact tuple
   vector borrow signatures. See [native collections](docs/en/native-collections.md).
 - **Native floating point**: distinct f32/f64 scalar operations, casts,
-  IEEE comparisons, math methods and output without host formatting.
+  IEEE comparisons, casts, exact output and bounded transcendental math
+  (sin, cos, atan, log2, ln, log10, exp2 and exp) without a host math runtime.
+- **Native OS I/O**: checked byte-bank fills, Windows stdin/stdout, bounded
+  environment lookup, explicit executable process launch, and numeric IPv4
+  TCP/UDP client operations with nonblocking I/O and bounded waits. See
+  [native streams](docs/en/astra-native-streams.md); no DNS/TLS/listener or
+  arbitrary process argument API.
 - **Native derives**: Default, Debug, Clone, Copy, PartialEq, Eq, PartialOrd,
   Ord and Hash for concrete scalar records and compatible nested records.
   See [derives](docs/en/derives.md).

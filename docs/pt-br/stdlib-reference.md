@@ -85,7 +85,7 @@ Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, v
 
 ## sync
 
-AOT x86-64 direto suporta threads reais, ate 64 workers com pilhas sob demanda, primitivas escalares e guardas Mutex/RwLock RAII nao copiaveis. Arc tipado de dados imutaveis tem tipos suportados explicitos e transferencia para workers nomeados. Nao implica Send/Sync Rust arbitrario, transferencia de guardas ou unwind generico. VM/JIT/ownership verificado nao aceitam esses imports nativos.
+AOT x86-64 direto suporta threads reais, ate 64 workers com pilhas sob demanda, primitivas escalares e guardas Mutex/RwLock RAII nao copiaveis. Arc tipado de dados imutaveis aceita int, bool, string, Vec<int> e Vec<bool>, com move, clone/drop e transferencia para workers nomeados. Nao implica Send/Sync Rust arbitrario, transferencia de guardas ou unwind generico. VM/JIT/ownership verificado nao aceitam esses imports nativos.
 
 [Guia de concorrencia](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declaracoes (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
 
@@ -271,7 +271,7 @@ AOT direto Windows x86-64 e Linux x86-64 oferece relogios reais de parede/monoto
 
 ## net
 
-Funções TCP/UDP usam a rede do host; addr é host:porta. Isso não habilita sockets em execução verificada ou independente.
+O modulo net tradicional usa rede do host. AOT direto x86-64 tambem oferece uma API distinta de cliente TCP/UDP IPv4 numerico limitada em [I/O nativo](astra-native-streams.md). Nao implica DNS, TLS nem servidor.
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
 

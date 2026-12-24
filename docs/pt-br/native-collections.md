@@ -13,18 +13,18 @@ import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_get } from ge
 import { VecDeque, deque_new, deque_push_front, deque_front } from generic_collections
 
 func main() {
-    mut contas: HashMap<int,bool> = hashmap_int_new::<bool>(false)
-    contas = hashmap_int_insert::<bool>(contas, 42, true)
-    match hashmap_int_get::<bool>(&contas, 42) {
-        Ok(valor) => { println(valor) }
-        Err(codigo) => { println(codigo) }
+    mut counts: HashMap<int,bool> = hashmap_int_new::<bool>(false)
+    counts = hashmap_int_insert::<bool>(counts, 42, true)
+    match hashmap_int_get::<bool>(&counts, 42) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
     }
 
-    mut fila: VecDeque<int> = deque_new::<int>(0)
-    fila = deque_push_front::<int>(fila, 7)
-    match deque_front::<int>(&fila) {
-        Ok(valor) => { println(valor) }
-        Err(codigo) => { println(codigo) }
+    mut queue: VecDeque<int> = deque_new::<int>(0)
+    queue = deque_push_front::<int>(queue, 7)
+    match deque_front::<int>(&queue) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
     }
 }
 ```
@@ -113,3 +113,5 @@ métodos idênticos aos do Rust **não** são garantidos. Uma chamada tipada
 inválida é recusada, sem trocar de backend. No transpiler existe uma
 implementação separada usando `std::collections`; o compilador nativo nunca
 invoca essa implementação.
+
+O exemplo completo tambem foi transpilado, compilado pelo Rust e executado: as 27 linhas coincidiram com PE, ELF, VM e bytecode.

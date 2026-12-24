@@ -85,7 +85,7 @@ Real Rust-backed atomic types: `AtomicInt`, `AtomicUInt`, `AtomicBool`, integer 
 
 ## sync
 
-Direct x86-64 AOT supports real OS threads, up to 64 live workers with on-demand stacks, scalar sync primitives and noncopyable scoped Mutex/RwLock guards. Typed immutable Arc ownership has explicit supported payload lanes and named worker transfer. Arbitrary generic Rust Send/Sync, guard transfer and unwind semantics are not implied. VM/JIT/checked ownership do not accept these native concurrency imports.
+Direct x86-64 AOT supports real OS threads, up to 64 live workers with on-demand stacks, scalar sync primitives and noncopyable scoped Mutex/RwLock guards. Typed immutable Arc supports int, bool, string, Vec<int> and Vec<bool>, with checked move, clone/drop, and named worker transfer. Arbitrary generic Rust Send/Sync, guard transfer and unwind semantics are not implied. VM/JIT/checked ownership do not accept these native concurrency imports.
 
 [Concurrency guide](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
 
@@ -271,7 +271,7 @@ Direct AOT Windows x86-64 and Linux x86-64 now support real wall/monotonic clock
 
 ## net
 
-TCP/UDP helpers use host networking; addr is host:port. Not an authorization to use sockets on a checked or freestanding route.
+The legacy net module uses host networking; addr is host:port. Direct native x86-64 also has a separate bounded numeric IPv4 TCP/UDP client API in [native streams](astra-native-streams.md). It does not imply DNS, TLS or listeners.
 
 [Guide and limitations](https://github.com/liy77/mikasa/blob/main/docs/en/astra-safety.md)
 

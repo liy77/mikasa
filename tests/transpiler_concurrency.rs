@@ -99,7 +99,15 @@ fn all_checked_astra_entry_points_reject_even_unused_unsupported_concurrency() {
         for command in [
             ["vm", "run", "main.mika", ""].as_slice(),
             ["vm", "build", "main.mika", ""].as_slice(),
-            ["vm", "build", "main.mika", "--native"].as_slice(),
+            [
+                "vm",
+                "build",
+                "main.mika",
+                "--native",
+                "--target",
+                "linux-x86_64",
+            ]
+            .as_slice(),
             ["vm", "check", "main.mika", "--owned"].as_slice(),
         ] {
             let args: Vec<&str> = command

@@ -114,3 +114,5 @@ Rust-identical methods are **not** implied. A typed invalid call is rejected,
 not executed on a different backend. The Rust transpiler has separate real
 `std::collections` implementations of these named operations; the native
 compiler never invokes those implementations.
+
+The complete example was also transpiled, Cargo-built and run; its 27 output lines matched native PE, ELF, VM and bytecode.
