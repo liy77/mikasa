@@ -27,7 +27,7 @@ fn write(bank: &mut [u8], dest: Range<usize>, output: &[u8]) -> i64 {
 }
 
 fn unhex(bytes: &[u8]) -> Option<Vec<u8>> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let digit = |n| match n {
@@ -65,7 +65,7 @@ fn base64_encode(input: &[u8]) -> Vec<u8> {
     out
 }
 fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
-    if input.len() % 4 != 0 {
+    if !input.len().is_multiple_of(4) {
         return None;
     }
     let digit = |b| BASE64.iter().position(|&value| value == b).map(|n| n as u8);
