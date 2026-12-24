@@ -1,5 +1,5 @@
-//! Astra backends do not yet implement threads, shared ownership,
-//! locks or atomic memory ordering.
+//! Reserved concurrency modules: generic Rust types versus sealed native
+//! scalar APIs. Other Astra execution modes reject these imports.
 use mikasa_syntax::{
     ast::Span,
     program::{ImportKind, Item},
@@ -15,7 +15,7 @@ pub(crate) fn diagnostic(module: &str) -> String {
     if module == "atomic" {
         "this `atomic` import requires the Mikasa Rust backend; direct native only accepts named atomic bank functions, and VM, JIT and checked ownership do not support atomic imports".into()
     } else {
-        format!("the `{module}` library requires the Mikasa Rust backend; Astra VM, direct native, JIT and checked ownership do not support its concurrency primitives")
+        format!("generic `{module}` imports require the Mikasa Rust backend; direct AOT supports named native scalar sync functions; VM, JIT and checked ownership reject concurrency imports")
     }
 }
 

@@ -14,6 +14,7 @@ mod atomic;
 mod image;
 mod output;
 mod runtime;
+mod threads;
 mod x64;
 
 #[cfg(all(test, windows, target_arch = "x86_64"))]
@@ -159,6 +160,7 @@ struct Compiler<'ast> {
     code: Code,
     rt: Runtime,
     atomic_bank: Option<Label>,
+    threads: Option<threads::Threads>,
     frame: Frame<'ast>,
 }
 
@@ -173,6 +175,7 @@ impl<'ast> Compiler<'ast> {
             code,
             rt,
             atomic_bank: None,
+            threads: None,
             frame: Frame::default(),
         }
     }
@@ -202,12 +205,19 @@ impl<'ast> Compiler<'ast> {
             self.function(self.entries[i], params, body, arg_start, result)
                 .map_err(|e| format!("in `{name}`: {e}"))?;
         }
+        if let Some(threads) = &self.threads {
+            if threads.uses_spawn && (self.rt.fs_data().is_some() || self.rt.has_stream()) {
+                return Err("native thread programs cannot use shared filesystem or byte-stream runtime state yet".into());
+            }
+            threads.emit(&mut self.code, &self.rt, target);
+        }
         self.rt.emit(&mut self.code);
         let stream = self
             .rt
             .stream_entry(&mut self.code, entry, start, start_pos);
         self.code.finish_pool()?;
         self.code.compact_branches()?;
+        let threads = self.threads.as_ref().map(threads::Threads::data);
         let atomic = self.atomic_bank.map(|label| {
             (
                 label,
@@ -222,6 +232,7 @@ impl<'ast> Compiler<'ast> {
                 self.rt.string_data(),
                 self.rt.fs_data(),
                 atomic,
+                threads,
             ),
             Target::WindowsX64 => image::pe(
                 self.code,
@@ -232,6 +243,7 @@ impl<'ast> Compiler<'ast> {
                 self.rt.string_data(),
                 self.rt.fs_data(),
                 atomic,
+                threads,
             ),
         }
     }
@@ -685,6 +697,9 @@ impl<'ast> Compiler<'ast> {
                 };
                 // Private names contain spaces and angle brackets. User source
                 // cannot construct the identifiers, including through imports.
+                if crate::native_sync::arity(name).is_some() {
+                    return self.thread_intrinsic(name, args);
+                }
                 if let Some(op) = crate::rust_only_concurrency::NativeAtomicOp::from_private(name) {
                     return self.atomic_intrinsic(op, args);
                 }

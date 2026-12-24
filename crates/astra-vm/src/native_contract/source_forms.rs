@@ -2745,6 +2745,9 @@ fn walk_stmt_mut(stmt: &mut Stmt, visit: &mut dyn FnMut(&mut Expr) -> Check<()>)
             for stmt in &mut then.stmts {
                 walk_stmt_mut(stmt, visit)?;
             }
+            if let Some(tail) = &mut then.tail {
+                visit(tail)?;
+            }
             if let Some(els) = els {
                 walk_stmt_mut(els, visit)?;
             }
@@ -2754,10 +2757,16 @@ fn walk_stmt_mut(stmt: &mut Stmt, visit: &mut dyn FnMut(&mut Expr) -> Check<()>)
             for stmt in &mut body.stmts {
                 walk_stmt_mut(stmt, visit)?;
             }
+            if let Some(tail) = &mut body.tail {
+                visit(tail)?;
+            }
         }
         Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
             for stmt in &mut body.stmts {
                 walk_stmt_mut(stmt, visit)?;
+            }
+            if let Some(tail) = &mut body.tail {
+                visit(tail)?;
             }
         }
         Stmt::For { iter, body, .. } => {
@@ -2765,11 +2774,17 @@ fn walk_stmt_mut(stmt: &mut Stmt, visit: &mut dyn FnMut(&mut Expr) -> Check<()>)
             for stmt in &mut body.stmts {
                 walk_stmt_mut(stmt, visit)?;
             }
+            if let Some(tail) = &mut body.tail {
+                visit(tail)?;
+            }
         }
         Stmt::Guard { cond, els, .. } => {
             visit(cond)?;
             for stmt in &mut els.stmts {
                 walk_stmt_mut(stmt, visit)?;
+            }
+            if let Some(tail) = &mut els.tail {
+                visit(tail)?;
             }
         }
         _ => {}
@@ -2837,4 +2852,229 @@ fn push_stmt(owner: &str, value: Expr, span: Span) -> Stmt {
 
 fn int_lit(value: i64, span: Span) -> Expr {
     Expr::new(E::Literal(Literal::Int(value)), span)
+}
+
+/// Link named sync imports before checked lowering; private callee names cannot
+/// be spelled by a source program. A worker must be a named static function.
+pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
+    use crate::native_sync as sync;
+    use mikasa_syntax::program::ImportKind;
+    let mut selected = HashSet::new();
+    for item in &program.items {
+        if let Item::Import { path, kind, .. } = item {
+            if path.trim_matches(['\'', '"']) == "sync" && !matches!(kind, ImportKind::File) {
+                if locked {
+                    return Err(
+                        "sync native imports are not supported by native source locks".into(),
+                    );
+                }
+                if !sync::supported_import(kind) {
+                    return Err(crate::rust_only_concurrency::diagnostic("sync"));
+                }
+                if let ImportKind::Items(names) = kind {
+                    selected.extend(names.iter().cloned());
+                }
+            }
+        }
+    }
+    if selected.is_empty() {
+        return Ok(false);
+    }
+    for item in &program.items {
+        if let Item::Function { name, .. } = item {
+            if selected.contains(name) {
+                return Err(format!("sync: cannot shadow import `{name}`"));
+            }
+        }
+    }
+    fn rewrite(
+        expr: &mut Expr,
+        selected: &HashSet<String>,
+        initializers: &mut HashSet<String>,
+    ) -> Check<()> {
+        if let E::Call {
+            callee,
+            args,
+            turbofish,
+        } = &mut expr.kind
+        {
+            if let E::Ident(name) = &callee.kind {
+                if selected.contains(name) {
+                    if turbofish.is_some() {
+                        return Err("native sync does not accept generic call arguments".into());
+                    }
+                    let private = match name.as_str() {
+                        "spawn" | "spawn_with" | "once_call" => {
+                            let expected = match name.as_str() {
+                                "spawn" => 1,
+                                "spawn_with" => 2,
+                                _ => 3,
+                            };
+                            if args.len() != expected {
+                                return Err(format!("native {name} requires {expected} arguments including the named worker"));
+                            }
+                            let worker = args.pop().unwrap();
+                            let E::Ident(worker) = worker.kind else {
+                                return Err("native spawn_with requires a named worker".into());
+                            };
+                            match name.as_str() {
+                                "spawn" => format!("{}{worker}>", sync::SPAWN_NOARG_PREFIX),
+                                "spawn_with" => format!("{}{worker}>", sync::SPAWN_PREFIX),
+                                _ => {
+                                    initializers.insert(worker.clone());
+                                    format!("<native sync once init:{worker}>")
+                                }
+                            }
+                        }
+                        _ => sync::raw_name(name)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| sync::library_name(name)),
+                    };
+                    callee.kind = E::Ident(private);
+                }
+            }
+        }
+        walk_expr_mut(expr, &mut |child| rewrite(child, selected, initializers))
+    }
+    let mut initializers = HashSet::new();
+    program.items.retain(|item| !matches!(item, Item::Import {path, kind, ..} if path.trim_matches(['\'', '"']) == "sync" && !matches!(kind, ImportKind::File)));
+    for item in &mut program.items {
+        match item {
+            Item::Function { body, .. } => {
+                for stmt in &mut body.stmts {
+                    walk_stmt_mut(stmt, &mut |expr| {
+                        rewrite(expr, &selected, &mut initializers)
+                    })?;
+                }
+                if let Some(tail) = &mut body.tail {
+                    rewrite(tail, &selected, &mut initializers)?;
+                }
+            }
+            Item::Stmt(stmt) => walk_stmt_mut(stmt, &mut |expr| {
+                rewrite(expr, &selected, &mut initializers)
+            })?,
+            _ => {}
+        }
+    }
+    if selected
+        .iter()
+        .any(|name| name != "spawn_with" && name != "spawn" && sync::raw_name(name).is_none())
+    {
+        let mut library =
+            mikasa_syntax::program::parse_program(include_str!("../native_sync.mika"));
+        if !library.errors.is_empty() {
+            return Err(format!(
+                "invalid trusted sync adapter: {:?}",
+                library.errors
+            ));
+        }
+        let mut symbols: HashSet<String> = library
+            .items
+            .iter()
+            .filter_map(|item| {
+                if let Item::Function { name, .. } = item {
+                    Some(name.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        symbols.extend(
+            [
+                "sync_tid",
+                "sync_fail",
+                "sync_load",
+                "sync_store",
+                "sync_cas",
+                "yield_now",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
+        let mut reachable = selected.clone();
+        if !initializers.is_empty() {
+            reachable.extend(
+                ["once_begin", "once_finish", "once_get"]
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+        }
+        fn dependencies(expr: &mut Expr, names: &mut HashSet<String>) -> Check<()> {
+            if let E::Call { callee, .. } = &expr.kind {
+                if let E::Ident(name) = &callee.kind {
+                    names.insert(name.clone());
+                }
+            }
+            walk_expr_mut(expr, &mut |child| dependencies(child, names))
+        }
+        loop {
+            let before = reachable.len();
+            for item in &mut library.items {
+                if let Item::Function { name, body, .. } = item {
+                    if reachable.contains(name) {
+                        for stmt in &mut body.stmts {
+                            walk_stmt_mut(stmt, &mut |expr| dependencies(expr, &mut reachable))?;
+                        }
+                        if let Some(tail) = &mut body.tail {
+                            dependencies(tail, &mut reachable)?;
+                        }
+                    }
+                }
+            }
+            if before == reachable.len() {
+                break;
+            }
+        }
+        library
+            .items
+            .retain(|item| matches!(item,Item::Function{name,..} if reachable.contains(name)));
+        let mut unused_initializers = HashSet::new();
+        for item in &mut library.items {
+            let Item::Function { name, body, .. } = item else {
+                return Err("invalid trusted sync item".into());
+            };
+            *name = sync::library_name(name);
+            for stmt in &mut body.stmts {
+                walk_stmt_mut(stmt, &mut |expr| {
+                    rewrite(expr, &symbols, &mut unused_initializers)
+                })?;
+            }
+            if let Some(tail) = &mut body.tail {
+                rewrite(tail, &symbols, &mut unused_initializers)?;
+            }
+        }
+        program.items.extend(library.items);
+        let mut initializers: Vec<_> = initializers.into_iter().collect();
+        initializers.sort();
+        for worker in initializers {
+            let mut wrapper = mikasa_syntax::program::parse_program("func int once_wrapper(slot: int, input: int) { if once_begin(slot) { value = worker_placeholder(input); once_finish(slot, value); return value }; return once_get(slot) }");
+            if !wrapper.errors.is_empty() {
+                return Err(format!("invalid native once wrapper: {:?}", wrapper.errors));
+            }
+            let Item::Function { name, body, .. } = &mut wrapper.items[0] else {
+                return Err("invalid native once wrapper".into());
+            };
+            *name = format!("<native sync once init:{worker}>");
+            fn rename_worker(expr: &mut Expr, worker: &str) -> Check<()> {
+                if let E::Ident(name) = &mut expr.kind {
+                    if name == "worker_placeholder" {
+                        *name = worker.to_owned();
+                    }
+                }
+                walk_expr_mut(expr, &mut |child| rename_worker(child, worker))
+            }
+            for stmt in &mut body.stmts {
+                walk_stmt_mut(stmt, &mut |expr| {
+                    rewrite(expr, &symbols, &mut unused_initializers)
+                })?;
+                walk_stmt_mut(stmt, &mut |expr| rename_worker(expr, &worker))?;
+            }
+            if let Some(tail) = &mut body.tail {
+                rewrite(tail, &symbols, &mut unused_initializers)?;
+                rename_worker(tail, &worker)?;
+            }
+            program.items.extend(wrapper.items);
+        }
+    }
+    Ok(true)
 }

@@ -1,0 +1,99 @@
+// Standalone Astra native sync, no Rust runtime or interpreter.
+// astra native examples/native/sync.mika -o sync.exe
+import { spawn_with, join, yield_now, current_thread_id } from sync
+import { mutex_lock, mutex_try_lock, mutex_unlock, mutex_get, mutex_set, rwlock_add, rwlock_read, rwlock_write, once_set, once_get, once_is_initialized, barrier_wait } from sync
+import { condvar_wait, condvar_notify_one, condvar_notify_all, channel_send, channel_try_send, channel_try_recv, channel_recv, channel_close, channel_is_closed } from sync
+import { arc_new, arc_clone, arc_get, arc_drop, arc_downgrade, weak_clone, weak_upgrade, weak_drop } from sync
+import { atomic_load, atomic_store, atomic_fetch_add } from atomic
+
+func int increment(n: int) {
+    barrier_wait(0, 3)
+    for _i in 0..1000 {
+        mutex_lock(0)
+        mutex_set(0, mutex_get(0) + 1)
+        mutex_unlock(0)
+        rwlock_add(0, 1)
+    }
+    if once_set(0, 77) { atomic_fetch_add(0, 1) }
+    barrier_wait(0, 3)
+    return n * 2
+}
+func int wait_for_signal(n: int) {
+    mutex_lock(1)
+    atomic_fetch_add(1, 1)
+    while mutex_get(1) == 0 { condvar_wait(0, 1) }
+    value = mutex_get(1)
+    mutex_unlock(1)
+    return value + n
+}
+func int send_messages(n: int) {
+    for i in 0..n { channel_send(0, i) }
+    channel_close(0)
+    return n
+}
+func int arc_worker(handle: int) {
+    value = arc_get(handle)
+    arc_drop(handle)
+    return value
+}
+func main() {
+    a = spawn_with(21, increment)
+    b = spawn_with(17, increment)
+    barrier_wait(0, 3)
+    barrier_wait(0, 3)
+    println(join(a))
+    println(join(b))
+    println(mutex_try_lock(0))
+    println(mutex_get(0))
+    mutex_unlock(0)
+    println(rwlock_read(0))
+    rwlock_write(1, 42)
+    println(rwlock_read(1))
+    println(once_is_initialized(0))
+    println(once_get(0))
+    println(atomic_load(0))
+
+    c = spawn_with(3, wait_for_signal)
+    d = spawn_with(4, wait_for_signal)
+    while atomic_load(1) < 2 { yield_now() }
+    mutex_lock(1)
+    mutex_set(1, 100)
+    println(condvar_notify_one(0))
+    println(condvar_notify_all(0))
+    mutex_unlock(1)
+    println(join(c))
+    println(join(d))
+
+    match channel_try_recv(0) {
+        Ok(value) => { println(value) },
+        Err(code) => { println(code) },
+    }
+    e = spawn_with(32, send_messages)
+    mut total = 0
+    for _i in 0..32 {
+        match channel_recv(0) {
+            Ok(value) => { total = total + value },
+            Err(code) => { println(code) },
+        }
+    }
+    println(join(e))
+    println(total)
+    println(channel_is_closed(0))
+    println(channel_try_send(0, 999))
+    match channel_recv(0) {
+        Ok(value) => { println(value) },
+        Err(code) => { println(code) },
+    }
+
+    owner = arc_new(51)
+    weak = arc_downgrade(owner)
+    f = spawn_with(arc_clone(owner), arc_worker)
+    println(join(f))
+    upgraded = weak_upgrade(weak)
+    println(arc_get(upgraded))
+    arc_drop(upgraded)
+    arc_drop(owner)
+    println(weak_upgrade(weak))
+    weak_drop(weak)
+    println(current_thread_id() > 0)
+}

@@ -238,8 +238,18 @@ fn windows_pe_vectors_have_bounded_rw_state_and_optional_kernel_thunks() {
                 w[..3] == [0x4c, 0x8d, 0x05] && ip_relative(*i, 7, &w[3..]) == Some(budget_rva)
             })
             .count()
-            >= 4
+            >= 3
     );
+    // Reservations now charge the budget before OS allocation via CAS, and
+    // release performs a locked subtraction. The old post-allocation add
+    // would race another thread and is intentionally no longer emitted.
+    assert_eq!(
+        code.windows(5)
+            .filter(|w| *w == [0xf0, 0x4d, 0x0f, 0xb1, 0x08])
+            .count(),
+        2
+    );
+    assert!(code.windows(4).any(|w| w == [0xf0, 0x49, 0x29, 0x30]));
 }
 
 #[test]

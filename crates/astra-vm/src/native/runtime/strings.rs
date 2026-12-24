@@ -218,12 +218,17 @@ impl Strings {
     fn reserve(c: &mut Code, data: Label, full: Label, capacity: u32) {
         c.emit(&[0x4c, 0x8d, 0x1d]); // lea r11,[rip+data]
         c.relative(data);
-        c.emit(&[0x41, 0x8b, 0x03]); // mov eax,[r11] (used bytes, excluding arena header)
-        c.emit(&[0x49, 0x8d, 0x7c, 0x03, 4]); // lea rdi,[r11+rax+4] (new record)
-        c.emit(&[0x4a, 0x8d, 0x44, 0x10, 4, 0x48, 0x3d]); // lea rax,[rax+r10+4]; cmp rax,cap
+        c.emit(&[0x41, 0x8b, 0x03]); // mov eax,[r11] (used bytes)
+        let retry = c.label();
+        c.bind(retry);
+        c.emit(&[0x4a, 0x8d, 0x7c, 0x10, 4]); // lea rdi,[rax+r10+4]
+        c.emit(&[0x48, 0x81, 0xff]); // cmp rdi,cap
         c.emit(&capacity.to_le_bytes());
         c.branch(Cond::Above, full);
-        c.emit(&[0x41, 0x89, 0x03, 0x44, 0x89, 0x17]); // mov [r11],eax; mov [rdi],r10d
+        c.emit(&[0xf0, 0x41, 0x0f, 0xb1, 0x3b]); // lock cmpxchg [r11],edi
+        c.branch(Cond::NotEqual, retry);
+        c.emit(&[0x49, 0x8d, 0x7c, 0x03, 4]); // lea rdi,[r11+old_used+4]
+        c.emit(&[0x44, 0x89, 0x17]); // mov [rdi],r10d
     }
 
     fn trap(c: &mut Code, rt: &Runtime, reason: &str) {

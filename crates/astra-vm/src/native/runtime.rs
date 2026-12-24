@@ -22,7 +22,11 @@ const WIN_ALLOC: usize = 3;
 const WIN_FREE: usize = 4;
 const WIN_READ: usize = 5;
 const WIN_LAST_ERROR: usize = 6;
-pub(super) const WIN_IMPORT_COUNT: usize = files::WIN_FS_IMPORTS;
+pub(super) const WIN_CREATE_THREAD: usize = files::WIN_FS_IMPORTS;
+pub(super) const WIN_WAIT_THREAD: usize = WIN_CREATE_THREAD + 1;
+pub(super) const WIN_SLEEP: usize = WIN_CREATE_THREAD + 2;
+pub(super) const WIN_CURRENT_THREAD: usize = WIN_CREATE_THREAD + 3;
+pub(super) const WIN_IMPORT_COUNT: usize = WIN_CREATE_THREAD + 4;
 
 pub(super) struct Runtime {
     target: Target,
@@ -159,6 +163,10 @@ impl Runtime {
         }
     }
 
+    pub fn has_stream(&self) -> bool {
+        self.stream.is_some()
+    }
+
     pub fn stream_reads(&self) -> bool {
         self.stream.as_ref().is_some_and(Stream::reads)
     }
@@ -171,11 +179,11 @@ impl Runtime {
         self.exit(c, 0);
     }
 
-    fn exit(&self, c: &mut Code, status: u8) {
+    pub(super) fn exit(&self, c: &mut Code, status: u8) {
         match self.target {
             Target::LinuxX64 => {
                 c.emit(&[0xbf, status, 0, 0, 0]); // mov edi,status
-                c.emit(&[0xb8, 60, 0, 0, 0, 0x0f, 0x05]); // SYS_exit
+                c.emit(&[0xb8, 231, 0, 0, 0, 0x0f, 0x05]); // SYS_exit_group
             }
             Target::WindowsX64 => {
                 c.emit(&[0xb9, status, 0, 0, 0]); // mov ecx,status

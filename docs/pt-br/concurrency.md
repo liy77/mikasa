@@ -3,7 +3,7 @@
 [English](../en/concurrency.md)
 
 Os módulos são implementados com primitivas reais do Rust e estão disponíveis
-no backend que transpila para Rust. Não são simulados na VM.
+no backend que transpila para Rust. O Astra AOT tambem implementa atomics e sync nativos com API escalar. Não são simulados na VM.
 
 - atomic: AtomicInt (AtomicI64, equivalente ao int), AtomicUInt, AtomicBool,
   tipos atômicos com diferentes larguras, Ordering, fence e compiler_fence.
@@ -43,7 +43,7 @@ atomics ou guardas de locks. Mutex e RwLock mantêm as regras de envenenamento
 e soltura RAII. Canais e threads têm resultados reais para desconexão e panic.
 
 Os tipos e threads do Rust acima são rejeitados na VM Astra, AOT direto,
-JIT e ownership verificado; o AOT direto oferece o banco atômico a seguir. Não há promessa de ausência de deadlocks nem de suporte
+JIT e ownership verificado; o AOT direto oferece o banco atomico e a API sync escalar a seguir. Não há promessa de ausência de deadlocks nem de suporte
 do verificador de capacidades para efeitos opacos. Um arquivo local pode ser
 importado por caminho explícito; os nomes simples atomic e sync são reservados.
 
@@ -80,10 +80,65 @@ func main() {
 ```
 
 Use mikasa vm build --native main.mika, com alvo windows-x86_64 ou linux-x86_64.
-O banco é compartilhado entre funções do mesmo processo, não entre processos;
-não cria threads e não expõe ponteiros. Os tipos Rust AtomicInt, Arc, Mutex,
-RwLock e canais continuam disponíveis apenas na rota Rust. A VM, JIT,
-ownership verificado e locks de fonte não aceitam esse banco nesta etapa.
-As operações são consideradas efeitos; não são aceitas como puras.
+O banco e compartilhado entre funcoes e threads do mesmo processo, nao entre
+processos. Nao expoe ponteiros. As variantes genericas do Rust continuam
+restritas a rota Rust. VM, JIT, ownership verificado e locks de fonte nao
+aceitam esse banco. As operacoes sao efeitos, nao funcoes puras.
 
 [Exemplo nativo](../../examples/native/atomic_bank.mika).
+
+## Sincronizacao nativa direta (Astra AOT x86-64)
+
+Importe funcoes nomeadas de sync. O Astra emite threads reais do sistema
+operacional: CreateThread/WaitForSingleObject/CloseHandle no Windows, clone/futex
+com pilha independente no Linux. Nao ha transpilacao Rust nem interpretador.
+O banco atomic acima e compartilhado pelas threads. O estado de sync fica em
+um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
+
+| Familia | Imports nativos |
+| --- | --- |
+| Threads | spawn(worker), spawn_with(input, worker), join(handle), yield_now(), current_thread_id() |
+| Mutex | mutex_lock(slot), mutex_try_lock(slot), mutex_unlock(slot), mutex_get(slot), mutex_set(slot, value) |
+| RwLock | rwlock_read(slot), rwlock_write(slot, value), rwlock_add(slot, delta), rwlock_read_lock/try_read_lock/read_unlock/read_get(slot), rwlock_write_lock/try_write_lock/write_unlock/write_get(slot), rwlock_write_set(slot, value) |
+| Once e OnceLock | once_call(slot, input, worker), once_set(slot, value), once_get(slot), once_is_initialized(slot) |
+| Barrier | barrier_wait(slot, parties) |
+| Condvar | condvar_wait(slot, mutex_slot), condvar_notify_one(slot), condvar_notify_all(slot) |
+| Canal FIFO limitado | channel_send(slot, value), channel_try_send(slot, value), channel_recv(slot), channel_try_recv(slot), channel_close(slot), channel_is_closed(slot) |
+| Arc e Weak escalares | arc_new(value), arc_clone(handle), arc_get(handle), arc_drop(handle), arc_downgrade(handle), weak_clone(handle), weak_upgrade(handle), weak_drop(handle) |
+
+- Ate oito workers simultaneos alem da thread principal. Um worker nomeado
+  recebe um int copiado ou nenhum parametro, e retorna int. join retorna o
+  resultado e libera o slot/handle do sistema. Handles antigos ou invalidos
+  causam erro fatal. A saida do processo encerra workers nao aguardados.
+- Cada familia baseada em slots possui 16 slots (0 a 15), inicializados em
+  zero. Mutex e escritor verificam o dono pelo ID da thread; leitores
+  registram a posse. Libere os locks explicitos. Try-lock retorna bool.
+  rwlock_add retorna o novo valor com overflow verificado.
+- once_set retorna se inicializou; once_call executa o inicializador int
+  nomeado uma vez e devolve o valor publicado para todos os chamadores.
+  once_get falha se vazio. Barrier e reutilizavel, aceita 1 a 9 participantes
+  fixados na primeira chamada, e apenas o ultimo retorna true.
+- condvar_wait solta o mutex possuido e readquire antes de retornar. Use
+  sempre um predicado em loop. notify_one retorna se notificou um participante;
+  notify_all retorna a quantidade notificada.
+- Cada canal e uma FIFO de ate 16 mensagens int com multiplos produtores e
+  consumidores. Send retorna false se fechado; try_send tambem se cheio.
+  Receive retorna Result<int,int>: Err(1) significa vazio (try), Err(2)
+  fechado e drenado. Close impede novos envios e preserva a fila.
+- Arc possui um escalar imutavel, inclusive um numero de slot. Clone/drop
+  explicitos controlam referencias fortes; downgrade/weak_clone/weak_drop
+  controlam referencias fracas. weak_upgrade retorna uma referencia forte
+  ou zero se expirou. Copiar o inteiro do handle nao retém uma referencia;
+  libere exatamente uma por clone.
+- Vetores e textos locais usam reservas atomicas de memoria. Referencias
+  emprestadas, ponteiros arbitrarios, guardas Rust genericos e o estado
+  compartilhado de arquivos/streams ainda nao podem cruzar workers.
+  Nao ha RAII generico nem modelo Rust de panic/poisoning. VM, JIT, ownership
+  verificado e locks de fonte nao aceitam sync; todos esses imports sao
+  efeitos. As esperas cedem tempo ao escalonador, mas nao garantem
+  equidade ou ausencia de deadlocks.
+
+Execute [o exemplo nativo de sync](../../examples/native/sync.mika) com
+`astra native examples/native/sync.mika -o sync.exe` no Windows ou
+selecione o alvo Linux x86-64. Ele verifica dois workers concorrentes,
+barreiras, notificacoes, fila, referencias e resultados apos join.

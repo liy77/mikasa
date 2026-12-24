@@ -78,13 +78,13 @@ Value-preserving diagnostic to stderr: `dbg(value)` or `dbg!(value)`. Rust and A
 
 ## atomic
 
-Real Rust-backed atomic types: `AtomicInt`, `AtomicUInt`, `AtomicBool`, integer width variants, `Ordering`, `fence`, and `compiler_fence`. Use the Rust memory-ordering contract. Direct x86-64 AOT supports a separate checked 64-cell SeqCst bank: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Native thread types and JIT/VM bank imports are still rejected.
+Real Rust-backed atomic types: `AtomicInt`, `AtomicUInt`, `AtomicBool`, integer width variants, `Ordering`, `fence`, and `compiler_fence`. Use the Rust memory-ordering contract. Direct x86-64 AOT supports a separate checked 64-cell SeqCst bank: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Native OS threads can share the AOT bank; generic Rust atomic types and JIT/VM bank imports are still rejected.
 
 [Atomic declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
 
 ## sync
 
-Rust-backend-only synchronization: `Arc`, `Weak`, `Mutex`, `RwLock`, `Barrier`, `Condvar`, `Once`, `OnceLock`, channels, threads, and `spawn_with`. Rust checks Send/Sync; Astra does not simulate locks or concurrency.
+Direct x86-64 AOT provides real OS threads (`spawn`, `spawn_with`, `join`), owner-checked mutexes, reader/writer locks, once initialization, barriers, condition variables, bounded FIFO channels and explicit scalar Arc/Weak reference counts. The native named scalar API is separate from the generic Rust types, RAII guards and Send/Sync contract. VM/JIT/checked ownership do not support concurrency.
 
 [Concurrency guide](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
 
@@ -226,7 +226,7 @@ Console, environment, time, string conversions and processes. Use mika in new im
 
 ## fs
 
-File and directory operations. The bounded functions report errors in Result; read does not distinguish failure from an empty file. Rust and ordinary VM provide host paths; do not treat this as direct AOT or JIT filesystem access.
+File and directory operations. The bounded functions report errors in Result; read does not distinguish failure from an empty file. Legacy general helpers use Rust or ordinary VM host paths. The four named bounded functions below (join_path, read_text_bounded, list_sorted, write_text_atomic) also support direct x86-64 AOT on Windows/Linux and feature-enabled JIT; other fs helpers are not implied. Native programs that spawn workers currently reject shared filesystem state.
 
 [Guide and limitations](https://github.com/liy77/mikasa/blob/main/docs/en/portable-files.md)
 

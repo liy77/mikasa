@@ -1,7 +1,7 @@
 # Atomic and sync standard libraries
 
 Mikasa exposes real Rust standard-library concurrency primitives in its
-**Rust-transpiled backend**, and a bounded hardware-atomic bank in the
+**Rust-transpiled backend**, and hardware atomics plus OS synchronization in the
 **Astra direct-native backend** on Linux and Windows x86-64. No VM counter
 or ordinary integer is substituted for an atomic. The generated Rust
 library crates use only Rust's standard library (no third-party packages).
@@ -61,7 +61,7 @@ flags, locks, one-time initialization and channel communication.
 | --- | --- |
 | Rust transpilation | Real Rust atomics, sharing, threads and synchronization on supported host targets |
 | Astra VM / bytecode | Explicitly rejected |
-| Astra direct native on Linux/Windows x86-64 | Named atomic bank functions below; no Rust types or native thread spawning |
+| Astra direct native on Linux/Windows x86-64 | Named atomic bank and native scalar sync APIs below; real OS threads |
 | Astra JIT | Explicitly rejected |
 | Checked ownership / source package | Explicitly rejected |
 
@@ -120,15 +120,67 @@ See [the native example](../examples/native/atomic_bank.mika) for every
 operation. AOT does not use Cargo, Rust-transpiled code, or a host library to
 execute these operations.
 
-This is an intentionally small hardware-atomic ABI, **not native thread
-support**. It does not expose the Rust `AtomicInt` objects, `Arc`, mutexes,
-locks, channels, user-specified memory orderings, or arbitrary shared
-allocation. The existing checked native reference ABI copies scalar
-arguments in and out, and the checked heap uses exclusive owners; neither
-is a valid general-purpose shared pointer ABI. Supporting native threads and
-synchronization types requires an explicit thread ABI, shared ownership,
-runtime allocation/lifetime guarantees and target-specific thread APIs.
-Those imports are still rejected rather than silently emulated. VM, JIT,
-checked ownership packages and native source locks do not support this
-AOT bank. Atomic reads, writes and fences are conservatively effectful
-and are not permitted in a `Pure` function.
+The named bank operations do not expose Rust AtomicInt objects or arbitrary shared
+pointers. They work in native OS threads through the sync API below.
+VM, JIT, checked ownership packages and native source locks do not support
+this AOT bank. Atomic reads, writes and fences remain effectful.
+
+
+## Direct-native synchronization (Astra AOT x86-64)
+
+Import named functions from sync. Astra emits real concurrent OS threads using
+Windows CreateThread/WaitForSingleObject/CloseHandle or Linux clone/futex and a
+per-worker stack. There is no generated Rust, interpreter, or host toolchain
+dependency. The atomic bank above is shared by all threads. Synchronization
+metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
+
+| Family | Native named imports |
+| --- | --- |
+| Threads | spawn(worker), spawn_with(input, worker), join(handle), yield_now(), current_thread_id() |
+| Mutex | mutex_lock(slot), mutex_try_lock(slot), mutex_unlock(slot), mutex_get(slot), mutex_set(slot, value) |
+| RwLock | rwlock_read(slot), rwlock_write(slot, value), rwlock_add(slot, delta), rwlock_read_lock/try_read_lock/read_unlock/read_get(slot), rwlock_write_lock/try_write_lock/write_unlock/write_get(slot), rwlock_write_set(slot, value) |
+| Once and OnceLock | once_call(slot, input, worker), once_set(slot, value), once_get(slot), once_is_initialized(slot) |
+| Barrier | barrier_wait(slot, parties) |
+| Condvar | condvar_wait(slot, mutex_slot), condvar_notify_one(slot), condvar_notify_all(slot) |
+| Bounded FIFO | channel_send(slot, value), channel_try_send(slot, value), channel_recv(slot), channel_try_recv(slot), channel_close(slot), channel_is_closed(slot) |
+| Scalar Arc and Weak | arc_new(value), arc_clone(handle), arc_get(handle), arc_drop(handle), arc_downgrade(handle), weak_clone(handle), weak_upgrade(handle), weak_drop(handle) |
+
+- Up to eight simultaneously live workers (plus the main thread). A worker
+  receives a copied int or no input and returns int. Use a named function,
+  not a captured closure. Join returns its result and releases the slot/OS
+  handle. Stale or invalid handles trap. An unjoined worker is terminated
+  when the process exits. Native fatal errors terminate the entire process.
+- Each slot-based primitive family separately provides 16 zero-initialized
+  slots (0 through 15). Mutex and write guards check OS-thread ownership;
+  explicit read guards register readers. Release explicit locks yourself.
+  Try-lock functions return bool. rwlock_add returns the new checked value.
+- once_set returns whether it initialized; once_call invokes the named int
+  initializer once and returns its published value, even to other callers.
+  once_get traps on an empty slot. Barrier parties (1 through 9) are fixed
+  on first use; it is reusable, and only the last arrival returns true.
+- condvar_wait releases the owned mutex and reacquires it before returning.
+  Always use a predicate in a loop. Notifications target registered waiters;
+  notify_one returns success and notify_all returns the number notified.
+- Each channel is a 16-message bounded multi-producer/multi-consumer FIFO
+  of int. Send returns false on closure; try_send also returns false if full.
+  Receive returns Result<int,int>: Err(1) is empty (try), Err(2) is closed
+  and drained. Closing prevents further sends but preserves queued messages.
+- Arc owns an immutable scalar, including a slot number if desired; explicit
+  clone/drop track strong references and downgrade/weak_clone/weak_drop track
+  weak references. weak_upgrade returns a new strong reference, or zero if
+  expired. Generation and kind checks prevent stale handles; copying a raw
+  handle does not retain it. Release exactly one reference per clone.
+- The native text arena and vector heap budget use atomic reservations.
+  Workers may allocate their own checked vectors and text, but arbitrary
+  heap pointers, borrowed references, generic Rust guards, shared file/stream
+  state and arbitrary Send/Sync objects are not transferable. There is no
+  Rust panic/poisoning model or automatic generic RAII. Native synchronization
+  is effectful and is not supported in JIT, VM, checked ownership or source locks.
+  The scalar waits yield to the scheduler; fairness/deadlock freedom is not
+  guaranteed.
+
+Build and run [the native sync demonstration](../examples/native/sync.mika) with
+`astra native examples/native/sync.mika -o sync.exe` on Windows or choose
+the Linux x86-64 target. It checks two concurrent counter workers, reusable
+barriers, condition notifications, FIFO communication, reference lifetimes
+and post-join results.

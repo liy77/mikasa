@@ -946,6 +946,13 @@ fn collect(
             if let Some(root) = crate::rust_only_concurrency::module_name(module) {
                 // Only the direct-native CLI will seal these named calls. JIT
                 // uses this resolver too, but leaves the import for rejection.
+                if module == "sync"
+                    && visited.target.backend == "native"
+                    && crate::native_sync::supported_import(kind)
+                {
+                    out.push(item);
+                    continue;
+                }
                 if module == "atomic"
                     && visited.target.backend == "native"
                     && crate::rust_only_concurrency::NativeAtomicOp::supported_import(kind)

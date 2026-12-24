@@ -5,11 +5,8 @@
 //! The internal header lives outside the indexable element interval.
 
 use super::{Code, Cond, Label, Runtime, Target, WIN_ALLOC, WIN_FREE};
-use crate::{
-    native::x64::Accumulate,
-    native_ir::vector::{
-        VecOp, ELEMENT_BYTES, HEADER_BYTES, MAX_HEAP_BYTES, MAX_VECTOR_BYTES, PAGE_BYTES,
-    },
+use crate::native_ir::vector::{
+    VecOp, ELEMENT_BYTES, HEADER_BYTES, MAX_HEAP_BYTES, MAX_VECTOR_BYTES, PAGE_BYTES,
 };
 
 const _: () = assert!(ELEMENT_BYTES == 8 && HEADER_BYTES == 16 && PAGE_BYTES == 4096);
@@ -294,6 +291,27 @@ impl Heap {
         c.relative(self.budget);
     }
 
+    // Atomic reservation before OS allocation or growth. RAX and R9 are
+    // scratch; preserve the source mapping, delta, and new size. The CAS
+    // retries on concurrent reserve/free so the process-wide cap cannot race.
+    fn reserve_budget(&self, c: &mut Code, first: bool) {
+        self.budget_register(c);
+        c.emit(&[0x49, 0x8b, 0x00]); // mov rax,[r8]
+        let retry = c.label();
+        c.bind(retry);
+        if first {
+            c.emit(&[0x4c, 0x8d, 0x88]); // lea r9,[rax+4096]
+            c.emit(&PAGE_BYTES.to_le_bytes());
+        } else {
+            c.emit(&[0x4c, 0x8d, 0x0c, 0x30]); // lea r9,[rax+rsi]
+        }
+        c.emit(&[0x49, 0x81, 0xf9]); // cmp r9,MAX_HEAP_BYTES
+        c.emit(&MAX_HEAP_BYTES.to_le_bytes());
+        c.branch(Cond::Above, self.limit);
+        c.emit(&[0xf0, 0x4d, 0x0f, 0xb1, 0x08]); // lock cmpxchg [r8],r9
+        c.branch(Cond::NotEqual, retry);
+    }
+
     fn emit_push(&self, c: &mut Code, rt: &Runtime) {
         let first = c.label();
         let grow = c.label();
@@ -322,10 +340,7 @@ impl Heap {
         c.emit(&[0x48, 0x81, 0xfa]); // cmp rdx,MAX_VECTOR_BYTES
         c.emit(&MAX_VECTOR_BYTES.to_le_bytes());
         c.branch(Cond::Above, self.limit);
-        self.budget_register(c);
-        c.emit(&[0x49, 0x8b, 0x00, 0x48, 0x01, 0xf0]); // rax = live+additional pages (rsi)
-        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
-        c.branch(Cond::Above, self.limit);
+        self.reserve_budget(c, false);
         // mremap(old, old_bytes, new_bytes, MREMAP_MAYMOVE, 0)
         c.emit(&[0x41, 0xba, 1, 0, 0, 0, 0x45, 0x31, 0xc0]);
         c.emit(&[0xb8, 25, 0, 0, 0, 0x0f, 0x05]);
@@ -333,11 +348,7 @@ impl Heap {
 
         c.bind(first);
         c.emit(&[0x51]); // push rcx (new element)
-        self.budget_register(c);
-        c.emit(&[0x49, 0x8b, 0x00]); // mov rax,[r8]
-        c.accumulate(Accumulate::Add, PAGE_BYTES as i32);
-        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
-        c.branch(Cond::Above, self.limit);
+        self.reserve_budget(c, true);
         // mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)
         c.emit(&[0x31, 0xff, 0xbe]);
         c.emit(&PAGE_BYTES.to_le_bytes());
@@ -349,8 +360,6 @@ impl Heap {
         c.bind(update);
         test_address(c);
         c.branch(Cond::LessEqual, self.alloc);
-        self.budget_register(c);
-        c.emit(&[0x49, 0x01, 0x30]); // add [r8],rsi (fresh size or growth delta)
         c.emit(&[0x48, 0x89, 0x50, MAP_BYTES, 0x48, 0x8b, 0x10]); // store size, load len
         c.emit(&[0x59]); // pop rcx
         c.jump(store);
@@ -374,10 +383,7 @@ impl Heap {
         c.emit(&[0x48, 0x8d, 0x14, 0x36, 0x48, 0x81, 0xfa]); // rdx=old*2; cmp rdx,cap
         c.emit(&MAX_VECTOR_BYTES.to_le_bytes());
         c.branch(Cond::Above, self.limit);
-        self.budget_register(c);
-        c.emit(&[0x49, 0x8b, 0x00, 0x48, 0x01, 0xf0]); // rax=budget+delta
-        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
-        c.branch(Cond::Above, self.limit);
+        self.reserve_budget(c, false);
         c.emit(&[0x48, 0x8d, 0x0c, 0x37, 0x48, 0x89, 0xf2]); // rcx=base+old; rdx=delta
         windows_alloc(c, rt, 0x1000); // MEM_COMMIT
         c.emit(&[0x48, 0x8d, 0x0c, 0x37, 0x48, 0x39, 0xc8]); // require exact commit address
@@ -387,11 +393,7 @@ impl Heap {
 
         c.bind(first);
         enter_windows_push(c);
-        self.budget_register(c);
-        c.emit(&[0x49, 0x8b, 0x00]);
-        c.accumulate(Accumulate::Add, PAGE_BYTES as i32);
-        c.accumulate(Accumulate::Compare, MAX_HEAP_BYTES as i32);
-        c.branch(Cond::Above, self.limit);
+        self.reserve_budget(c, true);
         c.emit(&[0x31, 0xc9, 0xba]); // rcx=null; edx=reservation size
         c.emit(&MAX_VECTOR_BYTES.to_le_bytes());
         windows_alloc(c, rt, 0x2000); // MEM_RESERVE
@@ -406,10 +408,6 @@ impl Heap {
         c.emit(&[0x48, 0x89, 0xf2]); // rdx=new size
 
         c.bind(update);
-        self.budget_register(c);
-        // RDI and RSI survive the Win64 calls (private-ABI scratch, public-ABI
-        // nonvolatile). Use RSI for the commit delta on both paths.
-        c.emit(&[0x49, 0x01, 0x30]); // budget+=delta
         c.emit(&[0x48, 0x89, 0x50, MAP_BYTES, 0x48, 0x8b, 0x10]); // size, len
         c.emit(&[0x48, 0x83, 0xc4, 0x20, 0x59]); // discard home space; restore element
         c.jump(store);
@@ -449,7 +447,7 @@ impl Heap {
             c.branch(Cond::Negative, self.alloc);
         }
         self.budget_register(c);
-        c.emit(&[0x49, 0x29, 0x30]); // sub [r8],rsi
+        c.emit(&[0xf0, 0x49, 0x29, 0x30]); // lock sub [r8],rsi
         c.bind(done);
         c.emit(&[0x31, 0xc0]); // canonical Unit on both operating systems
     }

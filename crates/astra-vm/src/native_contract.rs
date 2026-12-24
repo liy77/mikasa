@@ -24,6 +24,7 @@ mod reserved_libraries;
 mod resource_drop;
 mod result;
 mod source_forms;
+pub(crate) use source_forms::link_sync;
 mod tuple_vector;
 use liveness::{Liveness, Point};
 
@@ -1101,6 +1102,40 @@ impl<'a> Checker<'a> {
                     };
                 }
                 if self.native_text {
+                    if let Some(arity) = crate::native_sync::arity(name) {
+                        if args.len() != arity {
+                            return Err(error(at, "invalid private native sync operation arity"));
+                        }
+                        self.output = true;
+                        if let Some(worker) = crate::native_sync::spawn_worker(name) {
+                            let sig = self.functions.get(worker).ok_or_else(|| {
+                                error(at, format!("unknown native worker {worker}"))
+                            })?;
+                            if sig.params.len() != 1 {
+                                return Err(error(at, "native worker must have one int input"));
+                            }
+                            let bound = sig.params[0];
+                            let actual = self.expr(&mut args[0])?;
+                            bound.require(actual, at, "native worker input")?;
+                            self.calls.insert(worker.to_owned());
+                        } else if let Some(worker) = crate::native_sync::spawn_noarg(name) {
+                            let sig = self.functions.get(worker).ok_or_else(|| {
+                                error(at, format!("unknown native worker {worker}"))
+                            })?;
+                            if !sig.params.is_empty() {
+                                return Err(error(
+                                    at,
+                                    "native spawn worker must have no parameters",
+                                ));
+                            }
+                            self.calls.insert(worker.to_owned());
+                        } else {
+                            for arg in args {
+                                self.expr(arg)?;
+                            }
+                        }
+                        return Ok(Bounds::ANY);
+                    }
                     if let Some(op) =
                         crate::rust_only_concurrency::NativeAtomicOp::from_private(name)
                     {

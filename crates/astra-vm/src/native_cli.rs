@@ -86,12 +86,14 @@ fn artifact(
     let native_json = json::link(&mut resolved.program, manifest.is_some())?;
     let native_fs = fs::link(&mut resolved.program, manifest.is_some(), target)?;
     let native_atomic = atomic::link(&mut resolved.program, manifest.is_some())?;
-    let bytes = if native_text || native_csv || native_json || native_fs || native_atomic {
-        let checked = crate::native_contract::prepare_native_text(resolved.program)?;
-        native::compile_checked(&checked, target)?
-    } else {
-        native::compile_owned(resolved.program, target)?
-    };
+    let native_sync = crate::native_contract::link_sync(&mut resolved.program, manifest.is_some())?;
+    let bytes =
+        if native_text || native_csv || native_json || native_fs || native_atomic || native_sync {
+            let checked = crate::native_contract::prepare_native_text(resolved.program)?;
+            native::compile_checked(&checked, target)?
+        } else {
+            native::compile_owned(resolved.program, target)?
+        };
     Ok((bytes, manifest))
 }
 

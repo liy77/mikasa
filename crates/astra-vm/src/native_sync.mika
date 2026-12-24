@@ -1,0 +1,391 @@
+// Trusted scalar sync adapter for the direct native backend.
+// The linker seals every helper and raw cell operation. Distinct banks and
+// checked indices prevent user atomic operations from corrupting sync metadata.
+// Blocking waits yield to the OS scheduler; all shared state uses SeqCst atomics.
+
+func int checked_slot(slot: int) {
+    if slot < 0 || slot >= 16 { sync_fail() }
+    return slot
+}
+func bool try_cell_lock(cell: int) {
+    return sync_cas(cell, 0, sync_tid())
+}
+func lock_cell(cell: int) {
+    while !try_cell_lock(cell) { yield_now() }
+}
+func unlock_cell(cell: int) {
+    if !sync_cas(cell, sync_tid(), 0) { sync_fail() }
+}
+func require_owner(cell: int) {
+    if sync_load(cell) != sync_tid() { sync_fail() }
+}
+
+// Mutex: independent zero-initialized int payloads and owner-checked locking.
+func int mutex_base(slot: int) { return checked_slot(slot) * 2 }
+func bool mutex_try_lock(slot: int) { return try_cell_lock(mutex_base(slot)) }
+func mutex_lock(slot: int) { lock_cell(mutex_base(slot)) }
+func mutex_unlock(slot: int) { unlock_cell(mutex_base(slot)) }
+func int mutex_get(slot: int) {
+    base = mutex_base(slot)
+    require_owner(base)
+    return sync_load(base + 1)
+}
+func mutex_set(slot: int, value: int) {
+    base = mutex_base(slot)
+    require_owner(base)
+    sync_store(base + 1, value)
+}
+
+// RwLock: positive state is reader count; a negative thread ID is a writer.
+// Read/write operations hold the corresponding lock around the scalar access.
+func int rw_base(slot: int) { return 32 + checked_slot(slot) * 2 }
+func rw_read_enter(base: int) {
+    loop {
+        state = sync_load(base)
+        if state >= 0 {
+            if sync_cas(base, state, state + 1) { return }
+        }
+        yield_now()
+    }
+}
+func rw_read_leave(base: int) {
+    loop {
+        state = sync_load(base)
+        if state <= 0 { sync_fail() }
+        if sync_cas(base, state, state - 1) { return }
+    }
+}
+func rw_write_enter(base: int) {
+    while !sync_cas(base, 0, 0 - sync_tid()) { yield_now() }
+}
+func rw_write_leave(base: int) {
+    if !sync_cas(base, 0 - sync_tid(), 0) { sync_fail() }
+}
+func int rwlock_read(slot: int) {
+    base = rw_base(slot)
+    rw_read_enter(base)
+    value = sync_load(base + 1)
+    rw_read_leave(base)
+    return value
+}
+func rwlock_write(slot: int, value: int) {
+    base = rw_base(slot)
+    rw_write_enter(base)
+    sync_store(base + 1, value)
+    rw_write_leave(base)
+}
+func int rwlock_add(slot: int, delta: int) {
+    base = rw_base(slot)
+    rw_write_enter(base)
+    value = sync_load(base + 1) + delta
+    sync_store(base + 1, value)
+    rw_write_leave(base)
+    return value
+}
+
+// OnceLock: 0 empty, 1 initializing, 2 fully published.
+func int once_base(slot: int) { return 64 + checked_slot(slot) * 2 }
+func bool once_set(slot: int, value: int) {
+    base = once_base(slot)
+    if !sync_cas(base, 0, 1) {
+        while sync_load(base) == 1 { yield_now() }
+        return false
+    }
+    sync_store(base + 1, value)
+    sync_store(base, 2)
+    return true
+}
+func bool once_is_initialized(slot: int) { return sync_load(once_base(slot)) == 2 }
+func int once_get(slot: int) {
+    base = once_base(slot)
+    while sync_load(base) == 1 { yield_now() }
+    if sync_load(base) != 2 { sync_fail() }
+    return sync_load(base + 1)
+}
+
+// A reusable barrier. Only the last arrival returns true; all arrivals see
+// the preceding participants' writes. A slot's party count is immutable.
+func int barrier_base(slot: int) { return 96 + checked_slot(slot) * 4 }
+func bool barrier_wait(slot: int, parties: int) {
+    if parties < 1 || parties > 9 { sync_fail() }
+    base = barrier_base(slot)
+    lock_cell(base)
+    if sync_load(base + 1) == 0 { sync_store(base + 1, parties) }
+    if sync_load(base + 1) != parties { sync_fail() }
+    generation = sync_load(base + 3)
+    arrivals = sync_load(base + 2) + 1
+    if arrivals == parties {
+        sync_store(base + 2, 0)
+        sync_store(base + 3, generation + 1)
+        unlock_cell(base)
+        return true
+    }
+    sync_store(base + 2, arrivals)
+    unlock_cell(base)
+    while sync_load(base + 3) == generation { yield_now() }
+    return false
+}
+
+// Condvar: registration and notification are serialized; each waiting
+// participant has its own state (0 free, 1 waiting, 2 notified). One-notify
+// signals exactly one registered waiter, with no stored/lost wake token.
+func int cond_base(slot: int) { return 160 + checked_slot(slot) * 10 }
+func condvar_wait(slot: int, mutex: int) {
+    m = mutex_base(mutex)
+    require_owner(m)
+    base = cond_base(slot)
+    lock_cell(base)
+    mut i = 1
+    while i <= 9 && sync_load(base + i) != 0 { i = i + 1 }
+    if i > 9 { sync_fail() }
+    sync_store(base + i, 1)
+    unlock_cell(base)
+    mutex_unlock(mutex)
+    while sync_load(base + i) != 2 { yield_now() }
+    lock_cell(base)
+    sync_store(base + i, 0)
+    unlock_cell(base)
+    mutex_lock(mutex)
+}
+func bool condvar_notify_one(slot: int) {
+    base = cond_base(slot)
+    lock_cell(base)
+    for i in 1..10 {
+        if sync_load(base + i) == 1 {
+            sync_store(base + i, 2)
+            unlock_cell(base)
+            return true
+        }
+    }
+    unlock_cell(base)
+    return false
+}
+func int condvar_notify_all(slot: int) {
+    base = cond_base(slot)
+    lock_cell(base)
+    mut count = 0
+    for i in 1..10 {
+        if sync_load(base + i) == 1 {
+            sync_store(base + i, 2)
+            count = count + 1
+        }
+    }
+    unlock_cell(base)
+    return count
+}
+
+// Bounded MPMC FIFO: 16 queues of 16 int messages. Send fails when closed;
+// receivers can drain messages already queued before closure.
+func int channel_base(slot: int) { return 320 + checked_slot(slot) * 20 }
+func int channel_push(base: int, value: int) {
+    lock_cell(base)
+    if sync_load(base + 3) != 0 {
+        unlock_cell(base)
+        return -1
+    }
+    len = sync_load(base + 2)
+    if len == 16 {
+        unlock_cell(base)
+        return 0
+    }
+    tail = (sync_load(base + 1) + len) % 16
+    sync_store(base + 4 + tail, value)
+    sync_store(base + 2, len + 1)
+    unlock_cell(base)
+    return 1
+}
+func bool channel_try_send(slot: int, value: int) {
+    return channel_push(channel_base(slot), value) == 1
+}
+func bool channel_send(slot: int, value: int) {
+    base = channel_base(slot)
+    loop {
+        status = channel_push(base, value)
+        if status != 0 { return status == 1 }
+        yield_now()
+    }
+    return false
+}
+func Result<int,int> channel_try_recv(slot: int) {
+    base = channel_base(slot)
+    lock_cell(base)
+    len = sync_load(base + 2)
+    if len == 0 {
+        closed = sync_load(base + 3)
+        unlock_cell(base)
+        if closed != 0 { return Err(2) }
+        return Err(1)
+    }
+    head = sync_load(base + 1)
+    value = sync_load(base + 4 + head)
+    sync_store(base + 1, (head + 1) % 16)
+    sync_store(base + 2, len - 1)
+    unlock_cell(base)
+    return Ok(value)
+}
+func Result<int,int> channel_recv(slot: int) {
+    loop {
+        match channel_try_recv(slot) {
+            Ok(value) => { return Ok(value) },
+            Err(code) => { if code == 2 { return Err(2) } },
+        }
+        yield_now()
+    }
+    return Err(2)
+}
+func channel_close(slot: int) {
+    base = channel_base(slot)
+    lock_cell(base)
+    sync_store(base + 3, 1)
+    unlock_cell(base)
+}
+func bool channel_is_closed(slot: int) { return sync_load(channel_base(slot) + 3) != 0 }
+
+// Arc/Weak for immutable scalar payloads. Explicit retain/release rather than
+// implicit generic RAII: generation and strong/weak kind are encoded in handles.
+func int arc_base(slot: int) { return 640 + checked_slot(slot) * 5 }
+func int arc_checked(handle: int, weak: bool) {
+    if handle < 32 { sync_fail() }
+    if weak {
+        if handle % 2 != 1 { sync_fail() }
+    } else {
+        if handle % 2 != 0 { sync_fail() }
+    }
+    base = arc_base((handle / 2) % 16)
+    lock_cell(base)
+    if sync_load(base + 3) != handle / 32 { sync_fail() }
+    if weak {
+        if sync_load(base + 2) <= 0 { sync_fail() }
+    } else {
+        if sync_load(base + 1) <= 0 { sync_fail() }
+    }
+    return base
+}
+func int arc_new(value: int) {
+    for slot in 0..16 {
+        base = arc_base(slot)
+        lock_cell(base)
+        if sync_load(base + 1) == 0 && sync_load(base + 2) == 0 {
+            generation = sync_load(base + 3) + 1
+            handle = generation * 32 + slot * 2
+            sync_store(base + 3, generation)
+            sync_store(base + 4, value)
+            sync_store(base + 1, 1)
+            unlock_cell(base)
+            return handle
+        }
+        unlock_cell(base)
+    }
+    sync_fail()
+    return 0
+}
+func int arc_clone(handle: int) {
+    base = arc_checked(handle, false)
+    sync_store(base + 1, sync_load(base + 1) + 1)
+    unlock_cell(base)
+    return handle
+}
+func arc_drop(handle: int) {
+    base = arc_checked(handle, false)
+    sync_store(base + 1, sync_load(base + 1) - 1)
+    unlock_cell(base)
+}
+func int arc_get(handle: int) {
+    base = arc_checked(handle, false)
+    value = sync_load(base + 4)
+    unlock_cell(base)
+    return value
+}
+func int arc_downgrade(handle: int) {
+    base = arc_checked(handle, false)
+    sync_store(base + 2, sync_load(base + 2) + 1)
+    unlock_cell(base)
+    return handle + 1
+}
+func int weak_clone(handle: int) {
+    base = arc_checked(handle, true)
+    sync_store(base + 2, sync_load(base + 2) + 1)
+    unlock_cell(base)
+    return handle
+}
+func weak_drop(handle: int) {
+    base = arc_checked(handle, true)
+    sync_store(base + 2, sync_load(base + 2) - 1)
+    unlock_cell(base)
+}
+// 0 denotes an expired weak reference; all live handles are positive.
+func int weak_upgrade(handle: int) {
+    base = arc_checked(handle, true)
+    strong = sync_load(base + 1)
+    if strong == 0 {
+        unlock_cell(base)
+        return 0
+    }
+    sync_store(base + 1, strong + 1)
+    unlock_cell(base)
+    return handle - 1
+}
+
+
+// Explicit read guards track ownership independently of the reader count.
+func int reader_base(slot: int) { return 720 + checked_slot(slot) * 9 }
+func register_reader(slot: int) {
+    owners = reader_base(slot)
+    tid = sync_tid()
+    for i in 0..9 {
+        if sync_cas(owners + i, 0, tid) { return }
+    }
+    sync_fail()
+}
+func bool rwlock_try_read_lock(slot: int) {
+    base = rw_base(slot)
+    state = sync_load(base)
+    if state < 0 { return false }
+    if !sync_cas(base, state, state + 1) { return false }
+    register_reader(slot)
+    return true
+}
+func rwlock_read_lock(slot: int) {
+    rw_read_enter(rw_base(slot))
+    register_reader(slot)
+}
+func rwlock_read_unlock(slot: int) {
+    owners = reader_base(slot)
+    tid = sync_tid()
+    for i in 0..9 {
+        if sync_cas(owners + i, tid, 0) {
+            rw_read_leave(rw_base(slot))
+            return
+        }
+    }
+    sync_fail()
+}
+func int rwlock_read_get(slot: int) {
+    owners = reader_base(slot)
+    tid = sync_tid()
+    for i in 0..9 {
+        if sync_load(owners + i) == tid { return sync_load(rw_base(slot) + 1) }
+    }
+    sync_fail()
+    return 0
+}
+func bool rwlock_try_write_lock(slot: int) { return sync_cas(rw_base(slot), 0, 0 - sync_tid()) }
+func rwlock_write_lock(slot: int) { rw_write_enter(rw_base(slot)) }
+func rwlock_write_unlock(slot: int) { rw_write_leave(rw_base(slot)) }
+func int rwlock_write_get(slot: int) {
+    base = rw_base(slot)
+    if sync_load(base) != 0 - sync_tid() { sync_fail() }
+    return sync_load(base + 1)
+}
+func rwlock_write_set(slot: int, value: int) {
+    base = rw_base(slot)
+    if sync_load(base) != 0 - sync_tid() { sync_fail() }
+    sync_store(base + 1, value)
+}
+func bool once_begin(slot: int) { return sync_cas(once_base(slot), 0, 1) }
+func once_finish(slot: int, value: int) {
+    base = once_base(slot)
+    if sync_load(base) != 1 { sync_fail() }
+    sync_store(base + 1, value)
+    sync_store(base, 2)
+}

@@ -24,6 +24,7 @@ pub mod native_contract;
 mod native_derives;
 mod native_ir;
 mod native_lock;
+mod native_sync;
 mod owned_artifact;
 #[cfg(feature = "jit")]
 pub mod pqc_jit;

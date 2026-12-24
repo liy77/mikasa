@@ -78,13 +78,13 @@ Diagnostico em stderr que devolve o valor: `dbg(valor)` ou `dbg!(valor)`. Rust e
 
 ## atomic
 
-Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. O AOT x86-64 oferece banco SeqCst com 64 celulas e indice verificado: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Threads e o banco na VM/JIT ainda sao rejeitados.
+Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. O AOT x86-64 oferece banco SeqCst com 64 celulas e indice verificado: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Threads AOT reais compartilham o banco; tipos atomicos genericos e banco na VM/JIT ainda sao rejeitados.
 
 [Declaracoes atomicas (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
 
 ## sync
 
-Sincronizacao real somente no backend Rust: `Arc`, `Weak`, `Mutex`, `RwLock`, `Barrier`, `Condvar`, `Once`, `OnceLock`, canais, threads e `spawn_with`. Rust verifica Send/Sync; Astra nao simula locks ou concorrencia.
+O AOT x86-64 oferece threads reais do sistema (`spawn`, `spawn_with`, `join`), mutex com verificacao de dono, RwLock, Once/OnceLock, Barrier, Condvar, canais FIFO limitados e contagem explicita de referencias Arc/Weak escalares. A API nativa nomeada e separada dos tipos Rust genericos, guardas RAII e contrato Send/Sync. VM/JIT/ownership verificado nao aceitam concorrencia.
 
 [Guia de concorrencia](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declaracoes (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
 
@@ -226,7 +226,7 @@ Console, ambiente, tempo, conversão de strings e processos. Prefira mika: cstd 
 
 ## fs
 
-Operações de arquivo e diretório. As funções limitadas usam Result; read não distingue erro de arquivo vazio. Rust e VM comum acessam o host; isso não habilita arquivos em AOT direto nem JIT.
+Operações de arquivo e diretório. As funções limitadas usam Result; read não distingue erro de arquivo vazio. Os atalhos gerais usam caminhos do host no Rust ou VM comum. As quatro funções nomeadas com limites (join_path, read_text_bounded, list_sorted, write_text_atomic) também funcionam em AOT direto x86-64 Windows/Linux e JIT com o recurso ativo; os demais atalhos de fs não estão incluídos. Programas nativos que criam workers ainda rejeitam estado compartilhado de arquivos.
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-files.md)
 
