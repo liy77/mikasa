@@ -494,6 +494,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_ws.mika",
             source: include_str!("../../../std/native_easy_ws.mika"),
             exports: &[
+                "WebSocketServer",
+                "WebSocket",
                 "ws_open",
                 "ws_listen_on",
                 "ws_open_ca",
@@ -518,6 +520,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_pubsub.mika",
             source: include_str!("../../../std/native_easy_pubsub.mika"),
             exports: &[
+                "Publisher",
+                "Subscriber",
                 "pubsub_bind_on",
                 "pubsub_connect_to",
                 "pubsub_subscribe_to",
@@ -603,6 +607,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_zip.mika",
             source: include_str!("../../../std/native_easy_zip.mika"),
             exports: &[
+                "ZipArchive",
                 "zip_create_single",
                 "zip_create_text",
                 "zip_count_buffer",
@@ -622,6 +627,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_zlib_fast.mika",
             source: include_str!("../../../std/native_easy_zlib_fast.mika"),
             exports: &[
+                "Zlib",
+                "Deflate",
                 "zlib_fast_compress_into",
                 "zlib_fast_decompress_into",
                 "zlib_fast_compress_level_into",
@@ -663,6 +670,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_io.mika",
             source: include_str!("../../../std/native_easy_io.mika"),
             exports: &[
+                "File",
+                "Process",
                 "file_open_path",
                 "file_read_into",
                 "file_write_from",
@@ -683,6 +692,9 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_data.mika",
             source: include_str!("../../../std/native_easy_data.mika"),
             exports: &[
+                "Crypto",
+                "Binary",
+                "hmac_sha256_into",
                 "sha256_buffer",
                 "sha512_buffer",
                 "hex_buffer",
@@ -702,6 +714,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_http.mika",
             source: include_str!("../../../std/native_easy_http.mika"),
             exports: &[
+                "HttpRequest",
+                "HttpResponse",
                 "http_request_url",
                 "http_header_text",
                 "http_set_body_buffer",
@@ -717,6 +731,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_mqtt.mika",
             source: include_str!("../../../std/native_easy_mqtt.mika"),
             exports: &[
+                "MqttClient",
+                "MqttReceived",
                 "mqtt_connect_to",
                 "mqtt_subscribe_topic",
                 "mqtt_unsubscribe_topic",
@@ -732,6 +748,9 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_quic.mika",
             source: include_str!("../../../std/native_easy_quic.mika"),
             exports: &[
+                "QuicEndpoint",
+                "QuicConnection",
+                "QuicStream",
                 "quic_client_on",
                 "quic_connect_to",
                 "quic_local_into",
@@ -747,6 +766,9 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_tls.mika",
             source: include_str!("../../../std/native_easy_tls.mika"),
             exports: &[
+                "TlsConfig",
+                "TlsListener",
+                "TlsStream",
                 "tls_connect_to",
                 "tls_read_into",
                 "tls_write_from",
@@ -762,6 +784,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_system.mika",
             source: include_str!("../../../std/native_easy_system.mika"),
             exports: &[
+                "System",
                 "system_os_name",
                 "system_os_version",
                 "system_kernel_version",
