@@ -83,7 +83,7 @@ fn native_rejects_not_fallbacks() {
         "func main() { if 1 { println(2) } }",
         "func main() { println(true + 1) }",
         "func main() { println(1 && true) }",
-        "func main() { println(1.5) }",
+        "func main() { f:f32=1.0; d:f64=2.0; println(f+d) }",
         "func main() { println([1, 2]) }",
         "func main() { unknown() }",
         "func main() { break }",

@@ -1,8 +1,8 @@
 //! Executable containers. There are no absolute addresses in the code: branches,
 //! constants and the Windows import-address table all use RIP-relative fixups.
 use super::runtime::{
-    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_GET_PROC, WIN_IMPORT_COUNT,
-    WIN_QPC, WIN_QPF, WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
+    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_GET_PROC, WIN_IMPORT_COUNT, WIN_QPC,
+    WIN_QPF, WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
 };
 use super::x64::{Code, Label};
 
