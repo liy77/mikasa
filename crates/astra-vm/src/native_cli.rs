@@ -69,6 +69,7 @@ fn artifact(
     file: &Path,
     target: Target,
     trace: Option<SourceTrace>,
+    require_service: bool,
 ) -> Result<(Vec<u8>, Option<Manifest>), String> {
     let config = config(file, target)?;
     let (mut resolved, manifest) = match trace {
@@ -98,9 +99,9 @@ fn artifact(
         || native_time
     {
         let checked = crate::native_contract::prepare_native_text(resolved.program)?;
-        native::compile_checked(&checked, target)?
+        native::compile_checked_requiring_service(&checked, target, require_service)?
     } else {
-        native::compile_owned(resolved.program, target)?
+        native::compile_owned_requiring_service(resolved.program, target, require_service)?
     };
     Ok((bytes, manifest))
 }
@@ -116,7 +117,22 @@ fn verify(
             SourceTrace::new(root, Some(Manifest::read(&path, target)?))
         })
         .transpose()?;
-    artifact(file, target, trace).map(|(bytes, _)| bytes)
+    artifact(file, target, trace, false).map(|(bytes, _)| bytes)
+}
+
+/// Compile a companion-backed image only if the actual direct native codegen
+/// emits the service transport. The trusted result is not inferred from the
+/// image's contents or source-controlled magic strings.
+pub(crate) fn service_artifact(
+    file: &Path,
+    target: Target,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let (bytes, _) = artifact(file, target, None, true)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err("native service image exceeds size limit".into());
+    }
+    Ok(bytes)
 }
 
 /// Snapshot all inputs to a checked native build without writing an executable.
@@ -129,7 +145,7 @@ pub fn write_lock(
     let target = target(name)?;
     let (root, path) = lock.location(file, target);
     let trace = SourceTrace::new(root, None)?;
-    let (_, manifest) = artifact(file, target, Some(trace))?;
+    let (_, manifest) = artifact(file, target, Some(trace), false)?;
     manifest
         .expect("native lock requested a trace")
         .write(&path, target, update)?;

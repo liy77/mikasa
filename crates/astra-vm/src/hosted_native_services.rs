@@ -220,30 +220,27 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         return Err("native services requires Windows x64 or Linux x86-64".into());
     };
     let scratch = Scratch::new()?;
-    let (name, filename) = match target {
-        Target::LinuxX64 => ("linux-x86_64", "guest.elf"),
-        Target::WindowsX64 => ("windows-x86_64", "guest.exe"),
+    let filename = match target {
+        Target::LinuxX64 => "guest.elf",
+        Target::WindowsX64 => "guest.exe",
     };
     let image = scratch.0.join(filename);
-    crate::native_cli::build_with_size_limit(
-        source,
-        Some(&image),
-        Some(name),
-        None,
-        None,
-        Some(MAX_IMAGE),
-    )?;
-    // The only executable accepted here is the compiler's newly emitted file.
-    // Check the marker too so normal standalone source is not run under RPC.
-    let image_bytes = fs::read(&image).map_err(|e| e.to_string())?;
-    if !image_bytes.windows(HELLO.len()).any(|w| w == HELLO)
-        || !image_bytes.windows(ACK.len()).any(|w| w == ACK)
+    // The ordinary native compiler proves that it actually emitted the
+    // service transport. A source literal that imitates a wire magic cannot
+    // trick the host into granting service operations to a standalone image.
+    let bytes = crate::native_cli::service_artifact(source, target, MAX_IMAGE)?;
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
     {
-        return Err(
-            "source does not import a native service gateway; use astra native instead".into(),
-        );
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o700);
     }
-    drop(image_bytes);
+    options
+        .open(&image)
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(|e| format!("native service image: {e}"))?;
+    drop(bytes);
     let mut guest = child(&image, wsl, timeout)?;
     let input = guest
         .0

@@ -50,19 +50,20 @@ pub fn compile(program: &Program, target: Target) -> Result<Vec<u8>, String> {
 
 /// Like [`compile`], but reuses the AST when the caller owns it.
 pub fn compile_owned(program: Program, target: Target) -> Result<Vec<u8>, String> {
-    compile_source(program, target, false)
+    compile_source(program, target, false, false)
 }
 
 /// Only closed hosted frontends can enable inherited stdin/stdout on PE.
 /// The caller must have preflighted user AST before injecting its adapter.
 pub(crate) fn compile_hosted_stream(program: Program, target: Target) -> Result<Vec<u8>, String> {
-    compile_source(program, target, true)
+    compile_source(program, target, true, false)
 }
 
 fn compile_source(
     program: Program,
     target: Target,
     hosted_stream: bool,
+    require_service: bool,
 ) -> Result<Vec<u8>, String> {
     if let Some(error) = program.errors.first() {
         return Err(format!(
@@ -72,14 +73,32 @@ fn compile_source(
     }
     let checked = crate::native_contract::prepare_owned(program)?;
     if hosted_stream {
-        Compiler::new(Layout::new(&checked)?, target, true).build(target)
+        Compiler::new(Layout::new(&checked)?, target, true).build(target, require_service)
     } else {
-        compile_checked(&checked, target)
+        compile_checked_requiring_service(&checked, target, require_service)
     }
 }
 
 pub(crate) fn compile_checked(program: &Program, target: Target) -> Result<Vec<u8>, String> {
-    Compiler::new(Layout::new(program)?, target, false).build(target)
+    compile_checked_requiring_service(program, target, false)
+}
+
+/// Companion launchers can require actual generated service instructions,
+/// rather than searching for magic bytes which source literals could forge.
+pub(crate) fn compile_owned_requiring_service(
+    program: Program,
+    target: Target,
+    require_service: bool,
+) -> Result<Vec<u8>, String> {
+    compile_source(program, target, false, require_service)
+}
+
+pub(crate) fn compile_checked_requiring_service(
+    program: &Program,
+    target: Target,
+    require_service: bool,
+) -> Result<Vec<u8>, String> {
+    Compiler::new(Layout::new(program)?, target, false).build(target, require_service)
 }
 
 #[derive(Clone, Copy)]
@@ -181,7 +200,7 @@ impl<'ast> Compiler<'ast> {
         }
     }
 
-    fn build(mut self, target: Target) -> NativeResult<Vec<u8>> {
+    fn build(mut self, target: Target, require_service: bool) -> NativeResult<Vec<u8>> {
         let start = self.code.label();
         let entry = self.code.label();
         self.rt.entry(&mut self.code, entry);
@@ -205,6 +224,11 @@ impl<'ast> Compiler<'ast> {
                 (def.name, def.params, def.body, def.arg_start, def.result);
             self.function(self.entries[i], params, body, arg_start, result)
                 .map_err(|e| format!("in `{name}`: {e}"))?;
+        }
+        if require_service && !self.rt.has_service() {
+            return Err(
+                "source does not use the native service gateway; use astra native instead".into(),
+            );
         }
         if let Some(threads) = &self.threads {
             if threads.uses_spawn && (self.rt.fs_data().is_some() || self.rt.has_stream()) {

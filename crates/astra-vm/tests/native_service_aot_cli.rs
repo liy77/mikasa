@@ -185,3 +185,73 @@ fn standalone_program_unchanged_and_conflicting_raw_stdin_rejected() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("reserves stdin/stdout"));
     }
 }
+
+#[test]
+fn companion_executes_output_only_path_and_enforces_deadline() {
+    let dir = TestDir::new();
+    // Standalone source cannot forge compiler authority by embedding protocol
+    // magic in output literals. The companion requires actual service codegen.
+    fs::write(
+        dir.0.join("main.mika"),
+        "func main(){ print(\"MKSVH001MKSVA001MKSVC001\") }",
+    )
+    .unwrap();
+    let counterfeit = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .current_dir(&dir.0)
+        .args(["native-services", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(!counterfeit.status.success());
+    assert!(counterfeit.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&counterfeit.stderr)
+        .contains("does not use the native service gateway"));
+
+    fs::write(
+        dir.0.join("main.mika"),
+        r#"
+func int unused_gateway() { return native_service(500,0,0,0,0) }
+func main() { println("without requests"); eprintln("stderr intact"); native_exit(17) }
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .current_dir(&dir.0)
+        .args(["native-services", "main.mika", "--timeout-seconds", "10"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(17),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "without requests\n"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n"),
+        "stderr intact\n"
+    );
+    fs::write(
+        dir.0.join("main.mika"),
+        r#"
+func int unused_gateway() { return native_service(500,0,0,0,0) }
+func main() { println("starting"); while true {} }
+"#,
+    )
+    .unwrap();
+    let started = Instant::now();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .current_dir(&dir.0)
+        .args(["native-services", "main.mika", "--timeout-seconds", "1"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("timed out"),
+        "{:?}",
+        out
+    );
+}

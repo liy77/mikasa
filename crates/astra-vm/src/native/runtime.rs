@@ -210,6 +210,12 @@ impl Runtime {
         }
     }
 
+    pub fn has_service(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(|stream| stream.uses(StreamOp::Service))
+    }
+
     pub fn has_stream(&self) -> bool {
         self.stream.is_some()
     }
