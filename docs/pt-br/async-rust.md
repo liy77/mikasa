@@ -137,3 +137,107 @@ uma versão/origem escolhida pelo usuário é mantida e as funcionalidades
 necessárias são habilitadas. O Cargo precisa ter acesso a uma dependência
 compatível do Tokio. Este exemplo é específico para Rust porque usa
 diretamente uma barreira do Tokio.
+
+## Classes Task e Promise
+
+Importe `Task`, `TaskResult`, `Promise` e `await_task` de `@async`
+(também `@task` ou `@tasks`). O backend Rust inclui uma crate local
+`mikasa_native_tasks` usando um pool real de runtime e timers Tokio.
+A interface escalar de tarefas é compartilhada com Astra; Task ou
+Promise é um handle local do processo que pode ser copiado, não uma
+propriedade exclusiva. Fechar invalida todos os aliases. Feche os
+handles quando terminar de utilizá-los.
+
+| Método | Comportamento |
+| --- | --- |
+| `Task::sleep(ms,value)` | Agenda um timer que produz um inteiro. |
+| `Task::sum(first,last)` | Soma inclusiva verificada (máximo de 10 milhões de itens). |
+| `Task::hash(data)` | Hash FNV-1a de 64 bits com sinal de uma cópia dos dados. Rust aceita slices, vetores de bytes ou texto UTF-8, até 16 MiB. Astra aceita sua classe Buffer. |
+| `Task::race(first,second,ms)` | Aguarda a primeira tarefa terminal observada; retorna 1 ou 2, 0 no prazo. |
+| `Task::all(first,second,ms)` | Aguarda ambas as tarefas terminais; retorna 1, ou 0 no prazo. |
+| `Task::setWorkerLimit(n)` | Limite de 1–16 jobs ativos (padrão 8); 1 no sucesso, -7 se inferior ao total ativo. |
+| `Task::activeWorkers()`, `workerLimit()`, `liveCount()` | Jobs ativos, limite atual e handles vivos. |
+| `Promise::pending()` | Cria promise de resolução manual, sem worker. |
+| `promise.task()` | Copia um alias Task apontando para a mesma promise. |
+| `promise.resolve(value)`, `promise.reject(code)` | Finaliza uma vez (código de rejeição negativo); 1 se alterou, 0 se terminal. |
+| `task.status()`, `promise.status()` | 0 pendente, 1 concluída, 2 cancelada, 3 rejeitada; erros negativos. |
+| `task.valid()`, `promise.valid()` | Verifica se o handle existe. |
+| `task.wait(ms)`, `promise.wait(ms)` | Espera bloqueante portátil; retorna TaskResult. |
+| `await_task(task)` | Espera bloqueante portátil de até 60 segundos. |
+| `task.cancel()`, `promise.cancel()` | Cancela se pendente; 1 mudou, 0 já terminal. |
+| `task.close()`, `promise.close()` | Cancela se necessário e invalida aliases; retorna 1 ou erro negativo. |
+| `await task`, `task.await`, `await task.waitAsync(ms)` | Await não bloqueante em Rust por notificações Tokio. `waitAsync` é específico de Rust; o await direto tem prazo de 60 s. |
+
+`TaskResult` contém os campos inteiros `status` e `value`. Uma tarefa
+resolvida tem status 1 e seu resultado; uma rejeitada tem status 3 e
+o código negativo de rejeição. Pendência/prazo, cancelamento e handle
+inválido têm valor 0. Códigos negativos: -1 falha de runtime/worker,
+-2 handle invalidado, -3 argumento inválido, -7 estado incorreto,
+-11 limite de recursos. Máximo de 64 handles vivos; atrasos e prazos
+de 0–60.000 ms. Overflow em soma rejeita com -3. O pool Tokio usa duas
+threads de background; o limite de jobs ativos é um limite de
+recursos separado, não o número de threads.
+
+Em código async Rust novo, prefira await a wait/race/all bloqueantes,
+especialmente quando uma promise será resolvida no mesmo executor
+Tokio. Use `join!` e `select!` com futures reais ou blocos async para
+compor sem bloquear. Fechar worker cancelado aguarda apenas até o
+cancelamento de seu timer ou trecho limitado de processamento.
+São operações escalares; esta camada Task/Promise compartilhada não
+fornece callbacks nativos arbitrários nem tipos de retorno genéricos.
+Para futures genéricas em Rust, use funções async normais e spawn/join
+do Tokio.
+
+O exemplo Rust abaixo usa uma promise real resolvida por uma tarefa
+separada, além de cancelamento, race/all e resultados assíncronos.
+
+```mika
+import { Task, Promise, await_task } from @async
+
+async func int main() {
+    if Task::setWorkerLimit(2) != 1 { return 1 }
+    slow = Task::sleep(30000, 9)
+    fast = Task::sleep(10, 42)
+    extra = Task::sleep(1, 0)
+    if extra.status() != -11 { return 2 }
+    if Task::race(slow, fast, 5000) != 2 { return 3 }
+    done = await fast
+    if done.status != 1 || done.value != 42 { return 4 }
+    if await_task(fast).value != 42 { return 16 }
+    if slow.cancel() != 1 { return 5 }
+    if Task::all(slow, fast, 5000) != 1 { return 6 }
+    if slow.close() != 1 || fast.close() != 1 { return 7 }
+
+    p = Promise::pending()
+    alias = p.task()
+    if p.wait(0).status != 0 || p.reject(0) != -3 { return 17 }
+    job = spawn({
+        await sleep(10)
+        return p.resolve(81)
+    })
+    result = await alias
+    if result.status != 1 || result.value != 81 { return 8 }
+    resolved = (await job).unwrap()
+    if resolved != 1 || p.resolve(0) != 0 { return 9 }
+    if p.close() != 1 || alias.status() != -2 { return 10 }
+
+    rejected = Promise::pending()
+    if rejected.reject(-71) != 1 { return 11 }
+    failure = await rejected.task()
+    if failure.status != 3 || failure.value != -71 { return 12 }
+    rejected.close()
+
+    work = Task::sum(1, 100)
+    total = await work
+    if total.value != 5050 || total.status != 1 { return 13 }
+    work.close()
+
+    hash = Task::hash("abc")
+    hashed = await hash.waitAsync(5000)
+    if hashed.status != 1 || hashed.value != -1792535898324117685 { return 14 }
+    hash.close()
+    if Task::activeWorkers() != 0 || Task::liveCount() != 0 { return 15 }
+    println!("Tokio Task and Promise: 42")
+    return 0
+}
+```

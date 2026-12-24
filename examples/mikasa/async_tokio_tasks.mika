@@ -1,0 +1,48 @@
+import { Task, Promise, await_task } from @async
+
+async func int main() {
+    if Task::setWorkerLimit(2) != 1 { return 1 }
+    slow = Task::sleep(30000, 9)
+    fast = Task::sleep(10, 42)
+    extra = Task::sleep(1, 0)
+    if extra.status() != -11 { return 2 }
+    if Task::race(slow, fast, 5000) != 2 { return 3 }
+    done = await fast
+    if done.status != 1 || done.value != 42 { return 4 }
+    if await_task(fast).value != 42 { return 16 }
+    if slow.cancel() != 1 { return 5 }
+    if Task::all(slow, fast, 5000) != 1 { return 6 }
+    if slow.close() != 1 || fast.close() != 1 { return 7 }
+
+    p = Promise::pending()
+    alias = p.task()
+    if p.wait(0).status != 0 || p.reject(0) != -3 { return 17 }
+    job = spawn({
+        await sleep(10)
+        return p.resolve(81)
+    })
+    result = await alias
+    if result.status != 1 || result.value != 81 { return 8 }
+    resolved = (await job).unwrap()
+    if resolved != 1 || p.resolve(0) != 0 { return 9 }
+    if p.close() != 1 || alias.status() != -2 { return 10 }
+
+    rejected = Promise::pending()
+    if rejected.reject(-71) != 1 { return 11 }
+    failure = await rejected.task()
+    if failure.status != 3 || failure.value != -71 { return 12 }
+    rejected.close()
+
+    work = Task::sum(1, 100)
+    total = await work
+    if total.value != 5050 || total.status != 1 { return 13 }
+    work.close()
+
+    hash = Task::hash("abc")
+    hashed = await hash.waitAsync(5000)
+    if hashed.status != 1 || hashed.value != -1792535898324117685 { return 14 }
+    hash.close()
+    if Task::activeWorkers() != 0 || Task::liveCount() != 0 { return 15 }
+    println!("Tokio Task and Promise: 42")
+    return 0
+}

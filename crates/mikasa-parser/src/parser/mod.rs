@@ -5787,6 +5787,7 @@ impl Parser {
                 | "portable_data"
                 | "zlib_bytes"
                 | "csv_text"
+                | "native_tasks"
         ) || portable_std::module(name).is_some()
     }
 
@@ -5804,6 +5805,7 @@ impl Parser {
                 Some(("", include_str!("../../../../std/generic_collections.rs")))
             }
             "sync" => Some(("", SYNC_NATIVE)),
+            "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
@@ -5939,6 +5941,7 @@ impl Parser {
                 "zeroize@=1.9.0",
             ],
             "zlib_bytes" => &["miniz_oxide@=0.8.9", "zlib-rs@=0.6.10"],
+            "native_tasks" => &["tokio@1+rt-multi-thread+time+sync"],
             _ => &[],
         }
     }
