@@ -106,3 +106,67 @@ func int tcp_nodelay(handle: int) {
 func int udp_broadcast(handle: int) {
     return native_service(126,handle,0,0,0)
 }
+
+func int socket_clone(handle: int) {
+    return native_service(127,handle,0,0,0)
+}
+
+func int tcp_write_all(handle: int, offset: int, length: int) {
+    return native_service(128,handle,offset,length,0)
+}
+
+func int tcp_read_exact(handle: int, offset: int, length: int) {
+    return native_service(129,handle,offset,length,0)
+}
+
+func int socket_take_error(handle: int) {
+    return native_service(130,handle,0,0,0)
+}
+
+func int udp_join_multicast_v4(handle: int, group: int, interface: int) {
+    return native_service(131,handle,group,interface,0)
+}
+
+func int udp_leave_multicast_v4(handle: int, group: int, interface: int) {
+    return native_service(132,handle,group,interface,0)
+}
+
+func int udp_join_multicast_v6(handle: int, group: int, length: int, interface: int) {
+    return native_service(133,handle,group,length,interface)
+}
+
+func int udp_leave_multicast_v6(handle: int, group: int, length: int, interface: int) {
+    return native_service(134,handle,group,length,interface)
+}
+
+func int udp_set_multicast_loop_v4(handle: int, enabled: int) {
+    return native_service(135,handle,enabled,0,0)
+}
+
+func int udp_multicast_loop_v4(handle: int) {
+    return native_service(136,handle,0,0,0)
+}
+
+func int udp_set_multicast_loop_v6(handle: int, enabled: int) {
+    return native_service(137,handle,enabled,0,0)
+}
+
+func int udp_multicast_loop_v6(handle: int) {
+    return native_service(138,handle,0,0,0)
+}
+
+func int udp_set_multicast_ttl_v4(handle: int, ttl: int) {
+    return native_service(139,handle,ttl,0,0)
+}
+
+func int udp_multicast_ttl_v4(handle: int) {
+    return native_service(140,handle,0,0,0)
+}
+
+func int socket_read_timeout(handle: int) {
+    return native_service(141,handle,0,0,0)
+}
+
+func int socket_write_timeout(handle: int) {
+    return native_service(142,handle,0,0,0)
+}
