@@ -2,6 +2,10 @@
 
 [English](../en/whats-new.md)
 
+## Serviços nativos compartilhados
+
+TCP/UDP IPv4/IPv6 e DNS, I/O, MQTT 3.1.1, QUIC, TLS, HTTP(S), criptografia, codecs e sistema compartilham o mesmo runtime nas rotas VM, JIT e AOT hospedada. A rota AOT emite código de máquina e usa o runtime acompanhante. [Guia e limites](native-services.md).
+
 ## Biblioteca nativa, tipos e threads reais
 
 O backend PE Windows e ELF Linux independente agora oferece sete modulos numericos portateis, HashMap/HashSet/VecDeque e iteradores escalares tipados, relogios reais/sleep e Duration/Instant/SystemTime, escalares binary32/binary64 e matematica transcendental limitada, e nove derives para registros concretos. O AOT direto tambem preenche buffers, consulta o ambiente, executa um binario explicito e comunica por sockets cliente TCP/UDP IPv4 numericos. Sync nativo suporta ate 64 workers com pilhas sob demanda, guardas Mutex/RwLock RAII e valores Arc imutaveis verificados (int, bool, string, Vec<int> e Vec<bool>). Os guias detalham tipos, limites e diferencas entre backends; isso nao representa paridade geral de traits e ownership do Rust.

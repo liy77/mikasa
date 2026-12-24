@@ -21,6 +21,8 @@ The example counts four Unicode scalars, not five UTF-8 bytes. Named imports suc
 
 Rust transpilation can link host crates. The ordinary Astra VM can dispatch host functions; checked VM artifacts have narrower rules. Direct AOT emits a target program; a hosted AOT profile is not freestanding. Optional JIT compiles a checked subset. A declaration, parse success or artifact emission is not proof that a call runs on every route.
 
+- [Shared native services: TCP/UDP, MQTT, QUIC, TLS, HTTP, I/O, binary data and system](native-services.md)
+
 - [Data and hosted profile compatibility matrix](https://github.com/liy77/mikasa/blob/main/docs/en/stdlib-data-io.md)
 - [Checked VM guarantees](https://github.com/liy77/mikasa/blob/main/docs/en/checked-programs.md)
 - [Optional JIT and limits](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md)

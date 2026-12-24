@@ -21,6 +21,8 @@ O exemplo conta quatro escalares Unicode, não cinco bytes UTF-8. Imports nomead
 
 A transpilação Rust pode vincular crates do host. A VM comum do Astra pode chamar funções do host; artefatos verificados têm regras mais restritas. O AOT direto emite um programa para o alvo; um perfil AOT com host não é independente. O JIT opcional compila um subconjunto verificado. Declaração, parse ou emissão de artefato não provam execução em todas as rotas.
 
+- [Serviços nativos compartilhados: TCP/UDP, MQTT, QUIC, TLS, HTTP, I/O, dados e sistema](native-services.md)
+
 - [Matriz de dados e perfis com host](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
 - [Garantias da VM verificada](https://github.com/liy77/mikasa/blob/main/docs/pt-br/checked-programs.md)
 - [JIT opcional e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md)

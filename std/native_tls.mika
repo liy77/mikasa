@@ -78,4 +78,3 @@ func int tls_flush(handle: int) {
 func int tls_server_chain_config(chain: int, chain_len: int, key: int, key_len: int) {
     return native_service(619,chain,chain_len,key,key_len)
 }
-

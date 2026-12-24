@@ -16,6 +16,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 
 ### Added
+- **Shared native services**: checked runtime APIs for TCP/UDP, binary I/O, MQTT 3.1.1, QUIC, TLS, HTTP(S), SHA/HMAC, codecs, compression and system clocks. Same service implementation for VM/JIT and brokered PE/ELF AOT. See [native services](docs/en/native-services.md).
 - **Astra native standard library**: seven portable modules (`cmp`,
   `num`, `bits`, `collections`, `iter`, `convert`, `slice`), verified
   standalone Windows x86-64 PE and Linux x86-64 ELF. Native `dbg` emits
@@ -132,6 +133,7 @@ shipped as the `cforge` compiler, with a declarative UI front-end (**MUI**) on
 top of the mocida toolkit.
 
 ### Added
+- **Shared native services**: checked runtime APIs for TCP/UDP, binary I/O, MQTT 3.1.1, QUIC, TLS, HTTP(S), SHA/HMAC, codecs, compression and system clocks. Same service implementation for VM/JIT and brokered PE/ELF AOT. See [native services](docs/en/native-services.md).
 - **Mikasa language front-end** — tokenizer, parser and LSP. Variables
   (`mut x = 1`), `func` declarations, classes/structs/impl, imports, loops,
   `match` (guards / `_` / `|`), `if let`/`while let`, vec literals, closures,

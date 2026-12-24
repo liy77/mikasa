@@ -24,6 +24,8 @@ backend remains distinct.
 [Guide](./docs/en/concurrency.md) / [PT-BR](./docs/pt-br/concurrency.md) /
 [Native example](./examples/native/sync.mika).
 
+**Shared native services:** one checked runtime for TCP/UDP, TLS, MQTT, QUIC, HTTP(S), binary I/O, crypto, codecs and system APIs across VM, Cranelift JIT and brokered AOT machine code. [Guide](./docs/en/native-services.md) / [PT-BR](./docs/pt-br/native-services.md).
+
 ## Install
 
 Start with [INSTALL.md](./INSTALL.md), or open the website in
