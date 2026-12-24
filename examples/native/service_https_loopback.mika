@@ -1,0 +1,51 @@
+// Test fixture: local HTTPS POST echo service with a trusted test CA.
+// The current directory must contain peer.addr (URL) and ca.der (DER CA).
+import { buffer_write_text, buffer_set, buffer_get } from native_buffer
+import { file_open, file_read, io_close } from native_io
+import { http_request, http_set_body, http_add_root, http_send, http_status, http_body_read, http_body_len, http_close } from native_http
+
+func int file_bytes(path_text: &str, output: int, capacity: int) {
+    path_len = buffer_write_text(0,path_text)
+    handle = file_open(0,path_len,1)
+    if handle <= 0 { return -1 }
+    mut total = 0
+    while total < capacity {
+        n = file_read(handle,output + total,capacity - total)
+        if n < 0 {
+            io_close(handle)
+            return -1
+        }
+        if n == 0 { break }
+        total += n
+    }
+    io_close(handle)
+    return total
+}
+
+func main() {
+    url_len = file_bytes("peer.addr",128,256)
+    ca_len = file_bytes("ca.der",1024,8192)
+    println(url_len > 0 && ca_len > 0)
+    if url_len > 0 && ca_len > 0 {
+        method_len = buffer_write_text(0,"POST")
+        request = http_request(0,method_len,128,url_len)
+        println(request > 0)
+        if request > 0 {
+            println(http_add_root(request,1024,ca_len) == 0)
+            buffer_set(512,0)
+            buffer_set(513,255)
+            buffer_set(514,65)
+            println(http_set_body(request,512,3) == 0)
+            response = http_send(request)
+            println(response > 0)
+            if response > 0 {
+                println(http_status(response) == 201)
+                println(http_body_len(response) == 3)
+                println(http_body_read(response,768,3) == 3)
+                println(buffer_get(768) == 0 && buffer_get(769) == 255 && buffer_get(770) == 65)
+                println(http_close(response) == 0)
+            }
+            println(http_close(request) == 0)
+        }
+    }
+}
