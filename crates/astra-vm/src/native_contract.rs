@@ -341,6 +341,7 @@ fn prepare_backend_inner(
         return Err("pqc is not supported in Astra native, JIT or checked ownership mode".into());
     }
     reserved_libraries::reject_unsupported_imports(&program.items)?;
+    crate::native_derives::expand(&mut program)?;
     checked_source::prepare_early(&mut program, jit)?;
     crate::generics::expand(&mut program)?;
     let checked_results = result::lower(&mut program, native_text)?;

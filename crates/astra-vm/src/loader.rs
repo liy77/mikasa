@@ -147,7 +147,7 @@ impl<'target> Visited<'target> {
                 .extend(std::iter::repeat_n(path.to_path_buf(), declarations.len()));
             self.declarations.extend(declarations);
         }
-        parse_checked(&source, path.display())
+        parse_checked(&source, path.display(), self.target.backend == "native")
     }
 
     fn check_capabilities(&self, program: &Program, root: &Path) -> Result<(), String> {
@@ -264,17 +264,26 @@ fn configured<'src>(
     filter_source(source, target).map_err(|e| format!("{name}: {e}"))
 }
 
-fn parse_checked(source: &str, name: impl Display) -> Result<Program, String> {
-    if let Some(span) = mikasa_syntax::derives::first_explicit(source) {
-        return Err(format!(
-            "{name}: {}..{}: {}",
-            span.start,
-            span.end,
-            mikasa_syntax::derives::ASTRA_UNSUPPORTED
-        ));
+fn parse_checked(
+    source: &str,
+    name: impl Display,
+    allow_native_default: bool,
+) -> Result<Program, String> {
+    if !allow_native_default {
+        if let Some(span) = mikasa_syntax::derives::first_explicit(source) {
+            return Err(format!(
+                "{name}: {}..{}: {}",
+                span.start,
+                span.end,
+                mikasa_syntax::derives::ASTRA_UNSUPPORTED
+            ));
+        }
     }
-    let prog = parse_program(source);
+    let mut prog = parse_program(source);
     if prog.errors.is_empty() {
+        if allow_native_default {
+            crate::native_derives::expand(&mut prog).map_err(|error| format!("{name}: {error}"))?;
+        }
         Ok(prog)
     } else {
         Err(prog
@@ -420,7 +429,7 @@ fn merge_utility(
             label,
             visited.target,
         )?;
-        let walk = parse_checked(&src, label)?;
+        let walk = parse_checked(&src, label, visited.target.backend == "native")?;
         out.extend(walk.items);
         visited.bundled_walk = true;
     }
@@ -429,7 +438,7 @@ fn merge_utility(
         std::collections::hash_map::Entry::Vacant(entry) => {
             let label = format!("bundled std/{module}.mika");
             let src = configured(src, &label, visited.target)?;
-            let program = parse_checked(&src, &label)?;
+            let program = parse_checked(&src, &label, visited.target.backend == "native")?;
             let mut exports = HashSet::new();
             let remaining = program
                 .items

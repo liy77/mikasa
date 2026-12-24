@@ -54,10 +54,30 @@ from the explicit derive list, avoiding duplicate implementations.
 
 ## Backend support
 
-The Rust transpiler supports the derives above. `mikasa check` recognizes
-derive declarations and reports malformed or misplaced attributes; Rust
-compilation checks trait bounds. Astra VM (including owned execution), native
-AOT and JIT do not synthesize Rust trait implementations: selected source
-containing an explicit derive is rejected with a backend diagnostic rather
-than silently ignoring the attribute. Choose the Rust backend for these
-features. Invariant structs do not accept derive attributes.
+The Rust transpiler supports the derives above. Rust compilation verifies trait
+bounds; Mikasa check recognizes derive declarations and rejects malformed or
+misplaced attributes.
+
+The checked Astra native AOT compiler (and its JIT source path) supports a
+narrow concrete subset: a single #[derive(Default)] on a non-generic named
+struct with int and bool fields. The compiler synthesizes a normal static
+Type::default() method with zero and false defaults, then runs regular
+native record and ownership verification. Other attributes in the same
+declaration, custom default implementations, generic/enum/class derives, and
+unsupported field types are rejected. There is no Rust runtime or foreign call.
+
+Example:
+
+```mika
+#[derive(Default)]
+struct Settings { retries: int, enabled: bool }
+func main() {
+    settings = Settings::default()
+    println(settings.retries)
+    println(settings.enabled)
+}
+```
+
+The native result is 0 followed by false. Ordinary Astra VM and VM-owned
+source admission still reject explicit derives; other traits use the Rust
+backend. Invariant structs do not accept derives.

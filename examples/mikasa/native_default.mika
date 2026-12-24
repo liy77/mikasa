@@ -1,0 +1,8 @@
+#[derive(Default)]
+struct Settings { retries: int, enabled: bool }
+
+func main() {
+    settings = Settings::default()
+    println(settings.retries)
+    println(settings.enabled)
+}

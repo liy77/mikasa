@@ -20,6 +20,7 @@ pub mod named_tests;
 pub mod native;
 pub mod native_cli;
 pub mod native_contract;
+mod native_derives;
 mod native_ir;
 mod native_lock;
 mod owned_artifact;
