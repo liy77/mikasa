@@ -78,7 +78,11 @@ fn run_bounded(cmd: &mut Command, cwd: &Path) -> Output {
 
 fn modes() -> Vec<Vec<&'static str>> {
     #[allow(unused_mut)]
-    let mut modes = vec![vec!["run"], vec!["run", "--owned"], vec!["native-services", "--timeout-seconds", "15"]];
+    let mut modes = vec![
+        vec!["run"],
+        vec!["run", "--owned"],
+        vec!["native-services", "--timeout-seconds", "15"],
+    ];
     #[cfg(feature = "jit")]
     modes.push(vec!["jit"]);
     modes

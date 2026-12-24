@@ -259,9 +259,13 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         let value = broker(output, input, io::stdout(), |op, mut args, bank| {
             if op == 215 && (1..=60_000).contains(&args[2]) {
                 // Bound direct subprocess waits by the outer guest deadline.
-                let remaining = deadline.saturating_duration_since(Instant::now())
-                    .saturating_sub(Duration::from_millis(300)).as_millis();
-                if remaining == 0 { return Ok(-8); }
+                let remaining = deadline
+                    .saturating_duration_since(Instant::now())
+                    .saturating_sub(Duration::from_millis(300))
+                    .as_millis();
+                if remaining == 0 {
+                    return Ok(-8);
+                }
                 args[2] = args[2].min(remaining.min(60_000) as i64);
             }
             state.invoke(op, args, bank)

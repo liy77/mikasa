@@ -727,7 +727,9 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     let input = project.input(explicit, "main.mika");
     warn_deprecated_extension(&input);
     if sub == "native-services" {
-        let timeout = *args.get_one::<u64>("timeout-seconds").expect("default timeout");
+        let timeout = *args
+            .get_one::<u64>("timeout-seconds")
+            .expect("default timeout");
         return match astra_vm::hosted_native_services::run(&input, args.get_flag("wsl"), timeout) {
             Ok(code) => i32::from(code),
             Err(error) => {

@@ -593,7 +593,9 @@ mod tests {
     #[test]
     fn subprocess_capture_and_timeout() {
         let exe = std::env::current_exe().unwrap();
-        let test_module = module_path!().split_once("::").map_or(module_path!(), |(_, module)| module);
+        let test_module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, module)| module);
         let manifest = format!(
             "{}\0--exact\0{}::fixture_child\0--nocapture",
             exe.to_str().unwrap(),

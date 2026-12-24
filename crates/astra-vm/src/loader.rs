@@ -582,7 +582,6 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "architecture",
         ],
     },
-
     SourceModule {
         name: "native_http",
         label: "bundled std/native_http.mika",
@@ -603,7 +602,6 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "http_body_len",
         ],
     },
-
 ];
 
 const PORTABLE_DATA_MODULE: SourceModule = SourceModule {
@@ -1176,17 +1174,17 @@ fn collect(
                 continue;
             }
 
-            if let Some(library) = SERVICE_MODULES
-                .iter()
-                .find(|library| library.name == match module {
-                    "tcp" | "udp" => "native_net",
-                    "io" => "native_io",
-                    "mqtt" => "native_mqtt",
-                    "quic" => "native_quic",
-                    "tls" => "native_tls",
-                    _ => module,
-                })
-            {
+            if let Some(library) = SERVICE_MODULES.iter().find(|library| {
+                library.name
+                    == match module {
+                        "tcp" | "udp" => "native_net",
+                        "io" => "native_io",
+                        "mqtt" => "native_mqtt",
+                        "quic" => "native_quic",
+                        "tls" => "native_tls",
+                        _ => module,
+                    }
+            }) {
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
                 }
