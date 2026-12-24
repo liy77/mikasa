@@ -70,10 +70,11 @@ fn fs_named_file_object_coexists_with_legacy_bounded_exports() {
     let source = r#"
 import { File, join_path } from @fs
 func main() {
-    println(match join_path("root","child","posix") {
-        Ok(path) => path,
-        Err(code) => code,
-    })
+    result = join_path("root","child","posix")
+    match result {
+        Ok(path) => println(path),
+        Err(code) => println(code),
+    }
     missing = File::openRead("managed-missing.txt")
     println(!missing.valid() && missing.status() == -2)
 }
