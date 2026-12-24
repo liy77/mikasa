@@ -192,14 +192,11 @@ fn atomic_indices_trap_before_access() {
     } else {
         "linux-x86_64"
     };
-    let out = if cfg!(windows) {
-        "bad.exe"
-    } else {
-        "bad.native"
-    };
-    for index in [-1, 64, i64::MAX] {
+    let suffix = if cfg!(windows) { "exe" } else { "native" };
+    for (case, index) in [-1, 64, i64::MAX].into_iter().enumerate() {
+        let out = format!("bad-{case}.{suffix}");
         f.source(&format!("import {{ atomic_load }} from atomic\nfunc int index() {{ return {index} }}\nfunc main() {{ println(atomic_load(index())) }}"));
-        let executable = f.build(target, out);
+        let executable = f.build(target, &out);
         let output = Command::new(&executable).output().unwrap();
         assert!(!output.status.success(), "{index}: unexpectedly succeeded");
         assert!(output.stdout.is_empty());
