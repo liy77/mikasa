@@ -65,38 +65,45 @@ Não tenta handshake nem consulta estado de rede. Sem mTLS, desvio inseguro
 de certificado, compartilhamento concorrente com workers nativos ou integração
 com confiança do SO.
 
-## Exemplo: TLS com CA privada verificada
+## Exemplo: TLS com CA privada verificada usando File e Buffer
 
-Inicie servidor TLS verificado em localhost:8443 com ALPN mika/1 e certificado
-válido para localhost; coloque a CA DER confiável em ca.der. O exemplo
-network_classes_loopback.mika exercita TLS real em loopback com material de CA
-de teste.
+Um servidor TLS escuta em `127.0.0.1:8443` com certificado válido para `localhost`. Coloque a CA DER confiável em `ca.der`. `File` lê o certificado em um Buffer gerenciado e `TlsConfig::privateClient` verifica o peer.
 
 ```mika
+// Local TLS server: 127.0.0.1:8443, DNS identity localhost.
+// ca.der is the trusted CA in the working directory.
+import { File } from @io
 import { TlsConfig, TlsStream } from @tls
 import { Buffer } from @buffer
-import { file_open_path, file_read_into, io_close } from @io
 
 func main() {
-    ca = Buffer::alloc(8192)
-    file = file_open_path("ca.der",1)
-    if file <= 0 { ca.free(); return }
-    count = file_read_into(file,ca)
-    io_close(file)
-    if count <= 0 { ca.free(); return }
-    ca.truncate(count)
-    config = TlsConfig::privateClient()
-    if config.addRoot(ca) == 0 && config.alpn("mika/1") == 0 {
-        stream = config.connect("127.0.0.1:8443","localhost",5000)
-        if stream.valid() {
-            println(stream.version())
-            body = Buffer::from("ping")
-            println(stream.writeAll(body))
-            body.free()
-            stream.close()
-        } else { println(stream.status()) }
+    file = File::openRead("ca.der")
+    if !file.valid() { println(file.status()) return }
+    ca = Buffer::alloc(65536)
+    mut total = 0
+    mut count = 1
+    while count > 0 && total < ca.length() {
+        count = file.readIntoAt(ca,total,ca.length()-total)
+        if count > 0 { total += count }
     }
-    config.close()
+    file.close()
+    if total <= 0 || count < 0 { println(count); ca.free(); return }
+    ca.truncate(total)
+    config = TlsConfig::privateClient()
+    if !config.valid() { println(config.status()); ca.free(); return }
+    added = config.addRoot(ca)
     ca.free()
+    if added != 0 { println(added); config.close(); return }
+
+    stream = config.connect("127.0.0.1:8443","localhost",5000)
+    config.close()
+    println(stream.valid())
+    if stream.valid() {
+        println(stream.version())
+        stream.shutdown()
+        stream.close()
+    } else { println(stream.status()) }
 }
 ```
+
+Arquivo executável: [tls_buffer_client.mika](../../examples/native/tls_buffer_client.mika). Imprime a verificação da conexão e a versão TLS.

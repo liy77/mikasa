@@ -1,0 +1,28 @@
+import { Publisher, Subscriber, PubSubReceived } from @pubsub
+import { Buffer } from @buffer
+
+func main() {
+    publisher = Publisher::bind("127.0.0.1:0")
+    if !publisher.valid() { println(publisher.status()) return }
+    address = Buffer::alloc(128)
+    n = publisher.localInto(address)
+    if n <= 0 { println(n); address.free(); publisher.close(); return }
+    subscriber = Subscriber::connect(address.toString(),2000)
+    address.free()
+    if !subscriber.valid() { println(subscriber.status()); publisher.close(); return }
+    println(subscriber.subscribe("news/",2000) == 0)
+    binary = Buffer::fromBytes([0,255,65])
+    println(publisher.publishBuffer("news/local",binary) == 1)
+
+    topic = Buffer::alloc(64)
+    payload = Buffer::alloc(64)
+    received = subscriber.receiveInto(topic,payload,2000)
+    println(received.status == 1 && topic.toString() == "news/local")
+    println(received.payload_len == 3 && payload.get(1) == 255)
+    binary.free()
+    topic.free()
+    payload.free()
+    subscriber.close()
+    publisher.close()
+    return
+}

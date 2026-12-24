@@ -45,11 +45,11 @@ astra native-services examples/native/pubsub_classes.mika
 ## Execução
 
 ```sh
-astra run examples/native/service_pubsub_loopback.mika
-astra run --owned examples/native/service_pubsub_loopback.mika
-astra jit examples/native/service_pubsub_loopback.mika
-astra native-services examples/native/service_pubsub_loopback.mika
-mikasa vm native-services examples/native/service_pubsub_loopback.mika
+astra run examples/native/pubsub_buffer_roundtrip.mika
+astra run --owned examples/native/pubsub_buffer_roundtrip.mika
+astra jit examples/native/pubsub_buffer_roundtrip.mika
+astra native-services examples/native/pubsub_buffer_roundtrip.mika
+mikasa vm native-services examples/native/pubsub_buffer_roundtrip.mika
 ```
 
 Disponível na VM Astra, VM com ownership verificado, JIT Cranelift com recurso `jit` e AOT x86-64 PE/ELF real e verificado por `native-services`. O AOT executa código de máquina com um acompanhante nativo de sockets, não fallback para interpretador. Serviços em AOT não são executáveis independentes; `--wsl` executa ELF com rede no host Windows. Dê acesso ao I/O nativo do host apenas a programas confiáveis. O worker publisher pertence ao runtime de serviços; o programa não pode compartilhar o banco com workers nativos. Consulte [serviços nativos compartilhados](native-services.md).
@@ -97,70 +97,44 @@ Para receber, construa descritor de 48 bytes com seis campos i64 com sinal em li
 
 As regiões de destino não podem se sobrepor entre si nem ao descritor. Em caso de sucesso `pubsub_recv` retorna 1, escreve os dois comprimentos e copia a mensagem completa (inclusive payload vazio). Em -6, os comprimentos são escritos, mas nenhum destino é alterado; a mensagem permanece pendente até leitura posterior com capacidade suficiente. Timeout -4 não consome frame incompleto; uma chamada posterior pode continuar. Leia comprimentos com `buffer_read_i64`. Endereços, tópicos e payloads não acrescentam NUL.
 
-## Exemplo real com múltiplos subscribers em loopback
+## Exemplo local publisher/subscriber com classes gerenciadas
 
-O [exemplo executável](../../examples/native/service_pubsub_loopback.mika) abre publisher TCP real em porta efêmera e três sockets subscriber, verifica duas assinaturas correspondentes e um subscriber filtrado, demonstra payload binário com tentativa novamente após capacidade insuficiente, cancelamento, prefixo/payload vazio, timeout e limpeza. Todas as 26 linhas devem imprimir `true`.
+Associe um `Publisher` local, leia endereço real em Buffer, conecte `Subscriber`, assine por prefixo e envie dados binários. `receiveInto` preenche Buffers separados para tópico e payload.
 
 ```mika
-// Real local TCP PUB/SUB; three subscriber sockets with topic-prefix filters.
-import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_get, buffer_set } from @buffer
-import { pubsub_bind, pubsub_connect, pubsub_subscribe, pubsub_unsubscribe, pubsub_publish, pubsub_recv, pubsub_local_addr, pubsub_subscribers, pubsub_close } from @pubsub
-
-func int receive(handle: int, capacity: int, timeout: int) {
-    buffer_write_i64(1024,2048)
-    buffer_write_i64(1032,256)
-    buffer_write_i64(1040,4096)
-    buffer_write_i64(1048,capacity)
-    return pubsub_recv(handle,1024,timeout)
-}
+import { Publisher, Subscriber, PubSubReceived } from @pubsub
+import { Buffer } from @buffer
 
 func main() {
-    addr_len = buffer_write_text(0,"127.0.0.1:0")
-    publisher = pubsub_bind(0,addr_len)
-    println(publisher > 0)
-    if publisher <= 0 { return }
-    bound = pubsub_local_addr(publisher,0,128)
-    a = pubsub_connect(0,bound,2000)
-    b = pubsub_connect(0,bound,2000)
-    c = pubsub_connect(0,bound,2000)
-    println(a > 0 && b > 0 && c > 0)
-    if a <= 0 || b <= 0 || c <= 0 { return }
-    news = buffer_write_text(128,"news/")
-    weather = buffer_write_text(160,"news/weather")
-    other = buffer_write_text(192,"other/")
-    println(pubsub_subscribe(a,128,news,2000) == 0)
-    println(pubsub_subscribe(b,160,weather,2000) == 0)
-    println(pubsub_subscribe(c,192,other,2000) == 0)
-    println(pubsub_subscribers(publisher) == 3)
-    buffer_set(256,0)
-    buffer_set(257,255)
-    buffer_set(258,17)
-    buffer_write_i64(512,256)
-    buffer_write_i64(520,3)
-    println(pubsub_publish(publisher,160,weather,512) == 2)
-    println(receive(a,2,2000) == -6)
-    println(buffer_read_i64(1064) == 3)
-    println(receive(a,3,2000) == 1)
-    println(buffer_read_i64(1056) == weather && buffer_get(4096) == 0 && buffer_get(4097) == 255 && buffer_get(4098) == 17)
-    println(receive(b,3,2000) == 1)
-    println(receive(c,3,50) == -4)
-    println(pubsub_unsubscribe(a,128,news,2000) == 0)
-    println(pubsub_publish(publisher,160,weather,512) == 1)
-    println(receive(b,3,2000) == 1)
-    println(receive(a,3,50) == -4)
-    println(pubsub_subscribe(c,0,0,2000) == 0)
-    buffer_write_i64(520,0)
-    misc = buffer_write_text(128,"misc")
-    println(pubsub_publish(publisher,128,misc,512) == 1)
-    println(receive(c,0,2000) == 1 && buffer_read_i64(1064) == 0)
-    println(pubsub_close(publisher) == 0)
-    println(receive(b,3,2000) == -9)
-    println(pubsub_close(a) == 0)
-    println(pubsub_close(b) == 0)
-    println(pubsub_close(c) == 0)
-    println(pubsub_close(c) == -2)
+    publisher = Publisher::bind("127.0.0.1:0")
+    if !publisher.valid() { println(publisher.status()) return }
+    address = Buffer::alloc(128)
+    n = publisher.localInto(address)
+    if n <= 0 { println(n); address.free(); publisher.close(); return }
+    subscriber = Subscriber::connect(address.toString(),2000)
+    address.free()
+    if !subscriber.valid() { println(subscriber.status()); publisher.close(); return }
+    println(subscriber.subscribe("news/",2000) == 0)
+    binary = Buffer::fromBytes([0,255,65])
+    println(publisher.publishBuffer("news/local",binary) == 1)
+
+    topic = Buffer::alloc(64)
+    payload = Buffer::alloc(64)
+    received = subscriber.receiveInto(topic,payload,2000)
+    println(received.status == 1 && topic.toString() == "news/local")
+    println(received.payload_len == 3 && payload.get(1) == 255)
+    binary.free()
+    topic.free()
+    payload.free()
+    subscriber.close()
+    publisher.close()
+    return
 }
 ```
+
+Arquivo executável: [pubsub_buffer_roundtrip.mika](../../examples/native/pubsub_buffer_roundtrip.mika). Quatro verificações imprimem `true`.
+
+Para múltiplos publishers/subscribers simultâneos, filtros e isolamento, veja [pubsub_classes.mika](../../examples/native/pubsub_classes.mika). O [fixture ABI bruto](../../examples/native/service_pubsub_loopback.mika) é preservado.
 
 ## Limites, erros e limpeza
 
@@ -188,7 +162,7 @@ Cabeçalho de 11 bytes: quatro bytes ASCII `MPS1`, tipo u8, comprimento do tópi
 
 Veja [testes do runtime nativo](../../crates/astra-vm/src/native_services/pubsub.rs) e [teste CLI dos backends](../../crates/astra-vm/tests/native_pubsub_cli.rs). Bibliotecas relacionadas: [TCP/UDP](native_services_net.md), [MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md), [TLS](native_services_tls.md).
 
-## API gerenciada
+## Helpers gerenciados procedurais (compatibilidade)
 
 As funções a seguir recebem strings ou objetos Buffer gerenciados. Os dados são reduzidos ao tamanho real somente após recebimento bem-sucedido; mantenha os códigos de erro e confira a capacidade para reuso.
 

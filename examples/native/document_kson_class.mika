@@ -1,0 +1,16 @@
+import { Document } from @kson
+import { Buffer } from @buffer
+
+func main() {
+    doc = Document::parseKSON("blob = b\"00ff\"\n")
+    if doc.valid() {
+        blob = doc.get("/blob")
+        if blob.valid() {
+            data = Buffer::alloc(2)
+            if blob.text(data) == 2 { println(data.get(1)) }
+            data.free()
+            blob.close()
+        }
+        doc.close()
+    }
+}

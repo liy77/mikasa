@@ -23,11 +23,13 @@ The complete composition fixture exercises all four formats, exact integer
 reads, edits, snapshots, binary KSON, XML entities and DTD rejection.
 
 ```sh
-astra run examples/native/document_composition.mika
-astra run --owned examples/native/document_composition.mika
-astra jit examples/native/document_composition.mika
-astra native-services examples/native/document_composition.mika
+astra run examples/native/easy_documents.mika
+astra run --owned examples/native/easy_documents.mika
+astra jit examples/native/easy_documents.mika
+astra native-services examples/native/easy_documents.mika
 ```
+
+**Recommended API:** [Document and Buffer classes](native-easy-formats.md). The [raw ABI fixture](../../examples/native/document_composition.mika) remains available for regression.
 
 ## Formats
 

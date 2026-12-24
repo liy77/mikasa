@@ -92,35 +92,35 @@ Os quatro campos descrevem intervalos não negativos e verificados dentro do ban
 
 Exceto pelo zeramento explícito na falha de aleatoriedade segura, códigos de retorno negativos deixam o destino inalterado. Sempre verifique o retorno antes de reutilizá-lo como comprimento. Os argumentos não usados do gateway de aleatoriedade segura são reservados e devem ser zero. O gateway possui efeitos conservadores (io, net, fs, env, process), inclusive para hashes e codecs; funções Pure e execuções protegidas não podem invocá-lo.
 
-## Exemplo
+## Exemplo: Crypto e Binary com Buffer
+
+Calcule SHA-256 de `abc`, codifique o digest como texto hexadecimal e faça round-trip Base64 com métodos de classe e alocação gerenciada. Sem posições arbitrárias do banco.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { sha256, hex_encode, base64_encode, base64_decode, zlib_compress, zlib_decompress, hmac_sha256, secure_random } from @data
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
 
 func main() {
-    n = buffer_write_text(0,"abc")
-    digest = sha256(0,n,32,32)
-    if digest == 32 {
-        count = hex_encode(32,digest,96,64)
-        println(count)
-        println(buffer_get(96))
+    input = Buffer::from("abc")
+    digest = Crypto::sha256(input)
+    text = Binary::hexEncode(digest)
+    println(text.toString())
+    encoded = Binary::base64Encode(input)
+    decoded = Buffer::alloc(input.length())
+    n = Binary::base64DecodeInto(encoded,decoded)
+    if n >= 0 {
+        decoded.truncate(n)
+        println(decoded.toString() == input.toString())
     }
-    b64 = base64_encode(0,n,200,4)
-    if b64 == 4 { println(base64_decode(200,b64,220,3)) }
-    packed = zlib_compress(0,n,256,64)
-    if packed > 0 { println(zlib_decompress(256,packed,320,3)) }
-    key_len = buffer_write_text(400,"key")
-    buffer_write_i64(448,400)
-    buffer_write_i64(456,key_len)
-    buffer_write_i64(464,0)
-    buffer_write_i64(472,n)
-    println(hmac_sha256(448,32,512,32))
-    println(secure_random(600,16))
+    decoded.free()
+    encoded.free()
+    text.free()
+    digest.free()
+    input.free()
 }
 ```
 
-Saída esperada em caso de sucesso: 64, 98, 3, 3, 32, 16. O digest binário de abc tem 32 bytes; sua forma hexadecimal minúscula começa com b (ASCII 98). A saída aleatória não é impressa. Testes de resultados conhecidos, entrada malformada, saída sobreposta e descompactação limitada estão na implementação do serviço nativo de dados e em `examples/native/service_composition.mika`.
+Arquivo executável: [data_buffer_roundtrip.mika](../../examples/native/data_buffer_roundtrip.mika). Imprime o digest SHA-256 hexadecimal conhecido de 64 caracteres e `true` ao restaurar os bytes.
 
 ## Backends e limites
 
@@ -128,7 +128,7 @@ Disponível na VM Astra, na VM com ownership verificado, no JIT Cranelift (recur
 
 Veja também [banco binário e descritores](native_services_buffer.md).
 
-## API de alto nível
+## Helpers procedurais com Buffer (compatibilidade)
 
 Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo. Funções que retornam Buffer alocam resultado e interrompem em caso de erro. Variantes into devolvem status/quantidade.
 

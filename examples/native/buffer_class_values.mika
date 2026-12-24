@@ -1,0 +1,19 @@
+import { Buffer } from @buffer
+
+func main() {
+    bytes = Buffer::fromBytes([255,128])
+    copy = bytes.slice(0,bytes.length())
+    println(copy.get(0))
+    println(copy.get(1))
+    signed = Buffer::alloc(8)
+    signed.writeInt64LE(0,-9223372036854775807 - 1)
+    println(signed.readInt64LE(0))
+    encoded = Buffer::from("é")
+    println(encoded.length())
+    println(encoded.get(0))
+    println(encoded.get(1))
+    encoded.free()
+    signed.free()
+    copy.free()
+    bytes.free()
+}

@@ -1,0 +1,17 @@
+// Use an empty writable directory; never overwrite an existing file.
+import { File } from @io
+import { Buffer } from @buffer
+
+func main() {
+    file = File::openExclusive("buffer-example.bin")
+    if !file.valid() { println(file.status()) return }
+    data = Buffer::fromBytes([0,255,65,66])
+    println(file.writeFrom(data) == data.length())
+    println(file.seek(0,0) == 0)
+    received = Buffer::alloc(data.length())
+    println(file.readInto(received) == 4 && received.get(1) == 255)
+    data.free()
+    received.free()
+    println(file.close() == 0)
+    println(File::remove("buffer-example.bin") == 0)
+}

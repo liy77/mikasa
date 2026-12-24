@@ -106,75 +106,75 @@ Timeouts: 0 infinito, ou 1..86.400.000 ms. O connect TCP compartilha o orçament
 
 O descritor de `udp_send_to`/ `udp_recv_from` ocupa 16 bytes: dois inteiros i64 little-endian, primeiro o offset do endereço e depois o comprimento/capacidade. No envio, o segundo campo contém o comprimento UTF-8 do destino. Na recepção, contém a capacidade e é substituído pelo comprimento real do endereço de origem em sucesso. Restaure a capacidade antes de reutilizar o descritor. As três regiões (dados, endereço e descritor) não podem se sobrepor. Use `buffer_write_i64` e `buffer_read_i64`, não ponteiros.
 
-## Multicast IPv4/IPv6
+## Multicast IPv4/IPv6 com UdpSocket
 
-O grupo IPv4 e a interface são números u32 na ordem natural de rede: 239.255.0.1 = 4026466305, 127.0.0.1 = 2130706433; interface 0 deixa o SO escolher. Para IPv6, grave o literal sem colchetes (ex.: `ff02::114`) no banco e passe seu offset, seu tamanho e o índice da interface do SO (0 seleciona a padrão). O grupo precisa ser multicast. Bind, adesão e opções dependem da família de endereço e da interface. O exemplo só ingressa e sai de um grupo local; não envia pacotes.
+Grupo/interface multicast IPv4 são u32 na ordem de rede: `239.255.0.1` = `4026466305`, `127.0.0.1` = `2130706433`; interface 0 escolhe a padrão do SO. Para IPv6 passe um literal sem colchetes e o índice de interface do SO a `joinMulticastV6`. Associação e opções dependem do SO/interface. O exemplo só entra/sai do grupo; não transmite pacotes.
 
 ```mika
-import { buffer_write_text } from @buffer
-import { udp_bind, udp_join_multicast_v4, udp_leave_multicast_v4, udp_set_multicast_loop_v4, udp_set_multicast_ttl_v4, socket_close } from @udp
+// Local multicast membership only; sends no packets.
+import { UdpSocket } from @udp
 
 func main() {
-    n = buffer_write_text(0,"0.0.0.0:0")
-    socket = udp_bind(0,n)
-    if socket <= 0 { println(socket) return }
-    println(udp_set_multicast_loop_v4(socket,1))
-    println(udp_set_multicast_ttl_v4(socket,1))
-    joined = udp_join_multicast_v4(socket,4026466305,2130706433)
+    socket = UdpSocket::bind("0.0.0.0:0")
+    if !socket.valid() { println(socket.status()) return }
+    println(socket.multicastLoopV4(1))
+    println(socket.multicastTtlV4(1))
+    joined = socket.joinMulticastV4(4026466305,2130706433)
     println(joined)
-    if joined == 0 { println(udp_leave_multicast_v4(socket,4026466305,2130706433)) }
-    socket_close(socket)
+    if joined == 0 { println(socket.leaveMulticastV4(4026466305,2130706433)) }
+    socket.close()
     return
 }
 ```
 
-## Exemplo local executável
+Arquivo executável: [udp_multicast_class.mika](../../examples/native/udp_multicast_class.mika). Imprime `0` por operação bem-sucedida; suporte depende da interface.
 
-Salve como `udp_example.mika`. O exemplo usa dois sockets locais e a porta escolhida pelo SO; não acessa serviços externos. As duas verificações imprimem `true` em sucesso.
+## Exemplo local executável com UdpSocket e Buffer
+
+Associe dois sockets loopback independentes, envie bytes arbitrários com `sendTo` e receba mensagem e remetente em Buffers gerenciados separados. Não é necessário descritor de endereço bruto.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_write_i64, buffer_read_i64 } from @buffer
-import { udp_bind, local_addr, udp_send_to, udp_recv_from, read_timeout, socket_close } from @udp
+import { UdpSocket } from @udp
+import { Buffer } from @buffer
 
 func main() {
-    n = buffer_write_text(0,"127.0.0.1:0")
-    sender = udp_bind(0,n)
-    receiver = udp_bind(0,n)
-    if sender <= 0 || receiver <= 0 {
-        if sender > 0 { socket_close(sender) }
-        if receiver > 0 { socket_close(receiver) }
+    sender = UdpSocket::bind("127.0.0.1:0")
+    receiver = UdpSocket::bind("127.0.0.1:0")
+    if !sender.valid() || !receiver.valid() {
+        if sender.valid() { sender.close() }
+        if receiver.valid() { receiver.close() }
         println(false)
         return
     }
-    address_len = local_addr(receiver,100,64)
-    if address_len > 0 {
-        read_timeout(receiver,1000)
-        buffer_write_i64(200,100)
-        buffer_write_i64(208,address_len)
-        buffer_set(300,0)
-        buffer_set(301,255)
-        buffer_set(302,128)
-        sent = udp_send_to(sender,300,3,200)
-        buffer_write_i64(400,500)
-        buffer_write_i64(408,64)
-        received = udp_recv_from(receiver,600,16,400)
-        source_len = buffer_read_i64(408)
-        println(sent == 3 && received == 3 && source_len > 0)
-        println(buffer_get(600) == 0 && buffer_get(601) == 255 && buffer_get(602) == 128)
+    receiver.readTimeout(1000)
+    payload = Buffer::fromBytes([0,255,128])
+    data = Buffer::alloc(32)
+    source = Buffer::alloc(128)
+    sent = sender.sendTo(payload,receiver.address())
+    received = receiver.receiveFrom(data,source)
+    println(sent == 3 && received == 3 && source.toString() == sender.address())
+    if received >= 0 {
+        data.truncate(received)
+        println(data.get(0) == 0 && data.get(1) == 255 && data.get(2) == 128)
     }
-    socket_close(sender)
-    socket_close(receiver)
+    payload.free()
+    data.free()
+    source.free()
+    sender.close()
+    receiver.close()
     return
 }
 ```
+
+Arquivo executável: [udp_buffer_loopback.mika](../../examples/native/udp_buffer_loopback.mika). As duas verificações imprimem `true`.
 
 ## Executar nos backends
 
 ```sh
-astra run udp_example.mika
-astra run --owned udp_example.mika
-astra jit udp_example.mika
-astra native-services udp_example.mika
+astra run examples/native/udp_buffer_loopback.mika
+astra run --owned examples/native/udp_buffer_loopback.mika
+astra jit examples/native/udp_buffer_loopback.mika
+astra native-services examples/native/udp_buffer_loopback.mika
 ```
 
 JIT exige o recurso de compilação `jit`. O último comando compila e executa o código nativo com o broker.

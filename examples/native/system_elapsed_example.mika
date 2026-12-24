@@ -1,0 +1,9 @@
+import { System } from @system
+
+func main() {
+    start = System::monotonicMillis()
+    System::sleepMillis(10)
+    println(System::monotonicMillis() >= start)
+    println(System::wallMillis() > 0)
+    println(System::processId() > 0 && System::availableParallelism() > 0)
+}

@@ -206,28 +206,9 @@ Address/path methods returning `str` return an empty string on failure; use the 
 
 All previous functions remain available. The managed helpers `ws_open`, `ws_listen_on`, `ws_send_text_value`, `ws_receive_into` and other Buffer wrappers remain compatible; the explicit-offset functions below are useful for low-level code.
 
-## Import and run
+## Legacy raw-offset fixtures (compatibility tests)
 
-```mika
-import { ws_connect_url, ws_send_string, ws_recv, ws_close, ws_drop } from @ws
-import { buffer_get, buffer_read_i64 } from @buffer
-```
-
-The complete [ws_server.mika](../../examples/native/ws_server.mika) and [ws_client.mika](../../examples/native/ws_client.mika) examples use only loopback 127.0.0.1:9876. Start the server in one terminal, then the client in another. They exchange text, binary bytes, ping/pong and close frames.
-
-```sh
-astra run examples/native/ws_server.mika
-astra run examples/native/ws_client.mika
-```
-
-For native AOT with the broker, run in the two terminals:
-
-```sh
-astra native-services examples/native/ws_server.mika
-astra native-services examples/native/ws_client.mika
-```
-
-Use `astra run --owned` or `astra jit` on the same files to select the other backends. JIT requires the `jit` build feature.
+For new programs, use `ws_oop_server.mika` and `ws_oop_client.mika` above. The older [ws_server.mika](../../examples/native/ws_server.mika) and [ws_client.mika](../../examples/native/ws_client.mika) files remain solely as raw-offset compatibility fixtures, not the recommended approach.
 
 ## Byte bank and handles
 

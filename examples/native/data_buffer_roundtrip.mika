@@ -1,0 +1,21 @@
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
+
+func main() {
+    input = Buffer::from("abc")
+    digest = Crypto::sha256(input)
+    text = Binary::hexEncode(digest)
+    println(text.toString())
+    encoded = Binary::base64Encode(input)
+    decoded = Buffer::alloc(input.length())
+    n = Binary::base64DecodeInto(encoded,decoded)
+    if n >= 0 {
+        decoded.truncate(n)
+        println(decoded.toString() == input.toString())
+    }
+    decoded.free()
+    encoded.free()
+    text.free()
+    digest.free()
+    input.free()
+}

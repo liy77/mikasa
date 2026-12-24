@@ -6,22 +6,27 @@ XML uses quick-xml. Exactly one root is required; element nodes are objects with
 
 [Shared API, complete signatures and limits](native-formats.md).
 
-## Example
+## Example with managed classes
+
+Read the decoded attribute into a managed Buffer. Expected output: a&b.
 
 ```mika
-import { xml_doc_parse_text, doc_query_text, doc_scalar, doc_close } from @xml
-import { stdout_write, stdout_flush } from @io
+import { Document } from @xml
+import { Buffer } from @buffer
 
 func main() {
-    doc = xml_doc_parse_text(0,"<root id=\"a&amp;b\"><child>hello</child></root>")
-    if doc > 0 {
-        attr = doc_query_text(doc,1024,"/attributes/id")
-        if attr > 0 {
-            n = doc_scalar(attr,2048,64)
-            if n >= 0 { stdout_write(2048,n); stdout_flush() }
-            doc_close(attr)
+    doc = Document::parseXML("<root id=\"a&amp;b\"><child>hello</child></root>")
+    if doc.valid() {
+        attr = doc.get("/attributes/id")
+        if attr.valid() {
+            data = Buffer::alloc(64)
+            if attr.text(data) >= 0 { println(data.toString()) }
+            data.free()
+            attr.close()
         }
-        doc_close(doc)
+        doc.close()
     }
 }
 ```
+
+Runnable file: [document_xml_class.mika](../examples/native/document_xml_class.mika).

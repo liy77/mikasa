@@ -56,27 +56,33 @@ O banco privado contém 1.048.576 bytes, numerados de 0 a 1.048.575, e começa z
 
 Use deslocamentos explícitos e sem sobreposição para registros ativos e reserve capacidade de saída antes de chamar outra biblioteca. Gravar um i64 em 16 ocupa os bytes 16 a 23. O valor 72623859790382856 (0x0102030405060708) é armazenado como 08 07 06 05 04 03 02 01. Descritores são compostos dessas palavras de oito bytes na ordem especificada por cada serviço. O armazenamento do banco não tem tipos nem alocação automática; o programador escolhe os deslocamentos e controla os comprimentos.
 
-## Exemplo
+## Exemplo com classes gerenciadas
+
+Saída esperada: 255, 128, -9223372036854775808, 2, 195, 169. Cada Buffer possui sua própria alocação. A cópia via slice é independente; a regressão bruta `native_service_vmjit.rs` ainda cobre primitivas diretas.
 
 ```mika
-import { buffer_get, buffer_set, buffer_fill, buffer_copy, buffer_write_text, buffer_write_i64, buffer_read_i64 } from @buffer
+import { Buffer } from @buffer
 
 func main() {
-    buffer_fill(0,8,0)
-    buffer_set(0,255)
-    buffer_set(1,128)
-    buffer_copy(4,0,2)
-    println(buffer_get(4))
-    println(buffer_get(5))
-    buffer_write_i64(16,-9223372036854775807 - 1)
-    println(buffer_read_i64(16))
-    println(buffer_write_text(32,"é"))
-    println(buffer_get(32))
-    println(buffer_get(33))
+    bytes = Buffer::fromBytes([255,128])
+    copy = bytes.slice(0,bytes.length())
+    println(copy.get(0))
+    println(copy.get(1))
+    signed = Buffer::alloc(8)
+    signed.writeInt64LE(0,-9223372036854775807 - 1)
+    println(signed.readInt64LE(0))
+    encoded = Buffer::from("é")
+    println(encoded.length())
+    println(encoded.get(0))
+    println(encoded.get(1))
+    encoded.free()
+    signed.free()
+    copy.free()
+    bytes.free()
 }
 ```
 
-Saída esperada, um valor por linha: 255, 128, -9223372036854775808, 2, 195, 169. Os três últimos valores mostram que é ocupa dois bytes UTF-8. As primitivas verificadas e a ida e volta de todos os bits do inteiro com sinal são cobertas por `native_service_vmjit.rs` nos testes de integração do Astra.
+Arquivo executável: [buffer_class_values.mika](../../examples/native/buffer_class_values.mika).
 
 ## Backends e limites
 

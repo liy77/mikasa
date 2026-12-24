@@ -9,10 +9,10 @@ Os imports reservados de bibliotecas Mikasa usam `@`: `@std`, `@quic`, `@mqtt`, 
 ## Execução
 
 ```sh
-astra run examples/native/service_composition.mika
-astra run --owned examples/native/service_composition.mika
-astra jit examples/native/service_composition.mika
-astra native-services examples/native/service_composition.mika
+astra run examples/native/data_buffer_roundtrip.mika
+astra run --owned examples/native/data_buffer_roundtrip.mika
+astra jit examples/native/data_buffer_roundtrip.mika
+astra native-services examples/native/data_buffer_roundtrip.mika
 ```
 
 O JIT requer a ferramenta compilada com a feature jit. O último comando verifica o código, emite e executa um PE real (Windows) ou ELF real (Linux), com um processo de runtime nativo acompanhante. Programas que não usam os serviços continuam com o modo AOT independente existente. Imagens AOT que usam serviços precisam do runtime acompanhante; não são executáveis independentes. O runtime possui os recursos do SO, não interpreta a linguagem do programa. Nesse modo o stdin do executável filho é reservado ao canal privado do runtime; stdin_read acessa o stdin real do host.
@@ -21,7 +21,9 @@ Execute apenas programas confiáveis. Esses serviços têm acesso intencional à
 
 A opção --wsl executa o ELF em WSL, mas o broker continua no host Windows; os caminhos, PID e ambiente pertencem ao host do broker. O limite --timeout-seconds (padrão 120) protege a execução do filho, não o tempo de compilação; operações de processo têm limite direto, não cancelamento de toda a árvore de processos.
 
-## Banco binário e resultados
+## Buffer gerenciado (recomendado) e referência do banco
+
+Para programas novos, importe `Buffer` de `@buffer` e as classes da biblioteca. `Buffer::alloc`, `Buffer::from` e `Buffer::fromBytes` gerenciam a alocação; `get`, `set`, `slice`, `truncate`, `toString` e `free` operam no objeto sem offsets globais. Verifique os resultados antes de cortar a capacidade e libere Buffers ao terminar. O banco de bytes e os descritores a seguir são a referência de compatibilidade ABI.
 
 O banco contém 1.048.576 bytes. Offsets e comprimentos são bytes, não caracteres Unicode. Todo acesso físico ao banco é verificado; a API não expõe ponteiros ou descritores do SO. Texto usa UTF-8. As funções retornam inteiros: tamanhos, status ou handles positivos da biblioteca, com valores negativos para falhas previstas. Chamadas inválidas do ABI podem causar erro de execução. Cada biblioteca documenta seus códigos. Verifique o handle ou comprimento antes de usá-lo. A capacidade de saída é explícita, sem NUL final.
 
@@ -47,24 +49,35 @@ Os módulos também aceitam os nomes curtos tcp, udp, io, mqtt, quic e tls. O co
 
 **Páginas individuais:** [QUIC](native_services_quic.md) · [MQTT](native_services_mqtt.md) · [TCP](native_services_tcp.md) · [UDP](native_services_udp.md) · [TLS](native_services_tls.md) · [HTTP(S)](native_services_http.md) · [I/O](native_services_io.md) · [buffer](native_services_buffer.md) · [dados](native_services_data.md) · [sistema](native_services_system.md).
 
-## Exemplo: hash de bytes
+## Exemplo: Buffer gerenciado, Crypto e Binary
+
+A API recomendada é a classe `Buffer` gerenciada e os métodos orientados a objetos da biblioteca. Este exemplo não precisa de offsets escolhidos pelo usuário, inteiros como ponteiros ou descritores preenchidos manualmente.
 
 ```mika
-import { buffer_write_text, buffer_get } from @buffer
-import { sha256, hex_encode } from @data
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
 
 func main() {
-    count = buffer_write_text(0,"abc")
-    digest = sha256(0,count,64,32)
-    if digest == 32 {
-        written = hex_encode(64,digest,128,64)
-        println(written)
-        println(buffer_get(128))
+    input = Buffer::from("abc")
+    digest = Crypto::sha256(input)
+    text = Binary::hexEncode(digest)
+    println(text.toString())
+    encoded = Binary::base64Encode(input)
+    decoded = Buffer::alloc(input.length())
+    n = Binary::base64DecodeInto(encoded,decoded)
+    if n >= 0 {
+        decoded.truncate(n)
+        println(decoded.toString() == input.toString())
     }
+    decoded.free()
+    encoded.free()
+    text.free()
+    digest.free()
+    input.free()
 }
 ```
 
-São 64 caracteres hexadecimais; o primeiro byte é 98 ('b').
+Arquivo executável: [data_buffer_roundtrip.mika](../../examples/native/data_buffer_roundtrip.mika). Imprime SHA-256 de `abc` e confirma round-trip Base64.
 
 ## Representação de dados
 

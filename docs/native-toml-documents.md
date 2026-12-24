@@ -6,21 +6,27 @@ TOML uses the toml crate. Tables, arrays, integers, floating point, strings, boo
 
 [Shared API, complete signatures and limits](native-formats.md).
 
-## Example
+## Example with managed classes
+
+The queried port is an independent Document snapshot. Expected output: 8080.
 
 ```mika
-import { toml_doc_parse_text, doc_query_text, doc_int, doc_close } from @toml
-import { buffer_read_i64 } from @buffer
+import { Document } from @toml
+import { Buffer } from @buffer
 
 func main() {
-    doc = toml_doc_parse_text(0,"[server]\nport = 8080\n")
-    if doc > 0 {
-        port = doc_query_text(doc,1024,"/server/port")
-        if port > 0 {
-            if doc_int(port,2048,8) == 8 { println(buffer_read_i64(2048)) }
-            doc_close(port)
+    doc = Document::parseTOML("[server]\nport = 8080\n")
+    if doc.valid() {
+        port = doc.get("/server/port")
+        if port.valid() {
+            data = Buffer::alloc(8)
+            if port.intInto(data) == 8 { println(data.readInt64LE(0)) }
+            data.free()
+            port.close()
         }
-        doc_close(doc)
+        doc.close()
     }
 }
 ```
+
+Runnable file: [document_toml_class.mika](../examples/native/document_toml_class.mika).

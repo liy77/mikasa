@@ -1,0 +1,34 @@
+// Local TLS server: 127.0.0.1:8443, DNS identity localhost.
+// ca.der is the trusted CA in the working directory.
+import { File } from @io
+import { TlsConfig, TlsStream } from @tls
+import { Buffer } from @buffer
+
+func main() {
+    file = File::openRead("ca.der")
+    if !file.valid() { println(file.status()) return }
+    ca = Buffer::alloc(65536)
+    mut total = 0
+    mut count = 1
+    while count > 0 && total < ca.length() {
+        count = file.readIntoAt(ca,total,ca.length()-total)
+        if count > 0 { total += count }
+    }
+    file.close()
+    if total <= 0 || count < 0 { println(count); ca.free(); return }
+    ca.truncate(total)
+    config = TlsConfig::privateClient()
+    if !config.valid() { println(config.status()); ca.free(); return }
+    added = config.addRoot(ca)
+    ca.free()
+    if added != 0 { println(added); config.close(); return }
+
+    stream = config.connect("127.0.0.1:8443","localhost",5000)
+    config.close()
+    println(stream.valid())
+    if stream.valid() {
+        println(stream.version())
+        stream.shutdown()
+        stream.close()
+    } else { println(stream.status()) }
+}

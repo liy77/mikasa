@@ -59,45 +59,45 @@ O método deve ser token HTTP válido, de 1 a 32 bytes. URLs devem ser HTTP(S) c
 
 `http_headers` e `http_final_url` só copiam quando a saída completa cabe e podem ser relidos. Limites: 64 cabeçalhos de requisição, 64 KiB de cabeçalhos serializados, nomes de até 256 bytes, valores de até 8 KiB. `http_set_body` substitui o corpo por cópia dos bytes do banco, até 1 MiB.
 
-## Exemplo: requisição GET local
+## Exemplo: GET local com HttpRequest e HttpResponse
 
-Inicie um servidor HTTP local em `127.0.0.1:8080` que devolva texto em `/`. O exemplo define Accept pelo descritor de valor, configura timeout de 5 segundos, imprime status HTTP e tamanho integral do corpo e lê bytes em blocos. Fecha os dois recursos. Para resposta 200 com corpo `hello` sem quebra de linha, imprime 200, 5 e depois os bytes 104, 101, 108, 108, 111.
+Inicie um servidor HTTP local em `127.0.0.1:8080` que responda `hello` em `/`. Configure cabeçalhos e prazo em `HttpRequest`. Leia a resposta em `Buffer`, copie apenas os bytes usados com `slice` e feche a resposta.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { http_request, http_append_header, http_set_timeout, http_send, http_status, http_body_len, http_body_read, http_close } from @http
+// Local HTTP server: 127.0.0.1:8080 returns "hello" at /.
+import { HttpRequest, HttpResponse } from @http
+import { Buffer } from @buffer
 
 func main() {
-    method_len = buffer_write_text(0,"GET")
-    url_len = buffer_write_text(64,"http://127.0.0.1:8080/")
-    request = http_request(0,method_len,64,url_len)
-    if request <= 0 { println(request); return }
-    name_len = buffer_write_text(256,"Accept")
-    value_len = buffer_write_text(512,"text/plain")
-    buffer_write_i64(768,512)
-    buffer_write_i64(776,value_len)
-    if http_append_header(request,256,name_len,768) != 0 || http_set_timeout(request,5000) != 0 {
-        http_close(request)
+    request = HttpRequest::get("http://127.0.0.1:8080/")
+    if !request.valid() { println(request.status()) return }
+    if request.header("Accept","text/plain") != 0 || request.timeout(5000) != 0 {
+        request.close()
         return
     }
-    response = http_send(request)
-    if response > 0 {
-        println(http_status(response))
-        println(http_body_len(response))
-        mut count = http_body_read(response,4096,4096)
-        while count > 0 {
-            for i in 0..count { println(buffer_get(4096 + i)) }
-            count = http_body_read(response,4096,4096)
-        }
-        if count < 0 { println(count) }
-        http_close(response)
-    } else { println(response) }
-    http_close(request)
+    response = request.send()
+    request.close()
+    if !response.valid() { println(response.status()) return }
+    println(response.status())
+    println(response.bodyLength())
+    chunk = Buffer::alloc(4096)
+    mut count = response.readInto(chunk)
+    while count > 0 {
+        piece = chunk.slice(0,count)
+        println(piece.toString())
+        piece.free()
+        count = response.readInto(chunk)
+    }
+    if count < 0 { println(count) }
+    chunk.free()
+    response.close()
     return
 }
 ```
 
-Para HTTPS e POST binário, use a [fixture HTTPS local](../../examples/native/service_https_loopback.mika), que espera um servidor HTTPS de eco local retornando 201, um arquivo `peer.addr` com sua URL e um arquivo `ca.der` confiável no diretório de execução. Confere três bytes binários da resposta, CA explicitamente confiável e fechamento dos handles. As [credenciais TLS exclusivas para testes](../../crates/astra-vm/src/native_services/test_tls/) são fixtures públicas determinísticas, nunca credenciais de produção. Veja [TLS](native_services_tls.md) para certificados e streams criptografados.
+Arquivo executável: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Para corpo `hello` sem nova linha, imprime `200`, `5`, `hello`.
+
+Use também [fixture de classes HTTP/TLS/QUIC](../../examples/native/network_classes_loopback.mika) com o peer de teste fornecido pelo harness. O [fixture HTTPS de ABI](../../examples/native/service_https_loopback.mika) permanece para regressão de baixo nível.
 
 ## HTTPS, redirecionamentos e prazos
 

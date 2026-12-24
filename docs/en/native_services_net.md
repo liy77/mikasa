@@ -199,7 +199,7 @@ The separate [TCP](native_services_tcp.md) and [UDP](native_services_udp.md) gui
 - `func int socket_read_timeout(handle: int)`
 - `func int socket_write_timeout(handle: int)`
 
-## High-level API
+## Managed procedural helpers (compatibility)
 
 These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
 

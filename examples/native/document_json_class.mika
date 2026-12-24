@@ -1,0 +1,17 @@
+import { Document } from @json
+import { Buffer } from @buffer
+
+func main() {
+    doc = Document::parseJSON("{\"count\":42}")
+    if doc.valid() {
+        number = doc.get("/count")
+        if number.valid() {
+            data = Buffer::alloc(8)
+            println(number.kind())
+            if number.intInto(data) == 8 { println(data.readInt64LE(0)) }
+            data.free()
+            number.close()
+        }
+        doc.close()
+    }
+}

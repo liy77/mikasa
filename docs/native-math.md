@@ -4,22 +4,32 @@
 
 Import named functions from the reserved `@math` library. This is Astra-native numerical computation, not Rust transpilation. Scalar f64/f32 functions use the common runtime's host math facilities; bulk kernels execute a whole vector or matrix per gateway call. The f32 lane stores actual binary32 words, accumulates in f64, and rounds the returned result or stored elements to f32. The existing JIT scalar ABI widens f32 values internally; these math boundary conversions explicitly round to binary32.
 
-## Example
+## Example: vectors and matrices without bank offsets
+
+Use the native vector/matrix classes rather than manually selecting storage offsets. They own typed managed Buffer storage and expose scalar indices and dimensions.
 
 ```mika
-import { math_write, math_dot, math_norm, math_sqrt } from @math
+import { VectorF64, MatrixF64 } from @math
 
 func main() {
-    math_write(0,3.0)
-    math_write(8,4.0)
-    println(math_dot(0,2,0) == 25.0)
-    println(math_norm(0,2) == math_sqrt(25.0))
+    vector = VectorF64::alloc(2)
+    vector.set(0,3.0)
+    vector.set(1,4.0)
+    println(vector.dot(vector) == 25.0)
+    println(vector.norm() == 5.0)
+
+    matrix = MatrixF64::alloc(2,2)
+    matrix.set(0,0,1.0)
+    matrix.set(1,1,2.0)
+    result = matrix.multiplyVector(vector)
+    println(result.get(0) == 3.0 && result.get(1) == 8.0)
+    result.free()
+    matrix.free()
+    vector.free()
 }
 ```
 
-Both lines are true. The larger [native math example](../examples/native/math.mika) covers scalar, signed zero, statistics, matrices, FFT, and binary32.
-
-Execute with `astra run FILE.mika`, `astra run --owned FILE.mika`, `astra jit FILE.mika` (Cranelift feature) or `astra native-services FILE.mika` (real PE/ELF guest with native broker). Bulk calls use the [shared 1 MiB byte bank](native_services_buffer.md). Service-dependent AOT uses the broker, not a freestanding executable; no interpreter fallback is used. The general service gateway is host-effectful and unavailable in Pure/guarded execution. Constants, bit conversions and plain arithmetic have no gateway effect by themselves.
+Runnable file: [math_vector_example.mika](../examples/native/math_vector_example.mika). Three checks print `true`.
 
 ## Scalar functions
 

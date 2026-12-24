@@ -60,7 +60,7 @@ Saída esperada: 1, 1, Hello from Mikasa! Veja o [exemplo integrado de múltiplo
 
 As fábricas retornam uma instância inválida quando o formato, caminho, nível ou capacidade provocam um status de erro ZIP; consulte status() antes de acessá-la. Falhas de alocação do pool limitado de Buffer continuam sendo diagnósticos de execução. Cada instância válida possui exatamente uma alocação. fromBuffer/open **criam uma cópia**, portanto liberar um arquivo nunca libera o Buffer do chamador. Copiar um valor ZipArchive cria um alias de sua própria alocação (não um segundo arquivo); liberar um alias invalida todos, e métodos seguintes retornam -4. Para criar outra instância independente, copie os bytes do ZIP para um Buffer de tamanho length(), abra esse Buffer e libere o temporário se desejar. Não há finalizador automático: chame free uma vez por arquivo independente vivo. Buffers de entrada/saída passados aos métodos pertencem ao chamador; trunque a saída após sucesso quando necessário. As APIs procedurais originais abaixo permanecem inalteradas, inclusive criação de vários membros.
 
-## Tutorial com Buffer gerenciado (recomendado)
+## Funções Buffer gerenciadas (compatibilidade procedural)
 
 Para um único arquivo ou membro de texto, use a interface Buffer em vez de construir offsets e descritores. Aloque capacidade para o ZIP e chame `zip_create_single` com bytes ou `zip_create_text` com uma string. Confira o retorno antes de truncar o ZIP para o tamanho real; todas as operações seguintes usam Buffer.length().
 
@@ -106,38 +106,39 @@ Saída esperada: 1, 1, Hello from Mikasa! Para membros binários, use Buffer.get
 
 Use os auxiliares de tamanho/comprimento do nome para evitar decodificar palavras de metadados manualmente. As seis palavras de `zip_entry_info_into` seguem o formato de informações do membro abaixo, acessível via Buffer.readInt64LE. Todos os limites do ZIP, validação de caminhos e status negativos são idênticos à API de baixo nível. Para vários membros, use a tabela de criação de baixo nível descrita abaixo. Veja o [exemplo integrado de compressão e ZIP gerenciados](../../examples/native/easy_compression_zip.mika).
 
-## Tutorial: criar e extrair ZIP em memória
+## Tutorial: criar e extrair ZIP com ZipArchive
 
-O programa a seguir cria um membro comprimido, valida o arquivo e extrai o original em região separada. O formato é interoperável com leitores ZIP convencionais.
+Crie e verifique um membro em memória. `ZipArchive` possui os bytes gerenciados do arquivo. Aloque Buffer para extração com `archive.size` e corte ao tamanho retornado em sucesso.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { zip_create, zip_count, zip_verify, zip_extract } from @zip
+import { Buffer } from @buffer
+import { ZipArchive } from @zip
 
 func main() {
-    name_len = buffer_write_text(0,"hello.txt")
-    data_len = buffer_write_text(64,"Hello from Mikasa! Hello from Mikasa!")
-    buffer_write_i64(128,0)
-    buffer_write_i64(136,name_len)
-    buffer_write_i64(144,64)
-    buffer_write_i64(152,data_len)
-    buffer_write_i64(160,128)
-    buffer_write_i64(168,1)
-    buffer_write_i64(176,12)
-    size = zip_create(160,256,1024)
-    println(size > 0)
-    if size > 0 {
-        println(zip_count(256,size) == 1)
-        println(zip_verify(256,size) == 1)
-        buffer_write_i64(1400,1500)
-        buffer_write_i64(1408,128)
-        println(zip_extract(256,size,0,1400) == data_len)
-        println(buffer_get(1500) == 72)
+    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    println(archive.valid())
+    if archive.valid() {
+        println(archive.count() == 1)
+        println(archive.verify() == 1)
+        length = archive.size(0)
+        if length >= 0 {
+            contents = Buffer::alloc(length)
+            written = archive.extract(0,contents)
+            println(written == length)
+            if written >= 0 {
+                contents.truncate(written)
+                println(contents.toString() == "Hello from Mikasa!")
+            }
+            contents.free()
+        }
+        archive.free()
     }
 }
 ```
 
-Saída esperada: cinco linhas true. O [exemplo binário completo](../../examples/native/compression_zip.mika) também lista nomes e metadados, manipula dois arquivos e verifica um destino pequeno demais. A saída ZIP é binária; use o tamanho exato retornado. Para salvá-la, primeiro grave um nome de arquivo seguro com `buffer_write_text`, abra um arquivo novo exclusivo com `file_open(path_offset,path_length,50)` de `@io` (escrita + criação + exclusivo), grave somente os bytes do ZIP via `file_write_all(handle,archive_offset,archive_length)` e feche com `io_close(handle)`. Confira cada retorno. Para ler um arquivo local existente, use a API de I/O nativo para colocar seus bytes no banco e passe ao ZIP o offset e o comprimento real.
+Arquivo executável: [zip_buffer_roundtrip.mika](../../examples/native/zip_buffer_roundtrip.mika). Cinco verificações imprimem `true`.
+
+Para salvar o ZIP, utilize `archive.length()`, `archive.copyInto(buffer)` e `File::openExclusive`/ `file.writeFrom(buffer)` em [I/O](native_services_io.md). Para abrir bytes já lidos use `ZipArchive::fromBuffer`. O [fixture ABI](../../examples/native/compression_zip.mika) continua disponível, e [fixture de classes](../../examples/native/compression_archive_classes.mika) testa codecs e arquivos independentes.
 
 ## Formato dos descritores
 

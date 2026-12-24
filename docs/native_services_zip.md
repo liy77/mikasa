@@ -60,7 +60,7 @@ Expected: 1, 1, Hello from Mikasa! See the [multi-archive and codec class fixtur
 
 Factories return an invalid instance on ZIP format, path, level or capacity status failure; consult status() before accessing it. Allocation failures in the bounded Buffer pool remain runtime diagnostics. Each valid instance owns exactly one allocation. fromBuffer/open **clone**, so freeing an archive never frees the caller's Buffer. Copying a ZipArchive value aliases its own allocation (not a second archive); freeing one alias invalidates all aliases, and subsequent methods return -4. To make another independent instance, copy archive bytes into a Buffer of length(), then open that Buffer and free the temporary as desired. No automatic finalizer: call free once per independent live archive. Input and output buffers passed to methods remain caller-owned; truncate output after a successful write when needed. The original procedural APIs below remain unchanged, including multi-member creation.
 
-## Managed Buffer tutorial (recommended)
+## Managed Buffer functions (procedural compatibility)
 
 For a single file or text member, use the Buffer façade rather than constructing offsets and descriptors. Allocate archive capacity, then call `zip_create_single` with binary data or `zip_create_text` with a string. Check the result before truncating the archive to its actual length; all subsequent operations use Buffer.length().
 
@@ -106,38 +106,39 @@ Expected: 1, 1, Hello from Mikasa! To extract binary members, use Buffer.get or 
 
 Use the size/name-length helpers to avoid decoding metadata words manually. The six words in `zip_entry_info_into` use the entry-information layout below, accessible through Buffer.readInt64LE. All archive limits, path validation and error codes are identical to the low-level API. For multiple members, use the low-level create table described below. See [managed compression and ZIP integration example](../examples/native/easy_compression_zip.mika).
 
-## Tutorial: create and extract a ZIP in memory
+## Tutorial: create and extract a ZIP with ZipArchive
 
-The following program creates one compressed member, validates the archive and extracts the original into a separate region. The archive format is interoperable with ordinary ZIP readers.
+Create and verify a member in memory. `ZipArchive` owns its managed archive bytes. Allocate the extraction Buffer from `archive.size`, then truncate it to the successful result.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { zip_create, zip_count, zip_verify, zip_extract } from @zip
+import { Buffer } from @buffer
+import { ZipArchive } from @zip
 
 func main() {
-    name_len = buffer_write_text(0,"hello.txt")
-    data_len = buffer_write_text(64,"Hello from Mikasa! Hello from Mikasa!")
-    buffer_write_i64(128,0)
-    buffer_write_i64(136,name_len)
-    buffer_write_i64(144,64)
-    buffer_write_i64(152,data_len)
-    buffer_write_i64(160,128)
-    buffer_write_i64(168,1)
-    buffer_write_i64(176,12)
-    size = zip_create(160,256,1024)
-    println(size > 0)
-    if size > 0 {
-        println(zip_count(256,size) == 1)
-        println(zip_verify(256,size) == 1)
-        buffer_write_i64(1400,1500)
-        buffer_write_i64(1408,128)
-        println(zip_extract(256,size,0,1400) == data_len)
-        println(buffer_get(1500) == 72)
+    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    println(archive.valid())
+    if archive.valid() {
+        println(archive.count() == 1)
+        println(archive.verify() == 1)
+        length = archive.size(0)
+        if length >= 0 {
+            contents = Buffer::alloc(length)
+            written = archive.extract(0,contents)
+            println(written == length)
+            if written >= 0 {
+                contents.truncate(written)
+                println(contents.toString() == "Hello from Mikasa!")
+            }
+            contents.free()
+        }
+        archive.free()
     }
 }
 ```
 
-Expected: five true lines. The [complete binary example](../examples/native/compression_zip.mika) also lists names and metadata, handles two files and checks an insufficient destination buffer. ZIP output is binary; use the returned exact archive size. To save it, first write a safe destination filename with `buffer_write_text`, open an exclusive new file with `file_open(path_offset,path_length,50)` from `@io` (write + create + exclusive), write only the archive bytes via `file_write_all(handle,archive_offset,archive_length)` and close it with `io_close(handle)`. Check every return value. To open an existing local archive read its bytes with the native I/O API before passing the bank offset and actual byte length to ZIP.
+Runnable file: [zip_buffer_roundtrip.mika](../examples/native/zip_buffer_roundtrip.mika). Five checks print `true`.
+
+To save the ZIP, use `archive.length()`, `archive.copyInto(buffer)` and `File::openExclusive`/ `file.writeFrom(buffer)` in [I/O](native_services_io.md). To open already-read bytes use `ZipArchive::fromBuffer`. The [raw ABI fixture](../examples/native/compression_zip.mika) remains, while [class fixture](../examples/native/compression_archive_classes.mika) checks independent codecs and archives.
 
 ## Descriptor formats
 

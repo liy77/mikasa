@@ -6,22 +6,28 @@ JSON uses serde_json. Objects, arrays, null, strings, booleans and finite number
 
 [Shared API, complete signatures and limits](native-formats.md).
 
-## Example
+## Example with managed classes
+
+Use the managed Document snapshot and Buffer for exact integers. Expected output: kind 2 (integer) and 42.
 
 ```mika
-import { json_doc_parse_text, doc_query_text, doc_kind, doc_int, doc_close } from @json
-import { buffer_read_i64 } from @buffer
+import { Document } from @json
+import { Buffer } from @buffer
 
 func main() {
-    doc = json_doc_parse_text(0,"{\"count\":42}")
-    if doc > 0 {
-        n = doc_query_text(doc,1024,"/count")
-        if n > 0 {
-            println(doc_kind(n))
-            if doc_int(n,2048,8) == 8 { println(buffer_read_i64(2048)) }
-            doc_close(n)
+    doc = Document::parseJSON("{\"count\":42}")
+    if doc.valid() {
+        number = doc.get("/count")
+        if number.valid() {
+            data = Buffer::alloc(8)
+            println(number.kind())
+            if number.intInto(data) == 8 { println(data.readInt64LE(0)) }
+            data.free()
+            number.close()
         }
-        doc_close(doc)
+        doc.close()
     }
 }
 ```
+
+Runnable file: [document_json_class.mika](../examples/native/document_json_class.mika).

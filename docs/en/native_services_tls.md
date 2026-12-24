@@ -61,53 +61,48 @@ Use `tls_client_config(1)` for bundled Mozilla/WebPKI trust anchors or `tls_clie
 
 `tls_set_alpn`: concatenate one-byte nonzero lengths followed by protocol bytes, unique nonempty protocols, at most 4 KiB; zero total length clears the list. `tls_alpn` returns raw negotiated bytes, no prefix. DER certificates and PKCS#1/PKCS#8/SEC1 private keys are ≤64 KiB each. `tls_server_chain_config` accepts up to 16 leaf-first DER certificates, each prefixed by a 4-byte unsigned little-endian length; include intermediates. Clear private-key input when done; the byte bank is not a secret vault.
 
-## Local client example
+## Local client example with TlsConfig and File
 
-Run against a TLS server listening on `127.0.0.1:8443` with certificate valid for `localhost`; put its trusted CA DER in `ca.der` in the working directory. The [test-only fixtures](../../crates/astra-vm/src/native_services/test_tls/) provide a deterministic public CA, leaf and key for local testing, never production. On success this prints `true` and 771 (TLS 1.2) or 772 (TLS 1.3), then closes resources.
+Run against a TLS server on `127.0.0.1:8443` whose certificate is valid for `localhost`; put the trusted CA DER in `ca.der` in the working directory. Open the file using `File::openRead`, read into a managed Buffer and use a verified `TlsConfig::privateClient` before connecting. Never install the deterministic test CA system-wide.
 
 ```mika
-import { buffer_write_text, buffer_write_i64 } from @buffer
-import { file_open, file_read, io_close } from @io
-import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from @tls
-
-func int load_ca() {
-    n = buffer_write_text(0,"ca.der")
-    file = file_open(0,n,1)
-    if file <= 0 { return file }
-    mut total = 0
-    while total < 65536 {
-        count = file_read(file,4096 + total,65536 - total)
-        if count < 0 { io_close(file); return count }
-        if count == 0 { break }
-        total += count
-    }
-    io_close(file)
-    return total
-}
+// Local TLS server: 127.0.0.1:8443, DNS identity localhost.
+// ca.der is the trusted CA in the working directory.
+import { File } from @io
+import { TlsConfig, TlsStream } from @tls
+import { Buffer } from @buffer
 
 func main() {
-    ca_len = load_ca()
-    if ca_len <= 0 { println(ca_len); return }
-    config = tls_client_config(0)
-    if config <= 0 { println(config); return }
-    added = tls_add_root(config,4096,ca_len)
-    if added != 0 { println(added); tls_close(config); return }
-    addr_len = buffer_write_text(0,"127.0.0.1:8443")
-    name_len = buffer_write_text(256,"localhost")
-    buffer_write_i64(512,256)
-    buffer_write_i64(520,name_len)
-    buffer_write_i64(528,5000)
-    stream = tls_connect(config,0,addr_len,512)
-    println(stream > 0)
-    if stream > 0 {
-        println(tls_version(stream))
-        tls_shutdown(stream)
-        tls_close(stream)
-    } else { println(stream) }
-    tls_close(config)
-    return
+    file = File::openRead("ca.der")
+    if !file.valid() { println(file.status()) return }
+    ca = Buffer::alloc(65536)
+    mut total = 0
+    mut count = 1
+    while count > 0 && total < ca.length() {
+        count = file.readIntoAt(ca,total,ca.length()-total)
+        if count > 0 { total += count }
+    }
+    file.close()
+    if total <= 0 || count < 0 { println(count); ca.free(); return }
+    ca.truncate(total)
+    config = TlsConfig::privateClient()
+    if !config.valid() { println(config.status()); ca.free(); return }
+    added = config.addRoot(ca)
+    ca.free()
+    if added != 0 { println(added); config.close(); return }
+
+    stream = config.connect("127.0.0.1:8443","localhost",5000)
+    config.close()
+    println(stream.valid())
+    if stream.valid() {
+        println(stream.version())
+        stream.shutdown()
+        stream.close()
+    } else { println(stream.status()) }
 }
 ```
+
+Runnable file: [tls_buffer_client.mika](../../examples/native/tls_buffer_client.mika). Prints `true` and 771 (TLS 1.2) or 772 (TLS 1.3) on success, then closes the stream.
 
 ## Reading, writing, timeouts
 

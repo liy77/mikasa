@@ -1,0 +1,33 @@
+// Trusted local MQTT broker only: 127.0.0.1:18883.
+import { MqttClient, MqttReceived } from @mqtt
+import { Buffer } from @buffer
+
+func main() {
+    subscriber = MqttClient::connect("127.0.0.1",18883,"mikasa-buffer-sub",false,5000)
+    publisher = MqttClient::connect("127.0.0.1",18883,"mikasa-buffer-pub",false,5000)
+    if !subscriber.connected() || !publisher.connected() {
+        println(subscriber.status())
+        println(publisher.status())
+        if subscriber.valid() { subscriber.close() }
+        if publisher.valid() { publisher.close() }
+        return
+    }
+    println(subscriber.subscribe("mikasa/buffer/demo",1) == 1)
+
+    // Text and arbitrary bytes use the same managed Buffer API.
+    data = Buffer::fromBytes([0,255,65])
+    println(publisher.publishBuffer("mikasa/buffer/demo",data,1,false) == 1)
+    packet = Buffer::alloc(256)
+    received = subscriber.receiveInto(packet,5000)
+    if received.status > 0 {
+        payload = packet.slice(received.status - received.payload_len,received.status)
+        println(payload.length() == 3 && payload.get(0) == 0 && payload.get(1) == 255 && payload.get(2) == 65)
+        payload.free()
+    } else { println(received.status) }
+    packet.free()
+    data.free()
+
+    println(subscriber.unsubscribe("mikasa/buffer/demo") == 1)
+    println(subscriber.disconnect() == 1 && publisher.disconnect() == 1)
+    println(subscriber.close() == 1 && publisher.close() == 1)
+}

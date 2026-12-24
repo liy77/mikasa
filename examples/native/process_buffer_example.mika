@@ -1,0 +1,27 @@
+import { Process } from @io
+import { System } from @system
+import { Buffer } from @buffer
+
+func main() {
+    executable = System::executablePath()
+    n = executable.byte_len()
+    manifest = Buffer::alloc(n+10)
+    manifest.write(executable,0)
+    manifest.set(n,0)
+    manifest.write("--version",n+1)
+    input = Buffer::from("finite input")
+    process = Process::runBufferWithInput(manifest,input,5000)
+    manifest.free()
+    input.free()
+    if !process.valid() { println(process.status()) return }
+    println(process.status())
+    output = Buffer::alloc(4096)
+    copied = process.stdout(output,0)
+    if copied > 0 {
+        output.truncate(copied)
+        println(output.toString())
+    }
+    output.free()
+    process.close()
+    return
+}

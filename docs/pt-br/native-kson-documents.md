@@ -6,21 +6,27 @@ KSON usa o toolkit lson-src fixado no repositório (não um analisador alternati
 
 [API compartilhada, assinaturas completas e limites](native-formats.md).
 
-## Exemplo
+## Exemplo com classes gerenciadas
+
+Valores binários KSON são copiados para Buffer sem conversão UTF-8. Saída esperada: 255.
 
 ```mika
-import { kson_doc_parse_text, doc_query_text, doc_scalar, doc_close } from @kson
-import { buffer_get } from @buffer
+import { Document } from @kson
+import { Buffer } from @buffer
 
 func main() {
-    doc = kson_doc_parse_text(0,"blob = b\"00ff\"\n")
-    if doc > 0 {
-        blob = doc_query_text(doc,1024,"/blob")
-        if blob > 0 {
-            if doc_scalar(blob,2048,2) == 2 { println(buffer_get(2049)) }
-            doc_close(blob)
+    doc = Document::parseKSON("blob = b\"00ff\"\n")
+    if doc.valid() {
+        blob = doc.get("/blob")
+        if blob.valid() {
+            data = Buffer::alloc(2)
+            if blob.text(data) == 2 { println(data.get(1)) }
+            data.free()
+            blob.close()
         }
-        doc_close(doc)
+        doc.close()
     }
 }
 ```
+
+Arquivo executável: [document_kson_class.mika](../../examples/native/document_kson_class.mika).

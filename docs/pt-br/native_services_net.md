@@ -152,7 +152,7 @@ As bibliotecas [TCP](native_services_tcp.md) e [UDP](native_services_udp.md) tam
 - `func int socket_read_timeout(handle: int)`
 - `func int socket_write_timeout(handle: int)`
 
-## API de alto nível
+## Helpers procedurais com Buffer (compatibilidade)
 
 Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
 

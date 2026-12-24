@@ -60,35 +60,40 @@ Different constructors and send calls allocate independent resources.
 Internal read-only operation 663 distinguishes request (1), response (2) and
 stale (-2). It performs no I/O or state mutation.
 
-## Example: local HTTP GET
+## Example: local HTTP GET with managed Buffer
 
-Run against a real local HTTP text endpoint at port 8080. This example prints
-valid UTF-8 only; for binary bodies use Buffer.get()/toBytes().
+Start a local server at `127.0.0.1:8080` responding with `hello`. Use class methods for headers, deadline, response and buffered body.
 
 ```mika
+// Local HTTP server: 127.0.0.1:8080 returns "hello" at /.
 import { HttpRequest, HttpResponse } from @http
 import { Buffer } from @buffer
 
 func main() {
-    req = HttpRequest::get("http://127.0.0.1:8080/")
-    if req.valid() {
-        req.header("Accept","text/plain")
-        req.timeout(5000)
-        response = req.send()
-        req.close()
-        if response.valid() {
-            println(response.status())
-            data = Buffer::alloc(4096)
-            mut count = response.readInto(data)
-            while count > 0 {
-                piece = data.slice(0,count)
-                println(piece.toString())
-                piece.free()
-                count = response.readInto(data)
-            }
-            data.free()
-            response.close()
-        } else { println(response.status()) }
-    } else { println(req.status()) }
+    request = HttpRequest::get("http://127.0.0.1:8080/")
+    if !request.valid() { println(request.status()) return }
+    if request.header("Accept","text/plain") != 0 || request.timeout(5000) != 0 {
+        request.close()
+        return
+    }
+    response = request.send()
+    request.close()
+    if !response.valid() { println(response.status()) return }
+    println(response.status())
+    println(response.bodyLength())
+    chunk = Buffer::alloc(4096)
+    mut count = response.readInto(chunk)
+    while count > 0 {
+        piece = chunk.slice(0,count)
+        println(piece.toString())
+        piece.free()
+        count = response.readInto(chunk)
+    }
+    if count < 0 { println(count) }
+    chunk.free()
+    response.close()
+    return
 }
 ```
+
+Runnable file: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Prints `200`, `5`, `hello`.

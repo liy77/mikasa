@@ -61,53 +61,48 @@ Use `tls_client_config(1)` para raízes Mozilla/WebPKI incluídas ou `tls_client
 
 `tls_set_alpn`: concatene comprimentos de um byte não nulos seguidos dos bytes do protocolo, protocolos distintos e não vazios, até 4 KiB; comprimento total zero limpa a lista. `tls_alpn` devolve bytes negociados sem prefixo. Certificados DER e chaves privadas PKCS#1/PKCS#8/SEC1 em DER têm até 64 KiB cada. `tls_server_chain_config` recebe até 16 certificados DER começando pelo final (leaf), cada um precedido por comprimento sem sinal de 4 bytes em little-endian; inclua intermediários. Limpe os bytes da chave privada após usar; o banco não é um cofre de segredos.
 
-## Exemplo: cliente local
+## Exemplo: cliente local com TlsConfig e File
 
-Execute com servidor TLS ouvindo em `127.0.0.1:8443` cujo certificado seja válido para `localhost`; coloque sua CA DER confiável em `ca.der` no diretório de execução. As [fixtures exclusivas para testes](../../crates/astra-vm/src/native_services/test_tls/) fornecem CA, certificado final e chave públicos e determinísticos para testes locais, nunca produção. Em caso de sucesso imprime `true` e 771 (TLS 1.2) ou 772 (TLS 1.3) e fecha os recursos.
+Execute contra um servidor TLS em `127.0.0.1:8443` cujo certificado seja válido para `localhost`; coloque a CA DER confiável em `ca.der` no diretório de trabalho. Abra com `File::openRead`, leia em Buffer gerenciado e use `TlsConfig::privateClient` com validação antes de conectar. Não instale a CA de teste determinística globalmente.
 
 ```mika
-import { buffer_write_text, buffer_write_i64 } from @buffer
-import { file_open, file_read, io_close } from @io
-import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from @tls
-
-func int load_ca() {
-    n = buffer_write_text(0,"ca.der")
-    file = file_open(0,n,1)
-    if file <= 0 { return file }
-    mut total = 0
-    while total < 65536 {
-        count = file_read(file,4096 + total,65536 - total)
-        if count < 0 { io_close(file); return count }
-        if count == 0 { break }
-        total += count
-    }
-    io_close(file)
-    return total
-}
+// Local TLS server: 127.0.0.1:8443, DNS identity localhost.
+// ca.der is the trusted CA in the working directory.
+import { File } from @io
+import { TlsConfig, TlsStream } from @tls
+import { Buffer } from @buffer
 
 func main() {
-    ca_len = load_ca()
-    if ca_len <= 0 { println(ca_len); return }
-    config = tls_client_config(0)
-    if config <= 0 { println(config); return }
-    added = tls_add_root(config,4096,ca_len)
-    if added != 0 { println(added); tls_close(config); return }
-    addr_len = buffer_write_text(0,"127.0.0.1:8443")
-    name_len = buffer_write_text(256,"localhost")
-    buffer_write_i64(512,256)
-    buffer_write_i64(520,name_len)
-    buffer_write_i64(528,5000)
-    stream = tls_connect(config,0,addr_len,512)
-    println(stream > 0)
-    if stream > 0 {
-        println(tls_version(stream))
-        tls_shutdown(stream)
-        tls_close(stream)
-    } else { println(stream) }
-    tls_close(config)
-    return
+    file = File::openRead("ca.der")
+    if !file.valid() { println(file.status()) return }
+    ca = Buffer::alloc(65536)
+    mut total = 0
+    mut count = 1
+    while count > 0 && total < ca.length() {
+        count = file.readIntoAt(ca,total,ca.length()-total)
+        if count > 0 { total += count }
+    }
+    file.close()
+    if total <= 0 || count < 0 { println(count); ca.free(); return }
+    ca.truncate(total)
+    config = TlsConfig::privateClient()
+    if !config.valid() { println(config.status()); ca.free(); return }
+    added = config.addRoot(ca)
+    ca.free()
+    if added != 0 { println(added); config.close(); return }
+
+    stream = config.connect("127.0.0.1:8443","localhost",5000)
+    config.close()
+    println(stream.valid())
+    if stream.valid() {
+        println(stream.version())
+        stream.shutdown()
+        stream.close()
+    } else { println(stream.status()) }
 }
 ```
+
+Arquivo executável: [tls_buffer_client.mika](../../examples/native/tls_buffer_client.mika). Imprime `true` e 771 (TLS 1.2) ou 772 (TLS 1.3) em sucesso, depois fecha o stream.
 
 ## Leitura, escrita e timeouts
 

@@ -1,0 +1,30 @@
+import { UdpSocket } from @udp
+import { Buffer } from @buffer
+
+func main() {
+    sender = UdpSocket::bind("127.0.0.1:0")
+    receiver = UdpSocket::bind("127.0.0.1:0")
+    if !sender.valid() || !receiver.valid() {
+        if sender.valid() { sender.close() }
+        if receiver.valid() { receiver.close() }
+        println(false)
+        return
+    }
+    receiver.readTimeout(1000)
+    payload = Buffer::fromBytes([0,255,128])
+    data = Buffer::alloc(32)
+    source = Buffer::alloc(128)
+    sent = sender.sendTo(payload,receiver.address())
+    received = receiver.receiveFrom(data,source)
+    println(sent == 3 && received == 3 && source.toString() == sender.address())
+    if received >= 0 {
+        data.truncate(received)
+        println(data.get(0) == 0 && data.get(1) == 255 && data.get(2) == 128)
+    }
+    payload.free()
+    data.free()
+    source.free()
+    sender.close()
+    receiver.close()
+    return
+}

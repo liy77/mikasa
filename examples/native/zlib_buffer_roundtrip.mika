@@ -1,0 +1,23 @@
+import { Buffer } from @buffer
+import { Zlib } from @zlib_fast
+
+func main() {
+    codec = Zlib::withLevel(9)
+    input = Buffer::from("Mikasa Mikasa Mikasa Mikasa")
+    packed = Buffer::alloc(128)
+    n = codec.compressInto(input,packed)
+    println(n > 0)
+    if n > 0 {
+        packed.truncate(n)
+        decoded = Buffer::alloc(input.length())
+        size = codec.decompressInto(packed,decoded)
+        println(size == input.length())
+        if size >= 0 {
+            decoded.truncate(size)
+            println(decoded.toString() == input.toString())
+        }
+        decoded.free()
+    }
+    packed.free()
+    input.free()
+}

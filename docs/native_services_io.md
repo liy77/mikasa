@@ -75,37 +75,31 @@ names, each terminated by one NUL, without a header or extra terminator.
 Insufficient capacity returns -6 without a partial listing. Non-UTF-8 names
 return -10.
 
-### Example: binary file
+### Example: binary file with File and Buffer
 
-Run in a writable working directory. Exclusive creation preserves an existing
-file of the same name; only the newly created example file is removed.
+Run in a disposable, empty writable directory. `File::openExclusive` never overwrites an existing file; it writes and reads managed binary Buffers and removes only its own new file.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from @buffer
-import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from @io
+// Use an empty writable directory; never overwrite an existing file.
+import { File } from @io
+import { Buffer } from @buffer
 
 func main() {
-    n = buffer_write_text(0,"native-io-example.bin")
-    h = file_open(0,n,35)
-    if h <= 0 {
-        println(h)
-        return
-    }
-    buffer_set(128,0)
-    buffer_set(129,255)
-    println(file_write_all(h,128,2))
-    println(file_metadata(h,256,24))
-    println(buffer_read_i64(256 + 8))
-    println(file_seek(h,0,0))
-    count = file_read(h,128,2)
-    if count == 2 {
-        println(buffer_get(128))
-        println(buffer_get(129))
-    }
-    println(io_close(h))
-    println(file_unlink(0,n))
+    file = File::openExclusive("buffer-example.bin")
+    if !file.valid() { println(file.status()) return }
+    data = Buffer::fromBytes([0,255,65,66])
+    println(file.writeFrom(data) == data.length())
+    println(file.seek(0,0) == 0)
+    received = Buffer::alloc(data.length())
+    println(file.readInto(received) == 4 && received.get(1) == 255)
+    data.free()
+    received.free()
+    println(file.close() == 0)
+    println(File::remove("buffer-example.bin") == 0)
 }
 ```
+
+Runnable file: [file_buffer_roundtrip.mika](../examples/native/file_buffer_roundtrip.mika). Five checks print `true`.
 
 ## Environment overlay
 
@@ -115,25 +109,29 @@ that execution inherit the overlay. ASCII keys are normalized to uppercase on
 Windows. The limit is 1024 overrides, 64 KiB per key/value pair. Keys cannot be
 empty or contain an equals sign or NUL. Empty values differ from absent keys.
 
-### Example: environment and binary stdout
+### Example: environment and binary stdout with Buffer
+
+The managed functional environment helpers accept text keys and Buffer storage; stdout receives only the exact initialized data. The logical environment overlay is discarded at execution teardown.
 
 ```mika
-import { buffer_write_text } from @buffer
-import { env_set, env_get, env_unset, stdout_write, stdout_flush } from @io
+import { Buffer } from @buffer
+import { env_set_text, env_get_into, stdout_write_from, stdout_flush } from @io
 
 func main() {
-    key_len = buffer_write_text(0,"MIKASA_EXAMPLE")
-    val_len = buffer_write_text(128,"hello")
-    if env_set(0,key_len,128,val_len) == 0 {
-        n = env_get(0,key_len,256,64)
+    if env_set_text("MIKASA_EXAMPLE","hello") == 0 {
+        result = Buffer::alloc(64)
+        n = env_get_into("MIKASA_EXAMPLE",result)
         if n >= 0 {
-            stdout_write(256,n)
+            result.truncate(n)
+            stdout_write_from(result)
             stdout_flush()
         }
-        env_unset(0,key_len)
+        result.free()
     }
 }
 ```
+
+Runnable file: [env_buffer_example.mika](../examples/native/env_buffer_example.mika). Prints `hello`.
 
 ## Subprocesses and standard streams
 
@@ -169,39 +167,41 @@ call. Writes can partially succeed on an OS error. Explicit flush releases
 buffered output. Redirected files and pipes support binary bytes, but a real
 Windows console may require UTF-8. No new terminal is opened.
 
-### Example: explicit executable, argument, finite stdin and captured stdout
+### Example: Process and finite Buffer input
 
-The current executable is the Astra host when invoked through the commands
-above. This example requests its harmless version output; the finite input is
-supplied even if the chosen program does not consume it. No shell is used.
+Run the current trusted Astra host executable with explicitly supplied `--version` argument and finite stdin. The manifest is UTF-8 executable + NUL + argument, stored in a Buffer. No shell is used. `Process` exposes status and captured stdout.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_write_i64 } from @buffer
-import { current_exe } from @system
-import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from @io
+import { Process } from @io
+import { System } from @system
+import { Buffer } from @buffer
 
 func main() {
-    n = current_exe(0,4096)
-    if n <= 0 { return }
-    buffer_set(n,0)
-    arg_len = buffer_write_text(n + 1,"--version")
-    body_len = buffer_write_text(8192,"example input")
-    buffer_write_i64(9000,8192)
-    buffer_write_i64(9008,body_len)
-    h = process_run_with_input(0,n + 1 + arg_len,9000,3000)
-    if h > 0 {
-        println(process_status(h))
-        copied = process_stdout(h,0,16384,4096)
-        if copied > 0 {
-            stdout_write(16384,copied)
-            stdout_flush()
-        }
-        io_close(h)
-    } else {
-        println(h)
+    executable = System::executablePath()
+    n = executable.byte_len()
+    manifest = Buffer::alloc(n+10)
+    manifest.write(executable,0)
+    manifest.set(n,0)
+    manifest.write("--version",n+1)
+    input = Buffer::from("finite input")
+    process = Process::runBufferWithInput(manifest,input,5000)
+    manifest.free()
+    input.free()
+    if !process.valid() { println(process.status()) return }
+    println(process.status())
+    output = Buffer::alloc(4096)
+    copied = process.stdout(output,0)
+    if copied > 0 {
+        output.truncate(copied)
+        println(output.toString())
     }
+    output.free()
+    process.close()
+    return
 }
 ```
+
+Runnable file: [process_buffer_example.mika](../examples/native/process_buffer_example.mika). Prints exit status `0` and Astra version.
 
 ## Handles, errors and limits
 
@@ -230,7 +230,7 @@ these operations, and Pure functions cannot access the gateway. The local
 loopback composition example also tests file, environment and binary I/O
 across the supported execution modes.
 
-## High-level API
+## Managed procedural helpers (compatibility)
 
 These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
 

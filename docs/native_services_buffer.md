@@ -54,29 +54,35 @@ The managed pool is 512 KiB total and up to 4,096 live allocations. IDs are neve
 
 The private bank contains 1,048,576 bytes, numbered 0 through 1,048,575, and starts zeroed on each execution. A range is valid only if offset and length are nonnegative and their sum does not exceed 1,048,576; the one-past-end offset is allowed only for an empty range. A single byte needs an offset below the end. Signed integer overflow, out-of-range accesses, and values outside 0..255 are runtime errors (native executions trap); there is no negative return status for these failures. No arbitrary memory, OS descriptor or borrowed pointer is exposed.
 
-Use explicit nonoverlapping offsets for active records and reserve output capacity before calling another library. Writing an i64 at 16 occupies bytes 16..23. The value 72623859790382856 (0x0102030405060708) is stored as 08 07 06 05 04 03 02 01. Descriptors consist of these eight-byte words in the order specified by each service. Buffer storage is not typed or automatically allocated; the programmer chooses offsets and tracks lengths.
+Use explicit nonoverlapping offsets for active records and reserve output capacity before calling another library. Writing an i64 at 16 occupies bytes 16..23. The value 72623859790382856 (0x0102030405060708) is stored as 08 07 06 05 04 03 02 01. Descriptors consist of these eight-byte words in the order specified by each service. Raw bank storage is not typed or automatically allocated; the programmer chooses offsets and tracks lengths. Managed Buffer handles allocation separately.
 
-## Example
+## Example with managed classes
+
+Expected output: 255, 128, -9223372036854775808, 2, 195, 169. Each Buffer owns its own allocation. Copying via slice is independent; the raw regression `native_service_vmjit.rs` still covers direct byte-bank primitives.
 
 ```mika
-import { buffer_get, buffer_set, buffer_fill, buffer_copy, buffer_write_text, buffer_write_i64, buffer_read_i64 } from @buffer
+import { Buffer } from @buffer
 
 func main() {
-    buffer_fill(0,8,0)
-    buffer_set(0,255)
-    buffer_set(1,128)
-    buffer_copy(4,0,2)
-    println(buffer_get(4))
-    println(buffer_get(5))
-    buffer_write_i64(16,-9223372036854775807 - 1)
-    println(buffer_read_i64(16))
-    println(buffer_write_text(32,"é"))
-    println(buffer_get(32))
-    println(buffer_get(33))
+    bytes = Buffer::fromBytes([255,128])
+    copy = bytes.slice(0,bytes.length())
+    println(copy.get(0))
+    println(copy.get(1))
+    signed = Buffer::alloc(8)
+    signed.writeInt64LE(0,-9223372036854775807 - 1)
+    println(signed.readInt64LE(0))
+    encoded = Buffer::from("é")
+    println(encoded.length())
+    println(encoded.get(0))
+    println(encoded.get(1))
+    encoded.free()
+    signed.free()
+    copy.free()
+    bytes.free()
 }
 ```
 
-Expected output, one value per line: 255, 128, -9223372036854775808, 2, 195, 169. The last three values show that é occupies two UTF-8 bytes. The checked primitives and full signed-width round trip are covered by `native_service_vmjit.rs` in the Astra integration tests.
+Runnable file: [buffer_class_values.mika](../examples/native/buffer_class_values.mika).
 
 ## Backends and limits
 

@@ -1,0 +1,9 @@
+import { System } from @system
+
+func main() {
+    println(System::currentDirectory())
+    println(System::tempDirectory())
+    println(System::executablePath())
+    println(System::platform())
+    println(System::architecture())
+}

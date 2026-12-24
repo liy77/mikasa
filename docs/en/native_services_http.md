@@ -59,45 +59,45 @@ The method must be a valid HTTP token, 1–32 bytes. URLs must be HTTP(S), with 
 
 `http_headers` and `http_final_url` only copy if the complete output fits and can be reread. Request limit: 64 headers, 64 KiB serialized header bytes, names ≤256 bytes, values ≤8 KiB. `http_set_body` replaces body with a copy of the bank bytes, at most 1 MiB.
 
-## Example: local GET request
+## Example: local GET with HttpRequest and HttpResponse
 
-Start a local HTTP server at `127.0.0.1:8080` that returns a text response to `/`. The example sets Accept via a value descriptor, sets a 5-second timeout, prints the HTTP status and full body size, and reads bytes in chunks. It closes both resources. For a 200 response with body `hello` (without newline), it prints 200, 5, then byte values 104, 101, 108, 108, 111.
+Start a local HTTP server at `127.0.0.1:8080` returning the text `hello` at `/`. Configure headers and timeout on `HttpRequest`. Read response chunks into `Buffer`, copy only initialized bytes with `slice`, then close the response.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { http_request, http_append_header, http_set_timeout, http_send, http_status, http_body_len, http_body_read, http_close } from @http
+// Local HTTP server: 127.0.0.1:8080 returns "hello" at /.
+import { HttpRequest, HttpResponse } from @http
+import { Buffer } from @buffer
 
 func main() {
-    method_len = buffer_write_text(0,"GET")
-    url_len = buffer_write_text(64,"http://127.0.0.1:8080/")
-    request = http_request(0,method_len,64,url_len)
-    if request <= 0 { println(request); return }
-    name_len = buffer_write_text(256,"Accept")
-    value_len = buffer_write_text(512,"text/plain")
-    buffer_write_i64(768,512)
-    buffer_write_i64(776,value_len)
-    if http_append_header(request,256,name_len,768) != 0 || http_set_timeout(request,5000) != 0 {
-        http_close(request)
+    request = HttpRequest::get("http://127.0.0.1:8080/")
+    if !request.valid() { println(request.status()) return }
+    if request.header("Accept","text/plain") != 0 || request.timeout(5000) != 0 {
+        request.close()
         return
     }
-    response = http_send(request)
-    if response > 0 {
-        println(http_status(response))
-        println(http_body_len(response))
-        mut count = http_body_read(response,4096,4096)
-        while count > 0 {
-            for i in 0..count { println(buffer_get(4096 + i)) }
-            count = http_body_read(response,4096,4096)
-        }
-        if count < 0 { println(count) }
-        http_close(response)
-    } else { println(response) }
-    http_close(request)
+    response = request.send()
+    request.close()
+    if !response.valid() { println(response.status()) return }
+    println(response.status())
+    println(response.bodyLength())
+    chunk = Buffer::alloc(4096)
+    mut count = response.readInto(chunk)
+    while count > 0 {
+        piece = chunk.slice(0,count)
+        println(piece.toString())
+        piece.free()
+        count = response.readInto(chunk)
+    }
+    if count < 0 { println(count) }
+    chunk.free()
+    response.close()
     return
 }
 ```
 
-For HTTPS and binary POST, use the [local HTTPS fixture](../../examples/native/service_https_loopback.mika), which expects a local HTTPS echo server returning 201, a `peer.addr` file containing its URL and a trusted `ca.der` file in the execution directory. It verifies three binary response bytes, explicit trusted CA and handle cleanup. [TLS test-only credentials](../../crates/astra-vm/src/native_services/test_tls/) are deterministic public fixtures, never production credentials. See [TLS](native_services_tls.md) for certificates and encrypted streams.
+Runnable file: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). For body `hello` without newline, prints `200`, `5`, `hello`.
+
+See also the [HTTP/TLS/QUIC class fixture](../../examples/native/network_classes_loopback.mika) with its test harness peers. The [raw HTTPS ABI fixture](../../examples/native/service_https_loopback.mika) remains for low-level regression.
 
 ## HTTPS, redirects and deadlines
 

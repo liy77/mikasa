@@ -45,22 +45,23 @@ hospedeiro; o escalonamento pode prolongar a espera. A faixa aceita é de 0 a
 são rejeitadas antes da espera. Chamadas repetidas podem esperar por um total
 maior. Essas operações têm efeitos e não podem ser usadas em funções Pure.
 
-### Exemplo: tempo decorrido e informações reais do hospedeiro
+### Exemplo: tempo decorrido e informações reais do hospedeiro com System
+
+Use diretamente os métodos estáticos de `System`; valores escalares não precisam de acesso ao banco.
 
 ```mika
-import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from @system
+import { System } from @system
 
 func main() {
-    start = monotonic_ns()
-    if system_sleep_ms(30) == 0 {
-        finish = monotonic_ns()
-        println(finish - start >= 30000000)
-    }
-    println(wall_ms())
-    println(process_id())
-    println(available_parallelism())
+    start = System::monotonicMillis()
+    System::sleepMillis(10)
+    println(System::monotonicMillis() >= start)
+    println(System::wallMillis() > 0)
+    println(System::processId() > 0 && System::availableParallelism() > 0)
 }
 ```
+
+Arquivo executável: [system_elapsed_example.mika](../../examples/native/system_elapsed_example.mika). Três verificações imprimem `true`.
 
 ## Processo hospedeiro, plataforma e caminhos
 
@@ -80,31 +81,23 @@ segue o ambiente real do hospedeiro, não as alterações do ambiente lógico
 separado de `@io`. O serviço não modifica globalmente processo, ambiente
 ou diretório de trabalho.
 
-### Exemplo: imprimir caminhos e plataforma
+### Exemplo: imprimir caminhos e plataforma com System
+
+A classe devolve caminhos/plataforma como strings; não é necessário escrever offsets manualmente.
 
 ```mika
-import { current_dir, platform, architecture } from @system
-import { stdout_write, stdout_flush } from @io
+import { System } from @system
 
 func main() {
-    n = current_dir(0,4096)
-    if n >= 0 {
-        stdout_write(0,n)
-        println("")
-    }
-    os_len = platform(4096,64)
-    if os_len >= 0 {
-        stdout_write(4096,os_len)
-        println("")
-    }
-    arch_len = architecture(4160,64)
-    if arch_len >= 0 {
-        stdout_write(4160,arch_len)
-        println("")
-    }
-    stdout_flush()
+    println(System::currentDirectory())
+    println(System::tempDirectory())
+    println(System::executablePath())
+    println(System::platform())
+    println(System::architecture())
 }
 ```
+
+Arquivo executável: [system_paths_example.mika](../../examples/native/system_paths_example.mika). Imprime os caminhos e a plataforma reais do host.
 
 ## Erros e verificação
 
@@ -122,7 +115,7 @@ processo e paralelismo disponível, incluindo casos de limites e UTF-8 inválido
 O exemplo de composição testa a paridade do gateway. O serviço não é uma
 sandbox e não está disponível em execução protegida ou em funções Pure.
 
-## API de alto nível
+## Helpers procedurais com Buffer (compatibilidade)
 
 As consultas de alto nível de @system retornam strings diretamente.
 

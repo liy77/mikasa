@@ -92,50 +92,52 @@ TCP é um fluxo ordenado de bytes, sem fronteiras de mensagem. `tcp_read` e `tcp
 
 Timeouts: 0 infinito, ou 1..86.400.000 ms. O connect TCP compartilha o orçamento entre endereços resolvidos (DNS pode bloquear separadamente). A espera por accept usa polling com pausa de até 2 ms. O timeout de leitura/escrita é por operação de I/O do SO, não um prazo total para read_exact/write_all. Modo não bloqueante prevalece sobre timeouts e retorna -5 quando a operação bloquearia; -4 indica tempo limite. A clonagem mantém o endpoint e as opções compartilhadas; fechar um alias não fecha os outros.
 
-## Exemplo local executável
+## Exemplo local executável com TcpServer, TcpSocket e Buffer
 
-Salve como `tcp_example.mika`. O exemplo usa dois sockets locais e a porta escolhida pelo SO; não acessa serviços externos. As duas verificações imprimem `true` em sucesso.
+Um processo associa um listener loopback em porta efêmera, conecta cliente, aceita peer, duplica socket e troca bytes binários com `Buffer::fromBytes` e `Buffer::alloc`.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get } from @buffer
-import { tcp_listen, local_addr, tcp_connect, tcp_accept, read_timeout, write_timeout, socket_clone, socket_close, tcp_write_all, tcp_read_exact, tcp_shutdown, tcp_read } from @tcp
+import { TcpServer, TcpSocket } from @tcp
+import { Buffer } from @buffer
 
 func main() {
-    size = buffer_write_text(0,"127.0.0.1:0")
-    listener = tcp_listen(0,size)
-    if listener <= 0 { println(listener) return }
-    addr_len = local_addr(listener,100,64)
-    if addr_len <= 0 { socket_close(listener) println(addr_len) return }
-    client = tcp_connect(100,addr_len,1000)
-    if client <= 0 { socket_close(listener) println(client) return }
-    server = tcp_accept(listener,1000)
-    if server <= 0 { socket_close(client) socket_close(listener) println(server) return }
-    read_timeout(server,1000)
-    write_timeout(client,1000)
-    alias = socket_clone(client)
-    if alias > 0 {
-        buffer_set(200,255)
-        sent = tcp_write_all(alias,200,1)
-        received = tcp_read_exact(server,300,1)
-        println(sent == 1 && received == 1 && buffer_get(300) == 255)
-        socket_close(alias)
+    listener = TcpServer::listen("127.0.0.1:0")
+    if !listener.valid() { println(listener.status()) return }
+    client = TcpSocket::connect(listener.address(),1000)
+    if !client.valid() { println(client.status()); listener.close(); return }
+    server = listener.accept(1000)
+    if !server.valid() { println(server.status()); client.close(); listener.close(); return }
+    server.readTimeout(1000)
+    client.writeTimeout(1000)
+
+    payload = Buffer::fromBytes([0,255,128])
+    received = Buffer::alloc(payload.length())
+    alias = client.duplicate()
+    if alias.valid() {
+        sent = alias.writeAll(payload)
+        copied = server.readExactInto(received)
+        println(sent == 3 && copied == 3 && received.get(1) == 255)
+        alias.close()
     }
-    tcp_shutdown(client,1)
-    println(tcp_read(server,400,1) == 0)
-    socket_close(server)
-    socket_close(client)
-    socket_close(listener)
+    println(client.shutdown(1) == 0 && server.readInto(received) == 0)
+    payload.free()
+    received.free()
+    server.close()
+    client.close()
+    listener.close()
     return
 }
 ```
 
+Arquivo executável: [tcp_buffer_loopback.mika](../../examples/native/tcp_buffer_loopback.mika). As duas verificações imprimem `true`.
+
 ## Executar nos backends
 
 ```sh
-astra run tcp_example.mika
-astra run --owned tcp_example.mika
-astra jit tcp_example.mika
-astra native-services tcp_example.mika
+astra run examples/native/tcp_buffer_loopback.mika
+astra run --owned examples/native/tcp_buffer_loopback.mika
+astra jit examples/native/tcp_buffer_loopback.mika
+astra native-services examples/native/tcp_buffer_loopback.mika
 ```
 
 JIT exige o recurso de compilação `jit`. O último comando compila e executa o código nativo com o broker.

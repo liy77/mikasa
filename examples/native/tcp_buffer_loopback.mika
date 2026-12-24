@@ -1,0 +1,30 @@
+import { TcpServer, TcpSocket } from @tcp
+import { Buffer } from @buffer
+
+func main() {
+    listener = TcpServer::listen("127.0.0.1:0")
+    if !listener.valid() { println(listener.status()) return }
+    client = TcpSocket::connect(listener.address(),1000)
+    if !client.valid() { println(client.status()); listener.close(); return }
+    server = listener.accept(1000)
+    if !server.valid() { println(server.status()); client.close(); listener.close(); return }
+    server.readTimeout(1000)
+    client.writeTimeout(1000)
+
+    payload = Buffer::fromBytes([0,255,128])
+    received = Buffer::alloc(payload.length())
+    alias = client.duplicate()
+    if alias.valid() {
+        sent = alias.writeAll(payload)
+        copied = server.readExactInto(received)
+        println(sent == 3 && copied == 3 && received.get(1) == 255)
+        alias.close()
+    }
+    println(client.shutdown(1) == 0 && server.readInto(received) == 0)
+    payload.free()
+    received.free()
+    server.close()
+    client.close()
+    listener.close()
+    return
+}

@@ -1,0 +1,16 @@
+import { Document } from @xml
+import { Buffer } from @buffer
+
+func main() {
+    doc = Document::parseXML("<root id=\"a&amp;b\"><child>hello</child></root>")
+    if doc.valid() {
+        attr = doc.get("/attributes/id")
+        if attr.valid() {
+            data = Buffer::alloc(64)
+            if attr.text(data) >= 0 { println(data.toString()) }
+            data.free()
+            attr.close()
+        }
+        doc.close()
+    }
+}

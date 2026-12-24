@@ -92,35 +92,35 @@ All four fields describe nonnegative, checked ranges within the bank. The key an
 
 Except the explicit secure-random failure zeroing, negative result codes leave the destination unchanged. Always test a status before reusing it as a length. Unused raw gateway arguments for secure randomness are reserved and must be zero. The gateway is conservatively effectful (io, net, fs, env, process), including hashing and codecs; Pure functions and guarded runs cannot invoke it.
 
-## Example
+## Example: Crypto and Binary with Buffer
+
+Compute SHA-256 of `abc`, encode the digest as hexadecimal text, and round-trip Base64 using class methods and managed allocation. No arbitrary bank positions.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { sha256, hex_encode, base64_encode, base64_decode, zlib_compress, zlib_decompress, hmac_sha256, secure_random } from @data
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
 
 func main() {
-    n = buffer_write_text(0,"abc")
-    digest = sha256(0,n,32,32)
-    if digest == 32 {
-        count = hex_encode(32,digest,96,64)
-        println(count)
-        println(buffer_get(96))
+    input = Buffer::from("abc")
+    digest = Crypto::sha256(input)
+    text = Binary::hexEncode(digest)
+    println(text.toString())
+    encoded = Binary::base64Encode(input)
+    decoded = Buffer::alloc(input.length())
+    n = Binary::base64DecodeInto(encoded,decoded)
+    if n >= 0 {
+        decoded.truncate(n)
+        println(decoded.toString() == input.toString())
     }
-    b64 = base64_encode(0,n,200,4)
-    if b64 == 4 { println(base64_decode(200,b64,220,3)) }
-    packed = zlib_compress(0,n,256,64)
-    if packed > 0 { println(zlib_decompress(256,packed,320,3)) }
-    key_len = buffer_write_text(400,"key")
-    buffer_write_i64(448,400)
-    buffer_write_i64(456,key_len)
-    buffer_write_i64(464,0)
-    buffer_write_i64(472,n)
-    println(hmac_sha256(448,32,512,32))
-    println(secure_random(600,16))
+    decoded.free()
+    encoded.free()
+    text.free()
+    digest.free()
+    input.free()
 }
 ```
 
-Expected output on success: 64, 98, 3, 3, 32, 16. The raw digest of abc is 32 bytes; its lowercase hexadecimal form starts with b (ASCII 98). Random output is not printed. Known-answer, malformed input, overlapping output and bounded decompression tests are in the native data service implementation and `examples/native/service_composition.mika`.
+Runnable file: [data_buffer_roundtrip.mika](../examples/native/data_buffer_roundtrip.mika). Prints the known 64-character SHA-256 hex digest and `true` for round-trip success.
 
 ## Backends and limits
 
@@ -128,7 +128,7 @@ Available in Astra VM, checked ownership VM, Cranelift JIT (jit feature), and br
 
 See also [binary bank and descriptors](native_services_buffer.md).
 
-## High-level API
+## Managed procedural helpers (compatibility)
 
 These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract. Functions returning Buffer allocate their output and trap on error. The into variants return status/count.
 

@@ -44,22 +44,23 @@ may cause oversleep. The accepted range is 0 through 60,000 ms or
 before sleeping. Repeated calls can sleep longer in total. These operations
 are effectful and cannot be used in a Pure function.
 
-### Example: elapsed time and actual host information
+### Example: elapsed time and actual host information with System
+
+Use `System` static methods directly; no byte-bank access is needed for scalar values.
 
 ```mika
-import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from @system
+import { System } from @system
 
 func main() {
-    start = monotonic_ns()
-    if system_sleep_ms(30) == 0 {
-        finish = monotonic_ns()
-        println(finish - start >= 30000000)
-    }
-    println(wall_ms())
-    println(process_id())
-    println(available_parallelism())
+    start = System::monotonicMillis()
+    System::sleepMillis(10)
+    println(System::monotonicMillis() >= start)
+    println(System::wallMillis() > 0)
+    println(System::processId() > 0 && System::availableParallelism() > 0)
 }
 ```
+
+Runnable file: [system_elapsed_example.mika](../../examples/native/system_elapsed_example.mika). Three checks print `true`.
 
 ## Host process, platform and paths
 
@@ -78,31 +79,23 @@ demand, not created. The temporary directory follows the genuine host
 environment, not the separate `@io` logical environment overlay.
 The service performs no global process, environment or cwd mutation.
 
-### Example: print paths and platform
+### Example: print paths and platform with System
+
+The class returns paths/platform as strings; manual offset writes are unnecessary.
 
 ```mika
-import { current_dir, platform, architecture } from @system
-import { stdout_write, stdout_flush } from @io
+import { System } from @system
 
 func main() {
-    n = current_dir(0,4096)
-    if n >= 0 {
-        stdout_write(0,n)
-        println("")
-    }
-    os_len = platform(4096,64)
-    if os_len >= 0 {
-        stdout_write(4096,os_len)
-        println("")
-    }
-    arch_len = architecture(4160,64)
-    if arch_len >= 0 {
-        stdout_write(4160,arch_len)
-        println("")
-    }
-    stdout_flush()
+    println(System::currentDirectory())
+    println(System::tempDirectory())
+    println(System::executablePath())
+    println(System::platform())
+    println(System::architecture())
 }
 ```
+
+Runnable file: [system_paths_example.mika](../../examples/native/system_paths_example.mika). Prints the actual host paths and platform.
 
 ## Errors and verification
 
@@ -120,7 +113,7 @@ with bounds and invalid UTF-8 cases. Gateway parity is exercised in the service
 composition example. The service is not a sandbox and is not available to
 guarded or Pure execution.
 
-## High-level API
+## Managed procedural helpers (compatibility)
 
 High-level @system queries return strings directly.
 

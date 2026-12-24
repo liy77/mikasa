@@ -45,7 +45,7 @@ Saída esperada: a string original. Para DEFLATE bruto, importe `Deflate` e use 
 
 Uma configuração inválida retorna -4 em qualquer transformação. Buffers pertencem ao chamador e o comprimento da saída mantém a capacidade até truncate após sucesso. Alterar configuração significa criar outro valor (não há nível global mutável). O runtime compartilhado reutiliza seu codec internamente quando possível. Veja o [exemplo integrado de classes](../../examples/native/compression_archive_classes.mika) para configurações Zlib/Deflate independentes.
 
-## Tutorial com Buffer gerenciado (recomendado)
+## Funções Buffer gerenciadas (compatibilidade procedural)
 
 Use o objeto Buffer de `@buffer`, sem reservar offsets manualmente nem escrever descritores. Aloque um buffer de saída com capacidade suficiente, confira o status ou quantidade retornada e trunque somente após sucesso. Origem e destino devem ser alocações diferentes quando seus intervalos não são vazios. Os wrappers preservam a mesma compressão e os mesmos códigos negativos das funções de baixo nível, aceitando regiões gerenciadas válidas em todo o pool (inclusive acima do limite legado 884736).
 
@@ -85,29 +85,39 @@ Saída esperada: a string original. Para dados binários arbitrários use Buffer
 
 Os wrappers gerenciados usam internamente os aliases de banco inteiro 816–821. Os opcodes originais de offsets brutos 810–815 e `zlib_buffer_limit()` permanecem inalterados. O prefixo `zlib_fast_` os diferencia dos wrappers zlib portáteis para Buffer de `@data`.
 
-## Tutorial: compactar, descompactar, validar
+## Tutorial: compactar, descompactar, validar com Zlib
 
-Importe os auxiliares do banco e o módulo zlib rápido. Mantenha as regiões de origem, destino e descritor separadas. O retorno indica o tamanho real e deve ser passado ao descompressor; nunca passe todo o buffer comprimido.
+Aloque Buffers gerenciados de entrada e saída, configure `Zlib` com nível de compactação e corte o Buffer compactado ao tamanho retornado antes da descompactação.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { zlib_compress_level, zlib_decompress } from @zlib_fast
+import { Buffer } from @buffer
+import { Zlib } from @zlib_fast
 
 func main() {
-    size = buffer_write_text(0,"Mikasa Mikasa Mikasa Mikasa")
-    buffer_write_i64(64,0)
-    buffer_write_i64(72,size)
-    written = zlib_compress_level(64,128,128,9)
-    println(written > 0)
-    if written > 0 {
-        decoded = zlib_decompress(128,written,256,size)
-        println(decoded == size)
-        println(buffer_get(256) == 77)
+    codec = Zlib::withLevel(9)
+    input = Buffer::from("Mikasa Mikasa Mikasa Mikasa")
+    packed = Buffer::alloc(128)
+    n = codec.compressInto(input,packed)
+    println(n > 0)
+    if n > 0 {
+        packed.truncate(n)
+        decoded = Buffer::alloc(input.length())
+        size = codec.decompressInto(packed,decoded)
+        println(size == input.length())
+        if size >= 0 {
+            decoded.truncate(size)
+            println(decoded.toString() == input.toString())
+        }
+        decoded.free()
     }
+    packed.free()
+    input.free()
 }
 ```
 
-Saída esperada: três linhas true. O descritor contém duas palavras i64 com sinal, little-endian: offset da origem no byte relativo 0 e comprimento da origem no byte relativo 8. Comprimentos são **bytes**, não caracteres Unicode. Use nível **1** para um perfil rápido, **6–9** para compressão mais forte e **10–12** para buscas de compressão mais caras. O nível 0 armazena sem compressão. Níveis maiores podem ser muito mais lentos e não garantem saída menor em todos os casos.
+Arquivo executável: [zlib_buffer_roundtrip.mika](../../examples/native/zlib_buffer_roundtrip.mika). Três verificações imprimem `true`.
+
+Use nível 1 para velocidade, 6–9 para compactação mais forte e 10–12 para buscas mais caras. Nível 0 armazena sem compactação. Níveis altos podem ser bem mais lentos e não garantem menor saída em toda entrada. O descritor original (dois i64 little-endian: offset e tamanho de entrada) continua na referência de baixo nível.
 
 ## API
 

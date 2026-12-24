@@ -24,7 +24,7 @@ Import `@mqtt` (also available as `mqtt`) for real MQTT 3.1.1 messaging over TCP
 | `reconnect() -> int` | 1; reconnects and restores acknowledged subscriptions |
 | `close() -> int` | 1; releases session and invalidates all aliases |
 
-`MqttReceived` contains `status: int`, `topic_len: int`, `payload_len: int`, `qos: int`, `retained: bool`. On positive status, the supplied Buffer contains the same 32-byte little-endian header as the raw poll, followed by topic and payload; the helper truncates output to exactly the bytes received. Derive payload using `output.slice(32 + received.topic_len, received.status)` and free that new Buffer after use. Zero or negative status leaves the Buffer unchanged; -6 retains the pending message for retry. Allocate fresh capacity for larger future packets. Returned metadata is zero/false on idle or error.
+`MqttReceived` contains `status: int`, `topic_len: int`, `payload_len: int`, `qos: int`, `retained: bool`. On positive status, the supplied Buffer contains the same 32-byte little-endian header as the raw poll, followed by topic and payload; the helper truncates output to exactly the bytes received. Derive payload using `output.slice(received.status - received.payload_len, received.status)` and free that new Buffer after use. Zero or negative status leaves the Buffer unchanged; -6 retains the pending message for retry. Allocate fresh capacity for larger future packets. Returned metadata is zero/false on idle or error.
 
 Copies alias a session; they do not reconnect or allocate new resources. Explicit `close()` on any alias invalidates its siblings, but not separately constructed clients. Runtime teardown is the final cleanup, not per-object RAII. Poll regularly for keepalive. Use `ping()` for actual broker responsiveness.
 
@@ -141,72 +141,56 @@ Limits: 16 live session handles, 64 acknowledged subscriptions per session, 32 u
 
 Invalid opcodes outside 300 to 309 are runtime errors. The protocol operations use four scalar arguments internally; unused slots must be zero. Public wrappers supply those slots. Errors do not print credentials or payloads.
 
-## Runnable local example
+## Runnable local example with MqttClient and Buffer
 
-Start a trusted local Mosquitto test broker, with anonymous connections enabled **only on loopback** at 127.0.0.1:18883. Then run the [checked-in service_mqtt_loopback.mika](../../examples/native/service_mqtt_loopback.mika). It connects to the local broker, subscribes at QoS 1, sends binary payload bytes 0, 255 and 65, checks the received header and bytes, pings, unsubscribes and closes the handle.
+Start a trusted local Mosquitto test broker, allowing anonymous connections only on loopback `127.0.0.1:18883`. The example creates two clients with distinct IDs, subscribes at QoS 1, publishes bytes with `Buffer::fromBytes`, and receives into `Buffer::alloc`. Extract the payload with `slice` using the length reported by `MqttReceived`, never raw bank offsets.
 
 ```mika
-// Local integration fixture: start a trusted test MQTT broker on 127.0.0.1:18883.
-// No production broker or credentials are used.
-import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from @buffer
-import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from @mqtt
+// Trusted local MQTT broker only: 127.0.0.1:18883.
+import { MqttClient, MqttReceived } from @mqtt
+import { Buffer } from @buffer
 
 func main() {
-    host_len = buffer_write_text(0,"127.0.0.1")
-    id_len = buffer_write_text(64,"mikasa-native-parity")
-    topic_len = buffer_write_text(128,"mikasa/test/parity")
-    buffer_write_i64(256,0)
-    buffer_write_i64(264,host_len)
-    buffer_write_i64(272,18883)
-    buffer_write_i64(280,64)
-    buffer_write_i64(288,id_len)
-    buffer_write_i64(296,0)
-    buffer_write_i64(304,0)
-    buffer_write_i64(312,0)
-    buffer_write_i64(320,0)
-    buffer_write_i64(328,0)
-    buffer_write_i64(336,5000)
-    buffer_write_i64(344,10)
-    buffer_write_i64(352,0)
-    buffer_write_i64(360,0)
-    handle = mqtt_connect(256)
-    println(handle > 0)
-    if handle > 0 {
-        println(mqtt_subscribe(handle,128,topic_len,1) == 1)
-        buffer_set(512,0)
-        buffer_set(513,255)
-        buffer_set(514,65)
-        buffer_write_i64(384,128)
-        buffer_write_i64(392,topic_len)
-        buffer_write_i64(400,512)
-        buffer_write_i64(408,3)
-        buffer_write_i64(416,1)
-        buffer_write_i64(424,0)
-        println(mqtt_publish(handle,384) == 1)
-        size = mqtt_poll(handle,1024,256,5000)
-        println(size == 32 + topic_len + 3)
-        println(buffer_read_i64(1032))
-        println(buffer_get(1056 + topic_len))
-        println(buffer_get(1057 + topic_len))
-        println(buffer_get(1058 + topic_len))
-        println(mqtt_ping(handle) == 1)
-        println(mqtt_unsubscribe(handle,128,topic_len) == 1)
-        println(mqtt_disconnect(handle) == 1)
-        println(mqtt_close(handle) == 1)
+    subscriber = MqttClient::connect("127.0.0.1",18883,"mikasa-buffer-sub",false,5000)
+    publisher = MqttClient::connect("127.0.0.1",18883,"mikasa-buffer-pub",false,5000)
+    if !subscriber.connected() || !publisher.connected() {
+        println(subscriber.status())
+        println(publisher.status())
+        if subscriber.valid() { subscriber.close() }
+        if publisher.valid() { publisher.close() }
+        return
     }
+    println(subscriber.subscribe("mikasa/buffer/demo",1) == 1)
+
+    // Text and arbitrary bytes use the same managed Buffer API.
+    data = Buffer::fromBytes([0,255,65])
+    println(publisher.publishBuffer("mikasa/buffer/demo",data,1,false) == 1)
+    packet = Buffer::alloc(256)
+    received = subscriber.receiveInto(packet,5000)
+    if received.status > 0 {
+        payload = packet.slice(received.status - received.payload_len,received.status)
+        println(payload.length() == 3 && payload.get(0) == 0 && payload.get(1) == 255 && payload.get(2) == 65)
+        payload.free()
+    } else { println(received.status) }
+    packet.free()
+    data.free()
+
+    println(subscriber.unsubscribe("mikasa/buffer/demo") == 1)
+    println(subscriber.disconnect() == 1 && publisher.disconnect() == 1)
+    println(subscriber.close() == 1 && publisher.close() == 1)
 }
 ```
 
-Run from the repository root. The JIT command requires an Astra build with the jit feature.
+Save or run [mqtt_buffer_roundtrip.mika](../../examples/native/mqtt_buffer_roundtrip.mika). Six checks print `true`. Allocation and release are explicit; allocate fresh capacity for a larger message after a receive that shrinks the Buffer.
 
 ```sh
-astra run examples/native/service_mqtt_loopback.mika
-astra run --owned examples/native/service_mqtt_loopback.mika
-astra jit examples/native/service_mqtt_loopback.mika
-astra native-services examples/native/service_mqtt_loopback.mika
+astra run examples/native/mqtt_buffer_roundtrip.mika
+astra run --owned examples/native/mqtt_buffer_roundtrip.mika
+astra jit examples/native/mqtt_buffer_roundtrip.mika
+astra native-services examples/native/mqtt_buffer_roundtrip.mika
 ```
 
-The checks print `true` on success, the payload length `3`, and the original bytes `0`, `255`, `65`.
+The [raw ABI regression fixture](../../examples/native/service_mqtt_loopback.mika) remains for opcode verification, not as the recommended API for new programs.
 
 ## Runtime verification
 
@@ -215,9 +199,9 @@ The native MQTT tests in `crates/astra-vm/tests/native_mqtt.rs` cover malformed 
 To run the real broker tests, set `MIKASA_MQTT_PORT=18883` for plain MQTT. For TLS set `MIKASA_MQTT_TLS_PORT=18884` and `MIKASA_MQTT_CA_DER` to your test CA DER certificate path. Configure the test server certificate for DNS SAN localhost (without IP SAN); the test deliberately checks rejection at 127.0.0.1. Run the ignored tests with one test thread:
 
 ```sh
-cargo test --locked -p astra-vm --test @mqtt
-cargo test --locked -p astra-vm --test @mqtt local_broker -- --ignored --test-threads=1
-cargo test --locked -p astra-vm --test @mqtt local_tls_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test native_mqtt
+cargo test --locked -p astra-vm --test native_mqtt local_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test native_mqtt local_tls_broker -- --ignored --test-threads=1
 ```
 
 ## High-level API

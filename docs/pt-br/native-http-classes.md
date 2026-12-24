@@ -61,35 +61,40 @@ e chamadas de envio distintas alocam recursos independentes. A operação
 interna somente de leitura 663 distingue requisição (1), resposta (2) e
 encerrado (-2). Não realiza E/S nem modifica o estado.
 
-## Exemplo: GET HTTP local
+## Exemplo: GET HTTP local com Buffer gerenciado
 
-Execute contra servidor HTTP de texto real na porta local 8080. O exemplo
-imprime UTF-8 válido; para corpos binários use Buffer.get()/toBytes().
+Inicie servidor local em `127.0.0.1:8080` que responda `hello`. Use métodos de classe para cabeçalhos, prazo, resposta e corpo em Buffer.
 
 ```mika
+// Local HTTP server: 127.0.0.1:8080 returns "hello" at /.
 import { HttpRequest, HttpResponse } from @http
 import { Buffer } from @buffer
 
 func main() {
-    req = HttpRequest::get("http://127.0.0.1:8080/")
-    if req.valid() {
-        req.header("Accept","text/plain")
-        req.timeout(5000)
-        response = req.send()
-        req.close()
-        if response.valid() {
-            println(response.status())
-            data = Buffer::alloc(4096)
-            mut count = response.readInto(data)
-            while count > 0 {
-                piece = data.slice(0,count)
-                println(piece.toString())
-                piece.free()
-                count = response.readInto(data)
-            }
-            data.free()
-            response.close()
-        } else { println(response.status()) }
-    } else { println(req.status()) }
+    request = HttpRequest::get("http://127.0.0.1:8080/")
+    if !request.valid() { println(request.status()) return }
+    if request.header("Accept","text/plain") != 0 || request.timeout(5000) != 0 {
+        request.close()
+        return
+    }
+    response = request.send()
+    request.close()
+    if !response.valid() { println(response.status()) return }
+    println(response.status())
+    println(response.bodyLength())
+    chunk = Buffer::alloc(4096)
+    mut count = response.readInto(chunk)
+    while count > 0 {
+        piece = chunk.slice(0,count)
+        println(piece.toString())
+        piece.free()
+        count = response.readInto(chunk)
+    }
+    if count < 0 { println(count) }
+    chunk.free()
+    response.close()
+    return
 }
 ```
+
+Arquivo executável: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Imprime `200`, `5`, `hello`.

@@ -6,22 +6,27 @@ XML usa quick-xml. Exige exatamente uma raiz; elementos são objetos com name (Q
 
 [API compartilhada, assinaturas completas e limites](native-formats.md).
 
-## Exemplo
+## Exemplo com classes gerenciadas
+
+Leia o atributo decodificado em Buffer gerenciado. Saída esperada: a&b.
 
 ```mika
-import { xml_doc_parse_text, doc_query_text, doc_scalar, doc_close } from @xml
-import { stdout_write, stdout_flush } from @io
+import { Document } from @xml
+import { Buffer } from @buffer
 
 func main() {
-    doc = xml_doc_parse_text(0,"<root id=\"a&amp;b\"><child>hello</child></root>")
-    if doc > 0 {
-        attr = doc_query_text(doc,1024,"/attributes/id")
-        if attr > 0 {
-            n = doc_scalar(attr,2048,64)
-            if n >= 0 { stdout_write(2048,n); stdout_flush() }
-            doc_close(attr)
+    doc = Document::parseXML("<root id=\"a&amp;b\"><child>hello</child></root>")
+    if doc.valid() {
+        attr = doc.get("/attributes/id")
+        if attr.valid() {
+            data = Buffer::alloc(64)
+            if attr.text(data) >= 0 { println(data.toString()) }
+            data.free()
+            attr.close()
         }
-        doc_close(doc)
+        doc.close()
     }
 }
 ```
+
+Arquivo executável: [document_xml_class.mika](../../examples/native/document_xml_class.mika).

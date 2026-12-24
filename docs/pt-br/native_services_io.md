@@ -78,37 +78,31 @@ nomes UTF-8 ordenados, cada um terminado por um NUL, sem cabeçalho nem
 terminador adicional. Capacidade insuficiente retorna -6 sem lista parcial.
 Nomes que não são UTF-8 retornam -10.
 
-### Exemplo: arquivo binário
+### Exemplo: arquivo binário com File e Buffer
 
-Execute em um diretório gravável. A criação exclusiva preserva arquivos
-preexistentes com o mesmo nome; somente o arquivo novo do exemplo é removido.
+Execute em diretório gravável, vazio e descartável. `File::openExclusive` nunca sobrescreve arquivo existente; escreve e lê Buffers binários gerenciados e remove somente o arquivo novo que criou.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from @buffer
-import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from @io
+// Use an empty writable directory; never overwrite an existing file.
+import { File } from @io
+import { Buffer } from @buffer
 
 func main() {
-    n = buffer_write_text(0,"native-io-example.bin")
-    h = file_open(0,n,35)
-    if h <= 0 {
-        println(h)
-        return
-    }
-    buffer_set(128,0)
-    buffer_set(129,255)
-    println(file_write_all(h,128,2))
-    println(file_metadata(h,256,24))
-    println(buffer_read_i64(256 + 8))
-    println(file_seek(h,0,0))
-    count = file_read(h,128,2)
-    if count == 2 {
-        println(buffer_get(128))
-        println(buffer_get(129))
-    }
-    println(io_close(h))
-    println(file_unlink(0,n))
+    file = File::openExclusive("buffer-example.bin")
+    if !file.valid() { println(file.status()) return }
+    data = Buffer::fromBytes([0,255,65,66])
+    println(file.writeFrom(data) == data.length())
+    println(file.seek(0,0) == 0)
+    received = Buffer::alloc(data.length())
+    println(file.readInto(received) == 4 && received.get(1) == 255)
+    data.free()
+    received.free()
+    println(file.close() == 0)
+    println(File::remove("buffer-example.bin") == 0)
 }
 ```
+
+Arquivo executável: [file_buffer_roundtrip.mika](../../examples/native/file_buffer_roundtrip.mika). Cinco verificações imprimem `true`.
 
 ## Ambiente isolado da execução
 
@@ -119,25 +113,29 @@ chaves ASCII são normalizadas para maiúsculas. O limite é de 1024 alteraçõe
 com 64 KiB por par chave/valor. As chaves não podem ser vazias nem conter o
 sinal de igualdade ou NUL. Valores vazios são diferentes de chaves ausentes.
 
-### Exemplo: ambiente e stdout binário
+### Exemplo: ambiente e stdout binário com Buffer
+
+Os helpers gerenciados de ambiente recebem chaves em texto e armazenam em Buffer; stdout recebe apenas os dados inicializados exatos. O overlay de ambiente lógico é descartado ao terminar a execução.
 
 ```mika
-import { buffer_write_text } from @buffer
-import { env_set, env_get, env_unset, stdout_write, stdout_flush } from @io
+import { Buffer } from @buffer
+import { env_set_text, env_get_into, stdout_write_from, stdout_flush } from @io
 
 func main() {
-    key_len = buffer_write_text(0,"MIKASA_EXAMPLE")
-    val_len = buffer_write_text(128,"hello")
-    if env_set(0,key_len,128,val_len) == 0 {
-        n = env_get(0,key_len,256,64)
+    if env_set_text("MIKASA_EXAMPLE","hello") == 0 {
+        result = Buffer::alloc(64)
+        n = env_get_into("MIKASA_EXAMPLE",result)
         if n >= 0 {
-            stdout_write(256,n)
+            result.truncate(n)
+            stdout_write_from(result)
             stdout_flush()
         }
-        env_unset(0,key_len)
+        result.free()
     }
 }
 ```
+
+Arquivo executável: [env_buffer_example.mika](../../examples/native/env_buffer_example.mika). Imprime `hello`.
 
 ## Subprocessos e fluxos padrão
 
@@ -179,39 +177,41 @@ armazenada em buffer. Arquivos e pipes redirecionados aceitam bytes binários,
 mas um console real do Windows pode exigir UTF-8 válido. Nenhum terminal novo
 é aberto.
 
-### Exemplo: executável explícito, argumento, stdin finito e stdout capturado
+### Exemplo: Process e entrada finita por Buffer
 
-O executável atual é o hospedeiro Astra ao usar os comandos acima. O exemplo
-solicita sua versão, sem alterações; a entrada finita é fornecida mesmo que o
-programa escolhido não a consuma. Nenhum shell é usado.
+Execute o próprio executável Astra confiável com argumento explícito `--version` e stdin finito. O manifesto é executável UTF-8 + NUL + argumento, armazenado em Buffer. Nenhum shell é usado. `Process` expõe status e stdout capturado.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_write_i64 } from @buffer
-import { current_exe } from @system
-import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from @io
+import { Process } from @io
+import { System } from @system
+import { Buffer } from @buffer
 
 func main() {
-    n = current_exe(0,4096)
-    if n <= 0 { return }
-    buffer_set(n,0)
-    arg_len = buffer_write_text(n + 1,"--version")
-    body_len = buffer_write_text(8192,"example input")
-    buffer_write_i64(9000,8192)
-    buffer_write_i64(9008,body_len)
-    h = process_run_with_input(0,n + 1 + arg_len,9000,3000)
-    if h > 0 {
-        println(process_status(h))
-        copied = process_stdout(h,0,16384,4096)
-        if copied > 0 {
-            stdout_write(16384,copied)
-            stdout_flush()
-        }
-        io_close(h)
-    } else {
-        println(h)
+    executable = System::executablePath()
+    n = executable.byte_len()
+    manifest = Buffer::alloc(n+10)
+    manifest.write(executable,0)
+    manifest.set(n,0)
+    manifest.write("--version",n+1)
+    input = Buffer::from("finite input")
+    process = Process::runBufferWithInput(manifest,input,5000)
+    manifest.free()
+    input.free()
+    if !process.valid() { println(process.status()) return }
+    println(process.status())
+    output = Buffer::alloc(4096)
+    copied = process.stdout(output,0)
+    if copied > 0 {
+        output.truncate(copied)
+        println(output.toString())
     }
+    output.free()
+    process.close()
+    return
 }
 ```
+
+Arquivo executável: [process_buffer_example.mika](../../examples/native/process_buffer_example.mika). Imprime status `0` e versão da Astra.
 
 ## Identificadores, erros e limites
 
@@ -241,7 +241,7 @@ ou subprocessos. A execução protegida não autoriza essas operações e funç�
 Pure não podem acessar o gateway. O exemplo de composição em loopback local
 também testa arquivo, ambiente e E/S binária nos modos de execução suportados.
 
-## API de alto nível
+## Helpers procedurais com Buffer (compatibilidade)
 
 Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
 

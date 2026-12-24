@@ -1,14 +1,14 @@
 // Use native_quic_service::mikasa_quic_echo_peer, peer.addr and ca.der.
 import { Buffer } from @buffer
-import { file_open_path, file_read_into, io_close } from @io
+import { File } from @io
 import { QuicEndpoint, QuicConnection, QuicStream } from @quic
 
 func Buffer fixture(path: &str, capacity: int) {
     data = Buffer::alloc(capacity)
-    h = file_open_path(path,1)
-    if h <= 0 { data.truncate(0); return data }
-    count = file_read_into(h,data)
-    io_close(h)
+    file = File::openRead(path)
+    if !file.valid() { data.truncate(0); return data }
+    count = file.readInto(data)
+    file.close()
     if count < 0 { data.truncate(0) } else { data.truncate(count) }
     return data
 }

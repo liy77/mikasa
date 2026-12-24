@@ -63,37 +63,45 @@ returns handle kind (1 client, 2 server, 3 listener, 4 stream, -2 stale).
 It does not attempt a handshake or query network state. No mTLS, insecure
 certificate bypass, concurrent native worker sharing or OS trust integration.
 
-## Example: verified private-CA TLS
+## Example: verified private-CA TLS with File and Buffer
 
-Start a verified TLS server on localhost:8443 with ALPN mika/1 and a certificate
-valid for localhost; place the trusted CA DER at ca.der. The fixture
-network_classes_loopback.mika exercises real loopback TLS using test CA material.
+A TLS server listens on local `127.0.0.1:8443` with a certificate valid for `localhost`. Place its trusted CA DER as `ca.der`. `File` reads the certificate into a managed Buffer, and `TlsConfig::privateClient` verifies the peer.
 
 ```mika
+// Local TLS server: 127.0.0.1:8443, DNS identity localhost.
+// ca.der is the trusted CA in the working directory.
+import { File } from @io
 import { TlsConfig, TlsStream } from @tls
 import { Buffer } from @buffer
-import { file_open_path, file_read_into, io_close } from @io
 
 func main() {
-    ca = Buffer::alloc(8192)
-    file = file_open_path("ca.der",1)
-    if file <= 0 { ca.free(); return }
-    count = file_read_into(file,ca)
-    io_close(file)
-    if count <= 0 { ca.free(); return }
-    ca.truncate(count)
-    config = TlsConfig::privateClient()
-    if config.addRoot(ca) == 0 && config.alpn("mika/1") == 0 {
-        stream = config.connect("127.0.0.1:8443","localhost",5000)
-        if stream.valid() {
-            println(stream.version())
-            body = Buffer::from("ping")
-            println(stream.writeAll(body))
-            body.free()
-            stream.close()
-        } else { println(stream.status()) }
+    file = File::openRead("ca.der")
+    if !file.valid() { println(file.status()) return }
+    ca = Buffer::alloc(65536)
+    mut total = 0
+    mut count = 1
+    while count > 0 && total < ca.length() {
+        count = file.readIntoAt(ca,total,ca.length()-total)
+        if count > 0 { total += count }
     }
-    config.close()
+    file.close()
+    if total <= 0 || count < 0 { println(count); ca.free(); return }
+    ca.truncate(total)
+    config = TlsConfig::privateClient()
+    if !config.valid() { println(config.status()); ca.free(); return }
+    added = config.addRoot(ca)
     ca.free()
+    if added != 0 { println(added); config.close(); return }
+
+    stream = config.connect("127.0.0.1:8443","localhost",5000)
+    config.close()
+    println(stream.valid())
+    if stream.valid() {
+        println(stream.version())
+        stream.shutdown()
+        stream.close()
+    } else { println(stream.status()) }
 }
 ```
+
+Runnable file: [tls_buffer_client.mika](../examples/native/tls_buffer_client.mika). Prints the live connection check and TLS version.

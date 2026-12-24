@@ -1,0 +1,16 @@
+import { Document } from @toml
+import { Buffer } from @buffer
+
+func main() {
+    doc = Document::parseTOML("[server]\nport = 8080\n")
+    if doc.valid() {
+        port = doc.get("/server/port")
+        if port.valid() {
+            data = Buffer::alloc(8)
+            if port.intInto(data) == 8 { println(data.readInt64LE(0)) }
+            data.free()
+            port.close()
+        }
+        doc.close()
+    }
+}

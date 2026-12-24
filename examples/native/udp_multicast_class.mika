@@ -1,0 +1,14 @@
+// Local multicast membership only; sends no packets.
+import { UdpSocket } from @udp
+
+func main() {
+    socket = UdpSocket::bind("0.0.0.0:0")
+    if !socket.valid() { println(socket.status()) return }
+    println(socket.multicastLoopV4(1))
+    println(socket.multicastTtlV4(1))
+    joined = socket.joinMulticastV4(4026466305,2130706433)
+    println(joined)
+    if joined == 0 { println(socket.leaveMulticastV4(4026466305,2130706433)) }
+    socket.close()
+    return
+}

@@ -4,22 +4,32 @@
 
 Importe funções por nome da biblioteca reservada `@math`. O cálculo é nativo do Astra, sem transpilação para Rust. As funções escalares f64/f32 utilizam a matemática do host no runtime comum; os núcleos em lote processam um vetor ou uma matriz inteira por chamada ao gateway. A modalidade f32 armazena palavras binary32 reais, acumula em f64 e arredonda os resultados retornados ou os elementos gravados para f32. A ABI escalar existente do JIT amplia f32 internamente; essas conversões matemáticas de fronteira arredondam explicitamente para binary32.
 
-## Exemplo
+## Exemplo: vetores e matrizes sem offsets do banco
+
+Use as classes nativas de vetor/matriz em vez de escolher offsets de armazenamento manualmente. Elas possuem armazenamento Buffer tipado gerenciado e expõem índices escalares e dimensões.
 
 ```mika
-import { math_write, math_dot, math_norm, math_sqrt } from @math
+import { VectorF64, MatrixF64 } from @math
 
 func main() {
-    math_write(0,3.0)
-    math_write(8,4.0)
-    println(math_dot(0,2,0) == 25.0)
-    println(math_norm(0,2) == math_sqrt(25.0))
+    vector = VectorF64::alloc(2)
+    vector.set(0,3.0)
+    vector.set(1,4.0)
+    println(vector.dot(vector) == 25.0)
+    println(vector.norm() == 5.0)
+
+    matrix = MatrixF64::alloc(2,2)
+    matrix.set(0,0,1.0)
+    matrix.set(1,1,2.0)
+    result = matrix.multiplyVector(vector)
+    println(result.get(0) == 3.0 && result.get(1) == 8.0)
+    result.free()
+    matrix.free()
+    vector.free()
 }
 ```
 
-As duas linhas são true. O [exemplo nativo completo](../../examples/native/math.mika) cobre escalares, zero com sinal, estatística, matrizes, FFT e binary32.
-
-Execute com `astra run ARQUIVO.mika`, `astra run --owned ARQUIVO.mika`, `astra jit ARQUIVO.mika` (recurso Cranelift) ou `astra native-services ARQUIVO.mika` (PE/ELF real com intermediário nativo). Chamadas em lote utilizam o [banco compartilhado de 1 MiB](native_services_buffer.md). O AOT dependente do serviço utiliza o intermediário e não é autônomo; não há retorno ao interpretador. O gateway geral de serviços possui efeitos sobre o host e não está disponível em execução Pure/protegida. Constantes, conversões de bits e aritmética comum não possuem efeito do gateway por si só.
+Arquivo executável: [math_vector_example.mika](../../examples/native/math_vector_example.mika). Três verificações imprimem `true`.
 
 ## Funções escalares
 

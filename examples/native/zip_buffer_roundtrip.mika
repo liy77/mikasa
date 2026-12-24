@@ -1,0 +1,23 @@
+import { Buffer } from @buffer
+import { ZipArchive } from @zip
+
+func main() {
+    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    println(archive.valid())
+    if archive.valid() {
+        println(archive.count() == 1)
+        println(archive.verify() == 1)
+        length = archive.size(0)
+        if length >= 0 {
+            contents = Buffer::alloc(length)
+            written = archive.extract(0,contents)
+            println(written == length)
+            if written >= 0 {
+                contents.truncate(written)
+                println(contents.toString() == "Hello from Mikasa!")
+            }
+            contents.free()
+        }
+        archive.free()
+    }
+}

@@ -25,11 +25,13 @@ inteiros, edição, cópias independentes, KSON binário, entidades XML e rejei�
 de DTD.
 
 ```sh
-astra run examples/native/document_composition.mika
-astra run --owned examples/native/document_composition.mika
-astra jit examples/native/document_composition.mika
-astra native-services examples/native/document_composition.mika
+astra run examples/native/easy_documents.mika
+astra run --owned examples/native/easy_documents.mika
+astra jit examples/native/easy_documents.mika
+astra native-services examples/native/easy_documents.mika
 ```
+
+**API recomendada:** [Document e Buffer](native-easy-formats.md). O [fixture ABI bruto](../../examples/native/document_composition.mika) continua disponível para regressão.
 
 ## Formatos
 

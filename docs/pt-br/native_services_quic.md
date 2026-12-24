@@ -17,33 +17,27 @@ O módulo `@quic` implementa QUIC v1 real sobre UDP usando Quinn e Rustls TLS 1.
 
 O AOT hospedado suporta Windows x64 e Linux x86-64. No Windows, `--wsl` executa um ELF, mas os sockets pertencem ao runtime no Windows. Execute apenas programas confiáveis: os serviços acessam a rede do host, não a sandbox protegida. Duas threads Tokio processam os pacotes; as chamadas de serviço são síncronas e limitadas por timeout, e workers nativos não compartilham o estado do serviço. Veja [serviços nativos compartilhados](native-services.md) e [sockets TCP/UDP](native_services_net.md).
 
-## Primeiro exemplo: criar um endpoint cliente
+## Primeiro exemplo: QuicEndpoint e Buffer
 
-Este programa completo vincula um cliente a uma porta efêmera de loopback, configura ALPN com as raízes WebPKI incorporadas e fecha o endpoint. Ainda não conecta nem realiza o handshake TLS.
+Crie um endpoint cliente QUIC local com a classe gerenciada. O SO escolhe a porta; `localAddress` grava o endereço real no Buffer. Nenhum peer externo é contatado.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { quic_client, quic_local_addr, quic_endpoint_close } from @quic
+// QUIC client endpoint only; no remote peer is contacted.
+import { QuicEndpoint } from @quic
+import { Buffer } from @buffer
 
 func main() {
-    bind_len = buffer_write_text(0,"127.0.0.1:0")
-    alpn_len = buffer_write_text(32,"mika-quic/1")
-    buffer_write_i64(64,0)
-    buffer_write_i64(72,bind_len)
-    buffer_write_i64(80,0)
-    buffer_write_i64(88,0)
-    buffer_write_i64(96,32)
-    buffer_write_i64(104,alpn_len)
-    endpoint = quic_client(64)
-    println(endpoint > 0)
-    n = quic_local_addr(endpoint,128,64)
-    println(n > 0)
-    println(buffer_get(128))
-    println(quic_endpoint_close(endpoint,0,0,0) == 0)
+    endpoint = QuicEndpoint::client("127.0.0.1:0","mika-quic/1")
+    if !endpoint.valid() { println(endpoint.status()) return }
+    address = Buffer::alloc(128)
+    n = endpoint.localAddress(address)
+    if n > 0 { println(address.toString()) } else { println(n) }
+    address.free()
+    println(endpoint.close() == 0)
 }
 ```
 
-Saída esperada: `true`, `true`, `49` (ASCII do primeiro byte do endereço IPv4), `true`. Para uma conexão validada e troca de dados, use o [exemplo de loopback testado](../../examples/native/service_quic_loopback.mika).
+Arquivo executável: [quic_endpoint_buffer.mika](../../examples/native/quic_endpoint_buffer.mika). Imprime endereço efêmero e `true`.
 
 ## Banco binário e descritores
 
@@ -159,22 +153,24 @@ Cada instância de serviço suporta 32 endpoints, 256 conexões e 1024 handles a
 
 ## Execute o exemplo de loopback testado
 
-O [cliente QUIC completo em Mikasa](../../examples/native/service_quic_loopback.mika) troca os bytes binários exatos `[0,255,1,0,128,32,9,10,13,0,42]` e imprime dez linhas true em caso de sucesso.
+O [cliente QUIC completo em Mikasa](../../examples/native/easy_quic_class_loopback.mika) troca os bytes binários exatos `[0,255,1,0,128,32,9,10,13,0,42]` e imprime sete linhas true em caso de sucesso.
 
 1. Crie um diretório de trabalho temporário novo e copie o [certificado da CA somente de teste](../../crates/astra-vm/tests/fixtures/quic/ca.der) como `ca.der`. Não instale essa CA no repositório de confiança do sistema.
 2. Compile o servidor de teste com `cargo test --locked -p astra-vm --test native_quic_service --no-run`. Em outro terminal, configure a variável de ambiente `MIKASA_QUIC_ADDRESS_FILE` com o caminho absoluto de `peer.addr` no diretório temporário. A partir do repositório rode `cargo test --locked -p astra-vm --test native_quic_service -- --ignored --exact mikasa_quic_echo_peer`. Ele vincula 127.0.0.1 a uma porta efêmera, grava o endereço numérico no arquivo e espera 60 segundos pelo cliente. Aguarde até o arquivo não estar vazio.
 3. A partir desse diretório temporário, use o caminho do código-fonte no repositório e Astra no PATH. Escolha um comando:
 
 ```sh
-astra run /path/to/repo/examples/native/service_quic_loopback.mika
-astra run --owned /path/to/repo/examples/native/service_quic_loopback.mika
-astra jit /path/to/repo/examples/native/service_quic_loopback.mika
-astra native-services /path/to/repo/examples/native/service_quic_loopback.mika
+astra run /path/to/repo/examples/native/easy_quic_class_loopback.mika
+astra run --owned /path/to/repo/examples/native/easy_quic_class_loopback.mika
+astra jit /path/to/repo/examples/native/easy_quic_class_loopback.mika
+astra native-services /path/to/repo/examples/native/easy_quic_class_loopback.mika
 ```
 
 Inicie um novo servidor de teste e arquivo de endereço a cada backend. O teste exige que o cliente finalize o envio, leia o eco, libere o stream e feche a conexão/endpoint. Nenhuma rede externa ou credencial é necessária. Os testes Rust separados cobrem streams bidirecionais e unidirecionais, datagramas, entradas inválidas, handles fechados, timeouts, rejeição de CA desconhecida, nome TLS incorreto e ALPN incompatível.
 
 Não implementados aqui: HTTP/3, WebTransport, resolução DNS, descoberta, TLS mútuo ou APIs assíncronas de tarefas de propósito geral.
+
+O [fixture QUIC pelo ABI bruto](../../examples/native/service_quic_loopback.mika) permanece disponível apenas para regressão de baixo nível.
 
 ## API de alto nível
 

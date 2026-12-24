@@ -1,0 +1,15 @@
+import { Buffer } from @buffer
+import { env_set_text, env_get_into, stdout_write_from, stdout_flush } from @io
+
+func main() {
+    if env_set_text("MIKASA_EXAMPLE","hello") == 0 {
+        result = Buffer::alloc(64)
+        n = env_get_into("MIKASA_EXAMPLE",result)
+        if n >= 0 {
+            result.truncate(n)
+            stdout_write_from(result)
+            stdout_flush()
+        }
+        result.free()
+    }
+}

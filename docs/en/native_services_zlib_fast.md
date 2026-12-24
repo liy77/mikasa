@@ -45,7 +45,7 @@ Expected: the original string. For raw DEFLATE, import `Deflate` and use the sam
 
 An invalid configuration returns -4 from either transform. Buffers are caller-owned and output length remains capacity until truncate after success. Changing configuration means creating another value (no global mutable level). The shared runtime reuses its codec internally where possible. See the [class integration fixture](../../examples/native/compression_archive_classes.mika) for independent Zlib/Deflate configurations.
 
-## Managed Buffer tutorial (recommended)
+## Managed Buffer functions (procedural compatibility)
 
 Use the Buffer object from `@buffer` rather than manually reserving bank offsets or writing descriptors. Allocate an output buffer with enough capacity, check the returned count/status, and truncate only after success. The input and output must be different allocations for nonempty ranges. These wrappers preserve the same compression and negative status codes as the low-level functions and accept valid managed regions throughout the managed pool (including above the legacy 884736 scratch boundary).
 
@@ -85,29 +85,39 @@ Expected: the original string. For arbitrary binary data use Buffer.get / Buffer
 
 The managed wrappers internally use the full-bank aliases 816–821. The original raw-offset opcodes 810–815 and `zlib_buffer_limit()` remain unchanged. The `zlib_fast_` prefix distinguishes these functions from `@data`'s portable zlib Buffer wrappers.
 
-## Tutorial: compress, decode, validate
+## Tutorial: compress, decode, validate with Zlib
 
-Import the bank helpers and fast zlib module. Preserve separate source, destination and descriptor ranges. A return value is the actual size, which must be passed to the decoder; never pass the whole compressed buffer.
+Allocate a managed input and output Buffer, configure `Zlib` with a compression level and truncate the packed Buffer to the actual returned size before decoding.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
-import { zlib_compress_level, zlib_decompress } from @zlib_fast
+import { Buffer } from @buffer
+import { Zlib } from @zlib_fast
 
 func main() {
-    size = buffer_write_text(0,"Mikasa Mikasa Mikasa Mikasa")
-    buffer_write_i64(64,0)
-    buffer_write_i64(72,size)
-    written = zlib_compress_level(64,128,128,9)
-    println(written > 0)
-    if written > 0 {
-        decoded = zlib_decompress(128,written,256,size)
-        println(decoded == size)
-        println(buffer_get(256) == 77)
+    codec = Zlib::withLevel(9)
+    input = Buffer::from("Mikasa Mikasa Mikasa Mikasa")
+    packed = Buffer::alloc(128)
+    n = codec.compressInto(input,packed)
+    println(n > 0)
+    if n > 0 {
+        packed.truncate(n)
+        decoded = Buffer::alloc(input.length())
+        size = codec.decompressInto(packed,decoded)
+        println(size == input.length())
+        if size >= 0 {
+            decoded.truncate(size)
+            println(decoded.toString() == input.toString())
+        }
+        decoded.free()
     }
+    packed.free()
+    input.free()
 }
 ```
 
-Expected output: three true lines. The descriptor has two signed little-endian i64 words: source offset at relative byte 0, source length at relative byte 8. All lengths are **bytes**, not Unicode characters. Use level **1** for a speed profile, **6–9** for stronger compression, and **10–12** for more expensive compression searches. Level 0 stores without compression. Higher levels can be much slower and do not guarantee smaller output for every input.
+Runnable file: [zlib_buffer_roundtrip.mika](../../examples/native/zlib_buffer_roundtrip.mika). Three checks print `true`.
+
+Use level 1 for speed, 6–9 for stronger compression and 10–12 for more expensive searches. Level 0 stores without compression. Higher levels can be much slower and do not guarantee smaller output for every input. The original descriptor (two little-endian i64 fields: input offset and length) remains part of the low-level reference.
 
 ## API
 
