@@ -139,6 +139,7 @@ impl CaptureDir {
 }
 impl Drop for CaptureDir {
     fn drop(&mut self) {
+        let _ = fs::remove_file(self.0.join("stdin"));
         let _ = fs::remove_file(self.0.join("stdout"));
         let _ = fs::remove_file(self.0.join("stderr"));
         let _ = fs::remove_dir(&self.0);
@@ -162,7 +163,12 @@ impl IoState {
         }
     }
 
-    fn process(&mut self, manifest: &[u8], timeout_ms: i64) -> Result<i64, i64> {
+    fn process(
+        &mut self,
+        manifest: &[u8],
+        timeout_ms: i64,
+        input: Option<&[u8]>,
+    ) -> Result<i64, i64> {
         if !(1..=60_000).contains(&timeout_ms) || manifest.is_empty() || manifest.len() > 65536 {
             return Err(INVALID);
         }
@@ -222,7 +228,23 @@ impl IoState {
             .create_new(true)
             .open(&errpath)
             .map_err(error)?;
-        cmd.stdin(Stdio::null())
+        let stdin = if let Some(bytes) = input {
+            if bytes.len() > 1024 * 1024 {
+                return Err(LIMIT);
+            }
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(dir.0.join("stdin"))
+                .map_err(error)?;
+            file.write_all(bytes).map_err(error)?;
+            file.seek(SeekFrom::Start(0)).map_err(error)?;
+            Stdio::from(file)
+        } else {
+            Stdio::null()
+        };
+        cmd.stdin(stdin)
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err));
         let mut child = cmd.spawn().map_err(error)?;
@@ -290,7 +312,7 @@ impl IoState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
-        if !(200..=222).contains(&op) {
+        if !(200..=228).contains(&op) {
             return Err(format!("unknown native I/O operation {op}"));
         }
         Ok(self.dispatch(op, args, bank).unwrap_or_else(|code| code))
@@ -438,7 +460,7 @@ impl IoState {
                     return Err(INVALID);
                 }
                 let r = range(bank, a, b)?;
-                self.process(&bank[r], c)
+                self.process(&bank[r], c, None)
             }
             216 => match self.resources.get(&a) {
                 Some(Resource::Process { status, .. }) => Ok(*status),
@@ -486,6 +508,51 @@ impl IoState {
                 },
                 _ => Err(BAD_HANDLE),
             },
+            223 => {
+                let manifest = range(bank, a, b)?;
+                let desc = range(bank, c, 16)?;
+                let offset =
+                    i64::from_le_bytes(bank[desc.start..desc.start + 8].try_into().unwrap());
+                let len = i64::from_le_bytes(bank[desc.start + 8..desc.end].try_into().unwrap());
+                let input = range(bank, offset, len)?;
+                self.process(&bank[manifest], d, Some(&bank[input]))
+            }
+            224 => {
+                if c != 0 || d != 0 {
+                    return Err(INVALID);
+                }
+                let dest = range(bank, a, b)?;
+                io::stdin()
+                    .lock()
+                    .read(&mut bank[dest])
+                    .map(|n| n as i64)
+                    .map_err(error)
+            }
+            225 | 226 => {
+                if c != 0 || d != 0 {
+                    return Err(INVALID);
+                }
+                let src = range(bank, a, b)?;
+                if op == 225 {
+                    io::stdout().lock().write_all(&bank[src])
+                } else {
+                    io::stderr().lock().write_all(&bank[src])
+                }
+                .map_err(error)?;
+                Ok(b)
+            }
+            227 | 228 => {
+                if [a, b, c, d] != [0; 4] {
+                    return Err(INVALID);
+                }
+                if op == 227 {
+                    io::stdout().lock().flush()
+                } else {
+                    io::stderr().lock().flush()
+                }
+                .map_err(error)?;
+                Ok(0)
+            }
             _ => Err(INVALID),
         }
     }
@@ -574,6 +641,22 @@ mod tests {
     #[test]
     fn fixture_child() {
         if let Ok(mode) = std::env::var("MIKASA_IO_FIXTURE_MODE") {
+            if mode == "input" {
+                let mut state = IoState::default();
+                let mut bank = [0; 8];
+                loop {
+                    let n = call(&mut state, &mut bank, 224, [0, 8, 0, 0]);
+                    assert!(n >= 0);
+                    if n == 0 {
+                        break;
+                    }
+                    assert_eq!(call(&mut state, &mut bank, 225, [0, n, 0, 0]), n);
+                    assert_eq!(call(&mut state, &mut bank, 226, [0, n, 0, 0]), n);
+                }
+                assert_eq!(call(&mut state, &mut bank, 227, [0; 4]), 0);
+                assert_eq!(call(&mut state, &mut bank, 228, [0; 4]), 0);
+                return;
+            }
             if mode == "sleep" {
                 thread::sleep(Duration::from_secs(5));
             }
@@ -642,6 +725,28 @@ mod tests {
             assert_eq!(call(&mut s, &mut bank, 201, [h, 10000, 1, 0]), BAD_HANDLE);
             assert_eq!(call(&mut s, &mut bank, 205, [h, 0, 0, 0]), 0);
         }
+        let v = put(&mut bank, 9000, b"input");
+        assert_eq!(call(&mut s, &mut bank, 213, [8192, k, 9000, v]), 0);
+        let bytes = [0, 255, 128, 10, 42, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        put(&mut bank, 4000, &bytes);
+        bank[5000..5008].copy_from_slice(&4000i64.to_le_bytes());
+        bank[5008..5016].copy_from_slice(&(bytes.len() as i64).to_le_bytes());
+        assert_eq!(call(&mut s, &mut bank, 223, [0, m, 16380, 3000]), INVALID);
+        assert_eq!(call(&mut s, &mut bank, 224, [-1, 1, 0, 0]), INVALID);
+        assert_eq!(call(&mut s, &mut bank, 225, [16384, 1, 0, 0]), INVALID);
+        assert_eq!(call(&mut s, &mut bank, 226, [0, -1, 0, 0]), INVALID);
+        assert_eq!(call(&mut s, &mut bank, 227, [1, 0, 0, 0]), INVALID);
+        assert_eq!(call(&mut s, &mut bank, 228, [0, 1, 0, 0]), INVALID);
+        let h = call(&mut s, &mut bank, 223, [0, m, 5000, 3000]);
+        assert!(h > 0, "input process result={h}");
+        assert_eq!(call(&mut s, &mut bank, 216, [h, 0, 0, 0]), 0);
+        let n = call(&mut s, &mut bank, 217, [h, 0, 10000, 2000]) as usize;
+        assert!(bank[10000..10000 + n]
+            .windows(bytes.len())
+            .any(|x| x == bytes));
+        let n = call(&mut s, &mut bank, 218, [h, 0, 12000, 2000]) as usize;
+        assert_eq!(&bank[12000..12000 + n], bytes.as_slice());
+        assert_eq!(call(&mut s, &mut bank, 205, [h, 0, 0, 0]), 0);
         assert_eq!(call(&mut s, &mut bank, 215, [0, m, 0, 0]), INVALID);
         assert!(s.invoke(299, [0; 4], &mut bank).is_err());
     }
