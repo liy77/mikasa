@@ -642,6 +642,7 @@ impl ItemParser {
     /// schedules work immediately and caller-side await waits for its result.
     fn parse_async_function(&mut self) -> Option<Item> {
         let start = self.cur_span();
+        let first_token = self.pos;
         self.bump(); // async
         if self.peek_val() != Some("func") {
             self.err("expected `func` after `async`");
@@ -701,6 +702,9 @@ impl ItemParser {
             return Some(item);
         };
         let allowed = matches!(&callee.kind, expr::ExprKind::Ident(n) if n == "await_task")
+            && self.toks[first_token..self.pos.min(self.toks.len())]
+                .iter()
+                .any(|token| token.value == "await" && span_of(token) == callee.span)
             && matches!(&task.kind, expr::ExprKind::Call { callee, args, turbofish: None }
                 if args.iter().all(Self::task_argument) && matches!(&callee.kind, expr::ExprKind::Path { segments }
                     if segments.len() == 2 && segments[0] == "Task" && matches!(segments[1].as_str(), "sleep" | "sum" | "hash")));
@@ -1812,6 +1816,8 @@ mod native_async_tests {
         for source in [
             "async func int plain() { return 42 }",
             "async func TaskResult plain() { return await custom() }",
+            "async func TaskResult plain() { return await_task(Task::sleep(5,1)) }",
+            "async func TaskResult plain() { return await Task::sleep(blocking(),1) }",
             "async func TaskResult plain() { println(1) return await Task::sleep(5,1) }",
             "async func TaskResult main() { return await Task::sleep(5,1) }",
         ] {
