@@ -88,3 +88,204 @@ func int write_file_buffer(path: &str, data: Buffer) {
     if result >= 0 && closed < 0 { return closed }
     return result
 }
+
+// File and Process are small checked handle facades. A copied value aliases
+// the same runtime resource; closing it invalidates all aliases.
+func int __mika_io_invalid(handle: int) {
+    if handle < 0 { return handle }
+    return -7
+}
+
+class File {
+    handle: int
+
+    static File open(path: &str, flags: int) {
+        return File { handle: file_open_path(path,flags) }
+    }
+
+    static File openRead(path: &str) {
+        return File { handle: file_open_path(path,1) }
+    }
+
+    static File openWrite(path: &str) {
+        return File { handle: file_open_path(path,26) }
+    }
+
+    static File openAppend(path: &str) {
+        return File { handle: file_open_path(path,22) }
+    }
+
+    static File openExclusive(path: &str) {
+        return File { handle: file_open_path(path,35) }
+    }
+
+    static int remove(path: &str) {
+        return file_unlink_path(path)
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        result = native_service(203,self.handle,0,1,0)
+        if result < 0 { return result }
+        return 0
+    }
+
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(203,self.handle,0,1,0) >= 0
+    }
+
+    int readInto(data: Buffer) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return file_read_into(self.handle,data)
+    }
+
+    int readIntoAt(data: Buffer, index: int, count: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        at = native_service(752,data.handle,index,count,0)
+        return native_service(201,self.handle,at,count,0)
+    }
+
+    int writeFrom(data: Buffer) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return file_write_from(self.handle,data)
+    }
+
+    int writeFromAt(data: Buffer, index: int, count: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        at = native_service(752,data.handle,index,count,0)
+        return native_service(202,self.handle,at,count,0)
+    }
+
+    int seek(delta: int, whence: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(203,self.handle,delta,whence,0)
+    }
+
+    int position() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(203,self.handle,0,1,0)
+    }
+
+    int flush() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(204,self.handle,0,0,0)
+    }
+
+    int sync() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(219,self.handle,0,0,0)
+    }
+
+    int setLength(length: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(220,self.handle,length,0,0)
+    }
+
+    int metadataInto(output: Buffer) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        capacity = __mika_buffer_size(output)
+        at = __mika_buffer_base(output,capacity)
+        return native_service(207,self.handle,at,capacity,0)
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(205,self.handle,0,0,0)
+    }
+}
+
+// The process service consumes an explicit UTF-8 NUL-separated manifest.
+// A completed subprocess owns two binary output streams, not an OS PID.
+func int __mika_process_run_buffer(manifest: Buffer, timeout_ms: int) {
+    size = __mika_buffer_size(manifest)
+    if size < 1 { return -1 }
+    if size > 65536 { return -9 }
+    at = __mika_buffer_base(manifest,size)
+    return native_service(215,at,size,timeout_ms,0)
+}
+
+func int __mika_process_run_input(manifest: Buffer, input: Buffer, timeout_ms: int) {
+    size = __mika_buffer_size(manifest)
+    if size < 1 { return -1 }
+    if size > 65536 { return -9 }
+    at = __mika_buffer_base(manifest,size)
+    input_size = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_size)
+    descriptor = __mika_buffer_words([input_at,input_size])
+    desc_at = __mika_buffer_base(descriptor,16)
+    result = native_service(223,at,size,desc_at,timeout_ms)
+    _released_desc = native_service(753,descriptor.handle,0,0,0)
+    return result
+}
+
+class Process {
+    handle: int
+
+    static Process run(manifest: &str, timeout_ms: int) {
+        size = manifest.byte_len()
+        if size < 1 { return Process { handle: -1 } }
+        if size > 65536 { return Process { handle: -9 } }
+        temp = Buffer::from(manifest)
+        result = __mika_process_run_buffer(temp,timeout_ms)
+        _released_temp = native_service(753,temp.handle,0,0,0)
+        return Process { handle: result }
+    }
+
+    static Process runBuffer(manifest: Buffer, timeout_ms: int) {
+        return Process { handle: __mika_process_run_buffer(manifest,timeout_ms) }
+    }
+
+    static Process runWithInput(manifest: &str, input: Buffer, timeout_ms: int) {
+        size = manifest.byte_len()
+        if size < 1 { return Process { handle: -1 } }
+        if size > 65536 { return Process { handle: -9 } }
+        temp = Buffer::from(manifest)
+        result = __mika_process_run_input(temp,input,timeout_ms)
+        _released_temp = native_service(753,temp.handle,0,0,0)
+        return Process { handle: result }
+    }
+
+    static Process runBufferWithInput(manifest: Buffer, input: Buffer, timeout_ms: int) {
+        return Process { handle: __mika_process_run_input(manifest,input,timeout_ms) }
+    }
+
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(222,self.handle,0,0,0) >= 0
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(216,self.handle,0,0,0)
+    }
+
+    int stdoutLen() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(222,self.handle,0,0,0)
+    }
+
+    int stderrLen() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(222,self.handle,1,0,0)
+    }
+
+    int stdout(output: Buffer, streamOffset: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        count = __mika_buffer_size(output)
+        at = __mika_buffer_base(output,count)
+        return native_service(217,self.handle,streamOffset,at,count)
+    }
+
+    int stderr(output: Buffer, streamOffset: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        count = __mika_buffer_size(output)
+        at = __mika_buffer_base(output,count)
+        return native_service(218,self.handle,streamOffset,at,count)
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(205,self.handle,0,0,0)
+    }
+}

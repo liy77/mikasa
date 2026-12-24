@@ -265,3 +265,125 @@ func main() {
     content.free()
 }
 ```
+
+## Classes gerenciadas File e Process
+
+Importe File e Process de @io; File também é um export nomeado de @fs. Elas oferecem o mesmo serviço real de sistema operacional nos modos VM, VM com ownership, JIT opcional e AOT PE/ELF com broker, sem exigir offsets de bytes. Importe Buffer de @buffer. As funções existentes e seus códigos de retorno continuam disponíveis.
+
+File e Process guardam um handle de serviço. Aberturas ou execuções independentes criam recursos independentes. Copiar um objeto cria um alias do mesmo handle; close invalida seus aliases. Não há fechamento RAII automático: chame close exatamente uma vez por recurso aberto com sucesso. Um construtor que falha conserva o erro negativo em status(); valid() retorna false. Após fechar o recurso, valid() retorna false e status() retorna -7.
+
+### File
+
+Todos os métodos retornam int (status ou bytes), exceto os construtores e valid(). O handle não é um descritor de arquivo do sistema operacional.
+
+| Método | Argumentos | Resultado |
+| --- | --- | --- |
+| File::open | path: &str, flags: int | File usando as flags brutas descritas acima |
+| File::openRead | path: &str | File; somente leitura (1) |
+| File::openWrite | path: &str | File; escrita/criação/truncamento (26), sobrescreve conteúdo anterior |
+| File::openAppend | path: &str | File; escrita/acréscimo/criação (22) |
+| File::openExclusive | path: &str | File; leitura/escrita/criação exclusiva (35), preserva arquivo existente |
+| File::remove | path: &str | 0 ao remover; negativo em falha |
+| valid | nenhum | bool; verifica recurso aberto e com seek |
+| status | nenhum | 0 para arquivo válido com seek; erro de abertura ou da verificação caso contrário |
+| readInto | data: Buffer | Bytes lidos, possivelmente 0 no fim do arquivo |
+| readIntoAt | data: Buffer, index: int, count: int | Bytes lidos para intervalo verificado do buffer |
+| writeFrom | data: Buffer | Bytes escritos (toda a entrada quando bem-sucedido) |
+| writeFromAt | data: Buffer, index: int, count: int | Bytes escritos a partir do intervalo verificado |
+| seek | delta: int, whence: int | Posição absoluta; 0=início, 1=atual, 2=fim |
+| position | nenhum | Posição de byte atual, sem avançar |
+| flush | nenhum | 0 em sucesso; não garante durabilidade |
+| sync | nenhum | 0 em sincronização bem-sucedida pelo SO |
+| setLength | length: int | 0 ao truncar ou estender |
+| metadataInto | output: Buffer | 24 bytes no formato de metadados acima |
+| close | nenhum | 0; invalida esse handle e suas cópias |
+
+A consulta status/valid faz seek relativo zero: destina-se a arquivos regulares com seek e não altera a posição. Um fluxo especial sem seek pode falhar na verificação. Leitura e escrita preservam o tamanho alocado do Buffer: utilize o número retornado e leia ou escreva apenas o intervalo pretendido. A classe File preserva a semântica de leitura parcial e falhas de escrita do serviço bruto. Handles de Buffer inválidos e intervalos fora dos limites são verificados pelo Buffer (e podem causar trap); uma abertura File que falhou retorna seu erro original sem acessar o Buffer.
+
+### Process
+
+Process representa o resultado de um subprocesso concluído, não um processo vivo nem PID. Cada construtor inicia e aguarda sincronicamente um executável real com os limites de tempo e saída acima. Nenhum shell é inserido. O manifesto contém o executável e os argumentos UTF-8 separados por NUL, não um comando shell nem JSON. Um manifesto Buffer pode guardar exatamente os mesmos bytes. Não há aspas, divisão de argumentos ou execução de batch implícitas. Para stdin, as variantes WithInput enviam o conteúdo finito do Buffer seguido de EOF.
+
+| Método | Argumentos | Resultado |
+| --- | --- | --- |
+| Process::run | manifest: &str, timeout_ms: int | Resultado Process ou erro de serviço negativo armazenado |
+| Process::runBuffer | manifest: Buffer, timeout_ms: int | Mesmo resultado, manifesto em bytes |
+| Process::runWithInput | manifest: &str, input: Buffer, timeout_ms: int | Resultado com stdin finito |
+| Process::runBufferWithInput | manifest: Buffer, input: Buffer, timeout_ms: int | Mesmo com manifesto Buffer |
+| valid | nenhum | bool, indica se o handle do resultado existe (não se o código de saída é 0) |
+| status | nenhum | Código de saída; -256 para término Unix sem código; erro de serviço negativo em falha |
+| stdoutLen | nenhum | Quantidade de bytes de stdout capturados |
+| stderrLen | nenhum | Quantidade de bytes de stderr capturados |
+| stdout | output: Buffer, streamOffset: int | Bytes copiados de stdout |
+| stderr | output: Buffer, streamOffset: int | Bytes copiados de stderr |
+| close | nenhum | 0; libera os fluxos capturados e invalida aliases |
+
+Os métodos de saída conservam a capacidade do Buffer e copiam no máximo esse número de bytes a partir do offset do fluxo. Utilize o número retornado e decodifique apenas saída UTF-8 conhecida. Os dois resultados podem coexistir e ser lidos de forma independente até o fechamento dos seus handles. A classe de resultados concluídos não oferece spawn assíncrono, espera interativa, stdin interativo nem gerenciamento de processos descendentes.
+
+### Exemplo completo: dois arquivos e resultados de subprocesso
+
+Execute em uma pasta de trabalho descartável usando um dos modos de execução acima. Este exemplo versionado cria dois arquivos exclusivamente, verifica posições e bytes independentes, fecha os handles e remove apenas os próprios arquivos criados. Depois executa dois subprocessos reais com o executável do host atual, passando --version como argumento separado, verifica resultados independentes e imprime verificações de relógio. Veja [io_objects.mika](../../examples/native/io_objects.mika).
+
+```mika
+// Use a disposable writable directory. Files are created exclusively.
+import { File, Process } from @io
+import { System } from @system
+import { Buffer } from @buffer
+
+func main() {
+    left = File::openExclusive("managed-file-left.bin")
+    right = File::openExclusive("managed-file-right.bin")
+    if !left.valid() || !right.valid() {
+        if left.valid() { left.close(); File::remove("managed-file-left.bin") }
+        if right.valid() { right.close(); File::remove("managed-file-right.bin") }
+        println(false)
+        return
+    }
+    data = Buffer::fromBytes([0,255,65,66])
+    println(left.status() == 0 && right.status() == 0)
+    println(left.writeFrom(data) == 4 && right.writeFromAt(data,2,2) == 2)
+    println(left.position() == 4 && right.position() == 2)
+    println(left.seek(0,0) == 0 && right.position() == 2)
+    received = Buffer::alloc(4)
+    println(left.readInto(received) == 4 && received.get(0) == 0 && received.get(1) == 255)
+    println(right.seek(0,0) == 0)
+    println(right.readIntoAt(received,1,2) == 2 && received.get(1) == 65 && received.get(2) == 66)
+    info = Buffer::alloc(24)
+    println(left.metadataInto(info) == 24 && info.readInt64LE(8) == 4)
+    println(left.flush() == 0 && left.sync() == 0 && right.setLength(1) == 0)
+    alias = left
+    println(left.close() == 0 && !alias.valid() && alias.status() == -7 && right.valid())
+    println(right.close() == 0)
+    println(File::remove("managed-file-left.bin") == 0 && File::remove("managed-file-right.bin") == 0)
+    println(File::openRead("managed-file-left.bin").status() == -2)
+    data.free()
+    received.free()
+    info.free()
+
+    // Run the current host executable with one explicit argument, no shell.
+    exe = System::executablePath()
+    n = exe.byte_len()
+    manifest = Buffer::alloc(n + 10)
+    manifest.write(exe,0)
+    manifest.set(n,0)
+    manifest.write("--version",n+1)
+    p1 = Process::run(manifest.toString(),5000)
+    input = Buffer::from("finite input")
+    p2 = Process::runBufferWithInput(manifest,input,5000)
+    println(p1.valid() && p2.valid() && p1.status() == 0 && p2.status() == 0)
+    output = Buffer::alloc(256)
+    count = p1.stdout(output,0)
+    println(count > 0 && count == p1.stdoutLen() && p1.stderrLen() == 0)
+    println(p1.close() == 0 && !p1.valid() && p1.status() == -7 && p2.valid())
+    println(p2.stdout(output,0) > 0 && p2.close() == 0)
+    println(Process::run("",1000).status() == -1)
+    manifest.free()
+    input.free()
+    output.free()
+
+    stamp = System::monotonicNanos()
+    println(System::sleepMillis(1) == 0 && System::monotonicNanos() >= stamp)
+    println(System::processId() > 0 && System::availableParallelism() > 0)
+    println(System::platform().byte_len() > 0 && System::architecture().byte_len() > 0)
+}
+```

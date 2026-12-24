@@ -1498,6 +1498,62 @@ fn imported_managed_class<'a>(
     None
 }
 
+// A return type declared by an already-imported class is reachable
+// transitively in the same library. This enables instance methods on a
+// returned socket/response/snapshot without advertising unimported static
+// constructors. Never infer unrelated classes by their spelling.
+fn related_managed_class<'a>(
+    doc: &'a Document,
+    ty: &str,
+) -> Option<(&'a str, &'static builtin_catalog::ManagedClass)> {
+    if let Some(class) = imported_managed_class(doc, ty) {
+        return Some(class);
+    }
+    if doc
+        .parsed()
+        .nodes
+        .iter()
+        .any(|node| matches!(node,AstNode::Class{name,..}|AstNode::Struct{name,..} if name==ty))
+    {
+        return None;
+    }
+    for imp in doc.imports() {
+        if !imp.module.starts_with('@') || !imp.named {
+            continue;
+        }
+        let Some(lib) = builtin_catalog::get(&imp.module) else {
+            continue;
+        };
+        let Some(target) = lib.classes.get(ty) else {
+            continue;
+        };
+        let mut pending = imp
+            .names
+            .iter()
+            .filter_map(|(name, _)| imported_managed_class(doc, name).map(|_| name.as_str()))
+            .collect::<Vec<_>>();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            if name == ty {
+                return Some((&imp.module, target));
+            }
+            if let Some(class) = lib.classes.get(name) {
+                pending.extend(
+                    class
+                        .methods
+                        .values()
+                        .filter_map(|method| method.return_type.as_deref())
+                        .filter(|rt| lib.classes.contains_key(*rt)),
+                );
+            }
+        }
+    }
+    None
+}
+
 fn managed_method_markdown(
     module: &str,
     ty: &str,
@@ -1540,7 +1596,7 @@ fn managed_return_type(doc: &Document, ty: &str, method: &str) -> Option<String>
     }
     let rt = method.return_type.as_deref()?;
     let rt = if rt == "Self" { ty } else { rt };
-    imported_managed_class(doc, rt)?;
+    related_managed_class(doc, rt)?;
     Some(rt.to_owned())
 }
 
@@ -1554,16 +1610,42 @@ fn managed_type_annotation(doc: &Document, ty: &mikasa_syntax::expr::Type) -> Op
     None
 }
 
-fn managed_rhs_type(doc: &Document, expr: &mikasa_syntax::expr::Expr) -> Option<String> {
+fn managed_rhs_type(
+    doc: &Document,
+    expr: &mikasa_syntax::expr::Expr,
+    bindings: &std::collections::BTreeMap<String, String>,
+) -> Option<String> {
     use mikasa_syntax::expr::ExprKind;
-    if let ExprKind::Call { callee, .. } = &expr.kind {
-        if let ExprKind::Path { segments } = &callee.kind {
-            if let [ty, method] = segments.as_slice() {
-                return managed_return_type(doc, ty, method);
+    match &expr.kind {
+        ExprKind::Ident(name) => bindings.get(name).cloned(),
+        ExprKind::Call { callee, .. } => match &callee.kind {
+            ExprKind::Path { segments } => {
+                if let [ty, method] = segments.as_slice() {
+                    managed_return_type(doc, ty, method)
+                } else {
+                    None
+                }
             }
-        }
+            ExprKind::Member {
+                base,
+                field,
+                optional: false,
+            } => {
+                let ty = managed_rhs_type(doc, base, bindings)?;
+                let (_, class) = related_managed_class(doc, &ty)?;
+                let method = class.methods.get(field)?;
+                if method.is_static {
+                    return None;
+                }
+                let rt = method.return_type.as_deref()?;
+                let rt = if rt == "Self" { ty.as_str() } else { rt };
+                related_managed_class(doc, rt)?;
+                Some(rt.to_owned())
+            }
+            _ => None,
+        },
+        _ => None,
     }
-    None
 }
 
 // Sequential bindings in the enclosing function (or top-level) only. The
@@ -1575,39 +1657,58 @@ fn managed_variable_type(doc: &Document, name: &str, pos: Position) -> Option<St
         expr::{ExprKind, Stmt},
         program::Item,
     };
-    if !["Buffer", "Document"]
-        .iter()
-        .any(|ty| imported_managed_class(doc, ty).is_some())
-    {
+    if !doc.imports().iter().any(|imp| {
+        imp.module.starts_with('@')
+            && builtin_catalog::get(&imp.module).is_some_and(|lib| {
+                lib.classes
+                    .keys()
+                    .any(|name| imported_managed_class(doc, name).is_some())
+            })
+    }) {
         return None;
     }
     let byte = position_to_byte(&doc.text, pos)? as u32;
     let program = mikasa_syntax::program::parse_diagnostics(doc.source());
-    let binding = |stmt: &Stmt| -> Option<Option<String>> {
-        match stmt {
+    let bind = |stmt: &Stmt, bindings: &mut std::collections::BTreeMap<String, String>| {
+        let binding = match stmt {
             Stmt::Let {
-                name: local,
-                ty,
-                value,
-                ..
-            } if local == name => Some(if let Some(ty) = ty {
-                managed_type_annotation(doc, ty)
-            } else {
-                value.as_ref().and_then(|v| managed_rhs_type(doc, v))
-            }),
+                name, ty, value, ..
+            } => Some((
+                name,
+                if let Some(ty) = ty {
+                    managed_type_annotation(doc, ty)
+                } else {
+                    value
+                        .as_ref()
+                        .and_then(|v| managed_rhs_type(doc, v, bindings))
+                },
+            )),
             Stmt::Expr(expr) => {
                 if let ExprKind::Assign { target, op, value } = &expr.kind {
-                    if matches!(&target.kind,ExprKind::Ident(local) if local==name) {
-                        return Some(if *op == mikasa_syntax::expr::AssignOp::Plain {
-                            managed_rhs_type(doc, value)
-                        } else {
-                            None
-                        });
+                    if let ExprKind::Ident(name) = &target.kind {
+                        Some((
+                            name,
+                            if *op == mikasa_syntax::expr::AssignOp::Plain {
+                                managed_rhs_type(doc, value, bindings)
+                            } else {
+                                None
+                            },
+                        ))
+                    } else {
+                        None
                     }
+                } else {
+                    None
                 }
-                None
             }
             _ => None,
+        };
+        if let Some((name, ty)) = binding {
+            if let Some(ty) = ty {
+                bindings.insert(name.clone(), ty);
+            } else {
+                bindings.remove(name);
+            }
         }
     };
     for item in &program.items {
@@ -1615,11 +1716,15 @@ fn managed_variable_type(doc: &Document, name: &str, pos: Position) -> Option<St
             item
         {
             if body.span.contains(byte) {
-                let mut result = params
+                let mut bindings: std::collections::BTreeMap<String, String> = params
                     .iter()
-                    .find(|p| p.name == name)
-                    .and_then(|p| p.ty.as_ref())
-                    .and_then(|ty| managed_type_annotation(doc, ty));
+                    .filter_map(|p| {
+                        Some((
+                            p.name.clone(),
+                            managed_type_annotation(doc, p.ty.as_ref()?)?,
+                        ))
+                    })
+                    .collect();
                 for stmt in &body.stmts {
                     let span = stmt.span();
                     if span.start >= byte {
@@ -1637,26 +1742,22 @@ fn managed_variable_type(doc: &Document, name: &str, pos: Position) -> Option<St
                     {
                         return None;
                     }
-                    if let Some(new) = binding(stmt) {
-                        result = new;
-                    }
+                    bind(stmt, &mut bindings);
                 }
-                return result;
+                return bindings.get(name).cloned();
             }
         }
     }
-    let mut result = None;
+    let mut bindings = std::collections::BTreeMap::new();
     for item in &program.items {
         if let Item::Stmt(stmt) = item {
             if stmt.span().start >= byte {
                 break;
             }
-            if let Some(new) = binding(stmt) {
-                result = new;
-            }
+            bind(stmt, &mut bindings);
         }
     }
-    result
+    bindings.get(name).cloned()
 }
 fn managed_receiver_type(doc: &Document, receiver: &Receiver, pos: Position) -> Option<String> {
     match receiver {
@@ -1673,7 +1774,11 @@ fn managed_member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hov
             false,
         )
     };
-    let (module, class) = imported_managed_class(doc, &ty)?;
+    let (module, class) = if is_static {
+        imported_managed_class(doc, &ty)?
+    } else {
+        related_managed_class(doc, &ty)?
+    };
     let method = class.methods.get(word)?;
     if method.is_static != is_static {
         return None;
@@ -1779,7 +1884,7 @@ fn static_members_of(doc: &Document, class_name: &str) -> Option<Vec<CompletionI
 ///     the source text immediately after `=`
 fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<CompletionItem>> {
     if let Some(ty) = managed_receiver_type(doc, receiver, pos) {
-        let (module, class) = imported_managed_class(doc, &ty)?;
+        let (module, class) = related_managed_class(doc, &ty)?;
         return Some(
             class
                 .methods

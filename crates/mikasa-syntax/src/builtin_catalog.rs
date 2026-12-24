@@ -135,6 +135,11 @@ fn build(module: &str) -> Library {
                 ]),
                 "Bounded Astra native/JIT filesystem API",
             ),
+            (
+                "native_easy_io.mika",
+                Some(&["File"]),
+                "Managed native File class",
+            ),
         ],
         "time" => &[(
             "time_native.mika",
@@ -312,7 +317,9 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
                 }
             }
             AstNode::Class { name, span, .. } => {
-                if matches!(name.as_str(), "Buffer" | "Document")
+                if (description == "Ergonomic Astra service adapter"
+                    || description.starts_with("Managed native ")
+                    || description == "Checked Astra Buffer class")
                     && allowed.is_none_or(|names| names.contains(&name.as_str()))
                 {
                     let methods = managed_class_methods(code, span);
@@ -363,21 +370,58 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
 /// an ordinary function after stripping its static marker; this also covers
 /// primitive return keywords that the legacy class outline does not lift.
 fn managed_class_methods(code: &str, class: Span) -> BTreeMap<String, ManagedMethod> {
-    use crate::tokenizer::tokenizer::Tokenizer;
+    use crate::tokenizer::{kind::TokenKind, tokenizer::Tokenizer};
     let mut depth = 0usize;
     let mut result = BTreeMap::new();
+    let mut header_tokens = Vec::<(String, std::ops::Range<usize>)>::new();
+    let mut region_start = class.start as usize;
     for (token, range) in Tokenizer::source_tokens(code) {
         if range.start < class.start as usize || range.end > class.end as usize {
+            continue;
+        }
+        if matches!(
+            token.kind,
+            TokenKind::Whitespace | TokenKind::Newline | TokenKind::Comment | TokenKind::DocComment
+        ) {
             continue;
         }
         match token.value.as_str() {
             "{" => {
                 if depth == 1 {
-                    let before = code.get(..range.start).unwrap_or("");
-                    let header = before.rsplit('\n').next().unwrap_or("").trim();
-                    let is_static = header.starts_with("static ");
-                    let signature = header.strip_prefix("static ").unwrap_or(header);
-                    if signature.ends_with(')') && signature.contains('(') {
+                    // Find the matching parameter opener and the method name
+                    // before it. This handles multiline signatures and an
+                    // inline class opening without scanning method bodies.
+                    let mut parens = 0usize;
+                    let mut opener = None;
+                    for (i, (word, _)) in header_tokens.iter().enumerate().rev() {
+                        match word.as_str() {
+                            ")" => parens += 1,
+                            "(" if parens > 0 => {
+                                parens -= 1;
+                                if parens == 0 {
+                                    opener = Some(i);
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(name_token) = opener
+                        .and_then(|open| open.checked_sub(1))
+                        .and_then(|name| header_tokens.get(name))
+                    {
+                        let line_start =
+                            code[..name_token.1.start].rfind('\n').map_or(0, |i| i + 1);
+                        let mut begin = region_start.max(line_start);
+                        if let Some(semi) = code[begin..name_token.1.start].rfind(';') {
+                            begin += semi + 1;
+                        }
+                        let header = code[begin..range.start].trim();
+                        let static_tail = header
+                            .strip_prefix("static")
+                            .filter(|rest| rest.starts_with(char::is_whitespace));
+                        let is_static = static_tail.is_some();
+                        let signature = static_tail.map(str::trim_start).unwrap_or(header);
                         let fake = format!("func {signature} {{}}");
                         if let Some(AstNode::Function {
                             name,
@@ -386,22 +430,34 @@ fn managed_class_methods(code: &str, class: Span) -> BTreeMap<String, ManagedMet
                             ..
                         }) = ast::parse(&fake).nodes.into_iter().next()
                         {
-                            result.insert(
-                                name.clone(),
-                                ManagedMethod {
-                                    name,
-                                    signature: header.to_owned(),
-                                    params,
-                                    return_type,
-                                    is_static,
-                                },
-                            );
+                            if name == name_token.0 {
+                                result.insert(
+                                    name.clone(),
+                                    ManagedMethod {
+                                        name,
+                                        signature: header.to_owned(),
+                                        params,
+                                        return_type,
+                                        is_static,
+                                    },
+                                );
+                            }
                         }
                     }
+                    header_tokens.clear();
+                } else if depth == 0 {
+                    region_start = range.end;
                 }
                 depth += 1;
             }
-            "}" => depth = depth.saturating_sub(1),
+            "}" => {
+                depth = depth.saturating_sub(1);
+                if depth == 1 {
+                    region_start = range.end;
+                    header_tokens.clear();
+                }
+            }
+            _ if depth == 1 => header_tokens.push((token.value, range)),
             _ => {}
         }
     }

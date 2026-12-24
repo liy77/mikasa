@@ -177,3 +177,46 @@ func main() {
     println(system_snapshot_json())
 }
 ```
+
+## Classe estática System
+
+Importe System de @system. É uma classe utilitária estática baseada no mesmo serviço nativo do host, não uma instância, dados de hardware simulados ou estado global mutável de processo.
+
+| Métodos estáticos | Resultado |
+| --- | --- |
+| System::wallNanos(), System::wallMillis() | Timestamp Unix do host |
+| System::monotonicNanos(), System::monotonicMillis() | Relógio monotônico da execução |
+| System::sleepNanos(nanos), System::sleepMillis(millis) | 0 ou erro negativo; bloqueia a thread chamadora |
+| System::processId(), System::availableParallelism() | PID real do host e estimativa de paralelismo pelo SO |
+| System::currentDirectory(), System::tempDirectory(), System::executablePath() | Caminhos do host em texto UTF-8 |
+| System::platform(), System::architecture() | Strings de sistema operacional e arquitetura |
+| System::osName(), System::osVersion(), System::kernelVersion(), System::hostname(), System::cpuBrand() | Strings de informações do SO e da CPU |
+| System::memoryTotal(), System::memoryAvailable(), System::memoryUsed(), System::memoryFree(), System::swapTotal(), System::swapUsed() | Quantidades de memória em bytes |
+| System::uptimeSeconds(), System::bootTime() | Segundos de uptime e segundos Unix de inicialização |
+| System::physicalCores(), System::logicalCores() | Quantidade de núcleos físicos/lógicos |
+| System::cpuUsageBasisPoints(), System::refresh() | Uso de CPU em pontos-base e status de atualização da amostra |
+| System::residentMemory(), System::virtualMemory() | Memória residente/virtual do processo do host em bytes |
+| System::snapshotInto(output), System::disksInto(output), System::networksInto(output), System::cpusInto(output) | Bytes JSON escritos em Buffer ou código negativo |
+
+Métodos numéricos preservam os erros, limites do relógio e semântica de amostragem do serviço bruto. Em AOT com broker, os dados são do host do broker. Os métodos de texto utilizam o auxiliar existente com limite de 32 KiB. Os métodos JSON recebem um Buffer explícito: a capacidade é verificada, resultados negativos preservam a saída e o retorno em bytes não inclui terminador. O tamanho do Buffer permanece igual para reaproveitamento.
+
+```mika
+import { System } from @system
+import { Buffer } from @buffer
+
+func main() {
+    println(System::platform())
+    println(System::architecture())
+    start = System::monotonicNanos()
+    println(System::sleepMillis(10) == 0)
+    println(System::monotonicNanos() >= start)
+    snapshot = Buffer::alloc(32768)
+    n = System::snapshotInto(snapshot)
+    if n > 0 {
+        exact = snapshot.slice(0,n)
+        println(exact.toString())
+        exact.free()
+    }
+    snapshot.free()
+}
+```

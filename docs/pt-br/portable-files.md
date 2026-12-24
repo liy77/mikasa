@@ -140,3 +140,7 @@ astra native-hosted-file main.mika --allow-read /absolute/path/notes.txt --trace
 ```
 
 Para comparar com a VM, execute-a a partir do diretório do arquivo. O adaptador hospedado não cobre caminhos dinâmicos, várias operações, AOT independente nem JIT.
+
+## File: API gerenciada
+
+O módulo @fs também disponibiliza File para os serviços nativos de I/O compartilhados. Use File::openRead(path), File::open(path, flags), os métodos readInto(Buffer), writeFrom(Buffer), seek, sync e close sem offsets brutos. Essa é a mesma classe de @io, não uma mudança nos retornos das funções legadas de @fs. Consulte a [API da classe File, códigos de erro e exemplo de duas instâncias](native_services_io.md).

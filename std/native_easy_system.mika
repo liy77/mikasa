@@ -45,3 +45,55 @@ func str system_disks_json() { return __mika_system_text(731) }
 func str system_networks_json() { return __mika_system_text(732) }
 
 func str system_cpus_json() { return __mika_system_text(733) }
+
+// Static utility; use no System instance. The marker keeps the class's
+// record layout concrete for the native scalar-record ABI.
+func int __mika_system_into(op: int, output: Buffer) {
+    capacity = __mika_buffer_size(output)
+    at = __mika_buffer_base(output,capacity)
+    return native_service(op,at,capacity,0,0)
+}
+
+class System {
+    reserved: int
+
+    static int wallNanos() { return native_service(700,0,0,0,0) }
+    static int wallMillis() { return native_service(701,0,0,0,0) }
+    static int monotonicNanos() { return native_service(702,0,0,0,0) }
+    static int monotonicMillis() { return native_service(703,0,0,0,0) }
+    static int sleepNanos(nanos: int) { return native_service(704,nanos,0,0,0) }
+    static int sleepMillis(millis: int) { return native_service(705,millis,0,0,0) }
+    static int processId() { return native_service(706,0,0,0,0) }
+    static int availableParallelism() { return native_service(707,0,0,0,0) }
+
+    static str currentDirectory() { return system_current_directory() }
+    static str tempDirectory() { return system_temp_directory() }
+    static str executablePath() { return system_executable_path() }
+    static str platform() { return system_platform() }
+    static str architecture() { return system_architecture() }
+    static str osName() { return system_os_name() }
+    static str osVersion() { return system_os_version() }
+    static str kernelVersion() { return system_kernel_version() }
+    static str hostname() { return system_hostname() }
+    static str cpuBrand() { return system_cpu_brand() }
+
+    static int memoryTotal() { return native_service(718,0,0,0,0) }
+    static int memoryAvailable() { return native_service(719,0,0,0,0) }
+    static int memoryUsed() { return native_service(720,0,0,0,0) }
+    static int memoryFree() { return native_service(721,0,0,0,0) }
+    static int swapTotal() { return native_service(722,0,0,0,0) }
+    static int swapUsed() { return native_service(723,0,0,0,0) }
+    static int uptimeSeconds() { return native_service(724,0,0,0,0) }
+    static int bootTime() { return native_service(725,0,0,0,0) }
+    static int physicalCores() { return native_service(726,0,0,0,0) }
+    static int logicalCores() { return native_service(727,0,0,0,0) }
+    static int cpuUsageBasisPoints() { return native_service(728,0,0,0,0) }
+    static int refresh() { return native_service(729,0,0,0,0) }
+    static int residentMemory() { return native_service(734,0,0,0,0) }
+    static int virtualMemory() { return native_service(735,0,0,0,0) }
+
+    static int snapshotInto(output: Buffer) { return __mika_system_into(730,output) }
+    static int disksInto(output: Buffer) { return __mika_system_into(731,output) }
+    static int networksInto(output: Buffer) { return __mika_system_into(732,output) }
+    static int cpusInto(output: Buffer) { return __mika_system_into(733,output) }
+}

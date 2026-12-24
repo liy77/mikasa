@@ -175,3 +175,46 @@ func main() {
     println(system_snapshot_json())
 }
 ```
+
+## Static System class
+
+Import System from @system. It is a static utility class backed by the same native host service, not an instance, fabricated hardware data or global mutable process state.
+
+| Static methods | Result |
+| --- | --- |
+| System::wallNanos(), System::wallMillis() | Host Unix timestamps |
+| System::monotonicNanos(), System::monotonicMillis() | Execution-local monotonic clock |
+| System::sleepNanos(nanos), System::sleepMillis(millis) | 0 or negative error; blocks the calling thread |
+| System::processId(), System::availableParallelism() | Actual host process ID and OS parallelism estimate |
+| System::currentDirectory(), System::tempDirectory(), System::executablePath() | Host paths as UTF-8 text |
+| System::platform(), System::architecture() | Host OS and architecture strings |
+| System::osName(), System::osVersion(), System::kernelVersion(), System::hostname(), System::cpuBrand() | OS and CPU information strings |
+| System::memoryTotal(), System::memoryAvailable(), System::memoryUsed(), System::memoryFree(), System::swapTotal(), System::swapUsed() | Memory quantities in bytes |
+| System::uptimeSeconds(), System::bootTime() | Uptime seconds and Unix epoch boot seconds |
+| System::physicalCores(), System::logicalCores() | Physical/logical core count |
+| System::cpuUsageBasisPoints(), System::refresh() | CPU usage in basis points and snapshot refresh status |
+| System::residentMemory(), System::virtualMemory() | Host process resident/virtual memory bytes |
+| System::snapshotInto(output), System::disksInto(output), System::networksInto(output), System::cpusInto(output) | JSON bytes written to a Buffer or negative status |
+
+Numeric methods preserve the raw service's errors, clock restrictions and sampling semantics; hosted AOT reports the broker host. Text convenience methods use the existing bounded 32 KiB string helper. The JSON methods take an explicit Buffer; output capacity is checked, negative results preserve the output, and the returned byte count excludes any terminator. They leave the Buffer length unchanged so it can be reused.
+
+```mika
+import { System } from @system
+import { Buffer } from @buffer
+
+func main() {
+    println(System::platform())
+    println(System::architecture())
+    start = System::monotonicNanos()
+    println(System::sleepMillis(10) == 0)
+    println(System::monotonicNanos() >= start)
+    snapshot = Buffer::alloc(32768)
+    n = System::snapshotInto(snapshot)
+    if n > 0 {
+        exact = snapshot.slice(0,n)
+        println(exact.toString())
+        exact.free()
+    }
+    snapshot.free()
+}
+```

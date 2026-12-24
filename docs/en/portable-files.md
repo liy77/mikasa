@@ -198,3 +198,7 @@ list entry per call, or a named error String, with `print` or `println`. Host
 I/O failures not distinguished by the broker return `io_error`. Dynamic paths,
 general Vec or String operations, multiple filesystem operations, standalone
 AOT and JIT are not supported by this spelling adapter.
+
+## File: managed API
+
+The @fs module also provides File for the shared native I/O service. Use File::openRead(path), File::open(path, flags), and readInto(Buffer), writeFrom(Buffer), seek, sync and close without raw offsets. This is the same File class as @io, not a change in the legacy @fs function return types. See the [File class API, error codes and two-instance example](native_services_io.md).

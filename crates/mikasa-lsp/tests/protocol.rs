@@ -706,3 +706,73 @@ fn managed_native_classes_offer_only_real_static_and_instance_members() {
         .unwrap();
     assert_eq!(item["kind"], 7); // LSP CompletionItemKind.Class
 }
+
+#[test]
+fn managed_service_classes_share_source_backed_completion_metadata() {
+    let source = concat!(
+        "import { File } from @fs\n",
+        "import { Process } from @io\n",
+        "import { System } from @system\n",
+        "import { Buffer } from @buffer\n",
+        "import { Document } from @json\n",
+        "func main() {\n",
+        "    f = File::openRead(\"notes.txt\")\n",
+        "    p = Process::run(\"tool.exe\",1000)\n",
+        "    bytes = Buffer::from(\"hello\")\n",
+        "    part = bytes.slice(0,2)\n",
+        "    doc = Document::parseJSON(\"{}\")\n",
+        "    node = doc.get(\"/x\")\n",
+        "    f.position()\n",
+        "    p.stdoutLen()\n",
+        "    System::platform()\n",
+        "    part.toString()\n",
+        "    node.serialize(bytes)\n",
+        "    unknown.notAMethod()\n",
+        "}\n",
+    );
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    let diagnostics = lsp.diagnostics(1);
+    assert!(
+        !diagnostics.as_array().unwrap().iter().any(|d| d["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("unknown Mikasa built-in export")),
+        "{diagnostics}"
+    );
+    let at = |line: usize, fragment: &str, extra: usize| {
+        let line_text = source.lines().nth(line).unwrap();
+        json!({"textDocument":{"uri":URI},"position":{"line":line,"character":line_text.find(fragment).unwrap()+extra}})
+    };
+    for (line, fragment, expected, unexpected) in [
+        (6, "File::", "openExclusive", "readInto"),
+        (7, "Process::", "runWithInput", "stdout"),
+        (12, "f.", "readIntoAt", "openRead"),
+        (13, "p.", "stderrLen", "runBuffer"),
+        (14, "System::", "snapshotInto", "reserved"),
+        (15, "part.", "toString", "alloc"),
+        (16, "node.", "serialize", "parseJSON"),
+        (17, "unknown.", "", "readIntoAt"),
+    ] {
+        let items = lsp.request(
+            "textDocument/completion",
+            at(line, fragment, fragment.len()),
+        );
+        let names = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["label"].as_str())
+            .collect::<Vec<_>>();
+        if !expected.is_empty() {
+            assert!(names.contains(&expected), "{fragment}: {names:?}");
+        }
+        assert!(!names.contains(&unexpected), "{fragment}: {names:?}");
+    }
+    let hover = lsp.request("textDocument/hover", at(12, "position", 2));
+    let value = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        value.contains("int position(") && value.contains("@fs"),
+        "{value}"
+    );
+}
