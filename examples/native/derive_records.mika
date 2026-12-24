@@ -14,4 +14,3 @@ func main() {
     captured = dbg(second)
     println(captured.active)
 }
-
