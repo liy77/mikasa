@@ -292,7 +292,7 @@ struct Members {
     constructor: Option<Constructor>,
 }
 
-fn split_params<'a>(source: &'a str) -> Result<(Vec<Type>, bool, bool)> {
+fn split_params(source: &str) -> Result<(Vec<Type>, bool, bool)> {
     let ts = lex(source);
     let mut parts = Vec::new();
     let mut depth = 0i32;

@@ -1,5 +1,7 @@
 # Native async syntax
 
+[Português (Brasil)](../pt-br/native-async-syntax.md)
+
 Astra's native task runtime starts real bounded workers without transpiling the program into Rust. This syntax is **hot-task delegation**, not a general-purpose coroutine compiler: a call to this supported `async func` immediately starts an independent task and returns its handle. Multiple calls can overlap before any await.
 
 ```mika

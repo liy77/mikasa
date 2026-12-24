@@ -1,5 +1,7 @@
 # @async and @task - Native tasks and promises
 
+[Português (Brasil)](../pt-br/native_services_tasks.md)
+
 Native task workers execute real bounded background jobs on host OS threads. They can overlap each other while the Mikasa program continues. Use `@async`, `@task` or `@tasks` (canonical `native_tasks`) interchangeably. A task has one checked handle and a terminal outcome. A promise has a manually resolved or rejected outcome, and does not allocate an OS worker.
 
 This is **not** a general executor for arbitrary user functions, closures, futures, goroutines or a reusable worker pool. The supported jobs are independently asynchronous timers, bounded integer sums, and FNV-1a byte hashes. Unlike synchronous fallback or simulated concurrency, each background job really runs in its own bounded, dynamically created host thread. Promise settlement is synchronous; promises represent completion signals rather than thread creation.

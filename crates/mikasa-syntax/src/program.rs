@@ -210,7 +210,7 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
                 Tokenizer::new(text.to_owned()).into_tokens(),
                 false,
                 native_async,
-        );
+            );
             for error in &mut program.errors {
                 error.span = expansion.original_span(inheritance.original_span(error.span));
             }
@@ -265,6 +265,12 @@ pub fn parse_diagnostics(source: &str) -> Program {
         })
         .collect();
     let mut program = parse_tokenized(expanded, tokens);
+    // The editor is backend-neutral; well-formed async function bodies are
+    // allowed in Rust and checked again by the native-specific loader.
+    // Do not suppress syntax errors or capability-checking diagnostics.
+    program
+        .errors
+        .retain(|error| error.message != "async declarations require a backend-specific lowering");
     for error in &mut program.errors {
         error.span = expansion.original_span(inheritance.original_span(error.span));
     }
@@ -1787,6 +1793,13 @@ fn diagnostics_expand_declarative_macros_and_preserve_error_locations() {
 mod native_async_tests {
     use super::*;
     use crate::expr::{ExprKind, Stmt};
+
+    #[test]
+    fn diagnostics_accept_rust_async_syntax_without_claiming_native_coroutines() {
+        let source = "async func int answer() { return 42 }";
+        assert!(parse_diagnostics(source).errors.is_empty());
+        assert!(!parse_native_program(source).errors.is_empty());
+    }
 
     #[test]
     fn native_tail_task_is_forwarded_without_blocking() {

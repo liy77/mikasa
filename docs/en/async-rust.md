@@ -1,5 +1,7 @@
 # Async / await — Rust and Tokio
 
+[Português (Brasil)](../pt-br/async-rust.md)
+
 Mikasa's Rust backend compiles async functions to real Rust futures and runs
 them on Tokio's multithreaded runtime. It does not lower them to blocking
 threads or require a handwritten Rust entry point. An async program receives

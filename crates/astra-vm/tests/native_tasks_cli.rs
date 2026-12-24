@@ -16,12 +16,26 @@ fn async_workers_promises_and_cancellation_on_each_backend() {
         &["run", "--owned"][..],
         &["native-services"][..],
     ] {
-        run(route, &source);
+        run(route, &source, 31);
     }
     #[cfg(feature = "jit")]
-    run(&["jit"], &source);
+    run(&["jit"], &source, 31);
 }
-fn run(route: &[&str], source: &PathBuf) {
+#[test]
+fn native_await_syntax_starts_overlapping_real_workers() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/native/task_await_syntax.mika");
+    for route in [
+        &["run"][..],
+        &["run", "--owned"][..],
+        &["native-services"][..],
+    ] {
+        run(route, &source, 6);
+    }
+    #[cfg(feature = "jit")]
+    run(&["jit"], &source, 6);
+}
+fn run(route: &[&str], source: &PathBuf, checks: usize) {
     let start = Instant::now();
     let mut child = Command::new(env!("CARGO_BIN_EXE_astra"))
         .args(route)
@@ -46,7 +60,7 @@ fn run(route: &[&str], source: &PathBuf) {
     );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
-        "true\n".repeat(31),
+        "true\n".repeat(checks),
         "{route:?}"
     );
 }

@@ -4,9 +4,11 @@
 
 mod buffer;
 mod compression;
+mod cpu;
 mod data;
 mod events;
 mod formats;
+mod gpu;
 mod io;
 mod math;
 mod mqtt;
@@ -15,6 +17,7 @@ mod pubsub;
 mod quic;
 mod system;
 mod system_advanced;
+mod tasks;
 mod tls;
 mod ws;
 mod zip;
@@ -26,6 +29,9 @@ pub(crate) struct ServiceState {
     buffers: buffer::Buffers,
     formats: formats::FormatsState,
     events: events::Events,
+    cpu: cpu::CpuState,
+    gpu: gpu::GpuState,
+    tasks: tasks::TaskState,
     net: net::NetState,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
@@ -37,6 +43,9 @@ pub(crate) struct ServiceState {
 }
 
 impl ServiceState {
+    pub(crate) fn disable_cpu_affinity(&mut self) {
+        self.cpu.disable_affinity();
+    }
     pub(crate) fn invoke(
         &mut self,
         op: i64,
@@ -73,6 +82,9 @@ impl ServiceState {
                 }
             }
             900..=919 => self.events.invoke(op, args, bank),
+            920..=939 => self.gpu.invoke(op, args, bank),
+            940..=959 => self.cpu.invoke(op, args, bank),
+            960..=989 => self.tasks.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

@@ -1,5 +1,7 @@
 # @async e @task - Tarefas e promessas nativas
 
+[English](../en/native_services_tasks.md)
+
 Workers nativos executam trabalhos reais e limitados em threads do sistema operacional, em paralelo ao programa Mikasa. Use `@async`, `@task` ou `@tasks` (nome canônico `native_tasks`). Uma tarefa tem identificador verificado e um resultado terminal. Uma promessa tem resultado resolvido ou rejeitado manualmente e não aloca thread do sistema.
 
 Esta biblioteca **não** é executor genérico de funções, closures, futures, goroutines ou pool reutilizável de workers. Os trabalhos suportados são timers assíncronos independentes, somas inteiras limitadas e hash FNV-1a. Diferente de fallback síncrono ou concorrência simulada, cada trabalho de fundo executa em uma thread real e limitada, criada dinamicamente. Resolver uma promessa é síncrono; a promessa representa um sinal de conclusão, não criação de thread.

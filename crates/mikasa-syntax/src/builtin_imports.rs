@@ -21,6 +21,11 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("system", "native_system"),
     ("pubsub", "native_pubsub"),
     ("events", "native_events"),
+    ("cpu", "native_cpu"),
+    ("gpu", "native_gpu"),
+    ("async", "native_tasks"),
+    ("task", "native_tasks"),
+    ("tasks", "native_tasks"),
     ("zip", "native_zip"),
     ("zlib_fast", "native_zlib_fast"),
     ("math", "native_math"),
@@ -174,6 +179,9 @@ pub fn is_service(module: &str) -> bool {
             | "native_mqtt"
             | "native_pubsub"
             | "native_events"
+            | "native_cpu"
+            | "native_gpu"
+            | "native_tasks"
             | "native_quic"
             | "native_tls"
             | "native_http"

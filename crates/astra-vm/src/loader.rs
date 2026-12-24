@@ -208,13 +208,19 @@ impl<'target> Visited<'target> {
             }
             let mut seen = HashSet::new();
             for item in &program.items {
-                if let Item::Function { name, .. } = item {
-                    if library.exports.contains(&name.as_str()) && !seen.insert(name.as_str()) {
-                        return Err(format!(
-                            "{} function {name:?} collides with a project declaration",
-                            library.name
-                        ));
-                    }
+                let name = match item {
+                    Item::Function { name, .. }
+                    | Item::Class { name, .. }
+                    | Item::Struct { name, .. }
+                    | Item::Enum { name, .. }
+                    | Item::Trait { name, .. } => name,
+                    _ => continue,
+                };
+                if library.exports.contains(&name.as_str()) && !seen.insert(name.as_str()) {
+                    return Err(format!(
+                        "{} export {name:?} collides with a project declaration",
+                        library.name
+                    ));
                 }
             }
         }
@@ -369,7 +375,7 @@ fn parse_checked_mapped(
         let imported = prog.items.iter().any(|item| {
             matches!(item,
             Item::Import { path, kind: ImportKind::Items(names), .. }
-                if path.trim_matches(['\'', '"']).trim_start_matches('@') == "async"
+                if matches!(path.trim_matches(['\'', '"']).trim_start_matches('@'), "async"|"task"|"tasks"|"native_tasks")
                     && names.iter().any(|n| n == "await_task")
                     && names.iter().any(|n| n == "Task")
                     && names.iter().any(|n| n == "TaskResult"))
@@ -503,6 +509,42 @@ func str __mika_buffer_decode(start: int, size: int) {
 }
 
 const EASY_SERVICES: &[(&str, SourceModule)] = &[
+    (
+        "native_cpu",
+        SourceModule {
+            name: "easy_cpu",
+            label: "bundled std/native_easy_cpu.mika",
+            source: include_str!("../../../std/native_easy_cpu.mika"),
+            exports: &["Cpu"],
+        },
+    ),
+    (
+        "native_gpu",
+        SourceModule {
+            name: "easy_gpu",
+            label: "bundled std/native_easy_gpu.mika",
+            source: include_str!("../../../std/native_easy_gpu.mika"),
+            exports: &[
+                "gpu_name_into",
+                "gpu_driver_into",
+                "gpu_upload_from",
+                "gpu_download_into",
+                "gpu_matmul_buffers",
+                "GpuAdapter",
+                "GpuDevice",
+                "GpuBuffer",
+            ],
+        },
+    ),
+    (
+        "native_tasks",
+        SourceModule {
+            name: "easy_tasks",
+            label: "bundled std/native_easy_tasks.mika",
+            source: include_str!("../../../std/native_easy_tasks.mika"),
+            exports: &["Task", "TaskResult", "Promise", "await_task"],
+        },
+    ),
     (
         "native_events",
         SourceModule {
@@ -842,6 +884,90 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
 ];
 
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_cpu",
+        label: "bundled std/native_cpu.mika",
+        source: include_str!("../../../std/native_cpu.mika"),
+        exports: &[
+            "cpu_refresh",
+            "cpu_logical_count",
+            "cpu_physical_count",
+            "cpu_available_parallelism",
+            "cpu_global_usage_bps",
+            "cpu_core_usage_bps",
+            "cpu_core_frequency_mhz",
+            "cpu_core_name",
+            "cpu_core_brand",
+            "cpu_core_vendor",
+            "cpu_architecture",
+            "cpu_features_json",
+            "cpu_snapshot_json",
+            "cpu_core_json",
+            "cpu_thread_affinity",
+            "cpu_process_affinity",
+            "cpu_pin",
+            "cpu_set_affinity",
+            "cpu_restore_affinity",
+            "cpu_affinity_supported",
+        ],
+    },
+    SourceModule {
+        name: "native_gpu",
+        label: "bundled std/native_gpu.mika",
+        source: include_str!("../../../std/native_gpu.mika"),
+        exports: &[
+            "gpu_refresh",
+            "gpu_count",
+            "gpu_name",
+            "gpu_vendor",
+            "gpu_device_id",
+            "gpu_backend",
+            "gpu_type",
+            "gpu_max_buffer",
+            "gpu_max_binding",
+            "gpu_max_workgroups",
+            "gpu_max_invocations",
+            "gpu_open",
+            "gpu_close",
+            "gpu_alloc",
+            "gpu_upload",
+            "gpu_download",
+            "gpu_free",
+            "gpu_add_f32",
+            "gpu_mul_f32",
+            "gpu_sub_f32",
+            "gpu_div_f32",
+            "gpu_copy",
+            "gpu_wait",
+            "gpu_size",
+            "gpu_adapter_index",
+            "gpu_matmul_f32",
+            "gpu_driver",
+        ],
+    },
+    SourceModule {
+        name: "native_tasks",
+        label: "bundled std/native_tasks.mika",
+        source: include_str!("../../../std/native_tasks.mika"),
+        exports: &[
+            "task_sleep",
+            "task_sum",
+            "task_hash",
+            "task_status",
+            "task_wait",
+            "task_cancel",
+            "task_close",
+            "task_select",
+            "task_all",
+            "task_promise",
+            "task_resolve",
+            "task_set_worker_limit",
+            "task_active_workers",
+            "task_worker_limit",
+            "task_live_count",
+            "task_reject",
+        ],
+    },
     SourceModule {
         name: "native_events",
         label: "bundled std/native_events.mika",

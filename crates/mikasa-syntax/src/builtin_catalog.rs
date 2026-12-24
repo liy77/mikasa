@@ -65,7 +65,13 @@ pub fn get(name: &str) -> Option<&'static Library> {
 
 pub fn documentation(name: &str) -> String {
     let canonical = builtin_imports::bundled_module(name).unwrap_or(name);
-    let backend = if builtin_imports::is_service(canonical) {
+    let backend = if canonical == "native_gpu" {
+        "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
+    } else if canonical == "native_cpu" {
+        "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
+    } else if canonical == "native_tasks" {
+        "Astra shared asynchronous tasks and promises; actual bounded OS workers for supported jobs. VM, owned VM, JIT and service-backed AOT. Arbitrary coroutine callbacks are not supported by the native worker runtime."
+    } else if builtin_imports::is_service(canonical) {
         "Astra shared services: VM, owned VM, optional JIT, and service-backed native AOT. Not Rust transpilation or freestanding AOT."
     } else if NATIVE_MODULES.iter().any(|m| m.name == canonical) {
         "Direct Astra native Linux x86-64 utility, not Rust transpilation or a portable VM library."

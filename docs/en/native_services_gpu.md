@@ -92,7 +92,7 @@ All arguments and results are signed int except managed objects. Offsets and siz
 | 927 | `gpu_upload(buffer: int, gpu_offset: int, data: int, length: int)` | bytes queued |
 | 928 | `gpu_download(buffer: int, gpu_offset: int, output: int, capacity: int)` | bytes copied |
 | 929 | `gpu_free(buffer: int)` | 0 |
-| 930–933 | `gpu_add_f32(left: int, right: int, output: int, count: int), gpu_mul_f32, gpu_sub_f32, gpu_div_f32 (same arguments)` | elements queued |
+| 930–933 | `gpu_add_f32(left: int, right: int, output: int, count: int), gpu_mul_f32(left: int, right: int, output: int, count: int), gpu_sub_f32(left: int, right: int, output: int, count: int), gpu_div_f32(left: int, right: int, output: int, count: int)` | elements queued |
 | 934 | `gpu_copy(source: int, target: int, bytes: int)` | bytes queued |
 | 935 | `gpu_wait(device: int, timeout_ms: int)` | 0 after completion |
 | 936 | `gpu_size(buffer: int)` | buffer byte size |

@@ -88,7 +88,7 @@ fn broker(
                 let op = word(&mut from_guest)?;
                 // Dispatch is closed by the host's ServiceState as well. The
                 // reserved ranges alone do not grant unknown operations.
-                if !(100..920).contains(&op) {
+                if !(100..990).contains(&op) {
                     return Err(format!("unknown native service opcode {op}"));
                 }
                 let mut args = [0; 4];
@@ -256,6 +256,8 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
     let (send_result, result) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let mut state = ServiceState::default();
+        // This worker is the service broker, not the native guest thread.
+        state.disable_cpu_affinity();
         let value = broker(output, input, io::stdout(), |op, mut args, bank| {
             let timeout_index = match op {
                 215 => Some(2),
