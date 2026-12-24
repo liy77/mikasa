@@ -1,0 +1,383 @@
+// Managed math facade. Every range is authorized by a live Buffer before the
+// shared math kernels see an offset. Invalid shapes/capacities trap.
+func void __mika_math_invalid() {
+    _invalid = native_service(750,-1,0,0,0)
+}
+func int __mika_math_bytes(elements: int, width: int) {
+    // Actual pool is the upper 512 KiB of the bank. Check before multiplication.
+    if elements < 0 || elements > 524288/width { __mika_math_invalid() }
+    return elements*width
+}
+func int __mika_math_length(data: Buffer, width: int) {
+    size = __mika_buffer_size(data)
+    if size % width != 0 { __mika_math_invalid() }
+    return size/width
+}
+func int __mika_math_index(data: Buffer, index: int, width: int) {
+    count = __mika_math_length(data,width)
+    if index < 0 || index >= count { __mika_math_invalid() }
+    return native_service(752,data.handle,index*width,width,0)
+}
+func void __mika_math_write_word(at: int, bits: int, width: int) {
+    mut n=bits
+    for i in 0..width {
+        mut low=n%256
+        if low<0 { low+=256 }
+        native_byte_set(at+i,low)
+        n=(n-low)/256
+    }
+}
+func int __mika_math_read_word(at: int, width: int) {
+    mut result=native_byte_get(at+width-1)
+    if width==8 && result>=128 { result-=256 }
+    mut i=width-2
+    while i>=0 {
+        result=result*256+native_byte_get(at+i)
+        i-=1
+    }
+    return result
+}
+func int __mika_math_product(rows: int, cols: int, width: int) {
+    if rows <= 0 || cols <= 0 { __mika_math_invalid() }
+    if rows > (524288/width)/cols { __mika_math_invalid() }
+    return rows*cols
+}
+func int __mika_math_matrix_base(data: Buffer, rows: int, cols: int, width: int) {
+    elements = __mika_math_product(rows,cols,width)
+    if __mika_math_length(data,width) != elements { __mika_math_invalid() }
+    return __mika_buffer_base(data,elements*width)
+}
+func Buffer __mika_math_vec_transform(op: int, code: int, data: Buffer, other: Buffer, scalar: int, width: int) {
+    n = __mika_math_length(data,width)
+    size = __mika_math_bytes(n,width)
+    left = __mika_buffer_base(data,size)
+    mut right = 0
+    if code == 4 { right=scalar }
+    if code < 4 {
+        if __mika_math_length(other,width) != n { __mika_math_invalid() }
+        right=__mika_buffer_base(other,size)
+    }
+    if code == 5 && n == 0 { __mika_math_invalid() }
+    out = Buffer::alloc(size)
+    dest = __mika_buffer_base(out,size)
+    desc = Buffer::alloc(32)
+    at = __mika_buffer_base(desc,32)
+    __mika_math_write_word(at,left,8)
+    __mika_math_write_word(at+8,right,8)
+    __mika_math_write_word(at+16,dest,8)
+    __mika_math_write_word(at+24,n,8)
+    written = native_service(op,code,at,32,0)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    if written != n { __mika_math_invalid() }
+    return out
+}
+func Buffer __mika_math_matmul(op: int, left: Buffer, right: Buffer, rows: int, inner: int, cols: int, width: int) {
+    a = __mika_math_matrix_base(left,rows,inner,width)
+    b = __mika_math_matrix_base(right,inner,cols,width)
+    n = __mika_math_product(rows,cols,width)
+    // Bound work before allocation; division avoids overflowing a product.
+    if rows*inner > 16777216/cols { __mika_math_invalid() }
+    size = n*width
+    out = Buffer::alloc(size)
+    dest = __mika_buffer_base(out,size)
+    desc = Buffer::alloc(48)
+    at = __mika_buffer_base(desc,48)
+    __mika_math_write_word(at,a,8)
+    __mika_math_write_word(at+8,b,8)
+    __mika_math_write_word(at+16,dest,8)
+    __mika_math_write_word(at+24,rows,8)
+    __mika_math_write_word(at+32,inner,8)
+    __mika_math_write_word(at+40,cols,8)
+    written = native_service(op,at,48,0,0)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    if written != n { __mika_math_invalid() }
+    return out
+}
+func Buffer __mika_math_transpose(op: int, input: Buffer, rows: int, cols: int, width: int) {
+    at = __mika_math_matrix_base(input,rows,cols,width)
+    n = __mika_math_product(rows,cols,width)
+    out = Buffer::alloc(n*width)
+    dest = __mika_buffer_base(out,n*width)
+    written = native_service(op,at,dest,rows,cols)
+    if written != n { __mika_math_invalid() }
+    return out
+}
+func Buffer __mika_math_fft(op: int, input: Buffer, inverse: int, width: int) {
+    values = __mika_math_length(input,width)
+    if values % 2 != 0 || values < 2 || values > 65536 { __mika_math_invalid() }
+    if inverse != 0 && inverse != 1 { __mika_math_invalid() }
+    n = values/2
+    mut power=1
+    while power<n { power*=2 }
+    if power!=n { __mika_math_invalid() }
+    size = values*width
+    at = __mika_buffer_base(input,size)
+    out = Buffer::alloc(size)
+    dest = __mika_buffer_base(out,size)
+    written = native_service(op,at,dest,n,inverse)
+    if written != n { __mika_math_invalid() }
+    return out
+}
+func Buffer alloc_f64(count: int) {
+    return Buffer::alloc(__mika_math_bytes(count,8))
+}
+
+func int length_f64(data: Buffer) {
+    return __mika_math_length(data,8)
+}
+
+func f64 get_f64(data: Buffer, index: int) {
+    return native_math_from_bits64(__mika_math_read_word(__mika_math_index(data,index,8),8))
+}
+
+func void set_f64(data: Buffer, index: int, value: f64) {
+    __mika_math_write_word(__mika_math_index(data,index,8),native_math_to_bits64(value),8)
+}
+
+func f64 sum_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,0,at,n,0))
+}
+
+func f64 mean_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,1,at,n,0))
+}
+
+func f64 variance_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,2,at,n,0))
+}
+
+func f64 sample_variance_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,3,at,n,0))
+}
+
+func f64 stddev_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,4,at,n,0))
+}
+
+func f64 min_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,5,at,n,0))
+}
+
+func f64 max_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,6,at,n,0))
+}
+
+func f64 norm_f64(data: Buffer) {
+    n = __mika_math_length(data,8)
+    at = __mika_buffer_base(data,n*8)
+    return native_math_from_bits64(native_service(854,7,at,n,0))
+}
+
+func f64 dot_f64(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,8)
+    if __mika_math_length(other,8) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*8)
+    rhs = __mika_buffer_base(other,n*8)
+    return native_math_from_bits64(native_service(854,8,at,n,rhs))
+}
+
+func f64 distance_f64(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,8)
+    if __mika_math_length(other,8) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*8)
+    rhs = __mika_buffer_base(other,n*8)
+    return native_math_from_bits64(native_service(854,9,at,n,rhs))
+}
+
+func f64 cosine_similarity_f64(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,8)
+    if __mika_math_length(other,8) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*8)
+    rhs = __mika_buffer_base(other,n*8)
+    return native_math_from_bits64(native_service(854,10,at,n,rhs))
+}
+
+func f64 covariance_f64(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,8)
+    if __mika_math_length(other,8) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*8)
+    rhs = __mika_buffer_base(other,n*8)
+    return native_math_from_bits64(native_service(854,11,at,n,rhs))
+}
+
+func Buffer vector_add_f64(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(856,0,data,other,0,8)
+}
+
+func Buffer vector_sub_f64(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(856,1,data,other,0,8)
+}
+
+func Buffer vector_mul_f64(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(856,2,data,other,0,8)
+}
+
+func Buffer vector_div_f64(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(856,3,data,other,0,8)
+}
+
+func Buffer vector_scale_f64(data: Buffer, scale: f64) {
+    return __mika_math_vec_transform(856,4,data,data,native_math_to_bits64(scale),8)
+}
+
+func Buffer vector_normalize_f64(data: Buffer) {
+    return __mika_math_vec_transform(856,5,data,data,0,8)
+}
+
+func Buffer matmul_f64(left: Buffer, right: Buffer, rows: int, inner: int, cols: int) {
+    return __mika_math_matmul(858,left,right,rows,inner,cols,8)
+}
+
+func Buffer transpose_f64(input: Buffer, rows: int, cols: int) {
+    return __mika_math_transpose(860,input,rows,cols,8)
+}
+
+func Buffer fft_f64(input: Buffer, inverse: int) {
+    return __mika_math_fft(862,input,inverse,8)
+}
+
+func Buffer alloc_f32(count: int) {
+    return Buffer::alloc(__mika_math_bytes(count,4))
+}
+
+func int length_f32(data: Buffer) {
+    return __mika_math_length(data,4)
+}
+
+func f32 get_f32(data: Buffer, index: int) {
+    return native_math_from_bits32(__mika_math_read_word(__mika_math_index(data,index,4),4))
+}
+
+func void set_f32(data: Buffer, index: int, value: f32) {
+    __mika_math_write_word(__mika_math_index(data,index,4),native_math_to_bits32(value),4)
+}
+
+func f32 sum_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,0,at,n,0))
+}
+
+func f32 mean_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,1,at,n,0))
+}
+
+func f32 variance_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,2,at,n,0))
+}
+
+func f32 sample_variance_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,3,at,n,0))
+}
+
+func f32 stddev_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,4,at,n,0))
+}
+
+func f32 min_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,5,at,n,0))
+}
+
+func f32 max_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,6,at,n,0))
+}
+
+func f32 norm_f32(data: Buffer) {
+    n = __mika_math_length(data,4)
+    at = __mika_buffer_base(data,n*4)
+    return native_math_from_bits32(native_service(855,7,at,n,0))
+}
+
+func f32 dot_f32(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,4)
+    if __mika_math_length(other,4) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*4)
+    rhs = __mika_buffer_base(other,n*4)
+    return native_math_from_bits32(native_service(855,8,at,n,rhs))
+}
+
+func f32 distance_f32(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,4)
+    if __mika_math_length(other,4) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*4)
+    rhs = __mika_buffer_base(other,n*4)
+    return native_math_from_bits32(native_service(855,9,at,n,rhs))
+}
+
+func f32 cosine_similarity_f32(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,4)
+    if __mika_math_length(other,4) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*4)
+    rhs = __mika_buffer_base(other,n*4)
+    return native_math_from_bits32(native_service(855,10,at,n,rhs))
+}
+
+func f32 covariance_f32(data: Buffer, other: Buffer) {
+    n = __mika_math_length(data,4)
+    if __mika_math_length(other,4) != n { __mika_math_invalid() }
+    at = __mika_buffer_base(data,n*4)
+    rhs = __mika_buffer_base(other,n*4)
+    return native_math_from_bits32(native_service(855,11,at,n,rhs))
+}
+
+func Buffer vector_add_f32(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(857,0,data,other,0,4)
+}
+
+func Buffer vector_sub_f32(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(857,1,data,other,0,4)
+}
+
+func Buffer vector_mul_f32(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(857,2,data,other,0,4)
+}
+
+func Buffer vector_div_f32(data: Buffer, other: Buffer) {
+    return __mika_math_vec_transform(857,3,data,other,0,4)
+}
+
+func Buffer vector_scale_f32(data: Buffer, scale: f32) {
+    return __mika_math_vec_transform(857,4,data,data,native_math_to_bits32(scale),4)
+}
+
+func Buffer vector_normalize_f32(data: Buffer) {
+    return __mika_math_vec_transform(857,5,data,data,0,4)
+}
+
+func Buffer matmul_f32(left: Buffer, right: Buffer, rows: int, inner: int, cols: int) {
+    return __mika_math_matmul(859,left,right,rows,inner,cols,4)
+}
+
+func Buffer transpose_f32(input: Buffer, rows: int, cols: int) {
+    return __mika_math_transpose(861,input,rows,cols,4)
+}
+
+func Buffer fft_f32(input: Buffer, inverse: int) {
+    return __mika_math_fft(863,input,inverse,4)
+}

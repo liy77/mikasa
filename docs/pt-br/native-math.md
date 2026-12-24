@@ -36,6 +36,46 @@ Cada nome abaixo tem uma segunda forma que termina em `_f32`, com a mesma assina
 | math_pow, math_atan2, math_hypot, math_log | (x: f64, y: f64) -> f64; atan2 recebe primeiro a coordenada y e depois x; log usa o segundo argumento como base |
 | math_lerp | (a: f64, b: f64, t: f64) -> f64; permite extrapolação |
 
+## Buffers numéricos gerenciados (recomendado)
+
+```mika
+import { alloc_f64, set_f64, dot_f64, norm_f64 } from @math
+
+func main() {
+    v = alloc_f64(2)
+    set_f64(v,0,3.0)
+    set_f64(v,1,4.0)
+    println(dot_f64(v,v) == 25.0)
+    println(norm_f64(v) == 5.0)
+    v.free()
+}
+```
+
+As duas linhas imprimem true. A API gerenciada elimina deslocamentos, descritores e capacidades de saída manuais; utiliza o conjunto compartilhado de `Buffer` e os mesmos núcleos numéricos. Cada função abaixo possui o sufixo `_f64` ou `_f32`, que identifica o formato dos elementos; nas assinaturas abaixo F representa essa precisão.
+
+| Função | Assinatura gerenciada e retorno |
+| --- | --- |
+| alloc_F | (count: int) -> Buffer, count elementos zerados |
+| length_F | (data: Buffer) -> int, número de elementos |
+| get_F | (data: Buffer, index: int) -> F |
+| set_F | (data: Buffer, index: int, value: F) -> void |
+| sum_F, mean_F, variance_F, sample_variance_F, stddev_F, min_F, max_F, norm_F | (data: Buffer) -> F |
+| dot_F, distance_F, cosine_similarity_F, covariance_F | (data: Buffer, other: Buffer) -> F |
+| vector_add_F, vector_sub_F, vector_mul_F, vector_div_F | (data: Buffer, other: Buffer) -> Buffer |
+| vector_scale_F | (data: Buffer, scale: F) -> Buffer |
+| vector_normalize_F | (data: Buffer) -> Buffer |
+| matmul_F | (left: Buffer, right: Buffer, rows: int, inner: int, cols: int) -> Buffer |
+| transpose_F | (input: Buffer, rows: int, cols: int) -> Buffer |
+| fft_F | (input: Buffer, inverse: int) -> Buffer |
+
+Os índices começam em zero. Comprimentos contam elementos, não bytes. As entradas da multiplicação matricial devem conter exatamente rows × inner e inner × cols elementos; a saída contém rows × cols elementos. A entrada da transposição deve conter exatamente rows × cols. Para criar um sinal FFT complexo de N amostras, aloque 2 × N elementos e preencha posições alternadas real e imaginária; a saída tem o mesmo formato. Use inverse=0 para a transformada direta ou inverse=1 para a inversa. Os limites dimensionais e numéricos dos núcleos de baixo nível continuam valendo.
+
+As transformações retornam buffers novos; as entradas permanecem intactas e o chamador possui a alocação retornada. Chame .free() em cada buffer que não for mais necessário; valores Buffer copiados referem-se à mesma alocação, e liberar uma cópia invalida todas as outras. O conjunto gerenciado possui 512 KiB no total entre buffers ativos e descritores temporários, não 512 KiB por resultado; a alocação pode falhar antes dos limites teóricos do banco de baixo nível.
+
+Buffer armazena bytes e não carrega uma etiqueta de precisão. Use a mesma precisão da alocação e do preenchimento; uma visualização com precisão diferente não é detectada se a extensão em bytes for divisível pela nova largura. A biblioteca rejeita identificadores inválidos, comprimentos em bytes desalinhados, contagens/índices negativos ou excessivos, comprimentos vetoriais diferentes, formas matriciais incorretas e comprimentos FFT fora do limite de potência de dois. Falhas interrompem a execução em vez de retornar resultados numéricos parciais silenciosamente. Cada intervalo de entrada é autorizado pelo identificador gerenciado ativo antes de chamar o núcleo de baixo nível. A interface independe de deslocamentos brutos; não manipule a metade superior reservada por meio de chamadas ao banco de baixo nível enquanto mantiver alocações gerenciadas.
+
+Para as quatro formas de execução (VM normal, VM com ownership, JIT e AOT native-services), veja o [exemplo gerenciado completo](../../examples/native/math_managed.mika).
+
 ## Armazenamento tipado
 
 | Nome | Assinatura |

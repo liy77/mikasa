@@ -1,0 +1,66 @@
+import { alloc_f64, alloc_f32, length_f64, set_f64, get_f64, set_f32, get_f32, dot_f64, norm_f64, mean_f64, variance_f64, vector_add_f64, vector_normalize_f64, matmul_f64, transpose_f64, fft_f64, norm_f32, fft_f32 } from @math
+
+func bool near(a: f64, b: f64) {
+    diff = a-b
+    return diff < 0.000000001 && diff > -0.000000001
+}
+
+func main() {
+    a = alloc_f64(2)
+    set_f64(a,0,3.0)
+    set_f64(a,1,4.0)
+    println(length_f64(a) == 2)
+    println(near(dot_f64(a,a),25.0))
+    println(near(norm_f64(a),5.0))
+    println(near(mean_f64(a),3.5))
+    println(near(variance_f64(a),0.25))
+    b = vector_add_f64(a,a)
+    println(near(get_f64(b,0),6.0) && near(get_f64(b,1),8.0))
+    unit = vector_normalize_f64(a)
+    println(near(norm_f64(unit),1.0))
+    b.free()
+    unit.free()
+
+    m = alloc_f64(4)
+    set_f64(m,0,1.0)
+    set_f64(m,1,2.0)
+    set_f64(m,2,3.0)
+    set_f64(m,3,4.0)
+    result = matmul_f64(m,a,2,2,1)
+    println(near(get_f64(result,0),11.0) && near(get_f64(result,1),25.0))
+    tr = transpose_f64(m,2,2)
+    println(near(get_f64(tr,1),3.0))
+    result.free()
+    tr.free()
+    m.free()
+    a.free()
+
+    signal = alloc_f64(8)
+    for i in 0..4 { set_f64(signal,2*i,1.0) }
+    spectrum = fft_f64(signal,0)
+    println(near(get_f64(spectrum,0),4.0) && near(get_f64(spectrum,2),0.0))
+    back = fft_f64(spectrum,1)
+    println(near(get_f64(back,6),1.0) && near(get_f64(back,7),0.0))
+    signal.free()
+    spectrum.free()
+    back.free()
+
+    small = alloc_f32(2)
+    x: f32 = 3.0
+    y: f32 = 4.0
+    z: f32 = 5.0
+    set_f32(small,0,x)
+    set_f32(small,1,y)
+    println(get_f32(small,0) == x && norm_f32(small) == z)
+    small.free()
+    sig = alloc_f32(4)
+    one: f32 = 1.0
+    two: f32 = 2.0
+    zero: f32 = 0.0
+    set_f32(sig,0,one)
+    set_f32(sig,2,one)
+    spec = fft_f32(sig,0)
+    println(get_f32(spec,0) == two && get_f32(spec,2) == zero)
+    sig.free()
+    spec.free()
+}

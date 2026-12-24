@@ -36,6 +36,46 @@ Each following name has a second form ending in `_f32`, with the same signature 
 | math_pow, math_atan2, math_hypot, math_log | (x: f64, y: f64) -> f64; atan2(y-coordinate,x-coordinate) uses first then second argument; log uses second argument as base |
 | math_lerp | (a: f64, b: f64, t: f64) -> f64; extrapolation is allowed |
 
+## Managed numerical buffers (recommended)
+
+```mika
+import { alloc_f64, set_f64, dot_f64, norm_f64 } from @math
+
+func main() {
+    v = alloc_f64(2)
+    set_f64(v,0,3.0)
+    set_f64(v,1,4.0)
+    println(dot_f64(v,v) == 25.0)
+    println(norm_f64(v) == 5.0)
+    v.free()
+}
+```
+
+Both lines print true. The managed API avoids manual offsets, descriptors and output capacities; it uses the shared `Buffer` pool and the same numerical kernels. Each of the following functions has a suffix `_f64` or `_f32`, identifying the element format; in the signatures below F is that precision.
+
+| Function | Managed signature and result |
+| --- | --- |
+| alloc_F | (count: int) -> Buffer, zeroed count elements |
+| length_F | (data: Buffer) -> int, number of elements |
+| get_F | (data: Buffer, index: int) -> F |
+| set_F | (data: Buffer, index: int, value: F) -> void |
+| sum_F, mean_F, variance_F, sample_variance_F, stddev_F, min_F, max_F, norm_F | (data: Buffer) -> F |
+| dot_F, distance_F, cosine_similarity_F, covariance_F | (data: Buffer, other: Buffer) -> F |
+| vector_add_F, vector_sub_F, vector_mul_F, vector_div_F | (data: Buffer, other: Buffer) -> Buffer |
+| vector_scale_F | (data: Buffer, scale: F) -> Buffer |
+| vector_normalize_F | (data: Buffer) -> Buffer |
+| matmul_F | (left: Buffer, right: Buffer, rows: int, inner: int, cols: int) -> Buffer |
+| transpose_F | (input: Buffer, rows: int, cols: int) -> Buffer |
+| fft_F | (input: Buffer, inverse: int) -> Buffer |
+
+Indexing is zero-based. Lengths count elements, not bytes. Matrix inputs must contain exactly rows × inner and inner × cols elements; the output contains rows × cols elements. The transpose input must contain exactly rows × cols. To create a complex FFT signal of N samples, allocate 2 × N elements and fill alternating real and imaginary positions; the output has identical shape. Use inverse=0 for forward or inverse=1 for inverse transform. The raw-kernel dimensional and numerical limits still apply.
+
+Transformations return fresh buffers; inputs remain unchanged and the caller owns the returned allocation. Call .free() on each no-longer-needed buffer; copied Buffer values alias the same allocation and freeing one invalidates all copies. The managed pool is 512 KiB in total across live buffers and temporary descriptors, not 512 KiB per result; allocation may fail before reaching theoretical raw-bank limits.
+
+Buffer is byte storage and does not carry a lane tag. Use the same precision that was used to allocate and fill it; a differently typed view is not detected if its byte extent happens to be divisible by the new width. The library rejects invalid handles, misaligned byte lengths, negative or excessive counts/indices, mismatched vector lengths, wrong matrix shapes and FFT lengths outside the power-of-two limit. Failures trap rather than silently returning partial numeric outputs. Each input range is authorized by its live managed handle before the raw kernel is invoked. This interface is independent of raw offsets; do not manipulate the reserved upper-half pool using low-level bank calls while holding managed allocations.
+
+For all four routes (normal VM, ownership VM, JIT and native-services AOT), see the full [managed example](../examples/native/math_managed.mika).
+
 ## Typed storage
 
 | Name | Signature |
