@@ -2,6 +2,10 @@
 
 [Português (Brasil)](../pt-br/whats-new.md)
 
+## Native standard library and real OS threads
+
+Seven named portable modules now run in direct AOT: cmp, num, bits, collections, iter, convert and slice. The native compiler supports dbg diagnostics and a restricted Default derive. Import the hardware atomic bank or native scalar sync API to spawn real OS threads, join, synchronize with locks and barriers, exchange messages, and manage scalar strong/weak references. The 44 sync imports work in standalone Windows PE and Linux ELF; the generic Rust RAII and arbitrary Send/Sync surface is still separate. See [numbers and collections](stdlib-numeric.md), [native sync](concurrency.md), [derives](derives.md) and [debug diagnostics](debugging-library.md).
+
 ## Native AOT and JIT run more of the language
 
 `astra native` and `astra jit` now run `defer`, `guard`, `auto`, scalar function contracts, and `int`/`bool` invariants. `Option<int>` and `Option<bool>` can be parameters, including `guard let Some(...)`. A failed contract or invariant stops the program. See [backend safety](astra-safety.md).

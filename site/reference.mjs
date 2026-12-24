@@ -1,6 +1,6 @@
 // Render the small Markdown dialect used by the generated command and API catalogs.
 // Never pass source HTML through: identifiers, examples and link labels are text.
-import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 
@@ -10,6 +10,10 @@ export const guides=[
   {key:'simpler', file:'simpler-code.md', en:'Simpler code', pt:'Código mais simples'},
   {key:'cli-reference', file:'cli-reference.md', en:'CLI reference', pt:'Referência da CLI'},
   {key:'stdlib-reference', file:'stdlib-reference.md', en:'Standard library API', pt:'API da biblioteca padrão'},
+  {key:'stdlib-numeric', file:'stdlib-numeric.md', en:'Numbers and collections', pt:'Números e coleções', after:'stdlib-reference'},
+  {key:'concurrency', file:'concurrency.md', en:'Native threads and sync', pt:'Threads nativas e sync', after:'stdlib-reference'},
+  {key:'derives', file:'derives.md', en:'Derives', pt:'Derives', after:'stdlib-reference'},
+  {key:'debugging-library', file:'debugging-library.md', en:'Debug diagnostics', pt:'Diagnósticos de debug', after:'stdlib-reference'},
   {key:'generics', file:'mikasa-generics.md', en:'Generics', pt:'Funções genéricas'},
   {key:'collections', file:'astra-collections.md', en:'Collections', pt:'Coleções'},
   {key:'ownership', file:'astra-ownership.md', en:'Ownership', pt:'Ownership'},
@@ -103,10 +107,39 @@ function articleFor(md, locale, key, label){
     +body;
 }
 
+// Keep the new reference links in one registry, rather than copying the same
+// four links into every static EN/PT guide. Staging runs before the shared MUI
+// guide transformation, so mobile search sees these same links.
+export function appendGuideNav(html,locale) {
+  for(const anchor of new Set(guides.filter(g=>g.after).map(g=>g.after))) {
+    const added=guides.filter(g=>g.after===anchor && !html.includes('data-reference-nav href="'+sitePath(locale,g.key)+'"'));
+    if(!added.length) continue;
+    const target='<a data-reference-nav href="'+sitePath(locale,anchor)+'">'+esc(guides.find(g=>g.key===anchor)[locale==='en'?'en':'pt'])+'</a>';
+    const links=added.map(g=>'<a data-reference-nav href="'+sitePath(locale,g.key)+'">'+esc(g[locale==='en'?'en':'pt'])+'</a>');
+    html=html.replace(target,target+'\\n'+links.join('\\n'));
+  }
+  return html;
+}
+
+async function extendStagedNav(docs,locale) {
+  const files=[join(docs,'index.html')];
+  for(const dir of await readdir(docs,{withFileTypes:true})) {
+    if(dir.isDirectory() && dir.name!=='pt-br') files.push(join(docs,dir.name,'index.html'));
+  }
+  for(const file of files) {
+    let html;
+    try { html=await readFile(file,'utf8'); }
+    catch(error) { if(error.code==='ENOENT') continue; throw error; }
+    const updated=appendGuideNav(html,locale);
+    if(updated!==html) await writeFile(file,updated);
+  }
+}
+
 export async function renderReferences(source,stage){
   for(const locale of ['en','pt-br']){
     const prefix=locale==='en'?'':'pt-br/';
     const docs=join(stage,'docs',prefix);
+    await extendStagedNav(docs,locale);
     const template=await readFile(join(docs,'agents/index.html'),'utf8');
     for(const guide of guides){
       const route=sitePath(locale, guide.key);
