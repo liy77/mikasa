@@ -36,6 +36,7 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 - [num](#num)
 - [bits](#bits)
 - [collections](#collections)
+- [generic_collections](#generic_collections)
 - [iter](#iter)
 - [convert](#convert)
 - [slice](#slice)
@@ -72,7 +73,7 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 
 ## dbg
 
-Value-preserving diagnostic to stderr: `dbg(value)` or `dbg!(value)`. Rust and Astra VM (including ordinary bytecode); direct native and JIT support zero or one scalar operand. Compiled backends reject tuples and opaque handles. Requires io for checked capabilities.
+Value-preserving stderr diagnostic: dbg(value) or dbg!(value). Rust and ordinary Astra VM support ordered multiple operands; native AOT supports zero or one scalar (including f32/f64) or compatible record deriving Debug. The checked JIT retains its existing scalar model. Compiled paths reject unsupported handles/tuples. Requires io for checked capabilities.
 
 [Debug diagnostics guide](https://github.com/liy77/mikasa/blob/main/docs/debugging-library.md)
 
@@ -84,7 +85,7 @@ Real Rust-backed atomic types: `AtomicInt`, `AtomicUInt`, `AtomicBool`, integer 
 
 ## sync
 
-Direct x86-64 AOT provides real OS threads (`spawn`, `spawn_with`, `join`), owner-checked mutexes, reader/writer locks, once initialization, barriers, condition variables, bounded FIFO channels and explicit scalar Arc/Weak reference counts. The native named scalar API is separate from the generic Rust types, RAII guards and Send/Sync contract. VM/JIT/checked ownership do not support concurrency.
+Direct x86-64 AOT supports real OS threads, up to 64 live workers with on-demand stacks, scalar sync primitives and noncopyable scoped Mutex/RwLock guards. Typed immutable Arc ownership has explicit supported payload lanes and named worker transfer. Arbitrary generic Rust Send/Sync, guard transfer and unwind semantics are not implied. VM/JIT/checked ownership do not accept these native concurrency imports.
 
 [Concurrency guide](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
 
@@ -139,6 +140,10 @@ Owned integer vector algorithms, including in-place heapsort, lower bound, rever
 - [`func usize lower_bound_ints(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L53)
 - [`func bool contains_sorted_ints(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L64)
 - [`func Vec<int> dedup_ints(values: Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L71)
+
+## generic_collections
+
+Generic HashMap, HashSet, VecDeque and ScalarIterator for checked int/bool lanes. Open addressing, tombstones and resize are real source-backed algorithms; the queue is a circular buffer. Native PE/ELF, source VM, bytecode and checked-owned fixtures execute the same example. Generic Rust trait objects, arbitrary reference types and closure adapters are not implied. See [native collections](native-collections.md).
 
 ## iter
 
@@ -251,7 +256,7 @@ File and directory operations. The bounded functions report errors in Result; re
 
 ## time
 
-Use Unix time for timestamps and mono_ms for durations. Sleep blocks. VM tests may provide a virtual clock instead of the OS clock.
+Direct AOT Windows x86-64 and Linux x86-64 now support real wall/monotonic clocks, checked sleep and concrete Duration, Instant and SystemTime records with named and associated methods. [Native time guide](native-time.md) lists 26 functions and limits. Ordinary VM may use a virtual clock; typed native helpers remain separate.
 
 [Guide and limitations](https://github.com/liy77/mikasa/blob/main/docs/en/astra-safety.md)
 

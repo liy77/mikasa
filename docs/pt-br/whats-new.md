@@ -2,9 +2,11 @@
 
 [English](../en/whats-new.md)
 
-## Biblioteca nativa e threads reais
+## Biblioteca nativa, tipos e threads reais
 
-Sete modulos portateis agora executam em AOT direto: cmp, num, bits, collections, iter, convert e slice. O compilador nativo suporta diagnosticos dbg e derive Default restrito. Importe o banco atomico ou a API sync escalar para criar threads reais, aguardar join, usar locks e barreiras, trocar mensagens e controlar referencias fortes/fracas escalares. Os 44 imports sync funcionam em PE Windows e ELF Linux independentes; os tipos genericos, RAII e Send/Sync do Rust continuam separados. Veja [numeros e colecoes](stdlib-numeric.md), [sync nativo](concurrency.md), [derives](derives.md) e [diagnosticos](debugging-library.md).
+O backend PE Windows e ELF Linux independente agora oferece sete modulos numericos portateis, HashMap/HashSet/VecDeque e iteradores escalares tipados, relogios reais/sleep e Duration/Instant/SystemTime, escalares binary32/binary64 e matematica, e nove derives para registros concretos. Sync nativo suporta ate 64 workers com pilhas sob demanda, guardas Mutex/RwLock RAII e valores Arc imutaveis verificados. Os guias detalham tipos, limites e diferencas entre backends; isso nao representa paridade geral de traits e ownership do Rust.
+
+[Numeros e floats](stdlib-numeric.md) / [Colecoes nativas](native-collections.md) / [Tempo nativo](native-time.md) / [Sync nativo](concurrency.md) / [Derives](derives.md) / [Diagnosticos](debugging-library.md) / [I/O nativo](astra-native-streams.md)
 
 ## AOT nativo e JIT executam mais da linguagem
 

@@ -8,8 +8,10 @@ A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um e
 
 | Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
+| Tempo | APIs escalares existentes | APIs escalares existentes | Relogios reais, sleep verificado, Duration/Instant/SystemTime tipados [limites](native-time.md) | Novos auxiliares tipados nao portados |
+| Colecoes genericas | Modulo Rust complementar | Tipos int/bool | HashMap/HashSet, VecDeque circular e iteradores escalares [limites](native-collections.md) | Nao verificado nesta expansao |
 | Auxiliares numericos e de colecoes | Sete modulos portateis | Modulos portateis nomeados | PE Windows e ELF Linux executados | Nao verificado nesta expansao |
-| Atomics e sincronizacao | Atomics e sync genericos do Rust; funcoes do banco nomeado | Rejeitado | Sete funcoes SeqCst e 44 imports sync escalares; threads reais, oito workers; [limites](concurrency.md) | Rejeitado |
+| Atomics e sincronizacao | Atomics e sync genericos do Rust; funcoes do banco nomeado | Rejeitado | Sete funcoes SeqCst e 44 imports sync escalares; threads reais, 64 workers, guardas RAII e Arc tipado; [limites](concurrency.md) | Rejeitado |
 | JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
 | CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | `parse`, `stringify` e `normalize` | Analisa e serializa tabelas somente leitura; não cria matrizes |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |

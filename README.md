@@ -18,7 +18,9 @@ References: [Mikasa and Astra commands](./docs/en/cli-reference.md) ·
 [Funções em PT-BR](./docs/pt-br/stdlib-reference.md).
 
 **Native concurrency:** direct x86-64 AOT supports real OS threads and
-44 scalar sync imports, with separate generic Rust-backend support.
+scalar sync imports, scoped Mutex/RwLock guards, typed immutable Arc
+values and up to 64 OS workers with on-demand stacks. The generic Rust
+backend remains distinct.
 [Guide](./docs/en/concurrency.md) / [PT-BR](./docs/pt-br/concurrency.md) /
 [Native example](./examples/native/sync.mika).
 

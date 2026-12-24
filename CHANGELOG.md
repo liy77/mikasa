@@ -18,17 +18,24 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ### Added
 - **Astra native standard library**: seven portable modules (`cmp`,
   `num`, `bits`, `collections`, `iter`, `convert`, `slice`), verified
-  standalone Windows x86-64 PE and Linux x86-64 ELF. Native `dbg` writes
-  to stderr without changing the value; direct AOT supports a single
-  `Default` derive on non-generic int/bool structs.
-- **Native concurrency**: seven hardware SeqCst atomic-bank operations
-  and 44 scalar sync imports, including real OS threads, Mutex, RwLock,
-  Once/OnceLock, Barrier, Condvar, bounded FIFO channels and Arc/Weak.
-  Native text and vector reservations are thread-safe. See the
-  [concurrency guide](docs/en/concurrency.md) and
-  [PT-BR guide](docs/pt-br/concurrency.md). Eight simultaneous workers;
-  generic Rust guards, automatic RAII and arbitrary Send/Sync transfers
-  are not implemented in direct AOT.
+  standalone Windows x86-64 PE and Linux x86-64 ELF. Native `dbg` emits
+  stderr and preserves its value.
+- **Native concurrency**: real OS threads and the hardware SeqCst atomic
+  bank, now with up to 64 live workers and on-demand Linux/Windows stacks,
+  scoped noncopyable Mutex/RwLock guards, condition waits, and typed immutable
+  Arc ownership. See [concurrency](docs/en/concurrency.md) for the supported
+  lanes and the limits on generic Rust types or arbitrary transfers.
+- **Native time**: 26 named functions, concrete Duration, Instant and
+  SystemTime records, wall and monotonic clocks, checked sleeps and UTC
+  formatting. See [native time](docs/en/native-time.md).
+- **Native generic collections**: int/bool HashMap, HashSet, circular
+  VecDeque and snapshot iterators with checked ownership and exact tuple
+  vector borrow signatures. See [native collections](docs/en/native-collections.md).
+- **Native floating point**: distinct f32/f64 scalar operations, casts,
+  IEEE comparisons, math methods and output without host formatting.
+- **Native derives**: Default, Debug, Clone, Copy, PartialEq, Eq, PartialOrd,
+  Ord and Hash for concrete scalar records and compatible nested records.
+  See [derives](docs/en/derives.md).
 
 - **`mikasa update`** — downloads the newest `nightly*` release of
   `liy77/mikasa` whose asset matches this OS (`apple`/`darwin`,

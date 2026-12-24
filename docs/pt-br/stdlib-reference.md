@@ -36,6 +36,7 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 - [num](#num)
 - [bits](#bits)
 - [collections](#collections)
+- [generic_collections](#generic_collections)
 - [iter](#iter)
 - [convert](#convert)
 - [slice](#slice)
@@ -72,7 +73,7 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 
 ## dbg
 
-Diagnostico em stderr que devolve o valor: `dbg(valor)` ou `dbg!(valor)`. Rust e VM Astra (inclusive bytecode comum); AOT direto e JIT aceitam zero ou um operando escalar. Os backends compilados rejeitam tuplas e handles opacos. Exige io para capacidades verificadas.
+Diagnostico em stderr que preserva o valor: dbg(valor) ou dbg!(valor). Rust e VM comum aceitam argumentos multiplos; AOT direto aceita zero ou um escalar (incluindo f32/f64) ou registro compativel com derive Debug. O JIT mantem seu modelo escalar existente. Handles/tuplas nao suportados sao rejeitados nos backends compilados. Exige io.
 
 [Guia de depuracao](https://github.com/liy77/mikasa/blob/main/docs/debugging-library.md)
 
@@ -84,7 +85,7 @@ Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, v
 
 ## sync
 
-O AOT x86-64 oferece threads reais do sistema (`spawn`, `spawn_with`, `join`), mutex com verificacao de dono, RwLock, Once/OnceLock, Barrier, Condvar, canais FIFO limitados e contagem explicita de referencias Arc/Weak escalares. A API nativa nomeada e separada dos tipos Rust genericos, guardas RAII e contrato Send/Sync. VM/JIT/ownership verificado nao aceitam concorrencia.
+AOT x86-64 direto suporta threads reais, ate 64 workers com pilhas sob demanda, primitivas escalares e guardas Mutex/RwLock RAII nao copiaveis. Arc tipado de dados imutaveis tem tipos suportados explicitos e transferencia para workers nomeados. Nao implica Send/Sync Rust arbitrario, transferencia de guardas ou unwind generico. VM/JIT/ownership verificado nao aceitam esses imports nativos.
 
 [Guia de concorrencia](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declaracoes (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
 
@@ -139,6 +140,10 @@ Algoritmos de vetores inteiros possuídos, incluindo heapsort, busca de limite i
 - [`func usize lower_bound_ints(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L53)
 - [`func bool contains_sorted_ints(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L64)
 - [`func Vec<int> dedup_ints(values: Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L71)
+
+## generic_collections
+
+HashMap, HashSet, VecDeque e ScalarIterator genericos para os tipos int/bool verificados. HashMap utiliza enderecamento aberto, marcadores de remocao e crescimento; VecDeque usa buffer circular. Exemplo verificado em PE, ELF, VM, bytecode e ownership verificado. Nao implica traits Rust arbitrarios nem adaptadores de closures. Veja [colecoes nativas](native-collections.md).
 
 ## iter
 
@@ -251,7 +256,7 @@ Operações de arquivo e diretório. As funções limitadas usam Result; read n�
 
 ## time
 
-Use tempo Unix para datas e mono_ms para durações. Sleep bloqueia. Testes da VM podem substituir o relógio do sistema por um virtual.
+AOT direto Windows x86-64 e Linux x86-64 oferece relogios reais de parede/monotonico, sleep verificado e registros Duration, Instant e SystemTime com funcoes e metodos associados. [Guia de tempo nativo](native-time.md) lista 26 funcoes e limites. A VM comum pode usar relogio virtual; auxiliares tipados nativos sao separados.
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
 

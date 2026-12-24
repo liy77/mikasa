@@ -17,12 +17,12 @@ test('new native library guides are discoverable in both localized menus',()=>{
    const prefix='/mikasa/docs/'+(locale==='en'?'':'pt-br/');
    const marker='<a data-reference-nav href="'+prefix+'stdlib-reference/">'+guides.find(g=>g.key==='stdlib-reference')[locale==='en'?'en':'pt']+'</a>';
    const extended=appendGuideNav(marker,locale);
-   for(const key of ['stdlib-numeric','concurrency','derives','debugging-library']) {
+   for(const key of ['stdlib-numeric','concurrency','native-time','native-collections','native-streams','derives','debugging-library']) {
      assert.ok(extended.includes('href="'+prefix+key+'/"'));
      assert.ok(markdown('[guide]('+guides.find(g=>g.key===key).file+')',locale).includes('href="'+prefix+key+'/"'));
    }
    assert.equal(appendGuideNav(extended,locale),extended);
    assert.ok(!extended.includes(String.fromCharCode(92)+'n'), 'guide nav must not emit literal backslash-n text');
-   assert.equal(extended.split('\n').length,5);
+   assert.equal(extended.split('\n').length,1+guides.filter(g=>g.after==='stdlib-reference').length);
  }
 });

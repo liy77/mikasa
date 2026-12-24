@@ -1,0 +1,48 @@
+// Build with the direct native CLI; no transpiler or embedded VM.
+import { Arc, spawn_arc, join, mutex_guard } from sync
+import { Instant, Duration, sleep_duration } from time
+import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_get } from generic_collections
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+struct Key { index: int, active: bool }
+
+func int worker(input: Arc<int>) {
+    delay: Duration = Duration::from_millis(2)
+    sleep_duration(delay)
+    held = mutex_guard(7)
+    held.set(held.get() + input.get())
+    return held.get()
+}
+
+func main() {
+    started: Instant = Instant::now()
+    input: Arc<int> = Arc::new(3)
+    a = spawn_arc(input, worker)
+    b = spawn_arc(input, worker)
+    drop(input)
+    println(join(a) + join(b))
+    {
+        held = mutex_guard(7)
+        println(held.get())
+    }
+    elapsed = started.elapsed()
+    println(elapsed.as_nanos() >= 2000000)
+
+    mut table: HashMap<int,bool> = hashmap_int_new::<bool>(false)
+    table = hashmap_int_insert::<bool>(table,42,true)
+    match hashmap_int_get::<bool>(&table,42) {
+        Ok(flag) => { println(flag) },
+        Err(code) => { println(code) }
+    }
+
+    first = Key::default()
+    mut second = first.clone()
+    second.index = 42
+    println(first < second)
+
+    a32: f32 = 16777216.0
+    b32: f32 = a32 + 1.0
+    a64: f64 = a32 as f64
+    println(a32 == b32, a64 + 1.0 != a64)
+    println(4.0.sqrt() == 2.0)
+}
