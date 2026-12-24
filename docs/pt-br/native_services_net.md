@@ -1,150 +1,153 @@
-# Shared native-services network ABI (TCP and UDP)
+# ABI compartilhado de rede dos serviços nativos (TCP e UDP)
 
 [English](../en/native_services_net.md)
 
-Referência técnica do ABI compartilhado pelo VM, JIT e AOT hospedado. Consulte o [guia em português](native-services.md) para execução, banco binário, limites e exemplos; os identificadores e descritores abaixo são mantidos iguais ao contrato do runtime.
+**Guias por biblioteca:** [TCP](native_services_tcp.md) · [UDP](native_services_udp.md) · [Serviços nativos](native-services.md).
 
-This is the low-level network service contract used by the common runtime, not
-a claim that the legacy self-contained Astra machine-code socket intrinsics
-support it. The calling backend must implement the service/bank ABI and apply
-its network capability checks before invoking these operations.
+Esta é a referência técnica de baixo nível usada pelo runtime compartilhado: VM interpretada, VM com ownership, JIT e AOT com broker. Não descreve os intrínsecos antigos de sockets do AOT freestanding. As funções públicas estão em `std/native_net.mika`; os aliases são `tcp` e `udp`. O backend deve verificar a capacidade de rede antes da chamada.
 
-The socket table is owned by a single runtime instance, with a maximum of
-1,024 open sockets. Each successful create/accept returns a positive opaque
-handle. Handle IDs are strictly increasing and never reused, even after close.
-The OS resource is dropped on close or runtime destruction. The caller never
-gets an OS file descriptor or pointer.
+A tabela de sockets pertence a uma execução. Há no máximo 1.024 sockets abertos. Cada criação/accept bem-sucedido devolve um handle opaco positivo e estritamente crescente, nunca reutilizado. O recurso do SO é liberado ao fechar o último alias ou destruir o runtime. Não são expostos descritores nem ponteiros do sistema operacional.
 
-All offsets and lengths are signed 64-bit values validated against the byte
-bank before an operation can access memory. Invalid bank ranges trap, rather
-than becoming ordinary I/O errors. Addresses are UTF-8 host:port strings
-without NUL, whitespace or delimiters other than address syntax. IPv6
-literals use brackets, e.g. [::1]:9000. Hostnames use the OS DNS resolver.
-Numeric addresses returned by the runtime use the standard SocketAddr format.
-Unspecified local addresses and port 0 are accepted on bind (OS chooses port).
-Input addresses are limited to 1,024 bytes. Binary data is arbitrary bytes.
-No string terminator is copied. Length and handle results are signed i64.
+Offsets e comprimentos são inteiros assinados de 64 bits, validados contra o banco binário de 1.048.576 bytes antes de acessar a memória. Intervalos inválidos interrompem a execução, em vez de retornar um erro comum de I/O. Endereços são strings UTF-8 host:porta sem NUL ou espaços; literais IPv6 usam colchetes, por exemplo `[::1]:9000`. DNS usa o resolvedor do SO. Endereços numéricos retornados usam o formato padrão de SocketAddr. Bind aceita endereços locais não especificados e porta 0 (SO escolhe a porta). Endereços de entrada têm limite de 1.024 bytes. Dados binários aceitam bytes arbitrários. Não existe terminador de string copiado.
 
-## Operation table
+## Tabela de operações
 
-Each call takes op and four i64 arguments in this order. Unused arguments are
-zero. Negative result means failure. Address output copies nothing when the
-capacity is insufficient.
+Cada chamada `native_service(op,a,b,c,d)` recebe o código de operação e quatro argumentos i64 nesta ordem. Argumentos não usados são zero. Resultado negativo indica falha. Saída de endereço não altera o destino quando a capacidade é insuficiente.
 
-| Op | Name | Arguments a,b,c,d | Successful result |
-|---:|---|---|---|
-| 100 | TCP connect | addr offset, addr len, timeout ms, 0 | TCP handle |
-| 101 | TCP listen | addr offset, addr len, 0, 0 | listener handle |
-| 102 | TCP accept | listener, timeout ms, 0, 0 | connected TCP handle |
-| 103 | TCP read | handle, data offset, max len, 0 | bytes, 0 EOF/empty request |
-| 104 | TCP write | handle, data offset, len, 0 | bytes written |
-| 105 | TCP shutdown | handle, 0 read / 1 write / 2 both, 0, 0 | 0 |
-| 106 | Socket close | handle, 0, 0, 0 | 0 |
-| 107 | Local address | handle, out offset, capacity, 0 | address byte count |
-| 108 | Peer address | TCP/connected UDP handle, out offset, capacity, 0 | address byte count |
-| 109 | Read timeout | TCP/UDP handle, timeout ms, 0, 0 | 0 |
-| 110 | Write timeout | TCP/UDP handle, timeout ms, 0, 0 | 0 |
-| 111 | Set TCP_NODELAY | TCP handle, 0 false / 1 true, 0, 0 | 0 |
-| 112 | UDP bind | addr offset, addr len, 0, 0 | UDP handle |
-| 113 | UDP connect | UDP handle, addr offset, addr len, 0 | 0 |
-| 114 | UDP send | UDP handle, data offset, len, 0 | datagram bytes sent |
-| 115 | UDP receive | UDP handle, data offset, capacity, 0 | datagram bytes |
-| 116 | UDP send_to | UDP handle, data offset, len, descriptor offset | datagram bytes sent |
-| 117 | UDP recv_from | UDP handle, data offset, capacity, descriptor offset | datagram bytes |
-| 118 | Set UDP broadcast | UDP handle, 0 false / 1 true, 0, 0 | 0 |
-| 119 | Set IP TTL | handle, 1..255, 0, 0 | 0 |
-| 120 | TCP peek | handle, data offset, max len, 0 | bytes |
-| 121 | UDP peek | handle, data offset, capacity, 0 | datagram bytes |
-| 122 | Nonblocking | TCP/UDP/listener handle, 0 false / 1 true, 0, 0 | 0 |
-| 123 | Resolve DNS/numeric | input addr offset, len, output offset, cap | newline-delimited numeric address bytes |
-| 124 | Get IP TTL | handle, 0, 0, 0 | TTL |
-| 125 | Get TCP_NODELAY | TCP handle, 0, 0, 0 | 0/1 |
-| 126 | Get UDP broadcast | UDP handle, 0, 0, 0 | 0/1 |
-| 127 | Clone socket | handle, 0, 0, 0 | new alias handle |
-| 128 | TCP write_all | TCP handle, data offset, len, 0 | len |
-| 129 | TCP read_exact | TCP handle, data offset, len, 0 | len |
-| 130 | Take pending socket error | handle, 0, 0, 0 | 0 (no pending error) or mapped negative error |
-| 131 | Join IPv4 multicast | UDP handle, group IPv4 u32, interface IPv4 u32, 0 | 0 |
-| 132 | Leave IPv4 multicast | UDP handle, group IPv4 u32, interface IPv4 u32, 0 | 0 |
-| 133 | Join IPv6 multicast | UDP handle, group UTF-8 offset, len, interface index u32 | 0 |
-| 134 | Leave IPv6 multicast | UDP handle, group UTF-8 offset, len, interface index u32 | 0 |
-| 135 | Set IPv4 multicast loop | UDP handle, 0/1, 0, 0 | 0 |
-| 136 | Get IPv4 multicast loop | UDP handle, 0, 0, 0 | 0/1 |
-| 137 | Set IPv6 multicast loop | UDP handle, 0/1, 0, 0 | 0 |
-| 138 | Get IPv6 multicast loop | UDP handle, 0, 0, 0 | 0/1 |
-| 139 | Set IPv4 multicast TTL | UDP handle, 0..255, 0, 0 | 0 |
-| 140 | Get IPv4 multicast TTL | UDP handle, 0, 0, 0 | TTL |
-| 141 | Get read timeout | TCP/UDP handle,0,0,0 | milliseconds, 0 for infinite |
-| 142 | Get write timeout | TCP/UDP handle,0,0,0 | milliseconds, 0 for infinite |
+| Op | Nome | Argumentos a,b,c,d | Resultado de sucesso |
+| ---: | --- | --- | --- |
+| 100 | Conectar TCP | offset endereço, tamanho, timeout ms, 0 | handle TCP |
+| 101 | Escutar TCP | offset endereço, tamanho, 0, 0 | handle listener |
+| 102 | Aceitar TCP | listener, timeout ms, 0, 0 | handle TCP conectado |
+| 103 | Ler TCP | handle, offset dados, tamanho máximo, 0 | bytes; 0 EOF/pedido vazio |
+| 104 | Escrever TCP | handle, offset dados, tamanho, 0 | bytes escritos |
+| 105 | Encerrar TCP | handle, 0 leitura / 1 escrita / 2 ambos, 0, 0 | 0 |
+| 106 | Fechar socket | handle, 0, 0, 0 | 0 |
+| 107 | Endereço local | handle, offset saída, capacidade, 0 | bytes do endereço |
+| 108 | Endereço remoto | handle TCP/UDP conectado, offset saída, capacidade, 0 | bytes do endereço |
+| 109 | Timeout de leitura | handle TCP/UDP, timeout ms, 0, 0 | 0 |
+| 110 | Timeout de escrita | handle TCP/UDP, timeout ms, 0, 0 | 0 |
+| 111 | Configurar TCP_NODELAY | handle TCP, 0 falso / 1 verdadeiro, 0, 0 | 0 |
+| 112 | Associar UDP | offset endereço, tamanho, 0, 0 | handle UDP |
+| 113 | Conectar UDP | handle UDP, offset endereço, tamanho, 0 | 0 |
+| 114 | Enviar UDP | handle UDP, offset dados, tamanho, 0 | bytes do datagrama enviados |
+| 115 | Receber UDP | handle UDP, offset dados, capacidade, 0 | bytes do datagrama |
+| 116 | UDP send_to | handle UDP, offset dados, tamanho, offset descritor | bytes do datagrama enviados |
+| 117 | UDP recv_from | handle UDP, offset dados, capacidade, offset descritor | bytes do datagrama |
+| 118 | Configurar broadcast UDP | handle UDP, 0 falso / 1 verdadeiro, 0, 0 | 0 |
+| 119 | Configurar TTL IP | handle, 1..255, 0, 0 | 0 |
+| 120 | TCP peek | handle, offset dados, tamanho máximo, 0 | bytes |
+| 121 | UDP peek | handle, offset dados, capacidade, 0 | bytes do datagrama |
+| 122 | Modo não bloqueante | handle TCP/UDP/listener, 0 falso / 1 verdadeiro, 0, 0 | 0 |
+| 123 | Resolver DNS/endereço numérico | offset entrada, tamanho, offset saída, capacidade | bytes dos endereços numéricos separados por nova linha |
+| 124 | Consultar TTL IP | handle, 0, 0, 0 | TTL |
+| 125 | Consultar TCP_NODELAY | handle TCP, 0, 0, 0 | 0/1 |
+| 126 | Consultar broadcast UDP | handle UDP, 0, 0, 0 | 0/1 |
+| 127 | Clonar socket | handle, 0, 0, 0 | novo handle alias |
+| 128 | TCP write_all | handle TCP, offset dados, tamanho, 0 | tamanho |
+| 129 | TCP read_exact | handle TCP, offset dados, tamanho, 0 | tamanho |
+| 130 | Consultar e limpar erro pendente | handle, 0, 0, 0 | 0 sem erro pendente ou erro negativo mapeado |
+| 131 | Entrar multicast IPv4 | handle UDP, grupo IPv4 u32, interface IPv4 u32, 0 | 0 |
+| 132 | Sair multicast IPv4 | handle UDP, grupo IPv4 u32, interface IPv4 u32, 0 | 0 |
+| 133 | Entrar multicast IPv6 | handle UDP, offset grupo UTF-8, tamanho, índice interface u32 | 0 |
+| 134 | Sair multicast IPv6 | handle UDP, offset grupo UTF-8, tamanho, índice interface u32 | 0 |
+| 135 | Configurar loop multicast IPv4 | handle UDP, 0/1, 0, 0 | 0 |
+| 136 | Consultar loop multicast IPv4 | handle UDP, 0, 0, 0 | 0/1 |
+| 137 | Configurar loop multicast IPv6 | handle UDP, 0/1, 0, 0 | 0 |
+| 138 | Consultar loop multicast IPv6 | handle UDP, 0, 0, 0 | 0/1 |
+| 139 | Configurar TTL multicast IPv4 | handle UDP, 0..255, 0, 0 | 0 |
+| 140 | Consultar TTL multicast IPv4 | handle UDP, 0, 0, 0 | TTL |
+| 141 | Consultar timeout de leitura | handle TCP/UDP, 0, 0, 0 | milissegundos, 0 infinito |
+| 142 | Consultar timeout de escrita | handle TCP/UDP, 0, 0, 0 | milissegundos, 0 infinito |
 
-UDP send_to/recv_from descriptor: exactly sixteen bytes in the bank, holding
-two little-endian i64 fields: address buffer offset and length/capacity.
-For send_to, the second field is the input text length. For recv_from, the
-second field is address output capacity and is replaced with the actual
-address byte count on success. Descriptor, address and data ranges must not
-overlap. The caller must reset capacity before the next recv_from.
+## Descritor de datagrama
 
-Op 127 duplicates a real OS socket. Aliases have independent lifetimes and
-share the underlying endpoint and socket state, including timeout and
-nonblocking settings. Closing one does not close the others. A shutdown
-affects the connection, not just the alias.
+O descritor de UDP send_to/recv_from ocupa exatamente 16 bytes no banco: dois campos i64 little-endian, offset do buffer de endereço e comprimento/capacidade. No send_to, o segundo campo informa o tamanho do texto de entrada. No recv_from, informa a capacidade da saída e é substituído pelo número real de bytes do endereço em sucesso. As regiões de dados, endereço e descritor não podem se sobrepor. O chamador deve restaurar a capacidade antes do próximo recv_from.
 
-Ops 128/129 use the standard blocking write_all/read_exact loops and return
-the requested length on success. They reject nonblocking mode. Timeouts are
-per underlying OS I/O operation, not an aggregate deadline; a progressing
-peer may keep an operation active for longer than the configured timeout.
-On negative return, partial data may already have been sent or read into
-the destination buffer; the count is unspecified, so do not blindly retry
-the same range. Early EOF for read_exact returns -9. Prefer the partial
-read/write calls for precise progress reporting.
+## Handles clonados, leitura e escrita
 
-IPv4 multicast group/interface numbers use the natural big-endian numeric
-IPv4 address (e.g. 127.0.0.1 = 2130706433); interface 0 lets the OS select.
-IPv6 group is an unbracketed IPv6 literal and the separate interface index
-is an OS interface index (0 selects the default). The group must be a
-multicast address. Bind and connected peer use the existing UDP operations;
-multicast routing, delivery, membership and option availability depend on
-the OS/network interface. No packet transmission is required to join/leave.
+A operação 127 duplica um socket real do SO. Os aliases têm ciclos de vida independentes, compartilham o endpoint e as configurações de socket, incluindo timeouts e modo não bloqueante. Fechar um não fecha os demais. Shutdown afeta toda a conexão.
 
-A TCP stream read/write can transfer fewer bytes than requested: callers must
-loop to implement read_exact/write_all. UDP is message-oriented. A 65,535-byte
-internal scratch buffer prevents silent truncation. A datagram larger than the
-caller capacity returns -6 and leaves data/address/descriptor untouched; the
-datagram has been consumed by receive, but not by peek. Zero length is a
-legitimate UDP datagram, not EOF. UDP receive/peek can also operate on
-unconnected bound sockets, discarding the sender address.
+As operações 128/129 usam os loops bloqueantes padrão write_all/read_exact e retornam o comprimento solicitado em sucesso. Rejeitam o modo não bloqueante. Timeouts são por operação de I/O do SO, não um prazo agregado; um peer que progride pode mantê-las ativas por mais tempo que o timeout. Em retorno negativo já pode ter havido envio ou leitura parcial no buffer; a contagem é desconhecida. Não repita cegamente o mesmo intervalo. EOF prematuro em read_exact retorna -9. Prefira leitura/escrita parcial para obter a contagem exata de progresso.
 
-Timeouts accept 0 for infinite (clear a configured timeout) or 1..86,400,000
-milliseconds. Connect attempts share the elapsed-time budget across resolved
-addresses. OS DNS can itself block independently of that timeout. Nonblocking
-mode takes precedence over configured timeouts. Listener accept is implemented
-using nonblocking OS accept and a bounded 2 ms sleep loop when waiting; accepted
-streams start in blocking mode. Socket options may be subject to OS and address
-family support.
+TCP é um fluxo de bytes, que pode transferir menos bytes que o pedido. UDP preserva fronteiras de datagramas. Um buffer interno de 65.535 bytes evita truncamento silencioso. Datagrama maior que a capacidade devolve -6 sem modificar dados, endereço ou descritor; receive consome o datagrama, peek não. Comprimento zero é um datagrama legítimo, não EOF. UDP receive/peek também funcionam num socket associado sem conexão, descartando o endereço do remetente.
 
-## Error codes
+## Multicast
 
-| Result | Meaning |
-|---:|---|
-| -1 | Other OS or resolver error |
-| -2 | Unknown/closed handle or inappropriate socket type |
-| -3 | Invalid input (including timeout, boolean, address, overlap) |
-| -4 | Timeout |
-| -5 | Would block (nonblocking socket) |
-| -6 | Output or datagram capacity too small |
-| -7 | Connection refused |
-| -8 | Address unavailable or in use |
-| -9 | Connection closed/reset/not connected or broken pipe |
-| -10 | OS permission denied |
-| -11 | Handle table limit or ID exhaustion |
+Os números de grupo/interface IPv4 representam o endereço IPv4 na ordem natural de rede (por exemplo 127.0.0.1 = 2130706433). Interface 0 permite escolher a interface do SO. Grupo IPv6 é um literal sem colchetes e o índice separado é o índice de interface do SO (0 seleciona a padrão). O grupo precisa ser multicast. Bind e conexão usam as operações UDP já descritas. Roteamento, entrega, associação e disponibilidade das opções dependem do SO e da interface. Não é necessário enviar pacotes para entrar ou sair do grupo.
 
-No TLS, custom DNS server, asynchronous event loop, QUIC, MQTT,
-raw socket protocol, Unix-domain sockets, arbitrary native descriptors, or
-caller-defined OS socket options are implemented by this TCP/UDP module.
-MQTT and QUIC require separate protocol services. Network security and
-permissions are properties of the calling backend, not this byte-bank API.
+## Timeouts
 
-The runtime unit tests use only localhost: IPv4 and IPv6 (where available),
-multiple simultaneous handles, bind/listen/accept, connected and unconnected
-UDP, DNS localhost, binary data, truncation, shutdown, errors and both timeout
-and nonblocking behavior, cloned aliases and multicast membership on local interfaces. They do not contact external services.
+Aceitam 0 infinito (limpa timeout configurado) ou 1..86.400.000 milissegundos. Tentativas de conexão compartilham o tempo entre os endereços resolvidos, mas o DNS do SO pode bloquear independentemente desse prazo. Modo não bloqueante prevalece e retorna -5 se a operação bloquearia. Accept do listener usa accept não bloqueante do SO e pausa de até 2 ms em loop enquanto aguarda; streams aceitos começam bloqueantes. Opções dependem do suporte de SO e família de endereço.
+
+## Códigos de erro
+
+| Resultado | Significado |
+| ---: | --- |
+| -1 | Outro erro de SO ou DNS |
+| -2 | Handle desconhecido/fechado ou tipo de socket errado |
+| -3 | Entrada inválida (timeout, booleano, endereço, sobreposição) |
+| -4 | Tempo limite excedido |
+| -5 | Operação bloquearia (socket não bloqueante) |
+| -6 | Capacidade de saída ou datagrama insuficiente |
+| -7 | Conexão recusada |
+| -8 | Endereço indisponível ou em uso |
+| -9 | Conexão fechada/reiniciada/não conectada, pipe quebrado ou EOF prematuro |
+| -10 | Permissão negada pelo SO |
+| -11 | Limite de handles ou esgotamento dos IDs |
+
+## Limites e testes
+
+Não implementa TLS, resolvedor DNS personalizado, event loop assíncrono, raw sockets, Unix-domain sockets, descritores arbitrários ou opções arbitrárias de SO. [TLS](native_services_tls.md), [MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md) e [HTTP](native_services_http.md) são bibliotecas separadas. Segurança e autorizações de rede são responsabilidade do backend chamador, não deste ABI.
+
+Os testes de runtime utilizam localhost: IPv4 e IPv6 quando disponível, múltiplos handles, bind/listen/accept, UDP conectado e não conectado, DNS localhost, dados binários, truncamento, shutdown, erros, timeouts, modo não bloqueante, aliases clonados e associação multicast em interfaces locais. Não contatam serviços externos.
+
+Consulte os guias [TCP](native_services_tcp.md) e [UDP](native_services_udp.md) para assinaturas públicas, exemplos executáveis e operações de biblioteca.
+
+## Assinaturas públicas
+
+As bibliotecas [TCP](native_services_tcp.md) e [UDP](native_services_udp.md) também detalham os exemplos e retornos por protocolo.
+
+- `func int tcp_connect(address: int, length: int, timeout_ms: int)`
+- `func int tcp_listen(address: int, length: int)`
+- `func int tcp_accept(listener: int, timeout_ms: int)`
+- `func int tcp_read(handle: int, offset: int, length: int)`
+- `func int tcp_write(handle: int, offset: int, length: int)`
+- `func int tcp_shutdown(handle: int, mode: int)`
+- `func int socket_close(handle: int)`
+- `func int local_addr(handle: int, offset: int, capacity: int)`
+- `func int peer_addr(handle: int, offset: int, capacity: int)`
+- `func int read_timeout(handle: int, timeout_ms: int)`
+- `func int write_timeout(handle: int, timeout_ms: int)`
+- `func int tcp_set_nodelay(handle: int, enabled: int)`
+- `func int udp_bind(address: int, length: int)`
+- `func int udp_connect(handle: int, address: int, length: int)`
+- `func int udp_send(handle: int, offset: int, length: int)`
+- `func int udp_recv(handle: int, offset: int, capacity: int)`
+- `func int udp_send_to(handle: int, offset: int, length: int, descriptor: int)`
+- `func int udp_recv_from(handle: int, offset: int, capacity: int, descriptor: int)`
+- `func int udp_set_broadcast(handle: int, enabled: int)`
+- `func int socket_set_ttl(handle: int, ttl: int)`
+- `func int tcp_peek(handle: int, offset: int, capacity: int)`
+- `func int udp_peek(handle: int, offset: int, capacity: int)`
+- `func int socket_nonblocking(handle: int, enabled: int)`
+- `func int resolve(address: int, length: int, offset: int, capacity: int)`
+- `func int socket_ttl(handle: int)`
+- `func int tcp_nodelay(handle: int)`
+- `func int udp_broadcast(handle: int)`
+- `func int socket_clone(handle: int)`
+- `func int tcp_write_all(handle: int, offset: int, length: int)`
+- `func int tcp_read_exact(handle: int, offset: int, length: int)`
+- `func int socket_take_error(handle: int)`
+- `func int udp_join_multicast_v4(handle: int, group: int, interface: int)`
+- `func int udp_leave_multicast_v4(handle: int, group: int, interface: int)`
+- `func int udp_join_multicast_v6(handle: int, group: int, length: int, interface: int)`
+- `func int udp_leave_multicast_v6(handle: int, group: int, length: int, interface: int)`
+- `func int udp_set_multicast_loop_v4(handle: int, enabled: int)`
+- `func int udp_multicast_loop_v4(handle: int)`
+- `func int udp_set_multicast_loop_v6(handle: int, enabled: int)`
+- `func int udp_multicast_loop_v6(handle: int)`
+- `func int udp_set_multicast_ttl_v4(handle: int, ttl: int)`
+- `func int udp_multicast_ttl_v4(handle: int)`
+- `func int socket_read_timeout(handle: int)`
+- `func int socket_write_timeout(handle: int)`

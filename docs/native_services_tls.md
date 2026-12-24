@@ -1,98 +1,132 @@
-# Shared TLS network service ABI
+# native_tls — TLS client and server
 
-This module implements real TLS 1.2/1.3 streams over TCP using rustls 0.23
-with the ring provider. It is an unrestricted network-capability service
-for backend integration, independent from the separately guarded HTTP API.
-It does not change the guarded HTTP policy or its origin restrictions.
+[Português (Brasil)](pt-br/native_services_tls.md)
 
-A client uses bundled Mozilla/WebPKI trust anchors (op 600 with 1) or an
-initially empty custom trust store (op 600 with 0, followed by op 601).
-Additional DER CA certificates may be added explicitly. Every handshake
-verifies the server certificate chain, validity dates and the supplied DNS
-name or IP SAN. There is no insecure verification mode, accept-all callback,
-or automatic trust of a server-provided certificate. The server endpoint
-(host:port) and identity to verify are distinct inputs so that a caller can
-connect to a numeric address while validating the actual DNS certificate
-identity. TLS server certificates and private keys are provided by the caller
-as DER. TLS servers do not request client certificates (no mutual TLS).
+`native_tls` implements real synchronous TLS 1.2/1.3 streams over TCP using rustls 0.23 with ring. It is independent of the origin-restricted `http_guarded` API; it does not modify that policy. Import named functions from `native_tls` (alias `tls`) and binary helpers from `native_buffer`. The 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts; invalid physical ranges trap. Text is UTF-8 without NUL; TLS payloads are arbitrary bytes. Positive handles are opaque, not OS sockets or pointers. Negative results are errors; check before reuse and close all resources.
 
-Handles are opaque, positive, never reused, and owned by a runtime instance.
-The combined table (client configurations, server configurations, listeners,
-and TLS streams) has 1,024 entries. Close releases any handle. A listener
-retains its server configuration snapshot even if the original configuration
-handle is closed or changed. Invalid ranges trap before bank access. All
-offsets/counts are checked signed i64 and address text is UTF-8, bounded to
-1,024 bytes, without a terminating NUL.
+## Execution
 
-## Operation table
+```sh
+astra run main.mika
+astra run --owned main.mika
+astra jit main.mika
+astra native-services main.mika
+mikasa vm native-services main.mika
+```
 
-All calls use op and four i64 arguments (unused arguments are zero).
-Negative values are errors; nonnegative values are successful.
+Available in Astra VM, checked owned VM, Cranelift JIT (requires the `jit` feature), and genuine checked x86-64 PE/ELF AOT through `native-services`. The latter executes machine code with an explicit host I/O companion, not a Rust translation or interpreter fallback. It is not freestanding. `--wsl` executes ELF while services remain on the Windows host. The companion defaults to a 120-second process deadline (`--timeout-seconds`). These are unrestricted host services, not a sandbox; execute only trusted programs. The shared byte bank cannot be used concurrently by native spawned workers. See [shared services](native-services.md).
 
-| Op | Operation | a,b,c,d | Result |
-|---:|---|---|---|
-| 600 | Create client config | bundled roots 0/1,0,0,0 | config handle |
-| 601 | Add CA root | config,cert offset,cert size,0 | 0 |
-| 602 | Create server config | leaf cert offset,size,key offset,size | config handle |
-| 603 | Set ALPN config | config,list offset,size,0 | 0 |
-| 604 | TLS connect | client config,addr offset,size,descriptor offset | stream handle |
-| 605 | TLS listen | server config,addr offset,size,0 | listener handle |
-| 606 | TLS accept | listener,timeout ms,0,0 | stream handle |
-| 607 | TLS read | stream,out offset,capacity,0 | byte count, 0 on orderly EOF or empty request |
-| 608 | TLS write | stream,data offset,size,0 | bytes written |
-| 609 | Send TLS close_notify | stream,0,0,0 | 0 |
-| 610 | Close handle | config/listener/stream,0,0,0 | 0 |
-| 611 | Local address | listener/stream,out offset,capacity,0 | text byte count |
-| 612 | Peer address | stream,out offset,capacity,0 | text byte count |
-| 613 | Set read timeout | stream,timeout ms,0,0 | 0 |
-| 614 | Set write timeout | stream,timeout ms,0,0 | 0 |
-| 615 | Negotiated ALPN | stream,out offset,capacity,0 | protocol bytes (0 if none) |
-| 616 | TLS version | stream,0,0,0 | numeric IANA wire version (0x0303/0x0304) |
-| 617 | TLS cipher suite | stream,0,0,0 | numeric IANA cipher suite |
-| 618 | Flush pending TLS output | stream,0,0,0 | 0 |
-| 619 | Create server certificate chain config | chain offset,size,key offset,size | config handle |
+## Complete API
 
-The 604 descriptor is exactly 24 bytes: three little-endian signed 64-bit
-fields (server name offset, server name length, timeout ms). Server names
-must contain DNS or numeric IP identity, without a port or IPv6 brackets.
-TCP endpoint address uses host:port (brackets for IPv6). A timeout of zero is
-infinite; otherwise 1..86,400,000 ms. Connect shares its deadline across
-resolved addresses and TLS handshake, although OS DNS itself can block.
-Accept shares the deadline between waiting on the listener and handshake.
-Successful connections are fully handshaken and have default 30-second
-read/write timeouts. Socket read and write deadlines cover all TLS records
-within one call. No asynchronous or concurrent stream access is implied.
+All functions return `int`; operation numbers identify the service ABI, but prefer named imports.
 
-ALPN input uses standard wire format: repeating one-byte nonzero length and
-protocol bytes (4 KiB total, unique nonempty protocols). Zero total length
-clears ALPN. DER certificates and PKCS#1/PKCS#8/SEC1 private keys are at most
-64 KiB each. Op 619 accepts up to 16 certificates ordered leaf first, each
-preceded by its four-byte little-endian unsigned length. The caller must
-include required intermediates. The root table is limited to 512 roots.
+| Op | Public signature | Successful result |
+| ---: | --- | --- |
+| 600 | `func int tls_client_config(bundled_roots: int)` | Create client config (0: empty roots; 1: bundled roots) → config handle |
+| 601 | `func int tls_add_root(config: int, offset: int, length: int)` | Add trusted DER CA → 0 |
+| 602 | `func int tls_server_config(certificate: int, certificate_len: int, key: int, key_len: int)` | Create server config with leaf certificate and private key DER → config handle |
+| 603 | `func int tls_set_alpn(config: int, offset: int, length: int)` | Set/clear ALPN list → 0 |
+| 604 | `func int tls_connect(config: int, address: int, length: int, descriptor: int)` | Connect and complete verified handshake → stream handle |
+| 605 | `func int tls_listen(config: int, address: int, length: int)` | Bind TLS listener → listener handle |
+| 606 | `func int tls_accept(listener: int, timeout_ms: int)` | Accept and complete TLS handshake → stream handle |
+| 607 | `func int tls_read(handle: int, offset: int, capacity: int)` | Read plaintext → byte count, 0 orderly EOF/empty request |
+| 608 | `func int tls_write(handle: int, offset: int, length: int)` | Write plaintext → partial byte count, max 16 KiB |
+| 609 | `func int tls_shutdown(handle: int)` | Send TLS close_notify → 0 |
+| 610 | `func int tls_close(handle: int)` | Close config/listener/stream → 0 |
+| 611 | `func int tls_local_addr(handle: int, offset: int, capacity: int)` | Local address (listener/stream) → UTF-8 byte count |
+| 612 | `func int tls_peer_addr(handle: int, offset: int, capacity: int)` | Peer address (stream) → UTF-8 byte count |
+| 613 | `func int tls_read_timeout(handle: int, timeout_ms: int)` | Set read timeout → 0 |
+| 614 | `func int tls_write_timeout(handle: int, timeout_ms: int)` | Set write timeout → 0 |
+| 615 | `func int tls_alpn(handle: int, offset: int, capacity: int)` | Negotiated ALPN bytes, 0 if none |
+| 616 | `func int tls_version(handle: int)` | Numeric IANA version (0x0303/0x0304) |
+| 617 | `func int tls_cipher(handle: int)` | Numeric IANA cipher suite |
+| 618 | `func int tls_flush(handle: int)` | Flush pending TLS output → 0 |
+| 619 | `func int tls_server_chain_config(chain: int, chain_len: int, key: int, key_len: int)` | Create server config from leaf-first DER chain and DER key → config handle |
 
-TLS reads are partial and writes can return less than requested (at most
-16 KiB per call); loop on the returned count. A failed write after accepting
-plaintext has ambiguous delivery and poisons that connection; do not retry
-the same data blindly. After a successful close_notify, further writes
-are rejected, but reads are still permitted. Abrupt transport EOF without
-close_notify is reported as TLS failure rather than clean EOF. Close drops the
-OS transport even if no orderly shutdown was sent. Do not use the byte bank
-as a secret vault: private key input remains caller-owned; clear it when no
-longer needed.
+## Client/server configuration and validation
 
-Error codes: -1 other OS failure, -2 invalid handle/type, -3 invalid input,
--4 timeout, -6 insufficient output capacity, -7 connection refused,
--8 address unavailable/in use, -9 disconnected/reset or write closed,
--10 permission denied, -11 handle/root limit, -12 certificate validation or
-other TLS protocol failure. Invalid bank ranges trap separately.
+Use `tls_client_config(1)` for bundled Mozilla/WebPKI trust anchors or `tls_client_config(0)` for an empty store, then `tls_add_root` for trusted DER roots. The client verifies chain, validity and DNS/IP SAN; no insecure or accept-all mode. The TCP address and verified name are independent. TLS servers accept caller-provided DER certificates/keys; no client certificate authentication. To serve TLS, load certificate and key into the bank, configure the server and optional ALPN, bind with `tls_listen`, query the actual bound address with `tls_local_addr` (port 0 for ephemeral ports), then `tls_accept`. A separate client execution connects; the returned stream supports read/write. The listener retains its server config snapshot even if the original handle closes. At most 1,024 TLS handles per execution, never reused; at most 512 roots.
 
-Tests use only local IPv4 and IPv6 loopback, a private TEST-ONLY CA and
-localhost certificate with DNS/IP SANs and ALPN. The public fixture keys
-are intentionally deterministic and are not real credentials. Tests exercise
-binary data, orderly close, deadline enforcement, and rejection of incorrect
-names, unknown roots, and expired certificates. No external host is contacted.
+## Descriptors and binary layouts
 
-Limitations: no mutual TLS, key logging/export, OS certificate store integration,
-custom revocation/OCSP policy, session cache control, nonblocking I/O or
-TLS-over-existing-socket adoption. No QUIC or MQTT protocol is implemented
-in this TLS stream module.
+`tls_connect` takes UTF-8 `host:port` (IPv6 in brackets) and a 24-byte descriptor encoded as three signed little-endian i64 fields. Verified DNS/IP name has no port or IPv6 brackets. Addresses/names must be 1–1,024 bytes. Use `buffer_write_i64`.
+
+| Offset | Field |
+| ---: | --- |
+| +0 | Verified server-name bank offset |
+| +8 | Server-name byte length |
+| +16 | Connection/handshake timeout (ms) |
+
+`tls_set_alpn`: concatenate one-byte nonzero lengths followed by protocol bytes, unique nonempty protocols, at most 4 KiB; zero total length clears the list. `tls_alpn` returns raw negotiated bytes, no prefix. DER certificates and PKCS#1/PKCS#8/SEC1 private keys are ≤64 KiB each. `tls_server_chain_config` accepts up to 16 leaf-first DER certificates, each prefixed by a 4-byte unsigned little-endian length; include intermediates. Clear private-key input when done; the byte bank is not a secret vault.
+
+## Local client example
+
+Run against a TLS server listening on `127.0.0.1:8443` with certificate valid for `localhost`; put its trusted CA DER in `ca.der` in the working directory. The [test-only fixtures](../crates/astra-vm/src/native_services/test_tls/) provide a deterministic public CA, leaf and key for local testing, never production. On success this prints `true` and 771 (TLS 1.2) or 772 (TLS 1.3), then closes resources.
+
+```mika
+import { buffer_write_text, buffer_write_i64 } from native_buffer
+import { file_open, file_read, io_close } from native_io
+import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from native_tls
+
+func int load_ca() {
+    n = buffer_write_text(0,"ca.der")
+    file = file_open(0,n,1)
+    if file <= 0 { return file }
+    mut total = 0
+    while total < 65536 {
+        count = file_read(file,4096 + total,65536 - total)
+        if count < 0 { io_close(file); return count }
+        if count == 0 { break }
+        total += count
+    }
+    io_close(file)
+    return total
+}
+
+func main() {
+    ca_len = load_ca()
+    if ca_len <= 0 { println(ca_len); return }
+    config = tls_client_config(0)
+    if config <= 0 { println(config); return }
+    added = tls_add_root(config,4096,ca_len)
+    if added != 0 { println(added); tls_close(config); return }
+    addr_len = buffer_write_text(0,"127.0.0.1:8443")
+    name_len = buffer_write_text(256,"localhost")
+    buffer_write_i64(512,256)
+    buffer_write_i64(520,name_len)
+    buffer_write_i64(528,5000)
+    stream = tls_connect(config,0,addr_len,512)
+    println(stream > 0)
+    if stream > 0 {
+        println(tls_version(stream))
+        tls_shutdown(stream)
+        tls_close(stream)
+    } else { println(stream) }
+    tls_close(config)
+    return
+}
+```
+
+## Reading, writing, timeouts
+
+Reads and writes are partial (writes at most 16 KiB); loop using the returned count, advancing offsets. A failed write after accepting plaintext has ambiguous delivery and poisons the connection; do not blindly retry. `tls_shutdown` sends close_notify and forbids further writes but allows reads; abrupt transport EOF without close_notify is a TLS failure rather than orderly EOF. `tls_close` releases the OS transport even without close_notify. `tls_flush` flushes pending output.
+
+Timeouts: 0 means infinite, otherwise 1..86,400,000 ms. Connect shares its deadline across resolved addresses and handshake, though OS DNS can block. Accept shares its deadline across TCP acceptance and handshake. Successful streams have 30-second default read/write timeouts covering all TLS records within each call.
+
+## Errors and limits
+
+| Code | Meaning |
+| ---: | --- |
+| -1 | Other OS failure |
+| -2 | Invalid handle/type |
+| -3 | Invalid input |
+| -4 | Timeout |
+| -6 | Insufficient output capacity |
+| -7 | Connection refused |
+| -8 | Address unavailable/in use |
+| -9 | Disconnected/reset or write closed |
+| -10 | Permission denied |
+| -11 | Handle/root limit |
+| -12 | Certificate validation/TLS protocol error |
+
+Invalid bank ranges trap separately. Output byte counts do not include NUL. No mutual TLS, OS trust integration, custom revocation/OCSP policy, key logging/export, session-cache control, nonblocking/concurrent stream access or TLS adoption of existing sockets. The [local TLS runtime tests](../crates/astra-vm/src/native_services/tls.rs) exercise real IPv4/IPv6 (when available), DNS/IP SAN, binary exchange, ALPN, deadlines, clean close, wrong identities, unknown CA and expired certificate. No external host is used. [HTTPS loopback example](../examples/native/service_https_loopback.mika) exercises real validated TLS through HTTP. Related: [HTTP(S)](native_services_http.md), [TCP/UDP](native_services_net.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md), [I/O](native_services_io.md).

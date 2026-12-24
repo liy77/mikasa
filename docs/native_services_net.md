@@ -1,14 +1,18 @@
 # Shared native-services network ABI (TCP and UDP)
 
+[Português (Brasil)](pt-br/native_services_net.md)
+
+**Library guides:** [TCP](native_services_tcp.md) · [UDP](native_services_udp.md) · [Shared native services](native-services.md).
+
 This is the low-level network service contract used by the common runtime, not
 a claim that the legacy self-contained Astra machine-code socket intrinsics
-support it. The calling backend must implement the service/bank ABI and apply
+support it. The public wrappers are in std/native_net.mika; imports may use the tcp and udp aliases. The calling backend must implement the service/bank ABI and apply
 its network capability checks before invoking these operations.
 
 The socket table is owned by a single runtime instance, with a maximum of
 1,024 open sockets. Each successful create/accept returns a positive opaque
 handle. Handle IDs are strictly increasing and never reused, even after close.
-The OS resource is dropped on close or runtime destruction. The caller never
+The OS resource is dropped when the last alias is closed or the runtime is destroyed. The caller never
 gets an OS file descriptor or pointer.
 
 All offsets and lengths are signed 64-bit values validated against the byte
@@ -137,10 +141,60 @@ family support.
 No TLS, custom DNS server, asynchronous event loop, QUIC, MQTT,
 raw socket protocol, Unix-domain sockets, arbitrary native descriptors, or
 caller-defined OS socket options are implemented by this TCP/UDP module.
-MQTT and QUIC require separate protocol services. Network security and
+[MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md), [TLS](native_services_tls.md) and [HTTP](native_services_http.md) require separate protocol services. Network security and
 permissions are properties of the calling backend, not this byte-bank API.
 
 The runtime unit tests use only localhost: IPv4 and IPv6 (where available),
 multiple simultaneous handles, bind/listen/accept, connected and unconnected
 UDP, DNS localhost, binary data, truncation, shutdown, errors and both timeout
 and nonblocking behavior, cloned aliases and multicast membership on local interfaces. They do not contact external services.
+
+See [TCP](native_services_tcp.md) and [UDP](native_services_udp.md) for public signatures and runnable examples.
+
+## Public signatures
+
+The separate [TCP](native_services_tcp.md) and [UDP](native_services_udp.md) guides provide examples and return semantics by protocol.
+
+- `func int tcp_connect(address: int, length: int, timeout_ms: int)`
+- `func int tcp_listen(address: int, length: int)`
+- `func int tcp_accept(listener: int, timeout_ms: int)`
+- `func int tcp_read(handle: int, offset: int, length: int)`
+- `func int tcp_write(handle: int, offset: int, length: int)`
+- `func int tcp_shutdown(handle: int, mode: int)`
+- `func int socket_close(handle: int)`
+- `func int local_addr(handle: int, offset: int, capacity: int)`
+- `func int peer_addr(handle: int, offset: int, capacity: int)`
+- `func int read_timeout(handle: int, timeout_ms: int)`
+- `func int write_timeout(handle: int, timeout_ms: int)`
+- `func int tcp_set_nodelay(handle: int, enabled: int)`
+- `func int udp_bind(address: int, length: int)`
+- `func int udp_connect(handle: int, address: int, length: int)`
+- `func int udp_send(handle: int, offset: int, length: int)`
+- `func int udp_recv(handle: int, offset: int, capacity: int)`
+- `func int udp_send_to(handle: int, offset: int, length: int, descriptor: int)`
+- `func int udp_recv_from(handle: int, offset: int, capacity: int, descriptor: int)`
+- `func int udp_set_broadcast(handle: int, enabled: int)`
+- `func int socket_set_ttl(handle: int, ttl: int)`
+- `func int tcp_peek(handle: int, offset: int, capacity: int)`
+- `func int udp_peek(handle: int, offset: int, capacity: int)`
+- `func int socket_nonblocking(handle: int, enabled: int)`
+- `func int resolve(address: int, length: int, offset: int, capacity: int)`
+- `func int socket_ttl(handle: int)`
+- `func int tcp_nodelay(handle: int)`
+- `func int udp_broadcast(handle: int)`
+- `func int socket_clone(handle: int)`
+- `func int tcp_write_all(handle: int, offset: int, length: int)`
+- `func int tcp_read_exact(handle: int, offset: int, length: int)`
+- `func int socket_take_error(handle: int)`
+- `func int udp_join_multicast_v4(handle: int, group: int, interface: int)`
+- `func int udp_leave_multicast_v4(handle: int, group: int, interface: int)`
+- `func int udp_join_multicast_v6(handle: int, group: int, length: int, interface: int)`
+- `func int udp_leave_multicast_v6(handle: int, group: int, length: int, interface: int)`
+- `func int udp_set_multicast_loop_v4(handle: int, enabled: int)`
+- `func int udp_multicast_loop_v4(handle: int)`
+- `func int udp_set_multicast_loop_v6(handle: int, enabled: int)`
+- `func int udp_multicast_loop_v6(handle: int)`
+- `func int udp_set_multicast_ttl_v4(handle: int, ttl: int)`
+- `func int udp_multicast_ttl_v4(handle: int)`
+- `func int socket_read_timeout(handle: int)`
+- `func int socket_write_timeout(handle: int)`

@@ -1,58 +1,121 @@
-# Managed native system service ABI (700–712)
+# native_system library: time and system
 
-[Português (Brasil)](../pt-br/native_services_system.md)
+[Português (Brasil)](../pt-br/native_services_system.md) · [Repository reference](../native_services_system.md)
 
-This service is designed for Astra backends which wire the common native
-gateway. It does not change direct freestanding Astra clock implementations.
-Each SystemState captures a monotonic origin when created. An instance should
-belong to the program, not individual workers, so timestamps share an origin.
-The service performs no global environment, process, or working-directory
-mutations.
+The `native_system` library provides wall time, monotonic clocks, sleep, actual host process information and paths. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT. It does not change the freestanding AOT clock implementation. See the [service guide](native-services.md). JIT requires the jit feature. Arguments and return values are int (i64); text is written to the checked 1 MiB byte bank.
 
-| Operation | Four i64 arguments | Success |
+```sh
+astra run main.mika
+astra run --owned main.mika
+astra jit main.mika
+astra native-services main.mika
+```
+
+## Complete API (opcodes 700–712)
+
+| Opcode | Signature (returns `int`) | Success |
 |---|---|---|
-| 700 wall_ns | 0, 0, 0, 0 | Unix epoch nanoseconds |
-| 701 wall_ms | 0, 0, 0, 0 | Unix epoch milliseconds |
-| 702 mono_ns | 0, 0, 0, 0 | monotonic nanoseconds since state creation |
-| 703 mono_ms | 0, 0, 0, 0 | monotonic milliseconds since state creation |
-| 704 sleep_ns | nanoseconds, 0, 0, 0 | 0 |
-| 705 sleep_ms | milliseconds, 0, 0, 0 | 0 |
-| 706 process_id | 0, 0, 0, 0 | actual host process ID |
-| 707 available_parallelism | 0, 0, 0, 0 | OS-reported logical parallelism, at least 1 |
-| 708 current_dir | destination offset, capacity, 0, 0 | bytes written |
-| 709 temp_dir | destination offset, capacity, 0, 0 | bytes written |
-| 710 current_exe | destination offset, capacity, 0, 0 | bytes written |
-| 711 platform | destination offset, capacity, 0, 0 | bytes written |
-| 712 architecture | destination offset, capacity, 0, 0 | bytes written |
+| 700 | `wall_ns()` | Unix epoch nanoseconds |
+| 701 | `wall_ms()` | Unix epoch milliseconds |
+| 702 | `monotonic_ns()` | Elapsed monotonic nanoseconds |
+| 703 | `monotonic_ms()` | Elapsed monotonic milliseconds |
+| 704 | `system_sleep_ns(nanos: int)` | 0 |
+| 705 | `system_sleep_ms(millis: int)` | 0 |
+| 706 | `process_id()` | Host process ID |
+| 707 | `available_parallelism()` | OS estimate of available logical parallelism |
+| 708 | `current_dir(offset: int, capacity: int)` | Byte count |
+| 709 | `temp_dir(offset: int, capacity: int)` | Byte count |
+| 710 | `current_exe(offset: int, capacity: int)` | Byte count |
+| 711 | `platform(offset: int, capacity: int)` | Byte count |
+| 712 | `architecture(offset: int, capacity: int)` | Byte count |
 
-Wall time uses the host SystemTime, is neither guaranteed monotonic nor
-immune to clock adjustment; times before the Unix epoch and positive values
+## Clocks and sleep
+
+Wall time uses the host SystemTime, not a synthetic clock; it can move backwards
+when the clock is adjusted. Values before the Unix epoch and positive values
 outside i64 return -9. Milliseconds truncate sub-millisecond fractions.
-Monotonic time uses host Instant and represents elapsed time since state
-creation, never an epoch timestamp. Sleep uses the host thread sleep and
-blocks the invoking thread; scheduling may cause oversleep. Individual sleep
-calls accept 0 through 60,000 milliseconds or 60,000,000,000 nanoseconds
-inclusive. Larger durations and negative durations are rejected before sleep.
-Repeated calls may of course sleep longer in total.
+Monotonic time uses the host Instant, with an origin belonging to the service
+state for one logical execution, not a Unix timestamp. Do not compare origins
+from distinct runs. Nanoseconds are units, not a promise of hardware resolution.
 
-Process ID and executable path refer to the actual process hosting the
-service, not necessarily the source program or VM artifact. Parallelism is
-the host runtime's best estimate, not a promise that many logical CPUs are
-currently idle. The platform and architecture values are Rust's host strings
-(e.g. windows, linux, x86_64, aarch64).
+Sleep blocks the invoking thread using the host sleep primitive; scheduling
+may cause oversleep. The accepted range is 0 through 60,000 ms or
+60,000,000,000 ns inclusive. Negative or excessive durations are rejected
+before sleeping. Repeated calls can sleep longer in total. These operations
+are effectful and cannot be used in a Pure function.
 
-String outputs use checked byte offsets in the common bank with strict UTF-8,
-no terminating NUL, and return the number of bytes written; no modification
-on buffer failure. Nonrepresentable path strings return -10, not lossy text.
-The current and temp directory are looked up on demand, and no directories
-are created. Temporary directory refers to the real host's environment,
-not a logical environment overlay from another service.
+### Example: elapsed time and actual host information
 
-Expected failures return negative i64 codes: -1 invalid arguments (including
-nonzero reserved arguments), duration or range; -5 host OS failure; -6 output
-capacity too small; -9 overflow or time before Unix epoch; -10 non-UTF-8 path.
-Unassigned operations return a runtime error rather than silently succeeding.
+```mika
+import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from native_system
 
-Standalone unit tests use the real host clocks, sleeping thread, paths,
-process IDs, available parallelism and bounds checks. They also test invalid
-UTF-8 paths on Unix. Gateway-specific parity tests belong to the caller.
+func main() {
+    start = monotonic_ns()
+    if system_sleep_ms(30) == 0 {
+        finish = monotonic_ns()
+        println(finish - start >= 30000000)
+    }
+    println(wall_ms())
+    println(process_id())
+    println(available_parallelism())
+}
+```
+
+## Host process, platform and paths
+
+`process_id` and `current_exe` report the actual host process, not necessarily
+the source file or VM artifact. In hosted AOT with --wsl, the broker is still
+the Windows host. `available_parallelism` reports the runtime's best estimate
+of available logical parallelism, not instantaneous idle CPUs.
+`platform` and `architecture` return host strings (e.g. windows, linux,
+x86_64, aarch64).
+
+Paths and platform strings use checked byte offsets and capacity, strict
+UTF-8, no terminating NUL; the return value is the number of bytes written.
+Insufficient capacity does not modify the bank. Unrepresentable path strings
+return -10, not lossy text. Current and temporary directories are queried on
+demand, not created. The temporary directory follows the genuine host
+environment, not the separate `native_io` logical environment overlay.
+The service performs no global process, environment or cwd mutation.
+
+### Example: print paths and platform
+
+```mika
+import { current_dir, platform, architecture } from native_system
+import { stdout_write, stdout_flush } from native_io
+
+func main() {
+    n = current_dir(0,4096)
+    if n >= 0 {
+        stdout_write(0,n)
+        println("")
+    }
+    os_len = platform(4096,64)
+    if os_len >= 0 {
+        stdout_write(4096,os_len)
+        println("")
+    }
+    arch_len = architecture(4160,64)
+    if arch_len >= 0 {
+        stdout_write(4160,arch_len)
+        println("")
+    }
+    stdout_flush()
+}
+```
+
+## Errors and verification
+
+| Code | Meaning |
+|---|---|
+| -1 | Invalid arguments, reserved arguments, duration or bank range |
+| -5 | Host OS failure |
+| -6 | Output capacity too small |
+| -9 | Overflow or time before Unix epoch |
+| -10 | Non-UTF-8 path |
+
+Unassigned operations trap instead of silently succeeding. The service tests
+use real host clocks, thread sleep, paths, process IDs and available parallelism,
+with bounds and invalid UTF-8 cases. Gateway parity is exercised in the service
+composition example. The service is not a sandbox and is not available to
+guarded or Pure execution.

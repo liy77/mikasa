@@ -2,6 +2,7 @@
 // Never pass source HTML through: identifiers, examples and link labels are text.
 import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
+import {libraryGroups, allLibraries, catalogGuide, catalogMarkdown, moduleSections, legacyMarkdown} from './library-guides.mjs';
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 
 export const guides=[
@@ -37,6 +38,8 @@ export const guides=[
   {key:'pqc', file:'pqc-quickstart.md', en:'Post-quantum keys', pt:'Chaves pós-quânticas'},
   {key:'borrows', file:'borrow-explain.md', en:'Borrow diagnostics', pt:'Diagnóstico de empréstimos'},
   {key:'native-size', file:'native-size.md', en:'Native size', pt:'Tamanho nativo'},
+  catalogGuide,
+  ...libraryGroups.flatMap(group=>allLibraries.filter(lib=>lib.group===group.id).map(lib=>({...lib,after:'library-index'}))),
 ];
 
 const fileRoutes=new Map(guides.map(guide=>[guide.file, guide.key]));
@@ -119,7 +122,15 @@ export function appendGuideNav(html,locale) {
     const added=guides.filter(g=>g.after===anchor && !html.includes('data-reference-nav href="'+sitePath(locale,g.key)+'"'));
     if(!added.length) continue;
     const target='<a data-reference-nav href="'+sitePath(locale,anchor)+'">'+esc(guides.find(g=>g.key===anchor)[locale==='en'?'en':'pt'])+'</a>';
-    const links=added.map(g=>'<a data-reference-nav href="'+sitePath(locale,g.key)+'">'+esc(g[locale==='en'?'en':'pt'])+'</a>');
+    const link=g=>'<a data-reference-nav href="'+sitePath(locale,g.key)+'">'+esc(g[locale==='en'?'en':'pt'])+'</a>';
+    const links=[];
+    if(anchor==='library-index'){
+      for(const group of libraryGroups){
+        const items=added.filter(g=>g.group===group.id);
+        if(items.length)links.push('<p class="docs-group">'+esc(group[locale==='en'?'en':'pt'])+'</p>',...items.map(link));
+      }
+      links.push('<p class="docs-group">'+(locale==='en'?'Runtime guides':'Guias do runtime')+'</p>');
+    }else links.push(...added.map(link));
     html=html.replace(target,target+'\n'+links.join('\n'));
   }
   return html;
@@ -145,13 +156,44 @@ export async function renderReferences(source,stage){
     const docs=join(stage,'docs',prefix);
     await extendStagedNav(docs,locale);
     const template=await readFile(join(docs,'agents/index.html'),'utf8');
+    const reference=await readFile(join(source,'..','docs',locale,'stdlib-reference.md'),'utf8');
+    const sections=moduleSections(reference);
+    // The existing Libraries page is the natural entry point. Put the
+    // complete per-library index just below its title, ahead of legacy guides.
+    const librariesFile=join(docs,'libraries','index.html');
+    const librariesPage=await readFile(librariesFile,'utf8');
+    const catalog=markdown(catalogMarkdown(locale),locale).replace(/^<h1[^>]*>[^<]*<\/h1>\n?/,'');
+    const catalogBlock='<section class="library-catalog" aria-label="'+(locale==='en'?'Library catalogue':'Catálogo de bibliotecas')+'">'+catalog+'</section>';
+    const titled=/<article class="prose">[\s\S]*?<h1\b[^>]*>[\s\S]*?<\/h1>/;
+    if(!titled.test(librariesPage)) throw Error("Library catalogue entry has no article title: "+locale);
+    await writeFile(librariesFile,librariesPage.replace(titled,match=>match+catalogBlock));
     for(const guide of guides){
       const route=sitePath(locale, guide.key);
       const alternate=sitePath(locale==='en'?'pt-br':'en', guide.key);
       const label=locale==='en'?guide.en:guide.pt;
-      const md=await readFile(join(source,'..','docs',locale,guide.file),'utf8');
+      let md;
+      if(guide.catalog) md=catalogMarkdown(locale);
+      else if(guide.section){
+        let manual=guide.manual?await readFile(join(source,'..','docs',locale,guide.manual),'utf8'):'';
+        if(guide.manualSection){
+          const parts=[...moduleSections(manual)];
+          const selected=guide.manualSection==='atomic'?parts.slice(0,1):parts.slice(1);
+          const preamble=manual.split(/^## /m)[0];
+          manual=preamble+selected.map(([heading,body])=>'## '+heading+'\n\n'+body+'\n').join('\n');
+        }
+        md=legacyMarkdown(guide,locale,sections,manual);
+      }else{
+        md=await readFile(join(source,'..','docs',locale,guide.file),'utf8');
+        if(guide.key==='stdlib-reference'){
+          md=md.replace(/^(- \[([^\]]+)\])\(#[^)]+\)$/gm,(match,label,module)=>{
+            const lib=allLibraries.find(l=>l.section===module);
+            return lib?label+'('+lib.file+')':match;
+          });
+          md=md.replace(/^(## (?:Module index|Índice de módulos))$/m,'$1\n\n'+(locale==='en'?'[Open the complete library catalogue, including native QUIC, MQTT and network services](library-index.md).':'[Abra o catálogo completo de bibliotecas, incluindo QUIC, MQTT e serviços de rede nativos](library-index.md).'));
+        }
+      }
       const article=articleFor(md, locale, guide.key, label);
-      let html=template.replace(/<article class="prose">[\s\S]*?<\/article>/,()=>'<article class="prose">'+article+'</article>')
+      let html=template.replace(/<article class="prose">[\s\S]*?<\/article>/,()=>'<article class="prose'+(guide.catalog?' library-catalog':'')+'">'+article+'</article>')
         .replace(/<title>[\s\S]*?<\/title>/,'<title>'+label+' | Mikasa</title>')
         .replace(/(<meta name="description" content=")[^"]*/,'$1'+label+' · Mikasa &amp; Astra')
         .replace(/(<link rel="canonical" href=")[^"]+/,'$1https://liy77.github.io'+route)

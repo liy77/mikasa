@@ -4,6 +4,7 @@
 
 Guias de instalação, ferramentas, linguagem e backends.
 
+- [Catálogo individual de bibliotecas](https://liy77.github.io/mikasa/docs/pt-br/library-index/)
 - [Serviços nativos compartilhados](native-services.md)
 - [Expansão da biblioteca padrão nativa](native-library-expansion.md)
 - [Novidades do Mikasa e Astra](whats-new.md)

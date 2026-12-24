@@ -1,0 +1,126 @@
+// Individual library routes. The canonical legacy API lists remain in
+// docs/{en,pt-br}/stdlib-reference.md so reference pages cannot drift.
+const groups = [
+  {id:'network', en:'Network and protocols', pt:'Rede e protocolos'},
+  {id:'system', en:'I/O and system', pt:'I/O e sistema'},
+  {id:'language', en:'Language and concurrency', pt:'Linguagem e concorrência'},
+  {id:'numeric', en:'Numbers and collections', pt:'Números e coleções'},
+  {id:'data', en:'Data and encoding', pt:'Dados e codificação'},
+  {id:'security', en:'Cryptography', pt:'Criptografia'},
+  {id:'utilities', en:'Utilities and file modules', pt:'Utilitários e módulos de arquivo'},
+];
+export const libraryGroups=groups;
+const native=(key,file,en,pt,group,module)=>({key,file,en,pt,group,module,library:true});
+const legacy=(module,en,pt,group,options={})=>{
+  const slug=module.replace(/^std\//,'').replace(/\.mika$/,'').replaceAll('_','-');
+  return {key:'lib-'+slug,file:'library-module-'+slug+'.md',module,en,pt,group,library:true,section:module,...options};
+};
+const example=(path,details)=>({example:path,...details});
+const demo=(body,name)=>({demo:body,example:name});
+export const nativeLibraryGuides=[
+ native('quic','native_services_quic.md','QUIC (native_quic)','QUIC (native_quic)','network','native_quic'),
+ native('mqtt','native_services_mqtt.md','MQTT (native_mqtt)','MQTT (native_mqtt)','network','native_mqtt'),
+ native('tcp','native_services_tcp.md','TCP sockets (tcp)','Sockets TCP (tcp)','network','tcp'),
+ native('udp','native_services_udp.md','UDP sockets (udp)','Sockets UDP (udp)','network','udp'),
+ native('tls','native_services_tls.md','TLS (native_tls)','TLS (native_tls)','network','native_tls'),
+ native('native-http','native_services_http.md','HTTP / HTTPS (native_http)','HTTP / HTTPS (native_http)','network','native_http'),
+ native('native-net','native_services_net.md','Sockets and DNS (native_net)','Sockets e DNS (native_net)','network','native_net'),
+ native('native-io','native_services_io.md','Native I/O (native_io)','I/O nativo (native_io)','system','native_io'),
+ native('native-system','native_services_system.md','System and clocks (native_system)','Sistema e relógios (native_system)','system','native_system'),
+ native('native-buffer','native_services_buffer.md','Byte buffer (native_buffer)','Buffer de bytes (native_buffer)','data','native_buffer'),
+ native('native-data','native_services_data.md','Binary data and crypto (native_data)','Dados binários e crypto (native_data)','data','native_data'),
+];
+const n='examples/mikasa/native-collections-bits.mika';
+const p='examples/mikasa/portable-math.mika';
+export const legacyLibraryGuides=[
+ legacy('dbg','dbg — Debug values','dbg — Depuração','language',{manual:'debugging-library.md',demo:'func main() {\n    println(dbg(42))\n}'}),
+ legacy('atomic','atomic — Atomics','atomic — Atômicos','language',example('examples/native/atomic_bank.mika',{manual:'concurrency.md',manualSection:'atomic'})),
+ legacy('sync','sync — Synchronization','sync — Sincronização','language',example('examples/native/sync-owners.mika',{manual:'concurrency.md',manualSection:'sync'})),
+ legacy('cmp','cmp — Comparisons','cmp — Comparações','numeric',demo('import { min, max, compare } from cmp\nfunc main() {\n    println(min(3,7))\n    println(max(3,7))\n    println(compare(3,7))\n}',p)),
+ legacy('num','num — Checked arithmetic','num — Aritmética verificada','numeric',demo('import { saturating_add } from num\nfunc main() {\n    println(saturating_add(9223372036854775807,1))\n}',p)),
+ legacy('bits','bits — Bit operations','bits — Operações de bits','numeric',demo('import { count_ones, is_power_of_two } from bits\nfunc main() {\n    println(count_ones(7))\n    println(is_power_of_two(8))\n}',n)),
+ legacy('collections','collections — Vector algorithms','collections — Algoritmos de vetores','numeric',demo('import { sort_unstable_ints } from collections\nfunc main() {\n    values = sort_unstable_ints([3,1,2])\n    println(values[0])\n}',n)),
+ legacy('generic_collections','generic_collections — Maps, sets, queues','generic_collections — Mapas, conjuntos, filas','numeric',example('examples/native/generic_collections.mika',{manual:'native-collections.md'})),
+ legacy('iter','iter — Vector queries','iter — Consultas de vetores','numeric',demo('import { count } from iter\nfunc main() {\n    values = [1,2,1]\n    println(count(&values,1))\n}',n)),
+ legacy('convert','convert — Range conversions','convert — Conversões de faixa','numeric',demo('import { bool_to_int } from convert\nfunc main() {\n    println(bool_to_int(true))\n}',p)),
+ legacy('slice','slice — Borrowed comparisons','slice — Comparação por empréstimo','numeric',demo('import { starts_with_ints } from slice\nfunc main() {\n    values = [1,2,3]\n    prefix = [1,2]\n    println(starts_with_ints(&values,&prefix))\n}',n)),
+ legacy('derives','derives — Generated methods','derives — Métodos gerados','language',example('examples/native/derive_records.mika',{manual:'derives.md'})),
+ legacy('mika','mika / cstd — Console and processes','mika / cstd — Console e processos','system',{example:'examples/mikasa/cstd.mika',related:['native-io','native-system']}),
+ legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',example('examples/mikasa/fs.mika',{related:['native-io']})),
+ legacy('time','time — Clocks and durations','time — Relógios e durações','system',example('examples/native/time.mika',{manual:'native-time.md',related:['native-system']})),
+ legacy('net','net — Host networking','net — Rede legada','network',example('examples/mikasa/net.mika',{related:['tcp','udp','tls','quic','mqtt','native-net']})),
+ legacy('http','http — Legacy HTTP','http — HTTP legado','network',example('examples/mikasa/http.mika',{related:['native-http']})),
+ legacy('url','url — URL utilities','url — Utilitários de URL','network',example('examples/mikasa/url.mika')),
+ legacy('ws','ws — WebSocket','ws — WebSocket','network',example('examples/mikasa/ws.mika')),
+ legacy('json','json — JSON data','json — Dados JSON','data',example('examples/mikasa/stdlib-typed-json.mika')),
+ legacy('csv_text','csv_text — Text CSV','csv_text — CSV textual','data',example('examples/mikasa/csv_normalize.mika')),
+ legacy('kv','kv — Local key/value store','kv — Armazenamento chave/valor','data',{manual:'mikasa-kv.md'}),
+ legacy('text_data','text_data — UTF-8 and bytes','text_data — UTF-8 e bytes','data',{manual:'text-data.md',example:'examples/mikasa/text_data.mika',related:['native-buffer','native-data']}),
+ legacy('crypto','crypto — Hashes and cryptography','crypto — Hashes e criptografia','security',example('examples/mikasa/crypto.mika',{related:['native-data']})),
+ legacy('pqc','pqc — Post-quantum keys','pqc — Chaves pós-quânticas','security',{manual:'pqc-quickstart.md'}),
+ legacy('reflect','reflect — Runtime reflection','reflect — Reflexão','language',{demo:'import { of } from reflect\nstruct Point { x: int, y: int }\nfunc main() {\n    p = Point { x: 1, y: 2 }\n    r = of(p)\n    println(r.get("x").unwrap())\n}'}),
+ legacy('zlib_bytes','zlib_bytes — Portable zlib','zlib_bytes — Zlib portátil','data',{manual:'astra-portable-zlib.md',related:['native-data']}),
+ legacy('portable_data','portable_data — Checked data','portable_data — Dados verificados','data',{demo:'import { portable_scalar_count } from portable_data\nfunc main() {\n    match portable_scalar_count("café") {\n        Ok(count) => { println(count) },\n        Err(code) => { println(code) },\n    }\n}'}),
+ legacy('grep','grep — Search lines','grep — Busca de linhas','utilities',example('examples/native/grep.mika',{manual:'astra-utilities.md'})),
+ legacy('awk','awk — Field processing','awk — Processamento de campos','utilities',{manual:'astra-utilities.md'}),
+ legacy('fd','fd — Find files','fd — Busca de arquivos','utilities',{manual:'astra-utilities.md'}),
+ legacy('du','du — Directory size','du — Tamanho de diretórios','utilities',{manual:'astra-utilities.md'}),
+ legacy('jq','jq — JSON query','jq — Consulta JSON','utilities',{manual:'astra-jq.md'}),
+ legacy('csv','csv — Native CSV stream','csv — Fluxo CSV nativo','utilities',example('examples/native/csv_filter.mika',{manual:'astra-csv.md'})),
+ legacy('native_base64','native_base64 — Streaming Base64','native_base64 — Base64 em fluxo','utilities',{manual:'mikasa-native-base64.md',related:['native-data']}),
+ legacy('zlib','zlib — Native compression','zlib — Compressão nativa','data',example('examples/native/zlib_filter.mika',{manual:'astra-native-zlib.md',related:['native-data']})),
+ legacy('std/utf8.mika','utf8.mika — UTF-8 boundaries','utf8.mika — Limites UTF-8','utilities',example('examples/mikasa/utf8-map.mika',{manual:'portable-utf8-map.md'})),
+ legacy('std/bounded_map.mika','bounded_map.mika — Bounded map','bounded_map.mika — Mapa limitado','utilities',example('examples/mikasa/utf8-map.mika',{manual:'portable-utf8-map.md'})),
+ legacy('std/portable_csv_table.mika','portable_csv_table.mika — CSV tables','portable_csv_table.mika — Tabelas CSV','utilities',example('examples/mikasa/stdlib-csv.mika')),
+ legacy('std/portable_json.mika','portable_json.mika — JSON atoms','portable_json.mika — Átomos JSON','utilities',example('examples/mikasa/stdlib-typed-json.mika')),
+ legacy('std/portable_json_document.mika','portable_json_document.mika — JSON Pointer','portable_json_document.mika — JSON Pointer','utilities',example('examples/mikasa/stdlib-typed-json.mika')),
+];
+export const allLibraries=[...nativeLibraryGuides,...legacyLibraryGuides];
+export const catalogGuide={key:'library-index',file:'library-index.md',en:'Library catalogue',pt:'Catálogo de bibliotecas',after:'stdlib-reference',catalog:true};
+export function catalogMarkdown(locale){
+ const pt=locale==='pt-br';
+ const lines=['# '+(pt?'Catálogo de bibliotecas':'Library catalogue'),'',
+   pt?'Cada módulo tem sua própria página. Escolha pela função ou protocolo; confira as assinaturas, o backend aceito, o exemplo e os limites.':'Each module has its own page. Choose by operation or protocol, then check signatures, backend support, examples and limits.','',
+   pt?'[Referência das bibliotecas padrão](stdlib-reference.md) · [Serviços nativos compartilhados](native-services.md)':'[Standard library reference](stdlib-reference.md) · [Shared native services](native-services.md)',''];
+ for(const group of groups){
+  lines.push('## '+group[pt?'pt':'en'],'');
+  for(const lib of allLibraries.filter(l=>l.group===group.id)) lines.push('- ['+lib[pt?'pt':'en']+']('+lib.file+')');
+  lines.push('');
+ }
+ return lines.join('\n');
+}
+// Split only real level-two headings, never a heading inside a code fence.
+export function moduleSections(source){
+ const result=new Map(); let name=null, buffer=[], fence=false;
+ const save=()=>{if(name!==null)result.set(name,buffer.join('\n').trim())};
+ for(const line of source.replaceAll('\r','').split('\n')){
+   if(/^\x60\x60\x60/.test(line))fence=!fence;
+   if(!fence&&/^## /.test(line)){save();name=line.slice(3).trim();buffer=[]}
+   else if(name!==null)buffer.push(line);
+ }
+ save(); return result;
+}
+function repositoryLink(path){return 'https://github.com/liy77/mikasa/blob/main/'+path}
+export function legacyMarkdown(guide,locale,sections,manualText=''){
+ const pt=locale==='pt-br'; const section=sections.get(guide.section);
+ if(!section)throw Error('Missing library API section: '+guide.section);
+ const lines=['# '+guide[pt?'pt':'en'],'',
+  pt?'[Todas as bibliotecas](library-index.md) · [Referência geral](stdlib-reference.md)':'[All libraries](library-index.md) · [General reference](stdlib-reference.md)','',
+  '## '+(pt?'API e compatibilidade':'API and compatibility'),'',section,''];
+ if(guide.demo){lines.push('## '+(pt?'Exemplo':'Example'),'',pt?'Salve como main.mika e execute com astra run main.mika. AOT/JIT exigem o suporte indicado acima.':'Save as main.mika and use astra run main.mika. AOT/JIT require the support described above.','','```mika',guide.demo,'```','')}
+ if(guide.example){lines.push('## '+(pt?'Exemplo no repositório':'Repository example'),'',
+  '['+(pt?'Abrir código-fonte completo':'Open full example source')+']('+repositoryLink(guide.example)+'). '+(pt?'Use a rota de execução indicada no guia ou no código; exemplos de rede podem exigir um serviço de teste local.':'Use the execution route indicated in the guide or source; network examples may require a local test service.'),'')}
+ if(manualText){
+   // Related manuals contain the tested examples and precise backend boundaries.
+   // Preserve their headings below the API overview and never invent signatures.
+   const body=manualText.replaceAll('\r','').replace(/^# [^\n]+\n/,'').replace(/^\s*\[(?:English|Português \(Brasil\))\]\(\.\.\/(?:en|pt-br)\/[^)]+\)\s*/,'').trim();
+   lines.push('## '+(pt?'Guia detalhado':'Detailed guide'),'','['+(pt?'Abrir guia original':'Open original guide')+']('+guide.manual+')','',body,'');
+ }
+ if(guide.related?.length){
+  lines.push('## '+(pt?'Bibliotecas relacionadas':'Related libraries'),'');
+  for(const key of guide.related){const rel=allLibraries.find(l=>l.key===key);if(!rel)throw Error('Unknown related library '+key);lines.push('- ['+rel[pt?'pt':'en']+']('+rel.file+')')}
+  lines.push('');
+ }
+ lines.push(pt?'Consulte também a [matriz de backends](stdlib-data-io.md). Os nomes acima não implicam suporte nativo irrestrito.':'Also check the [backend matrix](stdlib-data-io.md). The names above do not imply unrestricted native support.','');
+ return lines.join('\n');
+}

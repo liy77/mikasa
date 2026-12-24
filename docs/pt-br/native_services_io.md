@@ -1,121 +1,242 @@
-# Managed native I/O service ABI (200–228)
+# Biblioteca native_io: E/S, arquivos e processos
 
-[English](../en/native_services_io.md)
+[English](../en/native_services_io.md) · [Referência do repositório](../native_services_io.md)
 
-Referência técnica do ABI compartilhado pelo VM, JIT e AOT hospedado. Consulte o [guia em português](native-services.md) para execução, banco binário, limites e exemplos; os identificadores e descritores abaixo são mantidos iguais ao contrato do runtime.
+A biblioteca `native_io` oferece arquivos binários com vários identificadores, diretórios, ambiente isolado, subprocessos e fluxos padrão. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF; não é AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. A entrada e a saída usam o banco binário verificado de 1 MiB: endereços são deslocamentos em bytes, nunca ponteiros. A entrada textual UTF-8 tem comprimento explícito e não permite NUL embutido, salvo o separador do manifesto de processo. Todos os argumentos e retornos nas assinaturas abaixo são int (i64). Chamadas de leitura podem retornar menos bytes ou 0 no fim; a capacidade de escrita é explícita.
 
-The service receives four signed 64-bit arguments and a mutable byte bank. It
-provides a common runtime for Astra backends that wire this gateway. This
-document describes the service contract, not standalone PE/ELF support.
-Addresses are byte offsets in the bank, never raw pointers. Unused arguments
-are reserved; callers must pass zero. Input text is UTF-8 with explicit byte
-length (no embedded NUL). All output buffers are validated with checked
-arithmetic; insufficient capacity is an error except for stream reads, which
-may return a shorter count or zero at EOF. Binary file data and subprocess
-output are not decoded as text.
+```sh
+astra run main.mika
+astra run --owned main.mika
+astra jit main.mika
+astra native-services main.mika
+```
 
-| Op | Arguments | Success |
+## API completa (operações 200–228)
+
+| Operação | Assinatura (retorna `int`) | Sucesso |
 |---|---|---|
-| 200 open | path offset, length, flags, 0 | file handle |
-| 201 read | handle, destination, capacity, 0 | bytes read, 0 EOF |
-| 202 write_all | handle, source, length, 0 | bytes written |
-| 203 seek | handle, signed delta, origin, 0 | absolute position |
-| 204 flush | handle, 0, 0, 0 | 0 |
-| 205 close | handle, 0, 0, 0 | 0 (file or process result) |
-| 206 path_metadata | path offset, length, destination, capacity | 24 |
-| 207 file_metadata | handle, destination, capacity, 0 | 24 |
-| 208 mkdir | path offset, length, recursive (0 or 1), 0 | 0 |
-| 209 listdir | path offset, length, destination, capacity | bytes written |
-| 210 unlink | path offset, length, 0, 0 | 0 |
-| 211 rmdir | path offset, length, 0, 0 | 0, empty directory only |
-| 212 env_get | key offset, length, destination, capacity | value length |
-| 213 env_set | key offset, length, value offset, length | 0 |
-| 214 env_unset | key offset, length, 0, 0 | 0 |
-| 215 process_run | manifest offset, length, timeout milliseconds, 0 | process-result handle |
-| 216 process_status | handle, 0, 0, 0 | exit status |
-| 217 stdout_read | handle, stream offset, destination, capacity | bytes read |
-| 218 stderr_read | handle, stream offset, destination, capacity | bytes read |
-| 219 sync_all | file handle, 0, 0, 0 | 0 |
-| 220 set_len | file handle, new length, 0, 0 | 0 |
-| 221 rename | old path offset, length, new path offset, length | 0 |
-| 222 output_len | process handle, stream (0 stdout / 1 stderr), 0, 0 | capture length |
-| 223 process_run_with_input | manifest offset, length, stdin descriptor offset, timeout milliseconds | process-result handle |
-| 224 stdin_read | destination offset, capacity, 0, 0 | bytes read, 0 EOF |
-| 225 stdout_write | source offset, length, 0, 0 | bytes written |
-| 226 stderr_write | source offset, length, 0, 0 | bytes written |
-| 227 stdout_flush | 0, 0, 0, 0 | 0 |
-| 228 stderr_flush | 0, 0, 0, 0 | 0 |
+| 200 | `file_open(path: int, length: int, flags: int)` | Identificador positivo de arquivo |
+| 201 | `file_read(handle: int, offset: int, length: int)` | Bytes lidos; 0 no fim |
+| 202 | `file_write_all(handle: int, offset: int, length: int)` | Comprimento escrito |
+| 203 | `file_seek(handle: int, delta: int, whence: int)` | Posição absoluta em bytes |
+| 204 | `file_flush(handle: int)` | 0 |
+| 205 | `io_close(handle: int)` | 0 (arquivo ou resultado de processo) |
+| 206 | `path_metadata(path: int, length: int, offset: int, capacity: int)` | 24 bytes |
+| 207 | `file_metadata(handle: int, offset: int, capacity: int)` | 24 bytes |
+| 208 | `dir_create(path: int, length: int, recursive: int)` | 0 |
+| 209 | `dir_list(path: int, length: int, offset: int, capacity: int)` | Quantidade de bytes |
+| 210 | `file_unlink(path: int, length: int)` | 0 |
+| 211 | `dir_remove(path: int, length: int)` | 0 |
+| 212 | `env_get(key: int, key_len: int, offset: int, capacity: int)` | Comprimento do valor em bytes |
+| 213 | `env_set(key: int, key_len: int, value: int, value_len: int)` | 0 |
+| 214 | `env_unset(key: int, key_len: int)` | 0 |
+| 215 | `process_run(manifest: int, length: int, timeout_ms: int)` | Identificador positivo do resultado do processo |
+| 216 | `process_status(handle: int)` | Código de saída, ou -256 se encerrado por sinal no Unix |
+| 217 | `process_stdout(handle: int, stream_offset: int, offset: int, capacity: int)` | Bytes copiados de stdout |
+| 218 | `process_stderr(handle: int, stream_offset: int, offset: int, capacity: int)` | Bytes copiados de stderr |
+| 219 | `file_sync(handle: int)` | 0 |
+| 220 | `file_set_len(handle: int, length: int)` | 0 |
+| 221 | `file_rename(old_path: int, old_length: int, new_path: int, new_length: int)` | 0 |
+| 222 | `process_output_len(handle: int, stream: int)` | Comprimento do fluxo capturado |
+| 223 | `process_run_with_input(manifest: int, length: int, input_descriptor: int, timeout_ms: int)` | Identificador positivo do resultado do processo |
+| 224 | `stdin_read(offset: int, capacity: int)` | Bytes lidos; 0 no fim |
+| 225 | `stdout_write(offset: int, length: int)` | Comprimento escrito |
+| 226 | `stderr_write(offset: int, length: int)` | Comprimento escrito |
+| 227 | `stdout_flush()` | 0 |
+| 228 | `stderr_flush()` | 0 |
 
-Open flags are additive: read=1, write=2, append=4, truncate=8, create=16,
-exclusive create=32. At least read or write is required; mutation flags require
-write, append and truncate are mutually exclusive. Seek origin 0 means
-absolute (nonnegative), 1 current position, 2 end. Write uses write_all;
-on error, some bytes may already have been written. Flush is the file API's
-flush (the service does not maintain an extra userspace buffer); sync_all
-requests durability from the OS. Filesystem permissions, rename replacement,
-and concurrent file mutation follow the host OS. No recursive removal.
-Metadata is three little-endian i64 fields: kind (1 regular file, 2 directory,
-3 symbolic link, 0 other), byte length, modification time in signed Unix
-nanoseconds (i64::MIN if the host cannot provide it). Path metadata does not
-follow symlinks. listdir emits sorted UTF-8 names, each terminated by NUL,
-with no header or extra terminator. No partial listing on capacity error.
-Non-UTF-8 directory names return encoding error.
+## Modos de arquivo, buffers e metadados
 
-Environment reads inherit the host environment by default. Overrides and
-removals belong to one IoState (logical program), not global Rust host process
-state; child processes launched by that state inherit the overlay. On Windows
-ASCII keys are normalized to uppercase. Up to 1024 overrides, 64 KiB per
-key/value pair. Empty values are distinct from absent keys.
+As flags de abertura são somadas: leitura=1, escrita=2, acréscimo=4,
+truncamento=8, criação=16, criação exclusiva=32. É necessário solicitar
+leitura ou escrita; flags que modificam o arquivo exigem escrita. Acréscimo
+e truncamento são mutuamente exclusivos. Por exemplo, 35 significa
+leitura + escrita + criação exclusiva (falha se o caminho já existir).
+O parâmetro whence de seek é 0 para posição absoluta (não negativa), 1 para
+a posição atual ou 2 para o fim do arquivo.
 
-Process manifests encode the executable followed by zero or more explicit
-arguments, separated by NUL (a trailing NUL denotes an empty final argument).
-No shell is inserted; operation 215 closes stdin and operation 223 supplies finite binary stdin. Windows requires an explicit
-.exe or .com suffix to avoid implicit batch-file interpretation. Program
-resolution and child working directory follow the OS/runtime. Execution is
-synchronous, with a 1–60,000 ms timeout. On timeout or excess output the
-service attempts to kill and reap the direct child; it does not manage
-descendant process trees. The timeout starts after spawn. Captured stdout
-and stderr are binary, independent, seekable byte streams, with a combined
-8 MiB per result and 32 MiB total across live results. Capture uses private
-temporary files, checked periodically during execution and bounded when read;
-the polling limit is not a hard disk quota. Cleanup is best effort (e.g.
-descendants can hold files open). Exit status is nonnegative (Windows
-unsigned 32-bit); -256 denotes termination without an exit code on Unix.
+`file_read` pode retornar menos bytes que a capacidade; repita a leitura
+até obter a quantidade desejada ou chegar ao fim. `file_write_all` tenta
+escrever todos os bytes; em caso de erro, parte deles pode já ter sido escrita.
+`file_flush` é o flush da API de arquivo, não uma garantia de durabilidade
+(não há buffer adicional no serviço); `file_sync` solicita ao SO a persistência
+dos dados e metadados. `file_set_len` trunca ou estende o arquivo. A substituição
+por renomeação, as permissões e as alterações concorrentes seguem as regras
+do SO hospedeiro; a remoção de diretório não é recursiva.
 
-For operation 223 the descriptor is exactly two little-endian signed i64
-fields: source bank offset and stdin byte length. The source range must fit
-in the bank and is capped at 1 MiB. Bytes are written to a temporary file
-before spawn and supplied as finite input at offset zero, so a child that
-does not read stdin cannot deadlock a parent pipe writer. Capture and timeout
-semantics are identical to operation 215. This is not interactive subprocess
-stdin; it always reaches EOF once the supplied bytes have been consumed.
+Os metadados ocupam 24 bytes, com três campos i64 assinados em little-endian:
 
-Operations 224–228 access the actual hosting process's standard streams.
-In hosted AOT they access the broker's streams, not the guest's private
-protocol pipe. Stdin read is a blocking, explicit user-driven operation that
-returns a potentially short count; reaching EOF returns zero. It has no
-per-read deadline, and an AOT outer child timeout cannot guarantee
-cancellation of a blocked broker I/O call. Writes use write_all and may have
-partially written data on an OS error; explicitly flush to release buffered
-output. Redirected files/pipes preserve binary data, but a real Windows
-console may require valid UTF-8. No new terminal, shell, or prompt is opened.
-Handles are positive monotonically increased i64 values unique within one
-IoState with at most 1024 live resources; IDs are never recycled. Dropping
-IoState releases live files and captured results. Unknown operations return
-a runtime error; expected operational failures return:
-
-| Code | Meaning |
+| Deslocamento relativo em bytes | Significado |
 |---|---|
-| -1 | invalid arguments or bank range |
-| -2 | missing path or environment key |
-| -3 | permission denied |
-| -4 | already exists |
-| -5 | other OS I/O failure |
-| -6 | insufficient output capacity |
-| -7 | missing, stale or wrong-type handle |
-| -8 | subprocess timeout |
-| -9 | service limit or unrepresentable value |
-| -10 | invalid UTF-8 |
+| 0 | 1 arquivo regular, 2 diretório, 3 link simbólico, 0 outro |
+| 8 | Comprimento do arquivo em bytes |
+| 16 | Data de modificação em nanossegundos Unix assinados, i64::MIN se indisponível |
 
-The service is not a filesystem sandbox; the caller must only run trusted
-programs and apply any runtime permission boundary separately.
+`path_metadata` não segue links simbólicos. `dir_create` aceita recursive=0
+(cria apenas o diretório) ou 1 (cria os diretórios pais). `dir_list` retorna os
+nomes UTF-8 ordenados, cada um terminado por um NUL, sem cabeçalho nem
+terminador adicional. Capacidade insuficiente retorna -6 sem lista parcial.
+Nomes que não são UTF-8 retornam -10.
+
+### Exemplo: arquivo binário
+
+Execute em um diretório gravável. A criação exclusiva preserva arquivos
+preexistentes com o mesmo nome; somente o arquivo novo do exemplo é removido.
+
+```mika
+import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from native_buffer
+import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from native_io
+
+func main() {
+    n = buffer_write_text(0,"native-io-example.bin")
+    h = file_open(0,n,35)
+    if h <= 0 {
+        println(h)
+        return
+    }
+    buffer_set(128,0)
+    buffer_set(129,255)
+    println(file_write_all(h,128,2))
+    println(file_metadata(h,256,24))
+    println(buffer_read_i64(256 + 8))
+    println(file_seek(h,0,0))
+    count = file_read(h,128,2)
+    if count == 2 {
+        println(buffer_get(128))
+        println(buffer_get(129))
+    }
+    println(io_close(h))
+    println(file_unlink(0,n))
+}
+```
+
+## Ambiente isolado da execução
+
+As leituras herdam o ambiente do hospedeiro por padrão. As substituições e
+remoções pertencem à execução lógica, não ao processo hospedeiro global.
+Subprocessos iniciados por essa execução herdam essas alterações. No Windows,
+chaves ASCII são normalizadas para maiúsculas. O limite é de 1024 alterações,
+com 64 KiB por par chave/valor. As chaves não podem ser vazias nem conter o
+sinal de igualdade ou NUL. Valores vazios são diferentes de chaves ausentes.
+
+### Exemplo: ambiente e stdout binário
+
+```mika
+import { buffer_write_text } from native_buffer
+import { env_set, env_get, env_unset, stdout_write, stdout_flush } from native_io
+
+func main() {
+    key_len = buffer_write_text(0,"MIKASA_EXAMPLE")
+    val_len = buffer_write_text(128,"hello")
+    if env_set(0,key_len,128,val_len) == 0 {
+        n = env_get(0,key_len,256,64)
+        if n >= 0 {
+            stdout_write(256,n)
+            stdout_flush()
+        }
+        env_unset(0,key_len)
+    }
+}
+```
+
+## Subprocessos e fluxos padrão
+
+O manifesto é UTF-8: executável seguido de zero ou mais argumentos explícitos,
+separados por bytes NUL. Um NUL no final representa um último argumento vazio,
+não um terminador. O comprimento máximo do manifesto é de 65.536 bytes.
+Nenhum shell implícito é inserido; no Windows é exigida a extensão explícita
+.exe ou .com para evitar execução implícita de arquivos batch. A resolução do
+programa e o diretório de trabalho seguem o SO hospedeiro. A operação 215
+fecha stdin; a operação 223 fornece entrada finita.
+
+A execução é síncrona, com timeout de 1 a 60.000 ms contado após a criação do
+processo. Ao exceder o tempo ou o limite de saída, o serviço tenta encerrar e
+recolher o filho direto, mas não gerencia toda a árvore de descendentes.
+stdout e stderr capturados são fluxos binários independentes; leia-os por
+deslocamento em bytes com `process_stdout` e `process_stderr`.
+Use `process_output_len` com fluxo 0 para stdout ou 1 para stderr. A captura
+combinada é limitada a 8 MiB por resultado e 32 MiB em todos os resultados
+ativos. A captura usa arquivos temporários privados, verificados periodicamente
+e com leitura limitada; não é uma cota rígida de disco. A limpeza ocorre sempre
+que possível. Códigos de saída do Windows são inteiros não negativos de 32 bits
+sem sinal; -256 significa especificamente encerramento sem código de saída no
+Unix, não um erro comum do serviço.
+
+Em `process_run_with_input`, o descritor de stdin contém dois campos i64
+assinados em little-endian: no deslocamento relativo 0, o deslocamento da origem
+no banco; no deslocamento 8, o comprimento em bytes. A capacidade é limitada ao
+banco de 1 MiB. A entrada é escrita em arquivo temporário antes de iniciar o
+filho e posicionada no início; um filho que não leia stdin não bloqueia um
+escritor de pipe. O fim de arquivo ocorre após toda a entrada finita.
+
+As operações 224–228 acessam os fluxos padrão reais do processo hospedeiro.
+No AOT hospedado são os fluxos do broker, não o pipe privado de protocolo do
+processo convidado. `stdin_read` bloqueia até obter entrada, fim de arquivo ou
+erro do SO; não possui prazo por leitura, e o timeout externo do AOT não garante
+o cancelamento de uma chamada bloqueada no broker. Escritas podem ter êxito
+parcial se ocorrer erro do SO. Use flush explícito para liberar a saída
+armazenada em buffer. Arquivos e pipes redirecionados aceitam bytes binários,
+mas um console real do Windows pode exigir UTF-8 válido. Nenhum terminal novo
+é aberto.
+
+### Exemplo: executável explícito, argumento, stdin finito e stdout capturado
+
+O executável atual é o hospedeiro Astra ao usar os comandos acima. O exemplo
+solicita sua versão, sem alterações; a entrada finita é fornecida mesmo que o
+programa escolhido não a consuma. Nenhum shell é usado.
+
+```mika
+import { buffer_write_text, buffer_set, buffer_write_i64 } from native_buffer
+import { current_exe } from native_system
+import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from native_io
+
+func main() {
+    n = current_exe(0,4096)
+    if n <= 0 { return }
+    buffer_set(n,0)
+    arg_len = buffer_write_text(n + 1,"--version")
+    body_len = buffer_write_text(8192,"example input")
+    buffer_write_i64(9000,8192)
+    buffer_write_i64(9008,body_len)
+    h = process_run_with_input(0,n + 1 + arg_len,9000,3000)
+    if h > 0 {
+        println(process_status(h))
+        copied = process_stdout(h,0,16384,4096)
+        if copied > 0 {
+            stdout_write(16384,copied)
+            stdout_flush()
+        }
+        io_close(h)
+    } else {
+        println(h)
+    }
+}
+```
+
+## Identificadores, erros e limites
+
+Os identificadores são valores i64 positivos, crescentes e exclusivos de uma
+execução. Até 1024 recursos podem ficar ativos; identificadores fechados ou de
+tipo incorreto são rejeitados. Feche arquivos e resultados de processo com
+`io_close`; ao encerrar a execução, seus recursos ativos são liberados.
+Identificadores não são descritores do SO nem IDs globais. Falhas esperadas
+retornam estes códigos inteiros:
+
+| Código | Significado |
+|---|---|
+| -1 | Argumentos ou faixa do banco inválidos |
+| -2 | Caminho ou chave de ambiente ausente |
+| -3 | Permissão negada |
+| -4 | Já existe |
+| -5 | Outra falha de E/S do SO |
+| -6 | Capacidade de saída insuficiente |
+| -7 | Identificador ausente, encerrado ou de tipo incorreto |
+| -8 | Timeout do subprocesso |
+| -9 | Limite do serviço ou valor não representável |
+| -10 | UTF-8 inválido |
+
+Operações desconhecidas provocam erro de execução. Use somente programas
+confiáveis: o serviço concede E/S do hospedeiro, não é uma sandbox de arquivos
+ou subprocessos. A execução protegida não autoriza essas operações e funções
+Pure não podem acessar o gateway. O exemplo de composição em loopback local
+também testa arquivo, ambiente e E/S binária nos modos de execução suportados.

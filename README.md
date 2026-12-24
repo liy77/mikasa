@@ -13,9 +13,9 @@ Repository documentation: [English](./docs/en/) · [Português (Brasil)](./docs/
 [Contracts, invariants and verification](https://liy77.github.io/mikasa/docs/contracts/) · [Contratos e verificação (PT-BR)](https://liy77.github.io/mikasa/docs/pt-br/contracts/).
 
 References: [Mikasa and Astra commands](./docs/en/cli-reference.md) ·
-[Standard-library functions](./docs/en/stdlib-reference.md) ·
+[Individual library catalogue](https://liy77.github.io/mikasa/docs/library-index/) · [Standard-library functions](./docs/en/stdlib-reference.md) ·
 [Comandos em PT-BR](./docs/pt-br/cli-reference.md) ·
-[Funções em PT-BR](./docs/pt-br/stdlib-reference.md).
+[Catálogo de bibliotecas em PT-BR](https://liy77.github.io/mikasa/docs/pt-br/library-index/) · [Funções em PT-BR](./docs/pt-br/stdlib-reference.md).
 
 **Native concurrency:** direct x86-64 AOT supports real OS threads and
 scalar sync imports, scoped Mutex/RwLock guards, typed immutable Arc

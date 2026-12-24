@@ -1,0 +1,125 @@
+# Biblioteca TCP: guia completo
+
+[English](../en/native_services_tcp.md)
+
+[Serviços nativos](native-services.md) · [ABI TCP/UDP](native_services_net.md) · [UDP](native_services_udp.md)
+
+A biblioteca **TCP** utiliza sockets reais do sistema operacional no Windows e Linux, através do serviço compartilhado da Astra. Use `import { ... } from tcp` (alias de `native_net`). O arquivo de implementação das funções é `std/native_net.mika`. Todos os parâmetros e resultados são `int` (64 bits). Não há fallback para Rust transpilation ou simulação.
+
+Funciona na VM interpretada, VM com verificação de ownership, JIT (quando compilado com esse recurso) e AOT x86-64 com o broker de serviços. Esse AOT executa código de máquina PE/ELF; o broker mantém os recursos do SO. Não é o executável freestanding. Execute somente programas confiáveis: a rede é uma capacidade irrestrita, não uma autorização do modo guardado.
+
+## Banco binário e endereços
+
+Use `native_buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.
+
+## API específica
+
+Todas as assinaturas retornam `int`. Resultados negativos seguem a tabela de erros.
+
+| Assinatura | Retorno em caso de sucesso |
+| --- | --- |
+| `func int tcp_connect(address: int, length: int, timeout_ms: int)` | Handle conectado positivo; -n em erro. |
+| `func int tcp_listen(address: int, length: int)` | Handle positivo do listener (bind + listen). |
+| `func int tcp_accept(listener: int, timeout_ms: int)` | Handle conectado positivo; aguarda cliente. |
+| `func int tcp_read(handle: int, offset: int, length: int)` | Bytes lidos, possivelmente parciais; 0 EOF ou solicitação vazia. |
+| `func int tcp_write(handle: int, offset: int, length: int)` | Bytes escritos, possivelmente parciais. |
+| `func int tcp_read_exact(handle: int, offset: int, length: int)` | Tamanho solicitado em sucesso; somente bloqueante. |
+| `func int tcp_write_all(handle: int, offset: int, length: int)` | Tamanho solicitado em sucesso; somente bloqueante. |
+| `func int tcp_peek(handle: int, offset: int, capacity: int)` | Bytes disponíveis sem consumir a entrada. |
+| `func int tcp_shutdown(handle: int, mode: int)` | 0; modo 0 leitura, 1 escrita, 2 ambos. |
+| `func int tcp_set_nodelay(handle: int, enabled: int)` | 0; configura TCP_NODELAY (0/1). |
+| `func int tcp_nodelay(handle: int)` | 0/1; consulta TCP_NODELAY. |
+
+## API de sockets compartilhada
+
+| Assinatura | Retorno em caso de sucesso |
+| --- | --- |
+| `func int socket_close(handle: int)` | 0; libera um handle. |
+| `func int socket_clone(handle: int)` | Novo handle positivo; compartilha endpoint/opções. |
+| `func int local_addr(handle: int, offset: int, capacity: int)` | Quantidade de bytes do endereço local UTF-8. |
+| `func int peer_addr(handle: int, offset: int, capacity: int)` | Quantidade de bytes do endereço remoto UTF-8; somente socket conectado. |
+| `func int read_timeout(handle: int, timeout_ms: int)` | 0; define timeout de leitura (0 infinito). |
+| `func int write_timeout(handle: int, timeout_ms: int)` | 0; define timeout de escrita (0 infinito). |
+| `func int socket_read_timeout(handle: int)` | Timeout de leitura em ms, 0 infinito. |
+| `func int socket_write_timeout(handle: int)` | Timeout de escrita em ms, 0 infinito. |
+| `func int socket_set_ttl(handle: int, ttl: int)` | 0; configura TTL IP de 1..255. |
+| `func int socket_ttl(handle: int)` | TTL IP. |
+| `func int socket_nonblocking(handle: int, enabled: int)` | 0; configura modo não bloqueante (0/1). |
+| `func int socket_take_error(handle: int)` | 0 se não houver erro pendente; caso contrário, erro negativo do SO. |
+| `func int resolve(address: int, length: int, offset: int, capacity: int)` | Quantidade de bytes dos endereços host:porta numéricos separados por nova linha. |
+
+## Comportamento e timeouts
+
+TCP é um fluxo ordenado de bytes, sem fronteiras de mensagem. `tcp_read` e `tcp_write` podem transferir menos bytes que o pedido. Zero na leitura significa EOF (ou pedido de zero bytes). `tcp_read_exact` e `tcp_write_all` operam em modo bloqueante, retornando o tamanho solicitado em sucesso. Em falha, bytes parciais podem ter sido consumidos/gravados; a quantidade é desconhecida. Não repita cegamente o intervalo. Use as funções parciais para controlar progresso. A clonagem cria outro handle do mesmo socket, não outra conexão; `tcp_shutdown` afeta a conexão inteira.
+
+Timeouts: 0 infinito, ou 1..86.400.000 ms. O connect TCP compartilha o orçamento entre endereços resolvidos (DNS pode bloquear separadamente). A espera por accept usa polling com pausa de até 2 ms. O timeout de leitura/escrita é por operação de I/O do SO, não um prazo total para read_exact/write_all. Modo não bloqueante prevalece sobre timeouts e retorna -5 quando a operação bloquearia; -4 indica tempo limite. A clonagem mantém o endpoint e as opções compartilhadas; fechar um alias não fecha os outros.
+
+## Exemplo local executável
+
+Salve como `tcp_example.mika`. O exemplo usa dois sockets locais e a porta escolhida pelo SO; não acessa serviços externos. As duas verificações imprimem `true` em sucesso.
+
+```mika
+import { buffer_write_text, buffer_set, buffer_get } from native_buffer
+import { tcp_listen, local_addr, tcp_connect, tcp_accept, read_timeout, write_timeout, socket_clone, socket_close, tcp_write_all, tcp_read_exact, tcp_shutdown, tcp_read } from tcp
+
+func main() {
+    size = buffer_write_text(0,"127.0.0.1:0")
+    listener = tcp_listen(0,size)
+    if listener <= 0 { println(listener) return }
+    addr_len = local_addr(listener,100,64)
+    if addr_len <= 0 { socket_close(listener) println(addr_len) return }
+    client = tcp_connect(100,addr_len,1000)
+    if client <= 0 { socket_close(listener) println(client) return }
+    server = tcp_accept(listener,1000)
+    if server <= 0 { socket_close(client) socket_close(listener) println(server) return }
+    read_timeout(server,1000)
+    write_timeout(client,1000)
+    alias = socket_clone(client)
+    if alias > 0 {
+        buffer_set(200,255)
+        sent = tcp_write_all(alias,200,1)
+        received = tcp_read_exact(server,300,1)
+        println(sent == 1 && received == 1 && buffer_get(300) == 255)
+        socket_close(alias)
+    }
+    tcp_shutdown(client,1)
+    println(tcp_read(server,400,1) == 0)
+    socket_close(server)
+    socket_close(client)
+    socket_close(listener)
+    return
+}
+```
+
+## Executar nos backends
+
+```sh
+astra run tcp_example.mika
+astra run --owned tcp_example.mika
+astra jit tcp_example.mika
+astra native-services tcp_example.mika
+```
+
+JIT exige o recurso de compilação `jit`. O último comando compila e executa o código nativo com o broker.
+
+## Erros
+
+| Código | Significado |
+| --- | --- |
+| -1 | Outro erro do SO ou resolvedor. |
+| -2 | Handle desconhecido/fechado ou tipo de socket incorreto. |
+| -3 | Entrada inválida (timeout, booleano, endereço, sobreposição). |
+| -4 | Tempo limite excedido. |
+| -5 | Operação bloquearia no modo não bloqueante. |
+| -6 | Capacidade da saída ou do datagrama insuficiente. |
+| -7 | Conexão recusada. |
+| -8 | Endereço indisponível ou em uso. |
+| -9 | Conexão fechada/reiniciada/não conectada, pipe quebrado ou EOF prematuro na leitura exata. |
+| -10 | Permissão negada pelo SO. |
+| -11 | Limite de handles ou esgotamento dos IDs. |
+
+## Limites e outras bibliotecas
+
+Sem TLS embutido no TCP, event loop assíncrono, descritores do SO, Unix-domain sockets ou opções arbitrárias do SO. Para conexões criptografadas, use a [biblioteca TLS](native_services_tls.md); para requisições, [HTTP](native_services_http.md). Para comunicar por protocolo MQTT, use [MQTT](native_services_mqtt.md).
+
+[Contrato de baixo nível, operações 100..142](native_services_net.md).

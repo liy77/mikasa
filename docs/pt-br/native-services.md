@@ -29,19 +29,21 @@ Use native_buffer para ler e escrever bytes, preencher e copiar intervalos, escr
 
 | Módulo | APIs |
 | --- | --- |
-| `native_buffer` | banco binário verificado, UTF-8 e descritores |
-| `native_net` | TCP cliente e servidor, accept, leitura/escrita parcial, shutdown, UDP bind/connect, datagramas, DNS, IPv4/IPv6, opções |
-| `native_io` | handles de arquivo, leitura/escrita/seek, metadados, diretórios, ambiente isolado, processos explícitos com captura de saída |
-| `native_mqtt` | conexão MQTT, assinatura, remoção de assinatura, publicação, polling, QoS e TLS |
-| `native_quic` | endpoints QUIC cliente/servidor, TLS validado, conexão, streams bidi/uni, datagramas |
-| `native_data` | SHA-256/SHA-512, HMAC-SHA256, CSPRNG, hex, base64 e zlib limitado |
-| `native_tls` | configuração cliente/servidor TLS, certificados validados, streams TLS, ALPN e parâmetros negociados |
-| `native_http` | HTTP(S) cliente, métodos, headers, body, status, redirects de mesma origem |
-| `native_system` | relógio Unix, monotônico por execução, sleep, PID, paralelismo e caminhos do host |
+| [`native_buffer`](native_services_buffer.md) | banco binário verificado, UTF-8 e descritores |
+| [`native_net`](native_services_net.md) | TCP cliente e servidor, accept, leitura/escrita parcial, shutdown, UDP bind/connect, datagramas, DNS, IPv4/IPv6, opções |
+| [`native_io`](native_services_io.md) | handles de arquivo, leitura/escrita/seek, metadados, diretórios, ambiente isolado, processos explícitos com captura de saída |
+| [`native_mqtt`](native_services_mqtt.md) | conexão MQTT, assinatura, remoção de assinatura, publicação, polling, QoS e TLS |
+| [`native_quic`](native_services_quic.md) | endpoints QUIC cliente/servidor, TLS validado, conexão, streams bidi/uni, datagramas |
+| [`native_data`](native_services_data.md) | SHA-256/SHA-512, HMAC-SHA256, CSPRNG, hex, base64 e zlib limitado |
+| [`native_tls`](native_services_tls.md) | configuração cliente/servidor TLS, certificados validados, streams TLS, ALPN e parâmetros negociados |
+| [`native_http`](native_services_http.md) | HTTP(S) cliente, métodos, headers, body, status, redirects de mesma origem |
+| [`native_system`](native_services_system.md) | relógio Unix, monotônico por execução, sleep, PID, paralelismo e caminhos do host |
 
 TCP/UDP e I/O usam APIs do sistema operacional; MQTT usa uma implementação real do protocolo e QUIC uma biblioteca de QUIC com TLS. Nenhuma criptografia ou transporte é simulado. Consulte os ABIs detalhados no repositório: [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md), [TLS](native_services_tls.md), [HTTP](native_services_http.md), [sistema](native_services_system.md).
 
 Os módulos também aceitam os nomes curtos tcp, udp, io, mqtt, quic e tls. O comando equivalente pelo compilador é mikasa vm native-services FILE.mika.
+
+**Páginas individuais:** [QUIC](native_services_quic.md) · [MQTT](native_services_mqtt.md) · [TCP](native_services_tcp.md) · [UDP](native_services_udp.md) · [TLS](native_services_tls.md) · [HTTP(S)](native_services_http.md) · [I/O](native_services_io.md) · [buffer](native_services_buffer.md) · [dados](native_services_data.md) · [sistema](native_services_system.md).
 
 ## Exemplo: hash de bytes
 
@@ -74,11 +76,12 @@ São APIs de serviços compartilhados, não uma declaração de paridade complet
 
 | Módulo | Funções |
 | --- | --- |
-| `native_net` | `tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_write`, `tcp_shutdown`, `socket_close`, `local_addr`, `peer_addr`, `read_timeout`, `write_timeout`, `tcp_set_nodelay`, `udp_bind`, `udp_connect`, `udp_send`, `udp_recv`, `udp_send_to`, `udp_recv_from`, `udp_set_broadcast`, `socket_set_ttl`, `tcp_peek`, `udp_peek`, `socket_nonblocking`, `resolve`, `socket_ttl`, `tcp_nodelay`, `udp_broadcast`, `socket_clone`, `tcp_write_all`, `tcp_read_exact`, `socket_take_error`, `udp_join_multicast_v4`, `udp_leave_multicast_v4`, `udp_join_multicast_v6`, `udp_leave_multicast_v6`, `udp_set_multicast_loop_v4`, `udp_multicast_loop_v4`, `udp_set_multicast_loop_v6`, `udp_multicast_loop_v6`, `udp_set_multicast_ttl_v4`, `udp_multicast_ttl_v4`, `socket_read_timeout`, `socket_write_timeout` |
-| `native_io` | `file_open`, `file_read`, `file_write_all`, `file_seek`, `file_flush`, `io_close`, `path_metadata`, `file_metadata`, `dir_create`, `dir_list`, `file_unlink`, `dir_remove`, `env_get`, `env_set`, `env_unset`, `process_run`, `process_status`, `process_stdout`, `process_stderr`, `file_sync`, `file_set_len`, `file_rename`, `process_output_len`, `process_run_with_input`, `stdin_read`, `stdout_write`, `stderr_write`, `stdout_flush`, `stderr_flush` |
-| `native_data` | `sha256`, `sha512`, `secure_random`, `hmac_sha256`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `zlib_compress`, `zlib_decompress` |
-| `native_mqtt` | `mqtt_connect`, `mqtt_disconnect`, `mqtt_subscribe`, `mqtt_unsubscribe`, `mqtt_publish`, `mqtt_poll`, `mqtt_ping`, `mqtt_reconnect`, `mqtt_status`, `mqtt_close` |
-| `native_quic` | `quic_server`, `quic_client`, `quic_local_addr`, `quic_connect`, `quic_accept`, `quic_remote_addr`, `quic_endpoint_close`, `quic_connection_close`, `quic_open_bidi`, `quic_accept_bidi`, `quic_open_uni`, `quic_accept_uni`, `quic_write`, `quic_read`, `quic_finish`, `quic_reset`, `quic_stop`, `quic_stream_close`, `quic_datagram_send`, `quic_datagram_read`, `quic_datagram_max` |
-| `native_tls` | `tls_client_config`, `tls_add_root`, `tls_server_config`, `tls_set_alpn`, `tls_connect`, `tls_listen`, `tls_accept`, `tls_read`, `tls_write`, `tls_shutdown`, `tls_close`, `tls_local_addr`, `tls_peer_addr`, `tls_read_timeout`, `tls_write_timeout`, `tls_alpn`, `tls_version`, `tls_cipher`, `tls_flush`, `tls_server_chain_config` |
-| `native_system` | `wall_ns`, `wall_ms`, `monotonic_ns`, `monotonic_ms`, `system_sleep_ns`, `system_sleep_ms`, `process_id`, `available_parallelism`, `current_dir`, `temp_dir`, `current_exe`, `platform`, `architecture` |
-| `native_http` | `http_request`, `http_append_header`, `http_set_body`, `http_set_timeout`, `http_set_redirect_limit`, `http_send`, `http_status`, `http_headers`, `http_body_read`, `http_close`, `http_add_root`, `http_final_url`, `http_body_len` |
+| [`native_buffer`](native_services_buffer.md) | `buffer_get`, `buffer_set`, `buffer_fill`, `buffer_copy`, `buffer_write_text`, `buffer_write_i64`, `buffer_read_i64` |
+| [`native_net`](native_services_net.md) | `tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_write`, `tcp_shutdown`, `socket_close`, `local_addr`, `peer_addr`, `read_timeout`, `write_timeout`, `tcp_set_nodelay`, `udp_bind`, `udp_connect`, `udp_send`, `udp_recv`, `udp_send_to`, `udp_recv_from`, `udp_set_broadcast`, `socket_set_ttl`, `tcp_peek`, `udp_peek`, `socket_nonblocking`, `resolve`, `socket_ttl`, `tcp_nodelay`, `udp_broadcast`, `socket_clone`, `tcp_write_all`, `tcp_read_exact`, `socket_take_error`, `udp_join_multicast_v4`, `udp_leave_multicast_v4`, `udp_join_multicast_v6`, `udp_leave_multicast_v6`, `udp_set_multicast_loop_v4`, `udp_multicast_loop_v4`, `udp_set_multicast_loop_v6`, `udp_multicast_loop_v6`, `udp_set_multicast_ttl_v4`, `udp_multicast_ttl_v4`, `socket_read_timeout`, `socket_write_timeout` |
+| [`native_io`](native_services_io.md) | `file_open`, `file_read`, `file_write_all`, `file_seek`, `file_flush`, `io_close`, `path_metadata`, `file_metadata`, `dir_create`, `dir_list`, `file_unlink`, `dir_remove`, `env_get`, `env_set`, `env_unset`, `process_run`, `process_status`, `process_stdout`, `process_stderr`, `file_sync`, `file_set_len`, `file_rename`, `process_output_len`, `process_run_with_input`, `stdin_read`, `stdout_write`, `stderr_write`, `stdout_flush`, `stderr_flush` |
+| [`native_data`](native_services_data.md) | `sha256`, `sha512`, `secure_random`, `hmac_sha256`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `zlib_compress`, `zlib_decompress` |
+| [`native_mqtt`](native_services_mqtt.md) | `mqtt_connect`, `mqtt_disconnect`, `mqtt_subscribe`, `mqtt_unsubscribe`, `mqtt_publish`, `mqtt_poll`, `mqtt_ping`, `mqtt_reconnect`, `mqtt_status`, `mqtt_close` |
+| [`native_quic`](native_services_quic.md) | `quic_server`, `quic_client`, `quic_local_addr`, `quic_connect`, `quic_accept`, `quic_remote_addr`, `quic_endpoint_close`, `quic_connection_close`, `quic_open_bidi`, `quic_accept_bidi`, `quic_open_uni`, `quic_accept_uni`, `quic_write`, `quic_read`, `quic_finish`, `quic_reset`, `quic_stop`, `quic_stream_close`, `quic_datagram_send`, `quic_datagram_read`, `quic_datagram_max` |
+| [`native_tls`](native_services_tls.md) | `tls_client_config`, `tls_add_root`, `tls_server_config`, `tls_set_alpn`, `tls_connect`, `tls_listen`, `tls_accept`, `tls_read`, `tls_write`, `tls_shutdown`, `tls_close`, `tls_local_addr`, `tls_peer_addr`, `tls_read_timeout`, `tls_write_timeout`, `tls_alpn`, `tls_version`, `tls_cipher`, `tls_flush`, `tls_server_chain_config` |
+| [`native_system`](native_services_system.md) | `wall_ns`, `wall_ms`, `monotonic_ns`, `monotonic_ms`, `system_sleep_ns`, `system_sleep_ms`, `process_id`, `available_parallelism`, `current_dir`, `temp_dir`, `current_exe`, `platform`, `architecture` |
+| [`native_http`](native_services_http.md) | `http_request`, `http_append_header`, `http_set_body`, `http_set_timeout`, `http_set_redirect_limit`, `http_send`, `http_status`, `http_headers`, `http_body_read`, `http_close`, `http_add_root`, `http_final_url`, `http_body_len` |

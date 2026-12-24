@@ -1,73 +1,188 @@
-# Native MQTT services (MQTT 3.1.1)
+# Native MQTT: MQTT 3.1.1 client
 
-Astra's native service runtime uses the real [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) MQTT client. The same operation dispatcher is intended for the native service bridge across VM, JIT and AOT; the bridge is required in AOT, rather than embedding a new MQTT protocol implementation in the generated machine code.
+[Português (Brasil)](pt-br/native_services_mqtt.md)
 
-Each invocation has four signed 64-bit scalar arguments and a caller-owned byte bank. All offsets are nonnegative, lengths are byte counts and must fit inside the bank. All descriptor words are signed 64-bit **little-endian** values written to the byte bank; unused argument slots must be zero. Strings are checked MQTT UTF-8 and payloads are uninterpreted bytes (including NUL and non-UTF-8).
+Import `native_mqtt` (also available as `mqtt`) for real MQTT 3.1.1 messaging over TCP or TLS. The shared host runtime uses [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) and rustls. Use it for publishing binary telemetry, subscribing to topics and receiving broker notifications. It connects to an actual broker; it is not a simulated transport.
 
-| Op | Arguments | Successful result |
+## Supported backends and execution
+
+The same checked API is available in the Astra VM, owned VM, optional Cranelift JIT and service-backed x86-64 AOT. Service-backed AOT emits real PE/ELF machine code and uses the companion runtime to own the sockets. It is not standalone freestanding AOT; the companion is necessary and no Rust transpilation is involved. These are unrestricted host network operations for trusted programs; the guarded sandbox does not expose them.
+
+See the [shared native services guide](native-services.md) for the 1 MiB checked byte bank, execution and capability model. All offsets and lengths are bytes, not Unicode character counts. Use `native_buffer` to write text, raw bytes and signed little-endian 64-bit integers. Each MQTT handle belongs to this library and this execution only; close it when finished.
+
+## Complete function reference
+
+All arguments and results are Mikasa `int` (signed 64-bit). Success is described per function: do not treat every zero result as an error. Negative results are failures; see the table below. The opcode column identifies the underlying shared runtime operation, not an extra argument in these public functions.
+
+| Function and signature | Op | Meaning and successful return |
+| --- | ---: | --- |
+| `mqtt_connect(descriptor: int) -> int` | 300 | Positive session handle after a successful CONNACK; descriptor is 112 bytes. |
+| `mqtt_disconnect(handle: int) -> int` | 301 | Sends DISCONNECT and closes the socket, retaining handle; returns 1. |
+| `mqtt_subscribe(handle: int, topic: int, length: int, qos: int) -> int` | 302 | SUBSCRIBE with filter bytes at topic offset; returns broker-granted QoS 0, 1 or 2 after SUBACK. |
+| `mqtt_unsubscribe(handle: int, topic: int, length: int) -> int` | 303 | Removes subscription to the filter at topic offset; returns 1 after UNSUBACK. |
+| `mqtt_publish(handle: int, descriptor: int) -> int` | 304 | Publishes using 48-byte descriptor; returns 1 after the QoS-specific completion. |
+| `mqtt_poll(handle: int, offset: int, capacity: int, timeout_ms: int) -> int` | 305 | Writes one complete received message; positive total byte count or 0 if idle timeout. |
+| `mqtt_ping(handle: int) -> int` | 306 | Sends PINGREQ or waits for an outstanding keepalive ping; returns 1 after PINGRESP. |
+| `mqtt_reconnect(handle: int) -> int` | 307 | Creates a fresh connection and restores previously acknowledged subscriptions; returns 1. |
+| `mqtt_status(handle: int) -> int` | 308 | Last-known state: 1 connected or 0 disconnected, not a network probe. |
+| `mqtt_close(handle: int) -> int` | 309 | Attempts DISCONNECT, releases resources and invalidates handle; returns 1. |
+
+## Connection descriptor
+
+Write 14 signed little-endian i64 words (112 bytes) into the byte bank with `buffer_write_i64(base + byte_offset, value)`. Pass `base` to `mqtt_connect`. All strings are MQTT UTF-8; the host and client ID must not be empty.
+
+| Word | Byte offset | Value |
+| --- | ---: | --- |
+| 0 | 0 | Host text offset |
+| 1 | 8 | Host byte length |
+| 2 | 16 | TCP port, 1 to 65535 |
+| 3 | 24 | Client ID text offset |
+| 4 | 32 | Client ID byte length |
+| 5 | 40 | Transport: 0 = plain TCP, 1 = verified TLS |
+| 6 | 48 | Username text offset |
+| 7 | 56 | Username byte length (0 for anonymous) |
+| 8 | 64 | Password text offset |
+| 9 | 72 | Password byte length (requires username when nonempty) |
+| 10 | 80 | Operation timeout in milliseconds, 1 to 60000 |
+| 11 | 88 | MQTT keepalive in seconds, 1 to 65535 |
+| 12 | 96 | Optional custom CA DER certificate offset |
+| 13 | 104 | CA DER byte length (0 = bundled public roots in TLS mode) |
+
+When TLS is enabled, rustls always verifies certificate chain and hostname or IP identity. A nonempty custom DER CA replaces the bundled WebPKI public roots for that session. There is no insecure option and no automatic plaintext downgrade. Plain TCP requires empty CA fields. Never send credentials over untrusted plaintext connections.
+
+## Topics, publishing and QoS
+
+Publish topic names must be nonempty and may not contain wildcard characters. Subscription filters allow `+` for one level and `#` for all remaining levels, subject to MQTT topic-level rules. Payloads are bytes and may include NUL or non-UTF-8 data.
+
+A publish descriptor contains 6 signed little-endian i64 words (48 bytes).
+
+| Word | Byte offset | Value |
+| --- | ---: | --- |
+| 0 | 0 | Topic UTF-8 offset |
+| 1 | 8 | Topic byte length |
+| 2 | 16 | Payload offset |
+| 3 | 24 | Payload byte length |
+| 4 | 32 | QoS: 0, 1 or 2 |
+| 5 | 40 | Retain: 0 = no, 1 = yes |
+
+| QoS | Meaning | Completion of `mqtt_publish` |
 | --- | --- | --- |
-| 300 connect | configOffset, 0, 0, 0 | Positive session handle after a successful CONNACK |
-| 301 disconnect | handle, 0, 0, 0 | 1 after sending DISCONNECT and closing socket (handle retained) |
-| 302 subscribe | handle, filterOffset, filterLength, QoS | Broker-granted QoS 0, 1 or 2 after SUBACK |
-| 303 unsubscribe | handle, filterOffset, filterLength, 0 | 1 after UNSUBACK |
-| 304 publish | handle, publishDescriptorOffset, 0, 0 | 1 after network write (QoS 0), PUBACK (QoS 1), or PUBCOMP (QoS 2) |
-| 305 poll | handle, outOffset, outCapacity, timeoutMs | 0 when no message; positive number of bytes written for a binary publication |
-| 306 ping | handle, 0, 0, 0 | 1 after actual PINGRESP |
-| 307 reconnect | handle, 0, 0, 0 | 1 after fresh CONNACK and re-subscribing all acknowledged filters |
-| 308 status | handle, 0, 0, 0 | 1 if last-known connected, 0 otherwise |
-| 309 close | handle, 0, 0, 0 | 1 after releasing resources and invalidating handle; attempts DISCONNECT |
+| 0 | At most once | Network write; does not prove broker delivery. |
+| 1 | At least once | Broker PUBACK; duplicates are possible. |
+| 2 | Exactly once in MQTT protocol exchange | PUBREC/PUBREL/PUBCOMP handshake. |
 
-## Connect descriptor (14 words, 112 bytes)
+A failed or timed-out publication is not proof that the broker received nothing. Set retain when the broker should retain the last publication for the topic.
 
-| Word | Meaning |
+## Receiving binary messages
+
+Call `mqtt_poll(handle, out, capacity, timeout_ms)` with 1 to 60000 milliseconds. The output is a 32-byte header of four little-endian i64 values followed by topic and payload bytes. Check the result before reading.
+
+| Offset relative to out | Contents |
 | --- | --- |
-| 0, 1 | Host UTF-8 offset, length (nonempty) |
-| 2 | TCP port, 1â€“65535 |
-| 3, 4 | Nonempty client ID offset, length |
-| 5 | Transport: 0 plain TCP, 1 validated TLS |
-| 6, 7 | Username offset, length (zero length for no credentials) |
-| 8, 9 | Password UTF-8 offset, length (requires username when nonempty) |
-| 10 | Whole operation timeout in milliseconds, 1â€“60000 |
-| 11 | MQTT keepalive seconds, 1â€“65535 |
-| 12, 13 | Optional custom CA certificate DER offset, length; length 0 uses WebPKI public roots when TLS is on |
+| 0 | Topic byte length |
+| 8 | Payload byte length |
+| 16 | Received QoS |
+| 24 | Retained flag (0 or 1) |
+| 32 | Exact UTF-8 topic, without a NUL terminator |
+| 32 + topic length | Exact binary payload |
 
-TLS uses rustls with hostname/IP verification and certificate-chain validation. There is no insecure/skip-verification option. A nonempty custom CA is a trust-root replacement, not an additional public root; it must be DER. Plain TCP requires empty CA. Do not send credentials over untrusted plain TCP.
+The positive return is the total bytes written, including the header. A successful idle poll returns 0. If capacity is insufficient (-6), the unread publication stays in the queue; retry with a larger buffer.
 
-## Publish descriptor (6 words, 48 bytes)
+## Connection lifecycle and limits
 
-Topic offset, topic length, payload offset, payload length, QoS (0/1/2), retain (0/1). The topic must be nonempty and cannot contain subscription wildcards. Subscription and unsubscription filters support MQTT # and + according to their level rules.
+Connect, subscribe, publish/poll as needed, unsubscribe, then disconnect and close. The client uses MQTT clean sessions. After connection loss, `mqtt_reconnect` establishes a new session and restores previously acknowledged subscriptions within one operation deadline. It does not automatically replay publications with unknown outcomes. Automatic keepalive progresses only during polling or commands; there is no background worker. Poll often enough for the configured keepalive. Use ping for actual broker responsiveness instead of relying on last-known status.
 
-## Poll output
+Limits: 16 live session handles, 64 acknowledged subscriptions per session, 32 unread buffered publications per session and up to 256 KiB per MQTT packet. Handle IDs increase and are never reused. Receive-queue overflow disconnects instead of silently replacing older publications. MQTT 5, WebSocket transport, mutual TLS/client certificate authentication, transparent offline queues and persistent broker sessions are not provided by this API.
 
-Four little-endian i64 words: topic length, payload length, received QoS, retained flag; then raw UTF-8 topic bytes, then exact payload bytes. The returned byte count includes the 32-byte header. If the caller buffer is insufficient, the publication remains at the head of the queue; retry with capacity sufficient for header and body. A timeout of 1â€“60000 ms is accepted. Polling an idle but connected session returns 0 at the timeout, not an error.
+## Error codes
 
-## Expected failures
-
-| Code | Meaning |
-| --- | --- |
-| -1 | Malformed argument, UTF-8, filter, bounds, flags, or CA |
-| -2 | Invalid or already closed handle |
-| -3 | Connection or command timed out; command outcome may be unknown |
-| -4 | MQTT/network/TLS error |
-| -5 | Broker refused connection or rejected subscription |
-| -6 | Session/message/packet/output capacity exhausted |
+| Result | Meaning |
+| ---: | --- |
+| -1 | Malformed argument, UTF-8, topic/filter, bank bounds, flags or CA |
+| -2 | Unknown or closed session handle |
+| -3 | Connection or command timeout; command outcome may be unknown |
+| -4 | Network, MQTT protocol or TLS error |
+| -5 | Broker refused connection or subscription |
+| -6 | Resource/packet/output capacity exhausted |
 | -7 | Disconnected session |
 
-Unsupported opcode outside 300â€“309 is a bridge error. No error path prints credentials, tokens or payloads.
+Invalid opcodes outside 300 to 309 are runtime errors. The protocol operations use four scalar arguments internally; unused slots must be zero. Public wrappers supply those slots. Errors do not print credentials or payloads.
 
-## Limits and semantics
+## Runnable local example
 
-- Up to 16 live session handles, 64 acknowledged subscriptions per session, 32 unread buffered publications per session, and 256 KiB MQTT packet limit. Handles monotonically increase and are not reused. Overflowing the received-message queue disconnects instead of silently dropping old publications.
-- MQTT clean sessions. Reconnect explicitly creates a new connection and restores previously acknowledged subscriptions within a single operation deadline. The client does not promise persistence of broker sessions or replay of an indeterminate publication after a transport error.
-- Auto keepalive runs when the caller drives the session (poll or command); this synchronous service does not spawn background workers. Continue polling idle clients before their keepalive expires. Status is last-known state, not a fresh probe; ping verifies responsiveness.
-- QoS 0 means write completion, not a broker delivery acknowledgement. QoS 1 may redeliver under MQTT semantics; QoS 2 runs the PUBREC/PUBREL/PUBCOMP exchange. A failed/timeout operation is not a proof that a peer received nothing. Retained messages, wildcard subscriptions, binary payloads and username/password authentication use the actual MQTT client.
-- MQTT 5, transparent offline queues, persistent broker sessions, WebSocket transport and client-certificate authentication are not implemented by these operations.
+Start a trusted local Mosquitto test broker, with anonymous connections enabled **only on loopback** at 127.0.0.1:18883. Then run the [checked-in service_mqtt_loopback.mika](../examples/native/service_mqtt_loopback.mika). It connects to the local broker, subscribes at QoS 1, sends binary payload bytes 0, 255 and 65, checks the received header and bytes, pings, unsubscribes and closes the handle.
 
-## Local runtime tests (no remote broker)
+```mika
+// Local integration fixture: start a trusted test MQTT broker on 127.0.0.1:18883.
+// No production broker or credentials are used.
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from native_buffer
+import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from native_mqtt
 
-Tests are in crates/astra-vm/tests/native_mqtt.rs. The default suite checks invalid offsets/handles/CA and a bounded timeout from a local TCP peer that withholds CONNACK, and an explicit unauthorized CONNACK rejection. The ignored tests use a locally configured Mosquitto:
+func main() {
+    host_len = buffer_write_text(0,"127.0.0.1")
+    id_len = buffer_write_text(64,"mikasa-native-parity")
+    topic_len = buffer_write_text(128,"mikasa/test/parity")
+    buffer_write_i64(256,0)
+    buffer_write_i64(264,host_len)
+    buffer_write_i64(272,18883)
+    buffer_write_i64(280,64)
+    buffer_write_i64(288,id_len)
+    buffer_write_i64(296,0)
+    buffer_write_i64(304,0)
+    buffer_write_i64(312,0)
+    buffer_write_i64(320,0)
+    buffer_write_i64(328,0)
+    buffer_write_i64(336,5000)
+    buffer_write_i64(344,10)
+    buffer_write_i64(352,0)
+    buffer_write_i64(360,0)
+    handle = mqtt_connect(256)
+    println(handle > 0)
+    if handle > 0 {
+        println(mqtt_subscribe(handle,128,topic_len,1) == 1)
+        buffer_set(512,0)
+        buffer_set(513,255)
+        buffer_set(514,65)
+        buffer_write_i64(384,128)
+        buffer_write_i64(392,topic_len)
+        buffer_write_i64(400,512)
+        buffer_write_i64(408,3)
+        buffer_write_i64(416,1)
+        buffer_write_i64(424,0)
+        println(mqtt_publish(handle,384) == 1)
+        size = mqtt_poll(handle,1024,256,5000)
+        println(size == 32 + topic_len + 3)
+        println(buffer_read_i64(1032))
+        println(buffer_get(1056 + topic_len))
+        println(buffer_get(1057 + topic_len))
+        println(buffer_get(1058 + topic_len))
+        println(mqtt_ping(handle) == 1)
+        println(mqtt_unsubscribe(handle,128,topic_len) == 1)
+        println(mqtt_disconnect(handle) == 1)
+        println(mqtt_close(handle) == 1)
+    }
+}
+```
 
-- Plain broker: bind 127.0.0.1 port 18883, allow anonymous connections; set MIKASA_MQTT_PORT=18883; run cargo test --locked -p astra-vm --test native_mqtt local_broker -- --ignored.
-- TLS broker: bind 127.0.0.1 port 18884, server cert DNS SAN localhost signed by a test CA (do not include IP SAN); set MIKASA_MQTT_TLS_PORT=18884 and MIKASA_MQTT_CA_DER to the CA DER file; run cargo test --locked -p astra-vm --test native_mqtt local_tls_broker -- --ignored.
+Run from the repository root. The JIT command requires an Astra build with the jit feature.
 
-Both exercise exact binary payload round-trips at QoS 0/1/2, broker ACKs, ping, reconnect/subscription restoration, unsubscribe, insufficient output capacity and handle closure. TLS additionally verifies rejection of a wrong hostname and an untrusted CA. Tests share fixed client IDs, so run with one test thread.
+```sh
+astra run examples/native/service_mqtt_loopback.mika
+astra run --owned examples/native/service_mqtt_loopback.mika
+astra jit examples/native/service_mqtt_loopback.mika
+astra native-services examples/native/service_mqtt_loopback.mika
+```
+
+The checks print `true` on success, the payload length `3`, and the original bytes `0`, `255`, `65`.
+
+## Runtime verification
+
+The native MQTT tests in `crates/astra-vm/tests/native_mqtt.rs` cover malformed offsets, handles and CA, a local peer withholding CONNACK and an unauthorized CONNACK. Optional tests use a real local broker for all three QoS levels, binary roundtrip, buffer retry, ping, reconnect, unsubscribe and handle closure. The TLS fixture additionally checks a valid local CA/server identity and rejects incorrect hostname and untrusted CA. The loopback example exercises the common VM, JIT and AOT path. No external broker or production credentials are required.
+
+To run the real broker tests, set `MIKASA_MQTT_PORT=18883` for plain MQTT. For TLS set `MIKASA_MQTT_TLS_PORT=18884` and `MIKASA_MQTT_CA_DER` to your test CA DER certificate path. Configure the test server certificate for DNS SAN localhost (without IP SAN); the test deliberately checks rejection at 127.0.0.1. Run the ignored tests with one test thread:
+
+```sh
+cargo test --locked -p astra-vm --test native_mqtt
+cargo test --locked -p astra-vm --test native_mqtt local_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test native_mqtt local_tls_broker -- --ignored --test-threads=1
+```

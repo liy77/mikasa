@@ -4,6 +4,7 @@
 
 Installation, language, backends, tooling, and benchmark references.
 
+- [Individual library catalogue](https://liy77.github.io/mikasa/docs/library-index/)
 - [Shared native services](native-services.md)
 - [Native standard library expansion](native-library-expansion.md)
 - [What's new in Mikasa and Astra](whats-new.md)
