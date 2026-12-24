@@ -346,3 +346,17 @@ fn managed_buffer_rejects_invalid_ranges_and_use_after_free() {
         }
     }
 }
+
+#[test]
+fn managed_document_api_handles_queries_edits_and_buffer_serialization() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/easy_documents.mika");
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, 500 + id);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(24)
+        );
+    }
+}

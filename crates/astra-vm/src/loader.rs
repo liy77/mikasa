@@ -458,6 +458,15 @@ func str __mika_buffer_decode(start: int, size: int) {
 
 const EASY_SERVICES: &[(&str, SourceModule)] = &[
     (
+        "native_formats",
+        SourceModule {
+            name: "easy_formats",
+            label: "bundled std/native_easy_formats.mika",
+            source: include_str!("../../../std/native_easy_formats.mika"),
+            exports: &["Document"],
+        },
+    ),
+    (
         "native_ws",
         SourceModule {
             name: "easy_ws",
@@ -1826,19 +1835,43 @@ fn collect(
                         .iter()
                         .find(|m| m.name == "native_formats")
                         .unwrap();
+                    let easy = &EASY_SERVICES
+                        .iter()
+                        .find(|(name, _)| *name == "native_formats")
+                        .unwrap()
+                        .1;
                     let native: Vec<String> = names
                         .iter()
                         .filter(|n| library.exports.contains(&n.as_str()))
                         .cloned()
                         .collect();
-                    if !native.is_empty() {
+                    let managed: Vec<String> = names
+                        .iter()
+                        .filter(|n| easy.exports.contains(&n.as_str()))
+                        .cloned()
+                        .collect();
+                    if !native.is_empty() || !managed.is_empty() {
                         if visited.owned_files.is_some() || visited.source_trace.is_some() {
                             return Err("native document service in an owned artifact or source lock requires explicit local copy".into());
                         }
-                        merge_source_library(library, &ImportKind::Items(native), out, visited)?;
+                        if !managed.is_empty() {
+                            merge_buffer_object(out, visited)?;
+                            merge_source_library(easy, &ImportKind::Items(managed), out, visited)?;
+                        }
+                        if !native.is_empty() {
+                            merge_source_library(
+                                library,
+                                &ImportKind::Items(native),
+                                out,
+                                visited,
+                            )?;
+                        }
                         let legacy: Vec<String> = names
                             .iter()
-                            .filter(|n| !library.exports.contains(&n.as_str()))
+                            .filter(|n| {
+                                !library.exports.contains(&n.as_str())
+                                    && !easy.exports.contains(&n.as_str())
+                            })
                             .cloned()
                             .collect();
                         if legacy.is_empty() {
