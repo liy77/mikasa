@@ -1,8 +1,11 @@
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
-    net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
+    net::{
+        Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket,
+    },
     ops::Range,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -37,7 +40,7 @@ enum Socket {
 pub(crate) struct NetState {
     sockets: BTreeMap<i64, Socket>,
     next: i64,
-    options: BTreeMap<i64, SocketOptions>,
+    options: BTreeMap<i64, Arc<Mutex<SocketOptions>>>,
 }
 
 #[derive(Default)]
@@ -54,7 +57,9 @@ fn err(e: io::Error) -> i64 {
         WouldBlock => WOULD_BLOCK,
         ConnectionRefused => REFUSED,
         AddrInUse | AddrNotAvailable => ADDRESS,
-        BrokenPipe | ConnectionAborted | ConnectionReset | NotConnected => DISCONNECTED,
+        BrokenPipe | ConnectionAborted | ConnectionReset | NotConnected | UnexpectedEof => {
+            DISCONNECTED
+        }
         PermissionDenied => PERMISSION,
         InvalidInput | InvalidData => INVALID,
         _ => FAIL,
@@ -222,7 +227,8 @@ impl NetState {
                 }
                 self.next += 1;
                 self.sockets.insert(self.next, socket);
-                self.options.insert(self.next, SocketOptions::default());
+                self.options
+                    .insert(self.next, Arc::new(Mutex::new(SocketOptions::default())));
                 self.next
             }
         }
@@ -273,9 +279,14 @@ impl NetState {
                     return Ok(LIMIT);
                 }
                 let incoming = match self.sockets.get(&a) {
-                    Some(Socket::Listener { inner, nonblocking }) => {
-                        accept(inner, *nonblocking, timeout)
-                    }
+                    Some(Socket::Listener { inner, nonblocking }) => accept(
+                        inner,
+                        self.options
+                            .get(&a)
+                            .map(|x| x.lock().unwrap().nonblocking)
+                            .unwrap_or(*nonblocking),
+                        timeout,
+                    ),
                     _ => return Ok(BAD_HANDLE),
                 };
                 self.insert(incoming.map(Socket::Tcp))
@@ -331,15 +342,55 @@ impl NetState {
                     Ok(t) => t,
                     Err(e) => return Ok(e),
                 };
-                match (op, self.sockets.get(&a)) {
-                    (109, Some(Socket::Tcp(s))) => status(s.set_read_timeout(timeout)),
-                    (110, Some(Socket::Tcp(s))) => status(s.set_write_timeout(timeout)),
-                    (109, Some(Socket::Udp(s))) => status(s.set_read_timeout(timeout)),
-                    (110, Some(Socket::Udp(s))) => status(s.set_write_timeout(timeout)),
-                    _ => BAD_HANDLE,
+                let Some(shared) = self.options.get(&a) else {
+                    return Ok(BAD_HANDLE);
+                };
+                let mut result = 0;
+                for (handle, opt) in &self.options {
+                    if Arc::ptr_eq(shared, opt) {
+                        result = match (op, self.sockets.get(handle)) {
+                            (109, Some(Socket::Tcp(s))) => status(s.set_read_timeout(timeout)),
+                            (110, Some(Socket::Tcp(s))) => status(s.set_write_timeout(timeout)),
+                            (109, Some(Socket::Udp(s))) => status(s.set_read_timeout(timeout)),
+                            (110, Some(Socket::Udp(s))) => status(s.set_write_timeout(timeout)),
+                            _ => BAD_HANDLE,
+                        };
+                        if result != 0 {
+                            break;
+                        }
+                    }
                 }
+                result
             }
-            111 | 118 | 122 => {
+            122 => {
+                let value = match b {
+                    0 => false,
+                    1 => true,
+                    _ => return Ok(INVALID),
+                };
+                let Some(shared) = self.options.get(&a) else {
+                    return Ok(BAD_HANDLE);
+                };
+                let mut result = 0;
+                for (handle, opt) in &self.options {
+                    if Arc::ptr_eq(shared, opt) {
+                        result = match self.sockets.get_mut(handle) {
+                            Some(Socket::Tcp(s)) => status(s.set_nonblocking(value)),
+                            Some(Socket::Udp(s)) => status(s.set_nonblocking(value)),
+                            Some(Socket::Listener { inner, nonblocking }) => {
+                                *nonblocking = value;
+                                status(inner.set_nonblocking(true))
+                            }
+                            _ => BAD_HANDLE,
+                        };
+                        if result != 0 {
+                            break;
+                        }
+                    }
+                }
+                result
+            }
+            111 | 118 => {
                 let value = match b {
                     0 => false,
                     1 => true,
@@ -348,12 +399,6 @@ impl NetState {
                 match (op, self.sockets.get_mut(&a)) {
                     (111, Some(Socket::Tcp(s))) => status(s.set_nodelay(value)),
                     (118, Some(Socket::Udp(s))) => status(s.set_broadcast(value)),
-                    (122, Some(Socket::Tcp(s))) => status(s.set_nonblocking(value)),
-                    (122, Some(Socket::Udp(s))) => status(s.set_nonblocking(value)),
-                    (122, Some(Socket::Listener { nonblocking, .. })) => {
-                        *nonblocking = value;
-                        0
-                    }
                     _ => BAD_HANDLE,
                 }
             }
@@ -459,12 +504,174 @@ impl NetState {
                 Some(Socket::Udp(s)) => s.broadcast().map(i64::from).unwrap_or_else(err),
                 _ => BAD_HANDLE,
             },
+            127 => {
+                if !self.can_insert() {
+                    return Ok(LIMIT);
+                }
+                let options = match self.options.get(&a) {
+                    Some(x) => Arc::clone(x),
+                    _ => return Ok(BAD_HANDLE),
+                };
+                let nonblocking = options.lock().unwrap().nonblocking;
+                let socket = match self.sockets.get(&a) {
+                    Some(Socket::Tcp(s)) => s.try_clone().and_then(|copy| {
+                        copy.set_nonblocking(nonblocking)?;
+                        copy.set_read_timeout(s.read_timeout()?)?;
+                        copy.set_write_timeout(s.write_timeout()?)?;
+                        Ok(Socket::Tcp(copy))
+                    }),
+                    Some(Socket::Udp(s)) => s.try_clone().and_then(|copy| {
+                        copy.set_nonblocking(nonblocking)?;
+                        copy.set_read_timeout(s.read_timeout()?)?;
+                        copy.set_write_timeout(s.write_timeout()?)?;
+                        Ok(Socket::Udp(copy))
+                    }),
+                    Some(Socket::Listener { inner, .. }) => inner.try_clone().and_then(|copy| {
+                        copy.set_nonblocking(true)?;
+                        Ok(Socket::Listener {
+                            inner: copy,
+                            nonblocking,
+                        })
+                    }),
+                    _ => return Ok(BAD_HANDLE),
+                };
+                let handle = self.insert(socket);
+                if handle > 0 {
+                    self.options.insert(handle, options);
+                }
+                handle
+            }
+            128 | 129 => {
+                let r = range(bank, b, c)?;
+                if self
+                    .options
+                    .get(&a)
+                    .is_some_and(|x| x.lock().unwrap().nonblocking)
+                {
+                    return Ok(INVALID);
+                }
+                let size = r.len() as i64;
+                match self.sockets.get_mut(&a) {
+                    Some(Socket::Tcp(s)) => {
+                        let result = if op == 128 {
+                            s.write_all(&bank[r])
+                        } else {
+                            s.read_exact(&mut bank[r])
+                        };
+                        result.map(|_| size).unwrap_or_else(err)
+                    }
+                    _ => BAD_HANDLE,
+                }
+            }
+            130 => {
+                let result = match self.sockets.get(&a) {
+                    Some(Socket::Tcp(s)) => s.take_error(),
+                    Some(Socket::Udp(s)) => s.take_error(),
+                    Some(Socket::Listener { inner, .. }) => inner.take_error(),
+                    _ => return Ok(BAD_HANDLE),
+                };
+                match result {
+                    Ok(None) => 0,
+                    Ok(Some(e)) | Err(e) => err(e),
+                }
+            }
+            131 | 132 => {
+                let group = match u32::try_from(b) {
+                    Ok(n) => Ipv4Addr::from(n),
+                    Err(_) => return Ok(INVALID),
+                };
+                let iface = match u32::try_from(c) {
+                    Ok(n) => Ipv4Addr::from(n),
+                    Err(_) => return Ok(INVALID),
+                };
+                if !group.is_multicast() || iface.is_multicast() {
+                    return Ok(INVALID);
+                }
+                match self.sockets.get(&a) {
+                    Some(Socket::Udp(s)) => status(if op == 131 {
+                        s.join_multicast_v4(&group, &iface)
+                    } else {
+                        s.leave_multicast_v4(&group, &iface)
+                    }),
+                    _ => BAD_HANDLE,
+                }
+            }
+            133 | 134 => {
+                let r = range(bank, b, c)?;
+                let group = match std::str::from_utf8(&bank[r])
+                    .ok()
+                    .and_then(|t| t.parse::<Ipv6Addr>().ok())
+                {
+                    Some(group) if group.is_multicast() => group,
+                    _ => return Ok(INVALID),
+                };
+                let iface = match u32::try_from(d) {
+                    Ok(n) => n,
+                    Err(_) => return Ok(INVALID),
+                };
+                match self.sockets.get(&a) {
+                    Some(Socket::Udp(s)) => status(if op == 133 {
+                        s.join_multicast_v6(&group, iface)
+                    } else {
+                        s.leave_multicast_v6(&group, iface)
+                    }),
+                    _ => BAD_HANDLE,
+                }
+            }
+            135 | 137 => {
+                let flag = match b {
+                    0 => false,
+                    1 => true,
+                    _ => return Ok(INVALID),
+                };
+                match self.sockets.get(&a) {
+                    Some(Socket::Udp(s)) => status(if op == 135 {
+                        s.set_multicast_loop_v4(flag)
+                    } else {
+                        s.set_multicast_loop_v6(flag)
+                    }),
+                    _ => BAD_HANDLE,
+                }
+            }
+            136 | 138 | 140 => match self.sockets.get(&a) {
+                Some(Socket::Udp(s)) => match op {
+                    136 => s.multicast_loop_v4().map(i64::from).unwrap_or_else(err),
+                    138 => s.multicast_loop_v6().map(i64::from).unwrap_or_else(err),
+                    _ => s.multicast_ttl_v4().map(i64::from).unwrap_or_else(err),
+                },
+                _ => BAD_HANDLE,
+            },
+            139 => {
+                let ttl = match u32::try_from(b) {
+                    Ok(n) if n <= 255 => n,
+                    _ => return Ok(INVALID),
+                };
+                match self.sockets.get(&a) {
+                    Some(Socket::Udp(s)) => status(s.set_multicast_ttl_v4(ttl)),
+                    _ => BAD_HANDLE,
+                }
+            }
+            141 | 142 => {
+                let result = match (op, self.sockets.get(&a)) {
+                    (141, Some(Socket::Tcp(s))) => s.read_timeout(),
+                    (142, Some(Socket::Tcp(s))) => s.write_timeout(),
+                    (141, Some(Socket::Udp(s))) => s.read_timeout(),
+                    (142, Some(Socket::Udp(s))) => s.write_timeout(),
+                    _ => return Ok(BAD_HANDLE),
+                };
+                match result {
+                    Ok(None) => 0,
+                    Ok(Some(d)) => d.as_millis().min(i64::MAX as u128) as i64,
+                    Err(e) => err(e),
+                }
+            }
             _ => return Err(format!("unknown native network operation {op}")),
         };
         // Linux reports EAGAIN when SO_RCVTIMEO/SO_SNDTIMEO expires, whereas
         // Windows reports WSAETIMEDOUT. Keep this ABI stable without hiding
         // would-block in nonblocking mode.
-        if let Some(options) = self.options.get_mut(&a) {
+        if let Some(options) = self.options.get(&a) {
+            let mut options = options.lock().unwrap();
             if value == 0 {
                 match op {
                     109 => options.read_timeout = b != 0,
@@ -475,8 +682,8 @@ impl NetState {
             }
             if value == WOULD_BLOCK && !options.nonblocking {
                 let timed = match op {
-                    103 | 115 | 117 | 120 | 121 => options.read_timeout,
-                    104 | 114 | 116 => options.write_timeout,
+                    103 | 115 | 117 | 120 | 121 | 129 => options.read_timeout,
+                    104 | 114 | 116 | 128 => options.write_timeout,
                     _ => false,
                 };
                 if timed {
@@ -664,5 +871,85 @@ mod tests {
         assert_eq!(h.op(117, udp, 600, 20, 200), INVALID);
         h.net.next = i64::MAX;
         assert_eq!(h.text(112, "127.0.0.1:0", 0), LIMIT);
+    }
+
+    #[test]
+    fn cloned_handles_share_os_socket_and_options() {
+        let mut h = Harness::new();
+        let listener = h.text(101, "127.0.0.1:0", 0);
+        let alias = h.op(127, listener, 0, 0, 0);
+        assert!(alias > listener);
+        assert_eq!(h.op(122, listener, 1, 0, 0), 0);
+        assert_eq!(h.op(102, alias, 1000, 0, 0), WOULD_BLOCK);
+        assert_eq!(h.op(122, alias, 0, 0, 0), 0);
+        assert_eq!(h.op(106, listener, 0, 0, 0), 0);
+        let addr = h.address(107, alias);
+        let client = h.text(100, &addr, 1000);
+        let server = h.op(102, alias, 1000, 0, 0);
+        let copy = h.op(127, client, 0, 0, 0);
+        assert!(copy > client && server > client);
+        assert_eq!(h.op(109, copy, 50, 0, 0), 0);
+        assert!(h.op(141, client, 0, 0, 0) > 0);
+        assert_eq!(h.op(103, client, 500, 4, 0), TIMEOUT);
+        assert_eq!(h.op(110, client, 1000, 0, 0), 0);
+        assert!(h.op(142, copy, 0, 0, 0) > 0);
+        assert_eq!(h.op(130, copy, 0, 0, 0), 0);
+        h.bank[500..504].copy_from_slice(&[0, 255, 128, 1]);
+        assert_eq!(h.op(128, copy, 500, 4, 0), 4);
+        assert_eq!(h.op(129, server, 600, 4, 0), 4);
+        assert_eq!(&h.bank[600..604], &[0, 255, 128, 1]);
+        assert_eq!(h.op(122, copy, 1, 0, 0), 0);
+        assert_eq!(h.op(128, client, 500, 4, 0), INVALID);
+        assert_eq!(h.op(122, client, 0, 0, 0), 0);
+        assert_eq!(h.op(106, client, 0, 0, 0), 0);
+        assert_eq!(h.op(128, copy, 500, 2, 0), 2);
+        assert_eq!(h.op(105, copy, 1, 0, 0), 0);
+        assert_eq!(h.op(129, server, 600, 4, 0), DISCONNECTED);
+
+        let udp = h.text(112, "127.0.0.1:0", 0);
+        let alias = h.op(127, udp, 0, 0, 0);
+        assert!(alias > udp);
+        assert_eq!(h.address(107, udp), h.address(107, alias));
+        assert_eq!(h.op(109, udp, 30, 0, 0), 0);
+        assert_eq!(h.op(115, alias, 500, 4, 0), TIMEOUT);
+        assert_eq!(h.op(106, udp, 0, 0, 0), 0);
+        assert_eq!(h.op(130, alias, 0, 0, 0), 0);
+    }
+
+    #[test]
+    fn multicast_options_and_local_membership() {
+        let mut h = Harness::new();
+        let udp = h.text(112, "0.0.0.0:0", 0);
+        assert!(udp > 0);
+        assert_eq!(h.op(135, udp, 1, 0, 0), 0);
+        assert_eq!(h.op(136, udp, 0, 0, 0), 1);
+        assert_eq!(h.op(139, udp, 7, 0, 0), 0);
+        assert_eq!(h.op(140, udp, 0, 0, 0), 7);
+        let group = i64::from(u32::from(Ipv4Addr::new(239, 255, 0, 1)));
+        let iface = i64::from(u32::from(Ipv4Addr::LOCALHOST));
+        let result = h.op(131, udp, group, iface, 0);
+        if result == 0 {
+            assert_eq!(h.op(132, udp, group, iface, 0), 0);
+        } else {
+            eprintln!("IPv4 loopback multicast membership unavailable: {result}");
+        }
+        assert_eq!(h.op(131, udp, iface, iface, 0), INVALID);
+        assert_eq!(h.op(139, udp, 256, 0, 0), INVALID);
+        let udp = h.text(112, "[::]:0", 0);
+        if udp > 0 {
+            assert_eq!(h.op(137, udp, 1, 0, 0), 0);
+            assert_eq!(h.op(138, udp, 0, 0, 0), 1);
+            let group = b"ff02::114";
+            h.bank[..group.len()].copy_from_slice(group);
+            let result = h.op(133, udp, 0, group.len() as i64, 1);
+            if result == 0 {
+                assert_eq!(h.op(134, udp, 0, group.len() as i64, 1), 0);
+            } else {
+                eprintln!("IPv6 loopback multicast membership unavailable: {result}");
+            }
+            assert_eq!(h.op(133, udp, 0, group.len() as i64, -1), INVALID);
+        } else {
+            eprintln!("IPv6 multicast socket unavailable: {udp}");
+        }
     }
 }

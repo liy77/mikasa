@@ -56,6 +56,22 @@ capacity is insufficient.
 | 124 | Get IP TTL | handle, 0, 0, 0 | TTL |
 | 125 | Get TCP_NODELAY | TCP handle, 0, 0, 0 | 0/1 |
 | 126 | Get UDP broadcast | UDP handle, 0, 0, 0 | 0/1 |
+| 127 | Clone socket | handle, 0, 0, 0 | new alias handle |
+| 128 | TCP write_all | TCP handle, data offset, len, 0 | len |
+| 129 | TCP read_exact | TCP handle, data offset, len, 0 | len |
+| 130 | Take pending socket error | handle, 0, 0, 0 | 0 (no pending error) or mapped negative error |
+| 131 | Join IPv4 multicast | UDP handle, group IPv4 u32, interface IPv4 u32, 0 | 0 |
+| 132 | Leave IPv4 multicast | UDP handle, group IPv4 u32, interface IPv4 u32, 0 | 0 |
+| 133 | Join IPv6 multicast | UDP handle, group UTF-8 offset, len, interface index u32 | 0 |
+| 134 | Leave IPv6 multicast | UDP handle, group UTF-8 offset, len, interface index u32 | 0 |
+| 135 | Set IPv4 multicast loop | UDP handle, 0/1, 0, 0 | 0 |
+| 136 | Get IPv4 multicast loop | UDP handle, 0, 0, 0 | 0/1 |
+| 137 | Set IPv6 multicast loop | UDP handle, 0/1, 0, 0 | 0 |
+| 138 | Get IPv6 multicast loop | UDP handle, 0, 0, 0 | 0/1 |
+| 139 | Set IPv4 multicast TTL | UDP handle, 0..255, 0, 0 | 0 |
+| 140 | Get IPv4 multicast TTL | UDP handle, 0, 0, 0 | TTL |
+| 141 | Get read timeout | TCP/UDP handle,0,0,0 | milliseconds, 0 for infinite |
+| 142 | Get write timeout | TCP/UDP handle,0,0,0 | milliseconds, 0 for infinite |
 
 UDP send_to/recv_from descriptor: exactly sixteen bytes in the bank, holding
 two little-endian i64 fields: address buffer offset and length/capacity.
@@ -63,6 +79,28 @@ For send_to, the second field is the input text length. For recv_from, the
 second field is address output capacity and is replaced with the actual
 address byte count on success. Descriptor, address and data ranges must not
 overlap. The caller must reset capacity before the next recv_from.
+
+Op 127 duplicates a real OS socket. Aliases have independent lifetimes and
+share the underlying endpoint and socket state, including timeout and
+nonblocking settings. Closing one does not close the others. A shutdown
+affects the connection, not just the alias.
+
+Ops 128/129 use the standard blocking write_all/read_exact loops and return
+the requested length on success. They reject nonblocking mode. Timeouts are
+per underlying OS I/O operation, not an aggregate deadline; a progressing
+peer may keep an operation active for longer than the configured timeout.
+On negative return, partial data may already have been sent or read into
+the destination buffer; the count is unspecified, so do not blindly retry
+the same range. Early EOF for read_exact returns -9. Prefer the partial
+read/write calls for precise progress reporting.
+
+IPv4 multicast group/interface numbers use the natural big-endian numeric
+IPv4 address (e.g. 127.0.0.1 = 2130706433); interface 0 lets the OS select.
+IPv6 group is an unbracketed IPv6 literal and the separate interface index
+is an OS interface index (0 selects the default). The group must be a
+multicast address. Bind and connected peer use the existing UDP operations;
+multicast routing, delivery, membership and option availability depend on
+the OS/network interface. No packet transmission is required to join/leave.
 
 A TCP stream read/write can transfer fewer bytes than requested: callers must
 loop to implement read_exact/write_all. UDP is message-oriented. A 65,535-byte
@@ -96,7 +134,7 @@ family support.
 | -10 | OS permission denied |
 | -11 | Handle table limit or ID exhaustion |
 
-No TLS, custom DNS server, asynchronous event loop, QUIC, MQTT, multicasting,
+No TLS, custom DNS server, asynchronous event loop, QUIC, MQTT,
 raw socket protocol, Unix-domain sockets, arbitrary native descriptors, or
 caller-defined OS socket options are implemented by this TCP/UDP module.
 MQTT and QUIC require separate protocol services. Network security and
@@ -105,4 +143,4 @@ permissions are properties of the calling backend, not this byte-bank API.
 The runtime unit tests use only localhost: IPv4 and IPv6 (where available),
 multiple simultaneous handles, bind/listen/accept, connected and unconnected
 UDP, DNS localhost, binary data, truncation, shutdown, errors and both timeout
-and nonblocking behavior. They do not contact external services.
+and nonblocking behavior, cloned aliases and multicast membership on local interfaces. They do not contact external services.
