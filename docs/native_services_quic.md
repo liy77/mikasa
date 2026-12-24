@@ -95,3 +95,19 @@ CA, rejected wrong hostname and ALPN mismatch. No external network is
 required. These tests do not establish HTTP/3, mutual TLS, WebTransport,
 DNS resolution, discovery, or interoperability with every external QUIC
 implementation.
+
+
+## Opt-in Mikasa backend interoperability fixture
+
+Run the ignored Rust test `mikasa_quic_echo_peer` in a separate process with
+`MIKASA_QUIC_ADDRESS_FILE` set to a fresh absolute output file. It binds
+127.0.0.1 with an ephemeral port and writes the resulting numeric address
+(no newline), then waits up to 60 seconds for the client.
+Use ALPN `mika-quic/1`, TLS name `localhost`, and a trusted-root blob
+consisting of a four-byte little-endian length and the bytes in
+`crates/astra-vm/tests/fixtures/quic/ca.der` (not the leaf certificate).
+The client opens a bidirectional stream, sends bytes
+`[0,255,1,0,128,32,9,10,13,0,42]`, calls finish, reads identical bytes
+until EOF, releases the stream, then closes the connection. The peer
+asserts received bytes and waits for client close before closing itself.
+Start a fresh test process for each backend. No other listener is involved.

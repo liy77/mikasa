@@ -219,3 +219,30 @@ fn invalid_handles_ranges_and_timeout_are_checked() {
     assert!(other > ep);
     assert!(h.call(402, [ep, 0, 64, 0]).is_err());
 }
+
+/// Launch this ignored test in its own process while a Mikasa client uses the
+/// published ephemeral address. The client must open one bidi stream, send
+/// PAYLOAD, FIN, read echoed PAYLOAD until EOF, then close its connection.
+/// No listener is created unless this test is explicitly selected.
+#[test]
+#[ignore = "opt-in external Mikasa backend loopback fixture"]
+fn mikasa_quic_echo_peer() {
+    let address_file = std::env::var_os("MIKASA_QUIC_ADDRESS_FILE")
+        .expect("set MIKASA_QUIC_ADDRESS_FILE to a fresh path");
+    let mut h = Harness::new();
+    let ep = h.server();
+    let addr = h.address(ep);
+    std::fs::write(address_file, addr).unwrap();
+    let conn = h.ok(404, [ep, 60_000, 0, 0]);
+    let bi = h.ok(411, [conn, TIMEOUT, 0, 0]);
+    let bytes = h.read(bi);
+    assert_eq!(bytes, PAYLOAD);
+    h.write(bi, &bytes);
+    h.ok(419, [bi, 0, 0, 0]);
+    // Wait for the client to close, so FIN and echo are not discarded
+    // by prematurely closing the server connection.
+    let result = h.call(411, [conn, 60_000, 0, 0]);
+    let err = result.expect_err("client opened unexpected second stream");
+    assert!(!err.contains("timeout"), "client did not close: {err}");
+    h.ok(406, [ep, 0, 0, 0]);
+}
