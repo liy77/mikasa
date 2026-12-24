@@ -11,10 +11,9 @@ impl Drop for Scratch {
 
 #[test]
 fn mikasa_vm_and_native_services_share_the_program() {
-    let dir = Scratch(std::env::temp_dir().join(format!(
-        "mikasa-shared-service-cli-{}",
-        std::process::id()
-    )));
+    let dir = Scratch(
+        std::env::temp_dir().join(format!("mikasa-shared-service-cli-{}", std::process::id())),
+    );
     fs::create_dir(&dir.0).unwrap();
     fs::write(
         dir.0.join("main.mika"),
@@ -38,7 +37,9 @@ func main() {
             .unwrap();
         assert!(output.status.success(), "{mode}: {output:?}");
         assert_eq!(
-            String::from_utf8(output.stdout).unwrap().replace("\r\n", "\n"),
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .replace("\r\n", "\n"),
             "64\n98\n",
             "{mode}"
         );
