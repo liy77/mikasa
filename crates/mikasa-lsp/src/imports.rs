@@ -208,7 +208,9 @@ fn resolve_inner(
             return Resolution::Stdlib;
         }
         "cstd" | "mika" => return Resolution::Cstd,
-        mikasa_syntax::portable_data::NAME => return Resolution::Stdlib,
+        mikasa_syntax::portable_data::NAME
+        | mikasa_syntax::portable_math::CMP
+        | mikasa_syntax::portable_math::NUM => return Resolution::Stdlib,
         "fs" | "net" | "ws" | "http" | "time" | "url" | "json" | "crypto" | "reflect" | "fd"
         | "du" | "grep" | "awk" | "jq" | "csv_text" | "text_data" | "zlib_bytes" | "pqc"
         | "atomic" | "sync" => return Resolution::Stdlib,

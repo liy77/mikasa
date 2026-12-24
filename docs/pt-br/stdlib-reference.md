@@ -29,6 +29,12 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 
 ## Índice de módulos
 
+- [dbg](#dbg)
+- [atomic](#atomic)
+- [sync](#sync)
+- [cmp](#cmp)
+- [num](#num)
+- [derives](#derives)
 - [mika](#mika)
 - [fs](#fs)
 - [time](#time)
@@ -58,6 +64,60 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 - [std/portable_csv_table.mika](#stdportable_csv_tablemika)
 - [std/portable_json.mika](#stdportable_jsonmika)
 - [std/portable_json_document.mika](#stdportable_json_documentmika)
+
+## dbg
+
+Diagnostico em stderr que devolve o valor: `dbg(valor)` ou `dbg!(valor)`. Rust e VM Astra (inclusive bytecode comum); AOT direto e JIT rejeitam a chamada. Exige io para capacidades verificadas.
+
+[Guia de depuracao](https://github.com/liy77/mikasa/blob/main/docs/debugging-library.md)
+
+## atomic
+
+Operacoes atomicas reais somente no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. Astra rejeita o modulo.
+
+[Declaracoes atomicas (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
+
+## sync
+
+Sincronizacao real somente no backend Rust: `Arc`, `Weak`, `Mutex`, `RwLock`, `Barrier`, `Condvar`, `Once`, `OnceLock`, canais, threads e `spawn_with`. Rust verifica Send/Sync; Astra nao simula locks ou concorrencia.
+
+[Guia de concorrencia](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declaracoes (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
+
+## cmp
+
+Comparacao portavel entre inteiros de 64 bits com sinal.
+
+- [`func int min(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L3)
+- [`func int max(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L8)
+- [`func int compare(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L14)
+- [`func Result<int,int> clamp(value: int, lower: int, upper: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L21)
+
+
+## num
+
+Aritmetica inteira portavel checada e saturada. Err(1) indica overflow, Err(2) divisor zero e Err(3) expoente invalido.
+
+- [`func Result<int,int> checked_add(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L4)
+- [`func Result<int,int> checked_sub(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L10)
+- [`func Result<int,int> checked_mul(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L29)
+- [`func Result<int,int> checked_div(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L34)
+- [`func Result<int,int> checked_rem(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L40)
+- [`func Result<int,int> checked_neg(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L46)
+- [`func Result<int,int> checked_abs(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L51)
+- [`func Result<int,int> checked_pow(base: int, exponent: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L56)
+- [`func int saturating_add(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L75)
+- [`func int saturating_sub(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L81)
+- [`func int saturating_mul(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L87)
+- [`func int saturating_neg(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L95)
+- [`func int saturating_abs(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L100)
+
+[Guia numerico](https://github.com/liy77/mikasa/blob/main/docs/stdlib-numeric.md)
+
+## derives
+
+Atributo explicito `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` nas declaracoes suportadas. Rust verifica os limites reais dos traits; Astra rejeita derives Rust explicitos.
+
+[Guia de derives](https://github.com/liy77/mikasa/blob/main/docs/derives.md)
 
 ## mika
 

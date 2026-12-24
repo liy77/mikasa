@@ -29,6 +29,12 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 
 ## Module index
 
+- [dbg](#dbg)
+- [atomic](#atomic)
+- [sync](#sync)
+- [cmp](#cmp)
+- [num](#num)
+- [derives](#derives)
 - [mika](#mika)
 - [fs](#fs)
 - [time](#time)
@@ -58,6 +64,60 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 - [std/portable_csv_table.mika](#stdportable_csv_tablemika)
 - [std/portable_json.mika](#stdportable_jsonmika)
 - [std/portable_json_document.mika](#stdportable_json_documentmika)
+
+## dbg
+
+Value-preserving diagnostic to stderr: `dbg(value)` or `dbg!(value)`. Rust and Astra VM (including ordinary bytecode); direct native and JIT reject it. Requires io for checked capabilities.
+
+[Debug diagnostics guide](https://github.com/liy77/mikasa/blob/main/docs/debugging-library.md)
+
+## atomic
+
+Rust-backend-only real hardware atomics: `AtomicInt`, `AtomicUInt`, `AtomicBool`, integer width variants, `Ordering`, `fence`, and `compiler_fence`. Use the Rust memory-ordering contract. Astra rejects this module.
+
+[Atomic declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
+
+## sync
+
+Rust-backend-only synchronization: `Arc`, `Weak`, `Mutex`, `RwLock`, `Barrier`, `Condvar`, `Once`, `OnceLock`, channels, threads, and `spawn_with`. Rust checks Send/Sync; Astra does not simulate locks or concurrency.
+
+[Concurrency guide](https://github.com/liy77/mikasa/blob/main/docs/concurrency.md) · [Declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/sync.rs)
+
+## cmp
+
+Portable comparison of signed 64-bit integers.
+
+- [`func int min(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L3)
+- [`func int max(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L8)
+- [`func int compare(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L14)
+- [`func Result<int,int> clamp(value: int, lower: int, upper: int)`](https://github.com/liy77/mikasa/blob/main/std/cmp.mika#L21)
+
+
+## num
+
+Portable checked and saturating integer arithmetic. Err(1) is signed overflow, Err(2) zero divisor, Err(3) invalid exponent.
+
+- [`func Result<int,int> checked_add(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L4)
+- [`func Result<int,int> checked_sub(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L10)
+- [`func Result<int,int> checked_mul(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L29)
+- [`func Result<int,int> checked_div(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L34)
+- [`func Result<int,int> checked_rem(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L40)
+- [`func Result<int,int> checked_neg(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L46)
+- [`func Result<int,int> checked_abs(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L51)
+- [`func Result<int,int> checked_pow(base: int, exponent: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L56)
+- [`func int saturating_add(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L75)
+- [`func int saturating_sub(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L81)
+- [`func int saturating_mul(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L87)
+- [`func int saturating_neg(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L95)
+- [`func int saturating_abs(value: int)`](https://github.com/liy77/mikasa/blob/main/std/num.mika#L100)
+
+[Numeric library guide](https://github.com/liy77/mikasa/blob/main/docs/stdlib-numeric.md)
+
+## derives
+
+Explicit `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` on supported declarations. Rust checks the real trait bounds; Astra rejects explicit Rust derives.
+
+[Derives guide](https://github.com/liy77/mikasa/blob/main/docs/derives.md)
 
 ## mika
 
