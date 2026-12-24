@@ -215,7 +215,7 @@ fn native_derives_reject_unsupported_bounds_or_declarations_even_unused() {
         "#[derive(PartialEq)] struct S { value: int }\nimpl S { func bool eq(&self, other: S) { return true } }",
     ].iter().enumerate() {
         let path = dir.source(&format!("invalid-{index}.mika"), &format!("{declaration}\nfunc main() {{ println(42) }}"));
-        let output = astra(&["check","--native"], &path);
+        let output = astra(&["check","--native","--target","linux-x86_64"], &path);
         assert!(!output.status.success(), "{declaration}: {output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("native derive @" ), "{declaration}: {output:?}");
     }
