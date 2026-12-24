@@ -8,6 +8,7 @@ use mikasa_syntax::{
     program::{Item, Param, Program},
 };
 use std::collections::{HashMap, HashSet};
+mod reflect;
 
 #[derive(Clone)]
 enum Def {
@@ -37,7 +38,7 @@ fn flatten<'a>(
         Def::Record(fields) => {
             for (_, ty) in fields {
                 match ty {
-                    Type::Int | Type::Bool | Type::Str => lanes.push(ty.clone()),
+                    Type::Int | Type::Bool | Type::Str | Type::Float => lanes.push(ty.clone()),
                     Type::Named(n, args)
                         if args.is_empty() && matches!(defs.get(n), Some(Def::Record(_))) =>
                     {
@@ -46,7 +47,7 @@ fn flatten<'a>(
                     _ => {
                         return Err(error(
                             span,
-                            "checked record fields must be int, bool, str or a checked record",
+                            "checked record fields must be int, bool, str, f64 or a checked record",
                         ))
                     }
                 }
@@ -248,10 +249,13 @@ struct Pass<'a> {
     // None denotes an ordinary scalar; bindings never escape their block.
     env: HashMap<String, Option<(String, Vec<String>)>>,
     mutable: HashSet<String>,
+    reflect_enabled: bool,
+    snapshots: HashMap<String, reflect::Snapshot>,
     next: usize,
     result: Option<String>,
 }
 pub(super) fn lower(p: &mut Program) -> Check<bool> {
+    let reflect_enabled = reflect::imports(p)?;
     let mut defs = HashMap::new();
     let mut declarations = Vec::new();
     for item in &p.items {
@@ -319,12 +323,21 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
         }
     }
     if defs.is_empty() {
+        if reflect_enabled {
+            return Err("checked reflection currently requires a concrete record".into());
+        }
         return Ok(false);
     }
     let mut layouts = HashMap::new();
     for (name, span) in &declarations {
         let mut lanes = vec![];
         flatten(name, &defs, &mut vec![], &mut lanes, *span)?;
+        if matches!(defs.get(name), Some(Def::Sum(_))) && lanes.contains(&Type::Float) {
+            return Err(error(
+                *span,
+                "floating record fields cannot enter a checked packed enum",
+            ));
+        }
         layouts.insert(name.clone(), lanes);
     }
     let mut signatures = HashMap::new();
@@ -372,6 +385,9 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     ));
                 }
                 if let Some(result) = &returns {
+                    if layouts[result].contains(&Type::Float) {
+                        return Err(error(body.span, "packed record returns with f64 fields are not supported; keep the record local or pass it by value"));
+                    }
                     *return_type = Some(Type::Vec(Box::new(Type::Int)));
                     let _ = result;
                 }
@@ -382,6 +398,8 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     debug_locations: &debug_locations,
                     env: HashMap::new(),
                     mutable: HashSet::new(),
+                    reflect_enabled,
+                    snapshots: HashMap::new(),
                     next: 0,
                     result: returns.clone(),
                 };
@@ -880,7 +898,17 @@ impl Pass<'_> {
     fn block(&mut self, b: &mut Block) -> Check<()> {
         let saved = self.env.clone();
         let saved_mutable = self.mutable.clone();
+        let saved_snapshots = self.snapshots.clone();
         for mut st in std::mem::take(&mut b.stmts) {
+            if self.snapshot(&st, &mut b.stmts)? {
+                continue;
+            }
+            if matches!(&st, Stmt::Let { name, .. } if self.snapshots.contains_key(name)) {
+                return Err(error(
+                    st.span(),
+                    "cannot shadow a checked reflection snapshot",
+                ));
+            }
             match &mut st {
                 Stmt::Let {
                     value: Some(value), ..
@@ -1101,6 +1129,7 @@ impl Pass<'_> {
         }
         self.env = saved;
         self.mutable = saved_mutable;
+        self.snapshots = saved_snapshots;
         Ok(())
     }
     fn stmt(&mut self, s: &mut Stmt) -> Check<()> {
@@ -1307,6 +1336,9 @@ impl Pass<'_> {
         Ok(())
     }
     fn expr(&mut self, e: &mut Expr) -> Check<()> {
+        if self.reflect_expr(e)? {
+            return Ok(());
+        }
         self.derive_call(e, false)?;
         self.derive_comparison(e)?;
         let s = e.span;

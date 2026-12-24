@@ -95,6 +95,38 @@ impl Reflected {
     func bool is_empty(&self) {
         return self.fields.is_empty()
     }
+    // Shared scalar inspection methods: alphabetical field enumeration and
+    // a typed fallback for absent or differently typed fields.
+    func String field_name(&self, index: i64) {
+        if index < 0 { return "".to_string() }
+        mut names = self.keys()
+        names.sort()
+        return names.get(index as usize).cloned().unwrap_or_default()
+    }
+    func String field_type(&self, name: &str) {
+        return match self.get(name) {
+            Some(Value::Int(_)) => "int".to_string(),
+            Some(Value::Bool(_)) => "bool".to_string(),
+            Some(Value::Str(_)) => "str".to_string(),
+            Some(Value::Float(_)) => "float".to_string(),
+            Some(Value::Object(r)) => r.type_name(),
+            Some(Value::List(_)) => "vec".to_string(),
+            Some(Value::Null) => "unit".to_string(),
+            None => "".to_string(),
+        }
+    }
+    func i64 get_int(&self, name: &str, fallback: i64) {
+        return match self.get(name) { Some(Value::Int(v)) => v, _ => fallback, }
+    }
+    func bool get_bool(&self, name: &str, fallback: bool) {
+        return match self.get(name) { Some(Value::Bool(v)) => v, _ => fallback, }
+    }
+    func String get_str(&self, name: &str, fallback: &str) {
+        return match self.get(name) { Some(Value::Str(v)) => v, _ => fallback.to_string(), }
+    }
+    func f64 get_float(&self, name: &str, fallback: f64) {
+        return match self.get(name) { Some(Value::Float(v)) => v, _ => fallback, }
+    }
     // Human-readable rendering: `TypeName(a: 1, b: "x")`.
     func String show(&self) {
         body = self.fields.iter().map(|(k, v)| format!("{}: {}", k, v.show())).collect::<Vec<String>>().join(", ")

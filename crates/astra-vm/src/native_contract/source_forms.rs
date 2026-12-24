@@ -484,18 +484,12 @@ struct MethodTable {
 #[derive(Clone, Copy)]
 struct MethodInfo {
     constructor: bool,
-    writeback: bool,
 }
 
 impl MethodTable {
-    fn insert(&mut self, owner: &str, method: &str, constructor: bool, writeback: bool) {
-        self.methods.insert(
-            (owner.into(), method.into()),
-            MethodInfo {
-                constructor,
-                writeback,
-            },
-        );
+    fn insert(&mut self, owner: &str, method: &str, constructor: bool, _writeback: bool) {
+        self.methods
+            .insert((owner.into(), method.into()), MethodInfo { constructor });
     }
 }
 
@@ -590,70 +584,191 @@ fn struct_names(program: &Program) -> HashSet<String> {
         .collect()
 }
 
+#[derive(Clone)]
+struct MethodContext<'a> {
+    returns: &'a HashMap<String, Type>,
+    fields: &'a HashMap<(String, String), Type>,
+    locals: HashMap<String, Type>,
+}
+
+fn nominal_name(ty: &Type) -> Option<String> {
+    let Type::Named(name, args) = ty else {
+        return None;
+    };
+    if !args.is_empty() {
+        return None;
+    }
+    let n = name.strip_prefix('&').unwrap_or(name).trim_start();
+    Some(n.strip_prefix("mut ").unwrap_or(n).trim().to_owned())
+}
+impl MethodContext<'_> {
+    fn owner(&self, e: &Expr) -> Option<String> {
+        nominal_name(&self.ty(e)?)
+    }
+    fn binding(&mut self, name: &str, declared: Option<&Type>, value: Option<&Expr>) {
+        if let Some(t) = declared
+            .filter(|t| **t != Type::Unknown)
+            .cloned()
+            .or_else(|| value.and_then(|v| self.ty(v)))
+        {
+            self.locals.insert(name.to_owned(), t);
+        } else {
+            self.locals.remove(name);
+        }
+    }
+    fn ty(&self, e: &Expr) -> Option<Type> {
+        match &e.kind {
+            E::Ident(n) => self.locals.get(n).cloned(),
+            E::StructLit { name, .. } => Some(Type::Named(name.clone(), vec![])),
+            E::Member {
+                base,
+                field,
+                optional: false,
+            } => self
+                .fields
+                .get(&(self.owner(base)?, field.clone()))
+                .cloned(),
+            E::Literal(Literal::Int(_)) => Some(Type::Int),
+            E::Literal(Literal::Bool(_)) => Some(Type::Bool),
+            E::Literal(Literal::Str(_)) => Some(Type::Str),
+            E::Literal(Literal::Float(_)) => Some(Type::Float),
+            E::Cast { ty, .. } => Some(ty.clone()),
+            E::Unary { expr, .. } => self.ty(expr),
+            E::Array(items) => Some(Type::Vec(Box::new(
+                items
+                    .first()
+                    .and_then(|item| self.ty(item))
+                    .unwrap_or(Type::Unknown),
+            ))),
+            E::Index { base, .. } => match self.ty(base)? {
+                Type::Vec(item) => Some(*item),
+                _ => None,
+            },
+            E::Call { callee, .. } => match &callee.kind {
+                E::Ident(n) => self.returns.get(n).cloned(),
+                E::Path { segments } if segments.as_slice() == ["Vec", "new"] => {
+                    Some(Type::Vec(Box::new(Type::Unknown)))
+                }
+                E::Path { segments } if segments.len() == 2 => self
+                    .returns
+                    .get(&format!("{}_{}", segments[0], segments[1]))
+                    .cloned(),
+                E::Member {
+                    base,
+                    field,
+                    optional: false,
+                } => {
+                    if let Some(owner) = self.owner(base) {
+                        self.returns.get(&format!("{owner}_{field}")).cloned()
+                    } else if matches!(field.as_str(), "len" | "byte_len" | "length") {
+                        Some(Type::Int)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            },
+            E::Ternary { then, els, .. } => {
+                self.ty(then).filter(|t| self.ty(els).as_ref() == Some(t))
+            }
+            E::If {
+                then,
+                els: Some(els),
+                ..
+            } => self.ty(then).filter(|t| self.ty(els).as_ref() == Some(t)),
+            E::Block(block) => {
+                let mut inner = self.clone();
+                for s in &block.stmts {
+                    if let Stmt::Let {
+                        name, ty, value, ..
+                    } = s
+                    {
+                        inner.binding(name, ty.as_ref(), value.as_ref());
+                    }
+                }
+                block.tail.as_ref().and_then(|e| inner.ty(e))
+            }
+            _ => None,
+        }
+    }
+}
+
 fn rewrite_method_calls(program: &mut Program, methods: &MethodTable) -> Check<()> {
-    for item in &mut program.items {
+    let mut returns = HashMap::new();
+    let mut fields = HashMap::new();
+    for item in &program.items {
         match item {
-            Item::Function { body, .. } => rewrite_method_block(body, methods)?,
-            Item::Stmt(stmt) => rewrite_method_stmt(stmt, methods)?,
+            Item::Function {
+                name,
+                return_type: Some(ty),
+                ..
+            } => {
+                returns.insert(name.clone(), ty.clone());
+            }
+            Item::Struct {
+                name, fields: fs, ..
+            } => {
+                for f in fs {
+                    if let Some(ty) = &f.ty {
+                        fields.insert((name.clone(), f.name.clone()), ty.clone());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for item in &mut program.items {
+        let mut ctx = MethodContext {
+            returns: &returns,
+            fields: &fields,
+            locals: HashMap::new(),
+        };
+        match item {
+            Item::Function { params, body, .. } => {
+                for p in params {
+                    ctx.binding(&p.name, p.ty.as_ref(), None);
+                }
+                rewrite_method_block(body, methods, &mut ctx)?;
+            }
+            Item::Stmt(stmt) => rewrite_method_stmt(stmt, methods, &mut ctx)?,
             _ => {}
         }
     }
     Ok(())
 }
 
-fn rewrite_method_block(block: &mut Block, methods: &MethodTable) -> Check<()> {
+fn rewrite_method_block(
+    block: &mut Block,
+    methods: &MethodTable,
+    ctx: &mut MethodContext<'_>,
+) -> Check<()> {
+    let saved = ctx.locals.clone();
     let mut stmts = Vec::new();
     for mut stmt in std::mem::take(&mut block.stmts) {
-        rewrite_method_stmt(&mut stmt, methods)?;
-        if let Some(extra) = take_writeback_stmt(&mut stmt, methods) {
-            stmts.push(extra);
-        } else {
-            stmts.push(stmt);
+        rewrite_method_stmt(&mut stmt, methods, ctx)?;
+        if let Stmt::Let {
+            name, ty, value, ..
+        } = &stmt
+        {
+            ctx.binding(name, ty.as_ref(), value.as_ref());
         }
+        // Writeback lowering later resolves actual generated functions. Never
+        // synthesize an assignment from a coincidentally named foreign method.
+        stmts.push(stmt);
     }
     block.stmts = stmts;
     if let Some(tail) = &mut block.tail {
-        rewrite_method_expr(tail, methods)?;
+        rewrite_method_expr(tail, methods, ctx)?;
     }
+    ctx.locals = saved;
     Ok(())
 }
 
-fn take_writeback_stmt(stmt: &mut Stmt, methods: &MethodTable) -> Option<Stmt> {
-    let Stmt::Expr(expr) = stmt else {
-        return None;
-    };
-    writeback_assignment(expr, methods)
-}
-
-fn writeback_assignment(expr: &Expr, methods: &MethodTable) -> Option<Stmt> {
-    let E::Call { callee, args, .. } = &expr.kind else {
-        return None;
-    };
-    let E::Member { base, field, .. } = &callee.kind else {
-        return None;
-    };
-    let E::Ident(owner) = &base.kind else {
-        return None;
-    };
-    if !methods
-        .methods
-        .iter()
-        .any(|((_, method), info)| method == field && info.writeback)
-    {
-        return None;
-    }
-    let _ = args;
-    Some(Stmt::Expr(Expr::new(
-        E::Assign {
-            target: Box::new(ident(owner, expr.span)),
-            op: AssignOp::Plain,
-            value: Box::new(expr.clone()),
-        },
-        expr.span,
-    )))
-}
-
-fn rewrite_method_stmt(stmt: &mut Stmt, methods: &MethodTable) -> Check<()> {
+fn rewrite_method_stmt(
+    stmt: &mut Stmt,
+    methods: &MethodTable,
+    ctx: &mut MethodContext<'_>,
+) -> Check<()> {
     match stmt {
         Stmt::Let {
             value: Some(value), ..
@@ -661,42 +776,60 @@ fn rewrite_method_stmt(stmt: &mut Stmt, methods: &MethodTable) -> Check<()> {
         | Stmt::Expr(value)
         | Stmt::Return {
             value: Some(value), ..
-        } => rewrite_method_expr(value, methods)?,
+        } => rewrite_method_expr(value, methods, ctx)?,
         Stmt::If {
             cond, then, els, ..
         } => {
-            rewrite_method_expr(cond, methods)?;
-            rewrite_method_block(then, methods)?;
+            rewrite_method_expr(cond, methods, ctx)?;
+            rewrite_method_block(then, methods, ctx)?;
             if let Some(els) = els {
-                rewrite_method_stmt(els, methods)?;
+                rewrite_method_stmt(els, methods, ctx)?;
             }
         }
         Stmt::While { cond, body, .. } => {
-            rewrite_method_expr(cond, methods)?;
-            rewrite_method_block(body, methods)?;
+            rewrite_method_expr(cond, methods, ctx)?;
+            rewrite_method_block(body, methods, ctx)?;
         }
         Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
-            rewrite_method_block(body, methods)?;
+            rewrite_method_block(body, methods, ctx)?;
         }
-        Stmt::For { iter, body, .. } => {
-            rewrite_method_expr(iter, methods)?;
-            rewrite_method_block(body, methods)?;
+        Stmt::For {
+            pattern,
+            iter,
+            body,
+            ..
+        } => {
+            rewrite_method_expr(iter, methods, ctx)?;
+            let old = ctx.locals.clone();
+            if let Pattern::Ident(name) = pattern {
+                let ty = match ctx.ty(iter) {
+                    Some(Type::Vec(item)) => Some(*item),
+                    _ => Some(Type::Int),
+                };
+                ctx.binding(name, ty.as_ref(), None);
+            }
+            rewrite_method_block(body, methods, ctx)?;
+            ctx.locals = old;
         }
         Stmt::Guard { cond, els, .. } => {
-            rewrite_method_expr(cond, methods)?;
-            rewrite_method_block(els, methods)?;
+            rewrite_method_expr(cond, methods, ctx)?;
+            rewrite_method_block(els, methods, ctx)?;
         }
         _ => {}
     }
     Ok(())
 }
 
-fn rewrite_method_expr(expr: &mut Expr, methods: &MethodTable) -> Check<()> {
+fn rewrite_method_expr(
+    expr: &mut Expr,
+    methods: &MethodTable,
+    ctx: &mut MethodContext<'_>,
+) -> Check<()> {
     match &mut expr.kind {
         E::Call { callee, args, .. } => {
-            rewrite_method_expr(callee, methods)?;
+            rewrite_method_expr(callee, methods, ctx)?;
             for arg in args.iter_mut() {
-                rewrite_method_expr(arg, methods)?;
+                rewrite_method_expr(arg, methods, ctx)?;
             }
             if let E::Path { segments } = &callee.kind {
                 if segments.len() == 2 {
@@ -706,39 +839,32 @@ fn rewrite_method_expr(expr: &mut Expr, methods: &MethodTable) -> Check<()> {
                         callee.kind = E::Ident(format!("{}_{}", segments[0], segments[1]));
                     }
                 }
-            } else if let E::Member { field, .. } = &callee.kind {
-                let field = field.clone();
-                let owners: Vec<_> = methods
-                    .methods
-                    .keys()
-                    .filter(|(_, method)| method == &field)
-                    .map(|(owner, _)| owner.clone())
-                    .collect();
-                if !owners.is_empty() {
-                    if owners.len() != 1 {
-                        return Err(error(
-                            expr.span,
-                            format!("method `{field}` is ambiguous across types"),
-                        ));
+            } else if let E::Member {
+                base,
+                field,
+                optional: false,
+            } = &callee.kind
+            {
+                if let Some(owner) = ctx.owner(base) {
+                    if methods
+                        .methods
+                        .contains_key(&(owner.clone(), field.clone()))
+                    {
+                        let receiver = (**base).clone();
+                        let mut next_args = std::mem::take(args);
+                        next_args.insert(0, receiver);
+                        expr.kind = E::Call {
+                            callee: Box::new(ident(&format!("{owner}_{field}"), expr.span)),
+                            args: next_args,
+                            turbofish: None,
+                        };
                     }
-                    let receiver = if let E::Member { base, .. } = &callee.kind {
-                        (**base).clone()
-                    } else {
-                        return Ok(());
-                    };
-                    let mut next_args = std::mem::take(args);
-                    next_args.insert(0, receiver);
-                    expr.kind = E::Call {
-                        callee: Box::new(ident(&format!("{}_{}", owners[0], field), expr.span)),
-                        args: next_args,
-                        turbofish: None,
-                    };
                 }
             }
         }
-        E::Member { base, .. } => rewrite_method_expr(base, methods)?,
+        E::Member { base, .. } => rewrite_method_expr(base, methods, ctx)?,
         E::Unary { expr, .. } | E::Cast { expr, .. } | E::Try { expr } => {
-            rewrite_method_expr(expr, methods)?;
+            rewrite_method_expr(expr, methods, ctx)?;
         }
         E::Binary { lhs, rhs, .. }
         | E::Range {
@@ -746,58 +872,58 @@ fn rewrite_method_expr(expr: &mut Expr, methods: &MethodTable) -> Check<()> {
             end: rhs,
             ..
         } => {
-            rewrite_method_expr(lhs, methods)?;
-            rewrite_method_expr(rhs, methods)?;
+            rewrite_method_expr(lhs, methods, ctx)?;
+            rewrite_method_expr(rhs, methods, ctx)?;
         }
         E::Assign { target, value, .. } => {
-            rewrite_method_expr(target, methods)?;
-            rewrite_method_expr(value, methods)?;
+            rewrite_method_expr(target, methods, ctx)?;
+            rewrite_method_expr(value, methods, ctx)?;
         }
         E::Ternary { cond, then, els } => {
-            rewrite_method_expr(cond, methods)?;
-            rewrite_method_expr(then, methods)?;
-            rewrite_method_expr(els, methods)?;
+            rewrite_method_expr(cond, methods, ctx)?;
+            rewrite_method_expr(then, methods, ctx)?;
+            rewrite_method_expr(els, methods, ctx)?;
         }
         E::If { cond, then, els } => {
-            rewrite_method_expr(cond, methods)?;
-            rewrite_method_expr(then, methods)?;
+            rewrite_method_expr(cond, methods, ctx)?;
+            rewrite_method_expr(then, methods, ctx)?;
             if let Some(els) = els {
-                rewrite_method_expr(els, methods)?;
+                rewrite_method_expr(els, methods, ctx)?;
             }
         }
         E::NullCoalesce { lhs, rhs } => {
-            rewrite_method_expr(lhs, methods)?;
-            rewrite_method_expr(rhs, methods)?;
+            rewrite_method_expr(lhs, methods, ctx)?;
+            rewrite_method_expr(rhs, methods, ctx)?;
         }
         E::Array(items) | E::Tuple(items) => {
             for item in items {
-                rewrite_method_expr(item, methods)?;
+                rewrite_method_expr(item, methods, ctx)?;
             }
         }
         E::StructLit { fields, spread, .. } => {
             for (_, value) in fields {
-                rewrite_method_expr(value, methods)?;
+                rewrite_method_expr(value, methods, ctx)?;
             }
             if let Some(spread) = spread {
-                rewrite_method_expr(spread, methods)?;
+                rewrite_method_expr(spread, methods, ctx)?;
             }
         }
-        E::Block(block) => rewrite_method_block(block, methods)?,
+        E::Block(block) => rewrite_method_block(block, methods, ctx)?,
         E::Match { scrutinee, arms } => {
-            rewrite_method_expr(scrutinee, methods)?;
+            rewrite_method_expr(scrutinee, methods, ctx)?;
             for arm in arms {
-                rewrite_method_expr(&mut arm.body, methods)?;
+                rewrite_method_expr(&mut arm.body, methods, ctx)?;
             }
         }
         E::Index { base, index } => {
-            rewrite_method_expr(base, methods)?;
-            rewrite_method_expr(index, methods)?;
+            rewrite_method_expr(base, methods, ctx)?;
+            rewrite_method_expr(index, methods, ctx)?;
         }
-        E::Closure { body, .. } => rewrite_method_expr(body, methods)?,
+        E::Closure { body, .. } => rewrite_method_expr(body, methods, ctx)?,
         E::Literal(Literal::Str(text)) => {
             for part in &mut text.parts {
                 if let mikasa_syntax::expr::StrPart::Expr(inner) = part {
-                    rewrite_method_expr(inner, methods)?;
+                    rewrite_method_expr(inner, methods, ctx)?;
                 }
             }
         }

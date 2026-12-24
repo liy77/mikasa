@@ -95,6 +95,64 @@ pub fn call_method(
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
+        "field_name" => {
+            let [Value::Int(index)] = args else {
+                return Some(Err(RuntimeError::new(
+                    "reflect.field_name expects one int",
+                    span,
+                )));
+            };
+            Value::Str(
+                usize::try_from(*index)
+                    .ok()
+                    .and_then(|i| pairs.get(i))
+                    .map(|(k, _)| k.clone())
+                    .unwrap_or_default(),
+            )
+        }
+        "field_type" => {
+            let [Value::Str(key)] = args else {
+                return Some(Err(RuntimeError::new(
+                    "reflect.field_type expects one string",
+                    span,
+                )));
+            };
+            Value::Str(
+                pairs
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, v)| v.type_name())
+                    .unwrap_or_default(),
+            )
+        }
+        "get_int" | "get_bool" | "get_str" | "get_float" => {
+            let [Value::Str(key), fallback] = args else {
+                return Some(Err(RuntimeError::new(
+                    format!("reflect.{name} expects a key and typed fallback"),
+                    span,
+                )));
+            };
+            let valid = |value: &Value| {
+                matches!(
+                    (name, value),
+                    ("get_int", Value::Int(_))
+                        | ("get_bool", Value::Bool(_))
+                        | ("get_str", Value::Str(_))
+                        | ("get_float", Value::Float(_))
+                )
+            };
+            if !valid(fallback) {
+                return Some(Err(RuntimeError::new(
+                    format!("reflect.{name} fallback has wrong type"),
+                    span,
+                )));
+            }
+            pairs
+                .iter()
+                .find(|(k, v)| k == key && valid(v))
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| fallback.clone())
+        }
         "get" | "has" => {
             let Some(Value::Str(key)) = args.first() else {
                 return Some(Err(RuntimeError::new(
