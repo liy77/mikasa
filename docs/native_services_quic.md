@@ -85,7 +85,9 @@ The caller loops on partial writes/reads and explicitly finishes before
 releasing a completed sending half. A newly opened QUIC stream becomes
 visible to its peer when data or FIN is sent. Error codes are QUIC varints
 0..2^62-1; close reasons are up to 1024 bytes. Closing a parent invalidates
-all descendant handles; dropping service state closes endpoints and shuts
+all descendant handles; explicit endpoint close waits at most two seconds
+for a good-faith QUIC close notification (not a remote-delivery guarantee).
+Dropping service state closes endpoints and shuts
 down the worker runtime.
 
 The tests exercise localhost TLS with a test-only private CA and localhost

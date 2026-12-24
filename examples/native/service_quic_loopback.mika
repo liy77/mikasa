@@ -12,8 +12,14 @@ func int read_fixture(path_off: int, path_len: int, dest: int, capacity: int) {
     mut total = 0
     while total < capacity {
         n = file_read(h,dest + total,capacity - total)
-        if n < 0 { io_close(h); return -1 }
-        if n == 0 { io_close(h); return total }
+        if n < 0 {
+            io_close(h)
+            return -1
+        }
+        if n == 0 {
+            io_close(h)
+            return total
+        }
         total += n
     }
     io_close(h)

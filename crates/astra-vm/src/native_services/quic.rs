@@ -379,6 +379,13 @@ impl QuicState {
                     for id in children {
                         self.remove_connection(id, reason, code)?;
                     }
+                    // Allow a bounded good-faith effort to transmit the
+                    // CONNECTION_CLOSE packets before dropping the socket.
+                    // Local invalidation has already succeeded; QUIC cannot
+                    // promise remote delivery in the presence of packet loss.
+                    let _ = self.runtime().block_on(async {
+                        tokio::time::timeout(Duration::from_secs(2), endpoint.wait_idle()).await
+                    });
                 }
                 Ok(0)
             }
