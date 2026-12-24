@@ -237,7 +237,7 @@ impl<'ast> Compiler<'ast> {
         match target {
             Target::LinuxX64 => image::elf(self.code, state),
             Target::WindowsX64 => {
-                image::pe(self.code, self.rt.imports, self.rt.stream_reads(), state)
+                image::pe(self.code, self.rt.imports, self.rt.stream_imports(), state)
             }
         }
     }

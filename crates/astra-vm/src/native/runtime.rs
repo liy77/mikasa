@@ -33,7 +33,17 @@ pub(super) const WIN_CURRENT_THREAD: usize = WIN_CREATE_THREAD + 3;
 pub(super) const WIN_SYSTEM_TIME: usize = WIN_CURRENT_THREAD + 1;
 pub(super) const WIN_QPC: usize = WIN_SYSTEM_TIME + 1;
 pub(super) const WIN_QPF: usize = WIN_QPC + 1;
-pub(super) const WIN_IMPORT_COUNT: usize = WIN_QPF + 1;
+// Additional closed OS I/O imports. Keep the appended range contiguous.
+pub(super) const WIN_CLOSE_HANDLE: usize = 8;
+pub(super) const WIN_MB_TO_WIDE: usize = 16;
+pub(super) const WIN_WIDE_TO_MB: usize = 17;
+pub(super) const WIN_SET_LAST_ERROR: usize = WIN_QPF + 1;
+pub(super) const WIN_GET_ENVIRONMENT: usize = WIN_SET_LAST_ERROR + 1;
+pub(super) const WIN_CREATE_PROCESS: usize = WIN_GET_ENVIRONMENT + 1;
+pub(super) const WIN_GET_EXIT_CODE: usize = WIN_CREATE_PROCESS + 1;
+pub(super) const WIN_LOAD_LIBRARY: usize = WIN_GET_EXIT_CODE + 1;
+pub(super) const WIN_GET_PROC: usize = WIN_LOAD_LIBRARY + 1;
+pub(super) const WIN_IMPORT_COUNT: usize = WIN_GET_PROC + 1;
 
 pub(super) struct Runtime {
     target: Target,
@@ -150,7 +160,7 @@ impl Runtime {
                 op.name()
             ));
         }
-        if self.target != Target::LinuxX64 && !self.hosted_stream {
+        if self.target == Target::WindowsX64 && !self.hosted_stream && !op.standalone_windows() {
             return Err(format!(
                 "`{}` requires native Linux x86-64 (or a closed hosted adapter)",
                 op.name()
@@ -188,8 +198,8 @@ impl Runtime {
         self.stream.is_some()
     }
 
-    pub fn stream_reads(&self) -> bool {
-        self.stream.as_ref().is_some_and(Stream::reads)
+    pub fn stream_imports(&self) -> u64 {
+        self.stream.as_ref().map_or(0, Stream::windows_imports)
     }
 
     pub fn entry(&self, c: &mut Code, start: Label) {

@@ -2,7 +2,7 @@
 
 [English](../en/astra-native-streams.md)
 
-Estas operações existem no backend **nativo Linux x86-64**. O Astra gera um
+As operações básicas abaixo foram introduzidas no backend **nativo Linux x86-64**; veja também o suporte Windows e as extensões de I/O ao final. O Astra gera um
 ELF diretamente, sem Cargo, rustc, libc, subprocesso ou VM para executar o
 programa. A linguagem continua sem ponteiros brutos: o programa acessa um
 banco privado de exatamente **1 MiB**, inicialmente zerado, por índices.
@@ -43,3 +43,52 @@ texto de forma incremental, preservando os bytes originais da saída. O
 exemplo envia linhas inteiras diretamente do buffer de leitura e só guarda
 um fragmento se a linha atravessar a próxima leitura. Veja
 [como compilar e usar o exemplo](astra-utilities.md#grep-independente-escrito-em-mikasa).
+
+## I/O direto do sistema operacional (Linux e Windows)
+
+O PE nativo independente Windows x86-64 agora também aceita native_read,
+native_write, native_byte_get, native_byte_set, native_move e native_exit.
+A leitura usa stdin herdado; a seleção de argumentos e arquivos ainda é
+exclusiva do Linux. As novas APIs usam o mesmo banco de bytes verificado,
+sem transpilador Rust e sem expor ponteiros ou handles do sistema.
+
+| Operação | Resultado |
+| --- | --- |
+| `native_buffer_fill(offset, len, byte)` | Preenche o intervalo verificado com um byte de 0 a 255; aceita um intervalo vazio no fim do banco. |
+| `native_env_get(name_offset, name_len, dest_offset, capacity)` | Copia o valor para um intervalo verificado e devolve o tamanho em bytes, sem NUL. Vazio = 0; ausente = -1; espaço insuficiente = -2; chave inválida, erro do SO ou de codificação = -3. |
+| `native_process_run(path_offset, path_len)` | Executa e aguarda um caminho explícito, sem shell, busca PATH ou argumentos adicionais; herda o ambiente. Retorna status não negativo ou erro negativo do SO. No Linux, sinal retorna 256 + sinal. |
+
+Chaves de ambiente devem ter 1..255 bytes sem NUL nem sinal de igual; caminhos
+de processo 1..4095 bytes sem NUL. No Linux são bytes do SO; Windows converte as
+chaves/caminhos de UTF-8 para UTF-16 e o valor de volta a UTF-8, recusando
+codificação inválida. A consulta de ambiente valida os dois intervalos antes
+do acesso, preserva o destino se o espaço for insuficiente e distingue
+valor vazio de ausente. O processo usa pipe close-on-exec e wait4 no Linux
+para distinguir falha de execução de retorno do filho; no Windows usa
+CreateProcessW, WaitForSingleObject e GetExitCodeProcess e fecha ambos os
+handles. Não há shell ou API de argumentos do filho; a espera é síncrona.
+
+### Clientes TCP e UDP IPv4 conectados
+
+| Operação | Resultado |
+| --- | --- |
+| `native_tcp_connect(ipv4, port)` / `native_udp_connect(ipv4, port)` | Conecta IPv4 numérico e porta: 0 ou erro negativo do SO. Feche antes de reconectar no mesmo protocolo. |
+| `native_tcp_send(offset, len)` / `native_udp_send(offset, len)` | Envia bytes do banco: quantidade real enviada ou erro negativo. TCP pode enviar parcialmente; repita até enviar tudo. |
+| `native_tcp_recv(offset, len)` / `native_udp_recv(offset, len)` | Recebe bytes no banco. TCP retorna 0 em EOF para tamanho não zero; UDP permite datagrama vazio. Datagramas UDP maiores que o espaço são consumidos e indicados por erro negativo. |
+| `native_tcp_close()` / `native_udp_close()` | Fecha socket atual: 0 ou erro negativo. Socket ausente ou já fechado gera erro. |
+
+IPv4 usa valor aritmético de 0..4294967295 (127.0.0.1 = 2130706433), porta
+1..65535. Um cliente TCP e um UDP por processo; sem DNS, TLS, listener ou
+handles arbitrários. Conectar/enviar/receber usam sockets não bloqueantes e
+poll do SO de até cinco segundos por chamada. Valores negativos são códigos
+do SO (errno do Linux ou Winsock), não enum portável. Linux usa syscalls
+diretas com close-on-exec e MSG_NOSIGNAL. Windows 8+ resolve uma tabela fixa
+de funções Winsock exclusivamente de ws2_32.dll no System32, sem DLL ou
+símbolos escolhidos pelo programa.
+
+O banco e estado do I/O continuam privados do processo. Programas que criam
+workers nativos ainda rejeitam essas operações. Perfis hosted fechados não ganham
+acesso a ambiente, processos ou rede. Fill requer io, ambiente env+io,
+processo process+env, conectar/fechar net e transferir dados net+io. São
+efeitos estáticos, não sandbox de permissões do SO. VM, JIT e transpilador
+não aceitam essas operações.

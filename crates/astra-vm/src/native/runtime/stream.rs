@@ -3,10 +3,11 @@
 //! file descriptors. Every access (including kernel copies) checks its range
 //! with unsigned comparisons before adding an offset to the bank base.
 use super::{Code, Cond, Label, Runtime};
+mod os_code;
 use crate::native::{Target, Ty};
 use mikasa_syntax::capabilities::Capability;
 
-/// A closed set of Linux native operations. Every operation has IO effects,
+/// A closed set of supported native operations. Every operation has IO effects,
 /// including observing bytes written elsewhere in the same process.
 #[derive(Clone, Copy, Debug)]
 #[repr(u8)]
@@ -21,10 +22,21 @@ pub(crate) enum StreamOp {
     Write,
     Exit,
     WriteOutput,
+    Fill,
+    EnvGet,
+    ProcessRun,
+    TcpConnect,
+    TcpSend,
+    TcpRecv,
+    TcpClose,
+    UdpConnect,
+    UdpSend,
+    UdpRecv,
+    UdpClose,
 }
 
 impl StreamOp {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 21] = [
         Self::Argc,
         Self::ArgLoad,
         Self::OpenArg,
@@ -35,6 +47,17 @@ impl StreamOp {
         Self::Write,
         Self::Exit,
         Self::WriteOutput,
+        Self::Fill,
+        Self::EnvGet,
+        Self::ProcessRun,
+        Self::TcpConnect,
+        Self::TcpSend,
+        Self::TcpRecv,
+        Self::TcpClose,
+        Self::UdpConnect,
+        Self::UdpSend,
+        Self::UdpRecv,
+        Self::UdpClose,
     ];
     pub(crate) const CAPACITY: u32 = 1 << 20;
 
@@ -51,6 +74,17 @@ impl StreamOp {
             "native_write" => Self::Write,
             "native_hosted_write_output" => Self::WriteOutput,
             "native_exit" => Self::Exit,
+            "native_buffer_fill" => Self::Fill,
+            "native_env_get" => Self::EnvGet,
+            "native_process_run" => Self::ProcessRun,
+            "native_tcp_connect" => Self::TcpConnect,
+            "native_tcp_send" => Self::TcpSend,
+            "native_tcp_recv" => Self::TcpRecv,
+            "native_tcp_close" => Self::TcpClose,
+            "native_udp_connect" => Self::UdpConnect,
+            "native_udp_send" => Self::UdpSend,
+            "native_udp_recv" => Self::UdpRecv,
+            "native_udp_close" => Self::UdpClose,
             _ => return None,
         })
     }
@@ -68,6 +102,27 @@ impl StreamOp {
         )
     }
 
+    pub(crate) fn standalone_windows(self) -> bool {
+        !matches!(
+            self,
+            Self::Argc | Self::ArgLoad | Self::OpenArg | Self::WriteOutput
+        )
+    }
+
+    fn socket(self) -> bool {
+        matches!(
+            self,
+            Self::TcpConnect
+                | Self::TcpSend
+                | Self::TcpRecv
+                | Self::TcpClose
+                | Self::UdpConnect
+                | Self::UdpSend
+                | Self::UdpRecv
+                | Self::UdpClose
+        )
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Argc => "native_argc",
@@ -80,36 +135,76 @@ impl StreamOp {
             Self::Write => "native_write",
             Self::WriteOutput => "native_hosted_write_output",
             Self::Exit => "native_exit",
+            Self::Fill => "native_buffer_fill",
+            Self::EnvGet => "native_env_get",
+            Self::ProcessRun => "native_process_run",
+            Self::TcpConnect => "native_tcp_connect",
+            Self::TcpSend => "native_tcp_send",
+            Self::TcpRecv => "native_tcp_recv",
+            Self::TcpClose => "native_tcp_close",
+            Self::UdpConnect => "native_udp_connect",
+            Self::UdpSend => "native_udp_send",
+            Self::UdpRecv => "native_udp_recv",
+            Self::UdpClose => "native_udp_close",
         }
     }
 
     pub(crate) fn arity(self) -> usize {
         match self {
-            Self::Argc => 0,
+            Self::Argc | Self::TcpClose | Self::UdpClose => 0,
             Self::OpenArg | Self::ByteGet | Self::Exit => 1,
-            Self::Read | Self::ByteSet | Self::Write | Self::WriteOutput => 2,
-            Self::ArgLoad | Self::Move => 3,
+            Self::Read
+            | Self::ByteSet
+            | Self::Write
+            | Self::WriteOutput
+            | Self::ProcessRun
+            | Self::TcpConnect
+            | Self::TcpSend
+            | Self::TcpRecv
+            | Self::UdpConnect
+            | Self::UdpSend
+            | Self::UdpRecv => 2,
+            Self::ArgLoad | Self::Move | Self::Fill => 3,
+            Self::EnvGet => 4,
         }
     }
 
     pub(crate) fn capabilities(self) -> &'static [Capability] {
-        use Capability::{Env, Fs, Io, Process};
+        use Capability::{Env, Fs, Io, Net, Process};
         match self {
             Self::Argc | Self::ArgLoad => &[Env],
             Self::OpenArg => &[Fs, Env],
             Self::Exit => &[Process],
+            Self::ProcessRun => &[Process, Env],
+            Self::EnvGet => &[Env, Io],
+            Self::TcpConnect | Self::TcpClose | Self::UdpConnect | Self::UdpClose => &[Net],
+            Self::TcpSend | Self::TcpRecv | Self::UdpSend | Self::UdpRecv => &[Net, Io],
             Self::Read
             | Self::ByteGet
             | Self::ByteSet
             | Self::Move
             | Self::Write
-            | Self::WriteOutput => &[Io],
+            | Self::WriteOutput
+            | Self::Fill => &[Io],
         }
     }
 
     pub(in crate::native) fn result(self) -> Ty {
         match self {
-            Self::Argc | Self::ArgLoad | Self::Read | Self::ByteGet => Ty::Int,
+            Self::Argc
+            | Self::ArgLoad
+            | Self::Read
+            | Self::ByteGet
+            | Self::EnvGet
+            | Self::ProcessRun
+            | Self::TcpConnect
+            | Self::TcpSend
+            | Self::TcpRecv
+            | Self::TcpClose
+            | Self::UdpConnect
+            | Self::UdpSend
+            | Self::UdpRecv
+            | Self::UdpClose => Ty::Int,
             _ => Ty::Unit,
         }
     }
@@ -130,6 +225,7 @@ pub(super) struct Stream {
     long_arg: Label,
     open_error: Label,
     read_error: Label,
+    socket_init: Label,
 }
 
 impl Stream {
@@ -144,6 +240,7 @@ impl Stream {
             long_arg: c.label(),
             open_error: c.label(),
             read_error: c.label(),
+            socket_init: c.label(),
         }
     }
 
@@ -151,12 +248,62 @@ impl Stream {
         *self.op[op as usize].get_or_insert_with(|| c.label())
     }
 
-    pub(super) fn reads(&self) -> bool {
-        self.op[StreamOp::Read as usize].is_some()
+    fn uses(&self, op: StreamOp) -> bool {
+        self.op[op as usize].is_some()
+    }
+
+    fn uses_sockets(&self) -> bool {
+        StreamOp::ALL.iter().any(|op| op.socket() && self.uses(*op))
+    }
+
+    pub(super) fn windows_imports(&self) -> u64 {
+        use super::*;
+        let mut mask = 0u64;
+        let mut need = |indexes: &[usize]| {
+            for &index in indexes {
+                mask |= 1 << index;
+            }
+        };
+        if self.uses(StreamOp::Read) {
+            need(&[WIN_READ, WIN_LAST_ERROR]);
+        }
+        if self.uses(StreamOp::EnvGet) {
+            need(&[
+                WIN_GET_ENVIRONMENT,
+                WIN_SET_LAST_ERROR,
+                WIN_LAST_ERROR,
+                WIN_MB_TO_WIDE,
+                WIN_WIDE_TO_MB,
+            ]);
+        }
+        if self.uses(StreamOp::ProcessRun) {
+            need(&[
+                WIN_CREATE_PROCESS,
+                WIN_GET_EXIT_CODE,
+                WIN_WAIT_THREAD,
+                WIN_CLOSE_HANDLE,
+                WIN_LAST_ERROR,
+                WIN_MB_TO_WIDE,
+            ]);
+        }
+        if self.uses_sockets() {
+            need(&[WIN_LOAD_LIBRARY, WIN_GET_PROC]);
+        }
+        mask
     }
 
     pub(super) fn data(&self) -> (Label, u32) {
-        (self.data, u32::from(BANK) + StreamOp::CAPACITY)
+        // Additional scratch is private and outside the indexable byte bank.
+        let extra = if self.uses_sockets() {
+            8192 + 65536 + 128
+        } else if self.uses(StreamOp::EnvGet) {
+            8192 + 65536
+        } else if self.uses(StreamOp::ProcessRun) {
+            8192
+        } else {
+            0
+        };
+        (self.data, u32::from(BANK) + StreamOp::CAPACITY + extra)
     }
 
     pub(super) fn emit_entry(&self, c: &mut Code, start: Label) {
@@ -253,6 +400,35 @@ impl Stream {
                     c.call(rt.write);
                     c.emit(&[0x48, 0x83, 0xc4, 8, 0x31, 0xc0]); // Unit
                 }
+                StreamOp::Fill => {
+                    os_code::fill(self, c);
+                    continue;
+                }
+                StreamOp::EnvGet => {
+                    match rt.target {
+                        Target::LinuxX64 => os_code::env_linux(self, c),
+                        Target::WindowsX64 => os_code::env_windows(self, c, rt),
+                    }
+                    continue;
+                }
+                StreamOp::ProcessRun => {
+                    match rt.target {
+                        Target::LinuxX64 => os_code::process_linux(self, c),
+                        Target::WindowsX64 => os_code::process_windows(self, c, rt),
+                    }
+                    continue;
+                }
+                StreamOp::TcpConnect
+                | StreamOp::TcpSend
+                | StreamOp::TcpRecv
+                | StreamOp::TcpClose
+                | StreamOp::UdpConnect
+                | StreamOp::UdpSend
+                | StreamOp::UdpRecv
+                | StreamOp::UdpClose => {
+                    self.emit_socket(c, rt, op);
+                    continue;
+                }
                 StreamOp::Exit => {
                     c.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
                     self.checked_byte(c, self.bad_status);
@@ -270,6 +446,11 @@ impl Stream {
                 }
             }
             c.emit(&[0xc3]);
+        }
+
+        if self.uses_sockets() && rt.target == Target::WindowsX64 {
+            c.bind(self.socket_init);
+            self.emit_windows_socket_init(c, rt);
         }
 
         for (label, message) in [
@@ -290,6 +471,37 @@ impl Stream {
             c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
             rt.string(c);
             rt.exit(c, 2);
+        }
+    }
+
+    fn emit_windows_socket_init(&self, c: &mut Code, rt: &Runtime) {
+        os_code::wsa_init(self, c, rt);
+    }
+
+    fn emit_socket(&self, c: &mut Code, rt: &Runtime, op: StreamOp) {
+        use StreamOp::*;
+        match (rt.target, op) {
+            (Target::LinuxX64, TcpConnect) => os_code::tcp_connect_linux(self, c),
+            (Target::LinuxX64, TcpSend) => os_code::tcp_send_linux(self, c),
+            (Target::LinuxX64, TcpRecv) => os_code::tcp_recv_linux(self, c),
+            (Target::LinuxX64, TcpClose) => os_code::tcp_close_linux(self, c),
+            (Target::LinuxX64, UdpConnect) => os_code::udp_connect_linux(self, c),
+            (Target::LinuxX64, UdpSend) => os_code::udp_send_linux(self, c),
+            (Target::LinuxX64, UdpRecv) => os_code::udp_recv_linux(self, c),
+            (Target::LinuxX64, UdpClose) => os_code::udp_close_linux(self, c),
+            (Target::WindowsX64, TcpConnect) => {
+                os_code::tcp_connect_windows(self, c, self.socket_init)
+            }
+            (Target::WindowsX64, TcpSend) => os_code::tcp_send_windows(self, c),
+            (Target::WindowsX64, TcpRecv) => os_code::tcp_recv_windows(self, c),
+            (Target::WindowsX64, TcpClose) => os_code::tcp_close_windows(self, c),
+            (Target::WindowsX64, UdpConnect) => {
+                os_code::udp_connect_windows(self, c, self.socket_init)
+            }
+            (Target::WindowsX64, UdpSend) => os_code::udp_send_windows(self, c),
+            (Target::WindowsX64, UdpRecv) => os_code::udp_recv_windows(self, c),
+            (Target::WindowsX64, UdpClose) => os_code::udp_close_windows(self, c),
+            _ => unreachable!(),
         }
     }
 

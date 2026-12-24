@@ -139,7 +139,7 @@ func main() {
 }
 
 #[test]
-fn private_windows_pe_checks_entire_ranges_before_os_calls_and_default_stays_closed() {
+fn private_windows_pe_checks_entire_ranges_and_standalone_stdio_is_opt_in() {
     let scratch = Scratch::new();
     for (i, operation) in [
         "native_read(1048576,1)",
@@ -171,12 +171,28 @@ fn private_windows_pe_checks_entire_ranges_before_os_calls_and_default_stays_clo
     assert!(!plain
         .windows(b"ReadFile\0".len())
         .any(|s| s == b"ReadFile\0"));
-    assert!(compile_owned(
-        parse_program("func main() { native_read(0,1); }"),
-        Target::WindowsX64
+    let standalone = compile_owned(
+        parse_program("func main() { n=native_read(0,1); native_write(0,n) }"),
+        Target::WindowsX64,
     )
-    .unwrap_err()
-    .contains("requires native Linux"));
+    .unwrap();
+    let standalone = scratch.image("standalone.exe", &standalone);
+    let got = scratch.pipe(&standalone, b"Z");
+    assert!(got.status.success(), "{got:?}");
+    assert_eq!(got.stdout, b"Z");
+    // Hosted protocols remain closed to environment, processes and sockets.
+    for operation in [
+        "native_env_get(0,1,0,1)",
+        "native_process_run(0,1)",
+        "native_tcp_connect(2130706433,1)",
+    ] {
+        assert!(compile_hosted_stream(
+            parse_program(&format!("func main() {{ {operation} }}")),
+            Target::WindowsX64,
+        )
+        .unwrap_err()
+        .contains("not allowed in hosted"));
+    }
     for target in [Target::LinuxX64, Target::WindowsX64] {
         assert!(compile_hosted_stream(
             parse_program("func main() { native_open_arg(0); }"),

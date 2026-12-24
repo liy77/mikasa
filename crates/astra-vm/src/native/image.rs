@@ -1,8 +1,8 @@
 //! Executable containers. There are no absolute addresses in the code: branches,
 //! constants and the Windows import-address table all use RIP-relative fixups.
 use super::runtime::{
-    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_IMPORT_COUNT, WIN_QPC, WIN_QPF,
-    WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
+    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_GET_PROC, WIN_IMPORT_COUNT,
+    WIN_QPC, WIN_QPF, WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
 };
 use super::x64::{Code, Label};
 
@@ -124,7 +124,7 @@ const FILE_ALIGN: usize = 512;
 pub(super) fn pe(
     mut code: Code,
     imports: [Label; WIN_IMPORT_COUNT],
-    stream_reads: bool,
+    stream_imports: u64,
     state: ImageState,
 ) -> Result<Vec<u8>, String> {
     let ImageState {
@@ -171,17 +171,27 @@ pub(super) fn pe(
         "GetSystemTimePreciseAsFileTime",
         "QueryPerformanceCounter",
         "QueryPerformanceFrequency",
+        "SetLastError",
+        "GetEnvironmentVariableW",
+        "CreateProcessW",
+        "GetExitCodeProcess",
+        "LoadLibraryExA",
+        "GetProcAddress",
     ];
-    let needed = |index: usize| match index {
-        0..=2 => true,
-        3..=4 => vector_budget.is_some(),
-        5..=6 => stream_reads || fs,
-        8 => fs || threads.is_some(),
-        WIN_CREATE_THREAD | WIN_WAIT_THREAD | WIN_CURRENT_THREAD => threads.is_some(),
-        WIN_SLEEP => threads.is_some() || time.sleep,
-        WIN_SYSTEM_TIME => time.wall,
-        WIN_QPC | WIN_QPF => time.mono,
-        _ => fs,
+    let needed = |index: usize| {
+        stream_imports & (1u64 << index) != 0
+            || match index {
+                0..=2 => true,
+                3..=4 => vector_budget.is_some(),
+                5..=6 => fs,
+                8 => fs || threads.is_some(),
+                WIN_CREATE_THREAD | WIN_WAIT_THREAD | WIN_CURRENT_THREAD => threads.is_some(),
+                WIN_SLEEP => threads.is_some() || time.sleep,
+                WIN_SYSTEM_TIME => time.wall,
+                WIN_QPC | WIN_QPF => time.mono,
+                WIN_SET_LAST_ERROR..=WIN_GET_PROC => false,
+                _ => fs,
+            }
     };
     let count = (0..WIN_IMPORT_COUNT).filter(|&index| needed(index)).count();
     let thunk_bytes = (count + 1) * 8;
