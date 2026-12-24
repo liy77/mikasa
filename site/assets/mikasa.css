@@ -1066,3 +1066,197 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
   border-color:var(--accent);
   color:var(--accent-strong);
 }
+
+/* Library code comparison: adjustable reveal, not a line-by-line diff. */
+.library-comparison {
+  min-inline-size: 0;
+  margin-block: 1.5rem 2.2rem;
+}
+.prose .library-comparison h2 { margin-block: 0 .45rem; }
+.prose .comparison-task { font-weight: 650; font-size: 1.05rem; margin-block: 0 .4rem; }
+.prose .comparison-context, .prose .comparison-deps {
+  color: var(--muted);
+  font-size: .87rem;
+  line-height: 1.55;
+}
+.code-comparison {
+  --split: 50%;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.comparison-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--surface-muted);
+  border-block-end: 1px solid var(--line);
+}
+.comparison-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-inline-size: 0;
+  padding: .55rem .75rem;
+  gap: .35rem;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: .84rem;
+}
+.comparison-label + .comparison-label { border-inline-start: 1px solid var(--line); }
+.comparison-label > span {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-inline-size: 0;
+  font-weight: 650;
+}
+.comparison-label > span::before {
+  content: "";
+  flex: 0 0 1.1rem;
+  block-size: 1.1rem;
+  background: currentColor;
+  mask: var(--comparison-logo) center / var(--comparison-logo-size,contain) no-repeat;
+}
+.comparison-rust { --comparison-logo: url("./rust-logo.svg"); }
+.comparison-mikasa {
+  --comparison-logo: url("./mikasa-bird-mask.svg");
+  --comparison-logo-size: 124%;
+}
+.comparison-copy {
+  flex: 0 0 auto;
+  min-block-size: 2.3rem;
+  padding-inline: .45rem;
+  color: var(--muted);
+  font-size: .69rem;
+  text-transform: none;
+  letter-spacing: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.comparison-copy:hover { color: var(--ink); border-color: var(--accent); }
+.comparison-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0,var(--split)) minmax(0,1fr);
+  min-inline-size: 0;
+}
+.comparison-stage::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--split);
+  background: var(--line);
+  inline-size: 1px;
+  pointer-events: none;
+}
+.code-comparison[data-enhanced] .comparison-stage::after {
+  background: var(--accent);
+  inline-size: 2px;
+}
+.comparison-pane {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: hidden;
+  margin: 0;
+}
+.prose .code-comparison .comparison-pane pre,
+.docs-page .prose .code-comparison .comparison-pane pre {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 12rem;
+  max-block-size: 31rem;
+  padding: .9rem .75rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+  font-size: .77rem;
+  line-height: 1.65;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.code-comparison pre:focus-visible { outline-offset: -2px; }
+.comparison-divider {
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  /* Keep its touch target visible even at 0% or 100%. */
+  inset-inline-start: clamp(22px,var(--split),calc(100% - 22px));
+  transform: translateX(-50%);
+  inline-size: 44px;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
+  cursor: ew-resize;
+  user-select: none;
+}
+.comparison-divider span {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  font: 700 1.15rem/1 var(--mono);
+  color: var(--primary-ink);
+  background: var(--primary-bg);
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 4px var(--surface);
+}
+.comparison-divider:hover span { background: var(--primary-hover); }
+.comparison-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: .8rem;
+  padding: .55rem .85rem .3rem;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--muted);
+  font: .72rem/1.2 var(--mono);
+}
+.comparison-controls input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 2.75rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.prose .comparison-hint {
+  text-align: center;
+  margin: 0;
+  padding: .25rem .6rem .65rem;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: .77rem;
+}
+.prose .comparison-deps { margin-block: .7rem 0; overflow-wrap: anywhere; }
+@media (max-width: 49rem) {
+  .comparison-label { padding: .4rem .5rem; font-size: .78rem; }
+  .comparison-copy { padding-inline: .35rem; min-block-size: 2.75rem; }
+  .code-comparison:not([data-enhanced]) .comparison-stage { grid-template-columns: minmax(0,1fr); }
+  .code-comparison:not([data-enhanced]) .comparison-stage::after { display: none; }
+  .code-comparison:not([data-enhanced]) .comparison-pane + .comparison-pane { border-block-start: 1px solid var(--line); }
+  .code-comparison:not([data-enhanced]) .comparison-pane figcaption {
+    position: static; inline-size: auto; block-size: auto; margin: 0;
+    padding: .5rem .75rem; clip: auto; white-space: normal; overflow: visible;
+    background: var(--surface-muted); color: var(--ink); font: .78rem/1.3 var(--mono);
+  }
+  .prose .code-comparison .comparison-pane pre,
+  .docs-page .prose .code-comparison .comparison-pane pre {
+    max-block-size: 23rem;
+    font-size: .78rem;
+  }
+}
+@media (forced-colors: active) {
+  .comparison-divider span { color: ButtonText; background: ButtonFace; border: 2px solid ButtonText; }
+  .code-comparison[data-enhanced] .comparison-stage::after { background: Highlight; }
+}

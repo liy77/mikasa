@@ -2,39 +2,102 @@
 
 // The text and every route work without JavaScript. Enable copy only when the
 // browser offers the clipboard API, without adding a permission prompt on load.
-if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-  const status = document.getElementById("copy-status");
-  for (const button of document.querySelectorAll("[data-copy]")) {
-    const source = document.getElementById(button.dataset.copy.slice(1));
-    if (!source) continue;
-
-    const label = button.textContent;
-    let timer;
-    button.hidden = false;
-    button.addEventListener("click", async () => {
-      let copied = false;
-      try {
+const copyAvailable = navigator.clipboard && typeof navigator.clipboard.writeText === "function";
+for (const button of document.querySelectorAll("[data-copy]")) {
+  const comparison = button.closest("[data-code-comparison]");
+  if (!copyAvailable && !comparison) continue;
+  const source = document.getElementById(button.dataset.copy.slice(1));
+  if (!source) continue;
+  const status = comparison?.querySelector("[data-copy-status]") || document.getElementById("copy-status");
+  const label = button.textContent;
+  let timer;
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    let copied = false;
+    try {
+      if (copyAvailable) {
         await navigator.clipboard.writeText(source.textContent);
         copied = true;
-      } catch {
-        const selection = window.getSelection();
-        if (selection) {
-          const range = document.createRange();
-          range.selectNodeContents(source);
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
       }
-      button.textContent = copied ? "Copied" : "Selected";
-      if (status) {
-        status.textContent = copied ? "Copied to clipboard." : "Text selected. Copy it using your keyboard.";
+    } catch {
+      // Clipboard permissions can fail: select the entire unchanged source.
+    }
+    if (!copied) {
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        selection.removeAllRanges();
+        selection.addRange(range);
       }
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        button.textContent = label;
-      }, 1800);
-    });
-  }
+    }
+    const portuguese = document.documentElement.lang.toLowerCase().startsWith("pt");
+    button.textContent = copied ? (button.dataset.copySuccess || "Copied") : (button.dataset.copySelected || "Selected");
+    if (status) {
+      status.textContent = copied
+        ? (portuguese ? "Código copiado." : "Copied to clipboard.")
+        : (portuguese ? "Código selecionado. Copie pelo teclado." : "Text selected. Copy it using your keyboard.");
+    }
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      button.textContent = label;
+    }, 1800);
+  });
+}
+
+// A native range is the keyboard/screen-reader control. Pointer users can
+// also drag the visible divider, with the same value and no text rewriting.
+for (const comparison of document.querySelectorAll("[data-code-comparison]")) {
+  const range = comparison.querySelector("[data-comparison-range]");
+  const stage = comparison.querySelector(".comparison-stage");
+  const divider = comparison.querySelector("[data-comparison-divider]");
+  const controls = comparison.querySelector("[data-comparison-controls]");
+  const hint = comparison.querySelector("[data-comparison-hint]");
+  if (!range || !stage || !divider || !controls) continue;
+  const panes = [...stage.querySelectorAll("[data-comparison-pane]")];
+  const update = () => {
+    const value = Math.min(100, Math.max(0, Number(range.value)));
+    comparison.style.setProperty("--split", value + "%");
+    range.setAttribute("aria-valuetext", "Rust " + value + "%, Mikasa " + (100-value) + "%");
+    for (const pane of panes) {
+      const hidden = pane.dataset.comparisonPane === "rust" ? value === 0 : value === 100;
+      const pre = pane.querySelector("pre");
+      if (pre) pre.tabIndex = hidden ? -1 : 0;
+    }
+  };
+  // A phone starts with the entire Mikasa sample visible; both code
+  // sources remain available through the slider and independent copy buttons.
+  if (window.matchMedia("(max-width: 49rem)").matches) range.value = "0";
+  update();
+  comparison.dataset.enhanced = "";
+  controls.hidden = false;
+  divider.hidden = false;
+  if (hint) hint.hidden = false;
+  range.addEventListener("input", update);
+  const drag = event => {
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    range.value = String(Math.round((event.clientX-rect.left) / rect.width * 100));
+    update();
+  };
+  let pointer = null;
+  divider.addEventListener("pointerdown", event => {
+    if (pointer !== null || (event.pointerType === "mouse" && event.button !== 0)) return;
+    pointer = event.pointerId;
+    divider.setPointerCapture(pointer);
+    event.preventDefault();
+    range.focus({ preventScroll: true });
+    drag(event);
+  });
+  divider.addEventListener("pointermove", event => {
+    if (event.pointerId === pointer) drag(event);
+  });
+  const end = event => {
+    if (event.pointerId === pointer) pointer = null;
+  };
+  divider.addEventListener("pointerup", end);
+  divider.addEventListener("pointercancel", end);
+  divider.addEventListener("lostpointercapture", end);
 }
 
 // Highlight the static contract steps or benchmark bars on first view.

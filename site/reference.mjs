@@ -2,6 +2,7 @@
 // Never pass source HTML through: identifiers, examples and link labels are text.
 import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
+import {renderLibraryComparison} from './library-comparisons.mjs';
 import {libraryGroups, allLibraries, catalogGuide, catalogMarkdown, moduleSections, legacyMarkdown} from './library-guides.mjs';
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 
@@ -111,7 +112,7 @@ function articleFor(md, locale, key, label){
   return '<nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="'+home+'">'+homeLabel+'</a></li><li><a href="'+docs+'">'+docsLabel+'</a></li><li aria-current="page">'+esc(label)+'</li></ol></nav>'
     +'<p class="eyebrow">'+(locale==='en'?'Reference':'Referência')+'</p>'
     +'<h1 id="'+esc(key)+'">'+esc(label)+'</h1>'
-    +body;
+    +renderLibraryComparison(key,locale)+body;
 }
 
 // Keep the new reference links in one registry, rather than copying the same
