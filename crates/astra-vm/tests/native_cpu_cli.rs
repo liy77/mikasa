@@ -50,14 +50,13 @@ fn cpu_information_and_affinity_policy_across_backends() {
     let path = std::env::temp_dir().join(format!("astra-native-cpu-{}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let _cleanup = Scratch(path.clone());
-    #[allow(unused_mut)]
-    let mut modes = vec![
+    let modes = [
         vec!["run"],
         vec!["run", "--owned"],
         vec!["native-services", "--timeout-seconds", "20"],
+        #[cfg(feature = "jit")]
+        vec!["jit"],
     ];
-    #[cfg(feature = "jit")]
-    modes.push(vec!["jit"]);
     let fixture = include_str!("../../../examples/native/cpu_services.mika");
     for (i, mode) in modes.iter().enumerate() {
         let dir = path.join(i.to_string());
