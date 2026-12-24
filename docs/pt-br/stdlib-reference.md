@@ -78,7 +78,7 @@ Diagnostico em stderr que devolve o valor: `dbg(valor)` ou `dbg!(valor)`. Rust e
 
 ## atomic
 
-Operacoes atomicas reais somente no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. Astra rejeita o modulo.
+Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. O AOT x86-64 oferece banco SeqCst com 64 celulas e indice verificado: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Threads e o banco na VM/JIT ainda sao rejeitados.
 
 [Declaracoes atomicas (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
 

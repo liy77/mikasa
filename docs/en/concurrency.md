@@ -1,9 +1,10 @@
 # Atomic and sync standard libraries
 
 [Português (Brasil)](../pt-br/concurrency.md)
-Mikasa now exposes real Rust standard-library concurrency primitives in its
-**Rust-transpiled backend**. Build/run with Mikasa and Cargo; neither a VM
-counter nor an ordinary integer is substituted for an atomic. The generated
+Mikasa exposes real Rust standard-library concurrency primitives in its
+**Rust-transpiled backend**, and a bounded hardware-atomic bank in the
+**Astra direct-native backend** on Linux and Windows x86-64. No VM counter
+or ordinary integer is substituted for an atomic. The generated Rust
 library crates use only Rust's standard library (no third-party packages).
 
 | Module | Exports |
@@ -61,7 +62,8 @@ flags, locks, one-time initialization and channel communication.
 | --- | --- |
 | Rust transpilation | Real Rust atomics, sharing, threads and synchronization on supported host targets |
 | Astra VM / bytecode | Explicitly rejected |
-| Astra direct native and JIT | Explicitly rejected |
+| Astra direct native on Linux/Windows x86-64 | Named atomic bank functions below; no Rust types or native thread spawning |
+| Astra JIT | Explicitly rejected |
 | Checked ownership / source package | Explicitly rejected |
 
 Ordinary Rust ownership and `Send`/`Sync` checking applies to this host-backed
@@ -71,3 +73,63 @@ capability checker continues to treat new opaque host calls as unverified.
 
 Bare module names `atomic` and `sync` are reserved; a project-local module with
 the same filename must be imported through an explicit file path.
+
+
+## Direct-native atomic bank (ELF and PE, x86-64)
+
+The AOT compiler supports seven named functions from `atomic`, with the same
+low-level functions also available in the Rust-transpiled backend:
+
+| Function | Semantics |
+| --- | --- |
+| `atomic_load(index: int) -> int` | Load the current value |
+| `atomic_store(index: int, value: int) -> void` | Store a value |
+| `atomic_swap(index: int, value: int) -> int` | Replace and return the previous value |
+| `atomic_fetch_add(index: int, value: int) -> int` | Return old value and add, wrapping at the signed 64-bit boundary |
+| `atomic_fetch_sub(index: int, value: int) -> int` | Return old value and subtract, wrapping at the signed 64-bit boundary |
+| `atomic_compare_exchange(index: int, expected: int, value: int) -> bool` | Atomically replace if equal, returning success |
+| `atomic_fence() -> void` | Full sequentially consistent memory fence |
+
+The bank contains **64 zero-initialized, naturally aligned i64 cells per
+process**; indices are checked to be in `0..=63` before memory access. Cells
+are process-global (shared by functions, not shared across different
+processes) and the bank resides in separate, zero-filled writable,
+non-executable storage. Every operation uses sequentially consistent
+ordering: a fenced aligned load, implicit-LOCK x86-64 `XCHG`,
+`LOCK XADD`, `LOCK CMPXCHG` or `MFENCE`. No untyped pointers or
+addresses escape to Mikasa code. Invalid indices terminate the process
+with a diagnostic. Do not assign the same cell index to unrelated
+subsystems.
+
+```mikasa
+import { atomic_load, atomic_store, atomic_fetch_add } from atomic
+
+func int add() {
+    return atomic_fetch_add(0, 3)
+}
+
+func main() {
+    atomic_store(0, 5)
+    println(add())         // 5 (the previous value)
+    println(atomic_load(0)) // 8
+}
+```
+
+Build a standalone executable using `mikasa vm build --native main.mika`;
+optionally select `--target linux-x86_64` or `--target windows-x86_64`.
+See [the native example](../../examples/native/atomic_bank.mika) for every
+operation. AOT does not use Cargo, Rust-transpiled code, or a host library to
+execute these operations.
+
+This is an intentionally small hardware-atomic ABI, **not native thread
+support**. It does not expose the Rust `AtomicInt` objects, `Arc`, mutexes,
+locks, channels, user-specified memory orderings, or arbitrary shared
+allocation. The existing checked native reference ABI copies scalar
+arguments in and out, and the checked heap uses exclusive owners; neither
+is a valid general-purpose shared pointer ABI. Supporting native threads and
+synchronization types requires an explicit thread ABI, shared ownership,
+runtime allocation/lifetime guarantees and target-specific thread APIs.
+Those imports are still rejected rather than silently emulated. VM, JIT,
+checked ownership packages and native source locks do not support this
+AOT bank. Atomic reads, writes and fences are conservatively effectful
+and are not permitted in a `Pure` function.
