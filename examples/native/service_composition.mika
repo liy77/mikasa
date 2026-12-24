@@ -1,7 +1,7 @@
 // Shared native runtime service composition: local loopback only, with exclusive temporary file creation.
 // Run from an empty working directory (the example creates and removes parity.bin).
 import { buffer_get, buffer_set, buffer_fill, buffer_copy, buffer_write_text, buffer_write_i64, buffer_read_i64 } from native_buffer
-import { tcp_listen, tcp_connect, tcp_accept, tcp_read, tcp_write, tcp_shutdown, socket_close, local_addr, read_timeout, write_timeout, udp_bind, udp_connect, udp_send, udp_recv } from native_net
+import { tcp_listen, tcp_connect, tcp_accept, tcp_read, tcp_write, tcp_shutdown, socket_close, local_addr, read_timeout, write_timeout, udp_bind, udp_connect, udp_send, udp_recv, socket_clone, tcp_write_all, tcp_read_exact, socket_take_error, socket_read_timeout, udp_set_multicast_loop_v4, udp_multicast_loop_v4 } from native_net
 import { file_open, file_read, file_write_all, file_seek, file_flush, file_metadata, io_close, file_unlink, env_set, env_get, env_unset } from native_io
 import { sha256, sha512, hex_encode, hex_decode, base64_encode, base64_decode, zlib_compress, zlib_decompress, hmac_sha256 } from native_data
 import { wall_ms, wall_ns, monotonic_ms, monotonic_ns, system_sleep_ns, system_sleep_ms, process_id, available_parallelism, current_dir, temp_dir, current_exe, platform, architecture } from native_system
@@ -37,8 +37,12 @@ func void test_tcp() {
     timeout3 = write_timeout(server,1000)
     timeout4 = write_timeout(client,1000)
     buffer_set(300,255)
-    sent = tcp_write(client,300,1)
-    received = tcp_read(server,400,1)
+    client_clone = socket_clone(client)
+    clone_timeout = socket_read_timeout(client_clone)
+    socket_error = socket_take_error(client_clone)
+    sent = tcp_write_all(client_clone,300,1)
+    received = tcp_read_exact(server,400,1)
+    clone_close = socket_close(client_clone)
     reply = tcp_write(server,400,1)
     back = tcp_read(client,500,1)
     shut = tcp_shutdown(client,1)
@@ -48,9 +52,9 @@ func void test_tcp() {
     close3 = socket_close(listener)
     println("tcp")
     println(listener > 0 && client > 0 && server > 0 && address_len > 0)
-    println(timeout1 == 0 && timeout2 == 0 && timeout3 == 0 && timeout4 == 0)
+    println(timeout1 == 0 && timeout2 == 0 && timeout3 == 0 && timeout4 == 0 && clone_timeout == 1000 && socket_error == 0)
     println(sent == 1 && received == 1 && reply == 1 && back == 1 && buffer_get(500) == 255)
-    println(shut == 0 && eof == 0 && close1 == 0 && close2 == 0 && close3 == 0)
+    println(shut == 0 && eof == 0 && close1 == 0 && close2 == 0 && close3 == 0 && clone_close == 0)
 }
 
 func void test_udp() {
@@ -59,6 +63,8 @@ func void test_udp() {
     second = udp_bind(100,n)
     first_len = local_addr(first,200,64)
     second_len = local_addr(second,300,64)
+    multicast = udp_set_multicast_loop_v4(first,1)
+    multicast_loop = udp_multicast_loop_v4(first)
     conn1 = udp_connect(first,300,second_len)
     conn2 = udp_connect(second,200,first_len)
     timeout1 = read_timeout(first,1000)
@@ -74,7 +80,7 @@ func void test_udp() {
     close2 = socket_close(second)
     println("udp")
     println(first > 0 && second > 0 && first_len > 0 && second_len > 0)
-    println(conn1 == 0 && conn2 == 0 && timeout1 == 0 && timeout2 == 0)
+    println(conn1 == 0 && conn2 == 0 && timeout1 == 0 && timeout2 == 0 && multicast == 0 && multicast_loop == 1)
     println(sent == 3 && received == 3 && echoed == 3 && back == 3)
     println(buffer_get(600) == 0 && buffer_get(601) == 255 && buffer_get(602) == 128 && close1 == 0 && close2 == 0)
 }
