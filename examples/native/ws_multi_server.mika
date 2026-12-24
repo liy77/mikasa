@@ -1,0 +1,52 @@
+// Run with a test client that connects to the two addresses printed here.
+// Both listeners bind only loopback and independently select ephemeral ports.
+import { Buffer } from @buffer
+import { WebSocketServer, WebSocket, WsMessage } from @ws
+
+func main() {
+    first = WebSocketServer::listen("127.0.0.1:0")
+    second = WebSocketServer::listen("127.0.0.1:0")
+    if !first.valid() || !second.valid() {
+        println(first.status())
+        println(second.status())
+        return
+    }
+    first_addr = first.address()
+    second_addr = second.address()
+    println(first_addr)
+    println(second_addr)
+
+    left = first.accept(10000)
+    right = second.accept(10000)
+    println(first_addr != second_addr && left.valid() && right.valid())
+    println(left.path() == "/first" && right.path() == "/second")
+    println(first.close() == 0 && !first.valid() && first.status() == -2 && second.valid())
+
+    left_data = Buffer::alloc(32)
+    right_data = Buffer::alloc(32)
+    left_msg = left.receive(left_data)
+    right_msg = right.receive(right_data)
+    println(left_msg.kind == 1 && left_msg.status == 5 && left_data.toString() == "alpha")
+    println(right_msg.kind == 2 && right_msg.status == 3 && right_data.get(0) == 0 && right_data.get(1) == 255 && right_data.get(2) == 128)
+    reply = Buffer::fromBytes([1,2,3])
+    println(left.send("one") == 3 && right.sendBinary(reply) == 3)
+    println(left.close(1000,"done") == 0 && left.dispose() == 0 && !left.valid() && right.valid() && second.valid())
+
+    // Closing the first listener did not prevent a new handshake on the second.
+    third = second.accept(10000)
+    println(third.valid() && third.path() == "/third")
+    third_data = Buffer::alloc(32)
+    third_msg = third.receive(third_data)
+    println(third_msg.kind == 1 && third_data.toString() == "gamma")
+    println(third.send("three") == 5)
+
+    // Neither closing a listener nor disposing an unrelated connection
+    // invalidates again-independent accepted connections.
+    println(second.close() == 0 && !second.valid() && right.valid() && third.valid())
+    println(right.send("still-live") == 10)
+    println(right.dispose() == 0 && third.dispose() == 0 && !right.valid() && !third.valid())
+    left_data.free()
+    right_data.free()
+    third_data.free()
+    reply.free()
+}

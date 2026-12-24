@@ -234,3 +234,162 @@ fn native_ws_server_all_backends() {
         worker.join().unwrap();
     }
 }
+
+const OOP_CLIENT: &str = r#"
+import { Buffer } from @buffer
+import { WebSocket, WsMessage } from @ws
+func main() {
+    socket = WebSocket::connect("ws://ADDRESS/native",5000)
+    println(socket.valid() && socket.status() == 0 && socket.path() == "/native")
+    println(socket.timeout(5000) == 0 && socket.peerAddress().byte_len() > 0 && socket.address().byte_len() > 0)
+    sent = socket.send("hello")
+    buffer = Buffer::alloc(32)
+    message = socket.receive(buffer)
+    println(sent == 5 && message.status == 3 && message.kind == 2 && buffer.get(0) == 0 && buffer.get(1) == 255 && buffer.get(2) == 128)
+    ping = socket.pingEmpty()
+    pong = socket.receive(buffer)
+    println(ping == 0 && pong.status == 0 && pong.kind == 4)
+    shut = socket.close(1000,"")
+    closed = socket.receive(buffer)
+    println(shut == 0 && closed.status == 0 && closed.kind == 5 && closed.close_code == 1000)
+    buffer.free()
+    println(socket.dispose() == 0 && !socket.valid() && socket.status() == -2)
+}
+"#;
+
+#[test]
+fn websocket_object_client_all_backends() {
+    for mode in modes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let worker = thread::spawn(move || {
+            let mut ws = tungstenite::accept(incoming(&listener)).unwrap();
+            assert_eq!(ws.read().unwrap(), Message::Text("hello".into()));
+            ws.send(Message::Binary(vec![0, 255, 128].into())).unwrap();
+            assert_eq!(ws.read().unwrap(), Message::Ping(Vec::new().into()));
+            ws.flush().unwrap();
+            assert!(matches!(
+                ws.read().unwrap(),
+                Message::Close(Some(CloseFrame {
+                    code: CloseCode::Normal,
+                    ..
+                }))
+            ));
+            let _ = ws.flush();
+        });
+        let p = Project::new();
+        let out = p.run(&mode, &OOP_CLIENT.replace("ADDRESS", &address));
+        assert_output(&mode, out, "true\ntrue\ntrue\ntrue\ntrue\ntrue\n");
+        worker.join().unwrap();
+    }
+}
+
+fn peer(address: std::net::SocketAddr, path: &str) -> tungstenite::WebSocket<TcpStream> {
+    assert!(address.ip().is_loopback() && address.port() > 0);
+    let tcp = TcpStream::connect_timeout(&address, Duration::from_secs(5)).unwrap();
+    socket_options(&tcp);
+    tungstenite::client(format!("ws://{address}{path}"), tcp)
+        .unwrap()
+        .0
+}
+
+// A dynamic-port handshake harness. The child creates both listeners itself;
+// neither the test nor the language code guesses a free port or reserves one
+// temporarily. A third external connection proves the second listener remains
+// able to accept after the first listener has been closed.
+#[test]
+fn websocket_objects_multiple_listeners_and_peers_all_backends() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Child;
+    use std::sync::mpsc;
+    struct Live(Child);
+    impl Drop for Live {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let source = include_str!("../../../examples/native/ws_multi_server.mika");
+    for mode in modes() {
+        let project = Project::new();
+        fs::write(project.0.join("main.mika"), source).unwrap();
+        let err = project.0.join("stderr");
+        let mut child = Live(
+            Command::new(env!("CARGO_BIN_EXE_astra"))
+                .current_dir(&project.0)
+                .args(&mode)
+                .arg("main.mika")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(File::create(&err).unwrap())
+                .spawn()
+                .unwrap(),
+        );
+        let stdout = child.0.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let next = || {
+            rx.recv_timeout(Duration::from_secs(15))
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "{mode:?}: {e}; stderr: {}",
+                        String::from_utf8_lossy(&fs::read(&err).unwrap())
+                    )
+                })
+        };
+        let addr1: std::net::SocketAddr = next().parse().unwrap();
+        let addr2: std::net::SocketAddr = next().parse().unwrap();
+        assert_ne!(addr1, addr2);
+        let mut left = peer(addr1, "/first");
+        let mut right = peer(addr2, "/second");
+        left.send(Message::Text("alpha".into())).unwrap();
+        right
+            .send(Message::Binary(vec![0, 255, 128].into()))
+            .unwrap();
+        assert_eq!(left.read().unwrap(), Message::Text("one".into()));
+        assert_eq!(right.read().unwrap(), Message::Binary(vec![1, 2, 3].into()));
+        assert!(matches!(
+            left.read().unwrap(),
+            Message::Close(Some(CloseFrame {
+                code: CloseCode::Normal,
+                ..
+            }))
+        ));
+        let mut third = peer(addr2, "/third");
+        third.send(Message::Text("gamma".into())).unwrap();
+        assert_eq!(third.read().unwrap(), Message::Text("three".into()));
+        assert_eq!(right.read().unwrap(), Message::Text("still-live".into()));
+
+        for _ in 0..13 {
+            assert_eq!(next(), "true", "{mode:?}");
+        }
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let status = loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "multi-listener child did not exit: {mode:?}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        };
+        reader.join().unwrap();
+        assert!(
+            status.success(),
+            "{mode:?}: {}",
+            String::from_utf8_lossy(&fs::read(&err).unwrap())
+        );
+        assert!(rx.try_recv().is_err(), "unexpected extra output");
+        assert!(TcpStream::connect_timeout(&addr1, Duration::from_millis(100)).is_err());
+        assert!(TcpStream::connect_timeout(&addr2, Duration::from_millis(100)).is_err());
+    }
+}

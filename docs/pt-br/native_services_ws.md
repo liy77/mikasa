@@ -8,6 +8,154 @@
 
 A mesma API está disponível na VM, VM com ownership, JIT quando habilitado e AOT x86-64 com broker. O AOT executa código de máquina PE/ELF; o broker possui os sockets e TLS. Não é suporte ao AOT freestanding. É uma capacidade de rede host irrestrita, portanto execute somente programas confiáveis. O modo guardado não permite esta API.
 
+## API recomendada: classes WebSocketServer e WebSocket
+
+`WebSocketServer` representa **um listener independente**; `WebSocket` representa **uma conexão** aceita ou iniciada por um cliente. Não existe servidor global. Use quantos objetos forem necessários dentro do limite de 64 handles de listener/conexão por execução. Portas `:0` são escolhidas pelo SO; `address()` devolve a porta real. O objeto retorna erros negativos em `status()`, sem que seja necessário conhecer offsets do banco ou handles do SO.
+
+```mika
+import { WebSocketServer, WebSocket, WsMessage } from @ws
+import { Buffer } from @buffer
+```
+
+Comece por `WebSocketServer::listen` (ou `listenSecure` para WSS). Teste `valid()` antes de aceitar. `accept(timeout_ms)` devolve um `WebSocket` independente, inclusive quando outros servidores coexistem. Para iniciar um cliente, use `WebSocket::connect(url, timeout_ms)` ou `connectCA` para confiar numa CA DER adicional.
+
+### Servidor de exemplo
+
+```mika
+import { WebSocketServer, WebSocket, WsMessage } from @ws
+import { Buffer } from @buffer
+
+func main() {
+    server = WebSocketServer::listen("127.0.0.1:9876")
+    if !server.valid() { println(server.status()) return }
+    println(server.address())
+    connection = server.accept(10000)
+    if !connection.valid() { println(connection.status()) server.close() return }
+    request = Buffer::alloc(128)
+    message = connection.receive(request)
+    if message.status >= 0 && message.kind == 1 {
+        println(request.toString())
+        println(connection.send("hello"))
+    }
+    closing = Buffer::alloc(128)
+    final_message = connection.receive(closing)
+    println(final_message.kind == 5)
+    flushed = connection.flush()
+    request.free()
+    closing.free()
+    println(connection.dispose() == 0 && server.close() == 0)
+}
+```
+
+### Cliente de exemplo
+
+```mika
+import { WebSocket, WsMessage } from @ws
+import { Buffer } from @buffer
+
+func main() {
+    socket = WebSocket::connect("ws://127.0.0.1:9876/native", 5000)
+    if !socket.valid() { println(socket.status()) return }
+    socket.timeout(5000)
+    println(socket.send("hi"))
+    data = Buffer::alloc(128)
+    message = socket.receive(data)
+    if message.status >= 0 && message.kind == 1 {
+        println(data.toString())
+    }
+    closing = Buffer::alloc(128)
+    println(socket.close(1000,"done") == 0)
+    closed = socket.receive(closing)
+    println(closed.kind == 5 && closed.close_code == 1000)
+    data.free()
+    closing.free()
+    println(socket.dispose() == 0)
+}
+```
+
+Salve os arquivos ou use [ws_oop_server.mika](../../examples/native/ws_oop_server.mika) e [ws_oop_client.mika](../../examples/native/ws_oop_client.mika). Execute o servidor em um terminal e o cliente em outro. Ambos usam somente loopback.
+
+```sh
+astra run examples/native/ws_oop_server.mika
+astra run examples/native/ws_oop_client.mika
+```
+
+Use `astra run --owned`, `astra jit` ou `astra native-services` com os mesmos arquivos para testar os outros backends. JIT exige a feature `jit`; o AOT usa o broker de serviços.
+
+### Vários servidores na mesma execução
+
+```mika
+import { WebSocketServer, WebSocket, WsMessage } from @ws
+import { Buffer } from @buffer
+
+func main() {
+    first = WebSocketServer::listen("127.0.0.1:0")
+    second = WebSocketServer::listen("127.0.0.1:0")
+    if first.valid() && second.valid() {
+        println(first.address())
+        println(second.address())
+        println(first.close() == 0 && second.valid())
+    } else {
+        println(first.status())
+        println(second.status())
+    }
+    if first.valid() { first.close() }
+    if second.valid() { second.close() }
+    return
+}
+```
+
+Os dois endereços são distintos e fechar o primeiro não afeta o segundo. As conexões aceitas também continuam vivas quando seu listener é fechado. O [exemplo de múltiplos servidores](../../examples/native/ws_multi_server.mika) e o teste `websocket_objects_multiple_listeners_and_peers_all_backends` demonstram dois listeners com portas efêmeras, dois peers reais e um terceiro peer aceito pelo segundo após fechar o primeiro. A disponibilidade depende de cada endereço/porta e dos limites de recursos do runtime, não de uma variável global.
+
+### Métodos de WebSocketServer
+
+| Método | Resultado |
+| --- | --- |
+| `WebSocketServer::listen(address: &str) -> WebSocketServer` | Abre um listener WS. |
+| `WebSocketServer::listenSecure(address: &str, chain: Buffer, private_key: Buffer) -> WebSocketServer` | Abre listener WSS com cadeia e chave DER. |
+| `server.valid() -> bool` | Verdadeiro enquanto listener existe. |
+| `server.status() -> int` | 0 ativo ou erro negativo (bind falhou/fechado). |
+| `server.address() -> str` | Endereço host:porta real; vazio em erro. |
+| `server.addressInto(output: Buffer) -> int` | Quantidade de bytes do endereço ou erro negativo. |
+| `server.accept(timeout_ms: int) -> WebSocket` | Objeto independente com handshake concluído. |
+| `server.close() -> int` | 0; fecha somente este listener. |
+
+### Métodos de WebSocket
+
+| Método | Resultado |
+| --- | --- |
+| `WebSocket::connect(url: &str, timeout_ms: int) -> WebSocket` | Conecta WS/WSS com raízes públicas. |
+| `WebSocket::connectCA(url: &str, timeout_ms: int, ca: Buffer) -> WebSocket` | Conecta WSS acrescentando CA DER. |
+| `connection.valid() -> bool` | Verdadeiro com handle existente aberto/encerrando; falso quando inutilizável. |
+| `connection.status() -> int` | 0 aberto, 1 encerrando, 2 inutilizável, falha negativa. |
+| `connection.send(text: &str) -> int` | Quantidade de bytes UTF-8 enviados. |
+| `connection.sendBinary(data: Buffer) -> int` | Quantidade de bytes binários enviados. |
+| `connection.receive(data: Buffer) -> WsMessage` | Uma mensagem inteira com status/kind/close_code. |
+| `connection.pendingLength() -> int` | Bytes da mensagem retida, ou 0 se nenhuma. |
+| `connection.ping(data: Buffer) -> int` | Bytes do ping (≤125). |
+| `connection.pong(data: Buffer) -> int` | Bytes do pong (≤125). |
+| `connection.pingEmpty() / pongEmpty() -> int` | 0 ao enviar controle vazio. |
+| `connection.readTimeout(ms: int) -> int` | 0; configura prazo de leitura. |
+| `connection.writeTimeout(ms: int) -> int` | 0; configura prazo de escrita. |
+| `connection.timeout(ms: int) -> int` | 0; configura ambos os prazos. |
+| `connection.flush() -> int` | Transmite saída de controle pendente. |
+| `connection.address() -> str` | Endereço numérico local; vazio em erro. |
+| `connection.peerAddress() -> str` | Endereço remoto real; vazio em erro. |
+| `connection.path() -> str` | Caminho/query do upgrade HTTP (até 4096 bytes); vazio em erro. |
+| `connection.addressInto(output: Buffer) / peerAddressInto(output: Buffer) / pathInto(output: Buffer) -> int` | Quantidade de bytes ou falha negativa. |
+| `connection.close(code: int, reason: &str) -> int` | Inicia handshake de encerramento RFC 6455 (0 em sucesso). |
+| `connection.dispose() -> int` | 0; libera esta conexão imediatamente. |
+
+Cada `.receive(buffer)` retorna `WsMessage { status: int, kind: int, close_code: int }`. O status é a contagem de bytes em sucesso ou erro negativo; `kind` usa 1 texto, 2 binário, 3 ping, 4 pong, 5 close. A função reduz o Buffer ao tamanho recebido **somente no sucesso**. Se precisar receber uma mensagem maior depois, aloque outro Buffer. Em -6 a mensagem fica retida e o Buffer não é alterado; `pendingLength()` permite obter a capacidade necessária. Zero bytes é uma mensagem válida.
+
+Os métodos de endereço/caminho que devolvem `str` retornam string vazia em falha; use as variantes `Into` para obter o código de erro, depois `output.truncate(n)` com o tamanho `n` em sucesso. `close(code,reason)` inicia o handshake; continue recebendo o close do peer e faça `flush()`. `dispose()` libera efetivamente a conexão, sem esperar handshake. Cada objeto encapsula um handle; copiar um objeto não duplica o socket. Fechar/dispor um alias invalida seus aliases, mas não outros servidores ou conexões. A liberação é explícita, não é um destructor RAII.
+
+`listenSecure` recebe uma cadeia DER codificada como `[tamanho u32 little-endian, bytes DER]` repetidos (folha primeiro) e a chave privada DER em Buffers separados. `connectCA` recebe uma CA DER adicional e valida cadeia, tempo de validade e identidade DNS/IP; não desabilita verificação. Para detalhes, veja WSS e certificados abaixo.
+
+## API funcional e de baixo nível (compatibilidade)
+
+As funções anteriores permanecem disponíveis. Os helpers funcionais `ws_open`, `ws_listen_on`, `ws_send_text_value`, `ws_receive_into` e demais wrappers que usam Buffer também são compatíveis; as funções com offsets explícitos abaixo continuam úteis para código de baixo nível.
+
 ## Importar e executar
 
 ```mika

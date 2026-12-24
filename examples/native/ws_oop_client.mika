@@ -1,0 +1,19 @@
+// Local WS client; start ws_oop_server.mika first.
+import { WebSocket, WsMessage } from @ws
+import { Buffer } from @buffer
+
+func main() {
+    connection = WebSocket::connect("ws://127.0.0.1:9876/native",5000)
+    if !connection.valid() { println(connection.status()) return }
+    println(connection.send("hi"))
+    response = Buffer::alloc(128)
+    message = connection.receive(response)
+    if message.status >= 0 && message.kind == 1 { println(response.toString()) }
+    closing = Buffer::alloc(128)
+    println(connection.close(1000,"done") == 0)
+    final_message = connection.receive(closing)
+    println(final_message.kind == 5 && final_message.close_code == 1000)
+    response.free()
+    closing.free()
+    println(connection.dispose() == 0)
+}

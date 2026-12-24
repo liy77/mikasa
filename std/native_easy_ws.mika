@@ -122,3 +122,198 @@ func WsMessage ws_receive_into(handle: int, data: Buffer) {
     _released_meta = native_service(753,meta.handle,0,0,0)
     return WsMessage { status: n, kind: kind, close_code: code }
 }
+
+// Object facade over the same independently owned WebSocket service handles.
+// Never manufacture a handle; constructors carry negative service errors on failure.
+func int __mika_ws_invalid(handle: int) {
+    if handle < 0 { return handle }
+    return -2
+}
+
+func int __mika_ws_listener_status(handle: int) {
+    if handle <= 0 { return __mika_ws_invalid(handle) }
+    // A valid local address cannot fit in an empty output. This probes the
+    // live listener without allocating a buffer or exposing an OS descriptor.
+    status = native_service(772,handle,0,0,0)
+    if status == -6 { return 0 }
+    return status
+}
+
+func str __mika_ws_text_property(op: int, handle: int, capacity: int) {
+    if handle <= 0 { return "" }
+    output = Buffer::alloc(capacity)
+    if output.handle <= 0 { return "" }
+    at = __mika_buffer_base(output,capacity)
+    size = native_service(op,handle,at,capacity,0)
+    if size < 0 {
+        _released_failed = native_service(753,output.handle,0,0,0)
+        return ""
+    }
+    _truncated = native_service(754,output.handle,size,0,0)
+    text = output.toString()
+    _released_output = native_service(753,output.handle,0,0,0)
+    return text
+}
+
+class WebSocketServer {
+    handle: int
+
+    static WebSocketServer listen(address: &str) {
+        return WebSocketServer { handle: ws_listen_on(address) }
+    }
+
+    static WebSocketServer listenSecure(address: &str, chain: Buffer, private_key: Buffer) {
+        return WebSocketServer { handle: ws_listen_secure(address,chain,private_key) }
+    }
+
+    int status() {
+        return __mika_ws_listener_status(self.handle)
+    }
+
+    bool valid() {
+        return __mika_ws_listener_status(self.handle) == 0
+    }
+
+    str address() {
+        return __mika_ws_text_property(772,self.handle,128)
+    }
+
+    int addressInto(output: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_local_into(self.handle,output)
+    }
+
+    WebSocket accept(timeout_ms: int) {
+        if self.handle <= 0 { return WebSocket { handle: __mika_ws_invalid(self.handle) } }
+        return WebSocket { handle: native_service(763,self.handle,timeout_ms,0,0) }
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(771,self.handle,0,0,0)
+    }
+}
+
+class WebSocket {
+    handle: int
+
+    static WebSocket connect(url: &str, timeout_ms: int) {
+        return WebSocket { handle: ws_open(url,timeout_ms) }
+    }
+
+    static WebSocket connectCA(url: &str, timeout_ms: int, ca: Buffer) {
+        return WebSocket { handle: ws_open_ca(url,timeout_ms,ca) }
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(777,self.handle,0,0,0)
+    }
+
+    bool valid() {
+        if self.handle <= 0 { return false }
+        state = native_service(777,self.handle,0,0,0)
+        return state >= 0 && state < 2
+    }
+
+    int send(text: &str) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_send_text_value(self.handle,text)
+    }
+
+    int sendBinary(data: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_send_buffer(self.handle,data)
+    }
+
+    WsMessage receive(data: Buffer) {
+        if self.handle <= 0 {
+            return WsMessage { status: __mika_ws_invalid(self.handle), kind: 0, close_code: 0 }
+        }
+        return ws_receive_into(self.handle,data)
+    }
+
+    int pendingLength() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(769,self.handle,0,0,0)
+    }
+
+    int ping(data: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_ping_buffer(self.handle,data)
+    }
+
+    int pong(data: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_pong_buffer(self.handle,data)
+    }
+
+    int pingEmpty() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(766,self.handle,0,0,0)
+    }
+
+    int pongEmpty() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(767,self.handle,0,0,0)
+    }
+
+    int readTimeout(timeout_ms: int) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(774,self.handle,timeout_ms,0,0)
+    }
+
+    int writeTimeout(timeout_ms: int) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(775,self.handle,timeout_ms,0,0)
+    }
+
+    int timeout(timeout_ms: int) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        read_status = native_service(774,self.handle,timeout_ms,0,0)
+        if read_status < 0 { return read_status }
+        return native_service(775,self.handle,timeout_ms,0,0)
+    }
+
+    int flush() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(776,self.handle,0,0,0)
+    }
+
+    str address() {
+        return __mika_ws_text_property(772,self.handle,128)
+    }
+
+    str peerAddress() {
+        return __mika_ws_text_property(773,self.handle,128)
+    }
+
+    str path() {
+        return __mika_ws_text_property(778,self.handle,4096)
+    }
+
+    int addressInto(output: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_local_into(self.handle,output)
+    }
+
+    int peerAddressInto(output: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_peer_into(self.handle,output)
+    }
+
+    int pathInto(output: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_path_into(self.handle,output)
+    }
+
+    int close(code: int, reason: &str) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return ws_close_with_reason(self.handle,code,reason)
+    }
+
+    int dispose() {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        return native_service(771,self.handle,0,0,0)
+    }
+}
