@@ -27,9 +27,9 @@ source tokens. Bytecode without source and programs with ambiguous imported
 or interpolated source locations omit the line marker rather than invent one.
 
 Direct native AOT supports zero operands (unit) or one int, bool, string,
-or unit operand; it emits real stderr writes inside the standalone PE/ELF,
+or unit operand, and one checked record deriving Debug; it emits real stderr writes inside the standalone PE/ELF,
 without an interpreter or external toolchain. The checked JIT path uses the
-same single-operand scalar model (and its existing float type). Native/JIT
+same checked single-operand model (and its existing float type). A record deriving Debug renders its named fields and returns a value copy. Native/JIT
 print text as its actual UTF-8 bytes, not quoted/escaped Debug notation.
 Interpolated text must already be representable as a first-class value in
 the selected compiled backend; dbg will not silently discard its result.
@@ -51,7 +51,7 @@ a VM Astra mostra linha, tipo e valor, preservando as strings e protegendo
 a formatacao recursiva contra ciclos. A linha aparece apenas quando se pode
 confirmar a correspondencia com os tokens da fonte; o bytecode sem fonte e
 origens ambiguas nao recebem uma linha inventada. O AOT nativo emite a saida diretamente
-no PE/ELF; aceita zero ou um argumento escalar (int, bool, string, unit).
+no PE/ELF; aceita zero ou um argumento escalar (int, bool, string, unit) ou um registro escalar derivando Debug.
 O JIT utiliza o mesmo modelo escalar e aceita tambem o float que ja suporta.
 Strings sao emitidas como bytes UTF-8, sem escapar; multiplos argumentos e
 handles de colecoes sao rejeitados nos backends compilados. Em funcoes com capacidades declaradas,

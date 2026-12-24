@@ -177,7 +177,7 @@ Borrowed vector comparisons and checked, owned range copies.
 
 ## derives
 
-Explicit `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` on supported declarations. Rust checks the real trait bounds. Astra native supports a single Default derive on non-generic int/bool structs; other explicit Rust derives are rejected (including ordinary VM).
+Explicit `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` on supported declarations. Rust checks the real trait bounds. Astra native implements all nine named derives on non-generic records of int/bool or same-file derived scalar records: defaults, value copy, fieldwise comparison, stable hash and structural debug output. Generic Rust trait interfaces remain separate; ordinary VM rejects explicit derives.
 
 [Derives guide](https://github.com/liy77/mikasa/blob/main/docs/derives.md)
 

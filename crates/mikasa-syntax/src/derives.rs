@@ -10,7 +10,7 @@ use crate::{
 };
 
 pub const ASTRA_UNSUPPORTED: &str =
-    "explicit #[derive(...)] is not supported by ordinary Astra VM; use the native backend for its Default subset or the Mikasa Rust backend";
+    "explicit #[derive(...)] is not supported by ordinary Astra VM; use the native backend for its checked scalar-record subset or the Mikasa Rust backend";
 
 /// None means this is not a derive attribute; Some(Err) is malformed
 /// explicit derive syntax. Qualified derive macro paths remain legal.

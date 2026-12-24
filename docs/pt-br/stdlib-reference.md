@@ -177,7 +177,7 @@ Comparações de vetores emprestados e cópias de intervalos com verificação.
 
 ## derives
 
-Atributo explicito `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` nas declaracoes suportadas. Rust verifica os limites reais dos traits. Astra nativo implementa Default em structs nao genericas de int/bool; os demais derives sao rejeitados (inclusive na VM comum).
+Atributo explicito `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` nas declaracoes suportadas. Rust verifica os limites reais dos traits. Astra nativo implementa os nove derives nomeados em registros nao genericos com int/bool ou registros escalares derivados no mesmo arquivo: defaults, copia por valor, comparacao de campos, hash estavel e debug estrutural. A interface generica de traits do Rust permanece separada; a VM comum rejeita derives explicitos.
 
 [Guia de derives](https://github.com/liy77/mikasa/blob/main/docs/derives.md)
 

@@ -244,6 +244,7 @@ struct Pass<'a> {
     layouts: &'a HashMap<String, Vec<Type>>,
     defs: &'a HashMap<String, Def>,
     signatures: &'a HashMap<String, Signature>,
+    debug_locations: &'a crate::debug_location::DebugLocations,
     // None denotes an ordinary scalar; bindings never escape their block.
     env: HashMap<String, Option<(String, Vec<String>)>>,
     mutable: HashSet<String>,
@@ -347,6 +348,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             );
         }
     }
+    let debug_locations = crate::debug_location::DebugLocations::from_source(&p.source);
     let mut hoist_next = 0usize;
     for item in &mut p.items {
         if let Item::Function { body, .. } = item {
@@ -377,6 +379,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     layouts: &layouts,
                     defs: &defs,
                     signatures: &signatures,
+                    debug_locations: &debug_locations,
                     env: HashMap::new(),
                     mutable: HashSet::new(),
                     next: 0,
@@ -561,8 +564,201 @@ impl Pass<'_> {
         };
         self.defs.contains_key(n).then(|| n.clone())
     }
+    /// Resolve only a compiler-generated derive operation on its nominal receiver.
+    /// Unlike the early inherent-method pass, this knows the actual record type,
+    /// so many records may derive Clone, Eq, etc. in the same program.
+    fn derive_call(&self, expr: &mut Expr, discard: bool) -> Check<()> {
+        use crate::native_derives::symbol;
+        let span = expr.span;
+        let E::Call {
+            callee,
+            args,
+            turbofish,
+        } = &mut expr.kind
+        else {
+            return Ok(());
+        };
+        let (owner, method, receiver, debug) = match &mut callee.kind {
+            E::Ident(name) if name == "dbg" && args.len() == 1 => {
+                self.derive_call(&mut args[0], false)?;
+                let Some(owner) = self.kind(&args[0]) else {
+                    return Ok(());
+                };
+                (
+                    owner,
+                    if discard { "debug_site" } else { "dbg" }.to_string(),
+                    None,
+                    true,
+                )
+            }
+            E::Member {
+                base,
+                field,
+                optional: false,
+            } if matches!(
+                field.as_str(),
+                "clone" | "copy" | "eq" | "ne" | "cmp" | "partial_cmp" | "hash" | "debug"
+            ) =>
+            {
+                self.derive_call(base, false)?;
+                let Some(owner) = self.kind(base) else {
+                    return Ok(());
+                };
+                (owner, field.clone(), Some((**base).clone()), false)
+            }
+            E::Path { segments }
+                if segments.len() == 2
+                    && self.defs.contains_key(&segments[0])
+                    && matches!(
+                        segments[1].as_str(),
+                        "clone" | "copy" | "eq" | "ne" | "cmp" | "partial_cmp" | "hash" | "debug"
+                    ) =>
+            {
+                (segments[0].clone(), segments[1].clone(), None, false)
+            }
+            _ => return Ok(()),
+        };
+        if turbofish.is_some() {
+            return Err(error(
+                span,
+                "native derived operations do not take type arguments",
+            ));
+        }
+        if let Some(receiver) = receiver {
+            args.insert(0, receiver);
+        }
+        let helper = symbol(&owner, if method == "ne" { "eq" } else { &method });
+        if !self.signatures.contains_key(&helper) {
+            return Err(error(
+                span,
+                format!("type {owner} has no native derive for {method}"),
+            ));
+        }
+        for argument in args.iter_mut() {
+            self.derive_call(argument, false)?;
+        }
+        let expected = if matches!(method.as_str(), "eq" | "ne" | "cmp" | "partial_cmp") {
+            2
+        } else {
+            1
+        };
+        if args.len() != expected
+            || args
+                .iter()
+                .any(|a| self.kind(a).as_deref() != Some(owner.as_str()))
+        {
+            return Err(error(
+                span,
+                format!("native derived {method} needs {expected} {owner} value(s)"),
+            ));
+        }
+        if matches!(method.as_str(), "clone" | "copy") {
+            // All verified fields are int/bool value lanes. The checked ADT
+            // ABI already copies a lane by value; identity here is an exact
+            // clone/copy, not an alias or a skipped user destructor.
+            *expr = args.remove(0);
+            return Ok(());
+        }
+        if debug {
+            let label = self.debug_locations.site(callee.span);
+            args.push(Expr::new(
+                E::Literal(Literal::Str(expr::StrTemplate {
+                    parts: vec![expr::StrPart::Lit(label)],
+                })),
+                span,
+            ));
+        }
+        let call = Expr::new(
+            E::Call {
+                callee: Box::new(var(&helper, span)),
+                args: std::mem::take(args),
+                turbofish: None,
+            },
+            span,
+        );
+        *expr = if method == "ne" {
+            Expr::new(
+                E::Unary {
+                    op: expr::UnOp::Not,
+                    expr: Box::new(call),
+                },
+                span,
+            )
+        } else {
+            call
+        };
+        Ok(())
+    }
+
+    fn derive_comparison(&self, expr: &mut Expr) -> Check<()> {
+        use crate::native_derives::symbol;
+        let E::Binary { op, lhs, rhs } = &mut expr.kind else {
+            return Ok(());
+        };
+        if !matches!(
+            op,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        ) {
+            return Ok(());
+        }
+        self.derive_call(lhs, false)?;
+        self.derive_call(rhs, false)?;
+        let (left, right) = (self.kind(lhs), self.kind(rhs));
+        let owner = match (left, right) {
+            (None, None) => return Ok(()),
+            (Some(a), Some(b)) if a == b => a,
+            _ => {
+                return Err(error(
+                    expr.span,
+                    "native derived comparison requires matching nominal types",
+                ))
+            }
+        };
+        let equality = matches!(op, BinOp::Eq | BinOp::Ne);
+        let helper = symbol(&owner, if equality { "eq" } else { "partial_cmp" });
+        if !self.signatures.contains_key(&helper) {
+            return Err(error(
+                expr.span,
+                format!("type {owner} has no required native comparison derive"),
+            ));
+        }
+        let span = expr.span;
+        let call = Expr::new(
+            E::Call {
+                callee: Box::new(var(&helper, span)),
+                args: vec![(**lhs).clone(), (**rhs).clone()],
+                turbofish: None,
+            },
+            span,
+        );
+        *expr = if equality {
+            if *op == BinOp::Ne {
+                Expr::new(
+                    E::Unary {
+                        op: expr::UnOp::Not,
+                        expr: Box::new(call),
+                    },
+                    span,
+                )
+            } else {
+                call
+            }
+        } else {
+            Expr::new(
+                E::Binary {
+                    op: *op,
+                    lhs: Box::new(call),
+                    rhs: Box::new(lit(Literal::Int(0), span)),
+                },
+                span,
+            )
+        };
+        Ok(())
+    }
+
     // Pairs (lane index, value) remain in source evaluation order.
-    fn expand(&mut self, e: Expr, want: &str) -> Check<Vec<(usize, Expr)>> {
+    fn expand(&mut self, mut e: Expr, want: &str) -> Check<Vec<(usize, Expr)>> {
+        self.derive_call(&mut e, false)?;
         let s = e.span;
         if self.kind(&e).as_deref() != Some(want) {
             return Err(error(s, format!("expected named value of type {want}")));
@@ -685,6 +881,24 @@ impl Pass<'_> {
         let saved = self.env.clone();
         let saved_mutable = self.mutable.clone();
         for mut st in std::mem::take(&mut b.stmts) {
+            match &mut st {
+                Stmt::Let {
+                    value: Some(value), ..
+                }
+                | Stmt::Return {
+                    value: Some(value), ..
+                } => {
+                    self.derive_call(value, false)?;
+                }
+                Stmt::Expr(expr) => {
+                    if let E::Assign { value, .. } = &mut expr.kind {
+                        self.derive_call(value, false)?;
+                    } else {
+                        self.derive_call(expr, true)?;
+                    }
+                }
+                _ => {}
+            }
             if let Stmt::Guard {
                 cond,
                 let_pattern: Some(pattern),
@@ -712,6 +926,12 @@ impl Pass<'_> {
                                 ));
                             }
                             let span = expr.span;
+                            if self.kind(value).as_deref() != Some(record.as_str()) {
+                                return Err(error(
+                                    span,
+                                    "assignment requires the same nominal record type",
+                                ));
+                            }
                             let lanes = if matches!(
                                 &value.kind,
                                 E::Call { callee, .. } if matches!(callee.kind, E::Ident(_))
@@ -783,6 +1003,16 @@ impl Pass<'_> {
                         self.expr(&mut matched)?;
                         *value = Some(matched);
                     }
+                    if self.env.contains_key(name)
+                        || ty
+                            .as_ref()
+                            .is_some_and(|t| named(Some(t), self.defs) != Some(n.as_str()))
+                    {
+                        return Err(error(
+                            *span,
+                            "named binding must be fresh and of the constructed type",
+                        ));
+                    }
                     let packed_source = match &value.as_ref().unwrap().kind {
                         E::Call { callee, .. } => matches!(callee.kind, E::Ident(_)),
                         E::Block(_) | E::Ternary { .. } => true,
@@ -833,16 +1063,6 @@ impl Pass<'_> {
                         self.env.insert(name.clone(), Some((n, slots)));
                         continue;
                     }
-                    if self.env.contains_key(name)
-                        || ty
-                            .as_ref()
-                            .is_some_and(|t| named(Some(t), self.defs) != Some(n.as_str()))
-                    {
-                        return Err(error(
-                            *span,
-                            "named binding must be fresh and of the constructed type",
-                        ));
-                    }
                     if *mutable {
                         self.mutable.insert(name.clone());
                     }
@@ -885,7 +1105,11 @@ impl Pass<'_> {
     }
     fn stmt(&mut self, s: &mut Stmt) -> Check<()> {
         match s {
-            Stmt::Expr(e) | Stmt::IncDec { target: e, .. } => self.expr(e),
+            Stmt::Expr(e) => {
+                self.derive_call(e, true)?;
+                self.expr(e)
+            }
+            Stmt::IncDec { target: e, .. } => self.expr(e),
             Stmt::Return { value, span } => {
                 if let Some(result) = self.result.clone() {
                     let packed = self.pack_return(value.take(), &result, *span)?;
@@ -1083,6 +1307,8 @@ impl Pass<'_> {
         Ok(())
     }
     fn expr(&mut self, e: &mut Expr) -> Check<()> {
+        self.derive_call(e, false)?;
+        self.derive_comparison(e)?;
         let s = e.span;
         if self.kind(e).is_some() {
             return Err(error(

@@ -1,0 +1,17 @@
+// Build with astra native examples/native/derive_records.mika and execute the image.
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+struct Key { index: int, active: bool }
+
+func main() {
+    first = Key::default()
+    mut second = first.clone()
+    second.index = 42
+    second.active = true
+    println(first.index, second.index)
+    println(first < second, first != second)
+    println(first.cmp(second))
+    println(second.hash())
+    captured = dbg(second)
+    println(captured.active)
+}
+
