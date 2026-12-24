@@ -411,3 +411,14 @@ func main() {
         assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(3));
     }
 }
+
+#[test]
+fn archive_and_codec_objects_keep_independent_state() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/compression_archive_classes.mika");
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 1000);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(50), "{mode:?}");
+    }
+}
