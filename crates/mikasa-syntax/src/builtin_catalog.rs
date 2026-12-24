@@ -1,0 +1,509 @@
+//! Editor metadata from the bundled library declarations, not a second list
+//! of module names or guessed signatures. This catalogue is advisory for
+//! backend-dependent modules; portable and simple service exports are closed.
+use crate::{
+    ast::{self, AstNode, Param, Span},
+    builtin_imports, portable_std,
+};
+use once_cell::sync::Lazy;
+use std::collections::BTreeMap;
+
+include!(concat!(env!("OUT_DIR"), "/builtin_sources.rs"));
+
+#[derive(Debug, Clone)]
+pub struct Symbol {
+    pub name: String,
+    pub signature: String,
+    pub params: Option<Vec<Param>>,
+    pub description: String,
+    pub rust: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Library {
+    pub symbols: BTreeMap<String, Symbol>,
+    pub closed_exports: bool,
+}
+
+impl Library {
+    pub fn missing_export(&self, name: &str) -> Option<String> {
+        if self.symbols.contains_key(name) || name.is_empty() {
+            return None;
+        }
+        let hint = builtin_imports::suggest(name, self.symbols.keys().map(String::as_str));
+        if !self.closed_exports && hint.is_none() {
+            return None;
+        }
+        let mut message = format!("unknown Mikasa built-in export `{name}`");
+        if let Some(hint) = hint {
+            message.push_str(&format!("; did you mean `{hint}`?"));
+        }
+        Some(message)
+    }
+}
+
+pub fn get(name: &str) -> Option<&'static Library> {
+    LIBRARIES.get(builtin_imports::bundled_module(name)?)
+}
+
+pub fn documentation(name: &str) -> String {
+    let canonical = builtin_imports::bundled_module(name).unwrap_or(name);
+    let backend = if builtin_imports::is_service(canonical) {
+        "Astra shared services: VM, owned VM, optional JIT, and service-backed native AOT. Not Rust transpilation or freestanding AOT."
+    } else if portable_std::module(canonical).is_some() {
+        "Bundled portable library. Backend-specific type restrictions may apply."
+    } else {
+        "Bundled library. Available operations and types depend on the selected backend."
+    };
+    format!("{backend}\n\n[Library reference](https://liy77.github.io/mikasa/docs/library-index/)")
+}
+
+static LIBRARIES: Lazy<BTreeMap<String, Library>> = Lazy::new(|| {
+    let mut modules = BTreeMap::new();
+    for spelling in builtin_imports::reserved_names() {
+        let Some(module) = builtin_imports::resolve(&spelling) else {
+            continue;
+        };
+        modules
+            .entry(module.to_owned())
+            .or_insert_with(|| build(module));
+    }
+    modules
+});
+
+fn source(name: &str) -> Option<&'static str> {
+    SOURCES
+        .iter()
+        .find_map(|(path, source)| (*path == name).then_some(*source))
+}
+
+fn build(module: &str) -> Library {
+    let mut lib = Library::default();
+    if let Some(portable) = portable_std::module(module) {
+        add_mika(
+            &mut lib,
+            portable.source,
+            Some(portable.exports),
+            "Portable Mikasa source",
+        );
+        // Exact export contract, including generic types whose declarations the
+        // lightweight editor AST does not recognize.
+        for &name in portable.exports {
+            lib.symbols
+                .entry(name.into())
+                .or_insert_with(|| named(name, "Portable Mikasa export", false));
+        }
+        lib.closed_exports = true;
+        return lib;
+    }
+
+    let primary = match module {
+        "mika" => "cstd",
+        "kv" => "kv_store",
+        "native_base64" => "native/base64",
+        "zlib" => "native/zlib",
+        "csv" => "native/csv",
+        _ => module,
+    };
+    let extras: &[(&str, Option<&[&str]>, &str)] = match module {
+        "fs" => &[
+            ("fs_portable.rs", None, "Rust bounded filesystem API"),
+            (
+                "fs_native.mika",
+                Some(&[
+                    "join_path",
+                    "read_text_bounded",
+                    "list_sorted",
+                    "write_text_atomic",
+                ]),
+                "Bounded Astra native/JIT filesystem API",
+            ),
+        ],
+        "time" => &[(
+            "time_native.mika",
+            Some(&[
+                "Duration",
+                "Instant",
+                "SystemTime",
+                "duration_from_nanos",
+                "duration_from_millis",
+                "duration_from_secs",
+                "duration_as_nanos",
+                "duration_as_millis",
+                "duration_as_secs",
+                "duration_add",
+                "duration_sub",
+                "instant_now",
+                "instant_elapsed",
+                "instant_duration_since",
+                "instant_add",
+                "system_time_now",
+                "system_time_since_epoch",
+                "system_time_duration_since",
+                "sleep_duration",
+                "iso8601",
+                "now_iso",
+            ]),
+            "Typed native time API",
+        )],
+        "json" => &[
+            ("json_checked.rs", None, "Checked Rust JSON API"),
+            ("json_native.mika", None, "Native checked JSON API"),
+        ],
+        "sync" => &[(
+            "astra_native_sync.mika",
+            None,
+            "Direct AOT synchronization subset",
+        )],
+        _ => &[],
+    };
+    let restricted: Option<&[&str]> = match module {
+        "native_base64" => Some(&["base64_encode_stream", "base64_decode_stream"]),
+        "csv" => Some(&["csv_rewrite"]),
+        "zlib" => Some(&["zlib_buffer_limit", "zlib_compress", "zlib_decompress"]),
+        _ => None,
+    };
+    if let Some(code) = source(&format!("{primary}.mika")) {
+        add_mika(&mut lib, code, restricted, "Bundled Mikasa source");
+        lib.closed_exports = builtin_imports::is_service(module)
+            // The class-based buffer API is also an actual declared export.
+            || restricted.is_some();
+    }
+    // Ergonomic adapters live alongside the raw service wrappers. The
+    // generated source index automatically includes new adapters and classes.
+    if let Some(suffix) = module.strip_prefix("native_") {
+        if let Some(code) = source(&format!("native_easy_{suffix}.mika")) {
+            add_mika(&mut lib, code, None, "Ergonomic Astra service adapter");
+        }
+        if suffix == "buffer" {
+            if let Some(code) = source("buffer.mika") {
+                add_mika(&mut lib, code, None, "Checked Astra Buffer class");
+            }
+        }
+    }
+    if let Some(code) = source(&format!("{primary}.rs")) {
+        add_rust(&mut lib, code, "Rust standard library");
+        lib.closed_exports = false;
+    }
+    for (path, allowed, description) in extras {
+        if let Some(code) = source(path) {
+            if path.ends_with(".rs") {
+                add_rust(&mut lib, code, description);
+            } else {
+                let native_sync_names = if module == "sync" {
+                    native_sync_exports()
+                } else {
+                    vec![]
+                };
+                let allowed = if module == "sync" {
+                    Some(native_sync_names.as_slice())
+                } else {
+                    *allowed
+                };
+                add_mika(&mut lib, code, allowed, description);
+                if let Some(names) = allowed {
+                    for name in names {
+                        lib.symbols
+                            .entry((*name).into())
+                            .or_insert_with(|| named(name, description, false));
+                    }
+                }
+            }
+        }
+    }
+    if module == "http_guarded" {
+        for name in ["get_text", "Response"] {
+            lib.symbols
+                .entry(name.into())
+                .or_insert_with(|| named(name, "Origin-restricted guarded HTTP API", false));
+        }
+    }
+    lib
+}
+
+fn native_sync_exports() -> Vec<&'static str> {
+    let Some(code) = source("astra_native_sync.rs") else {
+        return vec![];
+    };
+    let Some((_, tail)) = code.split_once("const EXPORTS: &[&str] = &[") else {
+        return vec![];
+    };
+    let Some((exports, _)) = tail.split_once("];") else {
+        return vec![];
+    };
+    exports
+        .split('"')
+        .enumerate()
+        .filter_map(|(index, value)| (index % 2 == 1).then_some(value))
+        .collect()
+}
+fn named(name: &str, description: &str, rust: bool) -> Symbol {
+    Symbol {
+        name: name.into(),
+        signature: name.into(),
+        params: None,
+        description: description.into(),
+        rust,
+    }
+}
+
+fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description: &str) {
+    for declaration in ast::parse(code).nodes {
+        let symbol = match declaration {
+            AstNode::Function {
+                name,
+                params,
+                return_type,
+                span,
+                body,
+                ..
+            } => {
+                // Preserve the actual source signature, including generics and
+                // parameter spelling; the declaration AST supplies parameter labels.
+                let end = body.map_or(span.end, |body| body.start) as usize;
+                let signature = code
+                    .get(span.start as usize..end)
+                    .map(|s| s.trim().trim_end_matches('{').trim().to_owned())
+                    .filter(|s| !s.is_empty() && s.len() < 512)
+                    .unwrap_or_else(|| {
+                        let args = params
+                            .iter()
+                            .map(|p| {
+                                format!("{}: {}", p.name, p.type_name.as_deref().unwrap_or("?"))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!(
+                            "func {} {}({args})",
+                            return_type.as_deref().unwrap_or(""),
+                            name
+                        )
+                    });
+                let description = doc_comment(code, span.start as usize, description);
+                Symbol {
+                    name,
+                    signature,
+                    params: Some(params),
+                    description,
+                    rust: false,
+                }
+            }
+            AstNode::Struct { name, .. } | AstNode::Class { name, .. } => {
+                named(&name, description, false)
+            }
+            _ => continue,
+        };
+        if allowed.is_some_and(|names| !names.contains(&symbol.name.as_str()))
+            || symbol.name.starts_with("__")
+        {
+            continue;
+        }
+        // Same exported spelling may have a backend-specific signature.
+        lib.symbols
+            .entry(symbol.name.clone())
+            .and_modify(|existing| {
+                if existing.signature != symbol.signature {
+                    existing.description.push_str(&format!(
+                        "\n\n{}:\n\n    {}",
+                        symbol.description, symbol.signature
+                    ));
+                }
+            })
+            .or_insert(symbol);
+    }
+}
+
+fn doc_comment(source: &str, offset: usize, fallback: &str) -> String {
+    let line_start = source[..offset.min(source.len())]
+        .rfind('\n')
+        .map_or(0, |p| p + 1);
+    let mut comments = source[..line_start]
+        .lines()
+        .rev()
+        .map(str::trim)
+        .take_while(|line| line.starts_with("///"))
+        .map(|line| line.trim_start_matches("///").trim())
+        .collect::<Vec<_>>();
+    comments.reverse();
+    if comments.is_empty() {
+        fallback.to_owned()
+    } else {
+        format!("{fallback}.\n\n{}", comments.join("\n"))
+    }
+}
+
+fn rust_params(signature: &str) -> Option<Vec<Param>> {
+    let mut depth = 0usize;
+    let mut start = None;
+    for (i, c) in signature.char_indices() {
+        if c == '<' {
+            depth += 1;
+        } else if c == '>' && depth > 0 {
+            depth -= 1;
+        } else if c == '(' && depth == 0 {
+            start = Some(i + 1);
+            break;
+        }
+    }
+    let begin = start?;
+    let mut stack: Vec<char> = Vec::new();
+    let mut params = Vec::new();
+    let mut slot = begin;
+    for (i, c) in signature[begin..].char_indices() {
+        let i = i + begin;
+        match c {
+            '(' | '[' | '<' => stack.push(c),
+            ')' | ']' | '>'
+                if stack.last().is_some_and(|open| {
+                    matches!((*open, c), ('(', ')') | ('[', ']') | ('<', '>'))
+                }) =>
+            {
+                stack.pop();
+            }
+            ')' | ',' if stack.is_empty() => {
+                let part = signature[slot..i].trim();
+                if !part.is_empty() {
+                    let (name, ty) = part.split_once(':')?;
+                    let name = name.trim().strip_prefix("mut ").unwrap_or(name.trim());
+                    if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                        return None;
+                    }
+                    params.push(Param {
+                        name: name.into(),
+                        type_name: Some(ty.trim().into()),
+                        span: Span::default(),
+                    });
+                }
+                if c == ')' {
+                    return Some(params);
+                }
+                slot = i + 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn add_rust(lib: &mut Library, code: &str, description: &str) {
+    let mut lines = code.lines().peekable();
+    while let Some(line) = lines.next() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("pub fn ") {
+            let name = rest
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or("");
+            if name.is_empty() {
+                continue;
+            }
+            let mut signature = line.to_owned();
+            while !signature.contains('{') && signature.len() < 512 {
+                let Some(next) = lines.next() else {
+                    break;
+                };
+                signature.push(' ');
+                signature.push_str(next.trim());
+            }
+            let signature = signature
+                .split('{')
+                .next()
+                .unwrap_or(&signature)
+                .trim()
+                .to_owned();
+            let params = rust_params(&signature);
+            lib.symbols.entry(name.to_owned()).or_insert(Symbol {
+                name: name.into(),
+                signature,
+                params,
+                description: description.into(),
+                rust: true,
+            });
+        } else if let Some(rest) = ["pub struct ", "pub enum ", "pub type ", "pub const "]
+            .iter()
+            .find_map(|p| line.strip_prefix(p))
+        {
+            let name = rest
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or("");
+            if !name.is_empty() {
+                lib.symbols
+                    .entry(name.into())
+                    .or_insert_with(|| named(name, description, true));
+            }
+        } else if let Some(rest) = line.strip_prefix("pub use ") {
+            // Re-exports have accurate names but no invented callable signature.
+            let mut declaration = rest.to_owned();
+            while !declaration.ends_with(';') && declaration.len() < 2048 {
+                let Some(next) = lines.next() else {
+                    break;
+                };
+                declaration.push(' ');
+                declaration.push_str(next.trim());
+            }
+            let inner = declaration
+                .split_once('{')
+                .and_then(|(_, tail)| tail.split_once('}').map(|(v, _)| v))
+                .unwrap_or(&declaration);
+            for part in inner.trim_end_matches(';').split(',') {
+                let name = part
+                    .trim()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or("")
+                    .split(" as ")
+                    .last()
+                    .unwrap_or("")
+                    .trim();
+                if !name.is_empty()
+                    && name != "self"
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    lib.symbols
+                        .entry(name.into())
+                        .or_insert_with(|| named(name, description, true));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bundled_registry_drives_metadata_and_safe_closest_match() {
+        for (module, export) in [
+            ("@std", "input"),
+            ("@fs", "read"),
+            ("@fs", "join_path"),
+            ("@time", "instant_now"),
+            ("@sync", "Arc"),
+            ("@sync", "mutex_lock"),
+            ("@cmp", "min"),
+            ("@mqtt", "mqtt_publish"),
+            ("@udp", "udp_recv"),
+            ("@atomic", "AtomicI64"),
+        ] {
+            let lib = get(module).unwrap();
+            assert!(lib.symbols.contains_key(export), "{module}: {export}");
+        }
+        assert!(get("@cmp")
+            .unwrap()
+            .missing_export("mni")
+            .unwrap()
+            .contains("min"));
+        assert!(get("@mqtt")
+            .unwrap()
+            .missing_export("mqtt_publsh")
+            .unwrap()
+            .contains("mqtt_publish"));
+        assert!(builtin_imports::unknown_message("@qiuic").contains("@quic"));
+        assert!(get("@sync")
+            .unwrap()
+            .missing_export("Arq")
+            .unwrap()
+            .contains("Arc"));
+    }
+}

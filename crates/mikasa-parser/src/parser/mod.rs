@@ -2563,7 +2563,7 @@ impl Parser {
                         && !Self::is_native_std_module(root))
                 {
                     let message = if invalid_builtin {
-                        format!("unknown Mikasa built-in library {raw:?}")
+                        mikasa_syntax::builtin_imports::unknown_message(&raw)
                     } else {
                         format!("{raw} requires Astra; select a supported backend from the library documentation")
                     };

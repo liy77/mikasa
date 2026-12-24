@@ -200,7 +200,7 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
         }
     }
 
-    let prog = program::parse_program(src);
+    let prog = program::parse_diagnostics(src);
     for e in &prog.errors {
         let (line, col) = lines.locate(e.span.start as usize);
         diags.push(Diag {
@@ -252,7 +252,51 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                 }
             } else {
                 check_import(path, &lines, mod_path, *span, diags);
+                // Program imports retain stable module identities. Recover the
+                // source spelling only to apply reserved-namespace diagnostics.
+                let declaration = src
+                    .get(span.start as usize..span.end as usize)
+                    .unwrap_or("");
+                let explicit = declaration
+                    .split_whitespace()
+                    .any(|word| word.starts_with('@'));
+                if explicit {
+                    if let (program::ImportKind::Items(names), Some(lib)) =
+                        (kind, mikasa_syntax::builtin_catalog::get(mod_path))
+                    {
+                        for name in names {
+                            if let Some(message) = lib.missing_export(name) {
+                                let start = declaration.find(name).unwrap_or(0);
+                                let (line, col) = lines.locate(span.start as usize + start);
+                                diags.push(Diag {
+                                    severity: if lib.closed_exports {
+                                        Severity::Error
+                                    } else {
+                                        Severity::Warning
+                                    },
+                                    path: path.to_string(),
+                                    line,
+                                    col,
+                                    message: format!("{message} in `{mod_path}`"),
+                                });
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    for hint in mikasa_syntax::analyze::analyze_program(&prog) {
+        if hint.message.contains("did you mean") {
+            let (line, col) = lines.locate(hint.span.start as usize);
+            diags.push(Diag {
+                severity: Severity::Warning,
+                path: path.to_string(),
+                line,
+                col,
+                message: hint.message,
+            });
         }
     }
 
@@ -298,7 +342,9 @@ fn check_import(
     diags: &mut Vec<Diag>,
 ) {
     let module = module.trim().trim_matches('"');
-    if module.is_empty() {
+    if module.is_empty()
+        || (module.starts_with('@') && mikasa_syntax::builtin_imports::resolve(module).is_none())
+    {
         return;
     }
     if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation(module) {
@@ -328,45 +374,10 @@ fn check_import(
 }
 
 fn is_known_module(module: &str, from_file: &str) -> bool {
-    const STDLIB: &[&str] = &[
-        "std",
-        "core",
-        "alloc",
-        "crate",
-        "super",
-        "self",
-        "mika",
-        "cstd",
-        "fs",
-        "time",
-        "url",
-        "net",
-        "ws",
-        "json",
-        "crypto",
-        "http",
-        "reflect",
-        "kv",
-        "pqc",
-        "csv_text",
-        "text_data",
-        "zlib_bytes",
-        "portable_data",
-        "atomic",
-        "sync",
-        "grep",
-        "awk",
-        "fd",
-        "du",
-        "jq",
-        "csv",
-        "native_base64",
-        "zlib",
-    ];
-    if mikasa_syntax::builtin_imports::resolve(module).is_some()
-        || STDLIB.contains(&module)
-        || mikasa_syntax::portable_std::module(module).is_some()
-        || mikasa_syntax::builtin_imports::is_service(module)
+    if matches!(
+        module,
+        "std" | "core" | "alloc" | "crate" | "super" | "self"
+    ) || mikasa_syntax::builtin_imports::bundled_module(module).is_some()
     {
         return true;
     }

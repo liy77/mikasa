@@ -22,6 +22,59 @@ As três últimas funções requerem o efeito `fs` quando o código declara `nee
 
 Caminhos relativos seguem o diretório de trabalho do processo. O Astra começa na pasta da chamada; o Rust gerado e executado pelo Mikasa normalmente começa em `dist/rust`. Para comparar os backends no sistema real, use os mesmos caminhos absolutos autorizados. Arquivos de teste do Astra mantêm caminhos virtuais próprios.
 
+
+## Exemplo completo: operações com arquivos
+
+Use os atalhos de @fs para operações simples no transpilador Rust e VM comum. O exemplo completo exibido na página da biblioteca cria uma pasta exclusiva em um diretório de trabalho descartável, verifica as operações e remove apenas os arquivos que criou. Não o execute em um diretório compartilhado. AOT direto e JIT aceitam o subconjunto nomeado de quatro operações abaixo, sem implicar suporte às demais funções legadas.
+
+No modo VM comum, read_lines é um alias de read; copy e rename executam as operações do sistema operacional e retornam bool. O atalho legado list conserva sua representação histórica por backend: no Rust, texto com caminhos separados por nova linha; na VM, vetor de nomes. Para uma lista ordenada e com limites, use list_sorted.
+
+Este programa com arquivos virtuais usa as quatro operações verificadas; a execução de teste abaixo não altera os arquivos originais.
+
+```mika
+import { join_path, read_text_bounded, list_sorted, write_text_atomic } from @fs
+
+#[needs()]
+func String example_path() {
+    return match join_path("C:/assets", "ui/inventory.mui", "windows") {
+        Ok(path) => path,
+        Err(code) => code
+    }
+}
+
+#[needs(fs, io)]
+func main() {
+    println(example_path())
+    println(match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => text,
+        Err(code) => code
+    })
+    match read_text_bounded("fixture/z.txt", 1) {
+        Ok(_) => { println("unexpected") },
+        Err(code) => { println(code) }
+    }
+    match list_sorted("fixture", 2) {
+        Ok(entries) => {
+            println(entries[0])
+            println(entries[1])
+        },
+        Err(code) => { println(code) }
+    }
+    match list_sorted("fixture", 1) {
+        Ok(_) => { println("unexpected") },
+        Err(code) => { println(code) }
+    }
+    match write_text_atomic("fixture/z.txt", "replacement") {
+        Ok(_) => {},
+        Err(code) => { println(code) }
+    }
+    println(match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => text,
+        Err(code) => code
+    })
+}
+```
+
 ## Teste com arquivos virtuais
 
 A partir da raiz do repositório:

@@ -542,3 +542,90 @@ fn editor_requests_continue_to_read_manifest_changes() {
             .contains("not found")
     );
 }
+
+#[test]
+fn reserved_library_diagnostics_completions_hover_and_signature_help() {
+    let source = concat!(
+        "import { mqtt_publish } from @mqtt\n",
+        "import { read_text_bounded } from @fs\n",
+        "import { input } from @std\n",
+        "import { mni } from @cmp\n",
+        "import { quic_client } from @qiuic\n",
+        "func main() {\n",
+        "    println(mqtt_publish(1, 2))\n",
+        "    println(read_text_bounded(\"notes.txt\", 128))\n",
+        "    pritnln(1)\n",
+        "}\n",
+    );
+    let mut lsp = Lsp::start();
+    lsp.open(source, 1);
+    let diagnostics = lsp.diagnostics(1);
+    for expected in [
+        "did you mean `min`",
+        "did you mean `@quic`",
+        "did you mean `println`",
+    ] {
+        assert!(
+            diagnostics
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["message"].as_str().unwrap().contains(expected)),
+            "{expected}: {diagnostics}"
+        );
+    }
+    assert!(!diagnostics
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["message"].as_str().unwrap().contains("install @")));
+    let at = |line: usize, fragment: &str, delta: usize| {
+        let text = source.lines().nth(line).unwrap();
+        json!({"textDocument":{"uri":URI},"position":{"line":line,"character":text.find(fragment).unwrap()+delta}})
+    };
+    let module = lsp.request("textDocument/completion", at(0, "@mqtt", 3));
+    let mqtt = module
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "@mqtt")
+        .unwrap();
+    assert_eq!(mqtt["textEdit"]["newText"], "@mqtt");
+    assert_eq!(
+        mqtt["textEdit"]["range"]["start"]["character"],
+        source.lines().next().unwrap().find("@mqtt").unwrap()
+    );
+    let names = lsp.request("textDocument/completion", at(0, "mqtt_publish", 2));
+    assert!(names
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["label"] == "mqtt_connect"));
+    assert!(!names
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["label"] == "read_text_bounded"));
+    let hover = lsp.request("textDocument/hover", at(6, "mqtt_publish", 2));
+    let docs = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        docs.contains("mqtt_publish") && docs.contains("descriptor") && docs.contains("@mqtt"),
+        "{docs}"
+    );
+    let fs = lsp.request("textDocument/hover", at(7, "read_text_bounded", 5));
+    assert!(fs["contents"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("max_bytes"));
+    let signature = lsp.request("textDocument/signatureHelp", at(6, "mqtt_publish(", 13));
+    assert!(signature["signatures"][0]["label"]
+        .as_str()
+        .unwrap()
+        .contains("mqtt_publish"));
+    let items = lsp.request("textDocument/completion", at(6, "println", 3));
+    assert!(items
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["label"] == "mqtt_publish"));
+}

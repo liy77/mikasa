@@ -22,6 +22,59 @@ The last three operations require the fs effect in code annotated with needs; jo
 
 Relative paths follow the process working directory. Astra starts from the invocation directory; generated Rust launched by Mikasa normally starts under `dist/rust`. For matching host behavior, pass the same authorized absolute paths. Astra test fixtures keep their own virtual paths.
 
+
+## Complete example: file operations
+
+Use @fs shortcuts for basic operations in the Rust transpiler and ordinary VM. The complete example displayed on the library page creates a dedicated directory inside a disposable working directory, checks operations and removes only the files it created. Do not run it in a shared directory. Direct AOT and JIT accept the four named bounded operations below, not the entire legacy API.
+
+In ordinary VM, read_lines is an alias of read; copy and rename perform the OS operations and return bool. The legacy list shortcut retains its historical backend-specific representation: newline-separated paths in Rust and a vector of names in the VM. For a bounded sorted list, use list_sorted.
+
+This virtual-filesystem program uses all four checked operations; the test command below does not modify the original fixture files.
+
+```mika
+import { join_path, read_text_bounded, list_sorted, write_text_atomic } from @fs
+
+#[needs()]
+func String example_path() {
+    return match join_path("C:/assets", "ui/inventory.mui", "windows") {
+        Ok(path) => path,
+        Err(code) => code
+    }
+}
+
+#[needs(fs, io)]
+func main() {
+    println(example_path())
+    println(match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => text,
+        Err(code) => code
+    })
+    match read_text_bounded("fixture/z.txt", 1) {
+        Ok(_) => { println("unexpected") },
+        Err(code) => { println(code) }
+    }
+    match list_sorted("fixture", 2) {
+        Ok(entries) => {
+            println(entries[0])
+            println(entries[1])
+        },
+        Err(code) => { println(code) }
+    }
+    match list_sorted("fixture", 1) {
+        Ok(_) => { println("unexpected") },
+        Err(code) => { println(code) }
+    }
+    match write_text_atomic("fixture/z.txt", "replacement") {
+        Ok(_) => {},
+        Err(code) => { println(code) }
+    }
+    println(match read_text_bounded("fixture/z.txt", 16) {
+        Ok(text) => text,
+        Err(code) => code
+    })
+}
+```
+
 ## Try a virtual filesystem example
 
 From the repository root, run:

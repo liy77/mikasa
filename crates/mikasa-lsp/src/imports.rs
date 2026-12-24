@@ -20,6 +20,9 @@ pub struct ImportRef {
     pub module: String,
     pub module_span: Span,
     pub names: Vec<(String, Span)>,
+    pub named: bool,
+    pub glob: bool,
+    pub list_span: Option<Span>,
 }
 
 /// What an import's module resolves to.
@@ -66,98 +69,92 @@ impl Resolution {
     }
 }
 
-/// Parse every `import … from <module>` line in `text`. Single-line imports
-/// (Mikasa's only form) with byte spans for the module and each imported name.
+/// Parse import targets and item spans from the same tokenizer as the language
+/// parser. Multi-line named lists, comments and UTF-8 byte ranges stay intact.
 pub fn parse_imports(text: &str) -> Vec<ImportRef> {
-    let mut out = Vec::new();
-    let mut offset = 0usize; // byte offset of the current line's start
-    for line in text.split_inclusive('\n') {
-        let ltrim = line.trim_start();
-        if ltrim.starts_with("import") && line.contains("from") {
-            if let Some(imp) = parse_line(line, offset) {
-                out.push(imp);
-            }
+    use mikasa_syntax::tokenizer::{kind::TokenKind as K, tokenizer::Tokenizer};
+    let tokens: Vec<_> = Tokenizer::source_tokens(text)
+        .filter(|(token, _)| !matches!(token.kind, K::Whitespace | K::Comment | K::DocComment))
+        .collect();
+    let mut imports = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if !matches!(tokens[i].0.kind, K::Import | K::ImportAll) {
+            i += 1;
+            continue;
         }
-        offset += line.len();
-    }
-    out
-}
-
-fn parse_line(line: &str, line_off: usize) -> Option<ImportRef> {
-    let fpos = line.rfind("from")?;
-    let after = fpos + "from".len();
-    let rest = &line[after..];
-    let lead = rest.len() - rest.trim_start().len();
-    let mod_start = after + lead;
-    let raw = &line[mod_start..];
-    // `from "…"` string path, or `from crate::math::vec2` / bare name.
-    let module: String = if let Some(stripped) = raw.strip_prefix('"') {
-        let end = stripped.find('"').map(|i| i + 1)?;
-        raw[..=end].to_string()
-    } else {
-        raw.chars()
-            .take_while(|c| {
-                c.is_alphanumeric()
-                    || *c == '_'
-                    || *c == '@'
-                    || *c == ':'
-                    || *c == '/'
-                    || *c == '.'
-                    || *c == '\\'
-            })
-            .collect()
-    };
-    if module.is_empty() {
-        return None;
-    }
-    let mstart = line_off + mod_start;
-    let module_span = Span::new(mstart as u32, (mstart + module.len()) as u32);
-
-    let mut names = Vec::new();
-    if let (Some(ob), Some(cb)) = (line.find('{'), line.find('}')) {
-        if ob < cb {
-            let mut cursor = ob + 1;
-            for raw in line[ob + 1..cb].split(',') {
-                let name = raw.trim();
-                if name.is_empty() {
-                    cursor += raw.len() + 1;
-                    continue;
+        let start = i;
+        i += 1;
+        let mut names = Vec::new();
+        let mut list_start = None;
+        let mut list_span = None;
+        let mut glob = tokens[start].0.kind == K::ImportAll;
+        while let Some((token, span)) = tokens.get(i) {
+            if token.value == "from" {
+                break;
+            }
+            if matches!(token.kind, K::Import | K::Eof | K::Semicolon)
+                || (token.kind == K::Newline && list_start.is_none())
+            {
+                break;
+            }
+            match token.kind {
+                K::BraceStart => list_start = Some(span.end),
+                K::BraceEnd => {
+                    if let Some(begin) = list_start.take() {
+                        list_span = Some(Span::new(begin as u32, span.start as u32));
+                    }
                 }
-                if let Some(rel) = line[cursor..cb].find(name) {
-                    let ns = line_off + cursor + rel;
+                K::ModuleVar | K::Identifier | K::ModulePath if token.value != "import" => {
                     names.push((
-                        name.to_string(),
-                        Span::new(ns as u32, (ns + name.len()) as u32),
+                        token.value.clone(),
+                        Span::new(span.start as u32, span.end as u32),
                     ));
-                    cursor = cursor + rel + name.len();
                 }
+                _ if token.value == "*" => glob = true,
+                _ => {}
             }
+            i += 1;
         }
-    } else {
-        // `import name from module` (single binding, no braces).
-        let after_kw = ltrim_after_keyword(line, "import");
-        let nm: String = after_kw
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        if !nm.is_empty() && nm != "from" {
-            if let Some(rel) = line.find(&nm) {
-                let ns = line_off + rel;
-                names.push((nm.clone(), Span::new(ns as u32, (ns + nm.len()) as u32)));
+        // File import and incomplete forms: the editor handles partial
+        // completions independently; do not consume the next declaration.
+        if tokens.get(i).is_none_or(|(token, _)| token.value != "from") {
+            i = i.max(start + 1);
+            continue;
+        }
+        i += 1;
+        if names.is_empty() && list_span.is_none() {
+            glob = true;
+        }
+        let module_start = i;
+        while let Some((token, _)) = tokens.get(i) {
+            if matches!(token.kind, K::Newline | K::Semicolon | K::Eof | K::Import) {
+                break;
             }
+            i += 1;
         }
+        if i == module_start {
+            continue;
+        }
+        let first = tokens[module_start].1.start;
+        let last = tokens[i - 1].1.end;
+        let Some(module) = text.get(first..last) else {
+            continue;
+        };
+        let module = module.trim_end();
+        if module.is_empty() {
+            continue;
+        }
+        imports.push(ImportRef {
+            module: module.to_owned(),
+            module_span: Span::new(first as u32, (first + module.len()) as u32),
+            names,
+            named: list_span.is_some(),
+            glob,
+            list_span,
+        });
     }
-
-    Some(ImportRef {
-        module,
-        module_span,
-        names,
-    })
-}
-
-fn ltrim_after_keyword<'a>(line: &'a str, kw: &str) -> &'a str {
-    let i = line.find(kw).map(|p| p + kw.len()).unwrap_or(0);
-    line[i..].trim_start()
+    imports
 }
 
 /// Resolve an import module against the standard library, sibling files in
@@ -219,11 +216,11 @@ fn resolve_inner(
             return Resolution::Stdlib;
         }
         "cstd" | "mika" => return Resolution::Cstd,
-        mikasa_syntax::portable_data::NAME => return Resolution::Stdlib,
-        name if mikasa_syntax::portable_std::module(name).is_some() => return Resolution::Stdlib,
-        "fs" | "net" | "ws" | "http" | "time" | "url" | "json" | "crypto" | "reflect" | "fd"
-        | "du" | "grep" | "awk" | "jq" | "csv_text" | "text_data" | "zlib_bytes" | "pqc"
-        | "atomic" | "sync" => return Resolution::Stdlib,
+        name if mikasa_syntax::builtin_imports::bundled_module(name)
+            .is_some_and(|module| !mikasa_syntax::builtin_imports::is_fallback_utility(module)) =>
+        {
+            return Resolution::Stdlib
+        }
         _ => {}
     }
     if let Some(dir) = doc_dir {
@@ -243,6 +240,9 @@ fn resolve_inner(
         {
             return Resolution::Crate(ver.clone());
         }
+    }
+    if mikasa_syntax::builtin_imports::bundled_module(m).is_some() {
+        return Resolution::Stdlib;
     }
     Resolution::Unknown
 }
@@ -368,4 +368,29 @@ fn reserved_builtin_imports_are_recognized() {
         resolve("@unregistered", None),
         Resolution::Unknown
     ));
+}
+
+#[cfg(test)]
+#[test]
+fn multiline_reserved_import_names_and_spans_use_source_tokens() {
+    let text = "import {\n    read,\n    write\n} from @fs // from @other\n";
+    let imports = parse_imports(text);
+    assert_eq!(imports.len(), 1);
+    let import = &imports[0];
+    assert_eq!(import.module, "@fs");
+    assert_eq!(
+        import
+            .names
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect::<Vec<_>>(),
+        ["read", "write"]
+    );
+    assert_eq!(
+        &text[import.module_span.start as usize..import.module_span.end as usize],
+        "@fs"
+    );
+    for (name, span) in &import.names {
+        assert_eq!(name, &text[span.start as usize..span.end as usize]);
+    }
 }

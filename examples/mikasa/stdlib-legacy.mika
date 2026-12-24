@@ -1,0 +1,21 @@
+import { trim, split, join, to_int } from @std
+import { encode_component, decode, query2 } from @url
+import { base64_encode, base64_decode, hex_encode } from @crypto
+
+func main() {
+    text = trim("  alpha,beta  ")
+    parts = split(text, ",")
+    println(join(parts, " / "))
+    match to_int("42") {
+        Some(n) => println(n),
+        None => println("invalid number"),
+    }
+    encoded = encode_component("a b")
+    println(encoded)
+    println(decode(encoded))
+    println(query2("q", "a b", "page", "2"))
+    wire = base64_encode("hello")
+    println(wire)
+    println(base64_decode(wire))
+    println(hex_encode("hello"))
+}

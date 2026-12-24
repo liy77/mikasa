@@ -42,17 +42,17 @@ export const legacyLibraryGuides=[
  legacy('dbg','dbg — Debug values','dbg — Depuração','language',{manual:'debugging-library.md',demo:'func main() {\n    println(dbg(42))\n}'}),
  legacy('atomic','atomic — Atomics','atomic — Atômicos','language',example('examples/native/atomic_bank.mika',{manual:'concurrency.md',manualSection:'atomic'})),
  legacy('sync','sync — Synchronization','sync — Sincronização','language',example('examples/native/sync-owners.mika',{manual:'concurrency.md',manualSection:'sync'})),
- legacy('cmp','cmp — Comparisons','cmp — Comparações','numeric',demo('import { min, max, compare } from cmp\nfunc main() {\n    println(min(3,7))\n    println(max(3,7))\n    println(compare(3,7))\n}',p)),
- legacy('num','num — Checked arithmetic','num — Aritmética verificada','numeric',demo('import { saturating_add } from num\nfunc main() {\n    println(saturating_add(9223372036854775807,1))\n}',p)),
- legacy('bits','bits — Bit operations','bits — Operações de bits','numeric',demo('import { count_ones, is_power_of_two } from bits\nfunc main() {\n    println(count_ones(7))\n    println(is_power_of_two(8))\n}',n)),
- legacy('collections','collections — Vector algorithms','collections — Algoritmos de vetores','numeric',demo('import { sort_unstable_ints } from collections\nfunc main() {\n    values = sort_unstable_ints([3,1,2])\n    println(values[0])\n}',n)),
+ legacy('cmp','cmp — Comparisons','cmp — Comparações','numeric',demo('import { min, max, compare } from @cmp\nfunc main() {\n    println(min(3,7))\n    println(max(3,7))\n    println(compare(3,7))\n}',p)),
+ legacy('num','num — Checked arithmetic','num — Aritmética verificada','numeric',demo('import { saturating_add } from @num\nfunc main() {\n    println(saturating_add(9223372036854775807,1))\n}',p)),
+ legacy('bits','bits — Bit operations','bits — Operações de bits','numeric',demo('import { count_ones, is_power_of_two } from @bits\nfunc main() {\n    println(count_ones(7))\n    println(is_power_of_two(8))\n}',n)),
+ legacy('collections','collections — Vector algorithms','collections — Algoritmos de vetores','numeric',demo('import { sort_unstable_ints } from @collections\nfunc main() {\n    values = sort_unstable_ints([3,1,2])\n    println(values[0])\n}',n)),
  legacy('generic_collections','generic_collections — Maps, sets, queues','generic_collections — Mapas, conjuntos, filas','numeric',example('examples/native/generic_collections.mika',{manual:'native-collections.md'})),
- legacy('iter','iter — Vector queries','iter — Consultas de vetores','numeric',demo('import { count } from iter\nfunc main() {\n    values = [1,2,1]\n    println(count(&values,1))\n}',n)),
- legacy('convert','convert — Range conversions','convert — Conversões de faixa','numeric',demo('import { bool_to_int } from convert\nfunc main() {\n    println(bool_to_int(true))\n}',p)),
- legacy('slice','slice — Borrowed comparisons','slice — Comparação por empréstimo','numeric',demo('import { starts_with_ints } from slice\nfunc main() {\n    values = [1,2,3]\n    prefix = [1,2]\n    println(starts_with_ints(&values,&prefix))\n}',n)),
+ legacy('iter','iter — Vector queries','iter — Consultas de vetores','numeric',demo('import { count } from @iter\nfunc main() {\n    values = [1,2,1]\n    println(count(&values,1))\n}',n)),
+ legacy('convert','convert — Range conversions','convert — Conversões de faixa','numeric',demo('import { bool_to_int } from @convert\nfunc main() {\n    println(bool_to_int(true))\n}',p)),
+ legacy('slice','slice — Borrowed comparisons','slice — Comparação por empréstimo','numeric',demo('import { starts_with_ints } from @slice\nfunc main() {\n    values = [1,2,3]\n    prefix = [1,2]\n    println(starts_with_ints(&values,&prefix))\n}',n)),
  legacy('derives','derives — Generated methods','derives — Métodos gerados','language',example('examples/native/derive_records.mika',{manual:'derives.md'})),
  legacy('mika','mika / cstd — Console and processes','mika / cstd — Console e processos','system',{example:'examples/mikasa/cstd.mika',related:['native-io','native-system']}),
- legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',example('examples/mikasa/fs.mika',{related:['native-io']})),
+ legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',example('examples/mikasa/fs.mika',{manual:'portable-files.md',related:['native-io']})),
  legacy('time','time — Clocks and durations','time — Relógios e durações','system',example('examples/native/time.mika',{manual:'native-time.md',related:['native-system']})),
  legacy('net','net — Host networking','net — Rede legada','network',example('examples/mikasa/net.mika',{related:['tcp','udp','tls','quic','mqtt','native-net']})),
  legacy('http','http — Legacy HTTP','http — HTTP legado','network',example('examples/mikasa/http.mika',{related:['native-http']})),
@@ -64,16 +64,16 @@ export const legacyLibraryGuides=[
  legacy('text_data','text_data — UTF-8 and bytes','text_data — UTF-8 e bytes','data',{manual:'text-data.md',example:'examples/mikasa/text_data.mika',related:['native-buffer','native-data']}),
  legacy('crypto','crypto — Hashes and cryptography','crypto — Hashes e criptografia','security',example('examples/mikasa/crypto.mika',{related:['native-data']})),
  legacy('pqc','pqc — Post-quantum keys','pqc — Chaves pós-quânticas','security',{manual:'pqc-quickstart.md'}),
- legacy('reflect','reflect — Runtime reflection','reflect — Reflexão','language',{demo:'import { of } from reflect\nstruct Point { x: int, y: int }\nfunc main() {\n    p = Point { x: 1, y: 2 }\n    r = of(p)\n    println(r.get("x").unwrap())\n}'}),
+ legacy('reflect','reflect — Runtime reflection','reflect — Reflexão','language',{demo:'import { of } from @reflect\nstruct Point { x: int, y: int }\nfunc main() {\n    p = Point { x: 1, y: 2 }\n    r = of(p)\n    println(r.get("x").unwrap())\n}'}),
  legacy('zlib_bytes','zlib_bytes — Portable zlib','zlib_bytes — Zlib portátil','data',{manual:'astra-portable-zlib.md',related:['native-data']}),
- legacy('portable_data','portable_data — Checked data','portable_data — Dados verificados','data',{demo:'import { portable_scalar_count } from portable_data\nfunc main() {\n    match portable_scalar_count("café") {\n        Ok(count) => { println(count) },\n        Err(code) => { println(code) },\n    }\n}'}),
+ legacy('portable_data','portable_data — Checked data','portable_data — Dados verificados','data',{demo:'import { portable_scalar_count } from @portable_data\nfunc main() {\n    match portable_scalar_count("café") {\n        Ok(count) => { println(count) },\n        Err(code) => { println(code) },\n    }\n}'}),
  legacy('grep','grep — Search lines','grep — Busca de linhas','utilities',example('examples/native/grep.mika',{manual:'astra-utilities.md'})),
- legacy('awk','awk — Field processing','awk — Processamento de campos','utilities',{manual:'astra-utilities.md'}),
- legacy('fd','fd — Find files','fd — Busca de arquivos','utilities',{manual:'astra-utilities.md'}),
- legacy('du','du — Directory size','du — Tamanho de diretórios','utilities',{manual:'astra-utilities.md'}),
- legacy('jq','jq — JSON query','jq — Consulta JSON','utilities',{manual:'astra-jq.md'}),
+ legacy('awk','awk — Field processing','awk — Processamento de campos','utilities',example('examples/mikasa/astra-utilities.mika',{manual:'astra-utilities.md'})),
+ legacy('fd','fd — Find files','fd — Busca de arquivos','utilities',example('examples/mikasa/astra-utilities.mika',{manual:'astra-utilities.md'})),
+ legacy('du','du — Directory size','du — Tamanho de diretórios','utilities',example('examples/mikasa/astra-utilities.mika',{manual:'astra-utilities.md'})),
+ legacy('jq','jq — JSON query','jq — Consulta JSON','utilities',example('examples/mikasa/astra-utilities.mika',{manual:'astra-jq.md'})),
  legacy('csv','csv — Native CSV stream','csv — Fluxo CSV nativo','utilities',example('examples/native/csv_filter.mika',{manual:'astra-csv.md'})),
- legacy('native_base64','native_base64 — Streaming Base64','native_base64 — Base64 em fluxo','utilities',{manual:'mikasa-native-base64.md',related:['native-data']}),
+ legacy('native_base64','native_base64 — Streaming Base64','native_base64 — Base64 em fluxo','utilities',example('examples/native/base64.mika',{manual:'mikasa-native-base64.md',related:['native-data']})),
  legacy('zlib','zlib — Native compression','zlib — Compressão nativa','data',example('examples/native/zlib_filter.mika',{manual:'astra-native-zlib.md',related:['native-data']})),
  legacy('std/utf8.mika','utf8.mika — UTF-8 boundaries','utf8.mika — Limites UTF-8','utilities',example('examples/mikasa/utf8-map.mika',{manual:'portable-utf8-map.md'})),
  legacy('std/bounded_map.mika','bounded_map.mika — Bounded map','bounded_map.mika — Mapa limitado','utilities',example('examples/mikasa/utf8-map.mika',{manual:'portable-utf8-map.md'})),
@@ -108,13 +108,15 @@ export function moduleSections(source){
  save(); return result;
 }
 function repositoryLink(path){return 'https://github.com/liy77/mikasa/blob/main/'+path}
-export function legacyMarkdown(guide,locale,sections,manualText=''){
+export function legacyMarkdown(guide,locale,sections,manualText='',exampleText=''){
  const pt=locale==='pt-br'; const section=sections.get(guide.section);
  if(!section)throw Error('Missing library API section: '+guide.section);
  const lines=['# '+guide[pt?'pt':'en'],'',
   pt?'[Todas as bibliotecas](library-index.md) · [Referência geral](stdlib-reference.md)':'[All libraries](library-index.md) · [General reference](stdlib-reference.md)','',
   '## '+(pt?'API e compatibilidade':'API and compatibility'),'',section,''];
  if(guide.demo){lines.push('## '+(pt?'Exemplo':'Example'),'',pt?'Salve como main.mika e execute com astra run main.mika. AOT/JIT exigem o suporte indicado acima.':'Save as main.mika and use astra run main.mika. AOT/JIT require the support described above.','','```mika',guide.demo,'```','')}
+ if(exampleText&&!guide.demo){lines.push('## '+(pt?'Exemplo completo':'Complete example'),'',
+   pt?'O código abaixo vem diretamente do exemplo versionado no repositório. Confira os backends e requisitos acima.':'The code below comes directly from the versioned repository example. Check the supported backends and requirements above.','','```mika',exampleText.replaceAll('\r','').trimEnd(),'```','')}
  if(guide.example){lines.push('## '+(pt?'Exemplo no repositório':'Repository example'),'',
   '['+(pt?'Abrir código-fonte completo':'Open full example source')+']('+repositoryLink(guide.example)+'). '+(pt?'Use a rota de execução indicada no guia ou no código; exemplos de rede podem exigir um serviço de teste local.':'Use the execution route indicated in the guide or source; network examples may require a local test service.'),'')}
  if(manualText){

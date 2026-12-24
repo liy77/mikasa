@@ -60,6 +60,9 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
                 for stmt in &body.stmts {
                     walk_stmt(stmt, &mut scope, &globals, &mut out);
                 }
+                if let Some(tail) = &body.tail {
+                    walk_expr(tail, &mut scope, &globals, &mut out);
+                }
                 scope.flush_unused(&mut out);
             }
             Item::Stmt(stmt) => {
@@ -108,7 +111,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
             Item::InvariantStruct(spec) => {
                 globals.insert(spec.name.clone());
             }
-            Item::Import { kind, .. } => match kind {
+            Item::Import { kind, path, .. } => match kind {
                 ImportKind::Items(items) => {
                     for i in items {
                         globals.insert(i.clone());
@@ -117,7 +120,12 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
                 ImportKind::Alias(a) => {
                     globals.insert(a.clone());
                 }
-                ImportKind::Glob | ImportKind::File => {}
+                ImportKind::Glob => {
+                    if let Some(lib) = crate::builtin_catalog::get(path) {
+                        globals.extend(lib.symbols.keys().cloned());
+                    }
+                }
+                ImportKind::File => {}
             },
             Item::Impl { .. } | Item::Stmt(_) | Item::Test { .. } => {}
         }
@@ -214,6 +222,9 @@ fn walk_block(
     for stmt in &block.stmts {
         walk_stmt(stmt, scope, globals, out);
     }
+    if let Some(tail) = &block.tail {
+        walk_expr(tail, scope, globals, out);
+    }
     let frame = scope.pop();
     for (name, b) in frame {
         if !b.used && !name.starts_with('_') {
@@ -293,6 +304,9 @@ fn walk_stmt(
             for stmt in &body.stmts {
                 walk_stmt(stmt, scope, globals, out);
             }
+            if let Some(tail) = &body.tail {
+                walk_expr(tail, scope, globals, out);
+            }
             let frame = scope.pop();
             for (name, b) in frame {
                 if !b.used && !name.starts_with('_') {
@@ -370,9 +384,19 @@ fn walk_expr(
                 && !name.chars().next().is_some_and(|c| c.is_uppercase())
                 && name != "_"
             {
+                let mut message = format!("variable `{name}` not found in this scope");
+                let choices = globals.iter().map(String::as_str).chain(
+                    scope
+                        .frames
+                        .iter()
+                        .flat_map(|frame| frame.keys().map(String::as_str)),
+                );
+                if let Some(hint) = crate::builtin_imports::suggest(name, choices) {
+                    message.push_str(&format!("; did you mean `{hint}`?"));
+                }
                 out.push(AnalysisDiagnostic {
                     span: expr.span,
-                    message: format!("variable `{name}` not found in this scope"),
+                    message,
                     severity: Severity::Warning,
                 });
             }
@@ -502,5 +526,26 @@ mod tests {
             !diags.iter().any(|d| d.message.contains("`x`")),
             "x should be used: {diags:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod builtin_typo_tests {
+    #[test]
+    fn close_visible_builtin_and_local_names_are_suggested() {
+        for (source, expected) in [
+            ("func main() { pritnln(1) }", "println"),
+            ("func main() { value=1; println(vlaue) }", "value"),
+        ] {
+            let program = crate::program::parse_program(source);
+            let diagnostics = super::analyze_program(&program);
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.message.contains("did you mean") && d.message.contains(expected)),
+                "{source}: {diagnostics:?} / {:?}",
+                program.errors
+            );
+        }
     }
 }

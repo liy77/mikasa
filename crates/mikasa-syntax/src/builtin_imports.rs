@@ -2,37 +2,157 @@
 //! module identities so bytecode, capability checks and native ABI names
 //! remain compatible. Bare imports retain their previous resolution rules.
 
+/// The reserved spellings and their stable internal identities. New built-ins
+/// are registered here once; parser, check and editor completions read this table.
+pub const RESERVED: &[(&str, &str)] = &[
+    ("std", "mika"),
+    ("mika", "mika"),
+    ("cstd", "mika"),
+    ("buffer", "native_buffer"),
+    ("net", "native_net"),
+    ("tcp", "native_net"),
+    ("udp", "native_net"),
+    ("io", "native_io"),
+    ("mqtt", "native_mqtt"),
+    ("quic", "native_quic"),
+    ("tls", "native_tls"),
+    ("http", "native_http"),
+    ("data", "native_data"),
+    ("system", "native_system"),
+    ("pubsub", "native_pubsub"),
+    ("zip", "native_zip"),
+    ("zlib_fast", "native_zlib_fast"),
+    ("math", "native_math"),
+    ("xml", "native_formats"),
+    ("kson", "native_formats"),
+    ("toml", "native_formats"),
+    ("formats", "native_formats"),
+    ("json_native", "native_formats"),
+    ("base64", "native_base64"),
+    ("net_legacy", "net"),
+    ("http_legacy", "http"),
+    ("fs", "fs"),
+    ("time", "time"),
+    ("url", "url"),
+    ("ws", "native_ws"),
+    ("ws_legacy", "ws"),
+    ("json", "json"),
+    ("crypto", "crypto"),
+    ("reflect", "reflect"),
+    ("kv", "kv"),
+    ("pqc", "pqc"),
+    ("csv_text", "csv_text"),
+    ("text_data", "text_data"),
+    ("zlib_bytes", "zlib_bytes"),
+    ("portable_data", "portable_data"),
+    ("atomic", "atomic"),
+    ("sync", "sync"),
+    ("grep", "grep"),
+    ("awk", "awk"),
+    ("fd", "fd"),
+    ("du", "du"),
+    ("jq", "jq"),
+    ("csv", "csv"),
+    ("zlib", "zlib"),
+    ("http_guarded", "http_guarded"),
+];
+
 /// Resolve a reserved @name to its stable module identity.
 pub fn resolve(name: &str) -> Option<&str> {
     let name = name.strip_prefix('@')?;
-    Some(match name {
-        "std" | "mika" | "cstd" => "mika",
-        "buffer" => "native_buffer",
-        "net" | "tcp" | "udp" => "native_net",
-        "io" => "native_io",
-        "mqtt" => "native_mqtt",
-        "pubsub" => "native_pubsub",
-        "quic" => "native_quic",
-        "tls" => "native_tls",
-        "http" => "native_http",
-        "ws" => "native_ws",
-        "data" => "native_data",
-        "xml" | "kson" | "toml" | "formats" | "json_native" => "native_formats",
-        "system" => "native_system",
-        "math" => "native_math",
-        "base64" => "native_base64",
-        "zip" => "native_zip",
-        "zlib_fast" => "native_zlib_fast",
-        // Distinguish the older APIs from the shared native services.
-        "net_legacy" => "net",
-        "ws_legacy" => "ws",
-        "http_legacy" => "http",
-        "fs" | "time" | "url" | "json" | "crypto" | "reflect" | "kv" | "pqc" | "csv_text"
-        | "text_data" | "zlib_bytes" | "portable_data" | "atomic" | "sync" | "grep" | "awk"
-        | "fd" | "du" | "jq" | "csv" | "zlib" | "http_guarded" => name,
-        name if crate::portable_std::module(name).is_some() => name,
-        _ => return None,
-    })
+    RESERVED
+        .iter()
+        .find_map(|(alias, module)| (*alias == name).then_some(*module))
+        .or_else(|| crate::portable_std::module(name).map(|lib| lib.name))
+}
+
+/// Every supported reserved spelling; portable modules are included directly
+/// from their library registry.
+pub fn reserved_names() -> impl Iterator<Item = String> {
+    RESERVED
+        .iter()
+        .map(|(alias, _)| *alias)
+        .chain(crate::portable_std::LIBRARIES.iter().map(|lib| lib.name))
+        .map(|alias| format!("@{alias}"))
+}
+
+/// Editor/check identity for legacy bare built-ins. It deliberately does NOT
+/// turn bare Rust std, legacy net/http, or arbitrary external paths into @names.
+pub fn bundled_module(name: &str) -> Option<&str> {
+    if name.starts_with('@') {
+        return resolve(name);
+    }
+    match name {
+        "cstd" => Some("mika"),
+        "tcp" | "udp" => Some("native_net"),
+        "io" => Some("native_io"),
+        "mqtt" => Some("native_mqtt"),
+        "quic" => Some("native_quic"),
+        "tls" => Some("native_tls"),
+        _ => RESERVED
+            .iter()
+            .find_map(|(_, module)| (*module == name).then_some(*module))
+            .or_else(|| crate::portable_std::module(name).map(|lib| lib.name)),
+    }
+}
+
+/// A unique, close spelling only. Avoid misleading suggestions for short
+/// identifiers, large distances, or ties. Adjacent transpositions count as one.
+pub fn suggest<'a>(name: &str, choices: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    if name.len() < 3 || name.len() > 128 || !name.is_ascii() {
+        return None;
+    }
+    let max = if name.len() >= 8 { 2 } else { 1 };
+    let mut best = None;
+    let mut score = max + 1;
+    let mut tied = false;
+    for choice in choices {
+        if choice == name || !choice.is_ascii() || choice.len().abs_diff(name.len()) > max {
+            continue;
+        }
+        let a = name.as_bytes();
+        let b = choice.as_bytes();
+        let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+        for (i, row) in rows.iter_mut().enumerate() {
+            row[0] = i;
+        }
+        for (j, v) in rows[0].iter_mut().enumerate() {
+            *v = j;
+        }
+        for i in 1..=a.len() {
+            for j in 1..=b.len() {
+                let mut d = (rows[i - 1][j] + 1)
+                    .min(rows[i][j - 1] + 1)
+                    .min(rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]));
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    d = d.min(rows[i - 2][j - 2] + 1);
+                }
+                rows[i][j] = d;
+            }
+        }
+        let d = rows[a.len()][b.len()];
+        if d < score {
+            score = d;
+            best = Some(choice);
+            tied = false;
+        } else if d == score && best != Some(choice) {
+            tied = true;
+        }
+    }
+    if !tied && score <= max {
+        best.map(str::to_owned)
+    } else {
+        None
+    }
+}
+
+pub fn unknown_message(name: &str) -> String {
+    let mut message = format!("unknown Mikasa built-in library {name:?}");
+    let names = reserved_names().collect::<Vec<_>>();
+    if let Some(hint) = suggest(name, names.iter().map(String::as_str)) {
+        message.push_str(&format!("; did you mean `{hint}`?"));
+    }
+    message
 }
 
 /// Legacy bare utilities intentionally permit sibling-file shadowing.

@@ -181,7 +181,8 @@ export async function renderReferences(source,stage){
           const preamble=manual.split(/^## /m)[0];
           manual=preamble+selected.map(([heading,body])=>'## '+heading+'\n\n'+body+'\n').join('\n');
         }
-        md=legacyMarkdown(guide,locale,sections,manual);
+        const exampleSource=guide.example&&!guide.demo?await readFile(join(source,'..',guide.example),'utf8'):'';
+        md=legacyMarkdown(guide,locale,sections,manual,exampleSource);
       }else{
         md=await readFile(join(source,'..','docs',locale,guide.file),'utf8');
         if(guide.key==='stdlib-reference'){

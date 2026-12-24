@@ -13,10 +13,11 @@
 //! * `textDocument/signatureHelp` (parameter hints inside `(...)` after a
 //!   call to a known function — cstd or user-defined in the file)
 
-use mikasa_syntax::ast::{AstNode, ClassMember, Param};
+use mikasa_syntax::ast::{AstNode, ClassMember, Param, Span};
 use mikasa_syntax::capabilities::strip_declarations;
 use mikasa_syntax::config::{filter_source, ConfigTarget};
 use mikasa_syntax::tokenizer::tokenizer::Tokenizer;
+use mikasa_syntax::{builtin_catalog, builtin_imports};
 use once_cell::sync::Lazy;
 use std::borrow::Cow;
 use std::{path::Path, sync::Arc};
@@ -163,7 +164,7 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
         .collect();
 
     // Lightweight unused / undefined locals (analyze.rs).
-    let prog = mikasa_syntax::program::parse_tokenized(&without_needs, tokens);
+    let prog = mikasa_syntax::program::parse_diagnostics(&without_needs);
     for d in mikasa_syntax::analyze::analyze_program(&prog) {
         let severity = match d.severity {
             mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
@@ -206,18 +207,43 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
                 ..Default::default()
             });
         }
-        if !resolver.lookup(&imp.module).is_found() {
+        let resolution = resolver.lookup(&imp.module);
+        if !resolution.is_found() {
+            let reserved = imp.module.starts_with('@');
+            let message = if reserved {
+                builtin_imports::unknown_message(&imp.module)
+            } else {
+                format!("import `{}` not found - not std/cstd, no sibling file, and not in properties.kson. Run `mikasa install {}` to add it.", imp.module, imp.module)
+            };
             diagnostics.push(Diagnostic {
                 range: doc.span_to_range(imp.module_span),
-                severity: Some(DiagnosticSeverity::WARNING),
+                severity: Some(if reserved {
+                    DiagnosticSeverity::ERROR
+                } else {
+                    DiagnosticSeverity::WARNING
+                }),
                 source: Some("mikasa".to_string()),
-                message: format!(
-                    "import `{}` not found — not std/cstd, no sibling file, and not in \
-                         properties.kson. Run `cforge install {}` to add it.",
-                    imp.module, imp.module
-                ),
+                message,
                 ..Default::default()
             });
+        } else if imp.module.starts_with('@') && imp.named {
+            if let Some(lib) = builtin_catalog::get(&imp.module) {
+                for (name, span) in &imp.names {
+                    if let Some(message) = lib.missing_export(name) {
+                        diagnostics.push(Diagnostic {
+                            range: doc.span_to_range(*span),
+                            severity: Some(if lib.closed_exports {
+                                DiagnosticSeverity::ERROR
+                            } else {
+                                DiagnosticSeverity::WARNING
+                            }),
+                            source: Some("mikasa".into()),
+                            message: format!("{message} in `{}`", imp.module),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -253,7 +279,11 @@ impl LanguageServer for Backend {
                     // (`:` triggers on every keystroke of `::`, but the
                     // handler returns nothing when the prefix isn't
                     // actually a `Type::` expression, so it's harmless.)
-                    trigger_characters: Some(vec![":".to_string(), ".".to_string()]),
+                    trigger_characters: Some(vec![
+                        ":".to_string(),
+                        ".".to_string(),
+                        "@".to_string(),
+                    ]),
                     ..Default::default()
                 }),
                 signature_help_provider: Some(SignatureHelpOptions {
@@ -494,6 +524,27 @@ impl LanguageServer for Backend {
         //    not found); hovering an imported name says where it came from.
         if !repeat_loop && !contract_word {
             let dir = imports::dir_of_uri(&uri);
+            let byte = position_to_byte(&doc.text, pos).unwrap_or(usize::MAX) as u32;
+            for imp in doc.imports() {
+                if imp.module_span.contains(byte) && imp.module.starts_with('@') {
+                    let value = if builtin_imports::resolve(&imp.module).is_some() {
+                        format!(
+                            "**`{}`**\n\n{}",
+                            imp.module,
+                            builtin_catalog::documentation(&imp.module)
+                        )
+                    } else {
+                        builtin_imports::unknown_message(&imp.module)
+                    };
+                    return Ok(Some(markdown_hover(
+                        value,
+                        Some(doc.span_to_range(imp.module_span)),
+                    )));
+                }
+            }
+            if let Some((module, symbol)) = imported_symbol(&doc, &word, dir.as_deref()) {
+                return Ok(Some(markdown_hover(symbol_markdown(module, symbol), None)));
+            }
             for imp in doc.imports() {
                 if imp.module == word {
                     let res = imports::resolve(&imp.module, dir.as_deref());
@@ -689,6 +740,10 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        if let Some(items) = import_completions(&doc, pos) {
+            return Ok(Some(CompletionResponse::Array(items)));
+        }
+
         // ---- Member-access completion ----
         // If the trigger context is `<receiver>.<cursor>`, return only the
         // members of `<receiver>`'s inferred class — bypass the keyword /
@@ -775,7 +830,26 @@ impl LanguageServer for Backend {
         }
 
         // cstd helpers — full signature in detail, snippet for tab-stops.
+        let dir = imports::dir_of_uri(&uri);
+        for imp in doc.imports() {
+            if !known_library_import(imp, dir.as_deref()) || (!imp.named && !imp.glob) {
+                continue;
+            }
+            if let Some(lib) = builtin_catalog::get(&imp.module) {
+                for symbol in lib.symbols.values().filter(|symbol| {
+                    imp.glob || imp.names.iter().any(|(name, _)| name == &symbol.name)
+                }) {
+                    if !items.iter().any(|item| item.label == symbol.name) {
+                        items.push(symbol_completion(&imp.module, symbol, true));
+                    }
+                }
+            }
+        }
+
         for f in CSTD_FNS.iter() {
+            if items.iter().any(|item| item.label == f.name) {
+                continue;
+            }
             items.push(CompletionItem {
                 label: f.name.clone(),
                 kind: Some(CompletionItemKind::FUNCTION),
@@ -830,46 +904,59 @@ impl LanguageServer for Backend {
         // For Rust prelude callables we only have static parameter labels,
         // so we synthesise `Param`s with empty spans/types just to drive
         // the signature_help renderer.
-        let info: Option<(String, Vec<ParamLabel>)> = CSTD_FNS
-            .iter()
-            .find(|f| f.name == call_name)
-            .map(|f| {
-                (
-                    f.signature.clone(),
-                    f.params.iter().map(ParamLabel::from_param).collect(),
-                )
-            })
-            .or_else(|| {
-                doc.parsed().nodes.iter().find_map(|n| match n {
-                    AstNode::Function {
-                        name,
-                        params,
-                        return_type,
-                        ..
-                    } if name == &call_name => Some((
-                        format_signature(name, params, return_type.as_deref()),
-                        params.iter().map(ParamLabel::from_param).collect(),
-                    )),
-                    _ => None,
+        let dir = imports::dir_of_uri(&uri);
+        let info: Option<(String, Vec<ParamLabel>)> =
+            imported_symbol(&doc, &call_name, dir.as_deref())
+                .and_then(|(_, symbol)| {
+                    Some((
+                        symbol.signature.clone(),
+                        symbol
+                            .params
+                            .as_ref()?
+                            .iter()
+                            .map(ParamLabel::from_param)
+                            .collect(),
+                    ))
                 })
-            })
-            .or_else(|| {
-                // Rust prelude — try both `name` and `name!` so it matches
-                // both `Some(` and `println(` (the `!` isn't part of the
-                // word `call_context_at` extracts).
-                let item = rust_prelude::lookup(&call_name)
-                    .or_else(|| rust_prelude::lookup(&format!("{}!", call_name)))?;
-                let params = item.params?;
-                Some((
-                    item.detail.to_string(),
-                    params
-                        .iter()
-                        .map(|s| ParamLabel {
-                            text: s.to_string(),
-                        })
-                        .collect(),
-                ))
-            });
+                .or_else(|| {
+                    CSTD_FNS.iter().find(|f| f.name == call_name).map(|f| {
+                        (
+                            f.signature.clone(),
+                            f.params.iter().map(ParamLabel::from_param).collect(),
+                        )
+                    })
+                })
+                .or_else(|| {
+                    doc.parsed().nodes.iter().find_map(|n| match n {
+                        AstNode::Function {
+                            name,
+                            params,
+                            return_type,
+                            ..
+                        } if name == &call_name => Some((
+                            format_signature(name, params, return_type.as_deref()),
+                            params.iter().map(ParamLabel::from_param).collect(),
+                        )),
+                        _ => None,
+                    })
+                })
+                .or_else(|| {
+                    // Rust prelude — try both `name` and `name!` so it matches
+                    // both `Some(` and `println(` (the `!` isn't part of the
+                    // word `call_context_at` extracts).
+                    let item = rust_prelude::lookup(&call_name)
+                        .or_else(|| rust_prelude::lookup(&format!("{}!", call_name)))?;
+                    let params = item.params?;
+                    Some((
+                        item.detail.to_string(),
+                        params
+                            .iter()
+                            .map(|s| ParamLabel {
+                                text: s.to_string(),
+                            })
+                            .collect(),
+                    ))
+                });
 
         let Some((label, params)) = info else {
             return Ok(None);
@@ -928,6 +1015,158 @@ impl LanguageServer for Backend {
         }
         Ok(None)
     }
+}
+
+fn markdown_hover(value: String, range: Option<Range>) -> Hover {
+    Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value,
+        }),
+        range,
+    }
+}
+
+fn known_library_import(imp: &imports::ImportRef, dir: Option<&Path>) -> bool {
+    matches!(
+        imports::resolve(&imp.module, dir),
+        imports::Resolution::Stdlib | imports::Resolution::Cstd
+    )
+}
+
+fn imported_symbol<'a>(
+    doc: &'a Document,
+    name: &str,
+    dir: Option<&Path>,
+) -> Option<(&'a str, &'static builtin_catalog::Symbol)> {
+    for imp in doc.imports() {
+        if !known_library_import(imp, dir)
+            || !(imp.glob || imp.named && imp.names.iter().any(|(n, _)| n == name))
+        {
+            continue;
+        }
+        if let Some(symbol) =
+            builtin_catalog::get(&imp.module).and_then(|lib| lib.symbols.get(name))
+        {
+            return Some((&imp.module, symbol));
+        }
+    }
+    None
+}
+
+fn symbol_markdown(module: &str, symbol: &builtin_catalog::Symbol) -> String {
+    let lang = if symbol.rust { "rust" } else { "mikasa" };
+    format!(
+        "```{lang}\n{}\n```\n\nFrom `{module}`. {}\n\n{}",
+        symbol.signature,
+        symbol.description,
+        builtin_catalog::documentation(module)
+    )
+}
+
+fn symbol_completion(module: &str, symbol: &builtin_catalog::Symbol, call: bool) -> CompletionItem {
+    let insert_text = if call {
+        symbol
+            .params
+            .as_ref()
+            .map(|params| snippet_for_call(&symbol.name, params))
+    } else {
+        None
+    };
+    CompletionItem {
+        label: symbol.name.clone(),
+        kind: Some(
+            if symbol.params.is_some() || symbol.signature.starts_with("pub fn ") {
+                CompletionItemKind::FUNCTION
+            } else {
+                CompletionItemKind::REFERENCE
+            },
+        ),
+        detail: Some(symbol.signature.clone()),
+        documentation: Some(Documentation::MarkupContent(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: symbol_markdown(module, symbol),
+        })),
+        insert_text_format: insert_text.as_ref().map(|_| InsertTextFormat::SNIPPET),
+        insert_text,
+        ..Default::default()
+    }
+}
+
+fn import_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
+    let byte = position_to_byte(&doc.text, pos)?;
+    let input = doc.source();
+    let start = input[..byte].rfind('\n').map_or(0, |p| p + 1);
+    let end = input[byte..].find('\n').map_or(input.len(), |p| byte + p);
+    let line = &input[start..end];
+    let before = &input[start..byte];
+    // Names inside an existing list: offer only this module's declarations.
+    for imp in doc.imports() {
+        if let Some(list) = imp.list_span {
+            if byte >= list.start as usize && byte <= list.end as usize {
+                let lib = builtin_catalog::get(&imp.module)?;
+                return Some(
+                    lib.symbols
+                        .values()
+                        .map(|symbol| symbol_completion(&imp.module, symbol, false))
+                        .collect(),
+                );
+            }
+        }
+    }
+    if !line
+        .trim_start()
+        .strip_prefix("import")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.starts_with('{'))
+        || before.contains("//")
+    {
+        return None;
+    }
+
+    // After "from", replace the entire typed module spelling rather than
+    // appending @ twice. Match a standalone keyword to avoid names containing from.
+    let from = before.match_indices("from").find_map(|(i, key)| {
+        let boundary = |c: char| !c.is_alphanumeric() && c != '_';
+        (before[..i].chars().next_back().is_some_and(boundary)
+            && before[i + key.len()..].chars().next().is_none_or(boundary))
+        .then_some(i + key.len())
+    })?;
+    let tail = &before[from..];
+    let partial = tail.trim_start();
+    if !partial
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '@')
+    {
+        return None;
+    }
+    let token_start = byte - partial.len();
+    let token_end = byte
+        + input[byte..end]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '@')
+            .map(char::len_utf8)
+            .sum::<usize>();
+    let range = doc.span_to_range(Span::new(token_start as u32, token_end as u32));
+    let prefix = partial.trim_start_matches('@');
+    Some(
+        builtin_imports::reserved_names()
+            .filter(|name| name.trim_start_matches('@').starts_with(prefix))
+            .map(|name| CompletionItem {
+                label: name.clone(),
+                kind: Some(CompletionItemKind::MODULE),
+                detail: Some("Mikasa built-in library".into()),
+                documentation: Some(Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: builtin_catalog::documentation(&name),
+                })),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                    range,
+                    new_text: name,
+                })),
+                ..Default::default()
+            })
+            .collect(),
+    )
 }
 
 fn word_at(rope: &ropey::Rope, pos: Position) -> Option<String> {

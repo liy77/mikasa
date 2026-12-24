@@ -183,6 +183,19 @@ pub fn parse_program(source: &str) -> Program {
     parse_tokenized(source, Tokenizer::new(source.to_owned()).into_tokens())
 }
 
+/// Parse the ordinary language with exact source byte spans for diagnostics.
+pub fn parse_diagnostics(source: &str) -> Program {
+    let tokens = Tokenizer::source_tokens(source)
+        .map(|(mut token, range)| {
+            if let Some(info) = &mut token.location_data {
+                info.range = (range.start, range.end);
+            }
+            token
+        })
+        .collect();
+    parse_tokenized(source, tokens)
+}
+
 /// Parse a complete, unfiltered lexer stream for this exact source. The
 /// normal trivia rules and body parser are identical to [`parse_program`].
 /// Effect verification still uses its separate byte-accurate token stream.
@@ -498,7 +511,7 @@ impl ItemParser {
             } else {
                 self.errors.push(ProgramError {
                     span,
-                    message: format!("unknown Mikasa built-in library {path:?}"),
+                    message: crate::builtin_imports::unknown_message(&path),
                 });
             }
         }

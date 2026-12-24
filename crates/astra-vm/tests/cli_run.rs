@@ -211,3 +211,29 @@ fn non_iterable_for_input_is_a_language_error() {
         .contains("for expects a vector or integer range, got bool"));
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn reserved_legacy_filesystem_example_copies_renames_and_reads_lines() {
+    let root = std::env::temp_dir().join(format!("astra-legacy-fs-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let fixture = root.join("main.mika");
+    std::fs::write(&fixture, include_str!("../../../examples/mikasa/fs.mika")).unwrap();
+    let marker = root.join("keep.txt");
+    std::fs::write(&marker, "unchanged").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .current_dir(&root)
+        .arg("run")
+        .arg(&fixture)
+        .output()
+        .unwrap();
+    let clean = !root.join("mikasa-fs-demo").exists();
+    let preserved = std::fs::read_to_string(&marker).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stdout.matches("hello\nworld").count(), 2, "{stdout}");
+    assert!(stdout.contains("c.txt"), "{stdout}");
+    assert!(stdout.ends_with("true\ntrue\ntrue\n"), "{stdout}");
+    assert!(clean);
+    assert_eq!(preserved, "unchanged");
+}

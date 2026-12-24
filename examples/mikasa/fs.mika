@@ -1,17 +1,29 @@
-// `fs` — filesystem operations.
-import { mkdir, write, read, append, exists, size, list, remove_dir } from @fs
+// Run only in a disposable working directory.
+import { read, write, append, exists, is_file, is_dir, mkdir, remove_file, remove_dir, copy, rename, size, list, read_lines } from @fs
 
-dir = "/tmp/mikasa_fs_demo"
-file = "/tmp/mikasa_fs_demo/note.txt"
-mkdir(dir)
-write(file, "line 1\n")
-append(file, "line 2\n")
-ex = exists(file)
-sz = size(file)
-body = read(file)
-entries = list(dir)
-println!("exists = ${ex}")
-println!("size   = ${sz}")
-println!("body   =\n${body}")
-println!("list   =\n${entries}")
-remove_dir(dir)
+func main() {
+    if exists("mikasa-fs-demo") {
+        println("demo directory already exists; choose another working directory")
+        return
+    }
+    if !mkdir("mikasa-fs-demo") {
+        println("could not create demo directory")
+        return
+    }
+    println(is_dir("mikasa-fs-demo"))
+    if !write("mikasa-fs-demo/a.txt", "hello") {
+        println("write failed")
+        return
+    }
+    println(append("mikasa-fs-demo/a.txt", "\nworld"))
+    println(is_file("mikasa-fs-demo/a.txt"))
+    println(size("mikasa-fs-demo/a.txt"))
+    println(read("mikasa-fs-demo/a.txt"))
+    println(read_lines("mikasa-fs-demo/a.txt"))
+    println(copy("mikasa-fs-demo/a.txt", "mikasa-fs-demo/b.txt"))
+    println(rename("mikasa-fs-demo/b.txt", "mikasa-fs-demo/c.txt"))
+    println(list("mikasa-fs-demo"))
+    println(remove_file("mikasa-fs-demo/c.txt"))
+    println(remove_file("mikasa-fs-demo/a.txt"))
+    println(remove_dir("mikasa-fs-demo"))
+}

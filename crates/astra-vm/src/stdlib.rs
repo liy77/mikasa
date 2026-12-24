@@ -705,7 +705,7 @@ fn fs(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
             }
             Ok(vec_of_strings(paths))
         }
-        "read" => Ok(Value::Str(
+        "read" | "read_lines" => Ok(Value::Str(
             std::fs::read_to_string(path(0)?).unwrap_or_default(),
         )),
         "write" => Ok(Value::Bool(std::fs::write(path(0)?, path(1)?).is_ok())),
@@ -725,6 +725,8 @@ fn fs(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
         "mkdir" => Ok(Value::Bool(std::fs::create_dir_all(path(0)?).is_ok())),
         "remove_file" => Ok(Value::Bool(std::fs::remove_file(path(0)?).is_ok())),
         "remove_dir" => Ok(Value::Bool(std::fs::remove_dir_all(path(0)?).is_ok())),
+        "copy" => Ok(Value::Bool(std::fs::copy(path(0)?, path(1)?).is_ok())),
+        "rename" => Ok(Value::Bool(std::fs::rename(path(0)?, path(1)?).is_ok())),
         "size" => Ok(Value::Int(
             std::fs::metadata(path(0)?)
                 .map(|m| m.len() as i64)
