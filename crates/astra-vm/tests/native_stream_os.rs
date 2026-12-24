@@ -58,7 +58,7 @@ impl Drop for Scratch {
 fn output(program: &Path, envs: &[(&str, &str)], input: &[u8]) -> Output {
     let mut command = Command::new(program);
     command
-        .envs(envs)
+        .envs(envs.iter().copied())
         .env("PATH", "")
         .env_remove("ASTRA_IO_MISSING");
     let mut child = command
@@ -255,16 +255,19 @@ fn bounds_fail_before_memory_access_and_effects_are_checked() {
     .iter()
     .enumerate()
     {
-        let exe = dir.build(&format!("bounds{i}"), &format!("func main() {{ {call} }}"));
+        let exe = dir.build(
+            &format!("bounds{i}"),
+            &format!("func main() {{ println({call}) }}"),
+        );
         let out = output(&exe, &[], b"");
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains("range out of bounds"));
     }
     for (i, text) in [
         "func Pure<int> bad() { return native_tcp_connect(2130706433, 1) }\nfunc main() {}",
-        "#[needs(io)]\nfunc main() { native_env_get(0,1,100,20) }",
-        "#[needs()]\nfunc main() { native_udp_connect(2130706433,1) }",
-        "#[needs(env)]\nfunc main() { native_process_run(0,1) }",
+        "#[needs(io)]\nfunc main() { println(native_env_get(0,1,100,20)) }",
+        "#[needs()]\nfunc main() { println(native_udp_connect(2130706433,1)) }",
+        "#[needs(env)]\nfunc main() { println(native_process_run(0,1)) }",
     ]
     .iter()
     .enumerate()

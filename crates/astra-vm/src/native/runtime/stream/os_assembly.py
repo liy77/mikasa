@@ -115,6 +115,7 @@ BLOCKS['env_windows'] = env_args() + f'''
     mov ecx, 65001
     mov edx, 8
     call qword ptr [rip+imp_mb_to_wide]
+    mov eax, eax
     test eax, eax
     jz .error
     mov word ptr [rsi+rax*2+{PATH}], 0
@@ -124,9 +125,11 @@ BLOCKS['env_windows'] = env_args() + f'''
     lea rdx, [rsi+{ENV}]
     mov r8d, 32768
     call qword ptr [rip+imp_get_environment]
+    mov eax, eax
     test eax, eax
     jnz .nonempty
     call qword ptr [rip+imp_last_error]
+    mov eax, eax
     cmp eax, 203
     je .missing
     test eax, eax
@@ -148,6 +151,7 @@ BLOCKS['env_windows'] = env_args() + f'''
     mov qword ptr [rsp+48], 0
     mov qword ptr [rsp+56], 0
     call qword ptr [rip+imp_wide_to_mb]
+    mov eax, eax
     test eax, eax
     jz .error
     cmp rax, [rsp+72]
@@ -164,6 +168,7 @@ BLOCKS['env_windows'] = env_args() + f'''
     mov qword ptr [rsp+48], 0
     mov qword ptr [rsp+56], 0
     call qword ptr [rip+imp_wide_to_mb]
+    mov eax, eax
     cmp eax, [rsp+104]
     jne .error
     jmp .done
@@ -330,6 +335,7 @@ BLOCKS['process_windows'] = path_args() + f'''
     mov [rsp+32], rax
     mov qword ptr [rsp+40], 4095
     call qword ptr [rip+imp_mb_to_wide]
+    mov eax, eax
     test eax, eax
     jz .last_error
     lea rsi, [rdi+{PATH}]
@@ -371,6 +377,7 @@ BLOCKS['process_windows'] = path_args() + f'''
     jmp .cleanup
 .wait_error:
     call qword ptr [rip+imp_last_error]
+    mov eax, eax
     test eax, eax
     jnz .negate_wait
     mov eax, 1
@@ -386,6 +393,7 @@ BLOCKS['process_windows'] = path_args() + f'''
     jmp .done
 .last_error:
     call qword ptr [rip+imp_last_error]
+    mov eax, eax
     test eax, eax
     jnz .negate
     mov eax, 1
@@ -455,6 +463,7 @@ BLOCKS['wsa_init'] = f'''
     mov ecx, 0x0202
     lea rdx, [rsp+32]
     call qword ptr [rsi+{wsa('WSAStartup')}]
+    mov eax, eax
     test eax, eax
     jnz .startup_error
     cmp word ptr [rsp+32], 0x0202
@@ -618,6 +627,7 @@ def windows_connect(slot, datagram):
     test eax, eax
     jz .connected
     call qword ptr [rsi+{wsa('WSAGetLastError')}]
+    mov eax, eax
     cmp eax, 10035
     je .poll
     cmp eax, 10036
@@ -652,6 +662,7 @@ def windows_connect(slot, datagram):
     jmp .negative
 .last_error:
     call qword ptr [rsi+{wsa('WSAGetLastError')}]
+    mov eax, eax
 .negative:
     test eax, eax
     jnz .nonzero
@@ -665,6 +676,7 @@ def windows_connect(slot, datagram):
     jmp .ret
 .socket_error:
     call qword ptr [rsi+{wsa('WSAGetLastError')}]
+    mov eax, eax
     test eax, eax
     jnz .neg_socket
     mov eax, 10022
@@ -763,11 +775,13 @@ def windows_transfer(slot, send):
     mov r8d, [rsp+48]
     xor r9d, r9d
     call qword ptr [rsi+{wsa('send' if send else 'recv')}]
+    mov eax, eax
     test eax, eax
     js .error
     jmp .ret
 .error:
     call qword ptr [rsi+{wsa('WSAGetLastError')}]
+    mov eax, eax
     test eax, eax
     jnz .negative
     mov eax, 10022
@@ -813,6 +827,7 @@ def windows_close(slot):
     test eax, eax
     jz .ret
     call qword ptr [rsi+{wsa('WSAGetLastError')}]
+    mov eax, eax
     test eax, eax
     jnz .negative
     mov eax, 10022

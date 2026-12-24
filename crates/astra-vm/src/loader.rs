@@ -231,11 +231,17 @@ impl<'target> Visited<'target> {
             });
         }
         let result = match (self.target.os, self.target.arch, self.target.backend) {
-            ("linux" | "windows", "x86_64", "native") => {
+            ("linux", "x86_64", "native") => {
+                use crate::native::StreamOp;
+                check_program_with_builtins(&strict, &self.declarations, |name| {
+                    StreamOp::named(name).map(StreamOp::capabilities)
+                })
+            }
+            ("windows", "x86_64", "native") => {
                 use crate::native::StreamOp;
                 check_program_with_builtins(&strict, &self.declarations, |name| {
                     StreamOp::named(name)
-                        .filter(|op| self.target.os == "linux" || op.standalone_windows())
+                        .filter(|op| op.standalone_windows())
                         .map(StreamOp::capabilities)
                 })
             }
