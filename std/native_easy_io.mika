@@ -1,0 +1,90 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func int file_open_path(path: &str, flags: int) {
+    temp = Buffer::from(path)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(200,temp_at,temp_n,flags,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int file_read_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(201,handle,data_at,data_n,0)
+}
+
+func int file_write_from(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(202,handle,data_at,data_n,0)
+}
+
+func int file_unlink_path(path: &str) {
+    temp = Buffer::from(path)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(210,temp_at,temp_n,0,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int dir_create_path(path: &str, recursive: int) {
+    temp = Buffer::from(path)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(208,temp_at,temp_n,recursive,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int stdout_write_from(data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(225,data_at,data_n,0,0)
+}
+
+func int stdin_read_into(data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(224,data_at,data_n,0,0)
+}
+
+func int env_get_into(key: &str, data: Buffer) {
+    name = Buffer::from(key)
+    name_n = __mika_buffer_size(name)
+    name_at = __mika_buffer_base(name,name_n)
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    result = native_service(212,name_at,name_n,data_at,data_n)
+    _released_name = native_service(753,name.handle,0,0,0)
+    return result
+}
+
+func int env_set_text(key: &str, value: &str) {
+    name = Buffer::from(key)
+    name_n = __mika_buffer_size(name)
+    name_at = __mika_buffer_base(name,name_n)
+    val = Buffer::from(value)
+    val_n = __mika_buffer_size(val)
+    val_at = __mika_buffer_base(val,val_n)
+    result = native_service(213,name_at,name_n,val_at,val_n)
+    _released_val = native_service(753,val.handle,0,0,0)
+    _released_name = native_service(753,name.handle,0,0,0)
+    return result
+}
+
+func int write_file_buffer(path: &str, data: Buffer) {
+    name = Buffer::from(path)
+    name_n = __mika_buffer_size(name)
+    name_at = __mika_buffer_base(name,name_n)
+    handle = native_service(200,name_at,name_n,26,0)
+    _released_name = native_service(753,name.handle,0,0,0)
+    if handle <= 0 { return handle }
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    result = native_service(202,handle,data_at,data_n,0)
+    closed = native_service(205,handle,0,0,0)
+    if result >= 0 && closed < 0 { return closed }
+    return result
+}

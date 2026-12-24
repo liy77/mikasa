@@ -123,3 +123,7 @@ JIT exige o recurso de compilação `jit`. O último comando compila e executa o
 Sem TLS embutido no TCP, event loop assíncrono, descritores do SO, Unix-domain sockets ou opções arbitrárias do SO. Para conexões criptografadas, use a [biblioteca TLS](native_services_tls.md); para requisições, [HTTP](native_services_http.md). Para comunicar por protocolo MQTT, use [MQTT](native_services_mqtt.md).
 
 [Contrato de baixo nível, operações 100..142](native_services_net.md).
+
+## Uso com Buffer
+
+Veja as funções que recebem strings e objetos Buffer em [@net](native_services_net.md), sem offsets manuais.

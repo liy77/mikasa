@@ -1622,6 +1622,19 @@ impl Interpreter {
                                     )),
                                 })
                                 .collect::<Result<Vec<_>, _>>()?;
+                            if matches!(op, crate::native_ir::service::Op::DecodeUtf8) {
+                                if ints.len() != 2 {
+                                    return Err(RuntimeError::new(
+                                        "Buffer: UTF-8 conversion expects offset and length",
+                                        expr.span,
+                                    ));
+                                }
+                                let text = self
+                                    .gateway
+                                    .decode_utf8(ints[0], ints[1])
+                                    .map_err(|e| RuntimeError::new(e, expr.span))?;
+                                return Ok(Value::Str(text));
+                            }
                             let value = self
                                 .gateway
                                 .invoke(op, &ints)

@@ -130,3 +130,13 @@ Timeouts: 0 significa infinito; caso contrário 1 a 86.400.000 ms. Conexão usa 
 | -12 | Validação de certificado ou erro de protocolo TLS |
 
 Intervalos inválidos causam erro fatal separadamente. Quantidades de saída não incluem NUL. Não há mTLS, integração com repositório de confiança do sistema, política de revogação/OCSP personalizada, exportação de chaves, controle de cache de sessão, acesso concorrente/não bloqueante a streams ou adoção TLS de sockets existentes. Os [testes locais do runtime TLS](../../crates/astra-vm/src/native_services/tls.rs) exercitam IPv4/IPv6 reais (quando disponível), SAN DNS/IP, troca binária, ALPN, prazos, fechamento ordenado, identidades erradas, CA desconhecida e certificado expirado. Não contatam host externo. O [exemplo HTTPS local](../../examples/native/service_https_loopback.mika) exercita TLS real validado via HTTP. Relacionados: [HTTP(S)](native_services_http.md), [TCP/UDP](native_services_net.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md), [I/O](native_services_io.md).
+
+## API de alto nível
+
+Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
+
+- `tls_connect_to(config: int, address: &str, name: &str, timeout_ms: int) -> int`
+- `tls_read_into(handle: int, data: Buffer) -> int`
+- `tls_write_from(handle: int, data: Buffer) -> int`
+- `tls_add_root_buffer(handle: int, data: Buffer) -> int`
+- `tls_local_into(handle: int, data: Buffer) -> int`

@@ -240,3 +240,28 @@ confiáveis: o serviço concede E/S do hospedeiro, não é uma sandbox de arquiv
 ou subprocessos. A execução protegida não autoriza essas operações e funções
 Pure não podem acessar o gateway. O exemplo de composição em loopback local
 também testa arquivo, ambiente e E/S binária nos modos de execução suportados.
+
+## API de alto nível
+
+Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
+
+- `file_open_path(path: &str, flags: int) -> int`
+- `file_read_into(handle: int, data: Buffer) -> int`
+- `file_write_from(handle: int, data: Buffer) -> int`
+- `file_unlink_path(path: &str) -> int`
+- `dir_create_path(path: &str, recursive: int) -> int`
+- `stdout_write_from(data: Buffer) -> int`
+- `stdin_read_into(data: Buffer) -> int`
+- `env_get_into(key: &str, data: Buffer) -> int`
+- `env_set_text(key: &str, value: &str) -> int`
+- `write_file_buffer(path: &str, data: Buffer) -> int`
+
+```mika
+import { Buffer } from @buffer
+import { write_file_buffer } from @io
+func main() {
+    content = Buffer::from("hello")
+    println(write_file_buffer("example.txt",content))
+    content.free()
+}
+```

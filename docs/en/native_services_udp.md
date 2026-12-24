@@ -160,3 +160,7 @@ JIT requires the `jit` build feature. The last command compiles and runs native 
 UDP is not QUIC: it has no reliability, encryption or streams. Use [QUIC](native_services_quic.md) for those. No raw sockets, async event loop, arbitrary OS socket options or custom DNS resolver. The OS controls ports, routing and permissions.
 
 [Low-level ABI contract, operations 100..142](native_services_net.md).
+
+## Using Buffer
+
+See the string and managed Buffer helpers in [@net](native_services_net.md), avoiding manual offsets.

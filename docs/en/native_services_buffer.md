@@ -4,6 +4,33 @@
 
 `@buffer` is a source library over the Astra byte-bank primitives. Use named imports; no address returned by the library is a pointer. It is the shared binary memory used by [@data](native_services_data.md), [@net](native_services_net.md), [@io](native_services_io.md), and the other [native services](native-services.md).
 
+## Managed Buffer (recommended)
+
+`Buffer` encapsulates binary storage without manual offsets. `Buffer::alloc` creates zeroed bytes; `Buffer::from` takes UTF-8 text and `Buffer::fromBytes` takes a `Vec<int>` (0..255).
+
+```mika
+import { Buffer } from @buffer
+func main() {
+    message = Buffer::from("olá")
+    println(message.length())
+    println(message.toString())
+    values = Buffer::alloc(8)
+    values.writeInt64LE(0,-42)
+    println(values.readInt64LE(0))
+    values.free()
+    message.free()
+}
+```
+
+### Methods
+- `length()`, `get(index)`, `set(index,value)`: size and checked byte access.
+- `fill(value)`, `write(text,index)`: fill and write text.
+- `readInt64LE(index)`, `writeInt64LE(index,value)`: signed 64-bit integer.
+- `toString()`, `toBytes()`: strict UTF-8 (up to 65,536 bytes) or copied vector.
+- `slice(first,after)`, `copyTo(target,targetIndex,sourceIndex,count)`: independent slice and overlap-safe copy.
+- `truncate(size)`, `free()`: shrink, or release and zero; all aliases become invalid after release.
+The managed pool is 512 KiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 524,288. Raw API retains the original 1 MiB bank and freestanding AOT; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads.
+
 ## API reference
 
 | Signature | Result |
@@ -52,6 +79,6 @@ Expected output, one value per line: 255, 128, -9223372036854775808, 2, 195, 169
 
 ## Backends and limits
 
-Available through `astra run`, `astra run --owned`, `astra jit` (Cranelift feature), and direct AOT (`astra native`, real PE/ELF). When combined with other libraries that use the gateway, use `astra native-services` with the runtime broker. The services command rejects a buffer-only program because it needs no gateway. VM/JIT executions reset the bank between invocations; freestanding programs start with a new process bank. These operations have the io effect even when only memory is read, and are not permitted in Pure or guarded execution. The bank is not a thread-safe shared-memory abstraction, does not resize, and is not a Rust-transpilation fallback.
+Available through `astra run`, `astra run --owned`, `astra jit` (Cranelift feature), and direct AOT (`astra native`, real PE/ELF). When combined with other libraries that use the gateway, use `astra native-services` with the runtime broker. The services command rejects the old raw-only buffer program because it needs no gateway; the managed Buffer uses the gateway. VM/JIT executions reset the bank between invocations; freestanding programs start with a new process bank. These operations have the io effect even when only memory is read, and are not permitted in Pure or guarded execution. The bank is not a thread-safe shared-memory abstraction, does not resize, and is not a Rust-transpilation fallback.
 
 Next: [binary data processing](native_services_data.md).

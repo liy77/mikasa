@@ -168,3 +168,12 @@ test('rejects malformed fixtures instead of silently publishing uncolored docs',
   assert.throws(() => renderDocumentationCode('<pre><code data-lang="text">&copy;</code></pre>'), /Unsupported character reference/);
   assert.throws(() => highlight('test', 'unknown'), /Unknown code language/);
 });
+
+test('managed import and the UTF-8 example use real syntax colors',()=>{
+ const source='import { Buffer } from @buffer\nmut message = utf8_copy_span("Hi:",0,3) // byte count';
+ const html=highlight(source,'mikasa');
+ assert.equal(textContent(html),source);
+ for(const [kind,token] of [['keyword','import'],['property','@buffer'],['keyword','mut'],['string','&quot;Hi:&quot;'],['number','3'],['comment','// byte count']]){
+   assert.ok(html.includes('<span class="tok-'+kind+'">'+token+'</span>'),kind+' '+token);
+ }
+});

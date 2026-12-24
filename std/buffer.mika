@@ -1,0 +1,122 @@
+// Managed binary Buffer; arbitrary raw bank offsets stay in the low-level API.
+class Buffer {
+    handle: int
+
+    static Buffer alloc(size: int) {
+        return Buffer { handle: native_service(750,size,0,0,0) }
+    }
+
+    static Buffer from(text: &str) {
+        size = text.byte_len()
+        id = native_service(750,size,0,0,0)
+        start = native_service(752,id,0,size,0)
+        for i in 0..size { native_byte_set(start+i,text.byte_at(i)) }
+        return Buffer { handle: id }
+    }
+
+    static Buffer fromBytes(values: Vec<int>) {
+        size = values.len()
+        id = native_service(750,size,0,0,0)
+        start = native_service(752,id,0,size,0)
+        for i in 0..size { native_byte_set(start+i,values[i]) }
+        return Buffer { handle: id }
+    }
+
+    int length() { return native_service(751,self.handle,0,0,0) }
+
+    int get(index: int) {
+        return native_byte_get(native_service(752,self.handle,index,1,0))
+    }
+
+    void set(index: int, value: int) {
+        native_byte_set(native_service(752,self.handle,index,1,0),value)
+    }
+
+    void fill(value: int) {
+        size = native_service(751,self.handle,0,0,0)
+        at = native_service(752,self.handle,0,size,0)
+        native_buffer_fill(at,size,value)
+    }
+
+    int write(text: &str, index: int) {
+        size = text.byte_len()
+        at = native_service(752,self.handle,index,size,0)
+        for i in 0..size { native_byte_set(at+i,text.byte_at(i)) }
+        return size
+    }
+
+    int readInt64LE(index: int) {
+        at = native_service(752,self.handle,index,8,0)
+        mut result = native_byte_get(at+7)
+        if result >= 128 { result -= 256 }
+        mut i = 6
+        while i >= 0 { result = result*256 + native_byte_get(at+i); i -= 1 }
+        return result
+    }
+
+    void writeInt64LE(index: int, value: int) {
+        at = native_service(752,self.handle,index,8,0)
+        mut n = value
+        for i in 0..8 {
+            mut low = n % 256
+            if low < 0 { low += 256 }
+            native_byte_set(at+i,low)
+            n = (n-low)/256
+        }
+    }
+
+    Buffer slice(first: int, after: int) {
+        size = after-first
+        at = native_service(752,self.handle,first,size,0)
+        id = native_service(750,size,0,0,0)
+        dest = native_service(752,id,0,size,0)
+        native_move(dest,at,size)
+        return Buffer { handle: id }
+    }
+
+    void copyTo(target: Buffer, targetIndex: int, sourceIndex: int, count: int) {
+        src = native_service(752,self.handle,sourceIndex,count,0)
+        dst = native_service(752,target.handle,targetIndex,count,0)
+        native_move(dst,src,count)
+    }
+
+    Vec<int> toBytes() {
+        size = native_service(751,self.handle,0,0,0)
+        start = native_service(752,self.handle,0,size,0)
+        mut bytes: Vec<int> = []
+        for i in 0..size { bytes.push(native_byte_get(start+i)) }
+        return bytes
+    }
+
+    str toString() {
+        size = native_service(751,self.handle,0,0,0)
+        start = native_service(752,self.handle,0,size,0)
+        return __mika_buffer_decode(start,size)
+    }
+
+    void truncate(size: int) {
+        _status = native_service(754,self.handle,size,0,0)
+    }
+
+    void free() {
+        _status = native_service(753,self.handle,0,0,0)
+    }
+}
+
+func int __mika_buffer_size(data: Buffer) { return native_service(751,data.handle,0,0,0) }
+func int __mika_buffer_base(data: Buffer, count: int) { return native_service(752,data.handle,0,count,0) }
+func Buffer __mika_buffer_words(words: Vec<int>) {
+    size = words.len()*8
+    data = Buffer::alloc(size)
+    at = __mika_buffer_base(data,size)
+    for i in 0..words.len() {
+        mut n = words[i]
+        for j in 0..8 {
+            mut low = n % 256
+            if low < 0 { low += 256 }
+            native_byte_set(at+i*8+j,low)
+            n = (n-low)/256
+        }
+    }
+    return data
+}

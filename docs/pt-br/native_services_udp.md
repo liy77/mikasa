@@ -160,3 +160,7 @@ JIT exige o recurso de compilação `jit`. O último comando compila e executa o
 UDP não é QUIC; não oferece confiabilidade, criptografia ou streams. Para isso use [QUIC](native_services_quic.md). Não expõe raw sockets, event loop assíncrono, opções arbitrárias do SO nem resolução DNS personalizada. O SO controla as portas, roteamento e permissões.
 
 [Contrato de baixo nível, operações 100..142](native_services_net.md).
+
+## Uso com Buffer
+
+Veja as funções que recebem strings e objetos Buffer em [@net](native_services_net.md), sem offsets manuais.

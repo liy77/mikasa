@@ -14,6 +14,7 @@ pub(crate) enum Op {
     Set,
     Move,
     Fill,
+    DecodeUtf8,
 }
 impl Op {
     pub(crate) fn named(name: &str) -> Option<Self> {
@@ -23,6 +24,7 @@ impl Op {
             "native_byte_set" => Self::Set,
             "native_move" => Self::Move,
             "native_buffer_fill" => Self::Fill,
+            "native_buffer_utf8" => Self::DecodeUtf8,
             _ => return None,
         })
     }
@@ -35,6 +37,7 @@ impl Op {
             2 => Self::Set,
             3 => Self::Move,
             4 => Self::Fill,
+            5 => Self::DecodeUtf8,
             _ => return None,
         })
     }
@@ -43,7 +46,7 @@ impl Op {
         match self {
             Self::Service => 5,
             Self::Get => 1,
-            Self::Set => 2,
+            Self::Set | Self::DecodeUtf8 => 2,
             Self::Move | Self::Fill => 3,
         }
     }
@@ -51,6 +54,7 @@ impl Op {
     pub(crate) fn result(self) -> Scalar {
         match self {
             Self::Service | Self::Get => Scalar::Int,
+            Self::DecodeUtf8 => Scalar::Str,
             _ => Scalar::Unit,
         }
     }
@@ -67,6 +71,7 @@ impl Op {
     pub(crate) fn byte_cost(self, args: &[i64; 5]) -> usize {
         match self {
             Self::Service => CAPACITY,
+            Self::DecodeUtf8 => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
             Self::Move => usize::try_from(args[2]).unwrap_or(CAPACITY).min(CAPACITY),
             Self::Fill => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
             _ => 1,
@@ -96,6 +101,16 @@ fn byte(n: i64) -> Result<u8, String> {
 }
 
 impl Gateway {
+    pub(crate) fn decode_utf8(&mut self, offset: i64, len: i64) -> Result<String, String> {
+        if len > 65536 {
+            return Err("Buffer: UTF-8 conversion exceeds 65536 bytes".into());
+        }
+        let bytes = self.bank.get_or_insert_with(|| vec![0; CAPACITY]);
+        let range = range(offset, len)?;
+        std::str::from_utf8(&bytes[range])
+            .map(str::to_owned)
+            .map_err(|_| "Buffer: invalid UTF-8".into())
+    }
     pub(crate) fn invoke(&mut self, op: Op, args: &[i64]) -> Result<i64, String> {
         if args.len() != op.arity() {
             return Err(format!(
@@ -111,6 +126,7 @@ impl Gateway {
                     .get_or_insert_with(Default::default)
                     .invoke(a, [b, c, d, e], bank)
             }
+            Op::DecodeUtf8 => Err("Buffer: string operation requires text result lane".into()),
             Op::Get => Ok(i64::from(bank[range(a, 1)?.start])),
             Op::Set => {
                 let index = range(a, 1)?.start;

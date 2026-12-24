@@ -14,12 +14,14 @@ const MAX_SLEEP_MS: i64 = 60_000;
 
 pub(crate) struct SystemState {
     origin: Instant,
+    advanced: Option<super::system_advanced::HostInfo>,
 }
 
 impl Default for SystemState {
     fn default() -> Self {
         Self {
             origin: Instant::now(),
+            advanced: None,
         }
     }
 }
@@ -34,7 +36,7 @@ fn count(d: Duration, millis: bool) -> Result<i64, i64> {
     i64::try_from(if millis { d.as_millis() } else { d.as_nanos() }).map_err(|_| LIMIT)
 }
 
-fn output(bank: &mut [u8], off: i64, cap: i64, bytes: &[u8]) -> Result<i64, i64> {
+pub(super) fn output(bank: &mut [u8], off: i64, cap: i64, bytes: &[u8]) -> Result<i64, i64> {
     let off = usize::try_from(off).map_err(|_| INVALID)?;
     let cap = usize::try_from(cap).map_err(|_| INVALID)?;
     let end = off.checked_add(cap).ok_or(INVALID)?;
@@ -61,6 +63,13 @@ impl SystemState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
+        if (713..=735).contains(&op) {
+            return Ok(self
+                .advanced
+                .get_or_insert_with(Default::default)
+                .invoke(op, args, bank)
+                .unwrap_or_else(|code| code));
+        }
         if !(700..=712).contains(&op) {
             return Err(format!("unknown native system operation {op}"));
         }

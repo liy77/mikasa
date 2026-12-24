@@ -16,7 +16,7 @@ Para identificar onde o UTF-8 deixa de ser válido, use `utf8_bytes_first_invali
 
 Após importar o módulo:
 
-```text
+```mika
 mut message = utf8_copy_span("Hi:",0,3)
 suffix = utf8_copy_span("🦜",0,4)
 utf8_append_bytes(&mut message,&suffix)

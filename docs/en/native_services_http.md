@@ -124,3 +124,13 @@ Default whole-request timeout 30 seconds; valid range 1..86,400,000 ms, never in
 Invalid bank ranges trap separately. Failed `http_send` does not mint a response handle. A positive HTTP status such as 404 is not a negative failure. [Local runtime tests](../../crates/astra-vm/src/native_services/http_client.rs) exercise real HTTP(S), binary POST, duplicate response headers, 201/404, same-origin redirects and cross-origin rejection, body and timeout limits, rejection of untrusted HTTPS and successful explicit CA validation. No external host required.
 
 Supported HTTP/1.1 with the repository's current dependency features. No HTTP server, claim of HTTP/2 or HTTP/3, configurable proxy, cookie jar, streaming upload/body callbacks, WebSocket or tunnel upgrade, mTLS or transparent compression. Related: [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
+
+- `http_request_url(method: &str, url: &str) -> int`
+- `http_header_text(handle: int, name: &str, value: &str) -> int`
+- `http_set_body_buffer(handle: int, data: Buffer) -> int`
+- `http_read_body_into(handle: int, data: Buffer) -> int`
+- `http_add_root_buffer(handle: int, data: Buffer) -> int`

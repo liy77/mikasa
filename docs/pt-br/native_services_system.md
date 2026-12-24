@@ -121,3 +121,59 @@ Os testes do serviço usam relógios reais, espera da thread, caminhos, IDs de
 processo e paralelismo disponível, incluindo casos de limites e UTF-8 inválido.
 O exemplo de composição testa a paridade do gateway. O serviço não é uma
 sandbox e não está disponível em execução protegida ou em funções Pure.
+
+## API de alto nível
+
+As consultas de alto nível de @system retornam strings diretamente.
+
+- `system_current_directory() -> str`
+- `system_temp_directory() -> str`
+- `system_executable_path() -> str`
+- `system_platform() -> str`
+- `system_architecture() -> str`
+- `system_os_name() -> str`
+- `system_os_version() -> str`
+- `system_kernel_version() -> str`
+- `system_hostname() -> str`
+- `system_cpu_brand() -> str`
+- `system_snapshot_json() -> str`
+- `system_disks_json() -> str`
+- `system_networks_json() -> str`
+- `system_cpus_json() -> str`
+
+- `system_sleep_ns(nanos: int) -> int`
+- `system_sleep_ms(millis: int) -> int`
+- `system_os_name_into(offset: int, capacity: int) -> int`
+- `system_os_version_into(offset: int, capacity: int) -> int`
+- `system_kernel_version_into(offset: int, capacity: int) -> int`
+- `system_hostname_into(offset: int, capacity: int) -> int`
+- `system_cpu_brand_into(offset: int, capacity: int) -> int`
+- `system_snapshot_json_into(offset: int, capacity: int) -> int`
+- `system_disks_json_into(offset: int, capacity: int) -> int`
+- `system_networks_json_into(offset: int, capacity: int) -> int`
+- `system_cpus_json_into(offset: int, capacity: int) -> int`
+- `system_memory_total() -> int`
+- `system_memory_available() -> int`
+- `system_memory_used() -> int`
+- `system_memory_free() -> int`
+- `system_swap_total() -> int`
+- `system_swap_used() -> int`
+- `system_uptime_seconds() -> int`
+- `system_boot_time() -> int`
+- `system_physical_cores() -> int`
+- `system_logical_cores() -> int`
+- `system_cpu_usage_basis_points() -> int`
+- `system_refresh() -> int`
+- `system_process_resident_memory() -> int`
+- `system_process_virtual_memory() -> int`
+
+Memória e swap em bytes, uptime/boot em segundos e CPU em centésimos percentuais (10000 = 100%). CPU retorna -12 até a segunda amostra válida; -11 significa indisponível. Os resultados vêm do host do broker, não do convidado. O provedor sysinfo oferece implementações Windows, Linux, Android, macOS e iOS, com métricas dependentes do sandbox. Os testes reais do Mikasa são Windows/Linux; o emissor AOT continua PE/ELF x86-64 (não executáveis macOS/mobile).
+
+```mika
+import { system_platform, system_memory_total, system_snapshot_json } from @system
+func main() {
+    println(system_platform())
+    println(system_memory_total())
+    println(system_snapshot_json())
+}
+```

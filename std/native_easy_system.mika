@@ -1,0 +1,47 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func str __mika_system_text(op: int) {
+    out = Buffer::alloc(32768)
+    at = __mika_buffer_base(out,32768)
+    n = native_service(op,at,32768,0,0)
+    _status = native_service(754,out.handle,n,0,0)
+    value = out.toString()
+    _released_out = native_service(753,out.handle,0,0,0)
+    return value
+}
+func str system_current_directory() {
+    return __mika_system_text(708)
+}
+
+func str system_temp_directory() {
+    return __mika_system_text(709)
+}
+
+func str system_executable_path() {
+    return __mika_system_text(710)
+}
+
+func str system_platform() {
+    return __mika_system_text(711)
+}
+
+func str system_architecture() {
+    return __mika_system_text(712)
+}
+
+func str system_os_name() { return __mika_system_text(713) }
+
+func str system_os_version() { return __mika_system_text(714) }
+
+func str system_kernel_version() { return __mika_system_text(715) }
+
+func str system_hostname() { return __mika_system_text(716) }
+
+func str system_cpu_brand() { return __mika_system_text(717) }
+
+func str system_snapshot_json() { return __mika_system_text(730) }
+
+func str system_disks_json() { return __mika_system_text(731) }
+
+func str system_networks_json() { return __mika_system_text(732) }
+
+func str system_cpus_json() { return __mika_system_text(733) }

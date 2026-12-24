@@ -38,7 +38,7 @@ mutation. To append part of an immutable string, first copy it with
 `utf8_copy_span`.
 
 For example, after importing the module:
-```text
+```mika
 mut message = utf8_copy_span("Hi:",0,3)
 suffix = utf8_copy_span("🦜",0,4)
 utf8_append_bytes(&mut message,&suffix)

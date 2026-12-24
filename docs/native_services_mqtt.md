@@ -186,3 +186,13 @@ cargo test --locked -p astra-vm --test @mqtt
 cargo test --locked -p astra-vm --test @mqtt local_broker -- --ignored --test-threads=1
 cargo test --locked -p astra-vm --test @mqtt local_tls_broker -- --ignored --test-threads=1
 ```
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
+
+- `mqtt_connect_to(host: &str, port: int, client_id: &str, use_tls: bool, timeout_ms: int) -> int`
+- `mqtt_subscribe_topic(handle: int, topic: &str, qos: int) -> int`
+- `mqtt_unsubscribe_topic(handle: int, topic: &str) -> int`
+- `mqtt_publish_buffer(handle: int, topic: &str, payload: Buffer, qos: int, retain: bool) -> int`
+- `mqtt_poll_into(handle: int, data: Buffer, timeout_ms: int) -> int`

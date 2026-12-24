@@ -173,3 +173,13 @@ astra native-services /path/to/repo/examples/native/service_quic_loopback.mika
 Start a fresh peer and address file for each backend. The test requires the client to finish, read its echo, release the stream and close the connection/endpoint. No external network or credentials are required. The separate Rust service tests cover bidirectional and unidirectional streams, datagrams, malformed inputs, stale handles, timeouts, rejected unknown CAs, incorrect TLS names and ALPN mismatch.
 
 Not implemented here: HTTP/3, WebTransport, DNS resolution, discovery, mutual TLS, arbitrary asynchronous task API.
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
+
+- `quic_client_on(address: &str, alpn: &str, roots: Buffer) -> int`
+- `quic_connect_to(endpoint: int, address: &str, name: &str, timeout_ms: int) -> int`
+- `quic_local_into(handle: int, data: Buffer) -> int`
+- `quic_read_into(handle: int, data: Buffer, timeout_ms: int) -> int`
+- `quic_write_from(handle: int, data: Buffer, timeout_ms: int) -> int`

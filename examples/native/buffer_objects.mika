@@ -1,0 +1,18 @@
+import { Buffer } from @buffer
+import { sha256_buffer, hex_buffer } from @data
+
+func main() {
+    data = Buffer::from("abc")
+    println(data.length())
+    println(data.toString())
+    bytes = Buffer::alloc(8)
+    bytes.writeInt64LE(0,-9223372036854775807 - 1)
+    println(bytes.readInt64LE(0))
+    digest = sha256_buffer(data)
+    encoded = hex_buffer(digest)
+    println(encoded.toString())
+    encoded.free()
+    digest.free()
+    bytes.free()
+    data.free()
+}

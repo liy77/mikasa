@@ -2,18 +2,21 @@
 //! No raw pointers or OS descriptors are exposed to Mikasa.
 #![forbid(unsafe_code)]
 
+mod buffer;
 mod data;
 mod io;
 mod mqtt;
 mod net;
 mod quic;
 mod system;
+mod system_advanced;
 mod tls;
 
 pub(crate) const BANK_SIZE: usize = 1 << 20;
 
 #[derive(Default)]
 pub(crate) struct ServiceState {
+    buffers: buffer::Buffers,
     net: net::NetState,
     io: io::IoState,
     mqtt: mqtt::MqttState,
@@ -40,6 +43,7 @@ impl ServiceState {
             500..=599 => data::invoke(op, args, bank),
             600..=699 => self.tls.invoke(op, args, bank),
             700..=749 => self.system.invoke(op, args, bank),
+            750..=759 => self.buffers.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }
@@ -56,6 +60,6 @@ mod tests {
         let mut bank = vec![0; BANK_SIZE];
         assert!(state.invoke(-1, [0; 4], &mut bank).is_err());
         assert!(state.invoke(99, [0; 4], &mut bank).is_err());
-        assert!(state.invoke(800, [0; 4], &mut bank).is_err());
+        assert!(state.invoke(999, [0; 4], &mut bank).is_err());
     }
 }

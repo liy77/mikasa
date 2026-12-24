@@ -4,6 +4,33 @@
 
 `@buffer` é uma biblioteca-fonte sobre as primitivas do banco de bytes do Astra. Use importações por nome; nenhum endereço devolvido pela biblioteca é um ponteiro. É a memória binária compartilhada usada por [@data](native_services_data.md), [@net](native_services_net.md), [@io](native_services_io.md) e pelos demais [serviços nativos](native-services.md).
 
+## Buffer gerenciado (recomendado)
+
+`Buffer` encapsula memória binária sem offsets manuais. `Buffer::alloc` cria bytes zerados; `Buffer::from` recebe texto UTF-8 e `Buffer::fromBytes` recebe `Vec<int>` (0..255).
+
+```mika
+import { Buffer } from @buffer
+func main() {
+    message = Buffer::from("olá")
+    println(message.length())
+    println(message.toString())
+    values = Buffer::alloc(8)
+    values.writeInt64LE(0,-42)
+    println(values.readInt64LE(0))
+    values.free()
+    message.free()
+}
+```
+
+### Métodos
+- `length()`, `get(index)`, `set(index,value)`: tamanho e acesso verificado a bytes.
+- `fill(value)`, `write(text,index)`: preenche e escreve texto.
+- `readInt64LE(index)`, `writeInt64LE(index,value)`: inteiro assinado de 64 bits.
+- `toString()`, `toBytes()`: converte para UTF-8 estrito (até 65.536 bytes) ou vetor copiado.
+- `slice(first,after)`, `copyTo(target,targetIndex,sourceIndex,count)`: fatia independente e cópia com sobreposição.
+- `truncate(size)`, `free()`: reduz tamanho, ou libera e zera; todos os aliases ficam inválidos após liberação.
+O pool gerenciado tem 512 KiB no total e até 4.096 alocações vivas. Identificadores não são reutilizados. As alocações restantes são descartadas ao encerrar. Ao misturar chamadas com offsets manuais, mantenha os offsets brutos abaixo de 524.288. A API bruta preserva o banco original de 1 MiB e o AOT independente; Buffer gerenciado usa `astra native-services` no PE/ELF. A biblioteca não é compartilhada entre threads.
+
 ## Referência da API
 
 | Assinatura | Retorno |

@@ -50,3 +50,67 @@ func int platform(offset: int, capacity: int) {
 func int architecture(offset: int, capacity: int) {
     return native_service(712,offset,capacity,0,0)
 }
+
+func int system_os_name_into(offset: int, capacity: int) {
+    return native_service(713,offset,capacity,0,0)
+}
+
+func int system_os_version_into(offset: int, capacity: int) {
+    return native_service(714,offset,capacity,0,0)
+}
+
+func int system_kernel_version_into(offset: int, capacity: int) {
+    return native_service(715,offset,capacity,0,0)
+}
+
+func int system_hostname_into(offset: int, capacity: int) {
+    return native_service(716,offset,capacity,0,0)
+}
+
+func int system_cpu_brand_into(offset: int, capacity: int) {
+    return native_service(717,offset,capacity,0,0)
+}
+
+func int system_snapshot_json_into(offset: int, capacity: int) {
+    return native_service(730,offset,capacity,0,0)
+}
+
+func int system_disks_json_into(offset: int, capacity: int) {
+    return native_service(731,offset,capacity,0,0)
+}
+
+func int system_networks_json_into(offset: int, capacity: int) {
+    return native_service(732,offset,capacity,0,0)
+}
+
+func int system_cpus_json_into(offset: int, capacity: int) {
+    return native_service(733,offset,capacity,0,0)
+}
+
+func int system_memory_total() { return native_service(718,0,0,0,0) }
+
+func int system_memory_available() { return native_service(719,0,0,0,0) }
+
+func int system_memory_used() { return native_service(720,0,0,0,0) }
+
+func int system_memory_free() { return native_service(721,0,0,0,0) }
+
+func int system_swap_total() { return native_service(722,0,0,0,0) }
+
+func int system_swap_used() { return native_service(723,0,0,0,0) }
+
+func int system_uptime_seconds() { return native_service(724,0,0,0,0) }
+
+func int system_boot_time() { return native_service(725,0,0,0,0) }
+
+func int system_physical_cores() { return native_service(726,0,0,0,0) }
+
+func int system_logical_cores() { return native_service(727,0,0,0,0) }
+
+func int system_cpu_usage_basis_points() { return native_service(728,0,0,0,0) }
+
+func int system_refresh() { return native_service(729,0,0,0,0) }
+
+func int system_process_resident_memory() { return native_service(734,0,0,0,0) }
+
+func int system_process_virtual_memory() { return native_service(735,0,0,0,0) }

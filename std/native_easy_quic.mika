@@ -1,0 +1,52 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func int quic_client_on(address: &str, alpn: &str, roots: Buffer) {
+    a = Buffer::from(address)
+    a_n = __mika_buffer_size(a)
+    a_at = __mika_buffer_base(a,a_n)
+    al = Buffer::from(alpn)
+    al_n = __mika_buffer_size(al)
+    al_at = __mika_buffer_base(al,al_n)
+    roots_n = __mika_buffer_size(roots)
+    roots_at = __mika_buffer_base(roots,roots_n)
+    desc = __mika_buffer_words([a_at,a_n,roots_at,roots_n,al_at,al_n])
+    desc_at = __mika_buffer_base(desc,48)
+    result = native_service(401,desc_at,0,0,0)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    _released_al = native_service(753,al.handle,0,0,0)
+    _released_a = native_service(753,a.handle,0,0,0)
+    return result
+}
+
+func int quic_connect_to(endpoint: int, address: &str, name: &str, timeout_ms: int) {
+    a = Buffer::from(address)
+    a_n = __mika_buffer_size(a)
+    a_at = __mika_buffer_base(a,a_n)
+    n = Buffer::from(name)
+    n_n = __mika_buffer_size(n)
+    n_at = __mika_buffer_base(n,n_n)
+    desc = __mika_buffer_words([a_at,a_n,n_at,n_n])
+    desc_at = __mika_buffer_base(desc,32)
+    result = native_service(403,endpoint,desc_at,timeout_ms,0)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    _released_n = native_service(753,n.handle,0,0,0)
+    _released_a = native_service(753,a.handle,0,0,0)
+    return result
+}
+
+func int quic_local_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(402,handle,data_at,data_n,0)
+}
+
+func int quic_read_into(handle: int, data: Buffer, timeout_ms: int) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(415,handle,data_at,data_n,timeout_ms)
+}
+
+func int quic_write_from(handle: int, data: Buffer, timeout_ms: int) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(414,handle,data_at,data_n,timeout_ms)
+}

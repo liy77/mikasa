@@ -198,3 +198,34 @@ The separate [TCP](native_services_tcp.md) and [UDP](native_services_udp.md) gui
 - `func int udp_multicast_ttl_v4(handle: int)`
 - `func int socket_read_timeout(handle: int)`
 - `func int socket_write_timeout(handle: int)`
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
+
+- `tcp_connect_to(address: &str, timeout_ms: int) -> int`
+- `tcp_listen_on(address: &str) -> int`
+- `tcp_read_into(handle: int, data: Buffer) -> int`
+- `tcp_write_from(handle: int, data: Buffer) -> int`
+- `tcp_write_all_from(handle: int, data: Buffer) -> int`
+- `tcp_read_exact_into(handle: int, data: Buffer) -> int`
+- `udp_bind_on(address: &str) -> int`
+- `udp_connect_to(handle: int, address: &str) -> int`
+- `udp_send_from(handle: int, data: Buffer) -> int`
+- `udp_receive_into(handle: int, data: Buffer) -> int`
+- `socket_local_into(handle: int, data: Buffer) -> int`
+- `socket_peer_into(handle: int, data: Buffer) -> int`
+
+```mika
+import { Buffer } from @buffer
+import { tcp_listen_on, socket_local_into, socket_close } from @net
+func main() {
+    listener = tcp_listen_on("127.0.0.1:0")
+    addr = Buffer::alloc(64)
+    n = socket_local_into(listener,addr)
+    addr.truncate(n)
+    println(addr.toString())
+    addr.free()
+    status = socket_close(listener)
+}
+```

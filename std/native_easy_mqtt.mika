@@ -1,0 +1,58 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func int mqtt_connect_to(host: &str, port: int, client_id: &str, use_tls: bool, timeout_ms: int) {
+    h = Buffer::from(host)
+    h_n = __mika_buffer_size(h)
+    h_at = __mika_buffer_base(h,h_n)
+    c = Buffer::from(client_id)
+    c_n = __mika_buffer_size(c)
+    c_at = __mika_buffer_base(c,c_n)
+    mut transport = 0
+    if use_tls { transport = 1 }
+    desc = __mika_buffer_words([h_at,h_n,port,c_at,c_n,transport,0,0,0,0,timeout_ms,30,0,0])
+    desc_at = __mika_buffer_base(desc,112)
+    result = native_service(300,desc_at,0,0,0)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    _released_c = native_service(753,c.handle,0,0,0)
+    _released_h = native_service(753,h.handle,0,0,0)
+    return result
+}
+
+func int mqtt_subscribe_topic(handle: int, topic: &str, qos: int) {
+    t = Buffer::from(topic)
+    t_n = __mika_buffer_size(t)
+    t_at = __mika_buffer_base(t,t_n)
+    result = native_service(302,handle,t_at,t_n,qos)
+    _released_t = native_service(753,t.handle,0,0,0)
+    return result
+}
+
+func int mqtt_unsubscribe_topic(handle: int, topic: &str) {
+    t = Buffer::from(topic)
+    t_n = __mika_buffer_size(t)
+    t_at = __mika_buffer_base(t,t_n)
+    result = native_service(303,handle,t_at,t_n,0)
+    _released_t = native_service(753,t.handle,0,0,0)
+    return result
+}
+
+func int mqtt_publish_buffer(handle: int, topic: &str, payload: Buffer, qos: int, retain: bool) {
+    t = Buffer::from(topic)
+    t_n = __mika_buffer_size(t)
+    t_at = __mika_buffer_base(t,t_n)
+    payload_n = __mika_buffer_size(payload)
+    payload_at = __mika_buffer_base(payload,payload_n)
+    mut retained = 0
+    if retain { retained = 1 }
+    desc = __mika_buffer_words([t_at,t_n,payload_at,payload_n,qos,retained])
+    desc_at = __mika_buffer_base(desc,48)
+    result = native_service(304,handle,desc_at,0,0)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    _released_t = native_service(753,t.handle,0,0,0)
+    return result
+}
+
+func int mqtt_poll_into(handle: int, data: Buffer, timeout_ms: int) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(305,handle,data_at,data_n,timeout_ms)
+}

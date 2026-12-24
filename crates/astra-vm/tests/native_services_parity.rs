@@ -252,3 +252,97 @@ fn reserved_utilities_ignore_same_named_local_files_but_bare_imports_keep_workin
         assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), expected);
     }
 }
+
+#[test]
+fn managed_buffer_example_and_high_level_services() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/buffer_objects.mika");
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 200);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"),
+            "3\nabc\n-9223372036854775808\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n");
+    }
+}
+#[test]
+fn ergonomic_file_network_and_system_use_real_services() {
+    let p = Project::new();
+    let source = r#"
+import { Buffer } from @buffer
+import { write_file_buffer, file_open_path, file_read_into, io_close, file_unlink_path } from @io
+import { tcp_listen_on, tcp_connect_to, tcp_accept, tcp_write_all_from, tcp_read_exact_into, socket_local_into, socket_close } from @tcp
+import { system_platform, system_snapshot_json, system_memory_total } from @system
+import { quic_client_on, quic_local_into, quic_endpoint_close } from @quic
+import { http_request_url, http_header_text, http_close } from @http
+func main() {
+    data = Buffer::from("olá")
+    println(write_file_buffer("parity.bin",data) == 4)
+    file = file_open_path("parity.bin",1)
+    out = Buffer::alloc(4)
+    println(file_read_into(file,out) == 4)
+    println(out.toString())
+    mut status = io_close(file)
+    status = file_unlink_path("parity.bin")
+    println(status == 0)
+    listener = tcp_listen_on("127.0.0.1:0")
+    adr = Buffer::alloc(64)
+    count = socket_local_into(listener,adr)
+    adr.truncate(count)
+    client = tcp_connect_to(adr.toString(),3000)
+    peer = tcp_accept(listener,3000)
+    println(tcp_write_all_from(client,data) == 4)
+    println(tcp_read_exact_into(peer,out) == 4)
+    println(out.toString())
+    status = socket_close(client)
+    status = socket_close(peer)
+    status = socket_close(listener)
+    roots = Buffer::alloc(0)
+    quic = quic_client_on("127.0.0.1:0","mika-quic/1",roots)
+    println(quic > 0)
+    addr2 = Buffer::alloc(64)
+    println(quic_local_into(quic,addr2) > 0)
+    status = quic_endpoint_close(quic,0,0,0)
+    req = http_request_url("GET","http://127.0.0.1:8080/")
+    println(req > 0)
+    println(http_header_text(req,"Accept","text/plain") == 0)
+    status = http_close(req)
+    println(system_memory_total() > 0)
+    println(system_platform().byte_len() > 0)
+    println(system_snapshot_json().byte_len() > 0)
+    addr2.free()
+    roots.free()
+    adr.free()
+    out.free()
+    data.free()
+}
+"#;
+    let expected =
+        "true\ntrue\nolá\ntrue\ntrue\ntrue\nolá\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n";
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 300);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            expected
+        );
+    }
+}
+#[test]
+fn managed_buffer_rejects_invalid_ranges_and_use_after_free() {
+    let p = Project::new();
+    for (id, code) in [
+        "b = Buffer::alloc(3)\n println(b.get(3))",
+        "b = Buffer::alloc(3)\n a = b\n b.free()\n println(a.length())",
+        "b = Buffer::alloc(3)\n b.set(0,256)",
+        "b = Buffer::fromBytes([255])\n println(b.toString())",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = format!("import {{ Buffer }} from @buffer\nfunc main() {{\n{code}\n}}\n");
+        for (j, mode) in modes().into_iter().enumerate() {
+            let out = p.run(&mode, &source, 400 + id * 10 + j);
+            assert!(!out.status.success(), "{mode:?}: {out:?}");
+        }
+    }
+}

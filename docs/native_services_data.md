@@ -91,3 +91,31 @@ Expected output on success: 64, 98, 3, 3, 32, 16. The raw digest of abc is 32 by
 Available in Astra VM, checked ownership VM, Cranelift JIT (jit feature), and broker-backed native PE/ELF via `astra native-services`. AOT emits actual machine code and uses the shared service broker for these operations; a service-dependent executable is not freestanding. The runtime has no raw pointer access, arbitrary key-storage API, generic cipher suite, password KDF, streaming hash object or Rust-transpilation fallback. Use trusted local programs; the general service gateway is not a sandbox.
 
 See also [binary bank and descriptors](native_services_buffer.md).
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract. Functions returning Buffer allocate their output and trap on error. The into variants return status/count.
+
+- `sha256_buffer(data: Buffer) -> Buffer`
+- `sha512_buffer(data: Buffer) -> Buffer`
+- `hex_buffer(data: Buffer) -> Buffer`
+- `base64_buffer(data: Buffer) -> Buffer`
+- `random_buffer(size: int) -> Buffer`
+- `hex_decode_into(input: Buffer, output: Buffer) -> int`
+- `base64_decode_into(input: Buffer, output: Buffer) -> int`
+- `zlib_compress_into(input: Buffer, output: Buffer) -> int`
+- `zlib_decompress_into(input: Buffer, output: Buffer) -> int`
+
+```mika
+import { Buffer } from @buffer
+import { sha256_buffer, hex_buffer } from @data
+func main() {
+    data = Buffer::from("abc")
+    digest = sha256_buffer(data)
+    hex = hex_buffer(digest)
+    println(hex.toString())
+    hex.free()
+    digest.free()
+    data.free()
+}
+```

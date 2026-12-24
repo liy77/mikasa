@@ -123,3 +123,7 @@ JIT requires the `jit` build feature. The last command compiles and runs native 
 No built-in TLS, async event loop, native descriptors, Unix-domain socket or arbitrary OS socket options in TCP. For encrypted connections see [TLS](native_services_tls.md); for requests, [HTTP](native_services_http.md); for MQTT protocol, [MQTT](native_services_mqtt.md).
 
 [Low-level ABI contract, operations 100..142](native_services_net.md).
+
+## Using Buffer
+
+See the string and managed Buffer helpers in [@net](native_services_net.md), avoiding manual offsets.

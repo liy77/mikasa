@@ -130,3 +130,13 @@ Timeouts: 0 means infinite, otherwise 1..86,400,000 ms. Connect shares its deadl
 | -12 | Certificate validation/TLS protocol error |
 
 Invalid bank ranges trap separately. Output byte counts do not include NUL. No mutual TLS, OS trust integration, custom revocation/OCSP policy, key logging/export, session-cache control, nonblocking/concurrent stream access or TLS adoption of existing sockets. The [local TLS runtime tests](../../crates/astra-vm/src/native_services/tls.rs) exercise real IPv4/IPv6 (when available), DNS/IP SAN, binary exchange, ALPN, deadlines, clean close, wrong identities, unknown CA and expired certificate. No external host is used. [HTTPS loopback example](../../examples/native/service_https_loopback.mika) exercises real validated TLS through HTTP. Related: [HTTP(S)](native_services_http.md), [TCP/UDP](native_services_net.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md), [I/O](native_services_io.md).
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
+
+- `tls_connect_to(config: int, address: &str, name: &str, timeout_ms: int) -> int`
+- `tls_read_into(handle: int, data: Buffer) -> int`
+- `tls_write_from(handle: int, data: Buffer) -> int`
+- `tls_add_root_buffer(handle: int, data: Buffer) -> int`
+- `tls_local_into(handle: int, data: Buffer) -> int`

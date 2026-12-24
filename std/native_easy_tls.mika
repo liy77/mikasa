@@ -1,0 +1,40 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func int tls_connect_to(config: int, address: &str, name: &str, timeout_ms: int) {
+    a = Buffer::from(address)
+    a_n = __mika_buffer_size(a)
+    a_at = __mika_buffer_base(a,a_n)
+    n = Buffer::from(name)
+    n_n = __mika_buffer_size(n)
+    n_at = __mika_buffer_base(n,n_n)
+    desc = __mika_buffer_words([n_at,n_n,timeout_ms])
+    desc_at = __mika_buffer_base(desc,24)
+    result = native_service(604,config,a_at,a_n,desc_at)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    _released_n = native_service(753,n.handle,0,0,0)
+    _released_a = native_service(753,a.handle,0,0,0)
+    return result
+}
+
+func int tls_read_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(607,handle,data_at,data_n,0)
+}
+
+func int tls_write_from(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(608,handle,data_at,data_n,0)
+}
+
+func int tls_add_root_buffer(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(601,handle,data_at,data_n,0)
+}
+
+func int tls_local_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(611,handle,data_at,data_n,0)
+}

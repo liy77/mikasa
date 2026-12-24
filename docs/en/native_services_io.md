@@ -229,3 +229,28 @@ not a filesystem or subprocess sandbox. Guarded execution does not authorize
 these operations, and Pure functions cannot access the gateway. The local
 loopback composition example also tests file, environment and binary I/O
 across the supported execution modes.
+
+## High-level API
+
+These helpers use text or managed objects from [@buffer](native_services_buffer.md), without manually choosing global offsets. Handles and status codes follow the same low-level contract.
+
+- `file_open_path(path: &str, flags: int) -> int`
+- `file_read_into(handle: int, data: Buffer) -> int`
+- `file_write_from(handle: int, data: Buffer) -> int`
+- `file_unlink_path(path: &str) -> int`
+- `dir_create_path(path: &str, recursive: int) -> int`
+- `stdout_write_from(data: Buffer) -> int`
+- `stdin_read_into(data: Buffer) -> int`
+- `env_get_into(key: &str, data: Buffer) -> int`
+- `env_set_text(key: &str, value: &str) -> int`
+- `write_file_buffer(path: &str, data: Buffer) -> int`
+
+```mika
+import { Buffer } from @buffer
+import { write_file_buffer } from @io
+func main() {
+    content = Buffer::from("hello")
+    println(write_file_buffer("example.txt",content))
+    content.free()
+}
+```

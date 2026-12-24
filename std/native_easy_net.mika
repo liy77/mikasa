@@ -1,0 +1,84 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func int tcp_connect_to(address: &str, timeout_ms: int) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(100,temp_at,temp_n,timeout_ms,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int tcp_listen_on(address: &str) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(101,temp_at,temp_n,0,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int tcp_read_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(103,handle,data_at,data_n,0)
+}
+
+func int tcp_write_from(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(104,handle,data_at,data_n,0)
+}
+
+func int tcp_write_all_from(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(128,handle,data_at,data_n,0)
+}
+
+func int tcp_read_exact_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(129,handle,data_at,data_n,0)
+}
+
+func int udp_bind_on(address: &str) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(112,temp_at,temp_n,0,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int udp_connect_to(handle: int, address: &str) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(113,handle,temp_at,temp_n,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int udp_send_from(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(114,handle,data_at,data_n,0)
+}
+
+func int udp_receive_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(115,handle,data_at,data_n,0)
+}
+
+func int socket_local_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(107,handle,data_at,data_n,0)
+}
+
+func int socket_peer_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(108,handle,data_at,data_n,0)
+}

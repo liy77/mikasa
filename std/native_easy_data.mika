@@ -1,0 +1,65 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func Buffer __mika_data_transform(op: int, data: Buffer, capacity: int) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    out = Buffer::alloc(capacity)
+    at = __mika_buffer_base(out,capacity)
+    n = native_service(op,data_at,data_n,at,capacity)
+    _status = native_service(754,out.handle,n,0,0)
+    return out
+}
+func Buffer sha256_buffer(data: Buffer) {
+    return __mika_data_transform(500,data,32)
+}
+
+func Buffer sha512_buffer(data: Buffer) {
+    return __mika_data_transform(501,data,64)
+}
+
+func Buffer hex_buffer(data: Buffer) {
+    return __mika_data_transform(504,data,__mika_buffer_size(data)*2)
+}
+
+func Buffer base64_buffer(data: Buffer) {
+    return __mika_data_transform(506,data,((__mika_buffer_size(data)+2)/3)*4)
+}
+
+func Buffer random_buffer(size: int) {
+    out = Buffer::alloc(size)
+    at = __mika_buffer_base(out,size)
+    n = native_service(502,at,size,0,0)
+    _status = native_service(754,out.handle,n,0,0)
+    return out
+}
+
+func int hex_decode_into(input: Buffer, output: Buffer) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    return native_service(505,input_at,input_n,output_at,output_n)
+}
+
+func int base64_decode_into(input: Buffer, output: Buffer) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    return native_service(507,input_at,input_n,output_at,output_n)
+}
+
+func int zlib_compress_into(input: Buffer, output: Buffer) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    return native_service(508,input_at,input_n,output_at,output_n)
+}
+
+func int zlib_decompress_into(input: Buffer, output: Buffer) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    return native_service(509,input_at,input_n,output_at,output_n)
+}

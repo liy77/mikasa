@@ -1,0 +1,47 @@
+// High-level managed Buffer/text facade; preserves the low-level status/handle contract.
+func int http_request_url(method: &str, url: &str) {
+    m = Buffer::from(method)
+    m_n = __mika_buffer_size(m)
+    m_at = __mika_buffer_base(m,m_n)
+    u = Buffer::from(url)
+    u_n = __mika_buffer_size(u)
+    u_at = __mika_buffer_base(u,u_n)
+    result = native_service(650,m_at,m_n,u_at,u_n)
+    _released_u = native_service(753,u.handle,0,0,0)
+    _released_m = native_service(753,m.handle,0,0,0)
+    return result
+}
+
+func int http_header_text(handle: int, name: &str, value: &str) {
+    n = Buffer::from(name)
+    n_n = __mika_buffer_size(n)
+    n_at = __mika_buffer_base(n,n_n)
+    v = Buffer::from(value)
+    v_n = __mika_buffer_size(v)
+    v_at = __mika_buffer_base(v,v_n)
+    desc = __mika_buffer_words([v_at,v_n])
+    desc_at = __mika_buffer_base(desc,16)
+    result = native_service(651,handle,n_at,n_n,desc_at)
+    _released_desc = native_service(753,desc.handle,0,0,0)
+    _released_v = native_service(753,v.handle,0,0,0)
+    _released_n = native_service(753,n.handle,0,0,0)
+    return result
+}
+
+func int http_set_body_buffer(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(652,handle,data_at,data_n,0)
+}
+
+func int http_read_body_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(658,handle,data_at,data_n,0)
+}
+
+func int http_add_root_buffer(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(660,handle,data_at,data_n,0)
+}

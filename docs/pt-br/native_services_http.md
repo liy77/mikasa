@@ -124,3 +124,13 @@ Timeout total padrão de 30 segundos; faixa válida de 1 a 86.400.000 ms, nunca 
 Intervalos inválidos do banco causam erro fatal separadamente. Falha de `http_send` não cria handle de resposta. Status HTTP positivo como 404 não é erro negativo. Os [testes locais do runtime](../../crates/astra-vm/src/native_services/http_client.rs) exercitam HTTP(S) real, POST binário, cabeçalhos duplicados de resposta, 201/404, redirecionamentos de mesma origem e rejeição entre origens, limites de corpo e prazo, rejeição de HTTPS não confiável e validação bem-sucedida com CA explícita. Não precisam de host externo.
 
 Suporta HTTP/1.1 com os recursos atuais das dependências do repositório. Não há servidor HTTP, promessa de HTTP/2 ou HTTP/3, proxy configurável, armazenamento de cookies, upload por streaming/callbacks de corpo, upgrade WebSocket ou túnel, mTLS nem compressão transparente. Relacionados: [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+
+## API de alto nível
+
+Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
+
+- `http_request_url(method: &str, url: &str) -> int`
+- `http_header_text(handle: int, name: &str, value: &str) -> int`
+- `http_set_body_buffer(handle: int, data: Buffer) -> int`
+- `http_read_body_into(handle: int, data: Buffer) -> int`
+- `http_add_root_buffer(handle: int, data: Buffer) -> int`

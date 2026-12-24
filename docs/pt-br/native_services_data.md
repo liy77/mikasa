@@ -91,3 +91,31 @@ Saída esperada em caso de sucesso: 64, 98, 3, 3, 32, 16. O digest binário de a
 Disponível na VM Astra, na VM com ownership verificado, no JIT Cranelift (recurso jit) e no PE/ELF nativo com intermediário via `astra native-services`. O AOT emite código de máquina real e utiliza o intermediário do serviço compartilhado nessas operações; um executável dependente do serviço não é autônomo. O runtime não oferece acesso a ponteiros arbitrários, API de armazenamento arbitrário de chaves, conjunto genérico de cifras, KDF de senhas, objeto de hash incremental ou transpilação para Rust como alternativa. Execute programas locais confiáveis; o gateway geral de serviços não é uma sandbox.
 
 Veja também [banco binário e descritores](native_services_buffer.md).
+
+## API de alto nível
+
+Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo. Funções que retornam Buffer alocam resultado e interrompem em caso de erro. Variantes into devolvem status/quantidade.
+
+- `sha256_buffer(data: Buffer) -> Buffer`
+- `sha512_buffer(data: Buffer) -> Buffer`
+- `hex_buffer(data: Buffer) -> Buffer`
+- `base64_buffer(data: Buffer) -> Buffer`
+- `random_buffer(size: int) -> Buffer`
+- `hex_decode_into(input: Buffer, output: Buffer) -> int`
+- `base64_decode_into(input: Buffer, output: Buffer) -> int`
+- `zlib_compress_into(input: Buffer, output: Buffer) -> int`
+- `zlib_decompress_into(input: Buffer, output: Buffer) -> int`
+
+```mika
+import { Buffer } from @buffer
+import { sha256_buffer, hex_buffer } from @data
+func main() {
+    data = Buffer::from("abc")
+    digest = sha256_buffer(data)
+    hex = hex_buffer(digest)
+    println(hex.toString())
+    hex.free()
+    digest.free()
+    data.free()
+}
+```

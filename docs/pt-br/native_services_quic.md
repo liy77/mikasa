@@ -173,3 +173,13 @@ astra native-services /path/to/repo/examples/native/service_quic_loopback.mika
 Inicie um novo servidor de teste e arquivo de endereço a cada backend. O teste exige que o cliente finalize o envio, leia o eco, libere o stream e feche a conexão/endpoint. Nenhuma rede externa ou credencial é necessária. Os testes Rust separados cobrem streams bidirecionais e unidirecionais, datagramas, entradas inválidas, handles fechados, timeouts, rejeição de CA desconhecida, nome TLS incorreto e ALPN incompatível.
 
 Não implementados aqui: HTTP/3, WebTransport, resolução DNS, descoberta, TLS mútuo ou APIs assíncronas de tarefas de propósito geral.
+
+## API de alto nível
+
+Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
+
+- `quic_client_on(address: &str, alpn: &str, roots: Buffer) -> int`
+- `quic_connect_to(endpoint: int, address: &str, name: &str, timeout_ms: int) -> int`
+- `quic_local_into(handle: int, data: Buffer) -> int`
+- `quic_read_into(handle: int, data: Buffer, timeout_ms: int) -> int`
+- `quic_write_from(handle: int, data: Buffer, timeout_ms: int) -> int`

@@ -189,7 +189,10 @@ impl<'target> Visited<'target> {
                 }
             }
         }
-        for library in SERVICE_MODULES {
+        for library in SERVICE_MODULES
+            .iter()
+            .chain(EASY_SERVICES.iter().map(|(_, module)| module))
+        {
             if !self.bundled_sources.contains(&library.name) {
                 continue;
             }
@@ -203,6 +206,13 @@ impl<'target> Visited<'target> {
                         ));
                     }
                 }
+            }
+        }
+        if self.bundled_sources.contains(&BUFFER_OBJECT.name) {
+            let count = program.items.iter().filter(|item| matches!(item, Item::Class { name, .. } | Item::Struct { name, .. } if name == "Buffer")).count();
+            let decoders = program.items.iter().filter(|item| matches!(item, Item::Function { name, .. } if name == "__mika_buffer_decode")).count();
+            if count != 1 || decoders != 1 {
+                return Err("Buffer object collides with a project declaration".into());
             }
         }
         if self.declarations.is_empty() {
@@ -394,6 +404,196 @@ fn merge_native_utility(
 
 // These service wrappers are deliberately Astra-only. Each operation reaches
 // the same checked byte bank on the selected backend, never Rust transpilation.
+const BUFFER_OBJECT: SourceModule = SourceModule {
+    name: "buffer_object",
+    label: "bundled std/buffer.mika",
+    source: include_str!("../../../std/buffer.mika"),
+    exports: &["Buffer"],
+};
+
+fn merge_buffer_object(out: &mut Vec<Item>, visited: &mut Visited<'_>) -> Result<(), String> {
+    if visited.bundled_sources.contains(&BUFFER_OBJECT.name) {
+        return Ok(());
+    }
+    merge_source_library(
+        &BUFFER_OBJECT,
+        &ImportKind::Items(vec!["Buffer".into()]),
+        out,
+        visited,
+    )?;
+    // Native/Cranelift use the existing validated text conversion machinery.
+    // The VM, including checked ownership, reads a bounded UTF-8 bank range.
+    let source = if visited.target.backend == "native" {
+        r#"import { utf8_from_bytes } from text_data
+func str __mika_buffer_decode(start: int, size: int) {
+    mut bytes: Vec<int> = []
+    for i in 0..size { bytes.push(native_byte_get(start+i)) }
+    return utf8_from_bytes(bytes).unwrap()
+}
+"#
+    } else {
+        r#"func str __mika_buffer_decode(start: int, size: int) {
+    return native_buffer_utf8(start,size)
+}
+"#
+    };
+    let label = Path::new("bundled std/Buffer UTF-8 adapter");
+    let program = visited.parse_user_source(source, label)?;
+    visited
+        .imported_sources
+        .push((label.to_path_buf(), program.source));
+    out.extend(program.items);
+    Ok(())
+}
+
+const EASY_SERVICES: &[(&str, SourceModule)] = &[
+    (
+        "native_net",
+        SourceModule {
+            name: "easy_net",
+            label: "bundled std/native_easy_net.mika",
+            source: include_str!("../../../std/native_easy_net.mika"),
+            exports: &[
+                "tcp_connect_to",
+                "tcp_listen_on",
+                "tcp_read_into",
+                "tcp_write_from",
+                "tcp_write_all_from",
+                "tcp_read_exact_into",
+                "udp_bind_on",
+                "udp_connect_to",
+                "udp_send_from",
+                "udp_receive_into",
+                "socket_local_into",
+                "socket_peer_into",
+            ],
+        },
+    ),
+    (
+        "native_io",
+        SourceModule {
+            name: "easy_io",
+            label: "bundled std/native_easy_io.mika",
+            source: include_str!("../../../std/native_easy_io.mika"),
+            exports: &[
+                "file_open_path",
+                "file_read_into",
+                "file_write_from",
+                "file_unlink_path",
+                "dir_create_path",
+                "stdout_write_from",
+                "stdin_read_into",
+                "env_get_into",
+                "env_set_text",
+                "write_file_buffer",
+            ],
+        },
+    ),
+    (
+        "native_data",
+        SourceModule {
+            name: "easy_data",
+            label: "bundled std/native_easy_data.mika",
+            source: include_str!("../../../std/native_easy_data.mika"),
+            exports: &[
+                "sha256_buffer",
+                "sha512_buffer",
+                "hex_buffer",
+                "base64_buffer",
+                "random_buffer",
+                "hex_decode_into",
+                "base64_decode_into",
+                "zlib_compress_into",
+                "zlib_decompress_into",
+            ],
+        },
+    ),
+    (
+        "native_http",
+        SourceModule {
+            name: "easy_http",
+            label: "bundled std/native_easy_http.mika",
+            source: include_str!("../../../std/native_easy_http.mika"),
+            exports: &[
+                "http_request_url",
+                "http_header_text",
+                "http_set_body_buffer",
+                "http_read_body_into",
+                "http_add_root_buffer",
+            ],
+        },
+    ),
+    (
+        "native_mqtt",
+        SourceModule {
+            name: "easy_mqtt",
+            label: "bundled std/native_easy_mqtt.mika",
+            source: include_str!("../../../std/native_easy_mqtt.mika"),
+            exports: &[
+                "mqtt_connect_to",
+                "mqtt_subscribe_topic",
+                "mqtt_unsubscribe_topic",
+                "mqtt_publish_buffer",
+                "mqtt_poll_into",
+            ],
+        },
+    ),
+    (
+        "native_quic",
+        SourceModule {
+            name: "easy_quic",
+            label: "bundled std/native_easy_quic.mika",
+            source: include_str!("../../../std/native_easy_quic.mika"),
+            exports: &[
+                "quic_client_on",
+                "quic_connect_to",
+                "quic_local_into",
+                "quic_read_into",
+                "quic_write_from",
+            ],
+        },
+    ),
+    (
+        "native_tls",
+        SourceModule {
+            name: "easy_tls",
+            label: "bundled std/native_easy_tls.mika",
+            source: include_str!("../../../std/native_easy_tls.mika"),
+            exports: &[
+                "tls_connect_to",
+                "tls_read_into",
+                "tls_write_from",
+                "tls_add_root_buffer",
+                "tls_local_into",
+            ],
+        },
+    ),
+    (
+        "native_system",
+        SourceModule {
+            name: "easy_system",
+            label: "bundled std/native_easy_system.mika",
+            source: include_str!("../../../std/native_easy_system.mika"),
+            exports: &[
+                "system_os_name",
+                "system_os_version",
+                "system_kernel_version",
+                "system_hostname",
+                "system_cpu_brand",
+                "system_snapshot_json",
+                "system_disks_json",
+                "system_networks_json",
+                "system_cpus_json",
+                "system_current_directory",
+                "system_temp_directory",
+                "system_executable_path",
+                "system_platform",
+                "system_architecture",
+            ],
+        },
+    ),
+];
+
 const SERVICE_MODULES: &[SourceModule] = &[
     SourceModule {
         name: "native_buffer",
@@ -589,6 +789,29 @@ const SERVICE_MODULES: &[SourceModule] = &[
         label: "bundled std/native_system.mika",
         source: include_str!("../../../std/native_system.mika"),
         exports: &[
+            "system_os_name_into",
+            "system_os_version_into",
+            "system_kernel_version_into",
+            "system_hostname_into",
+            "system_cpu_brand_into",
+            "system_snapshot_json_into",
+            "system_disks_json_into",
+            "system_networks_json_into",
+            "system_cpus_json_into",
+            "system_memory_total",
+            "system_memory_available",
+            "system_memory_used",
+            "system_memory_free",
+            "system_swap_total",
+            "system_swap_used",
+            "system_uptime_seconds",
+            "system_boot_time",
+            "system_physical_cores",
+            "system_logical_cores",
+            "system_cpu_usage_basis_points",
+            "system_refresh",
+            "system_process_resident_memory",
+            "system_process_virtual_memory",
             "wall_ns",
             "wall_ms",
             "monotonic_ns",
@@ -1224,6 +1447,52 @@ fn collect(
             }) {
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
+                }
+                if let (Some((_, easy)), ImportKind::Items(names)) = (
+                    EASY_SERVICES
+                        .iter()
+                        .find(|(original, _)| *original == library.name),
+                    kind,
+                ) {
+                    let selected: Vec<_> = names
+                        .iter()
+                        .filter(|name| easy.exports.contains(&name.as_str()))
+                        .cloned()
+                        .collect();
+                    if !selected.is_empty() {
+                        merge_buffer_object(out, visited)?;
+                        merge_source_library(easy, &ImportKind::Items(selected), out, visited)?;
+                        let rest: Vec<_> = names
+                            .iter()
+                            .filter(|name| !easy.exports.contains(&name.as_str()))
+                            .cloned()
+                            .collect();
+                        if !rest.is_empty() {
+                            merge_source_library(library, &ImportKind::Items(rest), out, visited)?;
+                        }
+                        continue;
+                    }
+                }
+                if library.name == "native_buffer" {
+                    if let ImportKind::Items(names) = kind {
+                        if names.iter().any(|name| name == "Buffer") {
+                            merge_buffer_object(out, visited)?;
+                            let rest: Vec<_> = names
+                                .iter()
+                                .filter(|name| *name != "Buffer")
+                                .cloned()
+                                .collect();
+                            if !rest.is_empty() {
+                                merge_source_library(
+                                    library,
+                                    &ImportKind::Items(rest),
+                                    out,
+                                    visited,
+                                )?;
+                            }
+                            continue;
+                        }
+                    }
                 }
                 merge_source_library(library, kind, out, visited)?;
                 continue;

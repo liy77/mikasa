@@ -930,14 +930,37 @@ impl ItemParser {
                 span: Span::merge(start, self.prev_end_span()),
             });
         }
-        // Method: a type-like token (RetType/ident), then `name (`.
+        // Method: a return type, including a balanced generic type such as
+        // Vec<int>, followed by the method name and parameter list. Look
+        // ahead without consuming tokens so fields keep their old parsing.
         let n1 = self.at(self.pos + 1).map(|t| t.value.as_str());
-        let n2 = self.at(self.pos + 2).map(|t| t.value.as_str());
+        let mut method_at = self.pos + 1;
+        if n1 == Some("<") {
+            let mut depth = 0i32;
+            while let Some(token) = self.at(method_at) {
+                match token.value.as_str() {
+                    "<" => depth += 1,
+                    ">" => depth -= 1,
+                    _ => {}
+                }
+                method_at += 1;
+                if depth <= 0 {
+                    break;
+                }
+                if token.kind == TokenKind::Newline {
+                    break;
+                }
+            }
+        }
         let looks_method = self.is_ident()
-            && self.at(self.pos + 1).map(is_ident_tok).unwrap_or(false)
-            && n2 == Some("(");
+            && self.at(method_at).is_some_and(is_ident_tok)
+            && self.at(method_at + 1).map(|t| t.value.as_str()) == Some("(");
         if looks_method {
-            let return_type = Some(expr::type_from_source(&self.bump().unwrap().value));
+            let mut raw_type = self.bump().unwrap().value;
+            if self.peek_val() == Some("<") {
+                raw_type.push_str(&self.collect_balanced_angles());
+            }
+            let return_type = Some(expr::type_from_source(&raw_type));
             let name = self.bump().unwrap().value;
             let params = self.parse_params();
             if !self.contract_header(&params).is_empty() {
@@ -1547,4 +1570,16 @@ mod tests {
             .count();
         assert!(stmt_items >= 3, "items: {:?}", p.items);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn class_method_generic_return_keeps_its_body_and_fields() {
+    let p = parse_program("class Buffer {\n handle: int\n Vec<int> toBytes() {\n mut bytes: Vec<int> = []\n bytes.push(self.handle)\n return bytes\n }\n int length() { return self.handle }\n}\n");
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+    let Item::Class { members, .. } = &p.items[0] else {
+        panic!("expected class")
+    };
+    assert_eq!(members.len(), 3, "{members:?}");
+    assert!(matches!(&members[1], ClassMember::Method { name, .. } if name=="toBytes"));
 }
