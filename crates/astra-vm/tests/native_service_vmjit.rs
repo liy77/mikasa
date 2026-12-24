@@ -200,3 +200,26 @@ fn guarded_vm_gateway_denied_and_repeated_runs_reset_bank() {
     vm.set_guarded_http(None);
     assert!(vm.run_program(&src).unwrap_err().message.contains("denied"));
 }
+
+#[cfg(all(
+    feature = "jit",
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
+#[test]
+fn jit_trapped_invocation_does_not_leak_bank() {
+    let f = Fixture::new(
+        r#"
+func main() {
+    if native_byte_get(0) != 0 { native_byte_get(-1) }
+    native_byte_set(0,1)
+    native_service(-1,0,0,0,0)
+}
+"#,
+    );
+    let mut jit = astra_vm::jit::JitProgram::compile(&f.0.join("main.mika")).unwrap();
+    for _ in 0..2 {
+        let error = jit.execute(10_000_000).unwrap_err();
+        assert!(error.contains("unknown"), "{error}");
+    }
+}
