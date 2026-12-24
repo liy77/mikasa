@@ -1,0 +1,53 @@
+import { math_pi, math_sin, math_pow, math_hypot, math_write, math_read, math_write_f32, math_read_f32, math_sum, math_mean, math_variance, math_sample_variance, math_norm, math_dot, math_distance, math_cosine_similarity, math_vector_descriptor, math_vector_add, math_matrix_descriptor, math_matmul, math_transpose, math_fft, math_norm_f32, math_bits, math_from_bits, math_bits_f32, math_from_bits_f32 } from @math
+
+func bool near(a: f64, b: f64) {
+    diff = a-b
+    return diff < 0.000000001 && diff > -0.000000001
+}
+
+func main() {
+    println(near(math_sin(math_pi()/2.0),1.0))
+    println(near(math_pow(2.0,3.0),8.0))
+    println(near(math_hypot(3.0,4.0),5.0))
+    println(math_bits(math_from_bits(-9223372036854775807 - 1)) == -9223372036854775807 - 1)
+    math_write(0,1.0)
+    math_write(8,2.0)
+    math_write(16,3.0)
+    math_write(32,4.0)
+    math_write(40,5.0)
+    math_write(48,6.0)
+    println(near(math_sum(0,3),6.0))
+    println(near(math_mean(0,3),2.0))
+    println(near(math_variance(0,3),2.0/3.0))
+    println(near(math_sample_variance(0,3),1.0))
+    println(near(math_norm(0,3),3.7416573867739413))
+    println(near(math_dot(0,3,32),32.0))
+    println(near(math_distance(0,3,32),5.196152422706632))
+    println(near(math_cosine_similarity(0,3,0),1.0))
+    math_vector_descriptor(100,0,32,64,3)
+    println(math_vector_add(100) == 3 && near(math_read(64),5.0) && near(math_read(80),9.0))
+    math_write(160,1.0)
+    math_write(168,2.0)
+    math_write(176,3.0)
+    math_write(184,4.0)
+    math_write(200,5.0)
+    math_write(208,6.0)
+    math_write(216,7.0)
+    math_write(224,8.0)
+    math_matrix_descriptor(256,160,200,320,2,2,2)
+    println(math_matmul(256) == 4 && near(math_read(320),19.0) && near(math_read(344),50.0))
+    println(math_transpose(160,400,2,2) == 4 && near(math_read(408),3.0))
+    for i in 0..4 {
+        math_write(448+i*16,1.0)
+        math_write(456+i*16,0.0)
+    }
+    println(math_fft(448,512,4,0) == 4 && near(math_read(512),4.0) && near(math_read(528),0.0))
+    println(math_fft(512,576,4,1) == 4 && near(math_read(576),1.0) && near(math_read(624),1.0))
+    a: f32 = 3.0
+    b: f32 = 4.0
+    math_write_f32(640,a)
+    math_write_f32(644,b)
+    c: f32 = 5.0
+    println(math_norm_f32(640,2) == c && math_read_f32(640) == a)
+    println(math_bits_f32(math_from_bits_f32(2147483648)) == 2147483648)
+}

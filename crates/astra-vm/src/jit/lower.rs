@@ -481,6 +481,25 @@ impl<'a> Lower<'a> {
                 }
                 self.emit(I::Call(function_index(*id, self.first_function)));
             }
+            N::MathBits(op, arg) => {
+                use crate::native_ir::math_bits::Op::*;
+                self.expr(arg)?;
+                match op {
+                    To64 | From64 => {}
+                    To32 => {
+                        self.emit(I::F64ReinterpretI64);
+                        self.emit(I::F32DemoteF64);
+                        self.emit(I::I32ReinterpretF32);
+                        self.emit(I::I64ExtendI32U);
+                    }
+                    From32 => {
+                        self.emit(I::I32WrapI64);
+                        self.emit(I::F32ReinterpretI32);
+                        self.emit(I::F64PromoteF32);
+                        self.emit(I::I64ReinterpretF64);
+                    }
+                }
+            }
             N::Service(op, args) => {
                 self.emit(I::I32Const(*op as i32));
                 for arg in args {

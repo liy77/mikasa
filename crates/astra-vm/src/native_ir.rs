@@ -15,6 +15,7 @@ use mikasa_syntax::{
 };
 use std::collections::HashMap;
 
+pub(crate) mod math_bits;
 pub(crate) mod service;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))]
 pub(crate) mod typed;
@@ -201,6 +202,7 @@ impl<'ast> Layout<'ast> {
                         || name == "dbg"
                         || crate::native::StreamOp::named(name).is_some()
                         || service::Op::named(name).is_some()
+                        || math_bits::Op::named(name).is_some()
                         || vector::VecOp::named(name).is_some()
                     {
                         return Err(format!("cannot shadow built-in `{name}`"));

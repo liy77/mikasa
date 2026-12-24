@@ -866,6 +866,21 @@ impl<'ast> Compiler<'ast> {
                     self.output(output, args)?;
                     return Ok(Ty::Unit);
                 }
+                if let Some(op) = crate::native_ir::math_bits::Op::named(name) {
+                    let [arg] = args.as_slice() else {
+                        return Err("math bit conversion expects one argument".into());
+                    };
+                    let (input, result) = op.signature(false);
+                    self.expr(arg)?.expect(input, "math bit conversion")?;
+                    if matches!(
+                        op,
+                        crate::native_ir::math_bits::Op::From32
+                            | crate::native_ir::math_bits::Op::To32
+                    ) {
+                        self.code.emit(&[0x89, 0xc0]); // mov eax,eax: zero extend the binary32 word
+                    }
+                    return Ok(result);
+                }
                 if let Some(op) = StreamOp::named(name) {
                     if let (StreamOp::ByteGet, [offset]) = (op, args.as_slice()) {
                         self.expr(offset)?.expect(Ty::Int, "function argument")?;

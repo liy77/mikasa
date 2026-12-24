@@ -6,6 +6,7 @@ mod buffer;
 mod compression;
 mod data;
 mod io;
+mod math;
 mod mqtt;
 mod net;
 mod pubsub;
@@ -54,6 +55,7 @@ impl ServiceState {
             780..=799 => self.pubsub.invoke(op, args, bank),
             800..=805 => zip::invoke(op, args, bank),
             810..=815 => compression::invoke(op, args, bank),
+            850..=879 => math::invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

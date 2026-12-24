@@ -263,7 +263,11 @@ impl<'target> Visited<'target> {
                     StreamOp::named(name)
                         .map(StreamOp::capabilities)
                         .or_else(|| {
-                            crate::native_ir::service::Op::named(name).map(|op| op.capabilities())
+                            crate::native_ir::service::Op::named(name)
+                                .map(|op| op.capabilities())
+                                .or_else(|| {
+                                    crate::native_ir::math_bits::Op::named(name).map(|_| &[][..])
+                                })
                         })
                 })
             }
@@ -274,12 +278,18 @@ impl<'target> Visited<'target> {
                         .filter(|op| op.standalone_windows())
                         .map(StreamOp::capabilities)
                         .or_else(|| {
-                            crate::native_ir::service::Op::named(name).map(|op| op.capabilities())
+                            crate::native_ir::service::Op::named(name)
+                                .map(|op| op.capabilities())
+                                .or_else(|| {
+                                    crate::native_ir::math_bits::Op::named(name).map(|_| &[][..])
+                                })
                         })
                 })
             }
             _ => check_program_with_builtins(&strict, &self.declarations, |name| {
-                crate::native_ir::service::Op::named(name).map(|op| op.capabilities())
+                crate::native_ir::service::Op::named(name)
+                    .map(|op| op.capabilities())
+                    .or_else(|| crate::native_ir::math_bits::Op::named(name).map(|_| &[][..]))
             }),
         };
         result.map_err(|error| {
@@ -624,6 +634,129 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "ws_send_string",
             "ws_message_kind",
             "ws_message_close_code",
+        ],
+    },
+    SourceModule {
+        name: "native_math",
+        label: "bundled std/native_math.mika",
+        source: include_str!("../../../std/native_math.mika"),
+        exports: &[
+            "math_vector_descriptor",
+            "math_matrix_descriptor",
+            "math_bits",
+            "math_from_bits",
+            "math_write",
+            "math_read",
+            "math_scale_descriptor",
+            "math_abs",
+            "math_sqrt",
+            "math_cbrt",
+            "math_sin",
+            "math_cos",
+            "math_tan",
+            "math_asin",
+            "math_acos",
+            "math_atan",
+            "math_exp",
+            "math_exp2",
+            "math_ln",
+            "math_log2",
+            "math_log10",
+            "math_floor",
+            "math_ceil",
+            "math_round",
+            "math_trunc",
+            "math_sinh",
+            "math_cosh",
+            "math_tanh",
+            "math_expm1",
+            "math_log1p",
+            "math_pow",
+            "math_atan2",
+            "math_hypot",
+            "math_log",
+            "math_sum",
+            "math_mean",
+            "math_variance",
+            "math_sample_variance",
+            "math_stddev",
+            "math_min",
+            "math_max",
+            "math_norm",
+            "math_dot",
+            "math_distance",
+            "math_cosine_similarity",
+            "math_covariance",
+            "math_vector_add",
+            "math_vector_sub",
+            "math_vector_mul",
+            "math_vector_div",
+            "math_vector_scale",
+            "math_vector_normalize",
+            "math_matmul",
+            "math_transpose",
+            "math_fft",
+            "math_bits_f32",
+            "math_from_bits_f32",
+            "math_write_f32",
+            "math_read_f32",
+            "math_scale_descriptor_f32",
+            "math_abs_f32",
+            "math_sqrt_f32",
+            "math_cbrt_f32",
+            "math_sin_f32",
+            "math_cos_f32",
+            "math_tan_f32",
+            "math_asin_f32",
+            "math_acos_f32",
+            "math_atan_f32",
+            "math_exp_f32",
+            "math_exp2_f32",
+            "math_ln_f32",
+            "math_log2_f32",
+            "math_log10_f32",
+            "math_floor_f32",
+            "math_ceil_f32",
+            "math_round_f32",
+            "math_trunc_f32",
+            "math_sinh_f32",
+            "math_cosh_f32",
+            "math_tanh_f32",
+            "math_expm1_f32",
+            "math_log1p_f32",
+            "math_pow_f32",
+            "math_atan2_f32",
+            "math_hypot_f32",
+            "math_log_f32",
+            "math_sum_f32",
+            "math_mean_f32",
+            "math_variance_f32",
+            "math_sample_variance_f32",
+            "math_stddev_f32",
+            "math_min_f32",
+            "math_max_f32",
+            "math_norm_f32",
+            "math_dot_f32",
+            "math_distance_f32",
+            "math_cosine_similarity_f32",
+            "math_covariance_f32",
+            "math_vector_add_f32",
+            "math_vector_sub_f32",
+            "math_vector_mul_f32",
+            "math_vector_div_f32",
+            "math_vector_scale_f32",
+            "math_vector_normalize_f32",
+            "math_matmul_f32",
+            "math_transpose_f32",
+            "math_fft_f32",
+            "math_pi",
+            "math_tau",
+            "math_e",
+            "math_lerp",
+            "math_pi_f32",
+            "math_tau_f32",
+            "math_e_f32",
+            "math_lerp_f32",
         ],
     },
     SourceModule {

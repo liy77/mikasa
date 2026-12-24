@@ -81,6 +81,7 @@ pub(crate) enum ExprNode<'ast> {
     Vector(VecOp, LocalId, Vec<Expr<'ast>>),
     TextData(TextOp, Vec<Expr<'ast>>),
     Service(super::service::Op, Vec<Expr<'ast>>),
+    MathBits(super::math_bits::Op, Box<Expr<'ast>>),
     /// Direct-native private calls have typed arguments and cannot enter Wasm.
     NativeText(Vec<Expr<'ast>>),
     Output(Emission<'ast>),
@@ -895,6 +896,13 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     (T::Unit, N::Output(self.output(output, args)?))
                 } else if let Some(op) = VecOp::named(name) {
                     return self.vector(op, args);
+                } else if let Some(op) = super::math_bits::Op::named(name) {
+                    let [arg] = args.as_slice() else {
+                        return Err("math bit conversion expects one argument".into());
+                    };
+                    let (input, result) = op.signature(self.layout.is_jit());
+                    let arg = self.expect(arg, input, "math bit conversion")?;
+                    (result, N::MathBits(op, Box::new(arg)))
                 } else if let Some(op) = super::service::Op::named(name) {
                     if args.len() != op.arity() {
                         return Err(format!(

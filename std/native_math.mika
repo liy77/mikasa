@@ -1,0 +1,153 @@
+// Checked Astra mathematical kernels. f64 and f32 bank lanes are explicit.
+func void math_store_word(offset: int, word: int, width: int) {
+    native_buffer_fill(offset,0,0)
+    native_buffer_fill(offset+width,0,0)
+    mut n=word
+    for i in 0..width {
+        mut low=n%256
+        if low<0 { low+=256 }
+        native_byte_set(offset+i,low)
+        n=(n-low)/256
+    }
+}
+func int math_load_word(offset: int, width: int) {
+    native_buffer_fill(offset,0,0)
+    native_buffer_fill(offset+width,0,0)
+    mut value=native_byte_get(offset+width-1)
+    if width==8 && value>=128 { value-=256 }
+    mut i=width-2
+    while i>=0 {
+        value=value*256+native_byte_get(offset+i)
+        i-=1
+    }
+    return value
+}
+func void math_vector_descriptor(desc: int, left: int, right: int, output: int, length: int) {
+    native_buffer_fill(desc,0,0)
+    native_buffer_fill(desc+32,0,0)
+    math_store_word(desc,left,8)
+    math_store_word(desc+8,right,8)
+    math_store_word(desc+16,output,8)
+    math_store_word(desc+24,length,8)
+}
+func void math_matrix_descriptor(desc: int, left: int, right: int, output: int, rows: int, inner: int, cols: int) {
+    native_buffer_fill(desc,0,0)
+    native_buffer_fill(desc+48,0,0)
+    math_vector_descriptor(desc,left,right,output,rows)
+    math_store_word(desc+32,inner,8)
+    math_store_word(desc+40,cols,8)
+}
+func int math_bits(x: f64) { return native_math_to_bits64(x) }
+func f64 math_from_bits(bits: int) { return native_math_from_bits64(bits) }
+func void math_write(offset: int, x: f64) { math_store_word(offset,native_math_to_bits64(x),8) }
+func f64 math_read(offset: int) { return native_math_from_bits64(math_load_word(offset,8)) }
+func void math_scale_descriptor(desc: int, input: int, scale: f64, output: int, length: int) { math_vector_descriptor(desc,input,native_math_to_bits64(scale),output,length) }
+func f64 math_abs(x: f64) { return native_math_from_bits64(native_service(850,0,native_math_to_bits64(x),0,0)) }
+func f64 math_sqrt(x: f64) { return native_math_from_bits64(native_service(850,1,native_math_to_bits64(x),0,0)) }
+func f64 math_cbrt(x: f64) { return native_math_from_bits64(native_service(850,2,native_math_to_bits64(x),0,0)) }
+func f64 math_sin(x: f64) { return native_math_from_bits64(native_service(850,3,native_math_to_bits64(x),0,0)) }
+func f64 math_cos(x: f64) { return native_math_from_bits64(native_service(850,4,native_math_to_bits64(x),0,0)) }
+func f64 math_tan(x: f64) { return native_math_from_bits64(native_service(850,5,native_math_to_bits64(x),0,0)) }
+func f64 math_asin(x: f64) { return native_math_from_bits64(native_service(850,6,native_math_to_bits64(x),0,0)) }
+func f64 math_acos(x: f64) { return native_math_from_bits64(native_service(850,7,native_math_to_bits64(x),0,0)) }
+func f64 math_atan(x: f64) { return native_math_from_bits64(native_service(850,8,native_math_to_bits64(x),0,0)) }
+func f64 math_exp(x: f64) { return native_math_from_bits64(native_service(850,9,native_math_to_bits64(x),0,0)) }
+func f64 math_exp2(x: f64) { return native_math_from_bits64(native_service(850,10,native_math_to_bits64(x),0,0)) }
+func f64 math_ln(x: f64) { return native_math_from_bits64(native_service(850,11,native_math_to_bits64(x),0,0)) }
+func f64 math_log2(x: f64) { return native_math_from_bits64(native_service(850,12,native_math_to_bits64(x),0,0)) }
+func f64 math_log10(x: f64) { return native_math_from_bits64(native_service(850,13,native_math_to_bits64(x),0,0)) }
+func f64 math_floor(x: f64) { return native_math_from_bits64(native_service(850,14,native_math_to_bits64(x),0,0)) }
+func f64 math_ceil(x: f64) { return native_math_from_bits64(native_service(850,15,native_math_to_bits64(x),0,0)) }
+func f64 math_round(x: f64) { return native_math_from_bits64(native_service(850,16,native_math_to_bits64(x),0,0)) }
+func f64 math_trunc(x: f64) { return native_math_from_bits64(native_service(850,17,native_math_to_bits64(x),0,0)) }
+func f64 math_sinh(x: f64) { return native_math_from_bits64(native_service(850,18,native_math_to_bits64(x),0,0)) }
+func f64 math_cosh(x: f64) { return native_math_from_bits64(native_service(850,19,native_math_to_bits64(x),0,0)) }
+func f64 math_tanh(x: f64) { return native_math_from_bits64(native_service(850,20,native_math_to_bits64(x),0,0)) }
+func f64 math_expm1(x: f64) { return native_math_from_bits64(native_service(850,21,native_math_to_bits64(x),0,0)) }
+func f64 math_log1p(x: f64) { return native_math_from_bits64(native_service(850,22,native_math_to_bits64(x),0,0)) }
+func f64 math_pow(x: f64, y: f64) { return native_math_from_bits64(native_service(852,0,native_math_to_bits64(x),native_math_to_bits64(y),0)) }
+func f64 math_atan2(x: f64, y: f64) { return native_math_from_bits64(native_service(852,1,native_math_to_bits64(x),native_math_to_bits64(y),0)) }
+func f64 math_hypot(x: f64, y: f64) { return native_math_from_bits64(native_service(852,2,native_math_to_bits64(x),native_math_to_bits64(y),0)) }
+func f64 math_log(x: f64, y: f64) { return native_math_from_bits64(native_service(852,3,native_math_to_bits64(x),native_math_to_bits64(y),0)) }
+func f64 math_sum(offset: int, length: int) { return native_math_from_bits64(native_service(854,0,offset,length,0)) }
+func f64 math_mean(offset: int, length: int) { return native_math_from_bits64(native_service(854,1,offset,length,0)) }
+func f64 math_variance(offset: int, length: int) { return native_math_from_bits64(native_service(854,2,offset,length,0)) }
+func f64 math_sample_variance(offset: int, length: int) { return native_math_from_bits64(native_service(854,3,offset,length,0)) }
+func f64 math_stddev(offset: int, length: int) { return native_math_from_bits64(native_service(854,4,offset,length,0)) }
+func f64 math_min(offset: int, length: int) { return native_math_from_bits64(native_service(854,5,offset,length,0)) }
+func f64 math_max(offset: int, length: int) { return native_math_from_bits64(native_service(854,6,offset,length,0)) }
+func f64 math_norm(offset: int, length: int) { return native_math_from_bits64(native_service(854,7,offset,length,0)) }
+func f64 math_dot(offset: int, length: int, other: int) { return native_math_from_bits64(native_service(854,8,offset,length,other)) }
+func f64 math_distance(offset: int, length: int, other: int) { return native_math_from_bits64(native_service(854,9,offset,length,other)) }
+func f64 math_cosine_similarity(offset: int, length: int, other: int) { return native_math_from_bits64(native_service(854,10,offset,length,other)) }
+func f64 math_covariance(offset: int, length: int, other: int) { return native_math_from_bits64(native_service(854,11,offset,length,other)) }
+func int math_vector_add(desc: int) { return native_service(856,0,desc,32,0) }
+func int math_vector_sub(desc: int) { return native_service(856,1,desc,32,0) }
+func int math_vector_mul(desc: int) { return native_service(856,2,desc,32,0) }
+func int math_vector_div(desc: int) { return native_service(856,3,desc,32,0) }
+func int math_vector_scale(desc: int) { return native_service(856,4,desc,32,0) }
+func int math_vector_normalize(desc: int) { return native_service(856,5,desc,32,0) }
+func int math_matmul(desc: int) { return native_service(858,desc,48,0,0) }
+func int math_transpose(input: int, output: int, rows: int, cols: int) { return native_service(860,input,output,rows,cols) }
+func int math_fft(input: int, output: int, length: int, inverse: int) { return native_service(862,input,output,length,inverse) }
+func int math_bits_f32(x: f32) { return native_math_to_bits32(x) }
+func f32 math_from_bits_f32(bits: int) { return native_math_from_bits32(bits) }
+func void math_write_f32(offset: int, x: f32) { math_store_word(offset,native_math_to_bits32(x),4) }
+func f32 math_read_f32(offset: int) { return native_math_from_bits32(math_load_word(offset,4)) }
+func void math_scale_descriptor_f32(desc: int, input: int, scale: f32, output: int, length: int) { math_vector_descriptor(desc,input,native_math_to_bits32(scale),output,length) }
+func f32 math_abs_f32(x: f32) { return native_math_from_bits32(native_service(851,0,native_math_to_bits32(x),0,0)) }
+func f32 math_sqrt_f32(x: f32) { return native_math_from_bits32(native_service(851,1,native_math_to_bits32(x),0,0)) }
+func f32 math_cbrt_f32(x: f32) { return native_math_from_bits32(native_service(851,2,native_math_to_bits32(x),0,0)) }
+func f32 math_sin_f32(x: f32) { return native_math_from_bits32(native_service(851,3,native_math_to_bits32(x),0,0)) }
+func f32 math_cos_f32(x: f32) { return native_math_from_bits32(native_service(851,4,native_math_to_bits32(x),0,0)) }
+func f32 math_tan_f32(x: f32) { return native_math_from_bits32(native_service(851,5,native_math_to_bits32(x),0,0)) }
+func f32 math_asin_f32(x: f32) { return native_math_from_bits32(native_service(851,6,native_math_to_bits32(x),0,0)) }
+func f32 math_acos_f32(x: f32) { return native_math_from_bits32(native_service(851,7,native_math_to_bits32(x),0,0)) }
+func f32 math_atan_f32(x: f32) { return native_math_from_bits32(native_service(851,8,native_math_to_bits32(x),0,0)) }
+func f32 math_exp_f32(x: f32) { return native_math_from_bits32(native_service(851,9,native_math_to_bits32(x),0,0)) }
+func f32 math_exp2_f32(x: f32) { return native_math_from_bits32(native_service(851,10,native_math_to_bits32(x),0,0)) }
+func f32 math_ln_f32(x: f32) { return native_math_from_bits32(native_service(851,11,native_math_to_bits32(x),0,0)) }
+func f32 math_log2_f32(x: f32) { return native_math_from_bits32(native_service(851,12,native_math_to_bits32(x),0,0)) }
+func f32 math_log10_f32(x: f32) { return native_math_from_bits32(native_service(851,13,native_math_to_bits32(x),0,0)) }
+func f32 math_floor_f32(x: f32) { return native_math_from_bits32(native_service(851,14,native_math_to_bits32(x),0,0)) }
+func f32 math_ceil_f32(x: f32) { return native_math_from_bits32(native_service(851,15,native_math_to_bits32(x),0,0)) }
+func f32 math_round_f32(x: f32) { return native_math_from_bits32(native_service(851,16,native_math_to_bits32(x),0,0)) }
+func f32 math_trunc_f32(x: f32) { return native_math_from_bits32(native_service(851,17,native_math_to_bits32(x),0,0)) }
+func f32 math_sinh_f32(x: f32) { return native_math_from_bits32(native_service(851,18,native_math_to_bits32(x),0,0)) }
+func f32 math_cosh_f32(x: f32) { return native_math_from_bits32(native_service(851,19,native_math_to_bits32(x),0,0)) }
+func f32 math_tanh_f32(x: f32) { return native_math_from_bits32(native_service(851,20,native_math_to_bits32(x),0,0)) }
+func f32 math_expm1_f32(x: f32) { return native_math_from_bits32(native_service(851,21,native_math_to_bits32(x),0,0)) }
+func f32 math_log1p_f32(x: f32) { return native_math_from_bits32(native_service(851,22,native_math_to_bits32(x),0,0)) }
+func f32 math_pow_f32(x: f32, y: f32) { return native_math_from_bits32(native_service(853,0,native_math_to_bits32(x),native_math_to_bits32(y),0)) }
+func f32 math_atan2_f32(x: f32, y: f32) { return native_math_from_bits32(native_service(853,1,native_math_to_bits32(x),native_math_to_bits32(y),0)) }
+func f32 math_hypot_f32(x: f32, y: f32) { return native_math_from_bits32(native_service(853,2,native_math_to_bits32(x),native_math_to_bits32(y),0)) }
+func f32 math_log_f32(x: f32, y: f32) { return native_math_from_bits32(native_service(853,3,native_math_to_bits32(x),native_math_to_bits32(y),0)) }
+func f32 math_sum_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,0,offset,length,0)) }
+func f32 math_mean_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,1,offset,length,0)) }
+func f32 math_variance_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,2,offset,length,0)) }
+func f32 math_sample_variance_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,3,offset,length,0)) }
+func f32 math_stddev_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,4,offset,length,0)) }
+func f32 math_min_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,5,offset,length,0)) }
+func f32 math_max_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,6,offset,length,0)) }
+func f32 math_norm_f32(offset: int, length: int) { return native_math_from_bits32(native_service(855,7,offset,length,0)) }
+func f32 math_dot_f32(offset: int, length: int, other: int) { return native_math_from_bits32(native_service(855,8,offset,length,other)) }
+func f32 math_distance_f32(offset: int, length: int, other: int) { return native_math_from_bits32(native_service(855,9,offset,length,other)) }
+func f32 math_cosine_similarity_f32(offset: int, length: int, other: int) { return native_math_from_bits32(native_service(855,10,offset,length,other)) }
+func f32 math_covariance_f32(offset: int, length: int, other: int) { return native_math_from_bits32(native_service(855,11,offset,length,other)) }
+func int math_vector_add_f32(desc: int) { return native_service(857,0,desc,32,0) }
+func int math_vector_sub_f32(desc: int) { return native_service(857,1,desc,32,0) }
+func int math_vector_mul_f32(desc: int) { return native_service(857,2,desc,32,0) }
+func int math_vector_div_f32(desc: int) { return native_service(857,3,desc,32,0) }
+func int math_vector_scale_f32(desc: int) { return native_service(857,4,desc,32,0) }
+func int math_vector_normalize_f32(desc: int) { return native_service(857,5,desc,32,0) }
+func int math_matmul_f32(desc: int) { return native_service(859,desc,48,0,0) }
+func int math_transpose_f32(input: int, output: int, rows: int, cols: int) { return native_service(861,input,output,rows,cols) }
+func int math_fft_f32(input: int, output: int, length: int, inverse: int) { return native_service(863,input,output,length,inverse) }
+func f64 math_pi() { return 3.141592653589793 }
+func f64 math_tau() { return 6.283185307179586 }
+func f64 math_e() { return 2.718281828459045 }
+func f64 math_lerp(a: f64, b: f64, t: f64) { return a+(b-a)*t }
+func f32 math_pi_f32() { return native_math_from_bits32(1078530011) }
+func f32 math_tau_f32() { return native_math_from_bits32(1086918619) }
+func f32 math_e_f32() { return native_math_from_bits32(1076754516) }
+func f32 math_lerp_f32(a: f32, b: f32, t: f32) { return native_math_from_bits32(native_math_to_bits32(a+(b-a)*t)) }

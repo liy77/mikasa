@@ -18,6 +18,7 @@ pub fn resolve(name: &str) -> Option<&str> {
         "ws" => "native_ws",
         "data" => "native_data",
         "system" => "native_system",
+        "math" => "native_math",
         "base64" => "native_base64",
         "zip" => "native_zip",
         "zlib_fast" => "native_zlib_fast",
@@ -58,6 +59,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_system"
             | "native_zip"
             | "native_zlib_fast"
+            | "native_math"
     )
 }
 
@@ -82,6 +84,7 @@ mod tests {
             ("@net_legacy", "net"),
             ("@sync", "sync"),
             ("@cmp", "cmp"),
+            ("@math", "native_math"),
             ("@base64", "native_base64"),
             ("@zip", "native_zip"),
             ("@zlib_fast", "native_zlib_fast"),

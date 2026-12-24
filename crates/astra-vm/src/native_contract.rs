@@ -372,6 +372,7 @@ fn prepare_backend_inner(
                 || name == "dbg"
                 || StreamOp::named(name).is_some()
                 || crate::native_ir::service::Op::named(name).is_some()
+                || crate::native_ir::math_bits::Op::named(name).is_some()
                 || name.starts_with(owned_heap::PREFIX)
                 || functions.contains_key(name)
             {
@@ -1229,6 +1230,12 @@ impl<'a> Checker<'a> {
                         owned_heap::Op::Len | owned_heap::Op::ChildLen => Bounds(0, i64::MAX),
                         _ => Bounds::ANY,
                     });
+                } else if crate::native_ir::math_bits::Op::named(name).is_some() {
+                    let [arg] = args.as_mut_slice() else {
+                        return Err(error(at, "math bit conversion expects one argument"));
+                    };
+                    self.expr(arg)?;
+                    return Ok(Bounds::ANY);
                 } else if let Some(op) = crate::native_ir::service::Op::named(name) {
                     if op.arity() != args.len() {
                         return Err(error(

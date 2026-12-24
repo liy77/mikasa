@@ -548,7 +548,8 @@ impl Interpreter {
     fn run_program_inner(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
         if let Some((name, span)) = prog.items.iter().find_map(|item| match item {
             Item::Function { name, span, .. }
-                if crate::native_ir::service::Op::named(name).is_some() =>
+                if crate::native_ir::service::Op::named(name).is_some()
+                    || crate::native_ir::math_bits::Op::named(name).is_some() =>
             {
                 Some((name, *span))
             }
@@ -1601,6 +1602,15 @@ impl Interpreter {
                             })?;
                             return owned_vector::call(heap, op, &arg_vals)
                                 .map_err(|error| RuntimeError::new(error, expr.span));
+                        }
+                        if let Some(op) = crate::native_ir::math_bits::Op::named(&name) {
+                            let [arg] = arg_vals.as_slice() else {
+                                return Err(RuntimeError::new(
+                                    "math bit conversion expects one argument",
+                                    expr.span,
+                                ));
+                            };
+                            return op.vm(arg).map_err(|e| RuntimeError::new(e, expr.span));
                         }
                         if let Some(op) = crate::native_ir::service::Op::named(&name) {
                             if self.pure_gateway_depth != 0 {
