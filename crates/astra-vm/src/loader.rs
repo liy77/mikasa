@@ -18,7 +18,7 @@ use mikasa_syntax::capabilities::{
 use mikasa_syntax::config::{filter_source, ConfigTarget};
 use mikasa_syntax::{
     portable_data, portable_std,
-    program::{parse_program, ImportKind, Item, Program},
+    program::{parse_native_program, parse_program, ImportKind, Item, Program},
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -352,7 +352,32 @@ fn parse_checked_mapped(
             ));
         }
     }
-    let mut prog = parse_program(source);
+    let mut prog = parse_native_program(source);
+    // Await syntax routes only to the checked source-library task API. An
+    // explicit named import is required so a project cannot silently bind
+    // await to an unrelated local function. The module loader rejects any
+    // collisions with the selected library declarations after import merge.
+    use mikasa_syntax::tokenizer::{kind::TokenKind, tokenizer::Tokenizer};
+    let await_token = Tokenizer::source_tokens(source).find(|(t, _)| {
+        t.value == "await"
+            && !matches!(
+                t.kind,
+                TokenKind::Comment | TokenKind::String | TokenKind::InterpolatedString
+            )
+    });
+    if let Some((_, range)) = await_token {
+        let imported = prog.items.iter().any(|item| {
+            matches!(item,
+            Item::Import { path, kind: ImportKind::Items(names), .. }
+                if path.trim_matches(['\'', '"']).trim_start_matches('@') == "async"
+                    && names.iter().any(|n| n == "await_task")
+                    && names.iter().any(|n| n == "Task")
+                    && names.iter().any(|n| n == "TaskResult"))
+        });
+        if !imported {
+            return Err(format!("{name}: {}..{}: native await requires import {{ Task, TaskResult, await_task }} from @async", range.start, range.end));
+        }
+    }
     if prog.errors.is_empty() {
         if allow_native_default {
             crate::native_derives::expand(&mut prog).map_err(|error| format!("{name}: {error}"))?;

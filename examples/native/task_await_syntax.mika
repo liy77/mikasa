@@ -1,0 +1,30 @@
+// Real tasks start immediately, so both timer workers can be pending together.
+import { Task, TaskResult, await_task, Promise } from @async
+
+async func TaskResult timer(ms: int, value: int) {
+    return await Task::sleep(ms,value)
+}
+
+func main() {
+    Task::setWorkerLimit(2)
+    first = timer(500,11)
+    second = timer(500,22)
+    println(first.status() == 0 && second.status() == 0 && Task::activeWorkers() == 2)
+    a = await first
+    b = second.await
+    println(a.status == 1 && a.value == 11)
+    println(b.status == 1 && b.value == 22)
+    first.close()
+    second.close()
+    promise = Promise::pending()
+    promise.reject(-77)
+    failed = await promise.task()
+    println(failed.status == 3 && failed.value == -77)
+    promise.close()
+    cancelled = timer(5000,33)
+    cancelled.cancel()
+    result = cancelled.await
+    println(result.status == 2)
+    cancelled.close()
+    println(Task::liveCount() == 0)
+}

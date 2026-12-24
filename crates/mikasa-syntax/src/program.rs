@@ -180,6 +180,15 @@ pub enum Item {
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
 pub fn parse_program(source: &str) -> Program {
+    parse_program_mode(source, false)
+}
+
+/// Astra admits only task-forwarding async declarations, not general coroutines.
+pub fn parse_native_program(source: &str) -> Program {
+    parse_program_mode(source, true)
+}
+
+fn parse_program_mode(source: &str, native_async: bool) -> Program {
     match crate::macros::expand_source(source) {
         Ok(expansion) => {
             let inheritance = match crate::inheritance::lower_source(&expansion.source) {
@@ -196,7 +205,12 @@ pub fn parse_program(source: &str) -> Program {
                 }
             };
             let text = inheritance.source.as_ref();
-            let mut program = parse_tokenized(text, Tokenizer::new(text.to_owned()).into_tokens());
+            let mut program = parse_tokens(
+                text,
+                Tokenizer::new(text.to_owned()).into_tokens(),
+                false,
+                native_async,
+        );
             for error in &mut program.errors {
                 error.span = expansion.original_span(inheritance.original_span(error.span));
             }
@@ -261,16 +275,16 @@ pub fn parse_diagnostics(source: &str) -> Program {
 /// normal trivia rules and body parser are identical to [`parse_program`].
 /// Effect verification still uses its separate byte-accurate token stream.
 pub fn parse_tokenized(source: &str, tokens: Vec<Token>) -> Program {
-    parse_tokens(source, tokens, false)
+    parse_tokens(source, tokens, false, false)
 }
 
 /// Effect checking uses exactly the same grammar, but byte-accurate source
 /// ranges to validate agreement between the annotation and the AST node.
 pub(crate) fn parse_effect_tokens(source: &str, tokens: Vec<Token>) -> Program {
-    parse_tokens(source, tokens, true)
+    parse_tokens(source, tokens, true, false)
 }
 
-fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool) -> Program {
+fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async: bool) -> Program {
     let field_schemas = contracts::FieldSchemas::scan(&raw);
     let toks: Vec<Token> = raw
         .into_iter()
@@ -288,6 +302,7 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool) -> Program {
         pos: 0,
         errors: Vec::new(),
         check_effects,
+        native_async,
         nested_items: 0,
         field_schemas,
     };
@@ -304,6 +319,7 @@ struct ItemParser {
     pos: usize,
     errors: Vec<ProgramError>,
     check_effects: bool,
+    native_async: bool,
     nested_items: usize,
     field_schemas: contracts::FieldSchemas,
 }
@@ -454,6 +470,11 @@ impl ItemParser {
         }
         let item = match self.peek_val() {
             Some("import") | Some("use") => self.parse_import(),
+            Some("async") => self.parse_async_function(),
+            Some("pub" | "public") if self.at(self.pos + 1).is_some_and(|t| t.value == "async") => {
+                self.bump();
+                self.parse_async_function()
+            }
             Some("func") => self.parse_function(false),
             // Visibility has no runtime meaning in the current Astra AST,
             // but a public function still owns its declaration and clauses.
@@ -616,6 +637,96 @@ impl ItemParser {
     }
 
     // --- function ---------------------------------------------------------
+    /// Tail delegation is a real hot Task, not a fake blocking coroutine.
+    /// Retype the sole return to Task; evaluating the supported constructor
+    /// schedules work immediately and caller-side await waits for its result.
+    fn parse_async_function(&mut self) -> Option<Item> {
+        let start = self.cur_span();
+        self.bump(); // async
+        if self.peek_val() != Some("func") {
+            self.err("expected `func` after `async`");
+            return None;
+        }
+        let mut item = self.parse_function(false)?;
+        if !self.native_async {
+            self.errors.push(ProgramError {
+                span: start,
+                message: "async declarations require a backend-specific lowering".into(),
+            });
+            return Some(item);
+        }
+        let fail = |errors: &mut Vec<ProgramError>| {
+            errors.push(ProgramError {
+                span: start,
+                message: "native async func requires TaskResult and a single `return await Task::sleep/sum/hash(...)`; arbitrary coroutine bodies are unsupported".into(),
+            });
+        };
+        let Item::Function {
+            name,
+            return_type,
+            body,
+            span,
+            ..
+        } = &mut item
+        else {
+            fail(&mut self.errors);
+            return Some(item);
+        };
+        if name == "main"
+            || self.nested_items != 0
+            || body.tail.is_some()
+            || !matches!(return_type, Some(Type::Named(n, args)) if n == "TaskResult" && args.is_empty())
+        {
+            fail(&mut self.errors);
+            return Some(item);
+        }
+        let [expr::Stmt::Return {
+            value: Some(value), ..
+        }] = body.stmts.as_mut_slice()
+        else {
+            fail(&mut self.errors);
+            return Some(item);
+        };
+        let expr::ExprKind::Call {
+            callee,
+            args,
+            turbofish: None,
+        } = &value.kind
+        else {
+            fail(&mut self.errors);
+            return Some(item);
+        };
+        let [task] = args.as_slice() else {
+            fail(&mut self.errors);
+            return Some(item);
+        };
+        let allowed = matches!(&callee.kind, expr::ExprKind::Ident(n) if n == "await_task")
+            && matches!(&task.kind, expr::ExprKind::Call { callee, args, turbofish: None }
+                if args.iter().all(Self::task_argument) && matches!(&callee.kind, expr::ExprKind::Path { segments }
+                    if segments.len() == 2 && segments[0] == "Task" && matches!(segments[1].as_str(), "sleep" | "sum" | "hash")));
+        if !allowed {
+            fail(&mut self.errors);
+            return Some(item);
+        }
+        *value = task.clone();
+        *return_type = Some(Type::Named("Task".into(), vec![]));
+        *span = Span::merge(start, *span);
+        Some(item)
+    }
+
+    fn task_argument(arg: &expr::Expr) -> bool {
+        match &arg.kind {
+            expr::ExprKind::Ident(_) | expr::ExprKind::Literal(expr::Literal::Int(_)) => true,
+            expr::ExprKind::Unary {
+                op: expr::UnOp::Neg,
+                expr,
+            } => Self::task_argument(expr),
+            expr::ExprKind::Binary { lhs, rhs, .. } => {
+                Self::task_argument(lhs) && Self::task_argument(rhs)
+            }
+            _ => false,
+        }
+    }
     fn parse_function(&mut self, is_unsafe: bool) -> Option<Item> {
         let start = self.cur_span();
         let token_start = self.pos;
@@ -1666,4 +1777,57 @@ fn diagnostics_expand_declarative_macros_and_preserve_error_locations() {
     assert!(p.errors.is_empty(), "{:?}", p.errors);
     assert!(p.source.contains("println"));
     assert!(!p.source.contains("macro call"));
+}
+
+#[cfg(test)]
+mod native_async_tests {
+    use super::*;
+    use crate::expr::{ExprKind, Stmt};
+
+    #[test]
+    fn native_tail_task_is_forwarded_without_blocking() {
+        let source = "async func TaskResult timer(ms: int, value: int) { return await Task::sleep(ms,value) }";
+        let result = parse_native_program(source);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        let [Item::Function {
+            return_type, body, ..
+        }] = result.items.as_slice()
+        else {
+            panic!("unexpected AST: {:?}", result.items)
+        };
+        assert_eq!(*return_type, Some(Type::Named("Task".into(), vec![])));
+        let [Stmt::Return {
+            value: Some(expr), ..
+        }] = body.stmts.as_slice()
+        else {
+            panic!("unexpected body: {body:?}")
+        };
+        assert!(
+            matches!(&expr.kind, ExprKind::Call { callee, args, .. } if args.len() == 2 && matches!(&callee.kind, ExprKind::Path { segments } if segments == &["Task", "sleep"]))
+        );
+    }
+
+    #[test]
+    fn native_rejects_general_coroutines() {
+        for source in [
+            "async func int plain() { return 42 }",
+            "async func TaskResult plain() { return await custom() }",
+            "async func TaskResult plain() { println(1) return await Task::sleep(5,1) }",
+            "async func TaskResult main() { return await Task::sleep(5,1) }",
+        ] {
+            let parsed = parse_native_program(source);
+            assert!(!parsed.errors.is_empty(), "accepted {source}");
+        }
+    }
+
+    #[test]
+    fn prefix_and_postfix_await_are_checked_calls() {
+        for source in ["await task", "task.await", "await (Task::sleep(5, 1))"] {
+            let (expr, errors) = crate::expr::parse_expr(source);
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(
+                matches!(expr.unwrap().kind, ExprKind::Call { callee, args, .. } if args.len() == 1 && matches!(&callee.kind, ExprKind::Ident(n) if n == "await_task"))
+            );
+        }
+    }
 }

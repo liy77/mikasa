@@ -640,6 +640,17 @@ impl<'a> Parser<'a> {
                     let optional = op == "?.";
                     let start = lhs.span;
                     self.bump();
+                    // A postfix `.await` evaluates the task exactly once. Keep
+                    // optional member access distinct; `?.await` is not supported.
+                    if self.peek_val() == Some("await") {
+                        let marker = self.cur_span();
+                        self.bump();
+                        if optional {
+                            self.err(marker, "optional await is unsupported");
+                        }
+                        lhs = self.task_await(lhs, marker, Span::merge(start, marker));
+                        continue;
+                    }
                     // Acesso a tupla por índice: `.0`, `.1` (e encadeado `.0.0`,
                     // que o tokenizer pode emitir como o número `0.0`).
                     let field = if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Number)) {
@@ -932,6 +943,12 @@ impl<'a> Parser<'a> {
             | TokenKind::Param
             | TokenKind::ParamType => {
                 match t.value.as_str() {
+                    "await" => {
+                        self.bump();
+                        let task = self.parse_expr_bp(bp_unary())?;
+                        let full = Span::merge(span, task.span);
+                        Some(self.task_await(task, span, full))
+                    }
                     "true" => {
                         self.bump();
                         Some(Expr::new(ExprKind::Literal(Literal::Bool(true)), span))
@@ -1111,6 +1128,24 @@ impl<'a> Parser<'a> {
         }
     }
 
+    // Ordinary AST call to the checked @async API. The capability checker
+    // must not assume that Rust-side arbitrary await has the same effects.
+    fn task_await(&self, task: Expr, marker: Span, span: Span) -> Expr {
+        if self.check_effects {
+            return Expr::new(
+                ExprKind::Raw("await effects require explicit verification".into()),
+                span,
+            );
+        }
+        Expr::new(
+            ExprKind::Call {
+                callee: Box::new(Expr::new(ExprKind::Ident("await_task".into()), marker)),
+                args: vec![task],
+                turbofish: None,
+            },
+            span,
+        )
+    }
     fn parse_call(&mut self, callee: Expr, turbofish: Option<String>) -> Expr {
         let start = callee.span;
         self.bump(); // (
