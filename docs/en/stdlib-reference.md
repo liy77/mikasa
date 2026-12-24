@@ -34,6 +34,11 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 - [sync](#sync)
 - [cmp](#cmp)
 - [num](#num)
+- [bits](#bits)
+- [collections](#collections)
+- [iter](#iter)
+- [convert](#convert)
+- [slice](#slice)
 - [derives](#derives)
 - [mika](#mika)
 - [fs](#fs)
@@ -67,7 +72,7 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 
 ## dbg
 
-Value-preserving diagnostic to stderr: `dbg(value)` or `dbg!(value)`. Rust and Astra VM (including ordinary bytecode); direct native and JIT reject it. Requires io for checked capabilities.
+Value-preserving diagnostic to stderr: `dbg(value)` or `dbg!(value)`. Rust and Astra VM (including ordinary bytecode); direct native and JIT support zero or one scalar operand. Compiled backends reject tuples and opaque handles. Requires io for checked capabilities.
 
 [Debug diagnostics guide](https://github.com/liy77/mikasa/blob/main/docs/debugging-library.md)
 
@@ -113,9 +118,66 @@ Portable checked and saturating integer arithmetic. Err(1) is signed overflow, E
 
 [Numeric library guide](https://github.com/liy77/mikasa/blob/main/docs/stdlib-numeric.md)
 
+## bits
+
+64-bit two's-complement bit operations with checked indices.
+
+- [`func int count_ones(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L4)
+- [`func int count_zeros(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L18)
+- [`func bool is_power_of_two(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L22)
+- [`func Result<bool,int> test_bit(value: int, index: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L47)
+- [`func Result<int,int> set_bit(value: int, index: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L52)
+- [`func Result<int,int> clear_bit(value: int, index: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L59)
+- [`func Result<int,int> toggle_bit(value: int, index: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L66)
+
+## collections
+
+Owned integer vector algorithms, including in-place heapsort, lower bound, reverse and deduplication.
+
+- [`func Vec<int> reverse_ints(values: Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L3)
+- [`func Vec<int> sort_unstable_ints(values: Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L20)
+- [`func usize lower_bound_ints(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L53)
+- [`func bool contains_sorted_ints(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L64)
+- [`func Vec<int> dedup_ints(values: Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/collections.mika#L71)
+
+## iter
+
+Read-only integer vector queries with explicit empty and not-found results.
+
+- [`func int count(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/iter.mika#L2)
+- [`func Result<int,int> position(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/iter.mika#L12)
+- [`func bool any_equal(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/iter.mika#L23)
+- [`func bool all_equal(values: &Vec<int>, needle: int)`](https://github.com/liy77/mikasa/blob/main/std/iter.mika#L32)
+- [`func Result<int,int> min_value(values: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/iter.mika#L41)
+- [`func Result<int,int> max_value(values: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/iter.mika#L52)
+
+## convert
+
+Signed and unsigned range checks; conversion to and from bool.
+
+- [`func Result<int,int> try_i8(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L4)
+- [`func Result<int,int> try_i16(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L8)
+- [`func Result<int,int> try_i32(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L12)
+- [`func Result<int,int> try_u8(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L16)
+- [`func Result<int,int> try_u16(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L20)
+- [`func Result<int,int> try_u32(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L24)
+- [`func int bool_to_int(value: bool)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L28)
+- [`func Result<bool,int> try_bool(value: int)`](https://github.com/liy77/mikasa/blob/main/std/convert.mika#L32)
+
+## slice
+
+Borrowed vector comparisons and checked, owned range copies.
+
+- [`func bool equal_ints(a: &Vec<int>, b: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/slice.mika#L4)
+- [`func bool starts_with_ints(values: &Vec<int>, prefix: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/slice.mika#L8)
+- [`func bool ends_with_ints(values: &Vec<int>, suffix: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/slice.mika#L17)
+- [`func Result<Vec<int>,int> copy_range_ints(values: &Vec<int>, start: usize, end: usize)`](https://github.com/liy77/mikasa/blob/main/std/slice.mika#L29)
+
+[Native library guide](https://github.com/liy77/mikasa/blob/main/docs/en/native-library-expansion.md)
+
 ## derives
 
-Explicit `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` on supported declarations. Rust checks the real trait bounds; Astra rejects explicit Rust derives.
+Explicit `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` on supported declarations. Rust checks the real trait bounds. Astra native supports a single Default derive on non-generic int/bool structs; other explicit Rust derives are rejected (including ordinary VM).
 
 [Derives guide](https://github.com/liy77/mikasa/blob/main/docs/derives.md)
 

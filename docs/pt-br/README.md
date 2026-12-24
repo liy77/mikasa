@@ -4,6 +4,7 @@
 
 Guias de instalação, ferramentas, linguagem e backends.
 
+- [Expansão da biblioteca padrão nativa](native-library-expansion.md)
 - [Novidades do Mikasa e Astra](whats-new.md)
 - [Referência de comandos e opções](cli-reference.md)
 - [Índice de funções da biblioteca padrão](stdlib-reference.md)

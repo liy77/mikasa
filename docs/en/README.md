@@ -4,6 +4,7 @@
 
 Installation, language, backends, tooling, and benchmark references.
 
+- [Native standard library expansion](native-library-expansion.md)
 - [What's new in Mikasa and Astra](whats-new.md)
 - [Complete command and flag reference](cli-reference.md)
 - [Standard-library function index](stdlib-reference.md)

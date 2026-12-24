@@ -34,6 +34,24 @@ floats não são Eq/Ord. Derives personalizados qualificados precisam das macros
 e dependências correspondentes. Em declarações codable, Serialize e Deserialize
 são acrescentados apenas quando faltam.
 
-Astra VM, AOT direto, JIT e ownership verificado rejeitam derives explícitos.
-mikasa check examina a sintaxe; a compilação Rust verifica os bounds. Structs
-com invariantes não aceitam derives.
+O AOT direto e o caminho de fonte do JIT implementam Default explicitamente
+para structs não genéricas com campos int/bool. O compilador sintetiza um
+método estático Type::default() com zero e false e executa as verificações de
+registros e ownership nativos. Demais traits, tipos de campo, enums, classes,
+genéricos, atributos empilhados e conflitos de método são rejeitados nesse
+subconjunto. Não existe chamada Rust durante a execução do binário. A VM
+Astra comum e a VM com ownership ainda rejeitam derives explícitos.
+mikasa check examina a sintaxe; Rust verifica os bounds. Structs com
+invariantes não aceitam derives.
+
+Exemplo nativo:
+
+```mika
+#[derive(Default)]
+struct Settings { retries: int, enabled: bool }
+func main() {
+    settings = Settings::default()
+    println(settings.retries)
+    println(settings.enabled)
+}
+```

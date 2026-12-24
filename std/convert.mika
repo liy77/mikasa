@@ -2,15 +2,15 @@
 // Success retains an int, not a promise of a different storage width.
 // Err(1) = input cannot be represented by the requested range.
 func Result<int,int> try_i8(value: int) {
-    if value < -128 || value > 127 { return Err(1) }
+    if value < (-128) || value > 127 { return Err(1) }
     return Ok(value)
 }
 func Result<int,int> try_i16(value: int) {
-    if value < -32768 || value > 32767 { return Err(1) }
+    if value < (-32768) || value > 32767 { return Err(1) }
     return Ok(value)
 }
 func Result<int,int> try_i32(value: int) {
-    if value < -2147483648 || value > 2147483647 { return Err(1) }
+    if value < (-2147483648) || value > 2147483647 { return Err(1) }
     return Ok(value)
 }
 func Result<int,int> try_u8(value: int) {
