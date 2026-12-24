@@ -6,7 +6,7 @@ use std::{
     num::NonZeroU64,
     ops::Range,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc,
     },
     thread,
@@ -29,6 +29,7 @@ const MAX_BUFFER: u64 = 16 << 20;
 const MAX_BYTES: u64 = 64 << 20;
 const MAX_PRODUCTS: u64 = 16_777_216;
 const WAIT_MS: u64 = 10_000;
+const MAX_PENDING: usize = 32;
 
 struct AdapterSet {
     _instance: wgpu::Instance,
@@ -39,6 +40,7 @@ struct Context {
     queue: wgpu::Queue,
     adapter: i64,
     failed: Arc<AtomicBool>,
+    pending: AtomicUsize,
     pipelines: HashMap<i64, wgpu::ComputePipeline>,
 }
 struct Storage {
@@ -206,6 +208,7 @@ impl Context {
                 return DEVICE_ERROR;
             }
             if rx.try_recv().is_ok() {
+                self.pending.store(0, Ordering::Release);
                 return 0;
             }
             if Instant::now() >= end {
@@ -213,6 +216,24 @@ impl Context {
             }
             thread::sleep(Duration::from_millis(1));
         }
+    }
+    // Cap queued work (including write-buffer staging memory) per device.
+    // Submissions are serialized by the invocation-local gateway.
+    fn queue_slot(&self) -> Result<(), i64> {
+        if !self.healthy() {
+            return Err(DEVICE_ERROR);
+        }
+        if self.pending.load(Ordering::Acquire) >= MAX_PENDING {
+            let status = self.wait(WAIT_MS);
+            if status != 0 {
+                return Err(status);
+            }
+        }
+        Ok(())
+    }
+    fn submit(&self, commands: impl IntoIterator<Item = wgpu::CommandBuffer>) {
+        self.pending.fetch_add(1, Ordering::AcqRel);
+        self.queue.submit(commands);
     }
     fn pipeline(&mut self, key: i64) -> Result<&wgpu::ComputePipeline, i64> {
         if !self.pipelines.contains_key(&key) {
@@ -383,6 +404,7 @@ impl GpuState {
                 queue,
                 adapter: index,
                 failed,
+                pending: AtomicUsize::new(0),
                 pipelines: HashMap::new(),
             },
         );
@@ -460,11 +482,14 @@ impl GpuState {
         if size == 0 {
             return Ok(0);
         }
+        if let Err(e) = ctx.queue_slot() {
+            return Ok(e);
+        }
         Ok(
             match ctx.checked(|| {
                 ctx.queue
                     .write_buffer(&storage.buffer, offset, &bank[range]);
-                ctx.queue.submit([]);
+                ctx.submit([]);
             }) {
                 Ok(()) => len,
                 Err(e) => e,
@@ -495,6 +520,9 @@ impl GpuState {
         if size == 0 {
             return Ok(0);
         }
+        if let Err(e) = ctx.queue_slot() {
+            return Ok(e);
+        }
         let staging = match ctx.checked(|| {
             let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Mikasa GPU readback"),
@@ -508,7 +536,7 @@ impl GpuState {
                     label: Some("Mikasa GPU download"),
                 });
             encoder.copy_buffer_to_buffer(&storage.buffer, offset, &staging, 0, size);
-            ctx.queue.submit([encoder.finish()]);
+            ctx.submit([encoder.finish()]);
             staging
         }) {
             Ok(s) => s,
@@ -540,6 +568,7 @@ impl GpuState {
             bank[range].copy_from_slice(&view);
         }
         staging.unmap();
+        ctx.pending.store(0, Ordering::Release);
         Ok(len)
     }
     fn copy(&self, a: i64, b: i64, len: i64) -> i64 {
@@ -562,6 +591,9 @@ impl GpuState {
         if size == 0 || a == b {
             return len;
         }
+        if let Err(e) = ctx.queue_slot() {
+            return e;
+        }
         match ctx.checked(|| {
             let mut e = ctx
                 .device
@@ -569,7 +601,7 @@ impl GpuState {
                     label: Some("Mikasa GPU copy"),
                 });
             e.copy_buffer_to_buffer(&src.buffer, 0, &dst.buffer, 0, size);
-            ctx.queue.submit([e.finish()]);
+            ctx.submit([e.finish()]);
         }) {
             Ok(()) => len,
             Err(e) => e,
@@ -617,6 +649,9 @@ impl GpuState {
             return e;
         }
         let pipeline = &ctx.pipelines[&key];
+        if let Err(e) = ctx.queue_slot() {
+            return e;
+        }
         match ctx.checked(|| {
             let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Mikasa GPU vector bindings"),
@@ -650,7 +685,7 @@ impl GpuState {
                 pass.set_bind_group(0, &group, &[]);
                 pass.dispatch_workgroups(groups as u32, 1, 1);
             }
-            ctx.queue.submit([e.finish()]);
+            ctx.submit([e.finish()]);
         }) {
             Ok(()) => n,
             Err(e) => e,
@@ -697,6 +732,9 @@ impl GpuState {
             return e;
         }
         let pipeline = &ctx.pipelines[&938];
+        if let Err(e) = ctx.queue_slot() {
+            return e;
+        }
         match ctx.checked(|| {
             let words = [r as u32, k as u32, c as u32, 0];
             let mut shape = [0u8; 16];
@@ -746,7 +784,7 @@ impl GpuState {
                 pass.set_bind_group(0, &group, &[]);
                 pass.dispatch_workgroups(gx as u32, gy as u32, 1);
             }
-            ctx.queue.submit([e.finish()]);
+            ctx.submit([e.finish()]);
         }) {
             Ok(()) => (r * c) as i64,
             Err(e) => e,
@@ -812,6 +850,15 @@ impl GpuState {
             927 => return self.upload(a, b, c, d, bank),
             928 => return self.download(a, b, c, d, bank),
             929 if b == 0 && c == 0 && d == 0 => {
+                if let Some(storage) = self.buffers.get(&a) {
+                    let ctx = &self.devices[&storage.device];
+                    if ctx.healthy() && ctx.pending.load(Ordering::Acquire) > 0 {
+                        let status = ctx.wait(WAIT_MS);
+                        if status == TIMEOUT {
+                            return Ok(TIMEOUT);
+                        }
+                    }
+                }
                 if let Some(storage) = self.buffers.remove(&a) {
                     self.bytes -= storage.size;
                     storage.buffer.destroy();
@@ -936,6 +983,14 @@ mod tests {
         );
         assert_eq!(gpu.invoke(930, [a, b, a, 4], &mut bank).unwrap(), INVALID);
         assert_eq!(gpu.invoke(925, [dev, 0, 0, 0], &mut bank).unwrap(), LIMIT);
+        for _ in 0..(MAX_PENDING + 2) {
+            assert_eq!(gpu.invoke(930, [a, b, c, 4], &mut bank).unwrap(), 4);
+        }
+        assert!(gpu.devices[&dev].pending.load(Ordering::Acquire) <= MAX_PENDING);
+        assert_eq!(gpu.invoke(928, [c, 0, 32, 16], &mut bank).unwrap(), 16);
+        assert_eq!(gpu.devices[&dev].pending.load(Ordering::Acquire), 0);
+        assert_eq!(gpu.invoke(930, [a, b, c, 4], &mut bank).unwrap(), 4);
+
         for id in [a, b, c] {
             assert_eq!(gpu.invoke(929, [id, 0, 0, 0], &mut bank).unwrap(), 0);
         }
