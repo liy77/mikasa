@@ -17,7 +17,7 @@ use mikasa_syntax::capabilities::{
 };
 use mikasa_syntax::config::{filter_source, ConfigTarget};
 use mikasa_syntax::{
-    portable_data,
+    portable_data, portable_math,
     program::{parse_program, ImportKind, Item, Program},
 };
 use std::borrow::Cow;
@@ -167,6 +167,26 @@ impl<'target> Visited<'target> {
                     return Err(format!(
                         "portable_data function {name:?} collides with a project declaration"
                     ));
+                }
+            }
+        }
+        for module in [portable_math::CMP, portable_math::NUM] {
+            if !self.bundled_sources.contains(&module) {
+                continue;
+            }
+            let (_, exports) = portable_math::module(module).expect("portable math module");
+            let mut seen = HashSet::new();
+            for item in &program.items {
+                if let Item::Function { name, .. } = item {
+                    if (exports.contains(&name.as_str())
+                        || (module == portable_math::NUM
+                            && portable_math::NUM_PRIVATE_HELPERS.contains(&name.as_str())))
+                        && !seen.insert(name.as_str())
+                    {
+                        return Err(format!(
+                            "{module} function {name:?} collides with a project declaration"
+                        ));
+                    }
                 }
             }
         }
@@ -329,6 +349,21 @@ const PORTABLE_DATA_MODULE: SourceModule = SourceModule {
     source: portable_data::SOURCE,
     exports: portable_data::EXPORTS,
 };
+
+const MATH_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: portable_math::CMP,
+        label: "bundled std/cmp.mika",
+        source: portable_math::CMP_SOURCE,
+        exports: portable_math::CMP_EXPORTS,
+    },
+    SourceModule {
+        name: portable_math::NUM,
+        label: "bundled std/num.mika",
+        source: portable_math::NUM_SOURCE,
+        exports: portable_math::NUM_EXPORTS,
+    },
+];
 
 fn merge_source_library(
     library: &SourceModule,
@@ -890,6 +925,14 @@ fn collect(
                     return Err("portable_data in an owned artifact or native source lock requires a project-local copy and an explicit file import".into());
                 }
                 merge_source_library(&PORTABLE_DATA_MODULE, kind, out, visited)?;
+                continue;
+            }
+
+            if let Some(library) = MATH_MODULES.iter().find(|library| library.name == module) {
+                if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                    return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
+                }
+                merge_source_library(library, kind, out, visited)?;
                 continue;
             }
 

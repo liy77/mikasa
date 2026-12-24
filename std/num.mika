@@ -1,0 +1,103 @@
+// Checked and saturating operations on Mikasa's signed 64-bit int.
+// Err(1) is overflow; Err(2) is zero divisor; Err(3) invalid exponent.
+// Every potentially overflowing operation is reached only after checking its bounds.
+func Result<int,int> checked_add(a: int, b: int) {
+    if b > 0 && a > 9223372036854775807 - b { return Err(1) }
+    if b < 0 && a < (-9223372036854775807 - 1) - b { return Err(1) }
+    return Ok(a + b)
+}
+
+func Result<int,int> checked_sub(a: int, b: int) {
+    if b > 0 && a < (-9223372036854775807 - 1) + b { return Err(1) }
+    if b < 0 && a > 9223372036854775807 + b { return Err(1) }
+    return Ok(a - b)
+}
+
+// Private shared predicate. The divisions below are nonzero and cannot overflow.
+func bool num_mul_overflows(a: int, b: int) {
+    if a == 0 || b == 0 { return false }
+    if a > 0 {
+        if b > 0 && a > 9223372036854775807 / b { return true }
+        if b < 0 && b < (-9223372036854775807 - 1) / a { return true }
+    } else {
+        if b > 0 && a < (-9223372036854775807 - 1) / b { return true }
+        if b < 0 && a < 9223372036854775807 / b { return true }
+    }
+    return false
+}
+
+func Result<int,int> checked_mul(a: int, b: int) {
+    if num_mul_overflows(a, b) { return Err(1) }
+    return Ok(a * b)
+}
+
+func Result<int,int> checked_div(a: int, b: int) {
+    if b == 0 { return Err(2) }
+    if a == (-9223372036854775807 - 1) && b == -1 { return Err(1) }
+    return Ok(a / b)
+}
+
+func Result<int,int> checked_rem(a: int, b: int) {
+    if b == 0 { return Err(2) }
+    if a == (-9223372036854775807 - 1) && b == -1 { return Err(1) }
+    return Ok(a % b)
+}
+
+func Result<int,int> checked_neg(value: int) {
+    if value == (-9223372036854775807 - 1) { return Err(1) }
+    return Ok(-value)
+}
+
+func Result<int,int> checked_abs(value: int) {
+    if value < 0 { return checked_neg(value) }
+    return Ok(value)
+}
+
+func Result<int,int> checked_pow(base: int, exponent: int) {
+    if exponent < 0 || exponent > 4294967295 { return Err(3) }
+    mut result = 1
+    mut power = base
+    mut remaining = exponent
+    while remaining > 0 {
+        if remaining % 2 == 1 {
+            if num_mul_overflows(result, power) { return Err(1) }
+            result = result * power
+        }
+        remaining = remaining / 2
+        if remaining > 0 {
+            if num_mul_overflows(power, power) { return Err(1) }
+            power = power * power
+        }
+    }
+    return Ok(result)
+}
+
+func int saturating_add(a: int, b: int) {
+    if b > 0 && a > 9223372036854775807 - b { return 9223372036854775807 }
+    if b < 0 && a < (-9223372036854775807 - 1) - b { return -9223372036854775807 - 1 }
+    return a + b
+}
+
+func int saturating_sub(a: int, b: int) {
+    if b > 0 && a < (-9223372036854775807 - 1) + b { return -9223372036854775807 - 1 }
+    if b < 0 && a > 9223372036854775807 + b { return 9223372036854775807 }
+    return a - b
+}
+
+func int saturating_mul(a: int, b: int) {
+    if num_mul_overflows(a, b) {
+        if (a < 0 && b > 0) || (a > 0 && b < 0) { return -9223372036854775807 - 1 }
+        return 9223372036854775807
+    }
+    return a * b
+}
+
+func int saturating_neg(value: int) {
+    if value == (-9223372036854775807 - 1) { return 9223372036854775807 }
+    return -value
+}
+
+func int saturating_abs(value: int) {
+    if value < 0 { return saturating_neg(value) }
+    return value
+}

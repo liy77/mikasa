@@ -1,0 +1,69 @@
+import { min, max, compare, clamp } from cmp
+import { checked_add, checked_sub, checked_mul, checked_div, checked_rem, checked_neg, checked_abs, checked_pow, saturating_add, saturating_sub, saturating_mul, saturating_neg, saturating_abs } from num
+
+func int clamp_result(value: int, lower: int, upper: int) {
+    return match clamp(value, lower, upper) { Ok(v) => v, Err(e) => -e }
+}
+func int add_result(a: int, b: int) {
+    return match checked_add(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int sub_result(a: int, b: int) {
+    return match checked_sub(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int mul_result(a: int, b: int) {
+    return match checked_mul(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int div_result(a: int, b: int) {
+    return match checked_div(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int rem_result(a: int, b: int) {
+    return match checked_rem(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func int neg_result(a: int) {
+    return match checked_neg(a) { Ok(v) => v, Err(e) => -e }
+}
+func int abs_result(a: int) {
+    return match checked_abs(a) { Ok(v) => v, Err(e) => -e }
+}
+func int pow_result(a: int, b: int) {
+    return match checked_pow(a, b) { Ok(v) => v, Err(e) => -e }
+}
+func main() {
+    low = -9223372036854775807 - 1
+    high = 9223372036854775807
+    println(min(5, 7))
+    println(max(5, 7))
+    println(compare(7, 5))
+    println(compare(5, 7))
+    println(compare(5, 5))
+    println(clamp_result(8, 1, 4))
+    println(clamp_result(8, 4, 1))
+    println(add_result(40, 2))
+    println(add_result(high, 1))
+    println(add_result(low, -1))
+    println(sub_result(low, 1))
+    println(sub_result(high, -1))
+    println(mul_result(-6, -7))
+    println(mul_result(low, -1))
+    println(mul_result(high, 2))
+    println(mul_result(0, low))
+    println(div_result(low, -1))
+    println(div_result(7, 0))
+    println(rem_result(low, -1))
+    println(rem_result(7, 0))
+    println(neg_result(low))
+    println(abs_result(-42))
+    println(abs_result(low))
+    println(pow_result(2, 10))
+    println(pow_result(2, 63))
+    println(pow_result(-2, 63))
+    println(pow_result(2, -1))
+    println(pow_result(-1, 4294967295))
+    println(pow_result(0, 0))
+    println(saturating_add(high, 1))
+    println(saturating_sub(low, 1))
+    println(saturating_mul(low, -1))
+    println(saturating_mul(low, 2))
+    println(saturating_neg(low))
+    println(saturating_abs(low))
+}

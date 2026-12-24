@@ -1,10 +1,10 @@
-use mikasa_syntax::portable_data;
 use mikasa_syntax::tokenizer::{
     interpolation,
     kind::TokenKind,
     tokenizer::Tokenizer,
     tokens::{Data, Token},
 };
+use mikasa_syntax::{portable_data, portable_math};
 use std::collections::HashSet;
 use std::vec;
 
@@ -2563,6 +2563,20 @@ impl Parser {
                         self.result.prepend_value(
                             "\n::core::compile_error!(\"import named public functions from portable_data\");\n",
                         );
+                    }
+                    if let Some((_, exports)) = portable_math::module(root) {
+                        if module != root
+                            || !self.is_import_list
+                            || self.current_import_vars.is_empty()
+                            || self
+                                .current_import_vars
+                                .iter()
+                                .any(|name| !exports.contains(&name.as_str()))
+                        {
+                            self.result.prepend_value(&format!(
+                                "\n::core::compile_error!(\"import named public functions from {root}\");\n"
+                            ));
+                        }
                     }
                     // `http`'s `Response::json()` returns a serde_json::Value;
                     // mark json usage so the main project gets the native
@@ -5669,7 +5683,7 @@ impl Parser {
                 | "portable_data"
                 | "zlib_bytes"
                 | "csv_text"
-        )
+        ) || portable_math::module(name).is_some()
     }
 
     /// (crs surface, native helpers) for a native std module name.
@@ -5690,7 +5704,7 @@ impl Parser {
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
-            _ => None,
+            _ => portable_math::module(name).map(|(source, _)| (source, "")),
         }
     }
 
@@ -5724,13 +5738,19 @@ impl Parser {
         const NO_PROMOTE: u8 = 1;
         const STRUCT: u8 = 2;
         let expose_fn = |line: &str| {
-            mod_name != portable_data::NAME
-                || line.strip_prefix("fn ").is_some_and(|function| {
+            let exports = if mod_name == portable_data::NAME {
+                Some(portable_data::EXPORTS)
+            } else {
+                portable_math::module(mod_name).map(|(_, exports)| exports)
+            };
+            exports.is_none_or(|exports| {
+                line.strip_prefix("fn ").is_some_and(|function| {
                     function
                         .split('(')
                         .next()
-                        .is_some_and(|name| portable_data::EXPORTS.contains(&name.trim()))
+                        .is_some_and(|name| exports.contains(&name.trim()))
                 })
+            })
         };
         let mut stack: Vec<u8> = Vec::new();
         let promoted = body
