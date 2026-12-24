@@ -1,0 +1,52 @@
+// Shared native runtime service API. See docs/native-services.md.
+func int wall_ns() {
+    return native_service(700,0,0,0,0)
+}
+
+func int wall_ms() {
+    return native_service(701,0,0,0,0)
+}
+
+func int monotonic_ns() {
+    return native_service(702,0,0,0,0)
+}
+
+func int monotonic_ms() {
+    return native_service(703,0,0,0,0)
+}
+
+func int system_sleep_ns(nanos: int) {
+    return native_service(704,nanos,0,0,0)
+}
+
+func int system_sleep_ms(millis: int) {
+    return native_service(705,millis,0,0,0)
+}
+
+func int process_id() {
+    return native_service(706,0,0,0,0)
+}
+
+func int available_parallelism() {
+    return native_service(707,0,0,0,0)
+}
+
+func int current_dir(offset: int, capacity: int) {
+    return native_service(708,offset,capacity,0,0)
+}
+
+func int temp_dir(offset: int, capacity: int) {
+    return native_service(709,offset,capacity,0,0)
+}
+
+func int current_exe(offset: int, capacity: int) {
+    return native_service(710,offset,capacity,0,0)
+}
+
+func int platform(offset: int, capacity: int) {
+    return native_service(711,offset,capacity,0,0)
+}
+
+func int architecture(offset: int, capacity: int) {
+    return native_service(712,offset,capacity,0,0)
+}
