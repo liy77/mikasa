@@ -8,6 +8,7 @@ mod mqtt;
 mod net;
 mod quic;
 mod system;
+mod tls;
 
 pub(crate) const BANK_SIZE: usize = 1 << 20;
 
@@ -18,6 +19,7 @@ pub(crate) struct ServiceState {
     mqtt: mqtt::MqttState,
     quic: quic::QuicState,
     system: system::SystemState,
+    tls: tls::TlsState,
 }
 
 impl ServiceState {
@@ -36,6 +38,7 @@ impl ServiceState {
             300..=399 => self.mqtt.invoke(op, args, bank),
             400..=499 => self.quic.invoke(op, args, bank),
             500..=599 => data::invoke(op, args, bank),
+            600..=699 => self.tls.invoke(op, args, bank),
             700..=749 => self.system.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
