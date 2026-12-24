@@ -126,6 +126,7 @@ dependencies = [
  "bytes",
  "clap",
  "hmac",
+ "libc",
  "libdeflater",
  "lson",
  "mikasa-syntax",
@@ -149,6 +150,7 @@ dependencies = [
  "wasmtime",
  "wat",
  "webpki-roots 1.0.8",
+ "windows-sys 0.61.2",
  "zeroize",
  "zlib-rs",
 ]

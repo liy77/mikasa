@@ -1,0 +1,70 @@
+// CPU is a static namespace. One sampling/affinity state per execution.
+// Output Buffers are truncated only after a successful copy.
+func int __mika_cpu_output(op: int, index: int, data: Buffer) {
+    capacity = __mika_buffer_size(data)
+    at = __mika_buffer_base(data,capacity)
+    mut n = 0
+    if op == 947 || op == 948 || op == 949 || op == 953 {
+        n = native_service(op,index,at,capacity,0)
+    } else {
+        n = native_service(op,at,capacity,0,0)
+    }
+    if n >= 0 { _truncated = native_service(754,data.handle,n,0,0) }
+    return n
+}
+
+func int __mika_cpu_sample() {
+    mut status_code = native_service(940,0,0,0,0)
+    mut attempts = 0
+    while status_code == -12 && attempts < 40 {
+        waited = native_service(705,50,0,0,0)
+        if waited < 0 { return waited }
+        status_code = native_service(940,0,0,0,0)
+        attempts += 1
+    }
+    return status_code
+}
+
+class Cpu {
+    marker: int
+
+    static int refresh() { return native_service(940,0,0,0,0) }
+    static int sample() { return __mika_cpu_sample() }
+    static int logicalCount() { return native_service(941,0,0,0,0) }
+    static int physicalCount() { return native_service(942,0,0,0,0) }
+    static int availableParallelism() { return native_service(943,0,0,0,0) }
+    static int usageBps() { return native_service(944,0,0,0,0) }
+    static int coreUsageBps(index: int) { return native_service(945,index,0,0,0) }
+    static int coreFrequencyMHz(index: int) { return native_service(946,index,0,0,0) }
+    static int coreName(index: int, data: Buffer) { return __mika_cpu_output(947,index,data) }
+    static int coreBrand(index: int, data: Buffer) { return __mika_cpu_output(948,index,data) }
+    static int coreVendor(index: int, data: Buffer) { return __mika_cpu_output(949,index,data) }
+    static int architecture(data: Buffer) { return __mika_cpu_output(950,0,data) }
+    static int features(data: Buffer) { return __mika_cpu_output(951,0,data) }
+    static int snapshot(data: Buffer) { return __mika_cpu_output(952,0,data) }
+    static int core(index: int, data: Buffer) { return __mika_cpu_output(953,index,data) }
+    static int threadAffinity(data: Buffer) { return __mika_cpu_output(954,0,data) }
+    static int processAffinity(data: Buffer) { return __mika_cpu_output(955,0,data) }
+    static int firstAllowedCore() {
+        temp = Buffer::alloc(8192)
+        at = __mika_buffer_base(temp,8192)
+        n = native_service(954,at,8192,0,0)
+        mut result = n
+        if n >= 8 { result = temp.readInt64LE(0) }
+        else if n >= 0 { result = -11 }
+        _released = native_service(753,temp.handle,0,0,0)
+        return result
+    }
+    static int pin(core_id: int) { return native_service(956,core_id,0,0,0) }
+    static int setAffinity(ids: Vec<int>) {
+        size = ids.len()
+        if size <= 0 || size > 1024 { return -1 }
+        temp = __mika_buffer_words(ids)
+        at = __mika_buffer_base(temp,size*8)
+        result = native_service(957,at,size,0,0)
+        _released = native_service(753,temp.handle,0,0,0)
+        return result
+    }
+    static int restoreAffinity() { return native_service(958,0,0,0,0) }
+    static int affinitySupported() { return native_service(959,0,0,0,0) }
+}

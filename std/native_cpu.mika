@@ -1,0 +1,21 @@
+// CPU host information and safe calling-thread affinity, opcodes 940..959.
+func int cpu_refresh() { return native_service(940,0,0,0,0) }
+func int cpu_logical_count() { return native_service(941,0,0,0,0) }
+func int cpu_physical_count() { return native_service(942,0,0,0,0) }
+func int cpu_available_parallelism() { return native_service(943,0,0,0,0) }
+func int cpu_global_usage_bps() { return native_service(944,0,0,0,0) }
+func int cpu_core_usage_bps(index: int) { return native_service(945,index,0,0,0) }
+func int cpu_core_frequency_mhz(index: int) { return native_service(946,index,0,0,0) }
+func int cpu_core_name(index: int, offset: int, capacity: int) { return native_service(947,index,offset,capacity,0) }
+func int cpu_core_brand(index: int, offset: int, capacity: int) { return native_service(948,index,offset,capacity,0) }
+func int cpu_core_vendor(index: int, offset: int, capacity: int) { return native_service(949,index,offset,capacity,0) }
+func int cpu_architecture(offset: int, capacity: int) { return native_service(950,offset,capacity,0,0) }
+func int cpu_features_json(offset: int, capacity: int) { return native_service(951,offset,capacity,0,0) }
+func int cpu_snapshot_json(offset: int, capacity: int) { return native_service(952,offset,capacity,0,0) }
+func int cpu_core_json(index: int, offset: int, capacity: int) { return native_service(953,index,offset,capacity,0) }
+func int cpu_thread_affinity(offset: int, capacity: int) { return native_service(954,offset,capacity,0,0) }
+func int cpu_process_affinity(offset: int, capacity: int) { return native_service(955,offset,capacity,0,0) }
+func int cpu_pin(core_id: int) { return native_service(956,core_id,0,0,0) }
+func int cpu_set_affinity(ids: int, count: int) { return native_service(957,ids,count,0,0) }
+func int cpu_restore_affinity() { return native_service(958,0,0,0,0) }
+func int cpu_affinity_supported() { return native_service(959,0,0,0,0) }

@@ -1,0 +1,53 @@
+// Real CPU metadata, sampled utilization and optional calling-thread affinity.
+import { Cpu } from @cpu
+import { Buffer } from @buffer
+
+func main() {
+    logical = Cpu::logicalCount()
+    physical = Cpu::physicalCount()
+    println(logical > 0 && (physical > 0 || physical == -11))
+    println(Cpu::availableParallelism() > 0)
+    println(Cpu::sample() == 0)
+    usage = Cpu::usageBps()
+    core_usage = Cpu::coreUsageBps(0)
+    println(usage >= 0 && usage <= 10000 && core_usage >= 0 && core_usage <= 10000)
+    mhz = Cpu::coreFrequencyMHz(0)
+    println(mhz > 0 || mhz == -11)
+    arch = Buffer::alloc(64)
+    features = Buffer::alloc(4096)
+    core = Buffer::alloc(4096)
+    snapshot = Buffer::alloc(262144)
+    println(Cpu::architecture(arch) > 0)
+    println(Cpu::features(features) >= 2 && features.get(0) == 91)
+    println(Cpu::core(0,core) > 0 && core.get(0) == 123)
+    println(Cpu::snapshot(snapshot) > 0 && snapshot.get(0) == 123)
+    println(Cpu::coreUsageBps(logical) == -1)
+    arch.free()
+    features.free()
+    core.free()
+    snapshot.free()
+
+    supported = Cpu::affinitySupported()
+    if supported == 1 {
+        active = Buffer::alloc(8192)
+        n = Cpu::threadAffinity(active)
+        first = Cpu::firstAllowedCore()
+        println(n >= 8 && first >= 0)
+        println(Cpu::pin(first) == 0)
+        pinned = Buffer::alloc(8192)
+        println(Cpu::threadAffinity(pinned) == 8 && pinned.readInt64LE(0) == first)
+        println(Cpu::restoreAffinity() == 0)
+        println(Cpu::firstAllowedCore() == first)
+        pinned.free()
+        active.free()
+    } else {
+        // Hosted AOT (and unsupported OS affinity) must not change a broker.
+        active = Buffer::alloc(8192)
+        println(supported == 0)
+        println(Cpu::pin(0) == -13)
+        println(Cpu::threadAffinity(active) == -13)
+        println(Cpu::restoreAffinity() == -13)
+        println(Cpu::firstAllowedCore() == -13)
+        active.free()
+    }
+}
