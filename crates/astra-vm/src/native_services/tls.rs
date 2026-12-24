@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "http_client.rs"]
+mod http_client;
+
 const FAIL: i64 = -1;
 const BAD_HANDLE: i64 = -2;
 const INVALID: i64 = -3;
@@ -56,6 +59,7 @@ enum Handle {
 pub(crate) struct TlsState {
     table: BTreeMap<i64, Handle>,
     next: i64,
+    http: http_client::HttpState,
 }
 
 fn range(bank: &[u8], off: i64, len: i64) -> Result<Range<usize>, String> {
@@ -365,6 +369,9 @@ impl TlsState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
+        if (650..700).contains(&op) {
+            return self.http.invoke(op, args, bank);
+        }
         let [a, b, c, d] = args;
         macro_rules! valid {
             ($e:expr) => {
