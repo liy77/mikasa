@@ -1,0 +1,87 @@
+// Shared RFC 6455 WebSocket runtime; use import { ... } from @ws.
+// Offsets refer to the checked binary bank in the current execution.
+func int ws_connect(url: int, length: int, timeout_ms: int) {
+    return native_service(760,url,length,timeout_ms,-1)
+}
+func int ws_connect_ca(url: int, length: int, timeout_ms: int, ca_descriptor: int) {
+    return native_service(760,url,length,timeout_ms,ca_descriptor)
+}
+func int ws_listen(address: int, length: int) {
+    return native_service(761,address,length,0,0)
+}
+func int ws_listen_tls(address: int, length: int, chain_descriptor: int, key_descriptor: int) {
+    return native_service(762,address,length,chain_descriptor,key_descriptor)
+}
+func int ws_accept(listener: int, timeout_ms: int) {
+    return native_service(763,listener,timeout_ms,0,0)
+}
+func int ws_send_text(handle: int, offset: int, length: int) {
+    return native_service(764,handle,offset,length,0)
+}
+func int ws_send_binary(handle: int, offset: int, length: int) {
+    return native_service(765,handle,offset,length,0)
+}
+func int ws_ping(handle: int, offset: int, length: int) {
+    return native_service(766,handle,offset,length,0)
+}
+func int ws_pong(handle: int, offset: int, length: int) {
+    return native_service(767,handle,offset,length,0)
+}
+func int ws_recv(handle: int, offset: int, capacity: int, message_descriptor: int) {
+    return native_service(768, handle, offset, capacity, message_descriptor)
+}
+func int ws_pending_len(handle: int) {
+    return native_service(769,handle,0,0,0)
+}
+func int ws_close(handle: int, code: int, reason_offset: int, reason_length: int) {
+    return native_service(770,handle,code,reason_offset,reason_length)
+}
+func int ws_drop(handle: int) {
+    return native_service(771,handle,0,0,0)
+}
+func int ws_local_addr(handle: int, offset: int, capacity: int) {
+    return native_service(772,handle,offset,capacity,0)
+}
+func int ws_peer_addr(handle: int, offset: int, capacity: int) {
+    return native_service(773,handle,offset,capacity,0)
+}
+func int ws_read_timeout(handle: int, timeout_ms: int) {
+    return native_service(774,handle,timeout_ms,0,0)
+}
+func int ws_write_timeout(handle: int, timeout_ms: int) {
+    return native_service(775,handle,timeout_ms,0,0)
+}
+func int ws_flush(handle: int) {
+    return native_service(776,handle,0,0,0)
+}
+func int ws_status(handle: int) {
+    return native_service(777,handle,0,0,0)
+}
+func int ws_path(handle: int, offset: int, capacity: int) {
+    return native_service(778,handle,offset,capacity,0)
+}
+// Explicit caller-owned scratch range; no hidden memory allocation/overwrite.
+func int ws_connect_url(scratch: int, url: &str, timeout_ms: int) {
+    n = url.byte_len()
+    native_buffer_fill(scratch,0,0)
+    native_buffer_fill(scratch+n,0,0)
+    for i in 0..n { native_byte_set(scratch+i,url.byte_at(i)) }
+    return native_service(760,scratch,n,timeout_ms,-1)
+}
+func int ws_send_string(handle: int, scratch: int, text: &str) {
+    n = text.byte_len()
+    native_buffer_fill(scratch,0,0)
+    native_buffer_fill(scratch+n,0,0)
+    for i in 0..n { native_byte_set(scratch+i,text.byte_at(i)) }
+    return native_service(764,handle,scratch,n,0)
+}
+func int ws_message_kind(descriptor: int) {
+    native_buffer_fill(descriptor,0,0)
+    native_buffer_fill(descriptor+16,0,0)
+    return native_byte_get(descriptor)
+}
+func int ws_message_close_code(descriptor: int) {
+    native_buffer_fill(descriptor,0,0)
+    native_buffer_fill(descriptor+16,0,0)
+    return native_byte_get(descriptor+8)+256*native_byte_get(descriptor+9)
+}

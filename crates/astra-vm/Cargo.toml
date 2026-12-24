@@ -37,6 +37,7 @@ wasmi = "1.1.0"
 quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 bytes = "1"
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 wat = "1.252.0"

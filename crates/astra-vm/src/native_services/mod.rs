@@ -11,6 +11,7 @@ mod quic;
 mod system;
 mod system_advanced;
 mod tls;
+mod ws;
 
 pub(crate) const BANK_SIZE: usize = 1 << 20;
 
@@ -23,6 +24,7 @@ pub(crate) struct ServiceState {
     quic: quic::QuicState,
     system: system::SystemState,
     tls: tls::TlsState,
+    ws: ws::WsState,
 }
 
 impl ServiceState {
@@ -44,6 +46,7 @@ impl ServiceState {
             600..=699 => self.tls.invoke(op, args, bank),
             700..=749 => self.system.invoke(op, args, bank),
             750..=759 => self.buffers.invoke(op, args, bank),
+            760..=779 => self.ws.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

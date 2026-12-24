@@ -1,0 +1,24 @@
+// Local loopback example; does not expose a public listening address.
+import { buffer_write_text, buffer_get, buffer_set } from @buffer
+import { ws_listen, ws_accept, ws_recv, ws_message_kind, ws_send_binary, ws_flush, ws_drop, ws_path } from @ws
+
+func main() {
+    len = buffer_write_text(0,"127.0.0.1:9876")
+    listener = ws_listen(0,len)
+    if listener <= 0 { println(listener) return }
+    handle = ws_accept(listener,10000)
+    if handle <= 0 { ws_drop(listener) println(handle) return }
+    path = ws_path(handle,0,64)
+    n = ws_recv(handle,200,32,300)
+    println(path == 7 && n == 5 && ws_message_kind(300) == 1 && buffer_get(200) == 104)
+    buffer_set(100,0)
+    buffer_set(101,255)
+    buffer_set(102,128)
+    println(ws_send_binary(handle,100,3) == 3)
+    ping = ws_recv(handle,200,32,300)
+    println(ping == 0 && ws_message_kind(300) == 3 && ws_flush(handle) == 0)
+    closed = ws_recv(handle,200,32,300)
+    println(closed == 0 && ws_message_kind(300) == 5)
+    flushed = ws_flush(handle)
+    println(ws_drop(handle) == 0 && ws_drop(listener) == 0)
+}

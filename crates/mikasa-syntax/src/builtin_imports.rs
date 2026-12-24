@@ -14,15 +14,17 @@ pub fn resolve(name: &str) -> Option<&str> {
         "quic" => "native_quic",
         "tls" => "native_tls",
         "http" => "native_http",
+        "ws" => "native_ws",
         "data" => "native_data",
         "system" => "native_system",
         "base64" => "native_base64",
         // Distinguish the older APIs from the shared native services.
         "net_legacy" => "net",
+        "ws_legacy" => "ws",
         "http_legacy" => "http",
-        "fs" | "time" | "url" | "ws" | "json" | "crypto" | "reflect" | "kv" | "pqc"
-        | "csv_text" | "text_data" | "zlib_bytes" | "portable_data" | "atomic" | "sync"
-        | "grep" | "awk" | "fd" | "du" | "jq" | "csv" | "zlib" | "http_guarded" => name,
+        "fs" | "time" | "url" | "json" | "crypto" | "reflect" | "kv" | "pqc" | "csv_text"
+        | "text_data" | "zlib_bytes" | "portable_data" | "atomic" | "sync" | "grep" | "awk"
+        | "fd" | "du" | "jq" | "csv" | "zlib" | "http_guarded" => name,
         name if crate::portable_std::module(name).is_some() => name,
         _ => return None,
     })
@@ -47,6 +49,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_quic"
             | "native_tls"
             | "native_http"
+            | "native_ws"
             | "native_data"
             | "native_system"
     )
@@ -65,6 +68,9 @@ mod tests {
             ("@tcp", "native_net"),
             ("@udp", "native_net"),
             ("@http", "native_http"),
+            ("@ws", "native_ws"),
+            ("@ws_legacy", "ws"),
+            ("ws", "ws"),
             ("@http_legacy", "http"),
             ("@net_legacy", "net"),
             ("@sync", "sync"),
