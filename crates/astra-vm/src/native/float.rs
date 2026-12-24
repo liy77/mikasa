@@ -300,9 +300,193 @@ impl<'ast> Compiler<'ast> {
                     self.float_cast(Ty::JitFloat, ty)?;
                 }
             }
+            "sin" | "cos" | "atan" | "log2" | "ln" | "log10" | "exp2" | "exp" => {
+                self.float_transcendental(ty, name);
+            }
             _ => return Err("unknown native float method".into()),
         }
         Ok(ty)
+    }
+
+    // The x87 extended precision stack is empty before and after every
+    // emitted operation. Temporarily establish nearest/even, masked exceptions
+    // and 64-bit significand precision regardless of the OS thread's defaults.
+    // Store the result directly to the requested IEEE width, then restore CW.
+    fn x87_begin(&mut self, ty: Ty) {
+        self.code.emit(&[
+            0x48, 0x83, 0xec, 16, // sub rsp,16
+            0x48, 0x89, 0x04, 0x24, // save bits
+            0xd9, 0x7c, 0x24, 8, // fnstcw [rsp+8]
+            0x66, 0xc7, 0x44, 0x24, 10, 0x7f, 0x03, // control word 0x037f
+            0xd9, 0x6c, 0x24, 10, // fldcw [rsp+10]
+        ]);
+        self.code
+            .emit(&[if ty == Ty::Float32 { 0xd9 } else { 0xdd }, 0x04, 0x24]);
+    }
+
+    fn x87_end(&mut self, ty: Ty) {
+        self.code
+            .emit(&[if ty == Ty::Float32 { 0xd9 } else { 0xdd }, 0x1c, 0x24]);
+        self.code.emit(&[0xdb, 0xe2, 0xd9, 0x6c, 0x24, 8]); // fnclex; fldcw original
+        if ty == Ty::Float32 {
+            self.code.emit(&[0x8b, 0x04, 0x24]);
+        } else {
+            self.code.emit(&[0x48, 0x8b, 0x04, 0x24]);
+        }
+        self.code.emit(&[0x48, 0x83, 0xc4, 16]);
+    }
+
+    fn float_transcendental(&mut self, ty: Ty, name: &str) {
+        let trig = matches!(name, "sin" | "cos");
+        let exponential = matches!(name, "exp" | "exp2");
+        let done = self.code.label();
+        // A bounded argument-reduction implementation cannot promise a
+        // meaningful phase for arbitrarily large finite arguments. Trap on
+        // |x| > 2^16 radians instead of returning an untrustworthy value.
+        if trig || exponential {
+            let normal = self.code.label();
+            let special = self.code.label();
+            // RAX is original bits, R8 = signless bits.
+            self.code.emit(&[0x49, 0x89, 0xc0]);
+            if ty == Ty::Float32 {
+                self.code.emit(&[0x41, 0x81, 0xe0, 0xff, 0xff, 0xff, 0x7f]);
+            } else {
+                self.code.emit(&[0x49, 0x0f, 0xba, 0xf0, 63]);
+            }
+            self.code.rhs_constant(if ty == Ty::Float32 {
+                0x7f800000
+            } else {
+                0x7ff0000000000000
+            });
+            self.code.emit(&[0x49, 0x39, 0xc8]); // cmp r8,rcx
+            self.code.branch(Cond::Above, done); // preserve original NaN
+            self.code.branch(Cond::Equal, special);
+            let limit = if trig { 65536.0f64 } else { 2048.0f64 };
+            self.code.rhs_constant(if ty == Ty::Float32 {
+                (limit as f32).to_bits() as i64
+            } else {
+                limit.to_bits() as i64
+            });
+            self.code.emit(&[0x49, 0x39, 0xc8]);
+            self.code.branch(Cond::BelowEqual, normal);
+            if trig {
+                self.code.emit(&[0x48, 0x83, 0xe4, 0xf0]);
+                self.code
+                    .string("astra: sin/cos supports finite angles up to 65536 radians\n");
+                self.code.emit(&[0xbf, 2, 0, 0, 0]);
+                self.rt.string(&mut self.code);
+                self.rt.exit(&mut self.code, 1);
+            }
+            self.code.bind(special);
+            if trig {
+                self.code.constant(if ty == Ty::Float32 {
+                    0x7fc00000
+                } else {
+                    0x7ff8000000000000
+                });
+            } else {
+                // exp(large negative) = +0, exp(large positive) = +inf.
+                let negative = self.code.label();
+                if ty == Ty::Float32 {
+                    self.code.emit(&[0x85, 0xc0]);
+                } else {
+                    self.code.emit(&[0x48, 0x85, 0xc0]);
+                }
+                self.code.branch(Cond::Negative, negative);
+                self.code.constant(if ty == Ty::Float32 {
+                    0x7f800000
+                } else {
+                    0x7ff0000000000000
+                });
+                self.code.jump(done);
+                self.code.bind(negative);
+                self.code.constant(0);
+            }
+            self.code.jump(done);
+            self.code.bind(normal);
+        }
+        self.x87_begin(ty);
+        match name {
+            "sin" | "cos" => {
+                // Reduce |x| to [-pi/4, pi/4] using nearest quotient to
+                // extended-precision pi/2. FPREM1 reports quotient low bits
+                // in C1 (Q0) and C3 (Q1), sufficient to select quadrant.
+                self.code.emit(&[
+                    0xd9, 0xe1, // fabs
+                    0xd9, 0xeb, // fldpi
+                    0xd9, 0xe8, // fld1
+                    0xd8, 0xc0, // fadd st0,st0 => 2
+                    0xde, 0xf9, // fdivp st1,st0 => pi/2
+                    0xd9, 0xc9, // fxch => |x|, pi/2
+                    0xd9, 0xf5, // fprem1
+                    0xdf, 0xe0, // fnstsw ax
+                    0xdd, 0xd9, // fstp st1 discards denominator
+                    0x0f, 0xb7, 0xd0, // movzx edx,ax
+                    0xc1, 0xea, 14, // shr edx,14
+                    0x83, 0xe2, 1, // and edx,1 (quadrant sign)
+                    0xf6, 0xc4, 2, // test ah,2 (odd quadrant)
+                ]);
+                let odd = self.code.label();
+                let select_sign = self.code.label();
+                let positive = self.code.label();
+                self.code.branch(Cond::NotEqual, odd);
+                self.code
+                    .emit(&[0xd9, if name == "sin" { 0xfe } else { 0xff }]);
+                self.code.jump(select_sign);
+                self.code.bind(odd);
+                self.code
+                    .emit(&[0xd9, if name == "sin" { 0xff } else { 0xfe }]);
+                if name == "cos" {
+                    self.code.emit(&[0x83, 0xf2, 1]);
+                }
+                self.code.bind(select_sign);
+                if name == "sin" {
+                    // sin is odd: combine phase sign with original input sign.
+                    self.code.emit(&[0x48, 0x8b, 0x0c, 0x24]);
+                    self.code
+                        .emit(&[0x48, 0xc1, 0xe9, if ty == Ty::Float32 { 31 } else { 63 }]);
+                    self.code.emit(&[0x31, 0xca]);
+                }
+                self.code.emit(&[0x85, 0xd2]);
+                self.code.branch(Cond::Equal, positive);
+                self.code.emit(&[0xd9, 0xe0]); // fchs
+                self.code.bind(positive);
+            }
+            "atan" => self.code.emit(&[0xd9, 0xe8, 0xd9, 0xf3]), // fld1; fpatan
+            "log2" | "ln" | "log10" => {
+                self.code.emit(&[
+                    0xd9,
+                    match name {
+                        "log2" => 0xe8,
+                        "ln" => 0xed,
+                        _ => 0xec,
+                    },
+                    0xd9,
+                    0xc9, // fxch to x, multiplier
+                    0xd9,
+                    0xf1, // fyl2x
+                ]);
+            }
+            "exp" | "exp2" => {
+                if name == "exp" {
+                    self.code.emit(&[0xd9, 0xea, 0xde, 0xc9]); // fldl2e; fmulp
+                }
+                self.code.emit(&[
+                    0xd9, 0xc0, // fld st0
+                    0xd9, 0xfc, // frndint
+                    0xd9, 0xc9, // fxch
+                    0xd8, 0xe1, // fsub st0,st1
+                    0xd9, 0xf0, // f2xm1 (residual <= 0.5)
+                    0xd9, 0xe8, // fld1
+                    0xde, 0xc1, // faddp
+                    0xd9, 0xfd, // fscale
+                    0xdd, 0xd9, // fstp st1
+                ]);
+            }
+            _ => unreachable!(),
+        }
+        self.x87_end(ty);
+        self.code.bind(done);
     }
 
     // For magnitude >= 2^52 the value is already integral (or special).

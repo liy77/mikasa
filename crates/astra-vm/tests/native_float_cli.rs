@@ -191,3 +191,113 @@ fn both_image_formats_and_no_implicit_precision_conversion() {
         assert!(!result.status.success(), "unexpected acceptance: {source}");
     }
 }
+
+// The x87 transcendental instructions are approximate, so compare to host
+// references with explicit absolute/relative tolerances rather than claiming
+// bit-for-bit libm equivalence. Include every trig quadrant and negative zero.
+const TRANSCENDENTALS: &str = r#"
+func angles(x:f64) { println(x.sin(),x.cos(),x.atan()) }
+func logs(x:f64) { println(x.log2(),x.ln(),x.log10()) }
+func powers(x:f64) { println(x.exp2(),x.exp()) }
+func angles32(x:f32) { println(x.sin(),x.cos(),x.atan()) }
+func main() {
+    angles(0.0)
+    angles(-0.0)
+    angles(0.7)
+    angles(1.7)
+    angles(3.2)
+    angles(4.9)
+    angles(6.2)
+    angles(-100.0)
+    angles(65536.0)
+    angles(-65536.0)
+    logs(0.001)
+    logs(1.0)
+    logs(2.0)
+    logs(100000.0)
+    powers(-20.0)
+    powers(-1.5)
+    powers(0.0)
+    powers(1.5)
+    powers(20.0)
+    angles32(0.7)
+    angles32(-3.2)
+    nan = 0.0 / 0.0
+    inf = 1.0 / 0.0
+    println(nan.sin().is_nan(), inf.cos().is_nan())
+    println((-1.0).ln().is_nan(), 0.0.log2(), inf.log10())
+    println(inf.exp2(), (-inf).exp(), (1024.0).exp2().is_infinite())
+    println((-1075.0).exp2(), (2049.0).exp().is_infinite(), (-2049.0).exp())
+    println(inf.atan(), (-inf).atan())
+    println((-0.0).sin(), (-0.0).atan(), (-0.0).cos())
+    z:f32 = 0.0
+    println(z.exp(), z.log2())
+}
+"#;
+
+#[test]
+fn native_transcendentals_match_reference_and_special_cases() {
+    let project = Project::new();
+    let result = project.run(TRANSCENDENTALS);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let output = String::from_utf8_lossy(&result.stdout);
+    let mut rows = output.lines();
+    let mut check = |values: &[f64], abs: f64, rel: f64| {
+        let line = rows.next().unwrap();
+        let actual: Vec<f64> = line
+            .split_whitespace()
+            .map(|n| n.parse().unwrap())
+            .collect();
+        assert_eq!(actual.len(), values.len(), "{line}");
+        for (&got, &want) in actual.iter().zip(values) {
+            assert!(
+                (got - want).abs() <= abs.max(want.abs() * rel),
+                "{got} != {want}"
+            );
+        }
+    };
+    for x in [
+        0.0f64, -0.0, 0.7, 1.7, 3.2, 4.9, 6.2, -100.0, 65536.0, -65536.0,
+    ] {
+        check(&[x.sin(), x.cos(), x.atan()], 2e-14, 2e-15);
+    }
+    for x in [0.001f64, 1.0, 2.0, 100000.0] {
+        check(&[x.log2(), x.ln(), x.log10()], 2e-15, 2e-15);
+    }
+    for x in [-20.0f64, -1.5, 0.0, 1.5, 20.0] {
+        check(&[x.exp2(), x.exp()], 0.0, 3e-15);
+    }
+    for x in [0.7f32, -3.2] {
+        check(
+            &[x.sin() as f64, x.cos() as f64, x.atan() as f64],
+            1e-7,
+            1e-7,
+        );
+    }
+    assert_eq!(rows.next(), Some("true true"));
+    assert_eq!(rows.next(), Some("true -inf inf"));
+    assert_eq!(rows.next(), Some("inf 0 true"));
+    assert_eq!(rows.next(), Some("0 true 0"));
+    let row = rows
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .map(|n| n.parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    assert!((row[0] - std::f64::consts::FRAC_PI_2).abs() <= 1e-15);
+    assert!((row[1] + std::f64::consts::FRAC_PI_2).abs() <= 1e-15);
+    assert_eq!(rows.next(), Some("-0 -0 1"));
+    assert_eq!(rows.next(), Some("1 -inf"));
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
+fn native_trig_rejects_values_outside_supported_phase_range() {
+    let project = Project::new();
+    for x in ["65537.0.cos()", "(-1e308).sin()"] {
+        let result = project.run(&format!("func main() {{ println({x}) }}"));
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr)
+            .contains("supports finite angles up to 65536 radians"));
+    }
+}

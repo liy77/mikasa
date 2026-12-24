@@ -76,6 +76,16 @@ conditional branches.
 Methods available without imports: `abs()`, `sqrt()`, `recip()`,
 `floor()`, `ceil()`, `round()`, `trunc()`, `is_finite()`, `is_infinite()`,
 `is_nan()`. Round uses ties away from zero.
+The native x87 math subset also supports `sin()`, `cos()`, `atan()`,
+`log2()`, `ln()`, `log10()`, `exp2()` and `exp()`. Their approximate
+results are computed in extended precision and rounded to the requested
+width (not guaranteed bit-identical to Rust/libm). Sin/cos arguments are
+radians; finite |x| > 65,536 traps with an explicit range diagnostic,
+rather than relying on inaccurate large-angle range reduction. Nonfinite
+trig arguments yield NaN. Logarithms of zero yield negative infinity and
+negative inputs produce NaN; exponential overflow/underflow yields positive
+infinity/zero.
+
 Float-to-int casts truncate and saturate (NaN maps to zero). Direct native
 output uses exact finite decimal rendering, not Rust's shortest-roundtrip
 format; it preserves negative zero and prints NaN and infinities explicitly.
@@ -92,7 +102,7 @@ func main() {
 Build the [native example](../../examples/native/float.mika) with `astra native`
 or `mikasa vm build --native`. No host formatter or math runtime is required.
 This is scalar support, not yet general float vectors, typed JSON float
-retrieval, arbitrary transcendental functions (sin/cos/log/powf), or generic
+retrieval, unbounded trigonometric reduction or additional functions such as powf, or generic
 floating-point contracts and invariants. The optional JIT and VM retain
 their existing f64-based float lane; f32 precision is specifically provided
 by the standalone AOT path.

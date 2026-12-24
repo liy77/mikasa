@@ -62,6 +62,17 @@ segue a semantica IEEE de comparacoes nao ordenadas, inclusive em if.
 Metodos sem import: `abs()`, `sqrt()`, `recip()`, `floor()`, `ceil()`,
 `round()`, `trunc()`, `is_finite()`, `is_infinite()` e `is_nan()`.
 Round arredonda empates para longe de zero.
+O subconjunto matematico nativo x87 tambem inclui `sin()`, `cos()`,
+`atan()`, `log2()`, `ln()`, `log10()`, `exp2()` e `exp()`.
+Os resultados aproximados sao calculados em precisao estendida e
+arredondados para o tipo solicitado, sem garantia de equivalencia bit
+a bit com Rust/libm. Sin/cos recebem radianos; argumentos finitos com
+|x| > 65.536 encerram com diagnostico explicito de limite, em vez de
+usar uma reducao de angulo imprecisa. Argumentos trigonometricos nao
+finitos produzem NaN. Logaritmos de zero produzem infinito negativo,
+entradas negativas produzem NaN; overflow/underflow exponencial
+produz infinito positivo/zero.
+
 A conversao float -> int trunca e satura; NaN vira zero. A saida nativa
 usa representacao decimal finita exata, nao o formato mais curto do Rust,
 e preserva -0, NaN e infinitos.
@@ -78,7 +89,7 @@ func main() {
 Compile o [exemplo nativo](../../examples/native/float.mika) com `astra native`
 ou `mikasa vm build --native`. Nao ha biblioteca matematica ou formatador
 do host. O suporte e escalar; ainda nao inclui vetores de floats, consultas
-JSON tipadas de float, transcendentes arbitrarias (sin/cos/log/powf) ou
+JSON tipadas de float, reducao trigonometrica sem limite, funcoes adicionais como powf ou
 contratos e invariantes genericos de ponto flutuante. O JIT opcional e a VM
 mantem seu lane existente baseado em f64; a precisao f32 e fornecida
 especificamente no AOT independente.

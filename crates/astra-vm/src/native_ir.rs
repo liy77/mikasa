@@ -378,5 +378,13 @@ pub(crate) fn is_float_method(name: &str) -> bool {
             | "is_nan"
             | "is_infinite"
             | "is_finite"
+            | "sin"
+            | "cos"
+            | "atan"
+            | "log2"
+            | "ln"
+            | "log10"
+            | "exp2"
+            | "exp"
     )
 }
