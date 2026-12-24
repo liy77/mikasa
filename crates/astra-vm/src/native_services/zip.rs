@@ -35,9 +35,9 @@ fn words<const N: usize>(bank: &[u8], off: i64) -> ZResult<[i64; N]> {
     let mut r = [0; N];
     for (v, s) in r
         .iter_mut()
-        .zip(bytes(bank, off, (N * 8) as i64)?.chunks_exact(8))
+        .zip(bytes(bank, off, (N * 8) as i64)?.as_chunks::<8>().0)
     {
-        *v = i64::from_le_bytes(s.try_into().unwrap())
+        *v = i64::from_le_bytes(*s)
     }
     Ok(r)
 }
@@ -343,10 +343,12 @@ fn create(bank: &[u8], descriptor: i64, capacity: usize) -> ZResult<Vec<u8>> {
     let mut central = Vec::new();
     let mut names = BTreeMap::new();
     let mut total = 0usize;
-    for fields in bank[table_range].chunks_exact(32) {
+    for fields in bank[table_range].as_chunks::<32>().0 {
         let mut fields = fields
-            .chunks_exact(8)
-            .map(|w| i64::from_le_bytes(w.try_into().unwrap()));
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|w| i64::from_le_bytes(*w));
         let filename = bytes(bank, fields.next().unwrap(), fields.next().unwrap())?;
         let raw = bytes(bank, fields.next().unwrap(), fields.next().unwrap())?;
         let (path, dir) = name(filename)?;
@@ -470,7 +472,7 @@ fn op(op: i64, args: [i64; 4], bank: &mut [u8]) -> ZResult<i64> {
             }
             Ok(entries.len() as i64)
         }
-        802 | 803 | 804 => {
+        802..=804 => {
             let entry = &entries[index(c, entries.len())?];
             let dst = if op == 802 {
                 span(bank, d, 48)?

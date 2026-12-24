@@ -70,8 +70,8 @@ fn range(bank: &[u8], off: i64, len: i64) -> Result<Range<usize>, String> {
 fn words<const N: usize>(bank: &[u8], off: i64) -> Result<([i64; N], Range<usize>), String> {
     let r = range(bank, off, (N * 8) as i64)?;
     let mut fields = [0; N];
-    for (word, bytes) in fields.iter_mut().zip(bank[r.clone()].chunks_exact(8)) {
-        *word = i64::from_le_bytes(bytes.try_into().expect("word length"));
+    for (word, bytes) in fields.iter_mut().zip(bank[r.clone()].as_chunks::<8>().0) {
+        *word = i64::from_le_bytes(*bytes);
     }
     Ok((fields, r))
 }

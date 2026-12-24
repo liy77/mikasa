@@ -604,6 +604,8 @@ impl WsState {
                     None => Transport::Plain(socket),
                 };
                 let mut path = String::new();
+                // Tungstenite fixes the callback error type to its HTTP response.
+                #[allow(clippy::result_large_err)]
                 let callback = |req: &Request, resp: Response| {
                     path = req
                         .uri()

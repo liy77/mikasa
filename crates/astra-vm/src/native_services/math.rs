@@ -30,12 +30,16 @@ impl Lane {
         let bytes = &bank[range(bank, offset, n, self.size())?];
         Ok(match self {
             Self::F64 => bytes
-                .chunks_exact(8)
-                .map(|b| f64::from_le_bytes(b.try_into().expect("8 bytes")))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| f64::from_le_bytes(*b))
                 .collect(),
             Self::F32 => bytes
-                .chunks_exact(4)
-                .map(|b| f64::from(f32::from_le_bytes(b.try_into().expect("4 bytes"))))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f64::from(f32::from_le_bytes(*b)))
                 .collect(),
         })
     }
@@ -44,12 +48,12 @@ impl Lane {
         let dest = &mut bank[r];
         match self {
             Self::F64 => {
-                for (b, v) in dest.chunks_exact_mut(8).zip(values) {
+                for (b, v) in dest.as_chunks_mut::<8>().0.iter_mut().zip(values) {
                     b.copy_from_slice(&v.to_le_bytes())
                 }
             }
             Self::F32 => {
-                for (b, v) in dest.chunks_exact_mut(4).zip(values) {
+                for (b, v) in dest.as_chunks_mut::<4>().0.iter_mut().zip(values) {
                     b.copy_from_slice(&(*v as f32).to_le_bytes())
                 }
             }
@@ -205,7 +209,7 @@ fn reduction(
     let ans = match code {
         0 => sum(a.iter().copied()),
         1 if n > 0 => mean(&a),
-        2 | 3 | 4 if n > 0 && (code != 3 || n > 1) => {
+        2..=4 if n > 0 && (code != 3 || n > 1) => {
             let scale = max_magnitude(&a);
             let denom = if code == 3 { n - 1 } else { n } as f64;
             let sd = if scale == 0.0 {
@@ -223,7 +227,7 @@ fn reduction(
         5 if n > 0 => a.iter().copied().fold(f64::INFINITY, f64::min),
         6 if n > 0 => a.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         7 => norm(a.iter().copied()),
-        8 | 9 | 10 | 11 => {
+        8..=11 => {
             let b = lane.load(bank, other, n)?;
             finite(&b)?;
             match code {
