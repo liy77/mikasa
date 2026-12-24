@@ -130,14 +130,13 @@ fn managed_network_classes_real_loopback_and_independent_handles() {
     let path = std::env::temp_dir().join(format!("astra-network-classes-{}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let _cleanup = Scratch(path.clone());
-    #[allow(unused_mut)]
-    let mut modes = vec![
-        vec!["run"],
-        vec!["run", "--owned"],
-        vec!["native-services", "--timeout-seconds", "25"],
+    let modes: &[&[&str]] = &[
+        &["run"],
+        &["run", "--owned"],
+        &["native-services", "--timeout-seconds", "25"],
+        #[cfg(feature = "jit")]
+        &["jit"],
     ];
-    #[cfg(feature = "jit")]
-    modes.push(vec!["jit"]);
     for (index, mode) in modes.iter().enumerate() {
         let dir = path.join(index.to_string());
         fs::create_dir(&dir).unwrap();
