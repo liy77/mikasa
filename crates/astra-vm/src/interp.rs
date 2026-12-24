@@ -1444,6 +1444,35 @@ impl Interpreter {
                 }
             }
             ExprKind::Call { callee, args, .. } => {
+                // Like Rust's dbg!: evaluate each operand exactly once, print
+                // it immediately, and return the original value (or tuple).
+                // Do this before generic argument collection so the debug
+                // output is interleaved with operand side-effects in order.
+                if matches!(&callee.kind, ExprKind::Ident(name) if name == "dbg") {
+                    let line = self.line_of(callee.span);
+                    if args.is_empty() {
+                        self.emit_err(&format!("[line {line}] dbg"), true);
+                        return Ok(Value::Unit);
+                    }
+                    let mut values = Vec::with_capacity(args.len());
+                    for arg in args {
+                        let value = self.eval_expr(arg, env)?;
+                        self.emit_err(
+                            &format!(
+                                "[line {line}] dbg {} = {}",
+                                value.type_name(),
+                                value.debug_view()
+                            ),
+                            true,
+                        );
+                        values.push(value);
+                    }
+                    return Ok(if values.len() == 1 {
+                        values.pop().expect("one operand")
+                    } else {
+                        Value::Tuple(values)
+                    });
+                }
                 // Evaluate these receivers before their operands, as the checked
                 // backends and generated Rust do, even when both call functions.
                 if let ExprKind::Member {
@@ -3644,6 +3673,21 @@ mod tests {
             .run_program(&prog)
             .expect("continues through breakpoints");
         assert_eq!(*hits.borrow(), 3);
+    }
+
+    #[test]
+    fn debug_returns_operand_or_ordered_tuple_and_captures_diagnostics() {
+        let buf = Rc::new(RefCell::new(String::new()));
+        let prog = parse_program("dbg(1, 2)");
+        assert!(prog.errors.is_empty(), "{:?}", prog.errors);
+        let value = Interpreter::with_output(Rc::clone(&buf))
+            .run_program(&prog)
+            .expect("runtime error");
+        assert_eq!(value, Value::Tuple(vec![Value::Int(1), Value::Int(2)]));
+        assert!(buf.borrow().contains("dbg int = 1"));
+        assert!(buf.borrow().contains("dbg int = 2"));
+        assert_eq!(eval("dbg(42)"), Value::Int(42));
+        assert_eq!(eval("dbg()"), Value::Unit);
     }
 
     #[test]

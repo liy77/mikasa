@@ -79,6 +79,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
         "print",
         "eprintln",
         "eprint",
+        "dbg",
         "panic",
         "unreachable",
         "Some",

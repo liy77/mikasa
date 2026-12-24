@@ -752,6 +752,9 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err("only static function calls are supported".into());
                 };
+                if name == "dbg" {
+                    return Err("dbg is supported by the Rust transpiler and Astra VM, not this compiled backend".into());
+                }
                 use crate::native_contract::{
                     NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST,
                     NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS,

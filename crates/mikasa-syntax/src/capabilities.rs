@@ -383,7 +383,10 @@ pub fn prepare_sources<'a>(
 }
 
 pub(crate) fn tracked_macro(name: &str) -> bool {
-    matches!(name, "print" | "println" | "eprint" | "eprintln" | "vec")
+    matches!(
+        name,
+        "print" | "println" | "eprint" | "eprintln" | "vec" | "dbg"
+    )
 }
 
 /// Shared parser marks lexical constructs it cannot faithfully model for a
@@ -462,7 +465,7 @@ pub(crate) fn opaque_function_tokens(tokens: &[Token]) -> Option<&'static str> {
 
 fn builtin(name: &str) -> Option<u8> {
     match name {
-        "print" | "println" | "eprint" | "eprintln" => Some(Io as u8),
+        "print" | "println" | "eprint" | "eprintln" | "dbg" => Some(Io as u8),
         "vec" | "Some" | "Ok" | "Err" => Some(0),
         _ => None,
     }

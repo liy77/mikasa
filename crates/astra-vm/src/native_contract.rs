@@ -367,6 +367,7 @@ fn prepare_backend_inner(
                 ));
             }
             if is_output(name)
+                || name == "dbg"
                 || StreamOp::named(name).is_some()
                 || name.starts_with(owned_heap::PREFIX)
                 || functions.contains_key(name)
@@ -1088,6 +1089,9 @@ impl<'a> Checker<'a> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err(error(at, "indirect calls are not supported in native mode"));
                 };
+                if name == "dbg" {
+                    return Err(error(at, "dbg is supported by the Rust transpiler and Astra VM, not this compiled backend"));
+                }
                 if self.native_text
                     && matches!(
                         name.as_str(),

@@ -149,7 +149,17 @@ impl Value {
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.fmt_value(f, 0, &mut Vec::new())
+        self.fmt_value(f, 0, &mut Vec::new(), false)
+    }
+}
+
+/// Cycle-safe diagnostic formatting. In particular, strings are visibly
+/// quoted/escaped and nested values never reveal an interpreter environment.
+pub struct DebugView<'a>(&'a Value);
+
+impl fmt::Display for DebugView<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt_value(f, 0, &mut Vec::new(), true)
     }
 }
 
@@ -160,6 +170,10 @@ enum CompositeId {
 }
 
 impl Value {
+    pub fn debug_view(&self) -> DebugView<'_> {
+        DebugView(self)
+    }
+
     // Dynamic containers may contain themselves. The identities below are
     // only compared, never dereferenced. Track the current branch, not a set
     // of all visits: printing the same shared value twice is not a cycle.
@@ -168,6 +182,7 @@ impl Value {
         f: &mut fmt::Formatter<'_>,
         depth: usize,
         path: &mut Vec<CompositeId>,
+        debug: bool,
     ) -> fmt::Result {
         const MAX_DISPLAY_DEPTH: usize = 96;
         if depth >= MAX_DISPLAY_DEPTH {
@@ -175,8 +190,10 @@ impl Value {
         }
         match self {
             Value::Int(n) => write!(f, "{n}"),
+            Value::Float(x) if debug => write!(f, "{x:?}"),
             Value::Float(x) => write!(f, "{x}"),
             Value::Bool(b) => write!(f, "{b}"),
+            Value::Str(s) if debug => write!(f, "{s:?}"),
             Value::Str(s) => write!(f, "{s}"),
             Value::JsonDocument(doc) => write!(f, "{doc}"),
             Value::Pqc(pqc) => write!(f, "{pqc}"),
@@ -190,11 +207,11 @@ impl Value {
                     return f.write_str("<borrowed>");
                 };
                 path.push(id);
-                let result = Self::fmt_sequence(f, "[", "]", &items, depth, path);
+                let result = Self::fmt_sequence(f, "[", "]", &items, depth, path, debug);
                 path.pop();
                 result
             }
-            Value::Tuple(items) => Self::fmt_sequence(f, "(", ")", items, depth, path),
+            Value::Tuple(items) => Self::fmt_sequence(f, "(", ")", items, depth, path, debug),
             Value::Struct { name, fields } => {
                 let id = CompositeId::Struct(Rc::as_ptr(fields));
                 if path.contains(&id) {
@@ -206,12 +223,16 @@ impl Value {
                 path.push(id);
                 let result = (|| {
                     write!(f, "{name} {{ ")?;
-                    for (i, (key, value)) in fields.iter().enumerate() {
+                    let mut entries: Vec<_> = fields.iter().collect();
+                    if debug {
+                        entries.sort_by_key(|(key, _)| *key);
+                    }
+                    for (i, (key, value)) in entries.into_iter().enumerate() {
                         if i != 0 {
                             f.write_str(", ")?;
                         }
                         write!(f, "{key}: ")?;
-                        value.fmt_value(f, depth + 1, path)?;
+                        value.fmt_value(f, depth + 1, path, debug)?;
                     }
                     f.write_str(" }")
                 })();
@@ -225,7 +246,7 @@ impl Value {
                     write!(f, "{variant}")
                 } else {
                     f.write_str(variant)?;
-                    Self::fmt_sequence(f, "(", ")", payload, depth, path)
+                    Self::fmt_sequence(f, "(", ")", payload, depth, path, debug)
                 }
             }
             Value::Closure(_) => write!(f, "<closure>"),
@@ -239,13 +260,14 @@ impl Value {
         values: &[Value],
         depth: usize,
         path: &mut Vec<CompositeId>,
+        debug: bool,
     ) -> fmt::Result {
         f.write_str(open)?;
         for (i, value) in values.iter().enumerate() {
             if i != 0 {
                 f.write_str(", ")?;
             }
-            value.fmt_value(f, depth + 1, path)?;
+            value.fmt_value(f, depth + 1, path, debug)?;
         }
         f.write_str(close)
     }
@@ -276,6 +298,15 @@ mod tests {
         assert_eq!(Value::none().to_string(), "None");
         assert_eq!(Value::some(Value::Int(7)).to_string(), "Some(7)");
         assert_eq!(Value::ok(Value::Int(1)).to_string(), "Ok(1)");
+    }
+
+    #[test]
+    fn debug_view_quotes_strings_and_terminates_on_cycles() {
+        let items = Rc::new(RefCell::new(vec![Value::Str("line\n".into())]));
+        let v = Value::Vec(Rc::clone(&items));
+        items.borrow_mut().push(v.clone());
+        assert_eq!(v.debug_view().to_string(), r#"["line\n", <cycle>]"#);
+        items.borrow_mut().truncate(1);
     }
 
     #[test]

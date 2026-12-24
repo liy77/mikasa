@@ -1784,6 +1784,20 @@ impl Parser {
             self.result.mark_json_usage();
         }
 
+        // dbg is a value-producing diagnostic macro, not a formatting
+        // macro: forward its operands directly, without injecting a format
+        // string. Preserve qualified/method calls named dbg.
+        if token_value == "dbg"
+            && !self
+                .previous_significant()
+                .is_some_and(|t| matches!(t.value.as_str(), "." | "::" | "?."))
+        {
+            if self.peek_kind() == Some(TokenKind::ParenthesesStart) {
+                self.append("dbg!", AppendMode::Append);
+                return Consumed::consume(1);
+            }
+        }
+
         for (mikasa, rust) in RUST_MACROS.iter() {
             if token_value == *mikasa {
                 // Check if next token is already !, if so, don't add another one
@@ -2288,7 +2302,7 @@ impl Parser {
                         // (`"Hi {}", name`) instead of a nested
                         // `format!(...)`.
                         if prev.kind == TokenKind::Operator && prev.value == "!" {
-                            return true;
+                            return i < 2 || self.tokens[i - 2].value != "dbg";
                         }
                         return RUST_MACROS.iter().any(|(mikasa, _)| *mikasa == prev.value);
                     }

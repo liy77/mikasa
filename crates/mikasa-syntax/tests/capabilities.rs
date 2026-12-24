@@ -191,3 +191,14 @@ fn reserved_names_with_ascii_or_unicode_prefixes_are_never_fuzzy_matched() {
         Cow::Borrowed(_)
     ));
 }
+
+#[test]
+fn debug_output_requires_io_in_both_spellings() {
+    for call in ["dbg(1)", "dbg!(1)", "dbg()"] {
+        check_source(&format!("#[needs(io)] func main() {{ {call} }}")).unwrap();
+        reject(
+            &format!("#[needs()] func main() {{ {call} }}"),
+            "capability io",
+        );
+    }
+}
