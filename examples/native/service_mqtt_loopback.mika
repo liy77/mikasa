@@ -1,0 +1,49 @@
+// Local integration fixture: start a trusted test MQTT broker on 127.0.0.1:18883.
+// No production broker or credentials are used.
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from native_buffer
+import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from native_mqtt
+
+func main() {
+    host_len = buffer_write_text(0,"127.0.0.1")
+    id_len = buffer_write_text(64,"mikasa-native-parity")
+    topic_len = buffer_write_text(128,"mikasa/test/parity")
+    buffer_write_i64(256,0)
+    buffer_write_i64(264,host_len)
+    buffer_write_i64(272,18883)
+    buffer_write_i64(280,64)
+    buffer_write_i64(288,id_len)
+    buffer_write_i64(296,0)
+    buffer_write_i64(304,0)
+    buffer_write_i64(312,0)
+    buffer_write_i64(320,0)
+    buffer_write_i64(328,0)
+    buffer_write_i64(336,5000)
+    buffer_write_i64(344,10)
+    buffer_write_i64(352,0)
+    buffer_write_i64(360,0)
+    handle = mqtt_connect(256)
+    println(handle > 0)
+    if handle > 0 {
+        println(mqtt_subscribe(handle,128,topic_len,1) == 1)
+        buffer_set(512,0)
+        buffer_set(513,255)
+        buffer_set(514,65)
+        buffer_write_i64(384,128)
+        buffer_write_i64(392,topic_len)
+        buffer_write_i64(400,512)
+        buffer_write_i64(408,3)
+        buffer_write_i64(416,1)
+        buffer_write_i64(424,0)
+        println(mqtt_publish(handle,384) == 1)
+        size = mqtt_poll(handle,1024,256,5000)
+        println(size == 32 + topic_len + 3)
+        println(buffer_read_i64(1032))
+        println(buffer_get(1056 + topic_len))
+        println(buffer_get(1057 + topic_len))
+        println(buffer_get(1058 + topic_len))
+        println(mqtt_ping(handle) == 1)
+        println(mqtt_unsubscribe(handle,128,topic_len) == 1)
+        println(mqtt_disconnect(handle) == 1)
+        println(mqtt_close(handle) == 1)
+    }
+}

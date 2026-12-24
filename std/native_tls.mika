@@ -1,0 +1,81 @@
+// Shared native runtime service API. See docs/native-services.md.
+func int tls_client_config(bundled_roots: int) {
+    return native_service(600,bundled_roots,0,0,0)
+}
+
+func int tls_add_root(config: int, offset: int, length: int) {
+    return native_service(601,config,offset,length,0)
+}
+
+func int tls_server_config(certificate: int, certificate_len: int, key: int, key_len: int) {
+    return native_service(602,certificate,certificate_len,key,key_len)
+}
+
+func int tls_set_alpn(config: int, offset: int, length: int) {
+    return native_service(603,config,offset,length,0)
+}
+
+func int tls_connect(config: int, address: int, length: int, descriptor: int) {
+    return native_service(604,config,address,length,descriptor)
+}
+
+func int tls_listen(config: int, address: int, length: int) {
+    return native_service(605,config,address,length,0)
+}
+
+func int tls_accept(listener: int, timeout_ms: int) {
+    return native_service(606,listener,timeout_ms,0,0)
+}
+
+func int tls_read(handle: int, offset: int, capacity: int) {
+    return native_service(607,handle,offset,capacity,0)
+}
+
+func int tls_write(handle: int, offset: int, length: int) {
+    return native_service(608,handle,offset,length,0)
+}
+
+func int tls_shutdown(handle: int) {
+    return native_service(609,handle,0,0,0)
+}
+
+func int tls_close(handle: int) {
+    return native_service(610,handle,0,0,0)
+}
+
+func int tls_local_addr(handle: int, offset: int, capacity: int) {
+    return native_service(611,handle,offset,capacity,0)
+}
+
+func int tls_peer_addr(handle: int, offset: int, capacity: int) {
+    return native_service(612,handle,offset,capacity,0)
+}
+
+func int tls_read_timeout(handle: int, timeout_ms: int) {
+    return native_service(613,handle,timeout_ms,0,0)
+}
+
+func int tls_write_timeout(handle: int, timeout_ms: int) {
+    return native_service(614,handle,timeout_ms,0,0)
+}
+
+func int tls_alpn(handle: int, offset: int, capacity: int) {
+    return native_service(615,handle,offset,capacity,0)
+}
+
+func int tls_version(handle: int) {
+    return native_service(616,handle,0,0,0)
+}
+
+func int tls_cipher(handle: int) {
+    return native_service(617,handle,0,0,0)
+}
+
+func int tls_flush(handle: int) {
+    return native_service(618,handle,0,0,0)
+}
+
+func int tls_server_chain_config(chain: int, chain_len: int, key: int, key_len: int) {
+    return native_service(619,chain,chain_len,key,key_len)
+}
+

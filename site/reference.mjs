@@ -14,6 +14,7 @@ export const guides=[
   {key:'concurrency', file:'concurrency.md', en:'Native threads and sync', pt:'Threads nativas e sync', after:'stdlib-reference'},
   {key:'native-time', file:'native-time.md', en:'Native time', pt:'Tempo nativo', after:'stdlib-reference'},
   {key:'native-collections', file:'native-collections.md', en:'Native generic collections', pt:'Coleções genéricas nativas', after:'stdlib-reference'},
+  {key:'native-services', file:'native-services.md', en:'Shared native services', pt:'Serviços nativos compartilhados', after:'stdlib-reference'},
   {key:'native-streams', file:'astra-native-streams.md', en:'Native I/O and sockets', pt:'I/O nativo e sockets', after:'stdlib-reference'},
   {key:'derives', file:'derives.md', en:'Derives', pt:'Derives', after:'stdlib-reference'},
   {key:'debugging-library', file:'debugging-library.md', en:'Debug diagnostics', pt:'Diagnósticos de debug', after:'stdlib-reference'},
