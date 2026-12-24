@@ -35,7 +35,8 @@ test('stages a project-subpath website without old generated files', async t => 
   await assert.rejects(readFile(join(out, 'out', 'legacy.html')), { code: 'ENOENT' });
   const second = run(dir, '--out', out);
   assert.notEqual(second.status, 0);
-  assert.equal(await readFile(join(out, 'index.html'), 'utf8'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
+  assert.match(await readFile(join(out, 'index.html'), 'utf8'), /<link href="assets\/site\.css\?v=[0-9a-f]{10}"><a href="docs\/#start">Docs<\/a>/);
+  assert.equal(await readFile(join(dir,'index.html'),'utf8'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
 });
 
 test('fails on links outside the Pages project and on missing fragments', async t => {
@@ -136,4 +137,38 @@ test('ships MocidaUI and its runtime for the landing page and nested guides', as
     assert.ok((await readFile(join(assets, 'mocida', name))).length, name);
   }
   assert.ok(WebAssembly.validate(await readFile(join(assets, 'mocida', 'mui_web.wasm'))));
+});
+
+
+test('invalidates the complete asset graph when only the animated mesh changes', async t => {
+  const dir = await fixture(t);
+  const assets=join(dir,'assets');
+  await cp(new URL('./assets/', import.meta.url),assets,{recursive:true});
+  await writeFile(join(dir,'index.html'),'<head></head><img src="./assets/mikasa-bird.png"><img src="./assets/dove.webp"><link href="./assets/mikasa.css" rel="stylesheet">');
+  await writeFile(join(dir,'docs','index.html'),'<head></head><main></main>');
+  const first=join(dir,'first');
+  const second=join(dir,'second');
+  assert.equal(run(dir,'--out',first).status,0);
+  await writeFile(join(assets,'flight.bin'),Buffer.from('changed mesh only'));
+  assert.equal(run(dir,'--out',second).status,0);
+  const stamps=[];
+  for (const out of [first,second]) {
+    const page=await readFile(join(out,'index.html'),'utf8');
+    const version=page.match(/interface\.js\?v=([0-9a-f]{10})/)?.[1];
+    assert.ok(version);
+    stamps.push(version);
+    for (const path of ['dove.webp','mikasa.css']) assert.ok(page.includes(path+'?v='+version));
+    for (const [file,refs] of [
+      ['interface.js',['dove.js','mocida/host.js','mikasa.mui','flight.webp']],
+      ['dove.js',['flight.bin']],
+      ['mocida/host.js',['mui-web.js','gpu.js','graphics.js']],
+      ['mocida/mui-web.js',['mui_web.wasm']],
+      ['mocida/graphics.js',['painter.js']],
+      ['mikasa.css',['rust-logo.svg','mikasa-bird-mask.svg']]
+    ]) {
+      const source=await readFile(join(out,'assets',file),'utf8');
+      for (const ref of refs) assert.ok(source.includes(ref+'?v='+version),file+': '+ref);
+    }
+  }
+  assert.notEqual(...stamps);
 });

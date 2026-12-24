@@ -153,6 +153,54 @@ ${art}
   }));
 }
 
+// Use one deterministic release stamp for the entire asset dependency graph.
+// Hashing only interface.js misses changes to its imports, meshes, textures
+// and fallback atlas. Stable paths still support old links but newly loaded
+// pages always fetch a consistent set of resources.
+async function stampAssetGraph(stage) {
+  const assets = join(stage, 'assets');
+  const files = (await list(assets)).sort();
+  const paths = new Set(files.map(file => relative(stage, file).split(sep).join('/')));
+  const hash = createHash('sha256');
+  for (const file of files) {
+    const name = relative(stage, file).split(sep).join('/');
+    const bytes = await readFile(file);
+    hash.update(name).update('\0').update(String(bytes.length)).update('\0').update(bytes);
+  }
+  const version = hash.digest('hex').slice(0, 10);
+  const stamp = (raw, sourceFile) => {
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(raw)) return raw;
+    const sourcePath = relative(stage, sourceFile).split(sep).join('/');
+    const url = new URL(raw, new URL(sourcePath, project));
+    const target = url.pathname.startsWith('/mikasa/') ? decodeURIComponent(url.pathname.slice(8)) : '';
+    if (!paths.has(target) || /mikasa-bird-web-[a-f0-9]{10}\.svg$/.test(target)) return raw;
+    const [pathAndQuery, fragment] = raw.split('#', 2);
+    const [assetPath, query] = pathAndQuery.split('?', 2);
+    const params = new URLSearchParams(query);
+    params.set('v', version);
+    return assetPath+'?'+params+(fragment===undefined?'':'#'+fragment);
+  };
+  for (const file of files) {
+    if (!['.js','.css'].includes(extname(file))) continue;
+    const source = await readFile(file,'utf8');
+    const result = extname(file)==='.js'
+      ? source.replace(/(\b(?:from|import)\s*)(['"])(\.{1,2}\/[^'"]+)\2/g,
+          (_,lead,q,path)=>lead+q+stamp(path,file)+q)
+        .replace(/(\bnew URL\(\s*)(['"])([^'"]+)\2(\s*,\s*import\.meta\.url\s*\))/g,
+          (_,lead,q,path,tail)=>lead+q+stamp(path,file)+q+tail)
+      : source.replace(/(\burl\(\s*)(['"]?)([^'"()\s]+)\2(\s*\))/g,
+          (_,lead,q,path,tail)=>lead+q+stamp(path,file)+q+tail);
+    if (result!==source) await writeFile(file,result);
+  }
+  const pages = (await list(stage)).filter(file=>extname(file)==='.html');
+  for (const file of pages) {
+    const source=await readFile(file,'utf8');
+    const result=source.replace(/(\s(?:src|href)=)(['"])([^'"]+)\2/gi,
+      (_,lead,q,path)=>lead+q+stamp(path,file)+q);
+    if (result!==source) await writeFile(file,result);
+  }
+}
+
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
 function compilePages(dir, ...args) {
   execFileSync(python, [join(source, 'document', 'pages.py'), dir, ...args], { stdio: 'inherit' });
@@ -173,6 +221,7 @@ try {
   await highlightDocs(stage);
   await renderWebBrand(stage);
   if (hasViews) compilePages(stage);
+  await stampAssetGraph(stage);
   await writeFile(join(stage, '.nojekyll'), '');
   const { pages, checked, paths } = await htmlLinks(stage);
   const urls = paths.filter(path => path !== "404.html").map(path =>
