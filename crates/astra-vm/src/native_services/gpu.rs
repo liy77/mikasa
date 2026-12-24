@@ -63,6 +63,21 @@ impl Drop for GpuState {
     }
 }
 
+// WSL's Mesa dzn Vulkan translation is not a conformant native Vulkan
+// implementation. A Windows-hosted --wsl guest still uses the real DX12 broker.
+// Refuse the Linux-hosted WSL lane before entering a driver which may crash on teardown.
+fn linux_wsl() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .map(|release| release.to_ascii_lowercase().contains("microsoft"))
+            .unwrap_or_else(|_| std::env::var_os("WSL_INTEROP").is_some());
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
 fn backend_choice(code: i64) -> Option<wgpu::Backends> {
     use wgpu::Backends as B;
     match code {
@@ -272,6 +287,9 @@ impl GpuState {
     fn refresh(&mut self, choice: i64) -> i64 {
         if !self.devices.is_empty() || !self.buffers.is_empty() {
             return LIMIT;
+        }
+        if linux_wsl() {
+            return UNSUPPORTED;
         }
         let Some(backends) = backend_choice(choice) else {
             return UNSUPPORTED;
