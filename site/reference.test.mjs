@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {markdown, appendGuideNav, guides} from './reference.mjs';
+import {markdown, appendGuideNav, guides, refreshClassGuide} from './reference.mjs';
 import {allLibraries, nativeLibraryGuides, moduleSections, catalogMarkdown, rawServiceGuides, rawServiceSymbols, documentsSymbol} from './library-guides.mjs';
 import {readFileSync} from 'node:fs';
 test('examples are escaped, labels are escaped and counterpart links stay on Pages',()=>{
@@ -12,6 +12,19 @@ test('examples are escaped, labels are escaped and counterpart links stay on Pag
  assert.match(html,/<li><a href="#mikasa-fix"><code>mikasa fix<\/code>/);
  assert.throws(()=>markdown('[x](javascript:alert)','en'));
  assert.throws(()=>markdown('```sh\nunclosed','en'));
+});
+
+test('both class guides publish the current inheritance contract and preserve examples',()=>{
+ for(const locale of ['en','pt-br']) {
+   const route=locale==='en'?'classes/':'pt-br/classes/';
+   const html=readFileSync(new URL('./docs/'+route+'index.html',import.meta.url),'utf8');
+   const md=readFileSync(new URL('../docs/'+locale+'/classes.md',import.meta.url),'utf8');
+   const updated=refreshClassGuide(html,md,locale);
+   for(const word of ['extends','implements','override','virtual','final','abstract','super']) assert.ok(updated.includes(word),locale+' '+word);
+   assert.ok(updated.includes('class="compare"'));
+   assert.ok(!updated.includes('does not introduce inheritance'));
+   assert.ok(!updated.includes('Isso não adiciona herança'));
+ }
 });
 
 test('new native library guides are discoverable in both localized menus',()=>{

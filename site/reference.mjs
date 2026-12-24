@@ -103,6 +103,19 @@ export function markdown(text,locale){
   return out.join('\n');
 }
 
+// The authored class page retains its side-by-side example. Render the
+// introduction and inheritance contract from the canonical guide, not a
+// second, potentially stale description of backend support.
+export function refreshClassGuide(html, md, locale) {
+  const parts=md.replaceAll('\r','').split(/^## /m);
+  if(parts.length<3) throw Error('Missing inheritance section: '+locale);
+  const intro=parts[0].trim().split(/\n\n+/).at(-1);
+  const inheritance=markdown(intro+'\n\n## '+parts[1],locale);
+  const pattern=/(<h1>[^<]+<\/h1>\s*)<p>[\s\S]*?<\/p>(?=\s*<h2 id="members">)/;
+  if(!pattern.test(html)) throw Error('Missing class guide introduction: '+locale);
+  return html.replace(pattern,(_,head)=>head+inheritance);
+}
+
 function articleFor(md, locale, key, label){
   const home=locale==='en'?'../../':'../../../';
   const docs=locale==='en'?'../':'../';
@@ -156,6 +169,10 @@ export async function renderReferences(source,stage){
     const prefix=locale==='en'?'':'pt-br/';
     const docs=join(stage,'docs',prefix);
     await extendStagedNav(docs,locale);
+    const classesFile=join(docs,'classes','index.html');
+    const classesPage=await readFile(classesFile,'utf8');
+    const classesMd=await readFile(join(source,'..','docs',locale,'classes.md'),'utf8');
+    await writeFile(classesFile,refreshClassGuide(classesPage,classesMd,locale));
     const template=await readFile(join(docs,'agents/index.html'),'utf8');
     const reference=await readFile(join(source,'..','docs',locale,'stdlib-reference.md'),'utf8');
     const sections=moduleSections(reference);
