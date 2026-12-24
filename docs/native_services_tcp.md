@@ -4,13 +4,13 @@
 
 [Native services](native-services.md) · [TCP/UDP ABI](native_services_net.md) · [UDP](native_services_udp.md)
 
-The **TCP** library uses real operating-system sockets on Windows and Linux, through Astra's shared service. Use `import { ... } from tcp` (alias of `native_net`). The functions live in `std/native_net.mika`. Every parameter and result is `int` (64 bits). No Rust transpilation fallback or socket simulation is involved.
+The **TCP** library uses real operating-system sockets on Windows and Linux, through Astra's shared service. Use `import { ... } from @tcp` (alias of `@net`). The functions live in `std/native_net.mika`. Every parameter and result is `int` (64 bits). No Rust transpilation fallback or socket simulation is involved.
 
 Works in the interpreter, ownership-checked VM, optional JIT, and x86-64 service-backed AOT. AOT executes PE/ELF machine code while the broker owns OS resources. It is not the freestanding executable mode. Run trusted programs only: networking is an unrestricted capability, not a guarded-mode grant.
 
 ## Binary bank and addresses
 
-Use `native_buffer`: 1,048,576-byte bank, offsets and lengths in bytes, UTF-8 text without NUL. Addresses include `127.0.0.1:9000`, `[::1]:9000`, or `localhost:9000`; the OS resolves DNS. Binding to port 0 lets the OS choose a port. Positive handles are opaque, library/ execution-local, never reused (1,024 open socket limit). Check negative results before using lengths/handles. Invalid bank ranges trap instead of returning an ordinary I/O error.
+Use `@buffer`: 1,048,576-byte bank, offsets and lengths in bytes, UTF-8 text without NUL. Addresses include `127.0.0.1:9000`, `[::1]:9000`, or `localhost:9000`; the OS resolves DNS. Binding to port 0 lets the OS choose a port. Positive handles are opaque, library/ execution-local, never reused (1,024 open socket limit). Check negative results before using lengths/handles. Invalid bank ranges trap instead of returning an ordinary I/O error.
 
 ## Library-specific API
 
@@ -59,8 +59,8 @@ Timeouts: 0 infinite, or 1..86,400,000 ms. TCP connect shares the budget across 
 Save as `tcp_example.mika`. The example uses two loopback sockets and an OS-assigned port; it does not contact external services. Both checks print `true` on success.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get } from native_buffer
-import { tcp_listen, local_addr, tcp_connect, tcp_accept, read_timeout, write_timeout, socket_clone, socket_close, tcp_write_all, tcp_read_exact, tcp_shutdown, tcp_read } from tcp
+import { buffer_write_text, buffer_set, buffer_get } from @buffer
+import { tcp_listen, local_addr, tcp_connect, tcp_accept, read_timeout, write_timeout, socket_clone, socket_close, tcp_write_all, tcp_read_exact, tcp_shutdown, tcp_read } from @tcp
 
 func main() {
     size = buffer_write_text(0,"127.0.0.1:0")

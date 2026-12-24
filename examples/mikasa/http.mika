@@ -1,5 +1,5 @@
 // `http` — HTTP/HTTPS client. Requests return a rich Response.
-import { get, post_json, download } from http
+import { get, post_json, download } from @http_legacy
 
 r = get("https://example.com")
 println!("status = ${r.status}")

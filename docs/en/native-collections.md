@@ -9,8 +9,8 @@ Type arguments are explicitly specialized. The native collection lane types
 are **int and bool**. The four key/value combinations of those lanes work.
 
 ```mika
-import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_get } from generic_collections
-import { VecDeque, deque_new, deque_push_front, deque_front } from generic_collections
+import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_get } from @generic_collections
+import { VecDeque, deque_new, deque_push_front, deque_front } from @generic_collections
 
 func main() {
     mut counts: HashMap<int,bool> = hashmap_int_new::<bool>(false)

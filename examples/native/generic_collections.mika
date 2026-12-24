@@ -1,11 +1,11 @@
-import { HashMap, HashSet, VecDeque, ScalarIterator, hashmap_int_new, hashmap_int_insert } from generic_collections
-import { hashmap_int_len, hashmap_int_contains, hashmap_int_get, hashmap_int_remove, hashmap_bool_new, hashmap_bool_insert } from generic_collections
-import { hashmap_bool_len, hashmap_bool_contains, hashmap_bool_get, hashmap_bool_remove, hashset_int_new, hashset_int_insert } from generic_collections
-import { hashset_int_len, hashset_int_contains, hashset_int_remove, hashset_bool_new, hashset_bool_insert, hashset_bool_len } from generic_collections
-import { hashset_bool_contains, hashset_bool_remove, deque_new, deque_push_back, deque_push_front, deque_pop_back } from generic_collections
-import { deque_pop_front, deque_len, deque_get, deque_front, deque_back, iterator_new } from generic_collections
-import { iterator_has_next, iterator_remaining, iterator_current, iterator_advance, iterator_count_equal, iterator_position } from generic_collections
-import { iterator_collect_equal } from generic_collections
+import { HashMap, HashSet, VecDeque, ScalarIterator, hashmap_int_new, hashmap_int_insert } from @generic_collections
+import { hashmap_int_len, hashmap_int_contains, hashmap_int_get, hashmap_int_remove, hashmap_bool_new, hashmap_bool_insert } from @generic_collections
+import { hashmap_bool_len, hashmap_bool_contains, hashmap_bool_get, hashmap_bool_remove, hashset_int_new, hashset_int_insert } from @generic_collections
+import { hashset_int_len, hashset_int_contains, hashset_int_remove, hashset_bool_new, hashset_bool_insert, hashset_bool_len } from @generic_collections
+import { hashset_bool_contains, hashset_bool_remove, deque_new, deque_push_back, deque_push_front, deque_pop_back } from @generic_collections
+import { deque_pop_front, deque_len, deque_get, deque_front, deque_back, iterator_new } from @generic_collections
+import { iterator_has_next, iterator_remaining, iterator_current, iterator_advance, iterator_count_equal, iterator_position } from @generic_collections
+import { iterator_collect_equal } from @generic_collections
 
 func main() {
     mut map: HashMap<int,int> = hashmap_int_new::<int>(0)

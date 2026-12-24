@@ -2,10 +2,12 @@
 
 Choose the module first, then check its backend. Each signature links to its declaration; Rust bridge signatures are labeled Rust and are not Mikasa syntax.
 
+Reserved Mikasa library imports use `@`: `@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http`, `@buffer`, `@data`, `@system`, `@tls`, `@net` and the other named modules (for example `@time`, `@sync`, `@atomic`). Previous import spellings remain accepted; `@http_legacy` and `@net_legacy` select the old `http` and `net` APIs. `@std` is the Mikasa library (`mika`/`cstd`), not Rust `std`. `dbg` and derives are language features and need no import; file modules still use explicit paths.
+
 ## Import and run
 
 ```mika
-import { portable_scalar_count } from portable_data
+import { portable_scalar_count } from @portable_data
 
 func main() {
     match portable_scalar_count("café") {
@@ -190,7 +192,7 @@ Explicit `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Def
 
 ## mika
 
-Console, environment, time, string conversions and processes. Use mika in new imports; cstd is its deprecated alias. The ordinary VM mixes interpreted definitions with host operations.
+Console, environment, time, string conversions and processes. Use @std in new imports; mika and its deprecated alias cstd continue to work. The ordinary VM mixes interpreted definitions with host operations.
 
 [Guide and limitations](https://github.com/liy77/mikasa/blob/main/docs/en/astra-safety.md)
 

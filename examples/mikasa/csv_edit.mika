@@ -1,4 +1,4 @@
-import { parse, stringify } from csv_text
+import { parse, stringify } from @csv_text
 
 func main() {
     mut rows = parse("id,note\r\n1,\"café, \"\"example\"\"\"\n\n").unwrap()

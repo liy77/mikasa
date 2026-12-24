@@ -9,7 +9,7 @@ próprio. Não é SQLite, não implementa SQL e não é um servidor. O backend
 nativo freestanding e o JIT de Mikasa ainda não oferecem essa API de disco.
 
 ```mika
-import { get, put, put_many, compare_exchange, delete } from kv
+import { get, put, put_many, compare_exchange, delete } from @kv
 
 func main() {
     put("app.kv", "theme", "dark").unwrap()

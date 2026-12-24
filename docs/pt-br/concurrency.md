@@ -16,8 +16,8 @@ ordenação permitida pela operação; combinações inválidas podem causar pan
 A adição/subtração atômica tem comportamento de wrap como no Rust.
 
 ```mikasa
-import { AtomicInt, Ordering } from atomic
-import { Arc, spawn_with } from sync
+import { AtomicInt, Ordering } from @atomic
+import { Arc, spawn_with } from @sync
 
 func int increment(counter: Arc<AtomicInt>) {
     for i in 0..1000 {
@@ -66,7 +66,7 @@ A ordenação é SeqCst: instruções XCHG, LOCK XADD, LOCK CMPXCHG ou MFENCE,
 e leitura alinhada com barreira.
 
 ```mikasa
-import { atomic_load, atomic_store, atomic_fetch_add } from atomic
+import { atomic_load, atomic_store, atomic_fetch_add } from @atomic
 
 func int add() {
     return atomic_fetch_add(0, 3)

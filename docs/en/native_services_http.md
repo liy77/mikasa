@@ -1,10 +1,10 @@
-# native_http — HTTP and HTTPS client
+# @http — HTTP and HTTPS client
 
 [Português (Brasil)](../pt-br/native_services_http.md)
 
-`native_http` is a real synchronous HTTP(S) client built on reqwest, an internal Tokio runtime and rustls with ring. It provides request methods, duplicate headers, binary bodies, response status, bounded same-origin redirects and verified HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
+`@http` is a real synchronous HTTP(S) client built on reqwest, an internal Tokio runtime and rustls with ring. It provides request methods, duplicate headers, binary bodies, response status, bounded same-origin redirects and verified HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
 
-Import named functions from `native_http` and helpers from `native_buffer`. The checked 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts. Text is UTF-8 without NUL; header values and bodies may contain binary bytes. Handles are positive opaque integers, not OS descriptors. Check negative results, close requests and responses separately; IDs are never reused. At most 32 HTTP handles can be open per execution, separate from TLS handles.
+Import named functions from `@http` and helpers from `@buffer`. The checked 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts. Text is UTF-8 without NUL; header values and bodies may contain binary bytes. Handles are positive opaque integers, not OS descriptors. Check negative results, close requests and responses separately; IDs are never reused. At most 32 HTTP handles can be open per execution, separate from TLS handles.
 
 ## Execution
 
@@ -62,8 +62,8 @@ The method must be a valid HTTP token, 1–32 bytes. URLs must be HTTP(S), with 
 Start a local HTTP server at `127.0.0.1:8080` that returns a text response to `/`. The example sets Accept via a value descriptor, sets a 5-second timeout, prints the HTTP status and full body size, and reads bytes in chunks. It closes both resources. For a 200 response with body `hello` (without newline), it prints 200, 5, then byte values 104, 101, 108, 108, 111.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from native_buffer
-import { http_request, http_append_header, http_set_timeout, http_send, http_status, http_body_len, http_body_read, http_close } from native_http
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { http_request, http_append_header, http_set_timeout, http_send, http_status, http_body_len, http_body_read, http_close } from @http
 
 func main() {
     method_len = buffer_write_text(0,"GET")

@@ -1,9 +1,9 @@
 // Run from the checkout root: astra run examples/mikasa/astra-utilities.mika
-import { grep_select } from grep
-import { awk } from awk
-import { jq_raw } from jq
-import { fd } from fd
-import { du } from du
+import { grep_select } from @grep
+import { awk } from @awk
+import { jq_raw } from @jq
+import { fd } from @fd
+import { du } from @du
 
 func main() {
     mut log = "INFO normal\nERROR offline\nerror timeout"

@@ -61,7 +61,7 @@ Prefira as APIs de JSON e CSV que retornam Result quando uma entrada inválida p
 **JSON:** `json.decode` rejeita entrada malformada. `json.lookup` usa JSON Pointer: `""` seleciona a raiz, `/items/0` seleciona um item, `~1` representa uma barra e `~0` um til. `Ok(None)` quer dizer que o item não existe; `Ok(Some(node))` pode conter o valor JSON `null`. Confira com `kind` ou um leitor tipado como `as_int`. Erro de tipo não vira zero, falso nem texto vazio. Use os atalhos antigos que convertem tipos só quando quiser esse comportamento.
 
 ```mika
-import { decode, lookup, kind, as_int } from json
+import { decode, lookup, kind, as_int } from @json
 
 func main() {
     match decode("{\"a/b\":null,\"items\":[7]}") {
@@ -99,7 +99,7 @@ O documento JSON tem limite de 256 KiB e cada ponteiro aceita até 4.096 bytes e
 **CSV:** `csv_text.parse` lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. `csv_text.stringify` coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna `Err`, sem devolver registros parciais.
 
 ```mika
-import { parse, stringify } from csv_text
+import { parse, stringify } from @csv_text
 
 func main() {
     match parse("name,\"city,state\"\r\nAda,\"North, NE\"\r\n") {
@@ -148,7 +148,7 @@ cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 
 ### Normalização de CSV no AOT independente
 
-`import { normalize } from csv_text` recebe texto UTF-8 e devolve `Result<String, String>` no Rust gerado, na VM e em `astra native` sem lock (Windows/Linux x86-64). Valida toda a entrada e gera CSV canônico: campos entre aspas, aspas internas duplicadas e fim de registro CRLF. Entrada e saída mantêm o limite próprio de 256 KiB do CSV, independente de `text_data`. Sintaxe inválida devolve `csv_syntax:<posição em bytes>`; excesso de limite devolve `csv_limit`. O `astra native` também aceita o subconjunto de tabelas locais abaixo. Não lê arquivos nem a entrada padrão. O texto criado pelo AOT compartilha o limite acumulado de 1 MiB por processo; o JIT comum ainda não implementa `normalize`. [Exemplo executável](../../examples/mikasa/csv_normalize.mika).
+`import { normalize } from @csv_text` recebe texto UTF-8 e devolve `Result<String, String>` no Rust gerado, na VM e em `astra native` sem lock (Windows/Linux x86-64). Valida toda a entrada e gera CSV canônico: campos entre aspas, aspas internas duplicadas e fim de registro CRLF. Entrada e saída mantêm o limite próprio de 256 KiB do CSV, independente de `text_data`. Sintaxe inválida devolve `csv_syntax:<posição em bytes>`; excesso de limite devolve `csv_limit`. O `astra native` também aceita o subconjunto de tabelas locais abaixo. Não lê arquivos nem a entrada padrão. O texto criado pelo AOT compartilha o limite acumulado de 1 MiB por processo; o JIT comum ainda não implementa `normalize`. [Exemplo executável](../../examples/mikasa/csv_normalize.mika).
 
 A tabela lida fica na função que a consome. Guarde `parse(text).unwrap()` em uma variável local (`mut` para editar) ou use um `match` exaustivo de `Ok` e `Err`. O perfil aceita `rows.len()`, `rows[i].len()`, `rows[i][j]`, atribuição simples a uma célula de tabela mutável e `stringify(&rows)`. O AOT não expõe um `Vec<Vec<String>>` genérico: não dá para passar ou retornar tabelas, guardar uma linha separadamente, inserir linhas nem serializar vetores aninhados arbitrários nesse perfil. As edições precisam caber no armazenamento limitado da tabela nativa. [Exemplo de leitura, edição e serialização](../../examples/mikasa/csv_edit.mika).
 
@@ -246,7 +246,7 @@ A listagem aceita até 4.096 entradas e 1 MiB no total dos nomes. Códigos como 
 Ao declarar efeitos, indique `#[needs(fs)]` nas operações de arquivo e acrescente `io` se imprimir. A anotação não dá permissões do sistema nem isola o acesso. Escreva em uma pasta descartável ou use `astra test` com os arquivos virtuais suportados.
 
 ```mika
-import { join_path } from fs
+import { join_path } from @fs
 
 func main() {
     match join_path("examples/mikasa", "notes.txt", "posix") {
@@ -307,7 +307,7 @@ Não há redirecionamentos, cookies, credenciais, proxies ou DNS implícitos. A 
 Sem autorização válida, a chamada retorna `http_denied`. Outras falhas incluem `http_deadline`, `http_body_limit`, `http_invalid_utf8` e `http_cancelled`. Um host incorporado confiável pode sinalizar cancelamento durante a E/S; o processo verifica o sinal periodicamente. Interromper a CLI encerra o processo, não desfaz ações no servidor.
 
 ```mika
-import { get_text } from http_guarded
+import { get_text } from @http_guarded
 
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {

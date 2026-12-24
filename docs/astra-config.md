@@ -12,7 +12,7 @@ import { open_data } from windows_impl
 import { open_data } from unix_impl
 
 #[config(backend = "vm")]
-import { fd } from fd
+import { fd } from @fd
 ```
 
 This neither installs libraries nor opens a DLL or .so directly. It selects among Mikasa modules, libraries already exposed by the backend, and supported forms of interoperability. Inactive paths are not searched. Active imports follow normal resolution rules.
@@ -37,7 +37,7 @@ For example, to import a system library already exposed in the VM:
 
 ```mika
 #[config(backend = "vm")]
-import { fd } from fd
+import { fd } from @fd
 
 #[config(backend = "vm")]
 func main() {

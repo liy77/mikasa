@@ -1,4 +1,4 @@
-import { join_path } from fs
+import { join_path } from @fs
 
 func main() {
     match join_path("examples/mikasa", "notes.txt", "posix") {

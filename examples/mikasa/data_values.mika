@@ -1,5 +1,5 @@
-import { decode, lookup, kind, as_int, as_float, as_bool, as_string, object_keys, array_len, encode, get_int } from json
-import { parse, stringify } from csv_text
+import { decode, lookup, kind, as_int, as_float, as_bool, as_string, object_keys, array_len, encode, get_int } from @json
+import { parse, stringify } from @csv_text
 
 func String int_result(value: Result<i64, String>) {
     return match value {

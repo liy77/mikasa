@@ -4,13 +4,13 @@
 
 [Serviços nativos](native-services.md) · [ABI TCP/UDP](native_services_net.md) · [TCP](native_services_tcp.md)
 
-A biblioteca **UDP** utiliza sockets reais do sistema operacional no Windows e Linux, através do serviço compartilhado da Astra. Use `import { ... } from udp` (alias de `native_net`). O arquivo de implementação das funções é `std/native_net.mika`. Todos os parâmetros e resultados são `int` (64 bits). Não há fallback para Rust transpilation ou simulação.
+A biblioteca **UDP** utiliza sockets reais do sistema operacional no Windows e Linux, através do serviço compartilhado da Astra. Use `import { ... } from @udp` (alias de `@net`). O arquivo de implementação das funções é `std/native_net.mika`. Todos os parâmetros e resultados são `int` (64 bits). Não há fallback para Rust transpilation ou simulação.
 
 Funciona na VM interpretada, VM com verificação de ownership, JIT (quando compilado com esse recurso) e AOT x86-64 com o broker de serviços. Esse AOT executa código de máquina PE/ELF; o broker mantém os recursos do SO. Não é o executável freestanding. Execute somente programas confiáveis: a rede é uma capacidade irrestrita, não uma autorização do modo guardado.
 
 ## Banco binário e endereços
 
-Use `native_buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.
+Use `@buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.
 
 ## API específica
 
@@ -71,8 +71,8 @@ O descritor de `udp_send_to`/ `udp_recv_from` ocupa 16 bytes: dois inteiros i64 
 O grupo IPv4 e a interface são números u32 na ordem natural de rede: 239.255.0.1 = 4026466305, 127.0.0.1 = 2130706433; interface 0 deixa o SO escolher. Para IPv6, grave o literal sem colchetes (ex.: `ff02::114`) no banco e passe seu offset, seu tamanho e o índice da interface do SO (0 seleciona a padrão). O grupo precisa ser multicast. Bind, adesão e opções dependem da família de endereço e da interface. O exemplo só ingressa e sai de um grupo local; não envia pacotes.
 
 ```mika
-import { buffer_write_text } from native_buffer
-import { udp_bind, udp_join_multicast_v4, udp_leave_multicast_v4, udp_set_multicast_loop_v4, udp_set_multicast_ttl_v4, socket_close } from udp
+import { buffer_write_text } from @buffer
+import { udp_bind, udp_join_multicast_v4, udp_leave_multicast_v4, udp_set_multicast_loop_v4, udp_set_multicast_ttl_v4, socket_close } from @udp
 
 func main() {
     n = buffer_write_text(0,"0.0.0.0:0")
@@ -93,8 +93,8 @@ func main() {
 Salve como `udp_example.mika`. O exemplo usa dois sockets locais e a porta escolhida pelo SO; não acessa serviços externos. As duas verificações imprimem `true` em sucesso.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_write_i64, buffer_read_i64 } from native_buffer
-import { udp_bind, local_addr, udp_send_to, udp_recv_from, read_timeout, socket_close } from udp
+import { buffer_write_text, buffer_set, buffer_get, buffer_write_i64, buffer_read_i64 } from @buffer
+import { udp_bind, local_addr, udp_send_to, udp_recv_from, read_timeout, socket_close } from @udp
 
 func main() {
     n = buffer_write_text(0,"127.0.0.1:0")

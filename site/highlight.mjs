@@ -126,6 +126,8 @@ function highlightSource(source, language, emit) {
       i = emit('comment', lineEnd(source, i));
     } else if (code && source.startsWith('/*', i)) {
       i = emit('comment', blockCommentEnd(source, i, rust));
+    } else if (language === 'mikasa' && c === '@' && (token = at(/@[A-Za-z_][\w]*/y, source, i))) {
+      i = emit('property', i + token[0].length);
     } else if (code && (token = at(attribute, source, i))) {
       i = emit('keyword', i + token[0].length);
     } else if (rust && (token = at(rawRust, source, i))) {

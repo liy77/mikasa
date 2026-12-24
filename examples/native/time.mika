@@ -1,5 +1,5 @@
 // Real OS time and typed elapsed duration, directly compiled by Astra.
-import { Instant, Duration, sleep_duration, now_iso } from time
+import { Instant, Duration, sleep_duration, now_iso } from @time
 
 func main() {
     started: Instant = Instant::now()

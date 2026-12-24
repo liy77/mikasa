@@ -1,4 +1,4 @@
-import { input } from cstd
+import { input } from @std
 
 /* Multi-line block comment.
    Verifies the tokenizer skips block comments while preserving line numbers. */

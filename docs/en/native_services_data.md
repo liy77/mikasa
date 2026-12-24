@@ -1,8 +1,8 @@
-# native_data: hashes, authentication, random bytes and codecs
+# @data: hashes, authentication, random bytes and codecs
 
 [Português (Brasil)](../pt-br/native_services_data.md)
 
-`native_data` exposes real binary algorithms through the [shared native gateway](native-services.md), using the same [1 MiB byte bank](native_services_buffer.md) as the other services. It uses production SHA-2, HMAC, OS-backed secure randomness and miniz zlib code; it is not an encryption or generic Rust API.
+`@data` exposes real binary algorithms through the [shared native gateway](native-services.md), using the same [1 MiB byte bank](native_services_buffer.md) as the other services. It uses production SHA-2, HMAC, OS-backed secure randomness and miniz zlib code; it is not an encryption or generic Rust API.
 
 ## API reference
 
@@ -59,8 +59,8 @@ Except the explicit secure-random failure zeroing, negative result codes leave t
 ## Example
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from native_buffer
-import { sha256, hex_encode, base64_encode, base64_decode, zlib_compress, zlib_decompress, hmac_sha256, secure_random } from native_data
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { sha256, hex_encode, base64_encode, base64_decode, zlib_compress, zlib_decompress, hmac_sha256, secure_random } from @data
 
 func main() {
     n = buffer_write_text(0,"abc")

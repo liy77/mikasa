@@ -1,7 +1,7 @@
 // Local integration fixture: start a trusted test MQTT broker on 127.0.0.1:18883.
 // No production broker or credentials are used.
-import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from native_buffer
-import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from native_mqtt
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from @buffer
+import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from @mqtt
 
 func main() {
     host_len = buffer_write_text(0,"127.0.0.1")

@@ -33,7 +33,7 @@ bytes, contado a partir de zero.
 ## Reutilizar o módulo
 
 ```mika
-import { csv_rewrite } from csv
+import { csv_rewrite } from @csv
 
 func IO<void> main() {
     status = csv_rewrite(131072, true)

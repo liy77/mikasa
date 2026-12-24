@@ -1,4 +1,4 @@
-import { encode, decode, query2, join } from url
+import { encode, decode, query2, join } from @url
 
 enc = encode("hello world & co")
 dec = decode("hello%20world%20%26%20co")

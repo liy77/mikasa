@@ -1,8 +1,8 @@
-# native_tls — Cliente e servidor TLS
+# @tls — Cliente e servidor TLS
 
 [English](../en/native_services_tls.md)
 
-`native_tls` implementa streams TLS 1.2/1.3 síncronos e reais sobre TCP, com rustls 0.23 e o provedor ring. É independente da API `http_guarded` com restrição de origem; não altera sua política. Importe funções nomeadas de `native_tls` (alias `tls`) e auxiliares binários de `native_buffer`. O banco de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal; intervalos físicos inválidos causam erro fatal. Textos usam UTF-8 sem NUL; dados TLS podem conter bytes arbitrários. Handles positivos são opacos, não sockets do sistema nem ponteiros. Resultados negativos são erros; verifique antes de usar e feche todos os recursos.
+`@tls` implementa streams TLS 1.2/1.3 síncronos e reais sobre TCP, com rustls 0.23 e o provedor ring. É independente da API `http_guarded` com restrição de origem; não altera sua política. Importe funções nomeadas de `@tls` (alias `tls`) e auxiliares binários de `@buffer`. O banco de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal; intervalos físicos inválidos causam erro fatal. Textos usam UTF-8 sem NUL; dados TLS podem conter bytes arbitrários. Handles positivos são opacos, não sockets do sistema nem ponteiros. Resultados negativos são erros; verifique antes de usar e feche todos os recursos.
 
 ## Execução
 
@@ -64,9 +64,9 @@ Use `tls_client_config(1)` para raízes Mozilla/WebPKI incluídas ou `tls_client
 Execute com servidor TLS ouvindo em `127.0.0.1:8443` cujo certificado seja válido para `localhost`; coloque sua CA DER confiável em `ca.der` no diretório de execução. As [fixtures exclusivas para testes](../../crates/astra-vm/src/native_services/test_tls/) fornecem CA, certificado final e chave públicos e determinísticos para testes locais, nunca produção. Em caso de sucesso imprime `true` e 771 (TLS 1.2) ou 772 (TLS 1.3) e fecha os recursos.
 
 ```mika
-import { buffer_write_text, buffer_write_i64 } from native_buffer
-import { file_open, file_read, io_close } from native_io
-import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from native_tls
+import { buffer_write_text, buffer_write_i64 } from @buffer
+import { file_open, file_read, io_close } from @io
+import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from @tls
 
 func int load_ca() {
     n = buffer_write_text(0,"ca.der")

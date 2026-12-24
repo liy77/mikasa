@@ -1,7 +1,7 @@
 // Build directly with Astra: mikasa vm build --native examples/native/atomic_bank.mika
 // All operations use a real process-global bank of 64 sequentially consistent
 // atomic i64 cells. This example does not spawn threads; native sync can share the bank.
-import { atomic_load, atomic_store, atomic_swap, atomic_fetch_add, atomic_fetch_sub, atomic_compare_exchange, atomic_fence } from atomic
+import { atomic_load, atomic_store, atomic_swap, atomic_fetch_add, atomic_fetch_sub, atomic_compare_exchange, atomic_fence } from @atomic
 
 func int add(index: int, value: int) {
     return atomic_fetch_add(index, value)

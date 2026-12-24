@@ -1,4 +1,4 @@
-import { scalar_count, scalar_slice, stable_unique_ints, utf8_from_bytes, utf8_to_bytes } from text_data
+import { scalar_count, scalar_slice, stable_unique_ints, utf8_from_bytes, utf8_to_bytes } from @text_data
 
 func main() {
     println("scalars {}", scalar_count("é🦀e").unwrap())

@@ -73,7 +73,7 @@ func main() {
 As rotas hospedadas aceitam uma única operação e um match exaustivo em main. O nome literal deve corresponder ao último componente do caminho absoluto autorizado separadamente. Não é uma permissão implícita. read_text_bounded aceita de 0 a 65536 bytes; list_sorted aceita de 0 a 4096 entradas e o índice projetado precisa existir. write_text_atomic recebe texto literal. A autorização não segue links e não concede acesso geral ao sistema.
 
 ```mikasa
-import { read_text_bounded } from fs
+import { read_text_bounded } from @fs
 func main() {
     match read_text_bounded("notes.txt", 4096) {
         Ok(text) => println(text),

@@ -1,5 +1,5 @@
-import { try_i8, try_i16, try_i32, try_u8, try_u16, try_u32, bool_to_int, try_bool } from convert
-import { equal_ints, starts_with_ints, ends_with_ints, copy_range_ints } from slice
+import { try_i8, try_i16, try_i32, try_u8, try_u16, try_u32, bool_to_int, try_bool } from @convert
+import { equal_ints, starts_with_ints, ends_with_ints, copy_range_ints } from @slice
 
 func int tiny(n: int) { return match try_i8(n) { Ok(v) => v, Err(e) => -e } }
 func int medium(n: int) { return match try_i16(n) { Ok(v) => v, Err(e) => -e } }

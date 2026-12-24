@@ -1,4 +1,4 @@
-import { decode, lookup, kind, as_int } from json
+import { decode, lookup, kind, as_int } from @json
 
 func main() {
     match decode("{\"a/b\":null,\"items\":[7]}") {

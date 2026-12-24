@@ -487,6 +487,21 @@ impl ItemParser {
             }
         }
         let span = Span::merge(start, self.prev_end_span());
+        if path.starts_with('@') {
+            if let Some(module) = crate::builtin_imports::resolve(&path) {
+                // Explicit built-in utilities must bypass the legacy sibling
+                // fallback. The loader clears this marker when merging them;
+                // the capability-only AST uses their stable canonical names.
+                if self.check_effects || !crate::builtin_imports::is_fallback_utility(module) {
+                    path = module.to_owned();
+                }
+            } else {
+                self.errors.push(ProgramError {
+                    span,
+                    message: format!("unknown Mikasa built-in library {path:?}"),
+                });
+            }
+        }
         Some(Item::Import { kind, path, span })
     }
 

@@ -14,7 +14,7 @@ With no file, or with `-`, it reads standard input. It accepts `-d`/`--decode`, 
 The module is bundled with Astra. Import its functions from a native program:
 
 ```mika
-import { base64_encode_stream, base64_decode_stream } from native_base64
+import { base64_encode_stream, base64_decode_stream } from @base64
 ```
 
 `base64_encode_stream()` and `base64_decode_stream()` read the current native input and write to standard output. Only the decoder returns a `bool`, indicating validity. The caller chooses standard input or opens the file before the call. During the call, the module reserves bytes `0..152920` and `160000..160256` of the native byte bank. It processes blocks of up to 64 KiB and carries any incomplete group across short reads. It does not load the entire file into memory.

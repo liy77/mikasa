@@ -15,7 +15,7 @@ Para compilar o Rust gerado no Windows x64, tenha Cargo e as ferramentas C/C++ d
 [ml-kem-768.mika](../../examples/mikasa/ml-kem-768.mika)
 
 ```mika
-import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from pqc
+import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from @pqc
 
 func main() {
     recipient = keygen().unwrap()

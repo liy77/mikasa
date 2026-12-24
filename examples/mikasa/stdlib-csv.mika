@@ -1,4 +1,4 @@
-import { parse, stringify } from csv_text
+import { parse, stringify } from @csv_text
 
 func main() {
     match parse("name,\"city,state\"\r\nAda,\"North, NE\"\r\n") {

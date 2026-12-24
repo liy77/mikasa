@@ -1,8 +1,8 @@
 // Test fixture: local HTTPS POST echo service with a trusted test CA.
 // The current directory must contain peer.addr (URL) and ca.der (DER CA).
-import { buffer_write_text, buffer_set, buffer_get } from native_buffer
-import { file_open, file_read, io_close } from native_io
-import { http_request, http_set_body, http_add_root, http_send, http_status, http_body_read, http_body_len, http_close } from native_http
+import { buffer_write_text, buffer_set, buffer_get } from @buffer
+import { file_open, file_read, io_close } from @io
+import { http_request, http_set_body, http_add_root, http_send, http_status, http_body_read, http_body_len, http_close } from @http
 
 func int file_bytes(path_text: &str, output: int, capacity: int) {
     path_len = buffer_write_text(0,path_text)

@@ -1,6 +1,6 @@
 // Direct-native RAII guards and typed, reference-counted immutable Arc values.
 // Run: astra native examples/native/sync-owners.mika -o sync-owners.exe
-import { Arc, spawn_arc, mutex_guard, rwlock_read_guard, rwlock_write_guard, join } from sync
+import { Arc, spawn_arc, mutex_guard, rwlock_read_guard, rwlock_write_guard, join } from @sync
 
 func int worker(value: Arc<int>) {
     held = mutex_guard(0)

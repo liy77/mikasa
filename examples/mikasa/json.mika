@@ -1,5 +1,5 @@
 // `json` — read values out of a JSON string.
-import { get, get_int, get_bool, has, len } from json
+import { get, get_int, get_bool, has, len } from @json
 
 doc = "{\"user\":{\"name\":\"Ana\",\"age\":28,\"admin\":true},\"tags\":[\"a\",\"b\",\"c\"]}"
 name = get(doc, "user.name")

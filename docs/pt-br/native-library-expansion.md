@@ -10,11 +10,11 @@ subconjuntos concretos das APIs inspiradas em Rust, não compatibilidade
 integral com traits e iteradores genéricos.
 
 ```mika
-import { count_ones, test_bit } from bits
-import { sort_unstable_ints, lower_bound_ints } from collections
-import { position } from iter
-import { try_u8 } from convert
-import { starts_with_ints } from slice
+import { count_ones, test_bit } from @bits
+import { sort_unstable_ints, lower_bound_ints } from @collections
+import { position } from @iter
+import { try_u8 } from @convert
+import { starts_with_ints } from @slice
 
 func main() {
     println(count_ones(-1))

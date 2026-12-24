@@ -18,8 +18,8 @@ fn mikasa_vm_and_native_services_share_the_program() {
     fs::write(
         dir.0.join("main.mika"),
         r#"
-import { buffer_write_text, buffer_get } from native_buffer
-import { sha256, hex_encode } from native_data
+import { buffer_write_text, buffer_get } from @buffer
+import { sha256, hex_encode } from @data
 func main() {
     size = buffer_write_text(0,"abc")
     n = sha256(0,size,64,32)

@@ -1,6 +1,6 @@
 // Run with the Rust transpiler: mikasa run examples/mikasa/atomic-sync.mika
-import { AtomicInt, AtomicBool, Ordering } from atomic
-import { Arc, Mutex, RwLock, OnceLock, channel, Sender, spawn_with } from sync
+import { AtomicInt, AtomicBool, Ordering } from @atomic
+import { Arc, Mutex, RwLock, OnceLock, channel, Sender, spawn_with } from @sync
 
 func int increment(counter: Arc<AtomicInt>) {
     for _i in 0..1000 {

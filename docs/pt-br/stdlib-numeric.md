@@ -8,8 +8,8 @@ Em pacotes com ownership verificado ou lock de fonte nativa, use uma cópia do
 módulo no projeto importada por um caminho de arquivo explícito.
 
 ```mika
-import { min, max, compare, clamp } from cmp
-import { checked_add, checked_pow, saturating_mul } from num
+import { min, max, compare, clamp } from @cmp
+import { checked_add, checked_pow, saturating_mul } from @num
 
 func main() {
     println(min(10, 4))

@@ -119,6 +119,7 @@ fn gateway_rejects_unknown_operations_bad_ranges_and_pure_effects() {
     let p = Project::new();
     let cases = [
         ("func main() { println(native_service(999,0,0,0,0)) }","unknown"),
+        ("import { anything } from @not_a_mikasa_library\nfunc main() {}","unknown Mikasa built-in library"),
         ("import { sha256 } from native_data\nfunc main() { println(sha256(1048576,1,0,32)) }","bounds"),
         ("import { wall_ms } from native_system\nfunc Pure<int> bad() { return wall_ms() }\nfunc main() { println(bad()) }","Pure"),
     ];
@@ -197,5 +198,57 @@ func main() {
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
             "true\n".repeat(6)
         );
+    }
+}
+
+#[test]
+fn reserved_quic_import_binds_a_real_endpoint_on_every_backend() {
+    let p = Project::new();
+    let source = r#"
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { quic_client, quic_local_addr, quic_endpoint_close } from @quic
+
+func main() {
+    bind_len = buffer_write_text(0,"127.0.0.1:0")
+    alpn_len = buffer_write_text(32,"mika-quic/1")
+    buffer_write_i64(64,0)
+    buffer_write_i64(72,bind_len)
+    buffer_write_i64(80,0)
+    buffer_write_i64(88,0)
+    buffer_write_i64(96,32)
+    buffer_write_i64(104,alpn_len)
+    endpoint = quic_client(64)
+    println(endpoint > 0)
+    n = quic_local_addr(endpoint,128,64)
+    println(n > 0)
+    println(buffer_get(128))
+    println(quic_endpoint_close(endpoint,0,0,0) == 0)
+}
+"#;
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 100);
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\ntrue\n49\ntrue\n"
+        );
+    }
+}
+
+#[test]
+fn reserved_utilities_ignore_same_named_local_files_but_bare_imports_keep_working() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("grep.mika"),
+        r#"func Vec<String> grep(text: string, pattern: string) { return ["local"] }"#,
+    )
+    .unwrap();
+    for (module, expected) in [("@grep", "alpha"), ("grep", "local")] {
+        fs::write(p.0.join("main.mika"), format!("import {{ grep }} from {module}\nfunc main() {{\n hits = grep(\"alpha\\nbeta\",\"alpha\")\n println(hits[0])\n}}\n")).unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_astra"));
+        cmd.current_dir(&p.0).args(["run", "main.mika"]);
+        let output = run_bounded(&mut cmd, &p.0);
+        assert!(output.status.success(), "{module}: {output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), expected);
     }
 }

@@ -2,9 +2,9 @@
 // mikasa_quic_echo_peer with MIKASA_QUIC_ADDRESS_FILE set to peer.addr.
 // Copy crates/astra-vm/tests/fixtures/quic/ca.der to the client's CWD as ca.der.
 // A successful run prints true on every line in VM, JIT and service AOT.
-import { buffer_write_text, buffer_write_i64, buffer_set, buffer_get } from native_buffer
-import { file_open, file_read, io_close } from native_io
-import { quic_client, quic_connect, quic_open_bidi, quic_write, quic_read, quic_finish, quic_stream_close, quic_connection_close, quic_endpoint_close } from native_quic
+import { buffer_write_text, buffer_write_i64, buffer_set, buffer_get } from @buffer
+import { file_open, file_read, io_close } from @io
+import { quic_client, quic_connect, quic_open_bidi, quic_write, quic_read, quic_finish, quic_stream_close, quic_connection_close, quic_endpoint_close } from @quic
 
 func int read_fixture(path_off: int, path_len: int, dest: int, capacity: int) {
     h = file_open(path_off,path_len,1)

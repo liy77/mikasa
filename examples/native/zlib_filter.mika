@@ -4,7 +4,7 @@
 //
 // One input is at most 400,000 bytes; output is capped at 484,736 bytes.
 // For larger data, use a streaming container with separately framed chunks.
-import { zlib_compress, zlib_decompress, zlib_buffer_limit } from zlib
+import { zlib_compress, zlib_decompress, zlib_buffer_limit } from @zlib
 
 #[needs(env, io, process)]
 func main() {

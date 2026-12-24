@@ -15,7 +15,7 @@ For the Windows x64 generated-Rust build, have Cargo and the MSVC C/C++ Build To
 [ml-kem-768.mika](../../examples/mikasa/ml-kem-768.mika)
 
 ```mika
-import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from pqc
+import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from @pqc
 
 func main() {
     recipient = keygen().unwrap()

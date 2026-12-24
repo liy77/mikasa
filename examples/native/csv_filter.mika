@@ -1,7 +1,7 @@
 // Linux x86-64 CSV normalization. Build with Astra, then run independently:
 //   astra native examples/native/csv_filter.mika -o mika-csv
 //   printf 'one,"two,three"\n' | ./mika-csv
-import { csv_rewrite } from csv
+import { csv_rewrite } from @csv
 
 func csv_usage(status: IntRange<0,2>) {
     if status == 0 {

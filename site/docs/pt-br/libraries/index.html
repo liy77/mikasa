@@ -78,7 +78,7 @@
 <a data-reference-nav href="/mikasa/docs/pt-br/architecture/">Arquitetura</a>
 </nav>
     </aside>
-    <article class="prose"><p class="eyebrow">Documentação</p><h1>Bibliotecas</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#imports">Importe módulos locais ou integrados</a> <a href="#text">Separe texto e remova prefixos e sufixos</a> <a href="#stdlib-matrix">Escolha a API pelo backend</a> <a href="#typed-data">1. Leia dados tipados e caracteres UTF-8 completos</a> <a href="#checked-files">2. Limite a leitura e substitua arquivos inteiros</a> <a href="#guarded-http">3. Autorize explicitamente a origem da requisição HTTP</a> <a href="#pqc">Chaves pós-quânticas</a> <a href="#vm-utilities">Utilitários da VM Astra</a></nav><h2 id="imports">Importe módulos locais ou integrados</h2><p>Use mika para a biblioteca padrão. O nome anterior cstd ainda aparece em projetos existentes. Uma importação local também pode incluir outro arquivo .mika.</p><pre><code data-lang="mikasa">import { read_file } from mika
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Bibliotecas</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#imports">Importe módulos locais ou integrados</a> <a href="#text">Separe texto e remova prefixos e sufixos</a> <a href="#stdlib-matrix">Escolha a API pelo backend</a> <a href="#typed-data">1. Leia dados tipados e caracteres UTF-8 completos</a> <a href="#checked-files">2. Limite a leitura e substitua arquivos inteiros</a> <a href="#guarded-http">3. Autorize explicitamente a origem da requisição HTTP</a> <a href="#pqc">Chaves pós-quânticas</a> <a href="#vm-utilities">Utilitários da VM Astra</a></nav><h2 id="imports">Importe módulos locais ou integrados</h2><p>Use @std para a biblioteca padrão. Os nomes anteriores mika e cstd continuam funcionando. Uma importação local também pode incluir outro arquivo .mika.</p><pre><code data-lang="mikasa">import { read_file } from @std
 
 func main() {
     println(read_file("notes.txt"))
@@ -120,7 +120,7 @@ func main() {
 <p>O ML-KEM estabelece um segredo compartilhado. Não cifra arquivos ou mensagens de aplicativo, não assina, não autentica a outra parte nem a chave pública e, sozinho, não cria um canal seguro. Terminar o desencapsulamento não prova que a chave ou o texto encapsulado veio de quem você esperava. Em produção, use um protocolo autenticado estabelecido e confirme a identidade da chave separadamente. Este exemplo só exercita a API localmente.</p>
 <p>Use executáveis do Mikasa e do Astra da mesma revisão deste guia, compilados com o provedor incluído. Se uma CLI antiga não reconhecer <code>pqc</code>, use o SDK correspondente; não troque pelo módulo legado nem por conta própria implemente o algoritmo. Com Cargo disponível, <code>mikasa run</code> usa o Rust gerado.</p>
 <p>Para compilar o Rust gerado no Windows x64, tenha Cargo e as ferramentas C/C++ do MSVC. O build x86-64 pode usar os objetos NASM incluídos pelo provedor quando o NASM local não estiver disponível. Consulte os <a href="https://aws.github.io/aws-lc-rs/requirements/windows.html">requisitos do provedor no Windows</a> para outras configurações. Um Astra pré-compilado compatível pode rodar o exemplo na VM sem Cargo.</p>
-<pre><code data-lang="mikasa">import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from pqc
+<pre><code data-lang="mikasa">import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from @pqc
 
 func main() {
     recipient = keygen().unwrap()
@@ -145,7 +145,7 @@ mikasa run examples/mikasa/ml-kem-768.mika</code></pre>
 <h2 id="typed-data">1. Leia dados tipados e caracteres UTF-8 completos</h2>
 <p>Prefira as APIs de JSON e CSV que retornam Result quando uma entrada inválida precisa ser relatada, e não confundida com um valor vazio válido. Elas não leem arquivos nem fazem requisições: passe o texto já disponível.</p>
 <p><strong>JSON:</strong> <code>json.decode</code> rejeita entrada malformada. <code>json.lookup</code> usa JSON Pointer: <code>""</code> seleciona a raiz, <code>/items/0</code> seleciona um item, <code>~1</code> representa uma barra e <code>~0</code> um til. <code>Ok(None)</code> quer dizer que o item não existe; <code>Ok(Some(node))</code> pode conter o valor JSON <code>null</code>. Confira com <code>kind</code> ou um leitor tipado como <code>as_int</code>. Erro de tipo não vira zero, falso nem texto vazio. Use os atalhos antigos que convertem tipos só quando quiser esse comportamento.</p>
-<pre><code data-lang="mikasa">import { decode, lookup, kind, as_int } from json
+<pre><code data-lang="mikasa">import { decode, lookup, kind, as_int } from @json
 
 func main() {
     match decode("{\"a/b\":null,\"items\":[7]}") {
@@ -177,7 +177,7 @@ func main() {
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/stdlib-typed-json.mika">Exemplo completo: <code>stdlib-typed-json.mika</code></a></p>
 <p>O documento JSON tem limite de 256 KiB e cada ponteiro aceita até 4.096 bytes e 128 segmentos. <code>object_keys</code> devolve as chaves ordenadas; <code>array_len</code> informa o tamanho de um array. <code>as_float</code> não converte inteiros. Para tratar erros, use o código retornado: <code>json_invalid</code> é sintaxe, <code>json_pointer</code> é ponteiro malformado, <code>json_index</code> é índice textual inválido, <code>json_type</code> é tipo incompatível, <code>json_integer_range</code> é inteiro fora da faixa suportada e <code>json_limit</code> é limite excedido.</p>
 <p><strong>CSV:</strong> <code>csv_text.parse</code> lê registros separados por vírgula, vírgulas e quebras de linha entre aspas e aspas duplicadas. <code>csv_text.stringify</code> coloca todos os campos entre aspas, duplica as aspas literais e termina registros com CRLF. Não tenta inferir cabeçalhos nem converter campos. Em entrada inválida ou acima do limite, retorna <code>Err</code>, sem devolver registros parciais.</p>
-<pre><code data-lang="mikasa">import { parse, stringify } from csv_text
+<pre><code data-lang="mikasa">import { parse, stringify } from @csv_text
 
 func main() {
     match parse("name,\"city,state\"\r\nAda,\"North, NE\"\r\n") {
@@ -242,7 +242,7 @@ python tests/portable_json_cli.py --mikasa path-to-mikasa --astra path-to-astra 
 <p><code>write_text_atomic(path, text)</code> cria uma pasta temporária única ao lado do destino, grava e sincroniza o arquivo novo dentro dela e faz uma única substituição no mesmo sistema de arquivos. Uma falha antes da substituição mantém o destino anterior. Isso não é um lock entre processos, preservação de metadados, nem garantia de que a entrada no diretório sobreviva a uma queda de energia.</p>
 <p>A listagem aceita até 4.096 entradas e 1 MiB no total dos nomes. Códigos como <code>not_found</code>, <code>byte_limit_exceeded</code>, <code>entry_limit_exceeded</code> e <code>invalid_utf8</code> permitem tratar a diferença. Veja o <a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-files.md">exemplo de leitura, listagem e troca</a> com arquivos virtuais.</p>
 <p>Ao declarar efeitos, indique <code>#[needs(fs)]</code> nas operações de arquivo e acrescente <code>io</code> se imprimir. A anotação não dá permissões do sistema nem isola o acesso. Escreva em uma pasta descartável ou use <code>astra test</code> com os arquivos virtuais suportados.</p>
-<pre><code data-lang="mikasa">import { join_path } from fs
+<pre><code data-lang="mikasa">import { join_path } from @fs
 
 func main() {
     match join_path("examples/mikasa", "notes.txt", "posix") {
@@ -274,7 +274,7 @@ mikasa run examples/mikasa/stdlib-paths.mika</code></pre>
 <p>Só há GET: HTTP sem TLS aceita apenas um destino numérico de loopback; um hostname HTTPS exige um IP passado pelo host com <code>--http-connect-ip</code>. A validação TLS continua ativa. Por autorização, até 16 requisições iniciadas; cada chamada exige 1–30.000 ms e 1–1.048.576 bytes. O prazo cobre conexão, negociação TLS, cabeçalhos e corpo. Uma resposta 3xx é recusada como <code>http_redirect</code>; só respostas de texto UTF-8 sem compressão são aceitas.</p>
 <p>Não há redirecionamentos, cookies, credenciais, proxies ou DNS implícitos. A CLI com autorização não é uma sandbox do processo: os filtros e limites valem para os caminhos suportados. Uma falha por prazo ou cancelamento não quer dizer que o servidor não tenha recebido a requisição.</p>
 <p>Sem autorização válida, a chamada retorna <code>http_denied</code>. Outras falhas incluem <code>http_deadline</code>, <code>http_body_limit</code>, <code>http_invalid_utf8</code> e <code>http_cancelled</code>. Um host incorporado confiável pode sinalizar cancelamento durante a E/S; o processo verifica o sinal periodicamente. Interromper a CLI encerra o processo, não desfaz ações no servidor.</p>
-<pre><code data-lang="mikasa">import { get_text } from http_guarded
+<pre><code data-lang="mikasa">import { get_text } from @http_guarded
 
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {

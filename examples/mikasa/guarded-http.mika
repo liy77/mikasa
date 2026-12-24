@@ -1,4 +1,4 @@
-import { get_text } from http_guarded
+import { get_text } from @http_guarded
 
 func main() {
     match get_text("http://127.0.0.1:8080/fixture", 500, 4096) {

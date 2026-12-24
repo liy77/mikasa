@@ -28,7 +28,7 @@ não for zero. Base64 não é criptografia.
 O módulo é incluído no Astra. Importe as funções de um programa nativo:
 
 ```mika
-import { base64_encode_stream, base64_decode_stream } from native_base64
+import { base64_encode_stream, base64_decode_stream } from @base64
 ```
 
 As funções `base64_encode_stream()` e `base64_decode_stream()` leem a

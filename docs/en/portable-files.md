@@ -119,7 +119,7 @@ and one exhaustive match in `main`, respectively:
 | `write_text_atomic` | Literal leaf plus literal UTF-8 content; ignore the successful unit value |
 
 ```mikasa
-import { read_text_bounded } from fs
+import { read_text_bounded } from @fs
 func main() {
     match read_text_bounded("notes.txt", 4096) {
         Ok(text) => println(text),

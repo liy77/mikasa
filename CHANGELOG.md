@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Changed
+- Mikasa built-in libraries now use the reserved `@` namespace (`@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http` and more). Previous imports retain their behavior; `@http_legacy` and `@net_legacy` select the historical APIs.
 - Moved the Rust backend to `src/transpiler/` and grouped its build, source, package, diagnostics and UI code by responsibility.
 - Non-interactive builds no longer track animation-only Cargo progress data.
 - Development artifacts and the installer use the `mikasa` binary name. Historical release aliases remain supported.

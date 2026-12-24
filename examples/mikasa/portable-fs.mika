@@ -1,4 +1,4 @@
-import { join_path, read_text_bounded, list_sorted, write_text_atomic } from fs
+import { join_path, read_text_bounded, list_sorted, write_text_atomic } from @fs
 
 #[needs()]
 func String example_path() {

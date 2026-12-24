@@ -7,6 +7,7 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#macros" },
+    { "include": "#builtinImports" },
     { "include": "#keywords" },
     { "include": "#types" },
     { "include": "#numbers" },
@@ -58,6 +59,17 @@
           "captures": {
             "1": { "name": "entity.name.function.macro.mikasa" },
             "2": { "name": "entity.name.function.macro.mikasa" }
+          }
+        }
+      ]
+    },
+    "builtinImports": {
+      "patterns": [
+        {
+          "match": "\\b(from)[ \\t]+(@[A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.mikasa" },
+            "2": { "name": "support.module.mikasa" }
           }
         }
       ]

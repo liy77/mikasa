@@ -21,8 +21,8 @@ ordering constraints (some invalid orderings panic). Read-modify-write
 addition/subtraction wraps as in Rust.
 
 ```mikasa
-import { AtomicInt, Ordering } from atomic
-import { Arc, spawn_with } from sync
+import { AtomicInt, Ordering } from @atomic
+import { Arc, spawn_with } from @sync
 
 func int increment(counter: Arc<AtomicInt>) {
     for i in 0..1000 {
@@ -102,7 +102,7 @@ with a diagnostic. Do not assign the same cell index to unrelated
 subsystems.
 
 ```mikasa
-import { atomic_load, atomic_store, atomic_fetch_add } from atomic
+import { atomic_load, atomic_store, atomic_fetch_add } from @atomic
 
 func int add() {
     return atomic_fetch_add(0, 3)

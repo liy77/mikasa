@@ -81,3 +81,33 @@ fn relative_string_becomes_crate_with_root() {
         "rooted relative: {rust}"
     );
 }
+
+#[test]
+fn reserved_imports_emit_canonical_rust_modules() {
+    let rust = transpile(
+        "import { input } from @std\nimport { min } from @cmp\nimport { get } from @http_legacy\n",
+    );
+    assert!(
+        rust.contains("use mika::{input}") || rust.contains("use mika::input"),
+        "{rust}"
+    );
+    assert!(
+        rust.contains("use cmp::{min}") || rust.contains("use cmp::min"),
+        "{rust}"
+    );
+    assert!(
+        rust.contains("use http::{get}") || rust.contains("use http::get"),
+        "{rust}"
+    );
+    assert!(!rust.contains("@std"), "{rust}");
+}
+#[test]
+fn reserved_unknown_and_astra_service_do_not_become_external_crates() {
+    for (module, message) in [
+        ("@quic", "requires Astra"),
+        ("@unregistered", "unknown Mikasa built-in library"),
+    ] {
+        let rust = transpile(&format!("import {{ quic_client }} from {module}\n"));
+        assert!(rust.contains(message), "{rust}");
+    }
+}

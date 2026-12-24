@@ -1,8 +1,8 @@
-# native_buffer: memória binária verificada
+# @buffer: memória binária verificada
 
 [English](../en/native_services_buffer.md)
 
-`native_buffer` é uma biblioteca-fonte sobre as primitivas do banco de bytes do Astra. Use importações por nome; nenhum endereço devolvido pela biblioteca é um ponteiro. É a memória binária compartilhada usada por [native_data](native_services_data.md), [native_net](native_services_net.md), [native_io](native_services_io.md) e pelos demais [serviços nativos](native-services.md).
+`@buffer` é uma biblioteca-fonte sobre as primitivas do banco de bytes do Astra. Use importações por nome; nenhum endereço devolvido pela biblioteca é um ponteiro. É a memória binária compartilhada usada por [@data](native_services_data.md), [@net](native_services_net.md), [@io](native_services_io.md) e pelos demais [serviços nativos](native-services.md).
 
 ## Referência da API
 
@@ -31,7 +31,7 @@ Use deslocamentos explícitos e sem sobreposição para registros ativos e reser
 ## Exemplo
 
 ```mika
-import { buffer_get, buffer_set, buffer_fill, buffer_copy, buffer_write_text, buffer_write_i64, buffer_read_i64 } from native_buffer
+import { buffer_get, buffer_set, buffer_fill, buffer_copy, buffer_write_text, buffer_write_i64, buffer_read_i64 } from @buffer
 
 func main() {
     buffer_fill(0,8,0)

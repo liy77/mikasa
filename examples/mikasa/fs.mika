@@ -1,5 +1,5 @@
 // `fs` — filesystem operations.
-import { mkdir, write, read, append, exists, size, list, remove_dir } from fs
+import { mkdir, write, read, append, exists, size, list, remove_dir } from @fs
 
 dir = "/tmp/mikasa_fs_demo"
 file = "/tmp/mikasa_fs_demo/note.txt"

@@ -2548,13 +2548,30 @@ impl Parser {
         }
         if self.kind() == TokenKind::ModulePath {
             if self.seen_import {
+                let raw = self.value();
+                let canonical = mikasa_syntax::builtin_imports::resolve(&raw);
+                let invalid_builtin = raw.starts_with('@') && canonical.is_none();
                 let module = Self::normalize_import_path(
-                    &self.value(),
+                    canonical.unwrap_or(&raw),
                     self.source_path.as_deref(),
                     self.project_root.as_deref(),
                 );
                 let root = module.split("::").next().unwrap_or(module.as_str());
-                if mikasa_syntax::ext::is_stdlib(root) || mikasa_syntax::ext::is_stdlib(&module) {
+                if invalid_builtin
+                    || (canonical.is_some()
+                        && !mikasa_syntax::ext::is_stdlib(root)
+                        && !Self::is_native_std_module(root))
+                {
+                    let message = if invalid_builtin {
+                        format!("unknown Mikasa built-in library {raw:?}")
+                    } else {
+                        format!("{raw} requires Astra; select a supported backend from the library documentation")
+                    };
+                    self.result
+                        .prepend_value(&format!("\n::core::compile_error!({message:?});\n"));
+                } else if mikasa_syntax::ext::is_stdlib(root)
+                    || mikasa_syntax::ext::is_stdlib(&module)
+                {
                     // `cstd` is the deprecated name. Both spellings land on the
                     // one stdlib crate, which is aliased as `mika`.
                     if module == "cstd" {

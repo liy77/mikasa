@@ -1,6 +1,6 @@
-import { count_ones, count_zeros, is_power_of_two, test_bit, set_bit, clear_bit, toggle_bit } from bits
-import { count, position, any_equal, all_equal, min_value, max_value } from iter
-import { reverse_ints, sort_unstable_ints, lower_bound_ints, contains_sorted_ints, dedup_ints } from collections
+import { count_ones, count_zeros, is_power_of_two, test_bit, set_bit, clear_bit, toggle_bit } from @bits
+import { count, position, any_equal, all_equal, min_value, max_value } from @iter
+import { reverse_ints, sort_unstable_ints, lower_bound_ints, contains_sorted_ints, dedup_ints } from @collections
 
 func int bit_test(a: int, b: int) {
     return match test_bit(a, b) { Ok(v) => if v { 1 } else { 0 }, Err(e) => -e }

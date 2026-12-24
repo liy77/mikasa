@@ -1,5 +1,5 @@
 // `crypto` — hashing + encoding.
-import { base64_encode, base64_decode, hex_encode, sha256, hmac_sha256, crc32 } from crypto
+import { base64_encode, base64_decode, hex_encode, sha256, hmac_sha256, crc32 } from @crypto
 
 b64 = base64_encode("hello mikasa")
 b64dec = base64_decode("aGVsbG8gY29wcGVy")

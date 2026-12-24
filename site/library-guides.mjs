@@ -12,23 +12,29 @@ const groups = [
 export const libraryGroups=groups;
 const native=(key,file,en,pt,group,module)=>({key,file,en,pt,group,module,library:true});
 const legacy=(module,en,pt,group,options={})=>{
+  const names={mika:'@std',net:'@net_legacy',http:'@http_legacy',native_base64:'@base64'};
+  if(!module.startsWith('std/')&&!['dbg','derives'].includes(module)){
+    const name=names[module]||'@'+module;
+    en=en.replace(/^.*? - /,name+' - ');
+    pt=pt.replace(/^.*? - /,name+' - ');
+  }
   const slug=module.replace(/^std\//,'').replace(/\.mika$/,'').replaceAll('_','-');
   return {key:'lib-'+slug,file:'library-module-'+slug+'.md',module,en,pt,group,library:true,section:module,...options};
 };
 const example=(path,details)=>({example:path,...details});
 const demo=(body,name)=>({demo:body,example:name});
 export const nativeLibraryGuides=[
- native('quic','native_services_quic.md','QUIC (native_quic)','QUIC (native_quic)','network','native_quic'),
- native('mqtt','native_services_mqtt.md','MQTT (native_mqtt)','MQTT (native_mqtt)','network','native_mqtt'),
- native('tcp','native_services_tcp.md','TCP sockets (tcp)','Sockets TCP (tcp)','network','tcp'),
- native('udp','native_services_udp.md','UDP sockets (udp)','Sockets UDP (udp)','network','udp'),
- native('tls','native_services_tls.md','TLS (native_tls)','TLS (native_tls)','network','native_tls'),
- native('native-http','native_services_http.md','HTTP / HTTPS (native_http)','HTTP / HTTPS (native_http)','network','native_http'),
- native('native-net','native_services_net.md','Sockets and DNS (native_net)','Sockets e DNS (native_net)','network','native_net'),
- native('native-io','native_services_io.md','Native I/O (native_io)','I/O nativo (native_io)','system','native_io'),
- native('native-system','native_services_system.md','System and clocks (native_system)','Sistema e relógios (native_system)','system','native_system'),
- native('native-buffer','native_services_buffer.md','Byte buffer (native_buffer)','Buffer de bytes (native_buffer)','data','native_buffer'),
- native('native-data','native_services_data.md','Binary data and crypto (native_data)','Dados binários e crypto (native_data)','data','native_data'),
+ native('quic','native_services_quic.md','QUIC (@quic)','QUIC (@quic)','network','native_quic'),
+ native('mqtt','native_services_mqtt.md','MQTT (@mqtt)','MQTT (@mqtt)','network','native_mqtt'),
+ native('tcp','native_services_tcp.md','TCP sockets (@tcp)','Sockets TCP (@tcp)','network','tcp'),
+ native('udp','native_services_udp.md','UDP sockets (@udp)','Sockets UDP (@udp)','network','udp'),
+ native('tls','native_services_tls.md','TLS (@tls)','TLS (@tls)','network','native_tls'),
+ native('native-http','native_services_http.md','HTTP / HTTPS (@http)','HTTP / HTTPS (@http)','network','native_http'),
+ native('native-net','native_services_net.md','Sockets and DNS (@net)','Sockets e DNS (@net)','network','native_net'),
+ native('native-io','native_services_io.md','Native I/O (@io)','I/O nativo (@io)','system','native_io'),
+ native('native-system','native_services_system.md','System and clocks (@system)','Sistema e relógios (@system)','system','native_system'),
+ native('native-buffer','native_services_buffer.md','Byte buffer (@buffer)','Buffer de bytes (@buffer)','data','native_buffer'),
+ native('native-data','native_services_data.md','Binary data and crypto (@data)','Dados binários e crypto (@data)','data','native_data'),
 ];
 const n='examples/mikasa/native-collections-bits.mika';
 const p='examples/mikasa/portable-math.mika';
@@ -82,6 +88,7 @@ export function catalogMarkdown(locale){
  const lines=['# '+(pt?'Catálogo de bibliotecas':'Library catalogue'),'',
    pt?'Cada módulo tem sua própria página. Escolha pela função ou protocolo; confira as assinaturas, o backend aceito, o exemplo e os limites.':'Each module has its own page. Choose by operation or protocol, then check signatures, backend support, examples and limits.','',
    pt?'[Referência das bibliotecas padrão](stdlib-reference.md) · [Serviços nativos compartilhados](native-services.md)':'[Standard library reference](stdlib-reference.md) · [Shared native services](native-services.md)',''];
+ lines.push(pt?'Use imports reservados como `import { quic_client } from @quic` e `import { read_file } from @std`. Os nomes antigos seguem compatíveis.':'Use reserved imports such as `import { quic_client } from @quic` and `import { read_file } from @std`. Existing names remain compatible.','');
  for(const group of groups){
   lines.push('## '+group[pt?'pt':'en'],'');
   for(const lib of allLibraries.filter(l=>l.group===group.id)) lines.push('- ['+lib[pt?'pt':'en']+']('+lib.file+')');

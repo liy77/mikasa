@@ -27,7 +27,7 @@ node scripts/check-text-data.mjs path/to/mikasa path/to/astra
 
 On Windows x86-64 (PE) and Linux x86-64 (ELF), `astra native` compiles all five named `text_data` imports without a companion process or VM fallback. Consume the result with an immediate `.unwrap()` or an exhaustive `Ok`/`Err` match; this does not enable general native `Result` support. Newly created strings share a 1 MiB budget per process. The named imports are not supported in `--locked` or `--owned` mode. See [native text limits](stdlib-data-io.md#standalone-aot-text).
 
-Use a named import such as `import { scalar_slice } from text_data`. Do not copy or file-import `std/text_data_native.mika`: it is an internal compiler template, and the raw file does not produce the correct text results.
+Use a named import such as `import { scalar_slice } from @text_data`. Do not copy or file-import `std/text_data_native.mika`: it is an internal compiler template, and the raw file does not produce the correct text results.
 
 For a compile-time check, use `astra check FILE.mika --native --target windows-x86_64` (or `linux-x86_64`) without a source lock. `astra watch` does not link the bundled `text_data` imports yet, even with `--once`. This check does not execute the generated binary.
 

@@ -17,7 +17,7 @@ The CLI reads a file, or stdin if the path is absent or is `-`. Use `--` before 
 ## Reusing the module
 
 ```mika
-import { csv_rewrite } from csv
+import { csv_rewrite } from @csv
 
 func IO<void> main() {
     status = csv_rewrite(131072, true)

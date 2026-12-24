@@ -941,7 +941,12 @@ impl Tokenizer {
             if end > 1 {
                 let attr = rest[..end].to_string();
                 self.chunk_column += end;
-                self.token(TokenKind::AtIdent, attr);
+                let kind = if self.seen_import && self.last_significant_is_from() {
+                    TokenKind::ModulePath
+                } else {
+                    TokenKind::AtIdent
+                };
+                self.token(kind, attr);
                 return Consumed::Consumed(end as isize);
             }
         }

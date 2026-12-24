@@ -8,11 +8,11 @@ standalone AOT executable. These are concrete subsets of Rust concepts, not
 generic trait or iterator compatibility.
 
 ```mika
-import { count_ones, test_bit } from bits
-import { sort_unstable_ints, lower_bound_ints } from collections
-import { position } from iter
-import { try_u8 } from convert
-import { starts_with_ints } from slice
+import { count_ones, test_bit } from @bits
+import { sort_unstable_ints, lower_bound_ints } from @collections
+import { position } from @iter
+import { try_u8 } from @convert
+import { starts_with_ints } from @slice
 
 func main() {
     println(count_ones(-1))

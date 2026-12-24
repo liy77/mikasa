@@ -5,7 +5,7 @@
 The `kv` module is an embedded persistent database for UTF-8 keys and values. The Astra VM and transpiler-generated Rust use the same implementation, without external database libraries, subprocesses, a shell or custom `unsafe` code. It is not SQLite, does not implement SQL and is not a server. The freestanding native backend and the Mikasa JIT do not yet offer this disk API.
 
 ```mika
-import { get, put, put_many, compare_exchange, delete } from kv
+import { get, put, put_many, compare_exchange, delete } from @kv
 
 func main() {
     put("app.kv", "theme", "dark").unwrap()

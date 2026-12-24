@@ -47,13 +47,16 @@ impl Resolution {
         match self {
             Resolution::Stdlib => format!("**`{module}`** — standard library module."),
             Resolution::Cstd => {
-                format!("**`{module}`** — Mikasa's bundled standard library (`cstd`).")
+                format!("**`{module}`** — Mikasa's bundled standard library (`@std`; legacy `mika` and `cstd`).")
             }
             Resolution::Local(file) => {
                 format!("**`{module}`** — local module (`{file}`).")
             }
             Resolution::Crate(ver) => {
                 format!("**`{module}`** — external crate, version `{ver}` (from properties.kson).")
+            }
+            Resolution::Unknown if module.starts_with('@') => {
+                format!("**`{module}`** - unknown Mikasa built-in library.")
             }
             Resolution::Unknown => format!(
                 "**`{module}`** — ⚠️ not found. Not std/cstd, no sibling file, and not in \
@@ -96,6 +99,7 @@ fn parse_line(line: &str, line_off: usize) -> Option<ImportRef> {
             .take_while(|c| {
                 c.is_alphanumeric()
                     || *c == '_'
+                    || *c == '@'
                     || *c == ':'
                     || *c == '/'
                     || *c == '.'
@@ -193,6 +197,13 @@ fn resolve_inner(
     doc_dir: Option<&Path>,
     manifests: &mut Option<HashMap<String, String>>,
 ) -> Resolution {
+    if m.starts_with('@') {
+        return match mikasa_syntax::builtin_imports::resolve(m) {
+            Some("mika") => Resolution::Cstd,
+            Some(_) => Resolution::Stdlib,
+            None => Resolution::Unknown,
+        };
+    }
     let root = m.split("::").next().unwrap_or(m);
     match root {
         "std" | "core" | "alloc" | "crate" | "self" | "super" => {
@@ -343,4 +354,18 @@ mod tests {
         assert!(matches!(second.lookup("missing"), Resolution::Local(_)));
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn reserved_builtin_imports_are_recognized() {
+    let src = "import { quic_client } from @quic\n";
+    let imports = parse_imports(src);
+    assert_eq!(imports[0].module, "@quic");
+    assert!(matches!(resolve("@quic", None), Resolution::Stdlib));
+    assert!(matches!(resolve("@std", None), Resolution::Cstd));
+    assert!(matches!(
+        resolve("@unregistered", None),
+        Resolution::Unknown
+    ));
 }

@@ -109,8 +109,8 @@ pub fn source_is_mui(src: &str) -> bool {
     false
 }
 
-/// The standard library module. `import { x } from mika` is the current
-/// spelling; `cstd` still resolves to the same module.
+/// The standard library module. `import { x } from @std` is the recommended
+/// spelling; `mika` and `cstd` still resolve to the same module.
 pub const STDLIB: &str = "mika";
 /// The original standard library module name. Deprecated, still accepted.
 pub const STDLIB_LEGACY: &str = "cstd";
@@ -124,7 +124,7 @@ pub fn is_stdlib(module: &str) -> bool {
 /// The warning for an `import … from cstd`. `None` for `mika`.
 pub fn stdlib_deprecation(module: &str) -> Option<String> {
     (module.trim_matches('"') == STDLIB_LEGACY).then(|| {
-        format!("Deprecated: `cstd` is no longer recommended. Import from `{STDLIB}` instead.")
+        format!("Deprecated: `cstd` is no longer recommended. Import from `@std` (module `{STDLIB}`) instead.")
     })
 }
 

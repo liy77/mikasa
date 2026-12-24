@@ -5,7 +5,7 @@
 `zlib_bytes` operates on byte vectors, including zero bytes and values above 127. Both functions return `Result<Vec<u8>, string>`:
 
 ```mika
-import { zlib_compress_bytes, zlib_decompress_bytes } from zlib_bytes
+import { zlib_compress_bytes, zlib_decompress_bytes } from @zlib_bytes
 
 func main() {
     compressed = zlib_compress_bytes(vec![0, 255, 65]).unwrap()

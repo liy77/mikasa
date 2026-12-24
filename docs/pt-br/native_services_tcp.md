@@ -4,13 +4,13 @@
 
 [Serviços nativos](native-services.md) · [ABI TCP/UDP](native_services_net.md) · [UDP](native_services_udp.md)
 
-A biblioteca **TCP** utiliza sockets reais do sistema operacional no Windows e Linux, através do serviço compartilhado da Astra. Use `import { ... } from tcp` (alias de `native_net`). O arquivo de implementação das funções é `std/native_net.mika`. Todos os parâmetros e resultados são `int` (64 bits). Não há fallback para Rust transpilation ou simulação.
+A biblioteca **TCP** utiliza sockets reais do sistema operacional no Windows e Linux, através do serviço compartilhado da Astra. Use `import { ... } from @tcp` (alias de `@net`). O arquivo de implementação das funções é `std/native_net.mika`. Todos os parâmetros e resultados são `int` (64 bits). Não há fallback para Rust transpilation ou simulação.
 
 Funciona na VM interpretada, VM com verificação de ownership, JIT (quando compilado com esse recurso) e AOT x86-64 com o broker de serviços. Esse AOT executa código de máquina PE/ELF; o broker mantém os recursos do SO. Não é o executável freestanding. Execute somente programas confiáveis: a rede é uma capacidade irrestrita, não uma autorização do modo guardado.
 
 ## Banco binário e endereços
 
-Use `native_buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.
+Use `@buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.
 
 ## API específica
 
@@ -59,8 +59,8 @@ Timeouts: 0 infinito, ou 1..86.400.000 ms. O connect TCP compartilha o orçament
 Salve como `tcp_example.mika`. O exemplo usa dois sockets locais e a porta escolhida pelo SO; não acessa serviços externos. As duas verificações imprimem `true` em sucesso.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get } from native_buffer
-import { tcp_listen, local_addr, tcp_connect, tcp_accept, read_timeout, write_timeout, socket_clone, socket_close, tcp_write_all, tcp_read_exact, tcp_shutdown, tcp_read } from tcp
+import { buffer_write_text, buffer_set, buffer_get } from @buffer
+import { tcp_listen, local_addr, tcp_connect, tcp_accept, read_timeout, write_timeout, socket_clone, socket_close, tcp_write_all, tcp_read_exact, tcp_shutdown, tcp_read } from @tcp
 
 func main() {
     size = buffer_write_text(0,"127.0.0.1:0")

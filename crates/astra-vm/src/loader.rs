@@ -1186,6 +1186,21 @@ fn collect(
                 continue;
             }
 
+            // The explicit namespace bypasses sibling-file shadowing for
+            // built-in utilities; the old bare-name behavior is unchanged.
+            if let Some(builtin) = mikasa_syntax::builtin_imports::resolve(module) {
+                if mikasa_syntax::builtin_imports::is_fallback_utility(builtin) {
+                    if visited.owned_files.is_some() {
+                        return Err(format!("owned artifact import {module:?} requires a project-local copy and an explicit file import"));
+                    }
+                    if merge_native_utility(builtin, kind, out, visited)?
+                        || merge_utility(builtin, kind, out, visited)?
+                    {
+                        continue;
+                    }
+                }
+            }
+
             // A reserved bare name has the same identity in VM, AOT, and JIT.
             // Explicit paths can still select a project-owned copy.
             if module == portable_data::NAME {

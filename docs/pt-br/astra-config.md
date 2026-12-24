@@ -14,7 +14,7 @@ import { open_data } from windows_impl
 import { open_data } from unix_impl
 
 #[config(backend = "vm")]
-import { fd } from fd
+import { fd } from @fd
 ```
 
 Isso não instala bibliotecas e não abre uma DLL ou `.so` diretamente. Permite
@@ -50,7 +50,7 @@ Para usar import de uma biblioteca de sistema já exposta na VM, por exemplo:
 
 ```mika
 #[config(backend = "vm")]
-import { fd } from fd
+import { fd } from @fd
 
 #[config(backend = "vm")]
 func main() {

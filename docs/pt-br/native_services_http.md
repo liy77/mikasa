@@ -1,10 +1,10 @@
-# native_http — Cliente HTTP e HTTPS
+# @http — Cliente HTTP e HTTPS
 
 [English](../en/native_services_http.md)
 
-`native_http` é um cliente HTTP(S) síncrono real, baseado em reqwest, runtime Tokio interno e rustls com ring. Fornece métodos de requisição, cabeçalhos duplicados, corpos binários, status de resposta, redirecionamentos limitados de mesma origem e HTTPS verificado. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
+`@http` é um cliente HTTP(S) síncrono real, baseado em reqwest, runtime Tokio interno e rustls com ring. Fornece métodos de requisição, cabeçalhos duplicados, corpos binários, status de resposta, redirecionamentos limitados de mesma origem e HTTPS verificado. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
 
-Importe funções nomeadas de `native_http` e auxiliares de `native_buffer`. O banco verificado de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal. Textos usam UTF-8 sem NUL; valores de cabeçalhos e corpos podem conter bytes binários. Handles são inteiros positivos opacos, não descritores do sistema. Confira resultados negativos e feche requisições e respostas separadamente; IDs não são reutilizados. Até 32 handles HTTP simultâneos por execução, separados dos handles TLS.
+Importe funções nomeadas de `@http` e auxiliares de `@buffer`. O banco verificado de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal. Textos usam UTF-8 sem NUL; valores de cabeçalhos e corpos podem conter bytes binários. Handles são inteiros positivos opacos, não descritores do sistema. Confira resultados negativos e feche requisições e respostas separadamente; IDs não são reutilizados. Até 32 handles HTTP simultâneos por execução, separados dos handles TLS.
 
 ## Execução
 
@@ -62,8 +62,8 @@ O método deve ser token HTTP válido, de 1 a 32 bytes. URLs devem ser HTTP(S) c
 Inicie um servidor HTTP local em `127.0.0.1:8080` que devolva texto em `/`. O exemplo define Accept pelo descritor de valor, configura timeout de 5 segundos, imprime status HTTP e tamanho integral do corpo e lê bytes em blocos. Fecha os dois recursos. Para resposta 200 com corpo `hello` sem quebra de linha, imprime 200, 5 e depois os bytes 104, 101, 108, 108, 111.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from native_buffer
-import { http_request, http_append_header, http_set_timeout, http_send, http_status, http_body_len, http_body_read, http_close } from native_http
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { http_request, http_append_header, http_set_timeout, http_send, http_status, http_body_len, http_body_read, http_close } from @http
 
 func main() {
     method_len = buffer_write_text(0,"GET")

@@ -933,7 +933,7 @@ impl LanguageServer for Backend {
 fn word_at(rope: &ropey::Rope, pos: Position) -> Option<String> {
     let col = position_to_char(rope, pos)?;
     let line_start = rope.line_to_char(pos.line as usize);
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '@';
     let mut start = col;
     let mut before = rope.chars_at(col);
     while start > line_start && before.prev().is_some_and(is_word) {

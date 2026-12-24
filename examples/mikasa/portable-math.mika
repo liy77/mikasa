@@ -1,5 +1,5 @@
-import { min, max, compare, clamp } from cmp
-import { checked_add, checked_sub, checked_mul, checked_div, checked_rem, checked_neg, checked_abs, checked_pow, saturating_add, saturating_sub, saturating_mul, saturating_neg, saturating_abs } from num
+import { min, max, compare, clamp } from @cmp
+import { checked_add, checked_sub, checked_mul, checked_div, checked_rem, checked_neg, checked_abs, checked_pow, saturating_add, saturating_sub, saturating_mul, saturating_neg, saturating_abs } from @num
 
 func int clamp_result(value: int, lower: int, upper: int) {
     return match clamp(value, lower, upper) { Ok(v) => v, Err(e) => -e }

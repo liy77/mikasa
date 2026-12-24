@@ -1,8 +1,8 @@
-# native_tls — TLS client and server
+# @tls — TLS client and server
 
 [Português (Brasil)](../pt-br/native_services_tls.md)
 
-`native_tls` implements real synchronous TLS 1.2/1.3 streams over TCP using rustls 0.23 with ring. It is independent of the origin-restricted `http_guarded` API; it does not modify that policy. Import named functions from `native_tls` (alias `tls`) and binary helpers from `native_buffer`. The 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts; invalid physical ranges trap. Text is UTF-8 without NUL; TLS payloads are arbitrary bytes. Positive handles are opaque, not OS sockets or pointers. Negative results are errors; check before reuse and close all resources.
+`@tls` implements real synchronous TLS 1.2/1.3 streams over TCP using rustls 0.23 with ring. It is independent of the origin-restricted `http_guarded` API; it does not modify that policy. Import named functions from `@tls` (alias `tls`) and binary helpers from `@buffer`. The 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts; invalid physical ranges trap. Text is UTF-8 without NUL; TLS payloads are arbitrary bytes. Positive handles are opaque, not OS sockets or pointers. Negative results are errors; check before reuse and close all resources.
 
 ## Execution
 
@@ -64,9 +64,9 @@ Use `tls_client_config(1)` for bundled Mozilla/WebPKI trust anchors or `tls_clie
 Run against a TLS server listening on `127.0.0.1:8443` with certificate valid for `localhost`; put its trusted CA DER in `ca.der` in the working directory. The [test-only fixtures](../../crates/astra-vm/src/native_services/test_tls/) provide a deterministic public CA, leaf and key for local testing, never production. On success this prints `true` and 771 (TLS 1.2) or 772 (TLS 1.3), then closes resources.
 
 ```mika
-import { buffer_write_text, buffer_write_i64 } from native_buffer
-import { file_open, file_read, io_close } from native_io
-import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from native_tls
+import { buffer_write_text, buffer_write_i64 } from @buffer
+import { file_open, file_read, io_close } from @io
+import { tls_client_config, tls_add_root, tls_connect, tls_version, tls_shutdown, tls_close } from @tls
 
 func int load_ca() {
     n = buffer_write_text(0,"ca.der")

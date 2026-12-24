@@ -363,7 +363,11 @@ fn is_known_module(module: &str, from_file: &str) -> bool {
         "native_base64",
         "zlib",
     ];
-    if STDLIB.contains(&module) || mikasa_syntax::portable_std::module(module).is_some() {
+    if mikasa_syntax::builtin_imports::resolve(module).is_some()
+        || STDLIB.contains(&module)
+        || mikasa_syntax::portable_std::module(module).is_some()
+        || mikasa_syntax::builtin_imports::is_service(module)
+    {
         return true;
     }
     // Path-style / crate:: imports are left alone.

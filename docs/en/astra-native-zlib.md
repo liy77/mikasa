@@ -15,7 +15,7 @@ The [sample program](../../examples/native/zlib_filter.mika) limits input to 400
 ## Use in a Mikasa program
 
 ```mika
-import { zlib_compress, zlib_decompress, zlib_buffer_limit } from zlib
+import { zlib_compress, zlib_decompress, zlib_buffer_limit } from @zlib
 
 #[needs(io)]
 func int compress_buffer(input_size: int) {

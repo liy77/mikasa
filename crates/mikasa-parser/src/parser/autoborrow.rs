@@ -230,6 +230,7 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
                 j += 1;
             }
             if let Some(m) = from_mod {
+                let m = mikasa_syntax::builtin_imports::resolve(&m).unwrap_or(&m);
                 for item in imported {
                     let q = format!("{m}::{item}");
                     if let Some(sig) = map.get(&q).cloned() {

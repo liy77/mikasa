@@ -1,8 +1,8 @@
-# native_system library: time and system
+# @system library: time and system
 
 [Português (Brasil)](../pt-br/native_services_system.md) · [Repository reference](../native_services_system.md)
 
-The `native_system` library provides wall time, monotonic clocks, sleep, actual host process information and paths. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT. It does not change the freestanding AOT clock implementation. See the [service guide](native-services.md). JIT requires the jit feature. Arguments and return values are int (i64); text is written to the checked 1 MiB byte bank.
+The `@system` library provides wall time, monotonic clocks, sleep, actual host process information and paths. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT. It does not change the freestanding AOT clock implementation. See the [service guide](native-services.md). JIT requires the jit feature. Arguments and return values are int (i64); text is written to the checked 1 MiB byte bank.
 
 ```sh
 astra run main.mika
@@ -47,7 +47,7 @@ are effectful and cannot be used in a Pure function.
 ### Example: elapsed time and actual host information
 
 ```mika
-import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from native_system
+import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from @system
 
 func main() {
     start = monotonic_ns()
@@ -75,14 +75,14 @@ UTF-8, no terminating NUL; the return value is the number of bytes written.
 Insufficient capacity does not modify the bank. Unrepresentable path strings
 return -10, not lossy text. Current and temporary directories are queried on
 demand, not created. The temporary directory follows the genuine host
-environment, not the separate `native_io` logical environment overlay.
+environment, not the separate `@io` logical environment overlay.
 The service performs no global process, environment or cwd mutation.
 
 ### Example: print paths and platform
 
 ```mika
-import { current_dir, platform, architecture } from native_system
-import { stdout_write, stdout_flush } from native_io
+import { current_dir, platform, architecture } from @system
+import { stdout_write, stdout_flush } from @io
 
 func main() {
     n = current_dir(0,4096)

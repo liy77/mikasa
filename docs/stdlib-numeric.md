@@ -7,8 +7,8 @@ external Cargo dependency. Import a project-local copy by explicit file path
 for a checked ownership source package or native source lock.
 
 ```mika
-import { min, max, compare, clamp } from cmp
-import { checked_add, checked_pow, saturating_mul } from num
+import { min, max, compare, clamp } from @cmp
+import { checked_add, checked_pow, saturating_mul } from @num
 
 func main() {
     println(min(10, 4))

@@ -1,8 +1,8 @@
-# Biblioteca native_system: tempo e sistema
+# Biblioteca @system: tempo e sistema
 
 [English](../en/native_services_system.md) · [Referência do repositório](../native_services_system.md)
 
-A biblioteca `native_system` fornece horário civil, relógio monotônico, espera, informações do processo e caminhos reais do hospedeiro. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF. Não modifica o mecanismo de tempo do AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. Argumentos e retornos são int (i64); os textos são gravados no banco binário verificado de 1 MiB.
+A biblioteca `@system` fornece horário civil, relógio monotônico, espera, informações do processo e caminhos reais do hospedeiro. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF. Não modifica o mecanismo de tempo do AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. Argumentos e retornos são int (i64); os textos são gravados no banco binário verificado de 1 MiB.
 
 ```sh
 astra run main.mika
@@ -48,7 +48,7 @@ maior. Essas operações têm efeitos e não podem ser usadas em funções Pure.
 ### Exemplo: tempo decorrido e informações reais do hospedeiro
 
 ```mika
-import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from native_system
+import { monotonic_ns, system_sleep_ms, wall_ms, process_id, available_parallelism } from @system
 
 func main() {
     start = monotonic_ns()
@@ -77,14 +77,14 @@ Capacidade insuficiente não modifica o banco. Caminhos não representáveis
 retornam -10, sem substituição de caracteres. Os diretórios atual e temporário
 são consultados conforme necessário, não criados. O diretório temporário
 segue o ambiente real do hospedeiro, não as alterações do ambiente lógico
-separado de `native_io`. O serviço não modifica globalmente processo, ambiente
+separado de `@io`. O serviço não modifica globalmente processo, ambiente
 ou diretório de trabalho.
 
 ### Exemplo: imprimir caminhos e plataforma
 
 ```mika
-import { current_dir, platform, architecture } from native_system
-import { stdout_write, stdout_flush } from native_io
+import { current_dir, platform, architecture } from @system
+import { stdout_write, stdout_flush } from @io
 
 func main() {
     n = current_dir(0,4096)

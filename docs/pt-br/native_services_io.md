@@ -1,8 +1,8 @@
-# Biblioteca native_io: E/S, arquivos e processos
+# Biblioteca @io: E/S, arquivos e processos
 
 [English](../en/native_services_io.md) · [Referência do repositório](../native_services_io.md)
 
-A biblioteca `native_io` oferece arquivos binários com vários identificadores, diretórios, ambiente isolado, subprocessos e fluxos padrão. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF; não é AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. A entrada e a saída usam o banco binário verificado de 1 MiB: endereços são deslocamentos em bytes, nunca ponteiros. A entrada textual UTF-8 tem comprimento explícito e não permite NUL embutido, salvo o separador do manifesto de processo. Todos os argumentos e retornos nas assinaturas abaixo são int (i64). Chamadas de leitura podem retornar menos bytes ou 0 no fim; a capacidade de escrita é explícita.
+A biblioteca `@io` oferece arquivos binários com vários identificadores, diretórios, ambiente isolado, subprocessos e fluxos padrão. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF; não é AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. A entrada e a saída usam o banco binário verificado de 1 MiB: endereços são deslocamentos em bytes, nunca ponteiros. A entrada textual UTF-8 tem comprimento explícito e não permite NUL embutido, salvo o separador do manifesto de processo. Todos os argumentos e retornos nas assinaturas abaixo são int (i64). Chamadas de leitura podem retornar menos bytes ou 0 no fim; a capacidade de escrita é explícita.
 
 ```sh
 astra run main.mika
@@ -84,8 +84,8 @@ Execute em um diretório gravável. A criação exclusiva preserva arquivos
 preexistentes com o mesmo nome; somente o arquivo novo do exemplo é removido.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from native_buffer
-import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from native_io
+import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from @buffer
+import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from @io
 
 func main() {
     n = buffer_write_text(0,"native-io-example.bin")
@@ -122,8 +122,8 @@ sinal de igualdade ou NUL. Valores vazios são diferentes de chaves ausentes.
 ### Exemplo: ambiente e stdout binário
 
 ```mika
-import { buffer_write_text } from native_buffer
-import { env_set, env_get, env_unset, stdout_write, stdout_flush } from native_io
+import { buffer_write_text } from @buffer
+import { env_set, env_get, env_unset, stdout_write, stdout_flush } from @io
 
 func main() {
     key_len = buffer_write_text(0,"MIKASA_EXAMPLE")
@@ -186,9 +186,9 @@ solicita sua versão, sem alterações; a entrada finita é fornecida mesmo que 
 programa escolhido não a consuma. Nenhum shell é usado.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_write_i64 } from native_buffer
-import { current_exe } from native_system
-import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from native_io
+import { buffer_write_text, buffer_set, buffer_write_i64 } from @buffer
+import { current_exe } from @system
+import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from @io
 
 func main() {
     n = current_exe(0,4096)

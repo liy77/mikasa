@@ -1,8 +1,8 @@
-# native_io library: I/O, files and processes
+# @io library: I/O, files and processes
 
 [English](en/native_services_io.md) · [Português (Brasil)](pt-br/native_services_io.md)
 
-The `native_io` library provides binary files with multiple handles, directories, environment overlays, subprocesses and standard streams. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT, not freestanding AOT. See the [service guide](native-services.md). JIT requires the jit feature. Input and output use the checked 1 MiB binary bank: addresses are byte offsets, never pointers. UTF-8 text input has explicit byte length and cannot contain NUL, except for process manifest separators. Every signature argument and return below is int (i64). Stream reads may return fewer bytes or 0 at EOF; output capacity is explicit.
+The `@io` library provides binary files with multiple handles, directories, environment overlays, subprocesses and standard streams. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT, not freestanding AOT. See the [service guide](native-services.md). JIT requires the jit feature. Input and output use the checked 1 MiB binary bank: addresses are byte offsets, never pointers. UTF-8 text input has explicit byte length and cannot contain NUL, except for process manifest separators. Every signature argument and return below is int (i64). Stream reads may return fewer bytes or 0 at EOF; output capacity is explicit.
 
 ```sh
 astra run main.mika
@@ -81,8 +81,8 @@ Run in a writable working directory. Exclusive creation preserves an existing
 file of the same name; only the newly created example file is removed.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from native_buffer
-import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from native_io
+import { buffer_write_text, buffer_set, buffer_get, buffer_read_i64 } from @buffer
+import { file_open, file_write_all, file_seek, file_read, file_metadata, io_close, file_unlink } from @io
 
 func main() {
     n = buffer_write_text(0,"native-io-example.bin")
@@ -118,8 +118,8 @@ empty or contain an equals sign or NUL. Empty values differ from absent keys.
 ### Example: environment and binary stdout
 
 ```mika
-import { buffer_write_text } from native_buffer
-import { env_set, env_get, env_unset, stdout_write, stdout_flush } from native_io
+import { buffer_write_text } from @buffer
+import { env_set, env_get, env_unset, stdout_write, stdout_flush } from @io
 
 func main() {
     key_len = buffer_write_text(0,"MIKASA_EXAMPLE")
@@ -176,9 +176,9 @@ above. This example requests its harmless version output; the finite input is
 supplied even if the chosen program does not consume it. No shell is used.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_write_i64 } from native_buffer
-import { current_exe } from native_system
-import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from native_io
+import { buffer_write_text, buffer_set, buffer_write_i64 } from @buffer
+import { current_exe } from @system
+import { process_run_with_input, process_status, process_stdout, io_close, stdout_write, stdout_flush } from @io
 
 func main() {
     n = current_exe(0,4096)

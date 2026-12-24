@@ -20,7 +20,7 @@ saída parcial em caso de erro.
 ## Use dentro de um programa Mikasa
 
 ```mika
-import { zlib_compress, zlib_decompress, zlib_buffer_limit } from zlib
+import { zlib_compress, zlib_decompress, zlib_buffer_limit } from @zlib
 
 #[needs(io)]
 func int compress_buffer(input_size: int) {

@@ -1,5 +1,5 @@
 // `net` — TCP/UDP over the standard library.
-import { resolve, is_port_open, tcp_request, local_ip } from net
+import { resolve, is_port_open, tcp_request, local_ip } from @net_legacy
 
 cf = resolve("one.one.one.one:80")
 ip = local_ip()

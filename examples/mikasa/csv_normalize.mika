@@ -1,4 +1,4 @@
-import { normalize } from csv_text
+import { normalize } from @csv_text
 
 func void show(text: &str) {
     match normalize(text) {

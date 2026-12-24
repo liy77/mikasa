@@ -2,13 +2,13 @@
 
 [English](../en/native_services_mqtt.md)
 
-Importe `native_mqtt` (também disponível como `mqtt`) para trocar mensagens pelo protocolo MQTT 3.1.1 real, via TCP ou TLS. O runtime compartilhado utiliza [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) e rustls. Use a biblioteca para publicar telemetria binária, assinar tópicos e receber notificações do broker. A comunicação é feita com um broker real, sem simulação de transporte.
+Importe `@mqtt` (também disponível como `mqtt`) para trocar mensagens pelo protocolo MQTT 3.1.1 real, via TCP ou TLS. O runtime compartilhado utiliza [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) e rustls. Use a biblioteca para publicar telemetria binária, assinar tópicos e receber notificações do broker. A comunicação é feita com um broker real, sem simulação de transporte.
 
 ## Backends suportados e execução
 
 A mesma API verificada funciona no VM Astra, VM com verificação de ownership, JIT opcional via Cranelift e AOT x86-64 com serviços. O AOT com serviços emite código de máquina PE/ELF real e usa o runtime auxiliar para controlar os sockets. Não é AOT autônomo: requer esse runtime e não depende de transpilação para Rust. As operações de rede têm acesso ao host e devem ser usadas somente por programas confiáveis; o sandbox restrito não as disponibiliza.
 
-Consulte o [guia de serviços nativos](native-services.md) para conhecer o banco de bytes verificado de 1 MiB, a execução e o modelo de capacidades. Todos os offsets e comprimentos são em bytes, não em caracteres Unicode. Use `native_buffer` para escrever textos, bytes brutos e inteiros de 64 bits com sinal, em little-endian. Cada handle MQTT pertence apenas a esta biblioteca e à execução atual; feche-o após o uso.
+Consulte o [guia de serviços nativos](native-services.md) para conhecer o banco de bytes verificado de 1 MiB, a execução e o modelo de capacidades. Todos os offsets e comprimentos são em bytes, não em caracteres Unicode. Use `@buffer` para escrever textos, bytes brutos e inteiros de 64 bits com sinal, em little-endian. Cada handle MQTT pertence apenas a esta biblioteca e à execução atual; feche-o após o uso.
 
 ## Referência completa das funções
 
@@ -115,8 +115,8 @@ Inicie um broker Mosquitto local confiável, permitindo conexões anônimas **so
 ```mika
 // Local integration fixture: start a trusted test MQTT broker on 127.0.0.1:18883.
 // No production broker or credentials are used.
-import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from native_buffer
-import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from native_mqtt
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from @buffer
+import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from @mqtt
 
 func main() {
     host_len = buffer_write_text(0,"127.0.0.1")
@@ -182,7 +182,7 @@ Os testes nativos em `crates/astra-vm/tests/native_mqtt.rs` cobrem offsets, hand
 Para testar com broker real, configure `MIKASA_MQTT_PORT=18883` para MQTT simples. Para TLS, configure `MIKASA_MQTT_TLS_PORT=18884` e `MIKASA_MQTT_CA_DER` com o caminho do certificado DER da CA de testes. O certificado de servidor deve ter DNS SAN localhost (sem IP SAN); o teste verifica propositalmente a recusa em 127.0.0.1. Execute os testes ignorados com uma única thread:
 
 ```sh
-cargo test --locked -p astra-vm --test native_mqtt
-cargo test --locked -p astra-vm --test native_mqtt local_broker -- --ignored --test-threads=1
-cargo test --locked -p astra-vm --test native_mqtt local_tls_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test @mqtt
+cargo test --locked -p astra-vm --test @mqtt local_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test @mqtt local_tls_broker -- --ignored --test-threads=1
 ```

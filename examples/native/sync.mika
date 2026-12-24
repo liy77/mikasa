@@ -1,10 +1,10 @@
 // Standalone Astra native sync, no Rust runtime or interpreter.
 // astra native examples/native/sync.mika -o sync.exe
-import { spawn_with, join, yield_now, current_thread_id } from sync
-import { mutex_lock, mutex_try_lock, mutex_unlock, mutex_get, mutex_set, rwlock_add, rwlock_read, rwlock_write, once_set, once_get, once_is_initialized, barrier_wait } from sync
-import { condvar_wait, condvar_notify_one, condvar_notify_all, channel_send, channel_try_send, channel_try_recv, channel_recv, channel_close, channel_is_closed } from sync
-import { arc_new, arc_clone, arc_get, arc_drop, arc_downgrade, weak_clone, weak_upgrade, weak_drop } from sync
-import { atomic_load, atomic_store, atomic_fetch_add } from atomic
+import { spawn_with, join, yield_now, current_thread_id } from @sync
+import { mutex_lock, mutex_try_lock, mutex_unlock, mutex_get, mutex_set, rwlock_add, rwlock_read, rwlock_write, once_set, once_get, once_is_initialized, barrier_wait } from @sync
+import { condvar_wait, condvar_notify_one, condvar_notify_all, channel_send, channel_try_send, channel_try_recv, channel_recv, channel_close, channel_is_closed } from @sync
+import { arc_new, arc_clone, arc_get, arc_drop, arc_downgrade, weak_clone, weak_upgrade, weak_drop } from @sync
+import { atomic_load, atomic_store, atomic_fetch_add } from @atomic
 
 func int increment(n: int) {
     barrier_wait(0, 3)

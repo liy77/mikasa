@@ -1,7 +1,7 @@
 // Build with the direct native CLI; no transpiler or embedded VM.
-import { Arc, spawn_arc, join, mutex_guard } from sync
-import { Instant, Duration, sleep_duration } from time
-import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_get } from generic_collections
+import { Arc, spawn_arc, join, mutex_guard } from @sync
+import { Instant, Duration, sleep_duration } from @time
+import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_get } from @generic_collections
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 struct Key { index: int, active: bool }

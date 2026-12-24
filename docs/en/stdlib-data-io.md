@@ -61,7 +61,7 @@ Choose the Result-returning JSON and CSV APIs when an invalid input must be repo
 **JSON:** `json.decode` rejects malformed input. `json.lookup` takes a JSON Pointer: `""` selects the root, `/items/0` selects an array item, `~1` escapes a slash and `~0` escapes a tilde. `Ok(None)` means missing; `Ok(Some(node))` can still be the JSON value `null`. Inspect with `kind` or a typed reader such as `as_int`. A type error is not coerced into zero, false, or empty text. Keep older coercing helpers only where their behavior is deliberate.
 
 ```mika
-import { decode, lookup, kind, as_int } from json
+import { decode, lookup, kind, as_int } from @json
 
 func main() {
     match decode("{\"a/b\":null,\"items\":[7]}") {
@@ -99,7 +99,7 @@ A JSON document is capped at 256 KiB and each pointer at 4,096 bytes and 128 seg
 **CSV:** `csv_text.parse` accepts comma-separated rows, quoted commas, doubled quotes and line breaks inside quoted fields. `csv_text.stringify` emits all fields quoted, doubles literal quotes and terminates rows with CRLF. It does not guess headers or convert field types. Both return `Err` for invalid or oversized requests instead of returning partial rows.
 
 ```mika
-import { parse, stringify } from csv_text
+import { parse, stringify } from @csv_text
 
 func main() {
     match parse("name,\"city,state\"\r\nAda,\"North, NE\"\r\n") {
@@ -148,7 +148,7 @@ cargo test --locked -p astra-vm --features jit --test jit_csv_cli
 
 ### Standalone AOT CSV normalization
 
-`import { normalize } from csv_text` accepts UTF-8 text and returns `Result<String, String>` in generated Rust, the VM, and the unlocked `astra native` profile (Windows/Linux x86-64). It parses the entire input, then emits canonical CSV: every field quoted, embedded quotes doubled, and CRLF record endings. Input and output each keep the 256 KiB CSV cap, independent of `text_data`. Invalid syntax returns `csv_syntax:<byte offset>`; limits return `csv_limit`. `astra native` also supports the local-table subset described below. It does not read files or stdin. Standalone AOT uses the existing 1 MiB cumulative budget for runtime-created text; ordinary JIT does not yet implement `normalize`. [Runnable example](../../examples/mikasa/csv_normalize.mika).
+`import { normalize } from @csv_text` accepts UTF-8 text and returns `Result<String, String>` in generated Rust, the VM, and the unlocked `astra native` profile (Windows/Linux x86-64). It parses the entire input, then emits canonical CSV: every field quoted, embedded quotes doubled, and CRLF record endings. Input and output each keep the 256 KiB CSV cap, independent of `text_data`. Invalid syntax returns `csv_syntax:<byte offset>`; limits return `csv_limit`. `astra native` also supports the local-table subset described below. It does not read files or stdin. Standalone AOT uses the existing 1 MiB cumulative budget for runtime-created text; ordinary JIT does not yet implement `normalize`. [Runnable example](../../examples/mikasa/csv_normalize.mika).
 
 A parsed table stays in the function that consumes it. Bind `parse(text).unwrap()` to a local (use `mut` to edit) or inspect it with an exhaustive `Ok`/`Err` match. Supported uses are `rows.len()`, `rows[i].len()`, `rows[i][j]`, plain assignment to a cell of a mutable local, and `stringify(&rows)`. The native compiler does not expose a general `Vec<Vec<String>>` ABI: passing or returning tables, binding individual rows, inserting rows, and stringifying arbitrary nested vectors are not supported in this profile. Edits must fit the native bounded table storage. [Read, edit and serialize example](../../examples/mikasa/csv_edit.mika).
 
@@ -246,7 +246,7 @@ A listing is limited to 4,096 entries and 1 MiB total name bytes. Distinguish fa
 Track reads and writes with `#[needs(fs)]` when declaring effects; printing requires `io` too. The annotation does not grant OS permissions or isolate filesystem access. Use a disposable directory for a real write and `astra test` for supported virtual file fixtures.
 
 ```mika
-import { join_path } from fs
+import { join_path } from @fs
 
 func main() {
     match join_path("examples/mikasa", "notes.txt", "posix") {
@@ -307,7 +307,7 @@ No implicit redirects, cookies, credentials, proxies or DNS. The guarded CLI is 
 Without a valid grant the call returns `http_denied`. Other failures include `http_deadline`, `http_body_limit`, `http_invalid_utf8` and `http_cancelled`. A trusted embedding host can set a cancellation flag during I/O; the loop checks it periodically. Interrupting the CLI stops the process, not actions already performed by the server.
 
 ```mika
-import { get_text } from http_guarded
+import { get_text } from @http_guarded
 
 func main() {
     match get_text("http://127.0.0.1:8089/", 1500, 4096) {

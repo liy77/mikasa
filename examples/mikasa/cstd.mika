@@ -1,4 +1,4 @@
-import { input, sleep_ms, now_ms, args, env, exists } from cstd
+import { input, sleep_ms, now_ms, args, env, exists } from @std
 
 name = input("What is your name? ")
 println!("Hello, ${name}!")

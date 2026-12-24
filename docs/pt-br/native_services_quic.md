@@ -1,8 +1,8 @@
-# Rede QUIC (native_quic)
+# Rede QUIC (@quic)
 
 [English](../en/native_services_quic.md)
 
-O módulo `native_quic` implementa QUIC v1 real sobre UDP usando Quinn e Rustls TLS 1.3. Oferece conexões criptografadas, fluxos independentes de bytes confiáveis e ordenados (bidirecionais e unidirecionais) e datagramas QUIC sem garantia de entrega. Não é UDP bruto, túnel TCP ou HTTP/3. Importe funções de `native_quic` (alias `quic`) e use `native_buffer` para dados binários e descritores.
+O módulo `@quic` implementa QUIC v1 real sobre UDP usando Quinn e Rustls TLS 1.3. Oferece conexões criptografadas, fluxos independentes de bytes confiáveis e ordenados (bidirecionais e unidirecionais) e datagramas QUIC sem garantia de entrega. Não é UDP bruto, túnel TCP ou HTTP/3. Importe funções de `@quic` (alias `quic`) e use `@buffer` para dados binários e descritores.
 
 ## Backends
 
@@ -20,8 +20,8 @@ O AOT hospedado suporta Windows x64 e Linux x86-64. No Windows, `--wsl` executa 
 Este programa completo vincula um cliente a uma porta efêmera de loopback, configura ALPN com as raízes WebPKI incorporadas e fecha o endpoint. Ainda não conecta nem realiza o handshake TLS.
 
 ```mika
-import { buffer_write_text, buffer_write_i64, buffer_get } from native_buffer
-import { quic_client, quic_local_addr, quic_endpoint_close } from native_quic
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { quic_client, quic_local_addr, quic_endpoint_close } from @quic
 
 func main() {
     bind_len = buffer_write_text(0,"127.0.0.1:0")

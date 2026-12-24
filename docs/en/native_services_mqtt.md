@@ -2,13 +2,13 @@
 
 [Português (Brasil)](../pt-br/native_services_mqtt.md)
 
-Import `native_mqtt` (also available as `mqtt`) for real MQTT 3.1.1 messaging over TCP or TLS. The shared host runtime uses [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) and rustls. Use it for publishing binary telemetry, subscribing to topics and receiving broker notifications. It connects to an actual broker; it is not a simulated transport.
+Import `@mqtt` (also available as `mqtt`) for real MQTT 3.1.1 messaging over TCP or TLS. The shared host runtime uses [rumqttc 0.25.1](https://docs.rs/rumqttc/0.25.1/rumqttc/) and rustls. Use it for publishing binary telemetry, subscribing to topics and receiving broker notifications. It connects to an actual broker; it is not a simulated transport.
 
 ## Supported backends and execution
 
 The same checked API is available in the Astra VM, owned VM, optional Cranelift JIT and service-backed x86-64 AOT. Service-backed AOT emits real PE/ELF machine code and uses the companion runtime to own the sockets. It is not standalone freestanding AOT; the companion is necessary and no Rust transpilation is involved. These are unrestricted host network operations for trusted programs; the guarded sandbox does not expose them.
 
-See the [shared native services guide](native-services.md) for the 1 MiB checked byte bank, execution and capability model. All offsets and lengths are bytes, not Unicode character counts. Use `native_buffer` to write text, raw bytes and signed little-endian 64-bit integers. Each MQTT handle belongs to this library and this execution only; close it when finished.
+See the [shared native services guide](native-services.md) for the 1 MiB checked byte bank, execution and capability model. All offsets and lengths are bytes, not Unicode character counts. Use `@buffer` to write text, raw bytes and signed little-endian 64-bit integers. Each MQTT handle belongs to this library and this execution only; close it when finished.
 
 ## Complete function reference
 
@@ -115,8 +115,8 @@ Start a trusted local Mosquitto test broker, with anonymous connections enabled 
 ```mika
 // Local integration fixture: start a trusted test MQTT broker on 127.0.0.1:18883.
 // No production broker or credentials are used.
-import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from native_buffer
-import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from native_mqtt
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from @buffer
+import { mqtt_connect, mqtt_subscribe, mqtt_publish, mqtt_poll, mqtt_ping, mqtt_unsubscribe, mqtt_disconnect, mqtt_close } from @mqtt
 
 func main() {
     host_len = buffer_write_text(0,"127.0.0.1")
@@ -182,7 +182,7 @@ The native MQTT tests in `crates/astra-vm/tests/native_mqtt.rs` cover malformed 
 To run the real broker tests, set `MIKASA_MQTT_PORT=18883` for plain MQTT. For TLS set `MIKASA_MQTT_TLS_PORT=18884` and `MIKASA_MQTT_CA_DER` to your test CA DER certificate path. Configure the test server certificate for DNS SAN localhost (without IP SAN); the test deliberately checks rejection at 127.0.0.1. Run the ignored tests with one test thread:
 
 ```sh
-cargo test --locked -p astra-vm --test native_mqtt
-cargo test --locked -p astra-vm --test native_mqtt local_broker -- --ignored --test-threads=1
-cargo test --locked -p astra-vm --test native_mqtt local_tls_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test @mqtt
+cargo test --locked -p astra-vm --test @mqtt local_broker -- --ignored --test-threads=1
+cargo test --locked -p astra-vm --test @mqtt local_tls_broker -- --ignored --test-threads=1
 ```

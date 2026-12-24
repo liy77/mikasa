@@ -54,7 +54,7 @@
   },
   "Import": {
     "prefix": "import",
-    "body": ["import { ${1:name} } from ${2:module}"],
+    "body": ["import { ${1:name} } from ${2:@std}"],
     "description": "Import from a module"
   },
   "Main": {

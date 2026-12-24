@@ -4,13 +4,13 @@
 
 [Native services](native-services.md) · [TCP/UDP ABI](native_services_net.md) · [TCP](native_services_tcp.md)
 
-The **UDP** library uses real operating-system sockets on Windows and Linux, through Astra's shared service. Use `import { ... } from udp` (alias of `native_net`). The functions live in `std/native_net.mika`. Every parameter and result is `int` (64 bits). No Rust transpilation fallback or socket simulation is involved.
+The **UDP** library uses real operating-system sockets on Windows and Linux, through Astra's shared service. Use `import { ... } from @udp` (alias of `@net`). The functions live in `std/native_net.mika`. Every parameter and result is `int` (64 bits). No Rust transpilation fallback or socket simulation is involved.
 
 Works in the interpreter, ownership-checked VM, optional JIT, and x86-64 service-backed AOT. AOT executes PE/ELF machine code while the broker owns OS resources. It is not the freestanding executable mode. Run trusted programs only: networking is an unrestricted capability, not a guarded-mode grant.
 
 ## Binary bank and addresses
 
-Use `native_buffer`: 1,048,576-byte bank, offsets and lengths in bytes, UTF-8 text without NUL. Addresses include `127.0.0.1:9000`, `[::1]:9000`, or `localhost:9000`; the OS resolves DNS. Binding to port 0 lets the OS choose a port. Positive handles are opaque, library/ execution-local, never reused (1,024 open socket limit). Check negative results before using lengths/handles. Invalid bank ranges trap instead of returning an ordinary I/O error.
+Use `@buffer`: 1,048,576-byte bank, offsets and lengths in bytes, UTF-8 text without NUL. Addresses include `127.0.0.1:9000`, `[::1]:9000`, or `localhost:9000`; the OS resolves DNS. Binding to port 0 lets the OS choose a port. Positive handles are opaque, library/ execution-local, never reused (1,024 open socket limit). Check negative results before using lengths/handles. Invalid bank ranges trap instead of returning an ordinary I/O error.
 
 ## Library-specific API
 
@@ -71,8 +71,8 @@ The `udp_send_to`/ `udp_recv_from` descriptor occupies 16 bytes: two little-endi
 IPv4 group and interface numbers are u32 in natural network order: 239.255.0.1 = 4026466305, 127.0.0.1 = 2130706433; interface 0 allows OS selection. For IPv6, write an unbracketed literal (e.g. `ff02::114`) to the bank and pass its offset, length and the OS interface index (0 selects default). The group must be multicast. Binding, membership and options depend on address family and interface. The example only joins and leaves a local group; it transmits no packets.
 
 ```mika
-import { buffer_write_text } from native_buffer
-import { udp_bind, udp_join_multicast_v4, udp_leave_multicast_v4, udp_set_multicast_loop_v4, udp_set_multicast_ttl_v4, socket_close } from udp
+import { buffer_write_text } from @buffer
+import { udp_bind, udp_join_multicast_v4, udp_leave_multicast_v4, udp_set_multicast_loop_v4, udp_set_multicast_ttl_v4, socket_close } from @udp
 
 func main() {
     n = buffer_write_text(0,"0.0.0.0:0")
@@ -93,8 +93,8 @@ func main() {
 Save as `udp_example.mika`. The example uses two loopback sockets and an OS-assigned port; it does not contact external services. Both checks print `true` on success.
 
 ```mika
-import { buffer_write_text, buffer_set, buffer_get, buffer_write_i64, buffer_read_i64 } from native_buffer
-import { udp_bind, local_addr, udp_send_to, udp_recv_from, read_timeout, socket_close } from udp
+import { buffer_write_text, buffer_set, buffer_get, buffer_write_i64, buffer_read_i64 } from @buffer
+import { udp_bind, local_addr, udp_send_to, udp_recv_from, read_timeout, socket_close } from @udp
 
 func main() {
     n = buffer_write_text(0,"127.0.0.1:0")
