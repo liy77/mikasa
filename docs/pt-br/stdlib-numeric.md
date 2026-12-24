@@ -41,3 +41,8 @@ genérica para todos os tipos primitivos. Use match em Ok/Err no subconjunto
 nativo, não todos os métodos dinâmicos da VM.
 
 [Exemplo completo](../../examples/mikasa/portable-math.mika).
+
+Os módulos não exigem capacidade de io, arquivos, rede ou processos. O
+verificador escalar atual ainda pode rejeitar chamadas com Result ou outras
+assinaturas não escalares; isso não significa que toda anotação de capacidade
+verificada já é aceita.

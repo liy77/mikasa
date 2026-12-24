@@ -53,4 +53,7 @@ generic Ord traits or all primitive widths. For the direct native subset,
 use an explicit match on Ok/Err instead of assuming the full VM method API.
 See [the shared executable example](../examples/mikasa/portable-math.mika).
 
-These modules require no io, filesystem, network or process capability.
+These modules require no io, filesystem, network or process capability. The
+current scalar capability verifier can nevertheless reject a call whose
+signature includes Result or another unsupported non-scalar type; this is
+not a claim that every checked annotation is accepted.

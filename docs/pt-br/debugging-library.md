@@ -18,8 +18,10 @@ func main() {
 ```
 
 O backend Rust utiliza sua macro padrão e verifica o trait Debug. A VM Astra
-mostra linha, tipo e valor, com strings entre aspas e formatação que protege
-contra ciclos. A saída capturada também contém os diagnósticos. O recurso
+mostra tipo e valor, com strings entre aspas e formatação que protege
+contra ciclos. A linha aparece apenas quando há correspondência inequívoca com
+os tokens da origem; bytecode sem fonte ou imports e interpolações ambíguos
+omitem o número da linha. A saída capturada também contém os diagnósticos. O recurso
 funciona em fonte e bytecode comum da VM. O AOT direto escreve em stderr no
 executável PE/ELF, aceitando zero ou um argumento escalar int, bool, string
 ou unit. O JIT usa o mesmo modelo escalar, incluindo seu float. Texto nativo

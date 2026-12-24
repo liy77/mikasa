@@ -21,7 +21,10 @@ The Rust transpiling backend uses Rust's standard macro, including its Debug
 trait checks, generated Rust file/line and expression labels. Astra VM (source
 and bytecode) uses its own cycle-safe value view, including source line and
 runtime type; strings are quoted. Capture-mode VM output retains diagnostic
-messages alongside captured program output.
+messages alongside captured program output. Source lines are emitted only
+when the legacy parser span can be matched unambiguously to the original
+source tokens. Bytecode without source and programs with ambiguous imported
+or interpolated source locations omit the line marker rather than invent one.
 
 Direct native AOT supports zero operands (unit) or one int, bool, string,
 or unit operand; it emits real stderr writes inside the standalone PE/ELF,
@@ -45,7 +48,9 @@ in logs, so avoid printing secrets.
 em stderr e devolvem o mesmo valor. Multiplos argumentos retornam uma tupla;
 uma chamada vazia retorna unit. O backend Rust usa a macro padrao do Rust;
 a VM Astra mostra linha, tipo e valor, preservando as strings e protegendo
-a formatacao recursiva contra ciclos. O AOT nativo emite a saida diretamente
+a formatacao recursiva contra ciclos. A linha aparece apenas quando se pode
+confirmar a correspondencia com os tokens da fonte; o bytecode sem fonte e
+origens ambiguas nao recebem uma linha inventada. O AOT nativo emite a saida diretamente
 no PE/ELF; aceita zero ou um argumento escalar (int, bool, string, unit).
 O JIT utiliza o mesmo modelo escalar e aceita tambem o float que ja suporta.
 Strings sao emitidas como bytes UTF-8, sem escapar; multiplos argumentos e
