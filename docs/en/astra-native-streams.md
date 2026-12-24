@@ -72,4 +72,4 @@ operations, and closed hosted protocols do not gain environment/process/socket
 access. The new fill capability is io, environment lookup env+io, process run
 process+env, socket connect/close net and socket data transfer net+io. These
 are static effects, not a sandbox granting or denying operating-system access.
-All operations reject unsupported execution backends (VM, JIT and transpiler).
+The old direct OS calls remain AOT-only. The four byte-bank helpers (get, set, move, fill) are now also available in VM and JIT. For multi-handle TCP/UDP, server sockets, DNS, file/process I/O, TLS, MQTT, QUIC and HTTP(S) using the shared service runtime across all Astra backends, see [shared native services](native-services.md). The Rust transpiler is separate.

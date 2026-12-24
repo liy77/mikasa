@@ -17,6 +17,8 @@ O JIT requer a ferramenta compilada com a feature jit. O último comando verific
 
 Execute apenas programas confiáveis. Esses serviços têm acesso intencional à rede, arquivos e processos do host, com limites de recursos; não são um sandbox. O modo de execução protegido não concede essas operações. O banco de bytes é privado por execução e os handles são verificados na biblioteca proprietária. A API atualmente não oferece estado de serviços compartilhado entre workers nativos nem ponteiros arbitrários. As capacidades estáticas são conservadoras.
 
+A opção --wsl executa o ELF em WSL, mas o broker continua no host Windows; os caminhos, PID e ambiente pertencem ao host do broker. O limite --timeout-seconds (padrão 120) protege a execução do filho, não o tempo de compilação; operações de processo têm limite direto, não cancelamento de toda a árvore de processos.
+
 ## Banco binário e resultados
 
 O banco contém 1.048.576 bytes. Offsets e comprimentos são bytes, não caracteres Unicode. Todo acesso físico ao banco é verificado; a API não expõe ponteiros ou descritores do SO. Texto usa UTF-8. As funções retornam inteiros: tamanhos, status ou handles positivos da biblioteca, com valores negativos para falhas previstas. Chamadas inválidas do ABI podem causar erro de execução. Cada biblioteca documenta seus códigos. Verifique o handle ou comprimento antes de usá-lo. A capacidade de saída é explícita, sem NUL final.

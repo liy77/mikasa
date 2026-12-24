@@ -17,6 +17,8 @@ The JIT requires a toolchain built with the jit feature. The last command checks
 
 Run only trusted programs. Native services are intentionally unrestricted host I/O (within process and resource bounds), not a sandbox. The guarded execution path does not grant these operations. The byte bank is private to an execution, and handles are checked in the owning library. The current API does not share service state with native workers or expose arbitrary pointers. Static capabilities are conservative.
 
+The --wsl option executes ELF in WSL while the broker stays on the Windows host; paths, process ID and environment belong to the broker host. The --timeout-seconds limit (default 120) protects child execution, not compilation time. Direct subprocesses are bounded, not entire process trees.
+
 ## Binary bank and results
 
 The bank is 1,048,576 bytes. Offsets and lengths are bytes, not Unicode scalar indices. All physical buffer accesses are checked; the library never hands out raw pointers or OS descriptors. Incoming text is UTF-8. Library functions return integers: sizes, status values or positive library-local handles, with negative values for expected failures. Invalid ABI calls may trap. Each library documents its negative codes. Always check a handle or length before using it. An output capacity is explicit and does not include a trailing NUL.

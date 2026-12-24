@@ -90,5 +90,4 @@ O banco e estado do I/O continuam privados do processo. Programas que criam
 workers nativos ainda rejeitam essas operações. Perfis hosted fechados não ganham
 acesso a ambiente, processos ou rede. Fill requer io, ambiente env+io,
 processo process+env, conectar/fechar net e transferir dados net+io. São
-efeitos estáticos, não sandbox de permissões do SO. VM, JIT e transpilador
-não aceitam essas operações.
+efeitos estáticos, não sandbox de permissões do SO. As antigas chamadas diretas ao SO permanecem específicas do AOT. Os quatro helpers do banco (get, set, move, fill) também estão disponíveis na VM e JIT. Para TCP/UDP multi-handle, servidores, DNS, I/O de arquivos e processos, TLS, MQTT, QUIC e HTTP(S) nos três backends Astra, consulte [serviços nativos compartilhados](native-services.md). O transpilador Rust é separado.
