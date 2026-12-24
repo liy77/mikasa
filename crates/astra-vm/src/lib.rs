@@ -10,6 +10,7 @@ mod generics;
 pub mod guarded_http;
 pub mod hosted_file;
 pub mod hosted_json;
+pub mod hosted_native_services;
 pub mod hosted_pqc;
 pub mod interp;
 pub mod intrinsics;

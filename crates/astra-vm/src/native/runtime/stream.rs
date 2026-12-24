@@ -4,6 +4,7 @@
 //! with unsigned comparisons before adding an offset to the bank base.
 use super::{Code, Cond, Label, Runtime};
 mod os_code;
+mod service;
 use crate::native::{Target, Ty};
 use mikasa_syntax::capabilities::Capability;
 
@@ -33,10 +34,11 @@ pub(crate) enum StreamOp {
     UdpSend,
     UdpRecv,
     UdpClose,
+    Service,
 }
 
 impl StreamOp {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::Argc,
         Self::ArgLoad,
         Self::OpenArg,
@@ -58,6 +60,7 @@ impl StreamOp {
         Self::UdpSend,
         Self::UdpRecv,
         Self::UdpClose,
+        Self::Service,
     ];
     pub(crate) const CAPACITY: u32 = 1 << 20;
 
@@ -85,6 +88,7 @@ impl StreamOp {
             "native_udp_send" => Self::UdpSend,
             "native_udp_recv" => Self::UdpRecv,
             "native_udp_close" => Self::UdpClose,
+            "native_service" => Self::Service,
             _ => return None,
         })
     }
@@ -146,6 +150,7 @@ impl StreamOp {
             Self::UdpSend => "native_udp_send",
             Self::UdpRecv => "native_udp_recv",
             Self::UdpClose => "native_udp_close",
+            Self::Service => "native_service",
         }
     }
 
@@ -166,12 +171,14 @@ impl StreamOp {
             | Self::UdpRecv => 2,
             Self::ArgLoad | Self::Move | Self::Fill => 3,
             Self::EnvGet => 4,
+            Self::Service => 5,
         }
     }
 
     pub(crate) fn capabilities(self) -> &'static [Capability] {
         use Capability::{Env, Fs, Io, Net, Process};
         match self {
+            Self::Service => &[Io, Net, Fs, Env, Process],
             Self::Argc | Self::ArgLoad => &[Env],
             Self::OpenArg => &[Fs, Env],
             Self::Exit => &[Process],
@@ -204,7 +211,8 @@ impl StreamOp {
             | Self::UdpConnect
             | Self::UdpSend
             | Self::UdpRecv
-            | Self::UdpClose => Ty::Int,
+            | Self::UdpClose
+            | Self::Service => Ty::Int,
             _ => Ty::Unit,
         }
     }
@@ -226,6 +234,10 @@ pub(super) struct Stream {
     open_error: Label,
     read_error: Label,
     socket_init: Label,
+    service_init: Label,
+    service_stdout: Label,
+    service_read_exact: Label,
+    service_error: Label,
 }
 
 impl Stream {
@@ -241,6 +253,10 @@ impl Stream {
             open_error: c.label(),
             read_error: c.label(),
             socket_init: c.label(),
+            service_init: c.label(),
+            service_stdout: c.label(),
+            service_read_exact: c.label(),
+            service_error: c.label(),
         }
     }
 
@@ -248,7 +264,7 @@ impl Stream {
         *self.op[op as usize].get_or_insert_with(|| c.label())
     }
 
-    fn uses(&self, op: StreamOp) -> bool {
+    pub(super) fn uses(&self, op: StreamOp) -> bool {
         self.op[op as usize].is_some()
     }
 
@@ -264,6 +280,9 @@ impl Stream {
                 mask |= 1 << index;
             }
         };
+        if self.uses(StreamOp::Service) {
+            need(&[WIN_READ, WIN_PEEK_PIPE, WIN_SLEEP]);
+        }
         if self.uses(StreamOp::Read) {
             need(&[WIN_READ, WIN_LAST_ERROR]);
         }
@@ -306,13 +325,20 @@ impl Stream {
         (self.data, u32::from(BANK) + StreamOp::CAPACITY + extra)
     }
 
-    pub(super) fn emit_entry(&self, c: &mut Code, start: Label) {
-        // The Linux x86-64 process enters with RSP 16-byte aligned. Only the
-        // runtime's CALL from entry moved it. argc and argv are still live
-        // above the initial stack pointer; language frames grow below it.
-        c.emit(&[0x48, 0x8d, 0x44, 0x24, 8]); // lea rax,[rsp+8]
-        c.emit(&[0x48, 0x89, 0x05]); // mov [rip+data],rax
-        c.relative(self.data);
+    pub(super) fn emit_entry(&self, c: &mut Code, start: Label, target: Target) {
+        if target == Target::LinuxX64 {
+            // The Linux x86-64 process enters with RSP 16-byte aligned. Only the
+            // runtime's CALL from entry moved it. argc and argv are still live
+            // above the initial stack pointer; language frames grow below it.
+            c.emit(&[0x48, 0x8d, 0x44, 0x24, 8]); // lea rax,[rsp+8]
+            c.emit(&[0x48, 0x89, 0x05]); // mov [rip+data],rax
+            c.relative(self.data);
+        }
+        if self.uses(StreamOp::Service) {
+            c.emit(&[0x48, 0x83, 0xec, 8]);
+            c.call(self.service_init);
+            c.emit(&[0x48, 0x83, 0xc4, 8]);
+        }
         c.jump(start);
     }
 
@@ -364,6 +390,10 @@ impl Stream {
             };
             c.bind(label);
             match op {
+                StreamOp::Service => {
+                    service::invoke(self, c, rt);
+                    continue;
+                }
                 StreamOp::Argc => {
                     self.base(c);
                     c.emit(&[0x49, 0x8b, 0x00, 0x48, 0x8b, 0x00]); // rax = *initial_rsp
@@ -448,6 +478,9 @@ impl Stream {
             c.emit(&[0xc3]);
         }
 
+        if self.uses(StreamOp::Service) {
+            service::emit_helpers(self, c, rt);
+        }
         if self.uses_sockets() && rt.target == Target::WindowsX64 {
             c.bind(self.socket_init);
             self.emit_windows_socket_init(c, rt);
@@ -472,6 +505,10 @@ impl Stream {
             rt.string(c);
             rt.exit(c, 2);
         }
+    }
+
+    pub(super) fn framed_stdout(&self) -> Option<Label> {
+        self.uses(StreamOp::Service).then_some(self.service_stdout)
     }
 
     fn emit_windows_socket_init(&self, c: &mut Code, rt: &Runtime) {

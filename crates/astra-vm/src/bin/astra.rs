@@ -102,6 +102,17 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Compile genuine native PE/ELF from checked source and launch its host service companion.
+    NativeServices {
+        /// The explicit .mika source. This command grants the program host service access.
+        file: PathBuf,
+        /// Execute generated Linux ELF in Ubuntu WSL on Windows x64.
+        #[arg(long)]
+        wsl: bool,
+        /// Maximum child execution time in seconds.
+        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        timeout_seconds: u64,
+    },
     /// Execute checked JSON on Windows PE or Linux ELF with a typed broker.
     NativeHostedJson {
         /// Explicit .mika source with named imports from hosted_json.
@@ -531,6 +542,17 @@ fn main() -> ExitCode {
         Cmd::Fd(args) => args.run(),
         Cmd::Du(args) => args.run(),
         Cmd::Jq(args) => args.run(),
+        Cmd::NativeServices {
+            file,
+            wsl,
+            timeout_seconds,
+        } => match astra_vm::hosted_native_services::run(&file, wsl, timeout_seconds) {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                terminal::error("astra native-services", error);
+                ExitCode::FAILURE
+            }
+        },
         Cmd::NativeHostedJson { file, wsl, trace } => {
             match astra_vm::hosted_json::run(&file, wsl, trace) {
                 Ok(()) => ExitCode::SUCCESS,

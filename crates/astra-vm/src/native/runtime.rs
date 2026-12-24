@@ -43,7 +43,8 @@ pub(super) const WIN_CREATE_PROCESS: usize = WIN_GET_ENVIRONMENT + 1;
 pub(super) const WIN_GET_EXIT_CODE: usize = WIN_CREATE_PROCESS + 1;
 pub(super) const WIN_LOAD_LIBRARY: usize = WIN_GET_EXIT_CODE + 1;
 pub(super) const WIN_GET_PROC: usize = WIN_LOAD_LIBRARY + 1;
-pub(super) const WIN_IMPORT_COUNT: usize = WIN_GET_PROC + 1;
+pub(super) const WIN_PEEK_PIPE: usize = WIN_GET_PROC + 1;
+pub(super) const WIN_IMPORT_COUNT: usize = WIN_PEEK_PIPE + 1;
 
 pub(super) struct Runtime {
     target: Target,
@@ -55,6 +56,7 @@ pub(super) struct Runtime {
     pub number: Label,
     float_number: Option<Label>,
     write: Label,
+    raw_write: Label,
     io_error: Label,
     stream: Option<Stream>,
     vectors: Option<Heap>,
@@ -75,6 +77,7 @@ impl Runtime {
             number: c.label(),
             float_number: None,
             write: c.label(),
+            raw_write: c.label(),
             io_error: c.label(),
             stream: None,
             vectors: None,
@@ -166,7 +169,20 @@ impl Runtime {
                 op.name()
             ));
         }
-        Ok(self.stream.get_or_insert_with(|| Stream::new(c)))
+        let stream = self.stream.get_or_insert_with(|| Stream::new(c));
+        if (matches!(op, StreamOp::Service)
+            && (stream.uses(StreamOp::Read)
+                || stream.uses(StreamOp::OpenArg)
+                || stream.uses(StreamOp::ProcessRun)))
+            || (stream.uses(StreamOp::Service)
+                && matches!(
+                    op,
+                    StreamOp::Read | StreamOp::OpenArg | StreamOp::ProcessRun
+                ))
+        {
+            return Err("native_service reserves stdin/stdout for the host; raw native_read/open_arg/process_run cannot coexist".into());
+        }
+        Ok(stream)
     }
 
     pub fn stream_byte_get(&mut self, c: &mut Code) -> Result<(), String> {
@@ -182,9 +198,9 @@ impl Runtime {
         start_pos: usize,
     ) -> Option<(Label, u32)> {
         match &self.stream {
-            Some(stream) if self.target == Target::LinuxX64 => {
+            Some(stream) if self.target == Target::LinuxX64 || stream.uses(StreamOp::Service) => {
                 c.bind(entry);
-                stream.emit_entry(c, start);
+                stream.emit_entry(c, start, self.target);
                 Some(stream.data())
             }
             stream => {
@@ -266,6 +282,12 @@ impl Runtime {
             self.emit_float_decimal(c, entry);
         }
         c.bind(self.write);
+        if let Some(stdout) = self.stream.as_ref().and_then(Stream::framed_stdout) {
+            // stdout events are framed; stderr remains the inherited channel.
+            c.emit(&[0x83, 0xff, 1]); // cmp edi,1
+            c.branch(Cond::Equal, stdout);
+        }
+        c.bind(self.raw_write);
         let done = c.label();
         c.emit(&[0x48, 0x85, 0xd2]); // test rdx,rdx
         c.branch(Cond::Equal, done);

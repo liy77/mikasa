@@ -1,0 +1,190 @@
+//! Dedicated inherited pipe protocol for native service programs. This code
+//! emits machine instructions, not a source or bytecode interpreter. The
+//! checked source's byte bank remains private to the child; fixed-size copies
+//! cross the pipe, never addresses. Runtime output is a separate frame type.
+use super::{Code, Cond, Runtime, Stream, StreamOp, BANK};
+use crate::native::runtime::{WIN_PEEK_PIPE, WIN_READ, WIN_SLEEP};
+use crate::{hosted_native_services as protocol, native::Target};
+
+fn imm64(c: &mut Code, value: [u8; 8]) {
+    c.emit(&[0x48, 0xb8]); // mov rax,imm64
+    c.emit(&value);
+}
+fn write_stack(c: &mut Code, rt: &Runtime, len: u8) {
+    c.emit(&[0xbf, 1, 0, 0, 0, 0x48, 0x89, 0xe6, 0xba, len, 0, 0, 0]);
+    c.call(rt.raw_write);
+}
+fn bank_ptr(stream: &Stream, c: &mut Code) {
+    c.emit(&[0x48, 0x8d, 0x35]); // lea rsi,[rip+data]
+    c.relative(stream.data);
+    c.emit(&[0x48, 0x83, 0xc6, BANK, 0xba]); // add rsi,BANK; mov edx,capacity
+    c.emit(&StreamOp::CAPACITY.to_le_bytes());
+}
+
+pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
+    // R8 points to the descending checked five-word argument pack. Copy it
+    // into the wire's contiguous, little-endian fixed header. RSP aligns at
+    // calls after the 56-byte private scratch (48-byte header + padding).
+    c.emit(&[0x48, 0x83, 0xec, 56]);
+    imm64(c, protocol::CALL);
+    c.emit(&[0x48, 0x89, 0x04, 0x24]);
+    for i in 0..5u8 {
+        c.emit(&[0x49, 0x8b, 0x40, 0u8.wrapping_sub(i * 8)]); // rax=[r8-i*8]
+        c.emit(&[0x48, 0x89, 0x44, 0x24, (i + 1) * 8]);
+    }
+    write_stack(c, rt, 48);
+    bank_ptr(stream, c);
+    c.emit(&[0xbf, 1, 0, 0, 0]);
+    c.call(rt.raw_write);
+    // Response: exact 16-byte header followed by exactly one full byte bank.
+    c.emit(&[0x48, 0x89, 0xe6, 0xba, 16, 0, 0, 0]);
+    c.call(stream.service_read_exact);
+    imm64(c, protocol::RESPONSE);
+    c.emit(&[0x48, 0x39, 0x04, 0x24]);
+    c.branch(Cond::NotEqual, stream.service_error);
+    bank_ptr(stream, c);
+    c.call(stream.service_read_exact);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8, 0x48, 0x83, 0xc4, 56, 0xc3]);
+}
+
+pub(super) fn emit_helpers(stream: &Stream, c: &mut Code, rt: &Runtime) {
+    c.bind(stream.service_stdout);
+    // Only stdout (fd 1) reaches this entry. Keep the actual output source
+    // and length outside the byte bank, then write header plus original bytes.
+    c.emit(&[
+        0x48, 0x83, 0xec, 40, 0x48, 0x89, 0x74, 0x24, 16, 0x48, 0x89, 0x54, 0x24, 8,
+    ]);
+    imm64(c, protocol::OUTPUT);
+    c.emit(&[0x48, 0x89, 0x04, 0x24]);
+    write_stack(c, rt, 16);
+    c.emit(&[
+        0x48, 0x8b, 0x74, 0x24, 16, 0x48, 0x8b, 0x54, 0x24, 8, 0xbf, 1, 0, 0, 0,
+    ]);
+    c.call(rt.raw_write);
+    c.emit(&[0x48, 0x83, 0xc4, 40, 0xc3]);
+
+    c.bind(stream.service_init);
+    match rt.target {
+        Target::LinuxX64 => linux_hello(stream, c, rt),
+        Target::WindowsX64 => windows_hello(stream, c, rt),
+    }
+    c.bind(stream.service_read_exact);
+    match rt.target {
+        Target::LinuxX64 => linux_read_exact(stream, c),
+        Target::WindowsX64 => windows_read_exact(stream, c, rt),
+    }
+    c.bind(stream.service_error);
+    c.emit(&[0x48, 0x83, 0xe4, 0xf0]);
+    c.string(
+        "astra: native service protocol unavailable; run the source with astra native-services\n",
+    );
+    c.emit(&[0xbf, 2, 0, 0, 0]);
+    rt.string(c);
+    rt.exit(c, 2);
+}
+
+fn linux_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
+    // Poll stdin once (5s maximum) before reading the fixed 8-byte hello.
+    // The launcher writes the whole hello at once. A terminal, EOF, partial
+    // or incorrect hello cannot leak an RPC frame onto ordinary stdout.
+    c.emit(&[0x48, 0x83, 0xec, 24]);
+    c.emit(&[0x48, 0xc7, 0x04, 0x24, 0, 0, 0, 0]); // pollfd.fd = 0
+    c.emit(&[0x66, 0xc7, 0x44, 0x24, 4, 1, 0]); // POLLIN
+    c.emit(&[
+        0x48, 0x89, 0xe7, 0xbe, 1, 0, 0, 0, 0xba, 0x88, 0x13, 0, 0, 0xb8, 7, 0, 0, 0, 0x0f, 0x05,
+    ]);
+    c.emit(&[0x48, 0x85, 0xc0]);
+    c.branch(Cond::LessEqual, stream.service_error);
+    c.emit(&[
+        0x31, 0xff, 0x48, 0x8d, 0x74, 0x24, 8, 0xba, 8, 0, 0, 0, 0x31, 0xc0, 0x0f, 0x05,
+    ]);
+    c.emit(&[0x48, 0x83, 0xf8, 8]);
+    c.branch(Cond::NotEqual, stream.service_error);
+    imm64(c, protocol::HELLO);
+    c.emit(&[0x48, 0x39, 0x44, 0x24, 8]);
+    c.branch(Cond::NotEqual, stream.service_error);
+    imm64(c, protocol::ACK);
+    c.emit(&[0x48, 0x89, 0x04, 0x24]);
+    write_stack(c, rt, 8);
+    c.emit(&[0x48, 0x83, 0xc4, 24, 0xc3]);
+}
+
+fn windows_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
+    // PeekNamedPipe refuses a non-pipe stdin. Wait at most 5s for the full
+    // hello; no ReadFile is attempted on an interactive console.
+    c.emit(&[0x48, 0x83, 0xec, 88, 0xb9, 0xf6, 0xff, 0xff, 0xff]);
+    c.call_import(rt.imports[1]); // GetStdHandle(STD_INPUT_HANDLE)
+    c.emit(&[
+        0x48, 0x89, 0x44, 0x24, 48, 0xc7, 0x44, 0x24, 64, 100, 0, 0, 0,
+    ]);
+    let retry = c.label();
+    let ready = c.label();
+    c.bind(retry);
+    c.emit(&[
+        0x48, 0x8b, 0x4c, 0x24, 48, 0x31, 0xd2, 0x45, 0x31, 0xc0, 0x45, 0x31, 0xc9,
+    ]);
+    c.emit(&[
+        0x48, 0x8d, 0x44, 0x24, 56, 0x48, 0x89, 0x44, 0x24, 32, 0x48, 0xc7, 0x44, 0x24, 40, 0, 0,
+        0, 0,
+    ]);
+    c.call_import(rt.imports[WIN_PEEK_PIPE]);
+    c.emit(&[0x85, 0xc0]);
+    c.branch(Cond::Equal, stream.service_error);
+    c.emit(&[0x83, 0x7c, 0x24, 56, 8]);
+    c.branch(Cond::AboveEqual, ready);
+    c.emit(&[0xff, 0x4c, 0x24, 64]);
+    c.branch(Cond::Equal, stream.service_error);
+    c.emit(&[0xb9, 50, 0, 0, 0]);
+    c.call_import(rt.imports[WIN_SLEEP]);
+    c.jump(retry);
+    c.bind(ready);
+    c.emit(&[0x48, 0x8d, 0x74, 0x24, 72, 0xba, 8, 0, 0, 0]);
+    c.call(stream.service_read_exact);
+    imm64(c, protocol::HELLO);
+    c.emit(&[0x48, 0x39, 0x44, 0x24, 72]);
+    c.branch(Cond::NotEqual, stream.service_error);
+    imm64(c, protocol::ACK);
+    c.emit(&[0x48, 0x89, 0x04, 0x24]);
+    write_stack(c, rt, 8);
+    c.emit(&[0x48, 0x83, 0xc4, 88, 0xc3]);
+}
+
+fn linux_read_exact(stream: &Stream, c: &mut Code) {
+    let retry = c.label();
+    c.bind(retry);
+    c.emit(&[0x31, 0xff, 0x31, 0xc0, 0x0f, 0x05]);
+    c.emit(&[0x48, 0x83, 0xf8, 0xfc]);
+    c.branch(Cond::Equal, retry);
+    c.emit(&[0x48, 0x85, 0xc0]);
+    c.branch(Cond::LessEqual, stream.service_error);
+    c.emit(&[0x48, 0x39, 0xd0]);
+    c.branch(Cond::Above, stream.service_error);
+    c.emit(&[0x48, 0x01, 0xc6, 0x48, 0x29, 0xc2]);
+    c.branch(Cond::NotEqual, retry);
+    c.emit(&[0xc3]);
+}
+
+fn windows_read_exact(stream: &Stream, c: &mut Code, rt: &Runtime) {
+    // Home area + OVERLAPPED + bytes-read + HANDLE + pointer + count.
+    c.emit(&[
+        0x48, 0x83, 0xec, 72, 0x48, 0x89, 0x74, 0x24, 56, 0x48, 0x89, 0x54, 0x24, 64,
+    ]);
+    c.emit(&[0xb9, 0xf6, 0xff, 0xff, 0xff]);
+    c.call_import(rt.imports[1]);
+    c.emit(&[0x48, 0x89, 0x44, 0x24, 48]);
+    let retry = c.label();
+    c.bind(retry);
+    c.emit(&[0x48, 0x8b, 0x4c, 0x24, 48, 0x48, 0x8b, 0x54, 0x24, 56]);
+    c.emit(&[0x44, 0x8b, 0x44, 0x24, 64, 0x4c, 0x8d, 0x4c, 0x24, 40]);
+    c.emit(&[0x48, 0xc7, 0x44, 0x24, 32, 0, 0, 0, 0]);
+    c.call_import(rt.imports[WIN_READ]);
+    c.emit(&[0x85, 0xc0]);
+    c.branch(Cond::Equal, stream.service_error);
+    c.emit(&[0x8b, 0x44, 0x24, 40, 0x85, 0xc0]);
+    c.branch(Cond::Equal, stream.service_error);
+    c.emit(&[0x48, 0x3b, 0x44, 0x24, 64]);
+    c.branch(Cond::Above, stream.service_error);
+    c.emit(&[0x48, 0x01, 0x44, 0x24, 56, 0x48, 0x29, 0x44, 0x24, 64]);
+    c.branch(Cond::NotEqual, retry);
+    c.emit(&[0x48, 0x83, 0xc4, 72, 0xc3]);
+}
