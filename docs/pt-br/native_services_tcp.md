@@ -8,6 +8,44 @@ A biblioteca **TCP** utiliza sockets reais do sistema operacional no Windows e L
 
 Funciona na VM interpretada, VM com verificação de ownership, JIT (quando compilado com esse recurso) e AOT x86-64 com o broker de serviços. Esse AOT executa código de máquina PE/ELF; o broker mantém os recursos do SO. Não é o executável freestanding. Execute somente programas confiáveis: a rede é uma capacidade irrestrita, não uma autorização do modo guardado.
 
+## API orientada a objetos (recomendada)
+
+Use classes em vez de handles manuais. Cada `TcpServer::listen` cria um listener distinto; fechar um não fecha os outros nem os sockets aceitos.
+
+```mika
+import { TcpServer, TcpSocket } from @tcp
+import { Buffer } from @buffer
+
+func main() {
+    first = TcpServer::listen("127.0.0.1:0")
+    second = TcpServer::listen("127.0.0.1:0")
+    if first.valid() && second.valid() {
+        client = TcpSocket::connect(second.address(),3000)
+        peer = second.accept(3000)
+        println(first.close())
+        if client.valid() && peer.valid() {
+            println(client.writeText("hello"))
+            data = Buffer::alloc(5)
+            println(peer.readExactInto(data))
+            println(data.toString())
+            data.free()
+        }
+        println(client.close())
+        println(peer.close())
+    }
+    println(second.close())
+}
+```
+
+- `TcpServer::listen(address)`, `accept(timeout_ms)`, `address()`, `addressInto(Buffer)`, `nonblocking(0/1)`, `ttl()`, `setTtl(value)`.
+- `TcpSocket::connect(address, timeout_ms)`, `readInto(Buffer)`, `readExactInto(Buffer)`, `write(Buffer)`, `writeAll(Buffer)`, `writeText(text)`, `peek(Buffer)`, `shutdown(mode)`.
+- Endereços: `address()`, `peerAddress()` (texto vazio em caso de erro), `addressInto(Buffer)`, `peerAddressInto(Buffer)` (contagem ou status negativo).
+- Opções: `readTimeout(ms)`, `writeTimeout(ms)`, `getReadTimeout()`, `getWriteTimeout()`, `noDelay(0/1)`, `getNoDelay()`, `nonblocking(0/1)`, `ttl()`, `setTtl(value)`, `takeError()`.
+- Ambas as classes: `valid()` verifica o recurso ativo, `status()` retorna 0 ou erro negativo, `close()` libera o handle. Atribuição copia o mesmo handle; fechá-lo invalida suas cópias. `duplicate()` cria outro handle fechável independentemente **para o mesmo** socket do SO, não um novo listener. Liberação explícita, sem destrutor automático. Buffers continuam pertencendo ao chamador.
+
+As funções de baixo nível abaixo continuam disponíveis.
+
+
 ## Banco binário e endereços
 
 Use `@buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.

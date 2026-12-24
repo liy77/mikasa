@@ -1,0 +1,45 @@
+
+import { Buffer } from @buffer
+import { TcpServer, TcpSocket } from @tcp
+import { UdpSocket } from @udp
+
+func main() {
+    left = TcpServer::listen("127.0.0.1:0")
+    right = TcpServer::listen("127.0.0.1:0")
+    println(left.valid() && right.valid() && left.address() != right.address())
+    client1 = TcpSocket::connect(left.address(),3000)
+    client2 = TcpSocket::connect(right.address(),3000)
+    peer1 = left.accept(3000)
+    peer2 = right.accept(3000)
+    println(client1.valid() && peer1.valid() && client2.valid() && peer2.valid())
+    println(peer1.readTimeout(3000) == 0 && peer2.readTimeout(3000) == 0)
+    out = Buffer::alloc(3)
+    println(client1.writeText("one") == 3 && client2.writeText("two") == 3)
+    println(peer1.readExactInto(out) == 3 && out.toString() == "one")
+    alias = left
+    println(left.close() == 0 && !alias.valid() && alias.status() == -2 && right.valid())
+    println(peer2.readExactInto(out) == 3 && out.toString() == "two")
+    client3 = TcpSocket::connect(right.address(),3000)
+    peer3 = right.accept(3000)
+    println(client3.valid() && peer3.valid())
+    println(right.close() == 0 && peer3.valid())
+    copy = client3.duplicate()
+    println(client3.close() == 0 && copy.valid())
+    println(copy.writeText("new") == 3)
+    println(peer3.readTimeout(3000) == 0 && peer3.readExactInto(out) == 3 && out.toString() == "new")
+    println(peer1.close() == 0 && peer2.close() == 0 && peer3.close() == 0)
+    println(client1.close() == 0 && client2.close() == 0 && copy.close() == 0)
+    udp1 = UdpSocket::bind("127.0.0.1:0")
+    udp2 = UdpSocket::bind("127.0.0.1:0")
+    println(udp1.valid() && udp2.valid() && udp1.address() != udp2.address())
+    println(udp2.readTimeout(3000) == 0)
+    msg = Buffer::from("udp")
+    println(udp1.sendTo(msg,udp2.address()) == 3)
+    addr = Buffer::alloc(128)
+    println(udp2.receiveFrom(out,addr) == 3 && addr.toString() == udp1.address() && out.toString() == "udp")
+    println(udp1.close() == 0 && !udp1.valid() && udp2.valid())
+    println(udp2.close() == 0 && !udp2.valid())
+    addr.free()
+    out.free()
+    msg.free()
+}

@@ -8,6 +8,46 @@ A biblioteca **UDP** utiliza sockets reais do sistema operacional no Windows e L
 
 Funciona na VM interpretada, VM com verificação de ownership, JIT (quando compilado com esse recurso) e AOT x86-64 com o broker de serviços. Esse AOT executa código de máquina PE/ELF; o broker mantém os recursos do SO. Não é o executável freestanding. Execute somente programas confiáveis: a rede é uma capacidade irrestrita, não uma autorização do modo guardado.
 
+## API orientada a objetos (recomendada)
+
+Cada `UdpSocket::bind(address)` cria seu próprio socket real. Os Buffers de dados/endereço não exigem descritores nem offsets manuais.
+
+```mika
+import { UdpSocket } from @udp
+import { Buffer } from @buffer
+
+func main() {
+    sender = UdpSocket::bind("127.0.0.1:0")
+    receiver = UdpSocket::bind("127.0.0.1:0")
+    if sender.valid() && receiver.valid() {
+        println(receiver.readTimeout(3000))
+        data = Buffer::from("hello")
+        output = Buffer::alloc(64)
+        address = Buffer::alloc(128)
+        println(sender.sendTo(data, receiver.address()))
+        n = receiver.receiveFrom(output,address)
+        if n >= 0 {
+            output.truncate(n)
+            println(output.toString())
+            println(address.toString())
+        }
+        address.free()
+        output.free()
+        data.free()
+    }
+    println(sender.close())
+    println(receiver.close())
+}
+```
+
+- `connect(address)`, `send(Buffer)`, `sendText(text)`, `receiveInto(Buffer)`, `sendTo(Buffer,address)`, `receiveFrom(Buffer,addressBuffer)`, `peek(Buffer)`. Ao receber, o Buffer de endereço é reduzido ao tamanho real; aloque nova capacidade antes de outra recepção. O Buffer de dados não é reduzido automaticamente.
+- `address()`, `peerAddress()`, `addressInto(Buffer)`, `peerAddressInto(Buffer)`, timeouts e TTL: veja [TCP](native_services_tcp.md).
+- `broadcast(0/1)`, `getBroadcast()`, `joinMulticastV4(group,interface)`, `leaveMulticastV4(group,interface)`, `joinMulticastV6(group,interface)`, `leaveMulticastV6(group,interface)`, `multicastLoopV4(0/1)`, `multicastLoopV6(0/1)`, `getMulticastLoopV4()`, `getMulticastLoopV6()`, `multicastTtlV4(value)`, `getMulticastTtlV4()`, `nonblocking(0/1)`, `takeError()`.
+- `status()` retorna 0 ou erro negativo; `valid()` verifica o recurso ativo. `close()` invalida cópias do mesmo handle. `duplicate()` cria outro handle ao mesmo socket do SO. Libere explicitamente e libere cada Buffer separadamente.
+
+As funções de baixo nível abaixo continuam disponíveis.
+
+
 ## Banco binário e endereços
 
 Use `@buffer`: banco de 1.048.576 bytes, offsets e tamanhos em bytes, texto UTF-8 sem NUL. Endereços: `127.0.0.1:9000`, `[::1]:9000` ou `localhost:9000`; DNS é resolvido pelo SO. Portas 0 no bind permitem ao SO escolher uma porta. Handles positivos são opacos, exclusivos desta biblioteca/execução, nunca reutilizados (máximo 1.024 abertos). Verifique resultados negativos antes de usar tamanhos/handles. Intervalos inválidos no banco interrompem a execução, em vez de um erro comum de I/O.

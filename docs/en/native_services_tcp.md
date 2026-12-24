@@ -8,6 +8,44 @@ The **TCP** library uses real operating-system sockets on Windows and Linux, thr
 
 Works in the interpreter, ownership-checked VM, optional JIT, and x86-64 service-backed AOT. AOT executes PE/ELF machine code while the broker owns OS resources. It is not the freestanding executable mode. Run trusted programs only: networking is an unrestricted capability, not a guarded-mode grant.
 
+## Object-oriented API (recommended)
+
+Use classes instead of raw handles. Each `TcpServer::listen` creates a distinct listener; closing one never closes another or its accepted sockets.
+
+```mika
+import { TcpServer, TcpSocket } from @tcp
+import { Buffer } from @buffer
+
+func main() {
+    first = TcpServer::listen("127.0.0.1:0")
+    second = TcpServer::listen("127.0.0.1:0")
+    if first.valid() && second.valid() {
+        client = TcpSocket::connect(second.address(),3000)
+        peer = second.accept(3000)
+        println(first.close())
+        if client.valid() && peer.valid() {
+            println(client.writeText("hello"))
+            data = Buffer::alloc(5)
+            println(peer.readExactInto(data))
+            println(data.toString())
+            data.free()
+        }
+        println(client.close())
+        println(peer.close())
+    }
+    println(second.close())
+}
+```
+
+- `TcpServer::listen(address)`, `accept(timeout_ms)`, `address()`, `addressInto(Buffer)`, `nonblocking(0/1)`, `ttl()`, `setTtl(value)`.
+- `TcpSocket::connect(address, timeout_ms)`, `readInto(Buffer)`, `readExactInto(Buffer)`, `write(Buffer)`, `writeAll(Buffer)`, `writeText(text)`, `peek(Buffer)`, `shutdown(mode)`.
+- Socket addresses: `address()`, `peerAddress()` (empty string on error), `addressInto(Buffer)`, `peerAddressInto(Buffer)` (byte count or negative status).
+- Options: `readTimeout(ms)`, `writeTimeout(ms)`, `getReadTimeout()`, `getWriteTimeout()`, `noDelay(0/1)`, `getNoDelay()`, `nonblocking(0/1)`, `ttl()`, `setTtl(value)`, `takeError()`.
+- Both classes: `valid()` tests the live resource, `status()` returns 0 or a negative status, `close()` releases the handle. Assignment copies the same handle; closing it invalidates its copies. `duplicate()` creates a new independently closable handle **for the same** OS socket, not a new listener. Ownership is explicit; no automatic destructor. Buffers remain caller-owned.
+
+The low-level functions below are still supported.
+
+
 ## Binary bank and addresses
 
 Use `@buffer`: 1,048,576-byte bank, offsets and lengths in bytes, UTF-8 text without NUL. Addresses include `127.0.0.1:9000`, `[::1]:9000`, or `localhost:9000`; the OS resolves DNS. Binding to port 0 lets the OS choose a port. Positive handles are opaque, library/ execution-local, never reused (1,024 open socket limit). Check negative results before using lengths/handles. Invalid bank ranges trap instead of returning an ordinary I/O error.

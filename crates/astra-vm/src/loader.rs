@@ -634,6 +634,9 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_net.mika",
             source: include_str!("../../../std/native_easy_net.mika"),
             exports: &[
+                "TcpServer",
+                "TcpSocket",
+                "UdpSocket",
                 "tcp_connect_to",
                 "tcp_listen_on",
                 "tcp_read_into",

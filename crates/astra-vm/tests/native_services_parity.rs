@@ -374,3 +374,14 @@ fn managed_compression_and_zip_use_upper_buffer_pool() {
         );
     }
 }
+
+#[test]
+fn socket_classes_keep_multiple_endpoints_independent() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/network_objects.mika");
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 900);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(20), "{mode:?}");
+    }
+}

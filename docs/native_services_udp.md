@@ -8,6 +8,46 @@ The **UDP** library uses real operating-system sockets on Windows and Linux, thr
 
 Works in the interpreter, ownership-checked VM, optional JIT, and x86-64 service-backed AOT. AOT executes PE/ELF machine code while the broker owns OS resources. It is not the freestanding executable mode. Run trusted programs only: networking is an unrestricted capability, not a guarded-mode grant.
 
+## Object-oriented API (recommended)
+
+Every `UdpSocket::bind(address)` creates its own real socket. The managed data/address Buffers do not require manual descriptors or offsets.
+
+```mika
+import { UdpSocket } from @udp
+import { Buffer } from @buffer
+
+func main() {
+    sender = UdpSocket::bind("127.0.0.1:0")
+    receiver = UdpSocket::bind("127.0.0.1:0")
+    if sender.valid() && receiver.valid() {
+        println(receiver.readTimeout(3000))
+        data = Buffer::from("hello")
+        output = Buffer::alloc(64)
+        address = Buffer::alloc(128)
+        println(sender.sendTo(data, receiver.address()))
+        n = receiver.receiveFrom(output,address)
+        if n >= 0 {
+            output.truncate(n)
+            println(output.toString())
+            println(address.toString())
+        }
+        address.free()
+        output.free()
+        data.free()
+    }
+    println(sender.close())
+    println(receiver.close())
+}
+```
+
+- `connect(address)`, `send(Buffer)`, `sendText(text)`, `receiveInto(Buffer)`, `sendTo(Buffer,address)`, `receiveFrom(Buffer,addressBuffer)`, `peek(Buffer)`. On success `receiveFrom` truncates the sender address Buffer to the actual address length; allocate a fresh capacity before another receive. The data Buffer is not truncated automatically.
+- `address()`, `peerAddress()`, `addressInto(Buffer)`, `peerAddressInto(Buffer)`, timeouts and TTL: see [TCP](native_services_tcp.md).
+- `broadcast(0/1)`, `getBroadcast()`, `joinMulticastV4(group,interface)`, `leaveMulticastV4(group,interface)`, `joinMulticastV6(group,interface)`, `leaveMulticastV6(group,interface)`, `multicastLoopV4(0/1)`, `multicastLoopV6(0/1)`, `getMulticastLoopV4()`, `getMulticastLoopV6()`, `multicastTtlV4(value)`, `getMulticastTtlV4()`, `nonblocking(0/1)`, `takeError()`.
+- `status()` returns 0 or negative error; `valid()` checks liveness. `close()` invalidates copies of the same handle. `duplicate()` creates a separate handle to the same OS endpoint. Release explicitly, and free caller-owned Buffers separately.
+
+The low-level functions below remain available.
+
+
 ## Binary bank and addresses
 
 Use `@buffer`: 1,048,576-byte bank, offsets and lengths in bytes, UTF-8 text without NUL. Addresses include `127.0.0.1:9000`, `[::1]:9000`, or `localhost:9000`; the OS resolves DNS. Binding to port 0 lets the OS choose a port. Positive handles are opaque, library/ execution-local, never reused (1,024 open socket limit). Check negative results before using lengths/handles. Invalid bank ranges trap instead of returning an ordinary I/O error.

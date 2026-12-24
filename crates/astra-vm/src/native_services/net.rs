@@ -665,6 +665,13 @@ impl NetState {
                     Err(e) => err(e),
                 }
             }
+            // Type-aware, non-destructive liveness check for managed socket objects.
+            199 => match (self.sockets.get(&a), b) {
+                (Some(Socket::Listener { .. }), 1)
+                | (Some(Socket::Tcp(_)), 2)
+                | (Some(Socket::Udp(_)), 3) => 0,
+                _ => BAD_HANDLE,
+            },
             _ => return Err(format!("unknown native network operation {op}")),
         };
         // Linux reports EAGAIN when SO_RCVTIMEO/SO_SNDTIMEO expires, whereas
