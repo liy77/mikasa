@@ -1,0 +1,52 @@
+// Explicit unrestricted HTTP(S) request/response service. See native services docs.
+func int http_request(method: int, method_len: int, url: int, url_len: int) {
+    return native_service(650,method,method_len,url,url_len)
+}
+
+func int http_append_header(handle: int, name: int, name_len: int, descriptor: int) {
+    return native_service(651,handle,name,name_len,descriptor)
+}
+
+func int http_set_body(handle: int, offset: int, length: int) {
+    return native_service(652,handle,offset,length,0)
+}
+
+func int http_set_timeout(handle: int, timeout_ms: int) {
+    return native_service(653,handle,timeout_ms,0,0)
+}
+
+func int http_set_redirect_limit(handle: int, limit: int) {
+    return native_service(654,handle,limit,0,0)
+}
+
+func int http_send(handle: int) {
+    return native_service(655,handle,0,0,0)
+}
+
+func int http_status(handle: int) {
+    return native_service(656,handle,0,0,0)
+}
+
+func int http_headers(handle: int, offset: int, capacity: int) {
+    return native_service(657,handle,offset,capacity,0)
+}
+
+func int http_body_read(handle: int, offset: int, capacity: int) {
+    return native_service(658,handle,offset,capacity,0)
+}
+
+func int http_close(handle: int) {
+    return native_service(659,handle,0,0,0)
+}
+
+func int http_add_root(handle: int, offset: int, length: int) {
+    return native_service(660,handle,offset,length,0)
+}
+
+func int http_final_url(handle: int, offset: int, capacity: int) {
+    return native_service(661,handle,offset,capacity,0)
+}
+
+func int http_body_len(handle: int) {
+    return native_service(662,handle,0,0,0)
+}

@@ -583,6 +583,27 @@ const SERVICE_MODULES: &[SourceModule] = &[
         ],
     },
 
+    SourceModule {
+        name: "native_http",
+        label: "bundled std/native_http.mika",
+        source: include_str!("../../../std/native_http.mika"),
+        exports: &[
+            "http_request",
+            "http_append_header",
+            "http_set_body",
+            "http_set_timeout",
+            "http_set_redirect_limit",
+            "http_send",
+            "http_status",
+            "http_headers",
+            "http_body_read",
+            "http_close",
+            "http_add_root",
+            "http_final_url",
+            "http_body_len",
+        ],
+    },
+
 ];
 
 const PORTABLE_DATA_MODULE: SourceModule = SourceModule {
