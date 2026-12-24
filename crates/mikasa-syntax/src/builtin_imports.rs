@@ -17,6 +17,7 @@ pub fn resolve(name: &str) -> Option<&str> {
         "http" => "native_http",
         "ws" => "native_ws",
         "data" => "native_data",
+        "xml" | "kson" | "toml" | "formats" | "json_native" => "native_formats",
         "system" => "native_system",
         "math" => "native_math",
         "base64" => "native_base64",
@@ -56,6 +57,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_http"
             | "native_ws"
             | "native_data"
+            | "native_formats"
             | "native_system"
             | "native_zip"
             | "native_zlib_fast"

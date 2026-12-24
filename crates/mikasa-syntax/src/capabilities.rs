@@ -475,6 +475,11 @@ fn imported(module: &str, name: &str) -> Option<u8> {
     if crate::portable_std::module(module).is_some_and(|library| library.exports.contains(&name)) {
         return Some(0);
     }
+    if module == "native_formats"
+        || (module == "json" && (name.starts_with("doc_") || name.starts_with("json_doc_")))
+    {
+        return Some(Io as u8 | Net as u8 | Fs as u8 | Env as u8 | Process as u8);
+    }
     match (module, name) {
         ("fs", "join_path") => Some(0),
         (

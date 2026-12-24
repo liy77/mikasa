@@ -760,6 +760,41 @@ const SERVICE_MODULES: &[SourceModule] = &[
         ],
     },
     SourceModule {
+        name: "native_formats",
+        label: "bundled std/native_formats.mika",
+        source: include_str!("../../../std/native_formats.mika"),
+        exports: &[
+            "json_doc_parse",
+            "toml_doc_parse",
+            "kson_doc_parse",
+            "xml_doc_parse",
+            "doc_input",
+            "json_doc_parse_text",
+            "toml_doc_parse_text",
+            "kson_doc_parse_text",
+            "xml_doc_parse_text",
+            "doc_serialize",
+            "doc_close",
+            "doc_query",
+            "doc_query_text",
+            "doc_kind",
+            "doc_len",
+            "doc_child",
+            "doc_key",
+            "doc_scalar",
+            "doc_set",
+            "doc_set_text",
+            "doc_remove",
+            "doc_remove_text",
+            "doc_append",
+            "doc_append_text",
+            "doc_format",
+            "doc_has",
+            "doc_has_text",
+            "doc_int",
+        ],
+    },
+    SourceModule {
         name: "native_buffer",
         label: "bundled std/native_buffer.mika",
         source: include_str!("../../../std/native_buffer.mika"),
@@ -1640,6 +1675,42 @@ fn collect(
                 }
                 merge_source_library(&PORTABLE_DATA_MODULE, kind, out, visited)?;
                 continue;
+            }
+
+            // Preserve typed json imports; new document symbols opt in to the
+            // shared service. Split mixed named imports without changing the
+            // older json identities or bare local file resolution.
+            if module == "json" {
+                if let ImportKind::Items(names) = kind {
+                    let library = SERVICE_MODULES
+                        .iter()
+                        .find(|m| m.name == "native_formats")
+                        .unwrap();
+                    let native: Vec<String> = names
+                        .iter()
+                        .filter(|n| library.exports.contains(&n.as_str()))
+                        .cloned()
+                        .collect();
+                    if !native.is_empty() {
+                        if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                            return Err("native document service in an owned artifact or source lock requires explicit local copy".into());
+                        }
+                        merge_source_library(library, &ImportKind::Items(native), out, visited)?;
+                        let legacy: Vec<String> = names
+                            .iter()
+                            .filter(|n| !library.exports.contains(&n.as_str()))
+                            .cloned()
+                            .collect();
+                        if legacy.is_empty() {
+                            continue;
+                        }
+                        if let Item::Import { kind, .. } = &mut item {
+                            *kind = ImportKind::Items(legacy);
+                        }
+                        out.push(item);
+                        continue;
+                    }
+                }
             }
 
             if let Some(library) = SERVICE_MODULES.iter().find(|library| {

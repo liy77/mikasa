@@ -1,0 +1,35 @@
+// Closed shared data-document service. Named imports under @xml, @json,
+// @toml, @kson or @formats. Paths are JSON Pointer byte ranges.
+func int json_doc_parse(offset: int, length: int) { return native_service(880,1,offset,length,0) }
+func int toml_doc_parse(offset: int, length: int) { return native_service(880,2,offset,length,0) }
+func int kson_doc_parse(offset: int, length: int) { return native_service(880,3,offset,length,0) }
+func int xml_doc_parse(offset: int, length: int) { return native_service(880,4,offset,length,0) }
+
+func int doc_input(offset: int, text: &str) {
+    n = text.byte_len()
+    for i in 0..n { native_byte_set(offset + i,text.byte_at(i)) }
+    return n
+}
+func int json_doc_parse_text(offset: int, text: &str) { return json_doc_parse(offset,doc_input(offset,text)) }
+func int toml_doc_parse_text(offset: int, text: &str) { return toml_doc_parse(offset,doc_input(offset,text)) }
+func int kson_doc_parse_text(offset: int, text: &str) { return kson_doc_parse(offset,doc_input(offset,text)) }
+func int xml_doc_parse_text(offset: int, text: &str) { return xml_doc_parse(offset,doc_input(offset,text)) }
+func int doc_serialize(handle: int, offset: int, capacity: int) { return native_service(881,handle,offset,capacity,0) }
+func int doc_close(handle: int) { return native_service(882,handle,0,0,0) }
+func int doc_query(handle: int, path: int, length: int) { return native_service(883,handle,path,length,0) }
+func int doc_query_text(handle: int, offset: int, path: &str) { return doc_query(handle,offset,doc_input(offset,path)) }
+func int doc_kind(handle: int) { return native_service(884,handle,0,0,0) }
+func int doc_len(handle: int) { return native_service(885,handle,0,0,0) }
+func int doc_child(handle: int, index: int) { return native_service(886,handle,index,0,0) }
+func int doc_key(handle: int, index: int, offset: int, capacity: int) { return native_service(887,handle,index,offset,capacity) }
+func int doc_scalar(handle: int, offset: int, capacity: int) { return native_service(888,handle,offset,capacity,0) }
+func int doc_set(handle: int, path: int, length: int, value: int) { return native_service(889,handle,path,length,value) }
+func int doc_set_text(handle: int, offset: int, path: &str, value: int) { return doc_set(handle,offset,doc_input(offset,path),value) }
+func int doc_remove(handle: int, path: int, length: int) { return native_service(890,handle,path,length,0) }
+func int doc_remove_text(handle: int, offset: int, path: &str) { return doc_remove(handle,offset,doc_input(offset,path)) }
+func int doc_append(handle: int, path: int, length: int, value: int) { return native_service(891,handle,path,length,value) }
+func int doc_append_text(handle: int, offset: int, path: &str, value: int) { return doc_append(handle,offset,doc_input(offset,path),value) }
+func int doc_format(handle: int) { return native_service(892,handle,0,0,0) }
+func int doc_has(handle: int, path: int, length: int) { return native_service(893,handle,path,length,0) }
+func int doc_has_text(handle: int, offset: int, path: &str) { return doc_has(handle,offset,doc_input(offset,path)) }
+func int doc_int(handle: int, offset: int, capacity: int) { return native_service(894,handle,offset,capacity,0) }

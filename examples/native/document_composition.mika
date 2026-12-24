@@ -1,0 +1,51 @@
+import { json_doc_parse_text, doc_query_text, doc_kind, doc_int, doc_scalar, doc_set_text, doc_has_text, doc_serialize, doc_close, doc_append_text, doc_remove_text } from @json
+import { toml_doc_parse_text } from @toml
+import { xml_doc_parse_text } from @xml
+import { kson_doc_parse_text } from @kson
+import { buffer_read_i64, buffer_get } from @buffer
+
+func main() {
+    j = json_doc_parse_text(0,"{\"items\":[1,2]}")
+    old = doc_query_text(j,1000,"/items/0")
+    println(doc_kind(old) == 2 && doc_int(old,2000,8) == 8)
+    replacement = json_doc_parse_text(0,"-42")
+    println(doc_set_text(j,1000,"/items/0",replacement) == 0)
+    println(doc_append_text(j,1000,"/items",replacement) == 0)
+    println(doc_remove_text(j,1000,"/items/1") == 0)
+    current = doc_query_text(j,1000,"/items/1")
+    println(doc_int(current,2000,8) == 8 && buffer_read_i64(2000) == -42)
+    println(doc_int(old,2000,8) == 8 && buffer_read_i64(2000) == 1)
+    doc_close(current)
+    doc_close(old)
+    doc_close(replacement)
+    doc_close(j)
+
+    t = toml_doc_parse_text(0,"[server]\nport = 8080\n")
+    node = doc_query_text(t,1000,"/server/port")
+    println(doc_int(node,2000,8) == 8 && buffer_read_i64(2000) == 8080)
+    doc_close(node)
+    size = doc_serialize(t,2000,1024)
+    println(size > 0)
+    doc_close(t)
+
+    k = kson_doc_parse_text(0,"blob = b\"00ff\"\ncount = 2\n")
+    blob = doc_query_text(k,1000,"/blob")
+    println(doc_kind(blob) == 7 && doc_scalar(blob,2000,2) == 2 && buffer_get(2000) == 0 && buffer_get(2001) == 255)
+    println(doc_has_text(k,1000,"/count") == 1)
+    doc_close(blob)
+    doc_close(k)
+
+    x = xml_doc_parse_text(0,"<root id=\"a&amp;b\"><child>hello&#33;</child></root>")
+    attr = doc_query_text(x,1000,"/attributes/id")
+    println(doc_scalar(attr,2000,8) == 3 && buffer_get(2001) == 38)
+    child = doc_query_text(x,1000,"/children/0/children/0")
+    println(doc_scalar(child,2000,8) == 6 && buffer_get(2005) == 33)
+    new_text = json_doc_parse_text(0,"\"changed\"")
+    println(doc_set_text(x,1000,"/children/0/children/0",new_text) == 0)
+    println(doc_serialize(x,2000,1024) > 0)
+    doc_close(new_text)
+    doc_close(child)
+    doc_close(attr)
+    doc_close(x)
+    println(xml_doc_parse_text(0,"<!DOCTYPE x SYSTEM \"file:///secret\"><x/>") == -3)
+}

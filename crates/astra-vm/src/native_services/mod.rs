@@ -5,6 +5,7 @@
 mod buffer;
 mod compression;
 mod data;
+mod formats;
 mod io;
 mod math;
 mod mqtt;
@@ -22,6 +23,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 #[derive(Default)]
 pub(crate) struct ServiceState {
     buffers: buffer::Buffers,
+    formats: formats::FormatsState,
     net: net::NetState,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
@@ -56,6 +58,7 @@ impl ServiceState {
             800..=805 => zip::invoke(op, args, bank),
             810..=815 => compression::invoke(op, args, bank),
             850..=879 => math::invoke(op, args, bank),
+            880..=899 => self.formats.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }
