@@ -1,0 +1,58 @@
+// Real local TCP PUB/SUB; three subscriber sockets with topic-prefix filters.
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_get, buffer_set } from @buffer
+import { pubsub_bind, pubsub_connect, pubsub_subscribe, pubsub_unsubscribe, pubsub_publish, pubsub_recv, pubsub_local_addr, pubsub_subscribers, pubsub_close } from @pubsub
+
+func int receive(handle: int, capacity: int, timeout: int) {
+    buffer_write_i64(1024,2048)
+    buffer_write_i64(1032,256)
+    buffer_write_i64(1040,4096)
+    buffer_write_i64(1048,capacity)
+    return pubsub_recv(handle,1024,timeout)
+}
+
+func main() {
+    addr_len = buffer_write_text(0,"127.0.0.1:0")
+    publisher = pubsub_bind(0,addr_len)
+    println(publisher > 0)
+    if publisher <= 0 { return }
+    bound = pubsub_local_addr(publisher,0,128)
+    a = pubsub_connect(0,bound,2000)
+    b = pubsub_connect(0,bound,2000)
+    c = pubsub_connect(0,bound,2000)
+    println(a > 0 && b > 0 && c > 0)
+    if a <= 0 || b <= 0 || c <= 0 { return }
+    news = buffer_write_text(128,"news/")
+    weather = buffer_write_text(160,"news/weather")
+    other = buffer_write_text(192,"other/")
+    println(pubsub_subscribe(a,128,news,2000) == 0)
+    println(pubsub_subscribe(b,160,weather,2000) == 0)
+    println(pubsub_subscribe(c,192,other,2000) == 0)
+    println(pubsub_subscribers(publisher) == 3)
+    buffer_set(256,0)
+    buffer_set(257,255)
+    buffer_set(258,17)
+    buffer_write_i64(512,256)
+    buffer_write_i64(520,3)
+    println(pubsub_publish(publisher,160,weather,512) == 2)
+    println(receive(a,2,2000) == -6)
+    println(buffer_read_i64(1064) == 3)
+    println(receive(a,3,2000) == 1)
+    println(buffer_read_i64(1056) == weather && buffer_get(4096) == 0 && buffer_get(4097) == 255 && buffer_get(4098) == 17)
+    println(receive(b,3,2000) == 1)
+    println(receive(c,3,50) == -4)
+    println(pubsub_unsubscribe(a,128,news,2000) == 0)
+    println(pubsub_publish(publisher,160,weather,512) == 1)
+    println(receive(b,3,2000) == 1)
+    println(receive(a,3,50) == -4)
+    println(pubsub_subscribe(c,0,0,2000) == 0)
+    buffer_write_i64(520,0)
+    misc = buffer_write_text(128,"misc")
+    println(pubsub_publish(publisher,128,misc,512) == 1)
+    println(receive(c,0,2000) == 1 && buffer_read_i64(1064) == 0)
+    println(pubsub_close(publisher) == 0)
+    println(receive(b,3,2000) == -9)
+    println(pubsub_close(a) == 0)
+    println(pubsub_close(b) == 0)
+    println(pubsub_close(c) == 0)
+    println(pubsub_close(c) == -2)
+}

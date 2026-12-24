@@ -11,6 +11,7 @@ pub fn resolve(name: &str) -> Option<&str> {
         "net" | "tcp" | "udp" => "native_net",
         "io" => "native_io",
         "mqtt" => "native_mqtt",
+        "pubsub" => "native_pubsub",
         "quic" => "native_quic",
         "tls" => "native_tls",
         "http" => "native_http",
@@ -46,6 +47,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_net"
             | "native_io"
             | "native_mqtt"
+            | "native_pubsub"
             | "native_quic"
             | "native_tls"
             | "native_http"
@@ -65,6 +67,7 @@ mod tests {
             ("@std", "mika"),
             ("@quic", "native_quic"),
             ("@mqtt", "native_mqtt"),
+            ("@pubsub", "native_pubsub"),
             ("@tcp", "native_net"),
             ("@udp", "native_net"),
             ("@http", "native_http"),

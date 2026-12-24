@@ -7,6 +7,7 @@ mod data;
 mod io;
 mod mqtt;
 mod net;
+mod pubsub;
 mod quic;
 mod system;
 mod system_advanced;
@@ -19,6 +20,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 pub(crate) struct ServiceState {
     buffers: buffer::Buffers,
     net: net::NetState,
+    pubsub: pubsub::PubsubState,
     io: io::IoState,
     mqtt: mqtt::MqttState,
     quic: quic::QuicState,
@@ -47,6 +49,7 @@ impl ServiceState {
             700..=749 => self.system.invoke(op, args, bank),
             750..=759 => self.buffers.invoke(op, args, bank),
             760..=779 => self.ws.invoke(op, args, bank),
+            780..=799 => self.pubsub.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

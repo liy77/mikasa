@@ -1,0 +1,31 @@
+// Local TCP publish/subscribe, topic-prefix subscriptions, bounded frames.
+func int pubsub_bind(address: int, length: int) {
+    return native_service(780,address,length,0,0)
+}
+func int pubsub_connect(address: int, length: int, timeout_ms: int) {
+    return native_service(781,address,length,timeout_ms,0)
+}
+func int pubsub_subscribe(handle: int, prefix: int, length: int, timeout_ms: int) {
+    return native_service(782,handle,prefix,length,timeout_ms)
+}
+func int pubsub_unsubscribe(handle: int, prefix: int, length: int, timeout_ms: int) {
+    return native_service(783,handle,prefix,length,timeout_ms)
+}
+func int pubsub_publish(handle: int, topic: int, length: int, descriptor: int) {
+    return native_service(784,handle,topic,length,descriptor)
+}
+func int pubsub_recv(handle: int, descriptor: int, timeout_ms: int) {
+    return native_service(785,handle,descriptor,timeout_ms,0)
+}
+func int pubsub_local_addr(handle: int, offset: int, capacity: int) {
+    return native_service(786,handle,offset,capacity,0)
+}
+func int pubsub_subscribers(handle: int) {
+    return native_service(787,handle,0,0,0)
+}
+func int pubsub_close(handle: int) {
+    return native_service(788,handle,0,0,0)
+}
+func int pubsub_peer_addr(handle: int, offset: int, capacity: int) {
+    return native_service(789,handle,offset,capacity,0)
+}
