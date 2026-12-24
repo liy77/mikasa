@@ -86,6 +86,32 @@ fn checked_byte_bank_and_overlap() {
 }
 
 #[test]
+fn bundled_buffer_full_width_values_and_utf8() {
+    let f = Fixture::new(
+        r#"
+import { buffer_write_i64, buffer_read_i64, buffer_write_text, buffer_get } from native_buffer
+func main() {
+    buffer_write_i64(0,-9223372036854775807 - 1)
+    println(buffer_read_i64(0))
+    buffer_write_i64(0,9223372036854775807)
+    println(buffer_read_i64(0))
+    buffer_write_i64(0,-1)
+    println(buffer_read_i64(0))
+    println(buffer_write_text(32,"é"))
+    println(buffer_get(32))
+    println(buffer_get(33))
+}
+"#,
+    );
+    for mode in modes() {
+        assert_eq!(
+            printed(f.run(mode)),
+            "-9223372036854775808\n9223372036854775807\n-1\n2\n195\n169\n"
+        );
+    }
+}
+
+#[test]
 fn byte_bank_traps_preserve_bounds_and_types() {
     for call in [
         "native_byte_get(-1)",
