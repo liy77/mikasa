@@ -26,6 +26,8 @@ hmac = "0.12"
 aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm"] }
 zeroize = "=1.9.0"
 miniz_oxide = "=0.8.9"
+zlib-rs = "=0.6.10"
+libdeflater = "=1.27.1"
 ureq = "2"
 url = "2"
 # Guarded HTTP needs cancellable async timeouts, including TLS handshake.

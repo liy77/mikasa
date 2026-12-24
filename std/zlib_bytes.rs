@@ -3,19 +3,59 @@
 mod codec {
     #![forbid(unsafe_code)]
 
-    use miniz_oxide::{
-        deflate::compress_to_vec_zlib,
-        inflate::{
-            core::{
-                decompress,
-                inflate_flags::{
-                    TINFL_FLAG_PARSE_ZLIB_HEADER, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
-                },
-                DecompressorOxide,
-            },
-            TINFLStatus,
-        },
-    };
+    use miniz_oxide::deflate::compress_to_vec_zlib;
+    use zlib_rs::{Inflate, InflateError, InflateFlush, Status};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum CodecError {
+        Invalid,
+        TooSmall,
+        Dictionary,
+        Trailing,
+    }
+
+    /// Decode exactly one complete frame, verifying the zlib Adler-32 and
+    /// rejecting trailing bytes. One extra byte distinguishes exact capacity
+    /// from overflow (including valid empty streams with capacity zero).
+    pub(crate) fn decompress(
+        input: &[u8],
+        limit: usize,
+        header: bool,
+    ) -> Result<Vec<u8>, CodecError> {
+        let capacity = limit.checked_add(1).ok_or(CodecError::TooSmall)?;
+        let mut out = vec![0; capacity.min(input.len().saturating_mul(2).max(64))];
+        let mut state = Inflate::new(header, 15);
+        loop {
+            let from = state.total_in() as usize;
+            let to = state.total_out() as usize;
+            let status = state.decompress(&input[from..], &mut out[to..], InflateFlush::Finish);
+            let consumed = state.total_in() as usize;
+            let written = state.total_out() as usize;
+            if written > limit {
+                return Err(CodecError::TooSmall);
+            }
+            match status {
+                Ok(Status::StreamEnd) if consumed == input.len() => {
+                    out.truncate(written);
+                    return Ok(out);
+                }
+                Ok(Status::StreamEnd) => return Err(CodecError::Trailing),
+                Err(InflateError::NeedDict { .. }) => return Err(CodecError::Dictionary),
+                Err(_) => return Err(CodecError::Invalid),
+                Ok(_) if written == out.len() && out.len() < capacity => {
+                    out.resize(out.len().saturating_mul(2).min(capacity), 0);
+                }
+                Ok(_) if written == out.len() => return Err(CodecError::TooSmall),
+                Ok(_) if consumed > from || written > to => {
+                    // Finish/BufError can be returned without a full output
+                    // buffer on truncated input. One more progress check is
+                    // sufficient; no unbounded spin is possible.
+                    continue;
+                }
+                Ok(_) => return Err(CodecError::Invalid),
+            }
+        }
+    }
 
     pub(crate) const RAW_LIMIT: usize = 1 << 20;
     // Enough room for the zlib overhead of incompressible RAW_LIMIT-byte data.
@@ -28,6 +68,8 @@ mod codec {
         if input.len() > RAW_LIMIT {
             return Err("zlib_bytes: compression input exceeds 1048576 bytes".into());
         }
+        // Keep the established level-1 encoder: it outperformed other
+        // one-shot engines on several measured corpora.
         Ok(compress_to_vec_zlib(&input, 1))
     }
 
@@ -39,42 +81,11 @@ mod codec {
             .ok()
             .filter(|&limit| limit <= OUTPUT_LIMIT)
             .ok_or("zlib_bytes: output limit must be 0..=2097152")?;
-        // Space for one extra byte distinguishes an exact-size result from
-        // overflow and lets miniz verify the trailer for an empty output.
-        let capacity = limit + 1;
-        let mut output = vec![0; capacity.min(input.len().saturating_mul(2).max(64))];
-        let mut state = DecompressorOxide::new();
-        let (mut from, mut to) = (0usize, 0usize);
-        loop {
-            let (status, read, written) = decompress(
-                &mut state,
-                &input[from..],
-                &mut output,
-                to,
-                TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
-            );
-            from += read;
-            to += written;
-            if to > limit {
-                return Err("zlib_bytes: output limit exceeded".into());
-            }
-            match status {
-                TINFLStatus::Done if from == input.len() => {
-                    output.truncate(to);
-                    return Ok(output);
-                }
-                TINFLStatus::Done => {
-                    return Err("zlib_bytes: trailing input after zlib stream".into())
-                }
-                TINFLStatus::HasMoreOutput if output.len() < capacity => {
-                    output.resize((output.len() * 2).min(capacity), 0);
-                }
-                TINFLStatus::HasMoreOutput => {
-                    return Err("zlib_bytes: output limit exceeded".into())
-                }
-                _ => return Err("zlib_bytes: invalid or truncated zlib stream".into()),
-            }
-        }
+        decompress(&input, limit, true).map_err(|e| match e {
+            CodecError::TooSmall => "zlib_bytes: output limit exceeded".into(),
+            CodecError::Trailing => "zlib_bytes: trailing input after zlib stream".into(),
+            _ => "zlib_bytes: invalid or truncated zlib stream".into(),
+        })
     }
 
     #[cfg(test)]
@@ -119,5 +130,5 @@ mod codec {
     }
 }
 
+pub(crate) use codec::{decompress, CodecError, ENCODED_LIMIT, RAW_LIMIT};
 pub use codec::{zlib_compress_bytes, zlib_decompress_bytes};
-pub(crate) use codec::{ENCODED_LIMIT, RAW_LIMIT};

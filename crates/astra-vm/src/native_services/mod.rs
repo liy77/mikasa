@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+mod compression;
 mod data;
 mod io;
 mod mqtt;
@@ -13,6 +14,7 @@ mod system;
 mod system_advanced;
 mod tls;
 mod ws;
+mod zip;
 
 pub(crate) const BANK_SIZE: usize = 1 << 20;
 
@@ -50,6 +52,8 @@ impl ServiceState {
             750..=759 => self.buffers.invoke(op, args, bank),
             760..=779 => self.ws.invoke(op, args, bank),
             780..=799 => self.pubsub.invoke(op, args, bank),
+            800..=805 => zip::invoke(op, args, bank),
+            810..=815 => compression::invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }
@@ -67,5 +71,6 @@ mod tests {
         assert!(state.invoke(-1, [0; 4], &mut bank).is_err());
         assert!(state.invoke(99, [0; 4], &mut bank).is_err());
         assert!(state.invoke(999, [0; 4], &mut bank).is_err());
+        assert!(state.invoke(849, [0; 4], &mut bank).is_err());
     }
 }

@@ -22,7 +22,7 @@ O decoder retorna erro para truncamento, checksum inválido, dados após o
 fim do fluxo ou tentativa de ultrapassar a capacidade. Não aceita gzip,
 DEFLATE cru, fluxos concatenados nem dicionários predefinidos.
 
-O código é o mesmo na VM e no projeto Rust gerado: usa o `miniz_oxide`
+A VM e o projeto Rust gerado usam o mesmo codec: compressor nível 1 de miniz_oxide 0.8.9 e descompressor estrito zlib-rs 0.6.10, sem subprocessos. O transpilador adiciona as dependências somente quando a fonte importa zlib_bytes.
 0.8.9, com o lockfile do projeto, sem subprocesso nem FFI. A VM embute
 a biblioteca e roda sem Cargo; o transpiler só adiciona a dependência
 ao projeto Rust quando a fonte importa `zlib_bytes`.
@@ -30,3 +30,5 @@ ao projeto Rust quando a fonte importa `zlib_bytes`.
 No Astra nativo Linux x86-64, use a [biblioteca Mikasa `zlib`](astra-native-zlib.md)
 baseada no banco de bytes. As duas interfaces interoperam pelo formato
 RFC 1950, mas não usam os mesmos tipos de parâmetro.
+
+Para níveis 0–12 com libdeflate nativo e banco de bytes, consulte [zlib rápido e DEFLATE](native_services_zlib_fast.md).

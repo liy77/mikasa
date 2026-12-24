@@ -1,0 +1,118 @@
+# ZIP archives (@zip)
+
+[English](en/native_services_zip.md) · [Português (Brasil)](pt-br/native_services_zip.md)
+
+`@zip` creates, enumerates, verifies and extracts real ZIP32 archives entirely in memory. It supports stored (method 0) and DEFLATE (method 8) members, UTF-8 names, nested relative paths, CRC-32 and standard 32-bit streaming data descriptors. Compression uses libdeflate 1.27.1 (levels 0–12); decoding uses strict zlib-rs 0.6.10. No filesystem paths are opened or followed by ZIP itself. Import `@buffer` for binary access and [native I/O](native_services_io.md) only if you want to save archive bytes.
+
+This is a checked native service for Astra VM, owned VM, JIT and brokered AOT (`astra native-services FILE.mika`). AOT executes actual x86-64 PE/ELF machine code with the native runtime broker; this is not Rust transpilation or freestanding `astra native` archive execution. See [shared native services](native-services.md).
+
+## Tutorial: create and extract a ZIP in memory
+
+The following program creates one compressed member, validates the archive and extracts the original into a separate region. The archive format is interoperable with ordinary ZIP readers.
+
+```mika
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { zip_create, zip_count, zip_verify, zip_extract } from @zip
+
+func main() {
+    name_len = buffer_write_text(0,"hello.txt")
+    data_len = buffer_write_text(64,"Hello from Mikasa! Hello from Mikasa!")
+    buffer_write_i64(128,0)
+    buffer_write_i64(136,name_len)
+    buffer_write_i64(144,64)
+    buffer_write_i64(152,data_len)
+    buffer_write_i64(160,128)
+    buffer_write_i64(168,1)
+    buffer_write_i64(176,12)
+    size = zip_create(160,256,1024)
+    println(size > 0)
+    if size > 0 {
+        println(zip_count(256,size) == 1)
+        println(zip_verify(256,size) == 1)
+        buffer_write_i64(1400,1500)
+        buffer_write_i64(1408,128)
+        println(zip_extract(256,size,0,1400) == data_len)
+        println(buffer_get(1500) == 72)
+    }
+}
+```
+
+Expected: five true lines. The [complete binary example](../examples/native/compression_zip.mika) also lists names and metadata, handles two files and checks an insufficient destination buffer. ZIP output is binary; use the returned exact archive size. To save it, first write a safe destination filename with `buffer_write_text`, open an exclusive new file with `file_open(path_offset,path_length,50)` from `@io` (write + create + exclusive), write only the archive bytes via `file_write_all(handle,archive_offset,archive_length)` and close it with `io_close(handle)`. Check every return value. To open an existing local archive read its bytes with the native I/O API before passing the bank offset and actual byte length to ZIP.
+
+## Descriptor formats
+
+All words are 64-bit signed little-endian integers written by `buffer_write_i64`. All offsets are into the checked 1 MiB bank; lengths are byte counts.
+
+### Create descriptor (24 bytes)
+
+| Relative byte offset | Value |
+| ---: | --- |
+| 0 | entry table offset |
+| 8 | entry count, 0–256 |
+| 16 | compression level, 0–12 |
+
+Each table entry is **32 bytes**:
+
+| Relative byte offset | Value |
+| ---: | --- |
+| 0 | UTF-8 member name offset |
+| 8 | member name length |
+| 16 | raw member data offset |
+| 24 | raw member data length |
+
+Use a table stride of 32 bytes. Level 0 stores members; levels 1–12 use DEFLATE and fall back to stored if compression would expand the member. Levels 9–12 target stronger compression, not necessarily lower latency or universally smaller output. Empty directories are names ending in / with zero data length. A zero-entry archive is valid (22 bytes). Creation has no archive-time clock dependency: DOS epoch timestamps are deterministic.
+
+### Entry information output (48 bytes)
+
+`zip_entry_info` writes six i64 words at the supplied output offset. Reserve 48 bytes.
+
+| Relative byte offset | Value |
+| ---: | --- |
+| 0 | name byte length |
+| 8 | uncompressed size |
+| 16 | compressed size |
+| 24 | CRC-32 (unsigned value represented in int) |
+| 32 | method (0 stored or 8 DEFLATE) |
+| 40 | directory flag (0 file, 1 directory) |
+
+### Name/extraction output descriptor (16 bytes)
+
+Pass `[destination offset, destination capacity]` as two i64 words to `zip_entry_name` or `zip_extract`. The returned count is the exact bytes written. Names have no NUL terminator. A directory extraction returns zero bytes, not a filesystem object.
+
+## Complete API reference
+
+All functions take/return int. Op identifies the underlying service opcode, not a wrapper argument. Indices are zero-based in central-directory order.
+
+| Op | Function | Successful return |
+| ---: | --- | --- |
+| 800 | `zip_create(descriptor,output,capacity)` | archive byte count |
+| 801 | `zip_count(archive,length)` | number of validated directory entries |
+| 802 | `zip_entry_info(archive,length,index,output)` | 48 bytes written |
+| 803 | `zip_entry_name(archive,length,index,descriptor)` | name byte count |
+| 804 | `zip_extract(archive,length,index,descriptor)` | decoded member byte count, CRC verified |
+| 805 | `zip_verify(archive,length)` | number of verified entries, including CRC checks |
+
+Counting and listing validate structural metadata, names, bounds and sizes; they do **not** decompress every member. Use `zip_verify` for full payload integrity and `zip_extract` to verify a chosen member before returning bytes. Input/output ranges may overlap because results are constructed separately before success; on error no output bytes are changed. A CRC-32 integrity check detects corruption, not malicious authenticators or cryptographic tampering.
+
+| Negative status | Meaning |
+| ---: | --- |
+| -3 | malformed/truncated/unsupported archive, unsafe/duplicate name, or size mismatch |
+| -4 | invalid caller argument, index, level or bank range |
+| -6 | insufficient output capacity |
+| -7 | resource limit exceeded |
+| -8 | member CRC mismatch |
+
+A valid empty archive/list or empty member may return zero. Always check negative results before using them as sizes or indexes.
+
+## Safety and interoperability
+
+- 256 members maximum; each member up to 1 MiB decoded; declared total expanded bytes at most 8 MiB. One archive must fit the 1 MiB byte bank. Extraction is bounded by both the declared member size and caller capacity, and checks decoded size and CRC before committing data. A false size cannot force an unbounded expansion. Verification decompresses one member at a time.
+- Member paths must be UTF-8 (ASCII is allowed without the UTF-8 flag), relative and at most 1024 bytes. Absolute paths, parent/dot components, backslashes, drive/stream colons, control characters, unsafe Windows characters, reserved device names, trailing dots/spaces, duplicates (case-insensitive) and file/directory conflicts are rejected. Symlinks and special file types are rejected. ZIP never opens these names on disk, avoiding Zip Slip in the service itself. If building a filesystem extractor, additionally choose and enforce a trusted destination directory and protect against filesystem symlink races.
+- Central/local records must agree; member intervals must be in-bounds and non-overlapping. Data descriptors must match declared CRC and sizes. Stored members require matching compressed/uncompressed sizes. Strict DEFLATE rejects incomplete or trailing streams.
+- Supported: ordinary single-disk ZIP32, stored/DEFLATE data, UTF-8 or ASCII names, comments and validated 32-bit data descriptors. Unsupported: ZIP64, multi-disk archives, encrypted ZIP/AES, compression methods other than 0/8, ambiguous Unicode path extras, legacy non-UTF-8 names and arbitrary filesystem attributes.
+
+The tests read independently produced Python ZIP archives including streamed descriptors, and Python independently reads and verifies generated archives. Fixtures also reject traversal, symlinks, duplicate paths, corrupted CRC, invalid record overlaps and overly large declared members. No network is required.
+
+## Compression strength and speed
+
+Use the highest level only when the size reduction justifies the CPU cost. In a local release benchmark on 373,846 bytes of JSON Lines, reused libdeflate level 12 produced 42,301 zlib bytes versus 54,568 at miniz level 9 (22.5% smaller), but at ~3.15 MiB/s versus ~16.07 MiB/s. Libdeflate level 9 produced 44,920 bytes. On mixed data, level 9 achieved ~106.9 MiB/s versus miniz ~12.45 MiB/s with nearly identical compressed size. These figures measure codec output (including a zlib wrapper), not complete ZIP archives and not universal performance. See [fast zlib benchmark and tutorial](native_services_zlib_fast.md) for methodology and system-zlib comparisons.

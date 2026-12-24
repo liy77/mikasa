@@ -744,6 +744,33 @@ const SERVICE_MODULES: &[SourceModule] = &[
         ],
     },
     SourceModule {
+        name: "native_zip",
+        label: "bundled std/native_zip.mika",
+        source: include_str!("../../../std/native_zip.mika"),
+        exports: &[
+            "zip_create",
+            "zip_count",
+            "zip_entry_info",
+            "zip_entry_name",
+            "zip_extract",
+            "zip_verify",
+        ],
+    },
+    SourceModule {
+        name: "native_zlib_fast",
+        label: "bundled std/native_zlib_fast.mika",
+        source: include_str!("../../../std/native_zlib_fast.mika"),
+        exports: &[
+            "zlib_buffer_limit",
+            "zlib_compress",
+            "zlib_decompress",
+            "zlib_compress_level",
+            "deflate_compress",
+            "deflate_decompress",
+            "deflate_compress_level",
+        ],
+    },
+    SourceModule {
         name: "native_mqtt",
         label: "bundled std/native_mqtt.mika",
         source: include_str!("../../../std/native_mqtt.mika"),

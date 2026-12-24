@@ -1,0 +1,19 @@
+// ZIP32 in-memory archive API. See docs/native_services_zip.md.
+func int zip_create(descriptor:int,output:int,capacity:int) {
+    return native_service(800,descriptor,output,capacity,0)
+}
+func int zip_count(archive:int,length:int) {
+    return native_service(801,archive,length,0,0)
+}
+func int zip_entry_info(archive:int,length:int,index:int,output:int) {
+    return native_service(802,archive,length,index,output)
+}
+func int zip_entry_name(archive:int,length:int,index:int,descriptor:int) {
+    return native_service(803,archive,length,index,descriptor)
+}
+func int zip_extract(archive:int,length:int,index:int,descriptor:int) {
+    return native_service(804,archive,length,index,descriptor)
+}
+func int zip_verify(archive:int,length:int) {
+    return native_service(805,archive,length,0,0)
+}

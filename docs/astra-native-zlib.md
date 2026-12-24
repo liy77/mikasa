@@ -50,3 +50,5 @@ Unlike the program itself, the measurement script uses Node 20+ and a C compiler
 | Pseudorandom bytes | 320,000 | 320,031 / 320,106 | 15.377 / 16.794 | 7.897 / 8.273 | 1.365 / 2.207 | 1.745 / 2.186 |
 
 The native decoder had lower median times for repetitions and pseudorandom bytes. C compression was faster on JSON Lines and pseudorandom input and compressed structured and repetitive data more tightly. The measurement includes process overhead and is not representative of all formats, compression levels or workloads.
+
+The freestanding @zlib remains available without a companion runtime. For the new accelerated codec with levels 0–12, ZIP archives and shared Astra service backends, see [fast zlib and DEFLATE](native_services_zlib_fast.md).

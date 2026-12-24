@@ -1,0 +1,58 @@
+// In-memory example of @zlib_fast and @zip; all offsets refer to @buffer.
+import { buffer_write_text, buffer_write_i64, buffer_read_i64, buffer_set, buffer_get } from @buffer
+import { zlib_compress_level, zlib_decompress, deflate_compress, deflate_decompress } from @zlib_fast
+import { zip_create, zip_count, zip_entry_name, zip_entry_info, zip_extract, zip_verify } from @zip
+
+func main() {
+    // Four exact binary bytes, including NUL and 255.
+    buffer_set(0,0)
+    buffer_set(1,255)
+    buffer_set(2,65)
+    buffer_set(3,0)
+    buffer_write_i64(64,0)
+    buffer_write_i64(72,4)
+    compressed = zlib_compress_level(64,128,128,9)
+    println(compressed > 0)
+    if compressed <= 0 { return }
+    println(zlib_decompress(128,compressed,256,4) == 4)
+    println(buffer_get(257) == 255)
+    println(zlib_decompress(128,compressed,256,3) == -2)
+    raw = deflate_compress(0,4,128,128)
+    println(raw > 0)
+    if raw <= 0 { return }
+    println(deflate_decompress(128,raw,256,4) == 4)
+
+    // Two entry descriptors, 4 i64 words each: name offset/length, data offset/length.
+    name_a = buffer_write_text(320,"hello.bin")
+    name_b = buffer_write_text(352,"nested/message.txt")
+    message = buffer_write_text(400,"Mikasa Mikasa Mikasa Mikasa Mikasa Mikasa")
+    buffer_write_i64(512,320)
+    buffer_write_i64(520,name_a)
+    buffer_write_i64(528,0)
+    buffer_write_i64(536,4)
+    buffer_write_i64(544,352)
+    buffer_write_i64(552,name_b)
+    buffer_write_i64(560,400)
+    buffer_write_i64(568,message)
+    // ZIP create descriptor: table offset, entry count, compression level.
+    buffer_write_i64(600,512)
+    buffer_write_i64(608,2)
+    buffer_write_i64(616,9)
+    archive = zip_create(600,1024,2048)
+    println(archive > 0)
+    if archive <= 0 { return }
+    println(zip_count(1024,archive) == 2)
+    println(zip_verify(1024,archive) == 2)
+    println(zip_entry_info(1024,archive,1,3200) == 48)
+    println(buffer_read_i64(3208) == message)
+    // Output descriptor for the name / extraction: offset and capacity.
+    buffer_write_i64(3300,3400)
+    buffer_write_i64(3308,128)
+    println(zip_entry_name(1024,archive,1,3300) == name_b)
+    println(buffer_get(3400) == 110)
+    println(zip_extract(1024,archive,0,3300) == 4)
+    println(buffer_get(3401) == 255)
+    println(buffer_get(3403) == 0)
+    buffer_write_i64(3308,3)
+    println(zip_extract(1024,archive,0,3300) == -6)
+}

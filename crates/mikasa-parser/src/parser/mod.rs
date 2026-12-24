@@ -5927,7 +5927,7 @@ impl Parser {
                 "aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm",
                 "zeroize@=1.9.0",
             ],
-            "zlib_bytes" => &["miniz_oxide@=0.8.9"],
+            "zlib_bytes" => &["miniz_oxide@=0.8.9", "zlib-rs@=0.6.10"],
             _ => &[],
         }
     }

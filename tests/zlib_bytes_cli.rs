@@ -105,6 +105,7 @@ func main() {
     let manifest =
         fs::read_to_string(generated.join("__mikasa__/std/zlib_bytes/Cargo.toml")).unwrap();
     assert!(manifest.contains("miniz_oxide = \"=0.8.9\""));
+    assert!(manifest.contains("zlib-rs = \"=0.6.10\""));
     let output = Command::new("cargo")
         .current_dir(generated)
         .env("CARGO_TARGET_DIR", project.0.join("target"))

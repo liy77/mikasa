@@ -1,0 +1,78 @@
+# Fast zlib and DEFLATE (@zlib_fast)
+
+[Português (Brasil)](../pt-br/native_services_zlib_fast.md)
+
+Use `@zlib_fast` for real buffer-based compression in Astra VM, owned VM, JIT and brokered native AOT. It uses libdeflate 1.27.1 for compression, keeping one reusable compressor per host thread and level, and zlib-rs 0.6.10 for strict inflation with exact input-consumption checks. These are compiled native compression engines, not a subprocess or simulated codec. The freestanding `@zlib` module remains independently available for direct native AOT, and `@zlib_bytes` keeps its byte-vector API and existing limits (miniz level-1 encoder, strict zlib-rs decoder). `@data` uses the same portable zlib codec.
+
+## Tutorial: compress, decode, validate
+
+Import the bank helpers and fast zlib module. Preserve separate source, destination and descriptor ranges. A return value is the actual size, which must be passed to the decoder; never pass the whole compressed buffer.
+
+```mika
+import { buffer_write_text, buffer_write_i64, buffer_get } from @buffer
+import { zlib_compress_level, zlib_decompress } from @zlib_fast
+
+func main() {
+    size = buffer_write_text(0,"Mikasa Mikasa Mikasa Mikasa")
+    buffer_write_i64(64,0)
+    buffer_write_i64(72,size)
+    written = zlib_compress_level(64,128,128,9)
+    println(written > 0)
+    if written > 0 {
+        decoded = zlib_decompress(128,written,256,size)
+        println(decoded == size)
+        println(buffer_get(256) == 77)
+    }
+}
+```
+
+Expected output: three true lines. The descriptor has two signed little-endian i64 words: source offset at relative byte 0, source length at relative byte 8. All lengths are **bytes**, not Unicode characters. Use level **1** for a speed profile, **6–9** for stronger compression, and **10–12** for more expensive compression searches. Level 0 stores without compression. Higher levels can be much slower and do not guarantee smaller output for every input.
+
+## API
+
+All arguments and returns are int. The library keeps the standalone zlib bank limit and non-overlapping range contract. It writes output only after success.
+
+| Op | Function | Success |
+| ---: | --- | --- |
+| — | `zlib_buffer_limit()` | 884736, exclusive end of usable range |
+| 810 | `zlib_compress(src,len,dst,capacity)` | compressed byte count (level 1, RFC 1950) |
+| 811 | `zlib_decompress(src,len,dst,capacity)` | decoded byte count (RFC 1950) |
+| 812 | `zlib_compress_level(descriptor,dst,capacity,level)` | compressed byte count; levels 0–12 |
+| 813 | `deflate_compress(src,len,dst,capacity)` | raw RFC 1951 byte count (level 1) |
+| 814 | `deflate_decompress(src,len,dst,capacity)` | decoded byte count (raw RFC 1951) |
+| 815 | `deflate_compress_level(descriptor,dst,capacity,level)` | raw RFC 1951 byte count; levels 0–12 |
+
+For level selection the source descriptor is 16 bytes, two i64 words `[src,len]`. All referenced spans including that descriptor must fit below offset 884736; empty ranges may begin at the boundary. Source and destination must not overlap. No raw pointers enter the API. Compression uses real DEFLATE; zlib adds the RFC 1950 wrapper and Adler-32. Raw DEFLATE has no intrinsic checksum; use zlib or ZIP if integrity checking is required. The decoder accepts a single complete frame, rejects trailing/concatenated data, checks the zlib checksum, and never expands beyond caller capacity. Preset dictionaries, gzip and incremental streams are not provided by these wrappers.
+
+| Negative status | Meaning |
+| ---: | --- |
+| -1 | invalid/truncated/corrupt stream, trailing data or compression failure |
+| -2 | insufficient destination capacity |
+| -3 | preset zlib dictionary required and unsupported |
+| -4 | invalid/overlapping ranges, descriptor or level |
+
+Zero is a valid decoded size for an empty stream. No destination bytes are changed on an error. Compression can expand already incompressible data, so reserve space for overhead and always check the result.
+
+## Reproducible codec benchmark
+
+```sh
+cargo build --locked --release --manifest-path scripts/bench-zlib-fast/Cargo.toml
+python scripts/bench-zlib-fast/compare.py scripts/bench-zlib-fast/target/release/mikasa-zlib-benchmark --runs 31
+```
+
+On Windows add .exe to the executable path. The script builds deterministic repetition, JSON Lines, pseudorandom and mixed corpora, validates byte-for-byte round trips, runs three warmups and 31 measured trials per cell. It reports median MiB/s (input bytes), p95 milliseconds, output size and out/in ratio. All decoders receive identical reference zlib streams. Rust timings exclude process startup; the system column measures Python's compiled zlib runtime (the recorded machine reported zlib-ng 1.3.1). The libdeflate reuse cells reuse a compressor as the runtime does. This measures codec internals, not ASTRA broker or VM overhead; machine load, CPU and compiler profile matter.
+
+Recorded release comparison, Windows x86-64, median throughput (MiB/s) / output bytes at level 1:
+
+| Corpus (input bytes) | Prior miniz | New libdeflate reused | System zlib-ng |
+| --- | ---: | ---: | ---: |
+| Repetition (524288) | 3080.7 / 3809 | 528.2 / 1680 | 2649.7 / 6382 |
+| JSON Lines (373846) | 350.1 / 59627 | 364.4 / 56005 | 403.6 / 83264 |
+| Pseudorandom (524288) | 65.2 / 524790 | 104.9 / 524339 | 48.9 / 553026 |
+| Mixed (528384) | 238.9 / 104808 | 328.3 / 102893 | 313.9 / 109585 |
+
+Strict zlib-rs decoding measured ~539 MiB/s against miniz ~339 on JSON Lines, ~560 vs ~537 on mixed, ~864 vs ~811 on repetition and ~263 vs ~281 on pseudorandom. The result is workload-specific: libdeflate level 1 was about 1.6× faster than miniz on pseudorandom and 1.37× on mixed, but substantially slower on repetition while producing a smaller stream. System zlib-ng sometimes wins. There is no universal speed guarantee; test your actual corpus. For very repetitive inputs, the retained miniz-backed `@data`/vector compressor remains an option.
+
+## Execution and related formats
+
+Run trusted source using `astra run FILE.mika`, `astra run --owned FILE.mika`, `astra jit FILE.mika` (feature jit), or `astra native-services FILE.mika` for a real PE/ELF guest with native broker. Standalone `astra native` has the older [freestanding zlib](astra-native-zlib.md); the fast service requires the companion runtime. See the [complete compression and ZIP example](../../examples/native/compression_zip.mika), [ZIP archive API](native_services_zip.md) and [portable vector zlib](astra-portable-zlib.md). To save data to a file, use [native I/O](native_services_io.md); this codec itself does not perform filesystem access.

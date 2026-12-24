@@ -19,6 +19,8 @@ pub fn resolve(name: &str) -> Option<&str> {
         "data" => "native_data",
         "system" => "native_system",
         "base64" => "native_base64",
+        "zip" => "native_zip",
+        "zlib_fast" => "native_zlib_fast",
         // Distinguish the older APIs from the shared native services.
         "net_legacy" => "net",
         "ws_legacy" => "ws",
@@ -54,6 +56,8 @@ pub fn is_service(module: &str) -> bool {
             | "native_ws"
             | "native_data"
             | "native_system"
+            | "native_zip"
+            | "native_zlib_fast"
     )
 }
 
@@ -79,6 +83,8 @@ mod tests {
             ("@sync", "sync"),
             ("@cmp", "cmp"),
             ("@base64", "native_base64"),
+            ("@zip", "native_zip"),
+            ("@zlib_fast", "native_zlib_fast"),
             ("native_quic", "native_quic"),
         ] {
             let src = format!("import {{ x }} from {name}\nfunc main() {{}}\n");

@@ -16,6 +16,8 @@ func main() {
 
 Decode with the smallest output limit your program can accept. Compression input is limited to 1 MiB; already-compressed input may be up to 1 MiB + 64 KiB. The requested output limit ranges from zero to 2 MiB. The decoder reports an error for truncation, a bad checksum, trailing data or an attempt to exceed capacity. It does not accept gzip, raw DEFLATE, concatenated streams or preset dictionaries.
 
-The VM and the generated Rust project use the same code: `miniz_oxide` 0.8.9 with the project lockfile, without subprocesses or FFI. The VM embeds the library and runs without Cargo; the transpiler adds the dependency to the Rust project only if the source imports `zlib_bytes`.
+The VM and generated Rust project use the same codec: miniz_oxide 0.8.9 level-1 compression and strict zlib-rs 0.6.10 decompression, without subprocesses. The transpiler adds the dependencies only when the source imports zlib_bytes.
 
 For native Linux x86-64 Astra, use the byte-bank-based [Mikasa zlib library](astra-native-zlib.md). The two interfaces interoperate through RFC 1950 but take different parameter types.
+
+For native libdeflate levels 0–12 and a byte-bank API, see [fast zlib and DEFLATE](native_services_zlib_fast.md).

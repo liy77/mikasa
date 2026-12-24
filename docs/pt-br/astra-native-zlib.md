@@ -80,3 +80,5 @@ pseudoaleatórios. A compressão em C foi mais rápida nos casos JSON Lines
 e pseudoaleatório e comprimiu melhor os dados estruturados e repetitivos.
 A medição inclui custos de processo e não representa todos os formatos,
 níveis de compressão ou cargas de trabalho.
+
+O módulo independente @zlib permanece sem runtime auxiliar. Para o novo codec acelerado com níveis 0–12, ZIP e execução nos backends Astra com runtime de serviços, veja [zlib rápido e DEFLATE](native_services_zlib_fast.md).

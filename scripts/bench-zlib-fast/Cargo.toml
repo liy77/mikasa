@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "mikasa-zlib-benchmark"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zlib-rs = "=0.6.10"
+miniz_oxide = "=0.8.9"
+libdeflater = "=1.27.1"
+
+[profile.release]
+debug = 0

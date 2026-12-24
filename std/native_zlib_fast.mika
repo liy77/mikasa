@@ -1,0 +1,21 @@
+// Same bank limits/statuses as @zlib, with the shared fast service runtime.
+func int zlib_buffer_limit() { return 884736 }
+func int zlib_compress(src:int,len:int,dst:int,capacity:int) {
+    return native_service(810,src,len,dst,capacity)
+}
+func int zlib_decompress(src:int,len:int,dst:int,capacity:int) {
+    return native_service(811,src,len,dst,capacity)
+}
+// descriptor = [source offset, source length] (two i64 words).
+func int zlib_compress_level(descriptor:int,dst:int,capacity:int,level:int) {
+    return native_service(812,descriptor,dst,capacity,level)
+}
+func int deflate_compress(src:int,len:int,dst:int,capacity:int) {
+    return native_service(813,src,len,dst,capacity)
+}
+func int deflate_decompress(src:int,len:int,dst:int,capacity:int) {
+    return native_service(814,src,len,dst,capacity)
+}
+func int deflate_compress_level(descriptor:int,dst:int,capacity:int,level:int) {
+    return native_service(815,descriptor,dst,capacity,level)
+}
