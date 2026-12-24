@@ -612,6 +612,21 @@ fn nominal_name(ty: &Type) -> Option<String> {
     Some(n.strip_prefix("mut ").unwrap_or(n).trim().to_owned())
 }
 impl MethodContext<'_> {
+    // Pattern/closure locals must not inherit an outer nominal receiver type.
+    // Until payload typing is concrete, leave the method for the later checker.
+    fn shadow_pattern(&mut self, pattern: &Pattern) {
+        match pattern {
+            Pattern::Ident(n) => {
+                self.locals.remove(n);
+            }
+            Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) => {
+                for p in elems {
+                    self.shadow_pattern(p);
+                }
+            }
+            Pattern::Wildcard | Pattern::Literal(_) => {}
+        }
+    }
     fn owner(&self, e: &Expr) -> Option<String> {
         nominal_name(&self.ty(e)?)
     }
@@ -788,17 +803,36 @@ fn rewrite_method_stmt(
             value: Some(value), ..
         } => rewrite_method_expr(value, methods, ctx)?,
         Stmt::If {
-            cond, then, els, ..
+            cond,
+            then,
+            els,
+            let_pattern,
+            ..
         } => {
             rewrite_method_expr(cond, methods, ctx)?;
+            let saved = ctx.locals.clone();
+            if let Some(pattern) = let_pattern {
+                ctx.shadow_pattern(pattern);
+            }
             rewrite_method_block(then, methods, ctx)?;
+            ctx.locals = saved;
             if let Some(els) = els {
                 rewrite_method_stmt(els, methods, ctx)?;
             }
         }
-        Stmt::While { cond, body, .. } => {
+        Stmt::While {
+            cond,
+            body,
+            let_pattern,
+            ..
+        } => {
             rewrite_method_expr(cond, methods, ctx)?;
+            let saved = ctx.locals.clone();
+            if let Some(pattern) = let_pattern {
+                ctx.shadow_pattern(pattern);
+            }
             rewrite_method_block(body, methods, ctx)?;
+            ctx.locals = saved;
         }
         Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
             rewrite_method_block(body, methods, ctx)?;
@@ -811,8 +845,10 @@ fn rewrite_method_stmt(
         } => {
             rewrite_method_expr(iter, methods, ctx)?;
             let old = ctx.locals.clone();
+            let iter_type = ctx.ty(iter);
+            ctx.shadow_pattern(pattern);
             if let Pattern::Ident(name) = pattern {
-                let ty = match ctx.ty(iter) {
+                let ty = match iter_type {
                     Some(Type::Vec(item)) => Some(*item),
                     _ => Some(Type::Int),
                 };
@@ -821,9 +857,17 @@ fn rewrite_method_stmt(
             rewrite_method_block(body, methods, ctx)?;
             ctx.locals = old;
         }
-        Stmt::Guard { cond, els, .. } => {
+        Stmt::Guard {
+            cond,
+            els,
+            let_pattern,
+            ..
+        } => {
             rewrite_method_expr(cond, methods, ctx)?;
             rewrite_method_block(els, methods, ctx)?;
+            if let Some(pattern) = let_pattern {
+                ctx.shadow_pattern(pattern);
+            }
         }
         _ => {}
     }
@@ -922,14 +966,27 @@ fn rewrite_method_expr(
         E::Match { scrutinee, arms } => {
             rewrite_method_expr(scrutinee, methods, ctx)?;
             for arm in arms {
+                let saved = ctx.locals.clone();
+                ctx.shadow_pattern(&arm.pattern);
+                if let Some(guard) = &mut arm.guard {
+                    rewrite_method_expr(guard, methods, ctx)?;
+                }
                 rewrite_method_expr(&mut arm.body, methods, ctx)?;
+                ctx.locals = saved;
             }
         }
         E::Index { base, index } => {
             rewrite_method_expr(base, methods, ctx)?;
             rewrite_method_expr(index, methods, ctx)?;
         }
-        E::Closure { body, .. } => rewrite_method_expr(body, methods, ctx)?,
+        E::Closure { params, body } => {
+            let saved = ctx.locals.clone();
+            for param in params {
+                ctx.locals.remove(param);
+            }
+            rewrite_method_expr(body, methods, ctx)?;
+            ctx.locals = saved;
+        }
         E::Literal(Literal::Str(text)) => {
             for part in &mut text.parts {
                 if let mikasa_syntax::expr::StrPart::Expr(inner) = part {
@@ -3276,4 +3333,55 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod method_receiver_tests {
+    use super::*;
+    #[test]
+    fn closure_shadow_does_not_inherit_nominal_receiver() {
+        let span = Span::default();
+        let returns = HashMap::new();
+        let fields = HashMap::new();
+        let mut ctx = MethodContext {
+            returns: &returns,
+            fields: &fields,
+            locals: HashMap::from([("item".to_string(), Type::Named("Buffer".into(), vec![]))]),
+        };
+        let mut methods = MethodTable::default();
+        methods.insert("Buffer", "get", false, false);
+        let member = Expr::new(
+            E::Member {
+                base: Box::new(ident("item", span)),
+                field: "get".into(),
+                optional: false,
+            },
+            span,
+        );
+        let call = Expr::new(
+            E::Call {
+                callee: Box::new(member),
+                args: vec![],
+                turbofish: None,
+            },
+            span,
+        );
+        let mut outer = call.clone();
+        rewrite_method_expr(&mut outer, &methods, &mut ctx).unwrap();
+        assert!(
+            matches!(outer.kind,E::Call{callee,..} if matches!(callee.kind,E::Ident(ref n) if n=="Buffer_get"))
+        );
+        let mut closure = Expr::new(
+            E::Closure {
+                params: vec!["item".into()],
+                body: Box::new(call),
+            },
+            span,
+        );
+        rewrite_method_expr(&mut closure, &methods, &mut ctx).unwrap();
+        assert!(
+            matches!(closure.kind,E::Closure{body,..} if matches!(&body.kind,E::Call{callee,..} if matches!(&callee.kind,E::Member{..})))
+        );
+        assert_eq!(ctx.owner(&ident("item", span)).as_deref(), Some("Buffer"));
+    }
 }
