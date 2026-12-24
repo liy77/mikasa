@@ -1891,8 +1891,17 @@ fn collect(
                             .unwrap()
                             .1;
                         merge_buffer_object(out, visited)?;
-                        merge_source_library(easy, &ImportKind::Items(vec!["File".into()]), out, visited)?;
-                        let legacy = names.iter().filter(|name| *name != "File").cloned().collect::<Vec<_>>();
+                        merge_source_library(
+                            easy,
+                            &ImportKind::Items(vec!["File".into()]),
+                            out,
+                            visited,
+                        )?;
+                        let legacy = names
+                            .iter()
+                            .filter(|name| *name != "File")
+                            .cloned()
+                            .collect::<Vec<_>>();
                         if legacy.is_empty() {
                             continue;
                         }
