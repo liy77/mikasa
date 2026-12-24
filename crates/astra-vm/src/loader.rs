@@ -1157,7 +1157,14 @@ fn collect(
 
             if let Some(library) = SERVICE_MODULES
                 .iter()
-                .find(|library| library.name == module)
+                .find(|library| library.name == match module {
+                    "tcp" | "udp" => "native_net",
+                    "io" => "native_io",
+                    "mqtt" => "native_mqtt",
+                    "quic" => "native_quic",
+                    "tls" => "native_tls",
+                    _ => module,
+                })
             {
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));

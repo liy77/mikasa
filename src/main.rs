@@ -344,6 +344,13 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .help("Override the default astra.<target>.lock path"))
                 .arg(Arg::new("output").short('o').long("output").value_name("FILE")
                     .value_parser(clap::value_parser!(std::path::PathBuf))))
+            .subcommand(ClapCommand::new("native-services")
+                .about("Build and execute checked native machine code with the shared service runtime")
+                .arg(Arg::new("input").value_name("FILE").index(1).required(true))
+                .arg(Arg::new("wsl").long("wsl").action(clap::ArgAction::SetTrue)
+                    .help("On Windows, execute the Linux x86-64 image in WSL"))
+                .arg(Arg::new("timeout-seconds").long("timeout-seconds").value_name("SECONDS")
+                    .value_parser(clap::value_parser!(u64).range(1..=3600)).default_value("120")))
             .subcommand(ClapCommand::new("lock")
                 .about("Record exact project-local inputs for a direct native build")
                 .arg(Arg::new("input").value_name("FILE").index(1)
@@ -719,6 +726,16 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     let project = project(explicit);
     let input = project.input(explicit, "main.mika");
     warn_deprecated_extension(&input);
+    if sub == "native-services" {
+        let timeout = *args.get_one::<u64>("timeout-seconds").expect("default timeout");
+        return match astra_vm::hosted_native_services::run(&input, args.get_flag("wsl"), timeout) {
+            Ok(code) => i32::from(code),
+            Err(error) => {
+                eprintln!("mikasa vm native-services: {error}");
+                1
+            }
+        };
+    }
     if sub == "check" {
         return match astra_vm::loader::check_owned_input(&input) {
             Ok(()) => {
