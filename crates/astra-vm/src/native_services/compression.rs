@@ -36,17 +36,25 @@ pub(super) fn compress(input: &[u8], level: i32, header: bool) -> Result<Vec<u8>
 }
 
 const LIMIT: usize = 884736;
-fn span(bank: &[u8], off: i64, len: i64) -> Option<Range<usize>> {
+fn span(bank: &[u8], off: i64, len: i64, boundary: usize) -> Option<Range<usize>> {
     let start = usize::try_from(off).ok()?;
     let len = usize::try_from(len).ok()?;
     let end = start.checked_add(len)?;
-    (end <= bank.len().min(LIMIT)).then_some(start..end)
+    (end <= bank.len().min(boundary)).then_some(start..end)
 }
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
+    // Managed Buffer allocations live in the upper half of the byte bank
+    // and may extend past the legacy scratch boundary. Internal aliases
+    // 816..821 retain identical wire/status/range rules but accept the
+    // complete bank. The friendly wrappers obtain offsets from checked
+    // Buffer handles. The public raw-offset 810..815 ABI stays unchanged.
+    let managed = matches!(op, 816..=821);
+    let boundary = if managed { bank.len() } else { LIMIT };
+    let op = if managed { op - 6 } else { op };
     let [a, b, c, d] = args;
     let (off, len, out, cap, level) = if matches!(op, 812 | 815) {
         // [src,len] two i64 words at descriptor; other args output/cap/level.
-        let Some(desc) = span(bank, a, 16) else {
+        let Some(desc) = span(bank, a, 16, boundary) else {
             return Ok(-4);
         };
         let desc = &bank[desc];
@@ -63,10 +71,10 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
     if !(0..=12).contains(&level) {
         return Ok(-4);
     }
-    let Some(src) = span(bank, off, len) else {
+    let Some(src) = span(bank, off, len, boundary) else {
         return Ok(-4);
     };
-    let Some(dst) = span(bank, out, cap) else {
+    let Some(dst) = span(bank, out, cap, boundary) else {
         return Ok(-4);
     };
     if !src.is_empty() && !dst.is_empty() && src.start < dst.end && dst.start < src.end {

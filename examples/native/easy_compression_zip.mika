@@ -1,0 +1,93 @@
+// Managed Buffer integration fixture. Padding forces the remaining
+// allocations into the upper part of the bank beyond the legacy zlib cap.
+import { Buffer } from @buffer
+import { zlib_fast_compress_into, zlib_fast_compress_level_into, zlib_fast_decompress_into, deflate_compress_into, deflate_compress_level_into, deflate_decompress_into } from @zlib_fast
+import { zip_create_single, zip_create_text, zip_count_buffer, zip_verify_buffer, zip_entry_info_into, zip_entry_name_length, zip_entry_size, zip_entry_name_into, zip_extract_into } from @zip
+
+func main() {
+    padding = Buffer::alloc(380000)
+    input = Buffer::alloc(4)
+    input.set(0,0)
+    input.set(1,255)
+    input.set(2,65)
+    input.set(3,0)
+    z = Buffer::alloc(128)
+    packed = zlib_fast_compress_into(input,z)
+    println(packed > 0)
+    if packed > 0 {
+        z.truncate(packed)
+        decoded = Buffer::alloc(4)
+        println(zlib_fast_decompress_into(z,decoded) == 4)
+        println(decoded.get(1) == 255)
+        decoded.free()
+    }
+    z.free()
+    strong = Buffer::alloc(128)
+    strong_n = zlib_fast_compress_level_into(input,strong,12)
+    println(strong_n > 0)
+    if strong_n > 0 {
+        strong.truncate(strong_n)
+        too_small = Buffer::alloc(3)
+        println(zlib_fast_decompress_into(strong,too_small) == -2)
+        too_small.free()
+    }
+    strong.free()
+    raw = Buffer::alloc(128)
+    raw_n = deflate_compress_into(input,raw)
+    println(raw_n > 0)
+    if raw_n > 0 {
+        raw.truncate(raw_n)
+        decoded_raw = Buffer::alloc(4)
+        println(deflate_decompress_into(raw,decoded_raw) == 4)
+        println(decoded_raw.get(3) == 0)
+        decoded_raw.free()
+    }
+    raw.free()
+    raw_strong = Buffer::alloc(128)
+    println(deflate_compress_level_into(input,raw_strong,9) > 0)
+    raw_strong.free()
+
+    archive = Buffer::alloc(1024)
+    archive_n = zip_create_single("hello.bin",input,archive,12)
+    println(archive_n > 0)
+    if archive_n > 0 {
+        archive.truncate(archive_n)
+        println(zip_count_buffer(archive) == 1)
+        println(zip_verify_buffer(archive) == 1)
+        info = Buffer::alloc(48)
+        println(zip_entry_info_into(archive,0,info) == 48)
+        println(info.readInt64LE(8) == 4)
+        info.free()
+        name_n = zip_entry_name_length(archive,0)
+        println(name_n == 9)
+        name = Buffer::alloc(name_n)
+        println(zip_entry_name_into(archive,0,name) == name_n)
+        println(name.toString() == "hello.bin")
+        name.free()
+        size = zip_entry_size(archive,0)
+        println(size == 4)
+        payload = Buffer::alloc(size)
+        println(zip_extract_into(archive,0,payload) == size)
+        println(payload.get(1) == 255)
+        println(payload.get(3) == 0)
+        payload.free()
+        tiny = Buffer::alloc(3)
+        println(zip_extract_into(archive,0,tiny) == -6)
+        tiny.free()
+    }
+    archive.free()
+
+    text_archive = Buffer::alloc(1024)
+    text_n = zip_create_text("hello.txt","Mikasa",text_archive,9)
+    println(text_n > 0)
+    if text_n > 0 {
+        text_archive.truncate(text_n)
+        contents = Buffer::alloc(zip_entry_size(text_archive,0))
+        println(zip_extract_into(text_archive,0,contents) == 6)
+        println(contents.toString() == "Mikasa")
+        contents.free()
+    }
+    text_archive.free()
+    input.free()
+    padding.free()
+}

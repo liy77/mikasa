@@ -4,6 +4,46 @@
 
 Use `@zlib_fast` para compressão real de buffers na Astra VM, VM com ownership, JIT e AOT nativo com runtime intermediário. Usa libdeflate 1.27.1 para compressão, reutilizando um compressor por thread do host e nível, e zlib-rs 0.6.10 para descompressão estrita com verificação do consumo exato da entrada. São engines nativas compiladas, não subprocessos ou simuladores. O módulo independente `@zlib` continua disponível para AOT direto, e `@zlib_bytes` mantém a API de vetores e os limites existentes (compressor miniz nível 1 e descompressor estrito zlib-rs). `@data` usa o mesmo codec zlib portátil.
 
+## Tutorial com Buffer gerenciado (recomendado)
+
+Use o objeto Buffer de `@buffer`, sem reservar offsets manualmente nem escrever descritores. Aloque um buffer de saída com capacidade suficiente, confira o status ou quantidade retornada e trunque somente após sucesso. Origem e destino devem ser alocações diferentes quando seus intervalos não são vazios. Os wrappers preservam a mesma compressão e os mesmos códigos negativos das funções de baixo nível, aceitando regiões gerenciadas válidas em todo o pool (inclusive acima do limite legado 884736).
+
+```mika
+import { Buffer } from @buffer
+import { zlib_fast_compress_level_into, zlib_fast_decompress_into } from @zlib_fast
+
+func main() {
+    input = Buffer::from("Mikasa Mikasa Mikasa")
+    packed = Buffer::alloc(128)
+    n = zlib_fast_compress_level_into(input,packed,9)
+    if n > 0 {
+        packed.truncate(n)
+        decoded = Buffer::alloc(input.length())
+        size = zlib_fast_decompress_into(packed,decoded)
+        if size >= 0 {
+            decoded.truncate(size)
+            println(decoded.toString())
+        }
+        decoded.free()
+    }
+    packed.free()
+    input.free()
+}
+```
+
+Saída esperada: a string original. Para dados binários arbitrários use Buffer.get / Buffer.toBytes, não os interprete como texto. Libere cada buffer de sua responsabilidade uma vez ao terminar. Nenhum wrapper libera a entrada/saída do chamador; os descritores temporários são liberados internamente. O comprimento atual de Buffer é sua capacidade utilizável; `truncate(n)` não pode aumentá-lo, portanto aloque outro buffer se precisar de mais espaço. Erros de alocação ou handle já liberado são diagnósticos, separados dos status do codec.
+
+| Função | Significado / sucesso |
+| --- | --- |
+| `zlib_fast_compress_into(input: Buffer, output: Buffer) -> int` | compressão zlib nível 1; retorna bytes escritos |
+| `zlib_fast_compress_level_into(input: Buffer, output: Buffer, level: int) -> int` | compressão zlib nível 0–12 |
+| `zlib_fast_decompress_into(input: Buffer, output: Buffer) -> int` | descompressão zlib estrita; retorna bytes descompactados |
+| `deflate_compress_into(input: Buffer, output: Buffer) -> int` | compressão DEFLATE bruto nível 1 |
+| `deflate_compress_level_into(input: Buffer, output: Buffer, level: int) -> int` | DEFLATE bruto nível 0–12 |
+| `deflate_decompress_into(input: Buffer, output: Buffer) -> int` | descompressão DEFLATE bruto estrita |
+
+Os wrappers gerenciados usam internamente os aliases de banco inteiro 816–821. Os opcodes originais de offsets brutos 810–815 e `zlib_buffer_limit()` permanecem inalterados. O prefixo `zlib_fast_` os diferencia dos wrappers zlib portáteis para Buffer de `@data`.
+
 ## Tutorial: compactar, descompactar, validar
 
 Importe os auxiliares do banco e o módulo zlib rápido. Mantenha as regiões de origem, destino e descritor separadas. O retorno indica o tamanho real e deve ser passado ao descompressor; nunca passe todo o buffer comprimido.

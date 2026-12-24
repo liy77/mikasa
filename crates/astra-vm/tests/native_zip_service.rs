@@ -184,3 +184,24 @@ fn rejects_zip_slip_duplicate_symlink_crc_bomb_and_overlap() {
     desc(&mut b, 2032, &[100, 7, 300, 1000]);
     assert_eq!(call(&mut b, 800, [2100, 4000, 10000, 0]), -3);
 }
+
+#[test]
+fn fast_managed_aliases_reach_upper_bank_without_changing_legacy_limit() {
+    let mut b = bank();
+    b[900000..900004].copy_from_slice(b"\0a\xffb");
+    desc(&mut b, 910000, &[900000, 4]);
+    assert_eq!(fast(&mut b, 812, [910000, 920000, 128, 9]), -4);
+    let n = fast(&mut b, 818, [910000, 920000, 128, 9]);
+    assert!(n > 0);
+    assert_eq!(fast(&mut b, 817, [920000, n, 1048572, 4]), 4);
+    assert_eq!(&b[1048572..], b"\0a\xffb");
+    assert_eq!(fast(&mut b, 817, [920000, n, 1048573, 4]), -4);
+    assert_eq!(fast(&mut b, 816, [900000, 4, 900001, 64]), -4);
+    let raw = fast(&mut b, 819, [900000, 4, 920000, 128]);
+    assert!(raw > 0);
+    assert_eq!(fast(&mut b, 820, [920000, raw, 1048572, 4]), 4);
+    let raw_level = fast(&mut b, 821, [910000, 920000, 128, 12]);
+    assert!(raw_level > 0);
+    assert_eq!(fast(&mut b, 820, [920000, raw_level, 1048572, 4]), 4);
+    assert_eq!(&b[1048572..], b"\0a\xffb");
+}

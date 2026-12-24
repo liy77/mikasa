@@ -6,6 +6,52 @@
 
 This is a checked native service for Astra VM, owned VM, JIT and brokered AOT (`astra native-services FILE.mika`). AOT executes actual x86-64 PE/ELF machine code with the native runtime broker; this is not Rust transpilation or freestanding `astra native` archive execution. See [shared native services](native-services.md).
 
+## Managed Buffer tutorial (recommended)
+
+For a single file or text member, use the Buffer façade rather than constructing offsets and descriptors. Allocate archive capacity, then call `zip_create_single` with binary data or `zip_create_text` with a string. Check the result before truncating the archive to its actual length; all subsequent operations use Buffer.length().
+
+```mika
+import { Buffer } from @buffer
+import { zip_create_text, zip_count_buffer, zip_verify_buffer, zip_entry_size, zip_extract_into } from @zip
+
+func main() {
+    archive = Buffer::alloc(1024)
+    n = zip_create_text("hello.txt","Hello from Mikasa!",archive,12)
+    if n > 0 {
+        archive.truncate(n)
+        println(zip_count_buffer(archive))
+        println(zip_verify_buffer(archive))
+        size = zip_entry_size(archive,0)
+        if size >= 0 {
+            contents = Buffer::alloc(size)
+            written = zip_extract_into(archive,0,contents)
+            if written >= 0 {
+                contents.truncate(written)
+                println(contents.toString())
+            }
+            contents.free()
+        }
+    }
+    archive.free()
+}
+```
+
+Expected: 1, 1, Hello from Mikasa! To extract binary members, use Buffer.get or Buffer.toBytes. The wrappers release temporary descriptors internally, but input and output buffers remain caller-owned; free each once. An output Buffer retains capacity until the caller truncates it, and cannot be grown by truncate. Invalid/freed handles or pool exhaustion are runtime diagnostics; ZIP negative statuses are returned normally.
+
+| Function | Meaning / success |
+| --- | --- |
+| `zip_create_single(name: &str, input: Buffer, output: Buffer, level: int) -> int` | create one member from binary Buffer; returns archive size |
+| `zip_create_text(name: &str, text: &str, output: Buffer, level: int) -> int` | create one UTF-8 text member; returns archive size |
+| `zip_count_buffer(archive: Buffer) -> int` | structurally validated entry count |
+| `zip_verify_buffer(archive: Buffer) -> int` | fully CRC-verified entry count |
+| `zip_entry_info_into(archive: Buffer, index: int, output: Buffer) -> int` | write six i64 metadata words, requiring capacity ≥48; returns 48 |
+| `zip_entry_name_length(archive: Buffer, index: int) -> int` | name byte length, suitable for allocating a Buffer |
+| `zip_entry_size(archive: Buffer, index: int) -> int` | uncompressed member length, suitable for allocating an output Buffer |
+| `zip_entry_name_into(archive: Buffer, index: int, output: Buffer) -> int` | write name bytes without terminator |
+| `zip_extract_into(archive: Buffer, index: int, output: Buffer) -> int` | extract and verify CRC; returns actual bytes |
+
+Use the size/name-length helpers to avoid decoding metadata words manually. The six words in `zip_entry_info_into` use the entry-information layout below, accessible through Buffer.readInt64LE. All archive limits, path validation and error codes are identical to the low-level API. For multiple members, use the low-level create table described below. See [managed compression and ZIP integration example](../examples/native/easy_compression_zip.mika).
+
 ## Tutorial: create and extract a ZIP in memory
 
 The following program creates one compressed member, validates the archive and extracts the original into a separate region. The archive format is interoperable with ordinary ZIP readers.

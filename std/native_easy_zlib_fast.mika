@@ -1,0 +1,46 @@
+// Managed Buffer facade for @zlib_fast. These internal opcodes (816..821)
+// accept the complete bank; the legacy raw-offset 810..815 ABI is unchanged.
+func int __mika_zlib_fast_transform(op: int, input: Buffer, output: Buffer) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    return native_service(op,input_at,input_n,output_at,output_n)
+}
+
+func int __mika_zlib_fast_level(op: int, input: Buffer, output: Buffer, level: int) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    descriptor = __mika_buffer_words([input_at,input_n])
+    descriptor_at = __mika_buffer_base(descriptor,16)
+    n = native_service(op,descriptor_at,output_at,output_n,level)
+    _released = native_service(753,descriptor.handle,0,0,0)
+    return n
+}
+
+// Distinct prefix avoids collisions with @data's portable zlib wrappers.
+func int zlib_fast_compress_into(input: Buffer, output: Buffer) {
+    return __mika_zlib_fast_transform(816,input,output)
+}
+
+func int zlib_fast_decompress_into(input: Buffer, output: Buffer) {
+    return __mika_zlib_fast_transform(817,input,output)
+}
+
+func int zlib_fast_compress_level_into(input: Buffer, output: Buffer, level: int) {
+    return __mika_zlib_fast_level(818,input,output,level)
+}
+
+func int deflate_compress_into(input: Buffer, output: Buffer) {
+    return __mika_zlib_fast_transform(819,input,output)
+}
+
+func int deflate_decompress_into(input: Buffer, output: Buffer) {
+    return __mika_zlib_fast_transform(820,input,output)
+}
+
+func int deflate_compress_level_into(input: Buffer, output: Buffer, level: int) {
+    return __mika_zlib_fast_level(821,input,output,level)
+}

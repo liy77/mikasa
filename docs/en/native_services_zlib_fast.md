@@ -4,6 +4,46 @@
 
 Use `@zlib_fast` for real buffer-based compression in Astra VM, owned VM, JIT and brokered native AOT. It uses libdeflate 1.27.1 for compression, keeping one reusable compressor per host thread and level, and zlib-rs 0.6.10 for strict inflation with exact input-consumption checks. These are compiled native compression engines, not a subprocess or simulated codec. The freestanding `@zlib` module remains independently available for direct native AOT, and `@zlib_bytes` keeps its byte-vector API and existing limits (miniz level-1 encoder, strict zlib-rs decoder). `@data` uses the same portable zlib codec.
 
+## Managed Buffer tutorial (recommended)
+
+Use the Buffer object from `@buffer` rather than manually reserving bank offsets or writing descriptors. Allocate an output buffer with enough capacity, check the returned count/status, and truncate only after success. The input and output must be different allocations for nonempty ranges. These wrappers preserve the same compression and negative status codes as the low-level functions and accept valid managed regions throughout the managed pool (including above the legacy 884736 scratch boundary).
+
+```mika
+import { Buffer } from @buffer
+import { zlib_fast_compress_level_into, zlib_fast_decompress_into } from @zlib_fast
+
+func main() {
+    input = Buffer::from("Mikasa Mikasa Mikasa")
+    packed = Buffer::alloc(128)
+    n = zlib_fast_compress_level_into(input,packed,9)
+    if n > 0 {
+        packed.truncate(n)
+        decoded = Buffer::alloc(input.length())
+        size = zlib_fast_decompress_into(packed,decoded)
+        if size >= 0 {
+            decoded.truncate(size)
+            println(decoded.toString())
+        }
+        decoded.free()
+    }
+    packed.free()
+    input.free()
+}
+```
+
+Expected: the original string. For arbitrary binary data use Buffer.get / Buffer.toBytes instead of interpreting it as text. Free each caller-owned buffer once when done. No wrapper frees your input/output; temporary descriptors are released internally. A Buffer's current length is its usable capacity; `truncate(n)` cannot grow it, so allocate a fresh buffer to increase capacity. Allocation or stale handle errors are diagnostics, separate from codec status values.
+
+| Function | Meaning / success |
+| --- | --- |
+| `zlib_fast_compress_into(input: Buffer, output: Buffer) -> int` | zlib compression level 1; returns bytes written |
+| `zlib_fast_compress_level_into(input: Buffer, output: Buffer, level: int) -> int` | zlib compression level 0–12 |
+| `zlib_fast_decompress_into(input: Buffer, output: Buffer) -> int` | strict zlib decoding; returns decoded bytes |
+| `deflate_compress_into(input: Buffer, output: Buffer) -> int` | raw DEFLATE compression level 1 |
+| `deflate_compress_level_into(input: Buffer, output: Buffer, level: int) -> int` | raw DEFLATE level 0–12 |
+| `deflate_decompress_into(input: Buffer, output: Buffer) -> int` | strict raw DEFLATE decoding |
+
+The managed wrappers internally use the full-bank aliases 816–821. The original raw-offset opcodes 810–815 and `zlib_buffer_limit()` remain unchanged. The `zlib_fast_` prefix distinguishes these functions from `@data`'s portable zlib Buffer wrappers.
+
 ## Tutorial: compress, decode, validate
 
 Import the bank helpers and fast zlib module. Preserve separate source, destination and descriptor ranges. A return value is the actual size, which must be passed to the decoder; never pass the whole compressed buffer.

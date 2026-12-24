@@ -1,0 +1,89 @@
+// Managed Buffer facade for @zip. Callers own all input/output buffers;
+// only the temporary descriptors/name/text buffers are freed here.
+func int zip_create_single(name: &str, input: Buffer, output: Buffer, level: int) {
+    file_name = Buffer::from(name)
+    name_n = __mika_buffer_size(file_name)
+    name_at = __mika_buffer_base(file_name,name_n)
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    table = __mika_buffer_words([name_at,name_n,input_at,input_n])
+    table_at = __mika_buffer_base(table,32)
+    descriptor = __mika_buffer_words([table_at,1,level])
+    descriptor_at = __mika_buffer_base(descriptor,24)
+    n = native_service(800,descriptor_at,output_at,output_n,0)
+    _released_desc = native_service(753,descriptor.handle,0,0,0)
+    _released_table = native_service(753,table.handle,0,0,0)
+    _released_name = native_service(753,file_name.handle,0,0,0)
+    return n
+}
+
+func int zip_create_text(name: &str, text: &str, output: Buffer, level: int) {
+    input = Buffer::from(text)
+    n = zip_create_single(name,input,output,level)
+    _released_input = native_service(753,input.handle,0,0,0)
+    return n
+}
+
+func int zip_count_buffer(archive: Buffer) {
+    n = __mika_buffer_size(archive)
+    at = __mika_buffer_base(archive,n)
+    return native_service(801,at,n,0,0)
+}
+
+func int zip_verify_buffer(archive: Buffer) {
+    n = __mika_buffer_size(archive)
+    at = __mika_buffer_base(archive,n)
+    return native_service(805,at,n,0,0)
+}
+
+func int zip_entry_info_into(archive: Buffer, index: int, output: Buffer) {
+    n = __mika_buffer_size(archive)
+    at = __mika_buffer_base(archive,n)
+    output_n = __mika_buffer_size(output)
+    if output_n < 48 { return -6 }
+    output_at = __mika_buffer_base(output,48)
+    return native_service(802,at,n,index,output_at)
+}
+
+func int __mika_zip_entry_field(archive: Buffer, index: int, field: int) {
+    info = Buffer::alloc(48)
+    n = zip_entry_info_into(archive,index,info)
+    if n < 0 {
+        _released_bad_info = native_service(753,info.handle,0,0,0)
+        return n
+    }
+    value = info.readInt64LE(field)
+    _released_info = native_service(753,info.handle,0,0,0)
+    return value
+}
+
+// Convenience size queries before allocating an output buffer.
+func int zip_entry_name_length(archive: Buffer, index: int) {
+    return __mika_zip_entry_field(archive,index,0)
+}
+
+func int zip_entry_size(archive: Buffer, index: int) {
+    return __mika_zip_entry_field(archive,index,8)
+}
+
+func int __mika_zip_entry_into(op: int, archive: Buffer, index: int, output: Buffer) {
+    archive_n = __mika_buffer_size(archive)
+    archive_at = __mika_buffer_base(archive,archive_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    descriptor = __mika_buffer_words([output_at,output_n])
+    descriptor_at = __mika_buffer_base(descriptor,16)
+    n = native_service(op,archive_at,archive_n,index,descriptor_at)
+    _released = native_service(753,descriptor.handle,0,0,0)
+    return n
+}
+
+func int zip_entry_name_into(archive: Buffer, index: int, output: Buffer) {
+    return __mika_zip_entry_into(803,archive,index,output)
+}
+
+func int zip_extract_into(archive: Buffer, index: int, output: Buffer) {
+    return __mika_zip_entry_into(804,archive,index,output)
+}
