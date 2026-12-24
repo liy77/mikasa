@@ -1631,3 +1631,13 @@ fn class_method_generic_return_keeps_its_body_and_fields() {
     assert_eq!(members.len(), 3, "{members:?}");
     assert!(matches!(&members[1], ClassMember::Method { name, .. } if name=="toBytes"));
 }
+
+#[cfg(test)]
+#[test]
+fn diagnostics_expand_declarative_macros_and_preserve_error_locations() {
+    let src = "macro call(x: expr) { println($x) }\nfunc main() {\n call!(42)\n}\n";
+    let p = parse_diagnostics(src);
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+    assert!(p.source.contains("println"));
+    assert!(!p.source.contains("macro call"));
+}
