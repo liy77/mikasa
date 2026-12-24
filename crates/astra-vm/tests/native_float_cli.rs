@@ -5,8 +5,9 @@
 use std::{
     fs,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
 };
 struct Project(PathBuf);
 impl Project {
@@ -38,10 +39,24 @@ impl Project {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        Command::new(self.0.join("example.exe"))
+        let mut child = Command::new(self.0.join("example.exe"))
             .env("PATH", "")
-            .output()
-            .unwrap()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if child.try_wait().unwrap().is_some() {
+                return child.wait_with_output().unwrap();
+            }
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                let out = child.wait_with_output().unwrap();
+                panic!("native float timed out: {:?}", out);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 impl Drop for Project {

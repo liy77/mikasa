@@ -2655,6 +2655,27 @@ mod tests {
     }
 
     #[test]
+    fn binary32_type_and_decimal_exponents_preserve_precision() {
+        assert_eq!(type_from_source("f32"), Type::Float32);
+        assert_eq!(type_from_source("float32"), Type::Float32);
+        assert_eq!(type_from_source("f64"), Type::Float);
+        assert!(matches!(expr("1.25E+3").kind, ExprKind::Literal(Literal::Float(n)) if n==1250.0));
+        assert!(
+            matches!(expr("5e-324").kind, ExprKind::Literal(Literal::Float(n)) if n.to_bits()==1)
+        );
+        assert!(matches!(
+            expr("x as f32").kind,
+            ExprKind::Cast {
+                ty: Type::Float32,
+                ..
+            }
+        ));
+        // Member and range syntax must retain the old distinct tokens.
+        assert!(matches!(expr("1..2").kind, ExprKind::Range { .. }));
+        assert!(matches!(expr("2.0.sqrt()").kind, ExprKind::Call { .. }));
+    }
+
+    #[test]
     fn path_and_turbofish() {
         assert!(matches!(expr("std::io").kind, ExprKind::Path { .. }));
         // `s.parse::<i32>()` — turbofish call.
