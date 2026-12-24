@@ -19,6 +19,7 @@ test('mobile guides collapse and relocate their existing links; desktop restores
     navigator:{},
     document:{
       body,
+      querySelectorAll(){return []},
       querySelector(selector){return ({'.guide-disclosure':disclosure,'.main-nav':nav,'.header-tools .github-link':github,'.page-toc':toc})[selector]},
       createElement(){return extras},
       createComment(){return {after(node){node.parent=this.original}}}
@@ -49,6 +50,7 @@ test('native guide search focuses, filters and navigates before optional WASM mo
  const body={};
  const sidebar={querySelector(q){return ({'.guide-search':box,'.docs-guide-list':guideNav,'.guide-disclosure':disclosure,'.guide-body':body})[q]},querySelectorAll(){return labels}};
  runInNewContext(script,{navigator:{},document:{
+   querySelectorAll(){return []},
    documentElement:{lang:'pt-br'},querySelector(q){return q==='.docs-sidebar'?sidebar:undefined},
    createElement(){return empty},addEventListener(type,fn){events[type]=fn}
  },window:{}});

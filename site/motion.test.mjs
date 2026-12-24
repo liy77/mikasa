@@ -22,6 +22,7 @@ function boot({ reduced = false, supported = true, withFlow = true, withBenchmar
         return null;
       },
       querySelectorAll(selector) {
+        if (selector === '[data-copy]' || selector === '[data-code-comparison]') return [];
         assert.equal(selector, '[data-contract-flow], [data-benchmark-motion]');
         return [...(withFlow ? [flow] : []), ...(withBenchmark ? [benchmark] : [])];
       },
