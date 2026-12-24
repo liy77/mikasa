@@ -781,7 +781,7 @@ fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
         for param in params.iter() {
             if olds.contains(&param.name) {
                 let ty = param.ty.clone().unwrap_or(Type::Int);
-                if !jit && ty == Type::Float {
+                if !jit && matches!(ty, Type::Float | Type::Float32) {
                     return Err(error(
                         span,
                         "float contracts need the JIT or the ordinary VM",
