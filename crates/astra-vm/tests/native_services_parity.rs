@@ -139,3 +139,63 @@ fn gateway_rejects_unknown_operations_bad_ranges_and_pure_effects() {
         }
     }
 }
+
+#[test]
+fn host_standard_streams_preserve_output_and_eof() {
+    let p = Project::new();
+    let src = r#"
+import { buffer_write_text } from native_buffer
+import { stdin_read, stdout_write, stderr_write, stdout_flush, stderr_flush } from native_io
+func main() {
+    println(stdin_read(0,8) == 0)
+    n = buffer_write_text(0,"host")
+    written = stdout_write(0,n)
+    err = stderr_write(0,n)
+    f1 = stdout_flush()
+    f2 = stderr_flush()
+    println(written == n && err == n && f1 == 0 && f2 == 0)
+}
+"#;
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, src, id + 20);
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\nhosttrue\n"
+        );
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), "host");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn direct_subprocess_receives_binary_stdin() {
+    let p = Project::new();
+    let src = r#"
+import { buffer_write_text, buffer_write_i64, buffer_set, buffer_get } from native_buffer
+import { process_run_with_input, process_status, process_stdout, process_output_len, io_close } from native_io
+func main() {
+    n = buffer_write_text(0,"/bin/cat")
+    buffer_set(128,0)
+    buffer_set(129,255)
+    buffer_set(130,65)
+    buffer_write_i64(256,128)
+    buffer_write_i64(264,3)
+    child = process_run_with_input(0,n,256,3000)
+    println(child > 0)
+    println(process_status(child) == 0)
+    println(process_output_len(child,0) == 3)
+    println(process_stdout(child,0,512,3) == 3)
+    println(buffer_get(512) == 0 && buffer_get(513) == 255 && buffer_get(514) == 65)
+    println(io_close(child) == 0)
+}
+"#;
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, src, id + 30);
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(6)
+        );
+    }
+}
