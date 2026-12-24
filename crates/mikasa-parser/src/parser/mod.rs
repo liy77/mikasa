@@ -5772,6 +5772,9 @@ impl Parser {
             "csv_text" => Some(("", CSV_TEXT)),
             "kv" => Some(("", KV_NATIVE)),
             "atomic" => Some(("", ATOMIC_NATIVE)),
+            "generic_collections" => {
+                Some(("", include_str!("../../../../std/generic_collections.rs")))
+            }
             "sync" => Some(("", SYNC_NATIVE)),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             portable_data::NAME => Some((portable_data::SOURCE, "")),

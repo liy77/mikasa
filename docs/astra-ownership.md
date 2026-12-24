@@ -176,7 +176,7 @@ A function without a result may take one `&mut Vec<int>` or `&mut Vec<bool>` par
 
 On every normal return, including an early `return`, the caller regains the same updated location. If growth changes the storage address, the updated handle goes back to the caller. The call copies no elements. To edit through a local borrow, use `&mut *emprestimo` or forward the mutable reference.
 
-This subset does not include multiple exclusive vector parameters, combining a separate result with such a parameter, reference returns, borrows of pair vectors in signatures, or mixing vector borrows and scalar references in one signature. Element types with destructors and general Rust lifetimes are also outside this subset.
+This subset does not include multiple exclusive vector parameters, combining a separate result with such a parameter, reference returns, or mixing vector borrows and scalar references in one signature. Element types with destructors and general Rust lifetimes are also outside this subset.
 
 <a id="vetores-de-pares-escalares"></a>
 
@@ -195,7 +195,7 @@ func main() {
 }
 ```
 
-Read fields with `.0` or `.1`. Both `push` and indexed assignment take both fields. A `pop()` statement discards the last row; `pop().unwrap().0` or `pop().unwrap().1` removes the row and returns the selected field. Moves, local borrows, and drops follow scalar vector rules. A by-value parameter or return transfers the vector when the pair shape matches exactly. For example, `Vec<(int, bool)>` and `Vec<(bool, int)>` are not interchangeable even though they use the same storage size. A borrow cannot be transferred as an owner, and a pair vector cannot become a scalar vector. See the [cross-function transfer example](../examples/mikasa/tuple-vec-functions.mika). Nested vectors of pairs, fields with destructors, and independent borrows of individual fields are not yet supported.
+Read fields with `.0` or `.1`. Both `push` and indexed assignment take both fields. A `pop()` statement discards the last row; `pop().unwrap().0` or `pop().unwrap().1` removes the row and returns the selected field. Moves, local borrows, borrowed function signatures, and drops follow scalar vector rules. Shared and exclusive pair-vector parameters retain the exact logical row type before the scalar heap lowering. The exclusive signature still needs a Unit result. A by-value parameter or return transfers the vector when the pair shape matches exactly. For example, `Vec<(int, bool)>` and `Vec<(bool, int)>` are not interchangeable even though they use the same storage size. A borrow cannot be transferred as an owner, and a pair vector cannot become a scalar vector. See the [cross-function transfer example](../examples/mikasa/tuple-vec-functions.mika). Nested vectors of pairs, fields with destructors, and independent borrows of individual fields are not yet supported.
 
 The checked VM, JIT, and AOT use a single backing vector with two 64-bit slots per row. This preserves the full `int` range and checks bounds before reading or writing. The API exposes no raw address or slot. The transpiler uses Rust's own `Vec<(i64, bool)>`.
 

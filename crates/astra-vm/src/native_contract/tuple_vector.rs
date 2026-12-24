@@ -42,8 +42,47 @@ struct Place {
     borrowed: bool,
 }
 
+#[derive(Clone, Copy)]
+struct ParamRow {
+    row: Row,
+    borrow: Option<bool>,
+}
+
+impl ParamRow {
+    fn parse(ty: &Type) -> Option<Self> {
+        if let Some(row) = Row::parse(ty) {
+            return Some(Self { row, borrow: None });
+        }
+        let Type::Named(name, args) = ty else {
+            return None;
+        };
+        if !args.is_empty() {
+            return None;
+        }
+        let name = name.strip_prefix('&')?.trim_start();
+        let (exclusive, base) = if let Some(base) = name.strip_prefix("mut ") {
+            (true, base.trim_start())
+        } else {
+            (false, name)
+        };
+        let row = Row::parse(&mikasa_syntax::expr::type_from_source(base))?;
+        Some(Self {
+            row,
+            borrow: Some(exclusive),
+        })
+    }
+
+    fn lowered(self) -> Type {
+        match self.borrow {
+            None => Type::Vec(Box::new(Type::Int)),
+            Some(false) => Type::Named("&Vec<int>".into(), Vec::new()),
+            Some(true) => Type::Named("&mut Vec<int>".into(), Vec::new()),
+        }
+    }
+}
+
 struct Signature {
-    params: Vec<Option<Row>>,
+    params: Vec<Option<ParamRow>>,
     result: Option<Row>,
 }
 
@@ -79,7 +118,7 @@ pub(super) fn has_signature(program: &Program) -> bool {
             result_row(return_type.as_ref()).0.is_some()
                 || params
                     .iter()
-                    .any(|p| p.ty.as_ref().and_then(Row::parse).is_some())
+                    .any(|p| p.ty.as_ref().and_then(ParamRow::parse).is_some())
         }
         _ => false,
     })
@@ -102,17 +141,17 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
             if result.is_none()
                 && !params
                     .iter()
-                    .any(|p| p.ty.as_ref().and_then(Row::parse).is_some())
+                    .any(|p| p.ty.as_ref().and_then(ParamRow::parse).is_some())
             {
                 continue;
             }
             let source: Vec<_> = params
                 .iter()
-                .map(|p| p.ty.as_ref().and_then(Row::parse))
+                .map(|p| p.ty.as_ref().and_then(ParamRow::parse))
                 .collect();
             for (param, row) in params.iter_mut().zip(&source) {
-                if row.is_some() {
-                    param.ty = Some(Type::Vec(Box::new(Type::Int)));
+                if let Some(row) = row {
+                    param.ty = Some(row.lowered());
                 }
             }
             if result.is_some() {
@@ -153,9 +192,9 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
                         pass.bind(
                             param.name.clone(),
                             Place {
-                                row: *row,
+                                row: row.row,
                                 owner,
-                                borrowed: false,
+                                borrowed: row.borrow.is_some(),
                             },
                         );
                     }
@@ -224,7 +263,32 @@ impl Lower<'_> {
         }
         for (arg, row) in args.iter_mut().zip(&signature.params) {
             if let Some(row) = row {
-                self.initialize(*row, arg)?;
+                if let Some(exclusive) = row.borrow {
+                    let source: &Expr = match &arg.kind {
+                        ExprKind::Unary {
+                            op: UnOp::Ref,
+                            expr,
+                        } if !exclusive => expr,
+                        ExprKind::Unary {
+                            op: UnOp::RefMut,
+                            expr,
+                        } if exclusive => expr,
+                        _ => arg,
+                    };
+                    let place = self
+                        .place(source)
+                        .filter(|place| place.row == row.row)
+                        .ok_or_else(|| {
+                            error(at, "borrow requires a tuple vector of the exact row type")
+                        })?;
+                    if exclusive {
+                        self.mutate(place, at)?;
+                    }
+                    // Preserve the explicit/implicit reference. The physical
+                    // vector ownership pass enforces permissions and lowering.
+                } else {
+                    self.initialize(row.row, arg)?;
+                }
             } else {
                 self.expr(arg)?;
             }

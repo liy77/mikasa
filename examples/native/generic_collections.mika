@@ -1,0 +1,127 @@
+import { HashMap, HashSet, VecDeque, ScalarIterator, hashmap_int_new, hashmap_int_insert } from generic_collections
+import { hashmap_int_len, hashmap_int_contains, hashmap_int_get, hashmap_int_remove, hashmap_bool_new, hashmap_bool_insert } from generic_collections
+import { hashmap_bool_len, hashmap_bool_contains, hashmap_bool_get, hashmap_bool_remove, hashset_int_new, hashset_int_insert } from generic_collections
+import { hashset_int_len, hashset_int_contains, hashset_int_remove, hashset_bool_new, hashset_bool_insert, hashset_bool_len } from generic_collections
+import { hashset_bool_contains, hashset_bool_remove, deque_new, deque_push_back, deque_push_front, deque_pop_back } from generic_collections
+import { deque_pop_front, deque_len, deque_get, deque_front, deque_back, iterator_new } from generic_collections
+import { iterator_has_next, iterator_remaining, iterator_current, iterator_advance, iterator_count_equal, iterator_position } from generic_collections
+import { iterator_collect_equal } from generic_collections
+
+func main() {
+    mut map: HashMap<int,int> = hashmap_int_new::<int>(0)
+    mut i = 0
+    while i < 50 {
+        map = hashmap_int_insert::<int>(map,i*8,-i)
+        i += 1
+    }
+    map = hashmap_int_insert::<int>(map,-9223372036854775807 - 1,9223372036854775807)
+    map = hashmap_int_insert::<int>(map,8,444)
+    hashmap_int_remove::<int>(&mut map,16)
+    hashmap_int_remove::<int>(&mut map,16)
+    map = hashmap_int_insert::<int>(map,16,55)
+    hashmap_int_remove::<int>(&mut map,32)
+    println(hashmap_int_len::<int>(&map))
+    match hashmap_int_get::<int>(&map,8) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    match hashmap_int_get::<int>(&map,-9223372036854775807 - 1) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    match hashmap_int_get::<int>(&map,16) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    println(hashmap_int_contains::<int>(&map,32))
+    match hashmap_int_get::<int>(&map,32) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+
+    mut bool_values: HashMap<int,bool> = hashmap_int_new::<bool>(false)
+    bool_values = hashmap_int_insert::<bool>(bool_values,5,true)
+    match hashmap_int_get::<bool>(&bool_values,5) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    mut bool_keys: HashMap<bool,int> = hashmap_bool_new::<int>(0)
+    bool_keys = hashmap_bool_insert::<int>(bool_keys,true,31)
+    bool_keys = hashmap_bool_insert::<int>(bool_keys,false,-31)
+    hashmap_bool_remove::<int>(&mut bool_keys,true)
+    println(hashmap_bool_len::<int>(&bool_keys))
+    println(hashmap_bool_contains::<int>(&bool_keys,true))
+    match hashmap_bool_get::<int>(&bool_keys,false) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    mut bool_map: HashMap<bool,bool> = hashmap_bool_new::<bool>(false)
+    bool_map = hashmap_bool_insert::<bool>(bool_map,false,true)
+    match hashmap_bool_get::<bool>(&bool_map,false) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+
+    mut set: HashSet<int> = hashset_int_new()
+    set = hashset_int_insert(set,7)
+    set = hashset_int_insert(set,7)
+    set = hashset_int_insert(set,9)
+    hashset_int_remove(&mut set,9)
+    println(hashset_int_len(&set))
+    println(hashset_int_contains(&set,7))
+    mut flagset: HashSet<bool> = hashset_bool_new()
+    flagset = hashset_bool_insert(flagset,true)
+    flagset = hashset_bool_insert(flagset,true)
+    hashset_bool_remove(&mut flagset,false)
+    println(hashset_bool_len(&flagset))
+    println(hashset_bool_contains(&flagset,true))
+
+    mut deque: VecDeque<int> = deque_new::<int>(0)
+    mut j = 0
+    while j < 9 {
+        deque = deque_push_back::<int>(deque,j)
+        j += 1
+    }
+    deque_pop_front::<int>(&mut deque)
+    deque_pop_front::<int>(&mut deque)
+    deque = deque_push_front::<int>(deque,77)
+    deque_pop_back::<int>(&mut deque)
+    println(deque_len::<int>(&deque))
+    match deque_front::<int>(&deque) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    match deque_back::<int>(&deque) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    match deque_get::<int>(&deque,1) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    mut flags: VecDeque<bool> = deque_new::<bool>(false)
+    flags = deque_push_front::<bool>(flags,true)
+    flags = deque_push_back::<bool>(flags,false)
+    match deque_back::<bool>(&flags) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+
+    flags_vec: Vec<bool> = [true,false,true]
+    mut cursor: ScalarIterator<bool> = iterator_new::<bool>(&flags_vec,false)
+    println(iterator_count_equal::<bool>(&flags_vec,true))
+    match iterator_position::<bool>(&flags_vec,false) {
+        Ok(value) => { println(value) }
+        Err(code) => { println(code) }
+    }
+    collected = iterator_collect_equal::<bool>(&flags_vec,true)
+    println(collected.len())
+    while iterator_has_next::<bool>(&cursor) {
+        match iterator_current::<bool>(&cursor) {
+            Ok(value) => { println(value) }
+            Err(code) => { println(code) }
+        }
+        iterator_advance::<bool>(&mut cursor)
+    }
+    println(iterator_remaining::<bool>(&cursor))
+}

@@ -245,13 +245,15 @@ ao crescer, o identificador atualizado volta ao chamador. Nenhum elemento
 `&mut *emprestimo` ou encaminhe a referência mutável.
 
 O subconjunto não inclui mais de um parâmetro exclusivo de vetor, combinar
-um resultado separado com esse parâmetro, retorno por referência,
-empréstimos de vetores de pares em assinaturas nem mistura de empréstimos
+um resultado separado com esse parâmetro, retorno por referência
+nem mistura de empréstimos
 de vetores e referências a escalares na mesma assinatura. Tipos de
 elemento com destrutor e lifetimes gerais do Rust também ficam fora deste
 subconjunto.
 
 ## Vetores de pares escalares
+
+Assinaturas de função com empréstimos compartilhados ou exclusivos de vetores de pares preservam o tipo lógico exato. O empréstimo exclusivo ainda exige retorno Unit.
 
 O modo verificado também aceita um vetor local de pares com campos `int` ou
 `bool`, como `Vec<(int, bool)>` e `Vec<(bool, int)>`:

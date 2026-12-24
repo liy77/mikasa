@@ -1,0 +1,297 @@
+// Source-backed collections for the checked scalar lanes int and bool.
+type HashMap<K,V> = Vec<(K,V)>
+type HashSet<T> = HashMap<T,bool>
+type VecDeque<T> = Vec<(int,T)>
+type ScalarIterator<T> = Vec<(int,T)>
+
+// Integer keys use open addressing and linear probing, with tombstones.
+// Row 0 is length, row 1 is bucket count; each bucket has one metadata
+// row (state: 0 empty, 1 live, 2 deleted) and one key/value row.
+func<V> HashMap<int,V> hash_int_table(capacity: int, fill: V) {
+    mut table: HashMap<int,V> = [(0,fill),(capacity,fill)]
+    mut i = 0
+    while i < capacity {
+        table.push((0,fill))
+        table.push((0,fill))
+        i += 1
+    }
+    return table
+}
+func int hash_int_bucket(key: int, capacity: int) {
+    // Fold several base-capacity digits without i64 multiplication overflow.
+    // This is deterministic, not a cryptographic or randomized hash.
+    mut mix = key % capacity
+    mut rest = key / capacity
+    while rest != 0 {
+        mix = (mix + rest % capacity) % capacity
+        rest = rest / capacity
+    }
+    if mix < 0 { mix += capacity }
+    return mix
+}
+func<V> HashMap<int,V> hashmap_int_new(fill: V) {
+    return hash_int_table::<V>(8,fill)
+}
+func<V> int hashmap_int_len(table: &HashMap<int,V>) {
+    return table[0].0
+}
+func<V> int hash_int_find(table: &HashMap<int,V>, key: int) {
+    cap = table[1].0
+    mut slot = hash_int_bucket(key,cap)
+    mut seen = 0
+    while seen < cap {
+        row = 2 + slot * 2
+        state = table[row].0
+        if state == 0 { return -1 }
+        if state == 1 && table[row + 1].0 == key { return row }
+        slot = (slot + 1) % cap
+        seen += 1
+    }
+    return -1
+}
+func<V> bool hashmap_int_contains(table: &HashMap<int,V>, key: int) {
+    return hash_int_find::<V>(table,key) >= 0
+}
+func<V> Result<V,int> hashmap_int_get(table: &HashMap<int,V>, key: int) {
+    row = hash_int_find::<V>(table,key)
+    if row < 0 { return Err(1) }
+    return Ok(table[row + 1].1)
+}
+func<V> void hash_int_place(table: &mut HashMap<int,V>, key: int, value: V) {
+    cap = table[1].0
+    mut slot = hash_int_bucket(key,cap)
+    mut seen = 0
+    mut free = -1
+    while seen < cap {
+        row = 2 + slot * 2
+        state = table[row].0
+        if state == 1 && table[row+1].0 == key {
+            table[row+1] = (key,value)
+            return
+        }
+        if state != 1 && free < 0 { free = row }
+        if state == 0 { break }
+        slot = (slot + 1) % cap
+        seen += 1
+    }
+    // The insert caller grows before placing a new key, so free >= 0.
+    // The checked indexing operation also rejects a malformed full table.
+    fill = table[0].1
+    count = table[0].0 + 1
+    table[free] = (1,fill)
+    table[free+1] = (key,value)
+    table[0] = (count,fill)
+}
+func<V> HashMap<int,V> hashmap_int_insert(input: HashMap<int,V>, key: int, value: V) {
+    mut table = input
+    cap = table[1].0
+    if table[0].0 * 4 >= cap * 3 && !hashmap_int_contains::<V>(&table,key) {
+        fill = table[0].1
+        mut grown = hash_int_table::<V>(cap * 2,fill)
+        mut slot = 0
+        while slot < cap {
+            row = 2 + slot * 2
+            if table[row].0 == 1 {
+                old_key = table[row+1].0
+                old_value = table[row+1].1
+                hash_int_place::<V>(&mut grown,old_key,old_value)
+            }
+            slot += 1
+        }
+        hash_int_place::<V>(&mut grown,key,value)
+        return grown
+    }
+    hash_int_place::<V>(&mut table,key,value)
+    return table
+}
+func<V> void hashmap_int_remove(table: &mut HashMap<int,V>, key: int) {
+    row = hash_int_find::<V>(table,key)
+    if row >= 0 {
+        fill = table[0].1
+        count = table[0].0 - 1
+        table[row] = (2,fill)
+        table[0] = (count,fill)
+    }
+}
+
+// bool has exactly two possible keys: identity-hash into two buckets.
+func<V> HashMap<bool,V> hashmap_bool_new(fill: V) {
+    return [(false,fill),(false,fill),(false,fill),(true,fill)]
+}
+func int hash_bool_slot(key: bool) {
+    if key { return 2 }
+    return 0
+}
+func<V> int hashmap_bool_len(table: &HashMap<bool,V>) {
+    mut count = 0
+    if table[0].0 { count += 1 }
+    if table[2].0 { count += 1 }
+    return count
+}
+func<V> bool hashmap_bool_contains(table: &HashMap<bool,V>, key: bool) {
+    return table[hash_bool_slot(key)].0
+}
+func<V> Result<V,int> hashmap_bool_get(table: &HashMap<bool,V>, key: bool) {
+    row = hash_bool_slot(key)
+    if !table[row].0 { return Err(1) }
+    return Ok(table[row+1].1)
+}
+func<V> HashMap<bool,V> hashmap_bool_insert(input: HashMap<bool,V>, key: bool, value: V) {
+    mut table = input
+    row = hash_bool_slot(key)
+    table[row] = (true,value)
+    table[row+1] = (key,value)
+    return table
+}
+func<V> void hashmap_bool_remove(table: &mut HashMap<bool,V>, key: bool) {
+    row = hash_bool_slot(key)
+    fill = table[row].1
+    table[row] = (false,fill)
+}
+
+func HashSet<int> hashset_int_new() { return hashmap_int_new::<bool>(false) }
+func HashSet<int> hashset_int_insert(input: HashSet<int>, key: int) { return hashmap_int_insert::<bool>(input,key,true) }
+func int hashset_int_len(table: &HashSet<int>) { return hashmap_int_len::<bool>(table) }
+func bool hashset_int_contains(table: &HashSet<int>, key: int) { return hashmap_int_contains::<bool>(table,key) }
+func void hashset_int_remove(table: &mut HashSet<int>, key: int) { hashmap_int_remove::<bool>(table,key) }
+func HashSet<bool> hashset_bool_new() { return hashmap_bool_new::<bool>(false) }
+func HashSet<bool> hashset_bool_insert(input: HashSet<bool>, key: bool) { return hashmap_bool_insert::<bool>(input,key,true) }
+func int hashset_bool_len(table: &HashSet<bool>) { return hashmap_bool_len::<bool>(table) }
+func bool hashset_bool_contains(table: &HashSet<bool>, key: bool) { return hashmap_bool_contains::<bool>(table,key) }
+func void hashset_bool_remove(table: &mut HashSet<bool>, key: bool) { hashmap_bool_remove::<bool>(table,key) }
+
+// Circular buffer: row 0 is logical head (offset), row 1 is logical length,
+// subsequent rows are ring storage. Both ends use O(1) operations except
+// for geometric growth, which copies in logical order.
+func<T> VecDeque<T> deque_buffer(capacity:int, fill:T) {
+    mut queue: VecDeque<T> = [(0,fill),(0,fill)]
+    mut i = 0
+    while i < capacity {
+        queue.push((0,fill))
+        i += 1
+    }
+    return queue
+}
+func<T> VecDeque<T> deque_new(fill:T) { return deque_buffer::<T>(8,fill) }
+func<T> int deque_len(queue:&VecDeque<T>) { return queue[1].0 }
+func<T> Result<T,int> deque_get(queue:&VecDeque<T>, index:int) {
+    if index < 0 || index >= queue[1].0 { return Err(1) }
+    cap = queue.len() - 2
+    return Ok(queue[2 + (queue[0].0 + index) % cap].1)
+}
+func<T> Result<T,int> deque_front(queue:&VecDeque<T>) {
+    return deque_get::<T>(queue,0)
+}
+func<T> Result<T,int> deque_back(queue:&VecDeque<T>) {
+    return deque_get::<T>(queue,queue[1].0 - 1)
+}
+func<T> VecDeque<T> deque_grow(queue:VecDeque<T>) {
+    cap = queue.len() - 2
+    count = queue[1].0
+    fill = queue[0].1
+    if count < cap { return queue }
+    mut grown = deque_buffer::<T>(cap * 2,fill)
+    mut i = 0
+    while i < count {
+        row = 2 + (queue[0].0 + i) % cap
+        grown[i+2] = (0,queue[row].1)
+        i += 1
+    }
+    grown[1] = (count,fill)
+    return grown
+}
+func<T> VecDeque<T> deque_push_back(input:VecDeque<T>,value:T) {
+    mut queue = deque_grow::<T>(input)
+    cap = queue.len() - 2
+    count = queue[1].0
+    row = 2 + (queue[0].0 + count) % cap
+    fill = queue[0].1
+    queue[row] = (0,value)
+    queue[1] = (count+1,fill)
+    return queue
+}
+func<T> VecDeque<T> deque_push_front(input:VecDeque<T>,value:T) {
+    mut queue = deque_grow::<T>(input)
+    cap = queue.len() - 2
+    head = (queue[0].0 + cap - 1) % cap
+    count = queue[1].0
+    fill = queue[0].1
+    queue[head+2] = (0,value)
+    queue[0] = (head,fill)
+    queue[1] = (count+1,fill)
+    return queue
+}
+func<T> void deque_pop_front(queue:&mut VecDeque<T>) {
+    count = queue[1].0
+    if count > 0 {
+        cap = queue.len() - 2
+        head = (queue[0].0 + 1) % cap
+        fill = queue[0].1
+        queue[0] = (head,fill)
+        queue[1] = (count-1,fill)
+    }
+}
+func<T> void deque_pop_back(queue:&mut VecDeque<T>) {
+    count = queue[1].0
+    if count > 0 {
+        fill = queue[0].1
+        queue[1] = (count-1,fill)
+    }
+}
+
+// Generic, statically specialized iterator. An owning snapshot is explicit;
+// cursor advance cannot expose a dangling borrowed pointer into a vector.
+func<T> ScalarIterator<T> iterator_new(values:&Vec<T>, fill:T) {
+    mut cursor: ScalarIterator<T> = [(0,fill)]
+    mut i:usize = 0
+    while i < values.len() {
+        cursor.push((0,values[i]))
+        i += 1
+    }
+    return cursor
+}
+func<T> bool iterator_has_next(cursor:&ScalarIterator<T>) {
+    return cursor[0].0 < cursor.len() - 1
+}
+func<T> int iterator_remaining(cursor:&ScalarIterator<T>) {
+    return cursor.len() - 1 - cursor[0].0
+}
+func<T> Result<T,int> iterator_current(cursor:&ScalarIterator<T>) {
+    if !iterator_has_next::<T>(cursor) { return Err(1) }
+    return Ok(cursor[cursor[0].0+1].1)
+}
+func<T> void iterator_advance(cursor:&mut ScalarIterator<T>) {
+    if iterator_has_next::<T>(cursor) {
+        index = cursor[0].0 + 1
+        fill = cursor[0].1
+        cursor[0] = (index,fill)
+    }
+}
+func<T> int iterator_count_equal(values:&Vec<T>, needle:T) {
+    mut count = 0
+    mut i:usize = 0
+    while i < values.len() {
+        if values[i] == needle { count += 1 }
+        i += 1
+    }
+    return count
+}
+func<T> Result<int,int> iterator_position(values:&Vec<T>, needle:T) {
+    mut i:usize = 0
+    mut index = 0
+    while i < values.len() {
+        if values[i] == needle { return Ok(index) }
+        i += 1
+        index += 1
+    }
+    return Err(1)
+}
+func<T> Vec<T> iterator_collect_equal(values:&Vec<T>, needle:T) {
+    mut output:Vec<T> = []
+    mut i:usize = 0
+    while i < values.len() {
+        if values[i] == needle { output.push(values[i]) }
+        i += 1
+    }
+    return output
+}
