@@ -202,7 +202,21 @@ pub fn parse_program(source: &str) -> Program {
 
 /// Parse the ordinary language with exact source byte spans for diagnostics.
 pub fn parse_diagnostics(source: &str) -> Program {
-    let tokens = Tokenizer::source_tokens(source)
+    let expansion = match crate::macros::expand_source(source) {
+        Ok(expansion) => expansion,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![ProgramError {
+                    span: error.span,
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
+    let expanded = expansion.source.as_ref();
+    let tokens = Tokenizer::source_tokens(expanded)
         .map(|(mut token, range)| {
             if let Some(info) = &mut token.location_data {
                 info.range = (range.start, range.end);
@@ -210,7 +224,11 @@ pub fn parse_diagnostics(source: &str) -> Program {
             token
         })
         .collect();
-    parse_tokenized(source, tokens)
+    let mut program = parse_tokenized(expanded, tokens);
+    for error in &mut program.errors {
+        error.span = expansion.original_span(error.span);
+    }
+    program
 }
 
 /// Parse a complete, unfiltered lexer stream for this exact source. The

@@ -200,6 +200,12 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
         }
     }
 
+    let macro_expansion = mikasa_syntax::macros::expand_source(src).ok();
+    let original_span = |span: Span| {
+        macro_expansion
+            .as_ref()
+            .map_or(span, |expansion| expansion.original_span(span))
+    };
     let prog = program::parse_diagnostics(src);
     for e in &prog.errors {
         let (line, col) = lines.locate(e.span.start as usize);
@@ -217,8 +223,9 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     let mut fn_names: Vec<(&str, Span)> = Vec::new();
     for item in &prog.items {
         if let Item::Function { name, span, .. } = item {
-            fn_names.push((name.as_str(), *span));
-            if let Some(prev) = seen.insert(name.as_str(), *span) {
+            let span = original_span(*span);
+            fn_names.push((name.as_str(), span));
+            if let Some(prev) = seen.insert(name.as_str(), span) {
                 let (line, col) = lines.locate(span.start as usize);
                 let (pline, _) = lines.locate(prev.start as usize);
                 diags.push(Diag {
@@ -241,7 +248,7 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                 if let Err(message) =
                     mikasa_syntax::file_import::resolve_import_path(base, mod_path)
                 {
-                    let (line, col) = lines.locate(span.start as usize);
+                    let (line, col) = lines.locate(original_span(*span).start as usize);
                     diags.push(Diag {
                         severity: Severity::Error,
                         path: path.to_string(),
@@ -251,10 +258,11 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                     });
                 }
             } else {
-                check_import(path, &lines, mod_path, *span, diags);
+                check_import(path, &lines, mod_path, original_span(*span), diags);
                 // Program imports retain stable module identities. Recover the
                 // source spelling only to apply reserved-namespace diagnostics.
-                let declaration = src
+                let declaration = prog
+                    .source
                     .get(span.start as usize..span.end as usize)
                     .unwrap_or("");
                 let explicit = declaration
@@ -267,7 +275,11 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                         for name in names {
                             if let Some(message) = lib.missing_export(name) {
                                 let start = declaration.find(name).unwrap_or(0);
-                                let (line, col) = lines.locate(span.start as usize + start);
+                                let at = span.start + start as u32;
+                                let (line, col) = lines.locate(
+                                    original_span(Span::new(at, at + name.len() as u32)).start
+                                        as usize,
+                                );
                                 diags.push(Diag {
                                     severity: if lib.closed_exports {
                                         Severity::Error
@@ -289,7 +301,7 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
 
     for hint in mikasa_syntax::analyze::analyze_program(&prog) {
         if hint.message.contains("did you mean") {
-            let (line, col) = lines.locate(hint.span.start as usize);
+            let (line, col) = lines.locate(original_span(hint.span).start as usize);
             diags.push(Diag {
                 severity: Severity::Warning,
                 path: path.to_string(),
@@ -306,7 +318,7 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
         .filter(|(name, _)| *name != "main" && !name.starts_with('_'))
         .map(|(name, _)| (name.as_bytes(), 0))
         .collect();
-    let (opens, closes) = inspect_source(src, &mut counts);
+    let (opens, closes) = inspect_source(&prog.source, &mut counts);
     for (name, span) in fn_names {
         if counts.get(name.as_bytes()).is_some_and(|&n| n <= 1) {
             let (line, col) = lines.locate(span.start as usize);

@@ -164,14 +164,36 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
         .collect();
 
     // Lightweight unused / undefined locals (analyze.rs).
+    let macro_expansion = mikasa_syntax::macros::expand_source(&without_needs).ok();
     let prog = mikasa_syntax::program::parse_diagnostics(&without_needs);
+    if without_needs.contains("macro") {
+        for error in &prog.errors {
+            let range = doc.span_to_range(error.span);
+            if !diagnostics
+                .iter()
+                .any(|d| d.range == range && d.message == error.message)
+            {
+                diagnostics.push(Diagnostic {
+                    range,
+                    severity: Some(DiagnosticSeverity::ERROR),
+                    source: Some("mikasa".into()),
+                    message: error.message.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
     for d in mikasa_syntax::analyze::analyze_program(&prog) {
         let severity = match d.severity {
             mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
             mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
         };
         diagnostics.push(Diagnostic {
-            range: doc.span_to_range(d.span),
+            range: doc.span_to_range(
+                macro_expansion
+                    .as_ref()
+                    .map_or(d.span, |expansion| expansion.original_span(d.span)),
+            ),
             severity: Some(severity),
             source: Some("mikasa".to_string()),
             message: d.message,
