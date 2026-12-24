@@ -91,7 +91,7 @@ aceitam esse banco. As operacoes sao efeitos, nao funcoes puras.
 
 Importe funcoes nomeadas de sync. O Astra emite threads reais do sistema
 operacional: CreateThread/WaitForSingleObject/CloseHandle no Windows, clone/futex
-com pilha independente no Linux. Nao ha transpilacao Rust nem interpretador.
+com uma pilha independente alocada no spawn e liberada no join no Linux. Nao ha transpilacao Rust nem interpretador.
 O banco atomic acima e compartilhado pelas threads. O estado de sync fica em
 um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
 
@@ -106,7 +106,7 @@ um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
 | Canal FIFO limitado | channel_send(slot, value), channel_try_send(slot, value), channel_recv(slot), channel_try_recv(slot), channel_close(slot), channel_is_closed(slot) |
 | Arc e Weak escalares | arc_new(value), arc_clone(handle), arc_get(handle), arc_drop(handle), arc_downgrade(handle), weak_clone(handle), weak_upgrade(handle), weak_drop(handle) |
 
-- Ate oito workers simultaneos alem da thread principal. Um worker nomeado
+- Ate 64 workers simultaneos alem da thread principal. Um worker nomeado
   recebe um int copiado ou nenhum parametro, e retorna int. join retorna o
   resultado e libera o slot/handle do sistema. Handles antigos ou invalidos
   causam erro fatal. A saida do processo encerra workers nao aguardados.
@@ -116,7 +116,7 @@ um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
   rwlock_add retorna o novo valor com overflow verificado.
 - once_set retorna se inicializou; once_call executa o inicializador int
   nomeado uma vez e devolve o valor publicado para todos os chamadores.
-  once_get falha se vazio. Barrier e reutilizavel, aceita 1 a 9 participantes
+  once_get falha se vazio. Barrier e reutilizavel, aceita 1 a 65 participantes
   fixados na primeira chamada, e apenas o ultimo retorna true.
 - condvar_wait solta o mutex possuido e readquire antes de retornar. Use
   sempre um predicado em loop. notify_one retorna se notificou um participante;
@@ -142,3 +142,31 @@ Execute [o exemplo nativo de sync](../../examples/native/sync.mika) com
 `astra native examples/native/sync.mika -o sync.exe` no Windows ou
 selecione o alvo Linux x86-64. Ele verifica dois workers concorrentes,
 barreiras, notificacoes, fila, referencias e resultados apos join.
+
+## Guardas RAII e Arc tipado
+
+O AOT direto tambem aceita os imports mutex_guard, rwlock_read_guard,
+rwlock_write_guard, Arc e spawn_arc. O construtor do guard deve inicializar
+uma variavel local. O compilador libera o lock automaticamente ao sair do
+escopo, inclusive retorno antecipado, saida de loop e propagacao de Result.
+Guardas nao podem ser copiados, emprestados ou enviados a outras funcoes ou
+threads. drop(guard) no escopo de declaracao permite liberar antes.
+Guardas Mutex e RwLock de escrita oferecem get() e set(int); o de leitura
+apenas get(). wait(cond_slot) no guard Mutex libera e readquire o lock;
+reavalie a condicao em loop. O unlock manual nao libera uma guarda RAII.
+
+Arc<int>, Arc<bool> e Arc<string> possuem valores imutaveis em um banco
+separado, com contagem de referencias e 64 slots de alocacao. Declare o tipo
+explicitamente e inicialize via Arc::new(value). clone() deve inicializar
+uma nova variavel local; cada dono libera sua referencia automaticamente.
+get() le o valor. Textos permanecem na arena imutavel ate o fim do processo,
+mas o slot do Arc e reutilizado apos a ultima referencia forte.
+
+spawn_arc(owner, worker) conserva o dono do pai e transfere uma referencia
+adicional para uma funcao nomeada com um parametro Arc<T> do mesmo tipo e
+retorno int. A thread libera essa referencia ao sair normalmente.
+Ainda nao se aceitam payload arbitrario, Mutex<T> mutavel generico,
+Weak<T> tipado, transferencias de closures, traits genericos nem
+poisoning/desenrolamento por panic.
+
+[Exemplo nativo de guardas e donos](../../examples/native/sync-owners.mika).

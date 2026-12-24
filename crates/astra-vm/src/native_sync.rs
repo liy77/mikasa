@@ -11,6 +11,11 @@ pub(crate) const EXPORTS: &[&str] = &[
     "join",
     "yield_now",
     "current_thread_id",
+    "mutex_guard",
+    "rwlock_read_guard",
+    "rwlock_write_guard",
+    "Arc",
+    "spawn_arc",
     "mutex_try_lock",
     "mutex_lock",
     "mutex_unlock",
@@ -56,6 +61,8 @@ pub(crate) const FAIL: &str = "<native sync fail>";
 pub(crate) const LOAD: &str = "<native sync cell load>";
 pub(crate) const STORE: &str = "<native sync cell store>";
 pub(crate) const CAS: &str = "<native sync cell cas>";
+pub(crate) const TEXT_LOAD: &str = "<native sync cell text load>";
+pub(crate) const TEXT_STORE: &str = "<native sync cell text store>";
 
 pub(crate) fn library_name(name: &str) -> String {
     format!("<native sync fn {name}>")
@@ -67,6 +74,8 @@ pub(crate) fn raw_name(name: &str) -> Option<&'static str> {
         "sync_load" => LOAD,
         "sync_store" => STORE,
         "sync_cas" => CAS,
+        "sync_text_load" => TEXT_LOAD,
+        "sync_text_store" => TEXT_STORE,
         "yield_now" => YIELD,
         "join" => JOIN,
         _ => return None,
@@ -78,13 +87,15 @@ pub(crate) fn signature(
     &'static [crate::native_ir::Scalar],
     crate::native_ir::Scalar,
 )> {
-    use crate::native_ir::Scalar::{Bool, Int, Unit};
+    use crate::native_ir::Scalar::{Bool, Int, Str, Unit};
     Some(match name {
         JOIN | LOAD => (&[Int], Int),
         YIELD | FAIL => (&[], Unit),
         TID => (&[], Int),
         STORE => (&[Int, Int], Unit),
         CAS => (&[Int, Int, Int], Bool),
+        TEXT_LOAD => (&[Int], Str),
+        TEXT_STORE => (&[Int, Str], Unit),
         _ if spawn_worker(name).is_some() => (&[Int], Int),
         _ if spawn_noarg(name).is_some() => (&[], Int),
         _ => return None,

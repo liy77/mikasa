@@ -131,7 +131,7 @@ this AOT bank. Atomic reads, writes and fences remain effectful.
 
 Import named functions from sync. Astra emits real concurrent OS threads using
 Windows CreateThread/WaitForSingleObject/CloseHandle or Linux clone/futex and a
-per-worker stack. There is no generated Rust, interpreter, or host toolchain
+per-worker stack allocated on demand and released on join. There is no generated Rust, interpreter, or host toolchain
 dependency. The atomic bank above is shared by all threads. Synchronization
 metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
 
@@ -146,7 +146,7 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
 | Bounded FIFO | channel_send(slot, value), channel_try_send(slot, value), channel_recv(slot), channel_try_recv(slot), channel_close(slot), channel_is_closed(slot) |
 | Scalar Arc and Weak | arc_new(value), arc_clone(handle), arc_get(handle), arc_drop(handle), arc_downgrade(handle), weak_clone(handle), weak_upgrade(handle), weak_drop(handle) |
 
-- Up to eight simultaneously live workers (plus the main thread). A worker
+- Up to 64 simultaneously live workers (plus the main thread). A worker
   receives a copied int or no input and returns int. Use a named function,
   not a captured closure. Join returns its result and releases the slot/OS
   handle. Stale or invalid handles trap. An unjoined worker is terminated
@@ -157,7 +157,7 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
   Try-lock functions return bool. rwlock_add returns the new checked value.
 - once_set returns whether it initialized; once_call invokes the named int
   initializer once and returns its published value, even to other callers.
-  once_get traps on an empty slot. Barrier parties (1 through 9) are fixed
+  once_get traps on an empty slot. Barrier parties (1 through 65) are fixed
   on first use; it is reusable, and only the last arrival returns true.
 - condvar_wait releases the owned mutex and reacquires it before returning.
   Always use a predicate in a loop. Notifications target registered waiters;
@@ -173,7 +173,7 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
   handle does not retain it. Release exactly one reference per clone.
 - The native text arena and vector heap budget use atomic reservations.
   Workers may allocate their own checked vectors and text, but arbitrary
-  heap pointers, borrowed references, generic Rust guards, shared file/stream
+  heap pointers, borrowed references, arbitrary Rust guards, shared file/stream
   state and arbitrary Send/Sync objects are not transferable. There is no
   Rust panic/poisoning model or automatic generic RAII. Native synchronization
   is effectful and is not supported in JIT, VM, checked ownership or source locks.
@@ -185,3 +185,33 @@ Build and run [the native sync demonstration](../../examples/native/sync.mika) w
 the Linux x86-64 target. It checks two concurrent counter workers, reusable
 barriers, condition notifications, FIFO communication, reference lifetimes
 and post-join results.
+
+## Checked scoped synchronization owners
+
+Direct AOT also accepts named imports mutex_guard, rwlock_read_guard,
+rwlock_write_guard, Arc and spawn_arc. A guard constructor must initialize a
+local binding. The compiler inserts its trusted unlock on normal lexical
+exit, including early return, loop exit and Result propagation. A guard is
+not copyable, borrowable or transferable to another function or worker.
+Use drop(owner) in its declaring scope for an explicit early release.
+Mutex and RwLock write guards support get() and set(int); read guards only
+support get(). Mutex guard wait(cond_slot) releases and reacquires the same
+mutex with a registered notification; always recheck the predicate in a loop.
+These guards cannot be released via the manual slot-based unlock API.
+
+Arc<int>, Arc<bool> and Arc<string> own immutable payloads in a separate
+reference-counted registry of 64 allocation slots. Initialize with
+an explicit Arc<T> local type and Arc::new(value). Calling clone() directly
+into a fresh local adds a strong reference; both owners independently release
+at scope exit. get() reads the payload. String data has process lifetime in
+the existing checked immutable arena; the Arc registry slot itself is
+reclaimed after the last strong owner. Other payload types are rejected.
+
+A named worker with exactly one matching Arc<T> parameter and int return
+may receive an additional strong reference via spawn_arc(owner, worker).
+The parent retains its own reference; the worker automatically releases its
+reference on normal exit. Arbitrary function/closure transfer, moving guards,
+typed Weak<T>, generic mutable Mutex<T> payloads, generic trait dispatch, and
+panic unwinding/poisoning are not yet supported.
+
+[Runnable scoped-owner example](../../examples/native/sync-owners.mika).

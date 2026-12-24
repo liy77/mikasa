@@ -1,5 +1,6 @@
-//! Real OS threads in a bounded process-local registry. The Linux child uses
-//! a private static stack and CLONE_CHILD_CLEARTID; Windows uses CreateThread.
+//! Real OS threads in a bounded process-local registry. Linux allocates one
+//! private stack mapping per worker and reclaims it after CLONE_CHILD_CLEARTID;
+//! Windows uses dynamically allocated OS stacks via CreateThread.
 //! Only checked scalar arguments/results cross the boundary.
 use super::runtime::{Runtime, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_SLEEP, WIN_WAIT_THREAD};
 use super::x64::Code;
@@ -7,9 +8,10 @@ use super::{Compiler, Cond, Label, NativeResult, Target, Ty};
 use crate::native_sync as sync;
 use mikasa_syntax::expr::Expr;
 
-const SLOTS: i32 = 8;
-const STRIDE: i32 = 1024 * 1024 + 64;
-const CELLS: i32 = 864;
+const SLOTS: i32 = 64;
+const STRIDE: i32 = 64;
+const STACK_BYTES: i32 = 1024 * 1024;
+const CELLS: i32 = 3280;
 const CELL_START: i32 = SLOTS * STRIDE;
 
 pub(super) struct Threads {
@@ -65,7 +67,7 @@ impl Threads {
         c.emit(&[0x31, 0xc0, 0x41, 0xba, 1, 0, 0, 0]); // expected 0, replacement 1
         c.emit(&[0xf0, 0x4d, 0x0f, 0xb1, 0x14, 0x24]); // lock cmpxchg [r12],r10
         c.branch(Cond::Equal, found);
-        c.emit(&[0xff, 0xc3, 0x83, 0xfb, SLOTS as u8]); // inc ebx; cmp ebx,8
+        c.emit(&[0xff, 0xc3, 0x83, 0xfb, SLOTS as u8]); // inc ebx; cmp ebx,SLOTS
         c.branch(Cond::AboveEqual, self.error);
         c.emit(&[0x49, 0x81, 0xc4]); // add r12,stride
         c.emit(&STRIDE.to_le_bytes());
@@ -75,16 +77,27 @@ impl Threads {
         c.emit(&[0x49, 0x89, 0x54, 0x24, 0x10]); // worker address
         c.emit(&[0x4d, 0x89, 0x6c, 0x24, 0x18]); // scalar input
         c.emit(&[0x49, 0x8b, 0x44, 0x24, 0x28, 0x48, 0xff, 0xc0]); // generation + 1
-        c.rhs_constant(0x0fff_ffff_ffff_ffff);
+        c.rhs_constant(0x01ff_ffff_ffff_ffff);
         c.emit(&[0x48, 0x39, 0xc8]);
         c.branch(Cond::Above, self.error);
         c.emit(&[0x49, 0x89, 0x44, 0x24, 0x28]);
         match target {
             Target::LinuxX64 => {
-                // clone(CLONE_VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|
-                //       PARENT_SETTID|CHILD_CLEARTID, stack, &tid, &tid, 0)
-                c.emit(&[0xbf, 0x00, 0x0f, 0x35, 0x00, 0x49, 0x8d, 0xb4, 0x24]);
-                c.emit(&STRIDE.to_le_bytes()); // lea rsi,[r12+stride]
+                // mmap(NULL, STACK_BYTES, PROT_READ|PROT_WRITE,
+                // MAP_PRIVATE|MAP_ANONYMOUS, -1, 0). No stack pages exist
+                // until spawn; the parent owns the mapping through join.
+                c.emit(&[0x31, 0xff, 0xbe]); // xor edi,edi; mov esi, STACK_BYTES
+                c.emit(&STACK_BYTES.to_le_bytes());
+                c.emit(&[
+                    0xba, 3, 0, 0, 0, 0x41, 0xba, 0x22, 0, 0, 0, 0x49, 0xc7, 0xc0, 0xff, 0xff,
+                    0xff, 0xff, 0x45, 0x31, 0xc9, 0xb8, 9, 0, 0, 0, 0x0f, 0x05, 0x48, 0x85, 0xc0,
+                ]);
+                c.branch(Cond::Negative, self.error);
+                c.emit(&[0x49, 0x89, 0x44, 0x24, 0x38]); // record stack base
+                                                         // clone(CLONE_VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|
+                                                         //       PARENT_SETTID|CHILD_CLEARTID, stack, &tid, &tid, 0)
+                c.emit(&[0xbf, 0x00, 0x0f, 0x35, 0x00, 0x48, 0x8d, 0xb0]);
+                c.emit(&STACK_BYTES.to_le_bytes()); // lea rsi,[rax+STACK_BYTES]
                 c.emit(&[
                     0x49, 0x8d, 0x54, 0x24, 0x08, 0x49, 0x89, 0xd2, 0x45, 0x31, 0xc0,
                 ]);
@@ -107,9 +120,9 @@ impl Threads {
                 c.emit(&[0x49, 0x89, 0x44, 0x24, 0x08]);
             }
         }
-        // Positive handle = generation * 8 + slot. No pointer is returned.
+        // Positive handle = generation * 64 + slot. No pointer is returned.
         c.emit(&[
-            0x49, 0x8b, 0x44, 0x24, 0x28, 0x48, 0xc1, 0xe0, 3, 0x48, 0x09, 0xd8,
+            0x49, 0x8b, 0x44, 0x24, 0x28, 0x48, 0xc1, 0xe0, 6, 0x48, 0x09, 0xd8,
         ]);
         c.emit(&[0x41, 0x5d, 0x41, 0x5c, 0x5b, 0xc3]);
 
@@ -142,7 +155,7 @@ impl Threads {
         c.emit(&[0x53, 0x41, 0x54, 0x41, 0x55]);
         c.emit(&[0x48, 0x85, 0xc0]);
         c.branch(Cond::LessEqual, self.error);
-        c.emit(&[0x48, 0x89, 0xc3, 0x83, 0xe0, 7, 0x48, 0xc1, 0xeb, 3]); // handle -> slot and generation
+        c.emit(&[0x48, 0x89, 0xc3, 0x83, 0xe0, 63, 0x48, 0xc1, 0xeb, 6]); // handle -> slot and generation
         self.record(c);
         c.emit(&[
             0xb8, 1, 0, 0, 0, 0x41, 0xba, 2, 0, 0, 0, 0xf0, 0x4d, 0x0f, 0xb1, 0x14, 0x24,
@@ -180,6 +193,12 @@ impl Threads {
                 c.jump(self.error);
                 c.bind(done);
                 c.emit(&[0x0f, 0xae, 0xf0]);
+                // The kernel has cleared child_tid after exit: its former
+                // stack is no longer in use and can be unmapped by the joiner.
+                c.emit(&[0x49, 0x8b, 0x7c, 0x24, 0x38, 0xbe]);
+                c.emit(&STACK_BYTES.to_le_bytes());
+                c.emit(&[0xb8, 11, 0, 0, 0, 0x0f, 0x05, 0x48, 0x85, 0xc0]);
+                c.branch(Cond::NotEqual, self.error);
             }
             Target::WindowsX64 => {
                 c.emit(&[
@@ -269,7 +288,10 @@ impl<'ast> Compiler<'ast> {
             self.code.call(threads.spawn);
             return Ok(Ty::Int);
         }
-        if matches!(name, sync::LOAD | sync::STORE | sync::CAS) {
+        if matches!(
+            name,
+            sync::LOAD | sync::STORE | sync::CAS | sync::TEXT_LOAD | sync::TEXT_STORE
+        ) {
             return self.sync_cell(name, args);
         }
         let threads = self
@@ -316,8 +338,8 @@ impl<'ast> Compiler<'ast> {
         self.code.emit(&CELL_START.to_le_bytes());
         self.code.emit(&[0x48, 0x8d, 0x14, 0xc2]); // lea rdx,[rdx+rax*8]
         match name {
-            sync::LOAD => self.code.emit(&[0x0f, 0xae, 0xf0, 0x48, 0x8b, 0x02]),
-            sync::STORE => {
+            sync::LOAD | sync::TEXT_LOAD => self.code.emit(&[0x0f, 0xae, 0xf0, 0x48, 0x8b, 0x02]),
+            sync::STORE | sync::TEXT_STORE => {
                 self.code.load(slots[1]);
                 self.code.emit(&[0x48, 0x87, 0x02]);
                 self.code.constant(0);

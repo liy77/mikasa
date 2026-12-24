@@ -107,7 +107,7 @@ func int once_get(slot: int) {
 // the preceding participants' writes. A slot's party count is immutable.
 func int barrier_base(slot: int) { return 96 + checked_slot(slot) * 4 }
 func bool barrier_wait(slot: int, parties: int) {
-    if parties < 1 || parties > 9 { sync_fail() }
+    if parties < 1 || parties > 65 { sync_fail() }
     base = barrier_base(slot)
     lock_cell(base)
     if sync_load(base + 1) == 0 { sync_store(base + 1, parties) }
@@ -129,15 +129,15 @@ func bool barrier_wait(slot: int, parties: int) {
 // Condvar: registration and notification are serialized; each waiting
 // participant has its own state (0 free, 1 waiting, 2 notified). One-notify
 // signals exactly one registered waiter, with no stored/lost wake token.
-func int cond_base(slot: int) { return 160 + checked_slot(slot) * 10 }
+func int cond_base(slot: int) { return 864 + checked_slot(slot) * 66 }
 func condvar_wait(slot: int, mutex: int) {
     m = mutex_base(mutex)
     require_owner(m)
     base = cond_base(slot)
     lock_cell(base)
     mut i = 1
-    while i <= 9 && sync_load(base + i) != 0 { i = i + 1 }
-    if i > 9 { sync_fail() }
+    while i <= 65 && sync_load(base + i) != 0 { i = i + 1 }
+    if i > 65 { sync_fail() }
     sync_store(base + i, 1)
     unlock_cell(base)
     mutex_unlock(mutex)
@@ -150,7 +150,7 @@ func condvar_wait(slot: int, mutex: int) {
 func bool condvar_notify_one(slot: int) {
     base = cond_base(slot)
     lock_cell(base)
-    for i in 1..10 {
+    for i in 1..66 {
         if sync_load(base + i) == 1 {
             sync_store(base + i, 2)
             unlock_cell(base)
@@ -164,7 +164,7 @@ func int condvar_notify_all(slot: int) {
     base = cond_base(slot)
     lock_cell(base)
     mut count = 0
-    for i in 1..10 {
+    for i in 1..66 {
         if sync_load(base + i) == 1 {
             sync_store(base + i, 2)
             count = count + 1
@@ -328,11 +328,11 @@ func int weak_upgrade(handle: int) {
 
 
 // Explicit read guards track ownership independently of the reader count.
-func int reader_base(slot: int) { return 720 + checked_slot(slot) * 9 }
+func int reader_base(slot: int) { return 1920 + checked_slot(slot) * 65 }
 func register_reader(slot: int) {
     owners = reader_base(slot)
     tid = sync_tid()
-    for i in 0..9 {
+    for i in 0..65 {
         if sync_cas(owners + i, 0, tid) { return }
     }
     sync_fail()
@@ -352,7 +352,7 @@ func rwlock_read_lock(slot: int) {
 func rwlock_read_unlock(slot: int) {
     owners = reader_base(slot)
     tid = sync_tid()
-    for i in 0..9 {
+    for i in 0..65 {
         if sync_cas(owners + i, tid, 0) {
             rw_read_leave(rw_base(slot))
             return
@@ -363,7 +363,7 @@ func rwlock_read_unlock(slot: int) {
 func int rwlock_read_get(slot: int) {
     owners = reader_base(slot)
     tid = sync_tid()
-    for i in 0..9 {
+    for i in 0..65 {
         if sync_load(owners + i) == tid { return sync_load(rw_base(slot) + 1) }
     }
     sync_fail()
@@ -388,4 +388,174 @@ func once_finish(slot: int, value: int) {
     if sync_load(base) != 1 { sync_fail() }
     sync_store(base + 1, value)
     sync_store(base, 2)
+}
+
+// RAII acquisitions use private owner tokens distinct from manual lock calls.
+// Only compiler-generated lexical cleanup can release these locks.
+func int mutex_guard(slot: int) {
+    base = mutex_base(slot)
+    token = 0 - sync_tid()
+    while !sync_cas(base, 0, token) { yield_now() }
+    return slot
+}
+func guard_mutex_require(base: int) {
+    if sync_load(base) != 0 - sync_tid() { sync_fail() }
+}
+func int guard_mutex_get(slot: int) {
+    base = mutex_base(slot)
+    guard_mutex_require(base)
+    return sync_load(base + 1)
+}
+func guard_mutex_set(slot: int, value: int) {
+    base = mutex_base(slot)
+    guard_mutex_require(base)
+    sync_store(base + 1, value)
+}
+func guard_mutex_release(slot: int) {
+    if !sync_cas(mutex_base(slot), 0 - sync_tid(), 0) { sync_fail() }
+}
+func guard_mutex_wait(slot: int, cond: int) {
+    guard_mutex_require(mutex_base(slot))
+    base = cond_base(cond)
+    lock_cell(base)
+    mut i = 1
+    while i <= 65 && sync_load(base + i) != 0 { i = i + 1 }
+    if i > 65 { sync_fail() }
+    sync_store(base + i, 1)
+    unlock_cell(base)
+    guard_mutex_release(slot)
+    while sync_load(base + i) != 2 { yield_now() }
+    lock_cell(base)
+    sync_store(base + i, 0)
+    unlock_cell(base)
+    mutex_guard(slot)
+}
+func int rwlock_read_guard(slot: int) {
+    rw_read_enter(rw_base(slot))
+    owners = reader_base(slot)
+    token = 0 - sync_tid()
+    for i in 0..65 {
+        if sync_cas(owners + i, 0, token) { return slot }
+    }
+    sync_fail()
+    return 0
+}
+func int guard_read_get(slot: int) {
+    owners = reader_base(slot)
+    token = 0 - sync_tid()
+    for i in 0..65 {
+        if sync_load(owners + i) == token { return sync_load(rw_base(slot) + 1) }
+    }
+    sync_fail()
+    return 0
+}
+func guard_read_release(slot: int) {
+    owners = reader_base(slot)
+    token = 0 - sync_tid()
+    for i in 0..65 {
+        if sync_cas(owners + i, token, 0) {
+            rw_read_leave(rw_base(slot))
+            return
+        }
+    }
+    sync_fail()
+}
+func int guard_write_token() { return 0 - sync_tid() - 4294967296 }
+func int rwlock_write_guard(slot: int) {
+    while !sync_cas(rw_base(slot), 0, guard_write_token()) { yield_now() }
+    return slot
+}
+func int guard_write_get(slot: int) {
+    base = rw_base(slot)
+    if sync_load(base) != guard_write_token() { sync_fail() }
+    return sync_load(base + 1)
+}
+func guard_write_set(slot: int, value: int) {
+    base = rw_base(slot)
+    if sync_load(base) != guard_write_token() { sync_fail() }
+    sync_store(base + 1, value)
+}
+func guard_write_release(slot: int) {
+    if !sync_cas(rw_base(slot), guard_write_token(), 0) { sync_fail() }
+}
+
+// Typed Arc slots are inaccessible from the explicit scalar Arc/Weak bank.
+// Each allocation has a generation, a strong count, and an immutable tagged
+// scalar. The compiler owns all retain/release calls.
+func int typed_arc_base(slot: int) {
+    if slot < 0 || slot >= 64 { sync_fail() }
+    return 2960 + slot * 5
+}
+func int typed_arc_checked(handle: int) {
+    if handle < 64 { sync_fail() }
+    base = typed_arc_base(handle % 64)
+    lock_cell(base)
+    if sync_load(base + 1) != handle / 64 || sync_load(base + 2) <= 0 { sync_fail() }
+    return base
+}
+func int typed_arc_new(value: int, kind: int) {
+    for slot in 0..64 {
+        base = typed_arc_base(slot)
+        lock_cell(base)
+        if sync_load(base + 2) == 0 {
+            generation = sync_load(base + 1) + 1
+            handle = generation * 64 + slot
+            sync_store(base + 1, generation)
+            sync_store(base + 2, 1)
+            sync_store(base + 3, kind)
+            sync_store(base + 4, value)
+            unlock_cell(base)
+            return handle
+        }
+        unlock_cell(base)
+    }
+    sync_fail()
+    return 0
+}
+func int typed_arc_new_int(value: int) { return typed_arc_new(value, 1) }
+func int typed_arc_new_bool(value: bool) {
+    if value { return typed_arc_new(1, 2) }
+    return typed_arc_new(0, 2)
+}
+func int typed_arc_clone(handle: int) {
+    base = typed_arc_checked(handle)
+    sync_store(base + 2, sync_load(base + 2) + 1)
+    unlock_cell(base)
+    return handle
+}
+func typed_arc_drop(handle: int) {
+    base = typed_arc_checked(handle)
+    sync_store(base + 2, sync_load(base + 2) - 1)
+    unlock_cell(base)
+}
+func int typed_arc_get_int(handle: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 1 { sync_fail() }
+    value = sync_load(base + 4)
+    unlock_cell(base)
+    return value
+}
+func bool typed_arc_get_bool(handle: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 2 { sync_fail() }
+    value = sync_load(base + 4)
+    unlock_cell(base)
+    return value != 0
+}
+
+// Immutable UTF-8 values already have process lifetime in the native arena.
+// Store/read them through typed sealed cells, never an exposed pointer cast.
+func int typed_arc_new_str(value: string) {
+    handle = typed_arc_new(0, 3)
+    base = typed_arc_checked(handle)
+    sync_text_store(base + 4, value)
+    unlock_cell(base)
+    return handle
+}
+func string typed_arc_get_str(handle: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 3 { sync_fail() }
+    value = sync_text_load(base + 4)
+    unlock_cell(base)
+    return value
 }

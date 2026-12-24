@@ -206,8 +206,8 @@ fn slot_limit_self_join_and_worker_stack_are_checked() {
     for (source, name, diagnostic) in [
         (
             r#"import { spawn, barrier_wait } from sync
-func int worker() { barrier_wait(0,9); return 0 }
-func main() { for i in 0..9 { spawn(worker) } }"#,
+func int worker() { barrier_wait(0,65); return 0 }
+func main() { for i in 0..65 { spawn(worker) } }"#,
             "limit.exe",
             "native sync",
         ),
@@ -283,4 +283,202 @@ func main() {
     weak_drop(w2)
 }
 "#,"try.exe"),"false\ntrue\nfalse\ntrue\n91\ntrue\nfalse\n31\nfalse\n0\nfalse\n120\n2\n0\n");
+}
+
+#[test]
+fn many_dynamic_workers_and_stacks_reuse() {
+    let p = Project::new();
+    ok(
+        p.run(
+            r#"
+import { spawn_with, join, barrier_wait } from sync
+func int worker(v:int) {
+    barrier_wait(0,17)
+    return v*2
+}
+func main() {
+    mut total=0
+    for round in 0..3 {
+        mut handles: Vec<int> = Vec::new()
+        for i in 0..16 { handles.push(spawn_with(i, worker)) }
+        barrier_wait(0,17)
+        for i in 0..handles.len() { total=total+join(handles[i]) }
+    }
+    println(total)
+}
+"#,
+            "dynamic-workers.exe",
+        ),
+        "720\n",
+    );
+}
+
+#[test]
+fn scoped_guards_release_on_all_normal_exits_and_result_propagation() {
+    let p = Project::new();
+    ok(p.run(r#"
+import { mutex_guard, mutex_try_lock, mutex_unlock, mutex_get, rwlock_read_guard, rwlock_write_guard, spawn_with, join, barrier_wait } from sync
+func int guarded(n:int) {
+    held = mutex_guard(0)
+    held.set(held.get()+n)
+    barrier_wait(0,2)
+    if n>0 { return held.get() }
+    return 0
+}
+func Result<int,int> leaf(n:int) {
+    if n<0 { return Err(n) }
+    return Ok(n)
+}
+func Result<int,int> error_path(n:int) {
+    held = mutex_guard(1)
+    held.set(17)
+    value=leaf(n)?
+    return Ok(value)
+}
+func main() {
+    a=spawn_with(4,guarded)
+    barrier_wait(0,2)
+    held = mutex_guard(0)
+    println(held.get())
+    drop(held)
+    println(join(a))
+    if mutex_try_lock(0) { mutex_unlock(0); println(true) }
+    match error_path(-3) {
+        Ok(value) => { println(value) },
+        Err(code) => { println(code) },
+    }
+    {
+        held2 = mutex_guard(1)
+        println(held2.get())
+    }
+    for n in 0..4 {
+        item = mutex_guard(1)
+        item.set(item.get()+1)
+        if n==1 { continue }
+        if n==2 { break }
+    }
+    {
+        item2 = mutex_guard(1)
+        println(item2.get())
+    }
+    {
+        writer=rwlock_write_guard(0)
+        writer.set(29)
+    }
+    {
+        reader=rwlock_read_guard(0)
+        println(reader.get())
+    }
+}
+"#,"guard.exe"),"4\n4\ntrue\n-3\n17\n20\n29\n");
+}
+
+#[test]
+fn typed_arc_owns_immutable_scalars_and_clones_into_workers() {
+    let p = Project::new();
+    ok(
+        p.run(
+            r#"
+import { Arc, spawn_arc, join, barrier_wait } from sync
+func int number(a:Arc<int>) {
+    barrier_wait(0,2)
+    return a.get()+1
+}
+func int flag(a:Arc<bool>) {
+    if a.get() { return 9 }
+    return 0
+}
+func int words(a:Arc<string>) {
+    barrier_wait(1,2)
+    if a.get()=="hello worker" { return 99 }
+    return 0
+}
+func main() {
+    a: Arc<int> = Arc::new(40)
+    b = a.clone()
+    worker=spawn_arc(a,number)
+    drop(a)
+    println(b.get())
+    drop(b)
+    barrier_wait(0,2)
+    println(join(worker))
+    c: Arc<bool> = Arc::new(true)
+    other=spawn_arc(c,flag)
+    drop(c)
+    println(join(other))
+    text: Arc<string> = Arc::new("hello " + "worker")
+    task=spawn_arc(text,words)
+    drop(text)
+    barrier_wait(1,2)
+    println(join(task))
+    for n in 0..50 {
+        x: Arc<int> = Arc::new(n)
+        y = x.clone()
+        if y.get()!=n { println("bad") }
+    }
+    println("ok")
+}
+"#,
+            "typed-arc.exe",
+        ),
+        "40\n41\n9\n99\nok\n",
+    );
+}
+
+#[test]
+fn checked_native_owners_cannot_be_forged_copied_or_escape() {
+    let p = Project::new();
+    let cases=[
+      ("import { mutex_guard } from sync\nfunc main(){ a=mutex_guard(0); b=a; println(1) }","cannot move","copy.exe"),
+      ("import { mutex_guard } from sync\nfunc main(){ a=mutex_guard(0); drop(a); println(a.get()) }","dropped","after-drop.exe"),
+      ("import { mutex_guard } from sync\nfunc main(){ mutex_guard(0) }","local binding","lost.exe"),
+      ("import { mutex_guard } from sync\nfunc int bad(){ a=mutex_guard(0); return a }","cannot move","escape.exe"),
+      ("import { Arc } from sync\nfunc main(){ a: Arc<bool> = Arc::new(7) }","Bool","wrong-type.exe"),
+      ("import { Arc, spawn_arc } from sync\nfunc int bool_worker(a:Arc<bool>){ return 1 }\nfunc main(){ a: Arc<int> = Arc::new(7); spawn_arc(a,bool_worker) }","types must match","wrong-worker.exe"),
+      ("import { Arc } from sync\nfunc main(){ a=Arc::new(7) }","explicit Arc","unknown-type.exe"),
+    ];
+    for (source, needle, image) in cases {
+        let out = p.build(source, image);
+        assert!(!out.status.success(), "{source}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(needle),
+            "{image}: {:?}",
+            out
+        );
+    }
+}
+
+#[test]
+fn scoped_condition_wait_reacquires_and_manual_unlock_cannot_bypass_guard() {
+    let p = Project::new();
+    ok(
+        p.run(
+            r#"
+import { mutex_guard, spawn, join, barrier_wait, condvar_notify_one } from sync
+func int worker() {
+    held = mutex_guard(2)
+    barrier_wait(0,2)
+    while held.get()==0 { held.wait(0) }
+    return held.get()
+}
+func main() {
+    thread=spawn(worker)
+    barrier_wait(0,2)
+    {
+        held = mutex_guard(2)
+        held.set(33)
+        println(condvar_notify_one(0))
+    }
+    println(join(thread))
+    again=mutex_guard(2)
+    println(again.get())
+}
+"#,
+            "scoped-condvar.exe",
+        ),
+        "true\n33\n33\n",
+    );
+    let out=p.run("import { mutex_guard, mutex_unlock } from sync\nfunc main(){ held=mutex_guard(0); mutex_unlock(0) }","guard-manual-unlock.exe");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("native sync"));
 }

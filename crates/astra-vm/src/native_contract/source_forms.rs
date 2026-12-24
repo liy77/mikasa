@@ -2880,6 +2880,9 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
     if selected.is_empty() {
         return Ok(false);
     }
+    if selected.contains("spawn_arc") && !selected.contains("Arc") {
+        return Err("spawn_arc requires the Arc import from sync".into());
+    }
     for item in &program.items {
         if let Item::Function { name, .. } = item {
             if selected.contains(name) {
@@ -2898,16 +2901,24 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
             turbofish,
         } = &mut expr.kind
         {
+            if let E::Path { segments } = &callee.kind {
+                if selected.contains("Arc") && segments.as_slice() == ["Arc", "new"] {
+                    if args.len() != 1 || turbofish.is_some() {
+                        return Err("native Arc::new requires one value and an explicit Arc<int>, Arc<bool>, or Arc<str> binding".into());
+                    }
+                    callee.kind = E::Ident("<native typed Arc new>".into());
+                }
+            }
             if let E::Ident(name) = &callee.kind {
                 if selected.contains(name) {
                     if turbofish.is_some() {
                         return Err("native sync does not accept generic call arguments".into());
                     }
                     let private = match name.as_str() {
-                        "spawn" | "spawn_with" | "once_call" => {
+                        "spawn" | "spawn_with" | "spawn_arc" | "once_call" => {
                             let expected = match name.as_str() {
                                 "spawn" => 1,
-                                "spawn_with" => 2,
+                                "spawn_with" | "spawn_arc" => 2,
                                 _ => 3,
                             };
                             if args.len() != expected {
@@ -2920,6 +2931,7 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
                             match name.as_str() {
                                 "spawn" => format!("{}{worker}>", sync::SPAWN_NOARG_PREFIX),
                                 "spawn_with" => format!("{}{worker}>", sync::SPAWN_PREFIX),
+                                "spawn_arc" => format!("<native sync spawn arc:{worker}>"),
                                 _ => {
                                     initializers.insert(worker.clone());
                                     format!("<native sync once init:{worker}>")
@@ -2986,12 +2998,50 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
                 "sync_load",
                 "sync_store",
                 "sync_cas",
+                "sync_text_load",
+                "sync_text_store",
                 "yield_now",
             ]
             .into_iter()
             .map(str::to_owned),
         );
         let mut reachable = selected.clone();
+        for (constructor, dependencies) in [
+            (
+                "mutex_guard",
+                &[
+                    "guard_mutex_get",
+                    "guard_mutex_set",
+                    "guard_mutex_release",
+                    "guard_mutex_wait",
+                ][..],
+            ),
+            (
+                "rwlock_read_guard",
+                &["guard_read_get", "guard_read_release"][..],
+            ),
+            (
+                "rwlock_write_guard",
+                &["guard_write_get", "guard_write_set", "guard_write_release"][..],
+            ),
+            (
+                "Arc",
+                &[
+                    "typed_arc_new_int",
+                    "typed_arc_new_bool",
+                    "typed_arc_new_str",
+                    "typed_arc_get_int",
+                    "typed_arc_get_bool",
+                    "typed_arc_get_str",
+                    "typed_arc_clone",
+                    "typed_arc_drop",
+                ][..],
+            ),
+        ] {
+            if selected.contains(constructor) {
+                reachable.extend(dependencies.iter().map(|name| (*name).to_owned()));
+            }
+        }
         if !initializers.is_empty() {
             reachable.extend(
                 ["once_begin", "once_finish", "once_get"]
