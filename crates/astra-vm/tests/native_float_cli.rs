@@ -200,6 +200,7 @@ func angles(x:f64) { println(x.sin(),x.cos(),x.atan()) }
 func logs(x:f64) { println(x.log2(),x.ln(),x.log10()) }
 func powers(x:f64) { println(x.exp2(),x.exp()) }
 func angles32(x:f32) { println(x.sin(),x.cos(),x.atan()) }
+func math32(x:f32) { println(x.log2(),x.ln(),x.log10(),x.exp2(),x.exp()) }
 func main() {
     angles(0.0)
     angles(-0.0)
@@ -222,6 +223,7 @@ func main() {
     powers(20.0)
     angles32(0.7)
     angles32(-3.2)
+    math32(1.5)
     nan = 0.0 / 0.0
     inf = 1.0 / 0.0
     println(nan.sin().is_nan(), inf.cos().is_nan())
@@ -232,6 +234,7 @@ func main() {
     println((-0.0).sin(), (-0.0).atan(), (-0.0).cos())
     z:f32 = 0.0
     println(z.exp(), z.log2())
+    println((90.0 as f32).exp().is_infinite(), ((-200.0) as f32).exp2())
 }
 "#;
 
@@ -267,12 +270,31 @@ fn native_transcendentals_match_reference_and_special_cases() {
     for x in [-20.0f64, -1.5, 0.0, 1.5, 20.0] {
         check(&[x.exp2(), x.exp()], 0.0, 3e-15);
     }
-    for x in [0.7f32, -3.2] {
-        check(
-            &[x.sin() as f64, x.cos() as f64, x.atan() as f64],
-            1e-7,
-            1e-7,
-        );
+    for expected in [
+        vec![0.7f32.sin(), 0.7f32.cos(), 0.7f32.atan()],
+        vec![(-3.2f32).sin(), (-3.2f32).cos(), (-3.2f32).atan()],
+        vec![
+            1.5f32.log2(),
+            1.5f32.ln(),
+            1.5f32.log10(),
+            1.5f32.exp2(),
+            1.5f32.exp(),
+        ],
+    ] {
+        let row = rows.next().unwrap();
+        let actual = row
+            .split_whitespace()
+            .map(|n| n.parse::<f64>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(actual.len(), expected.len());
+        for (got, want) in actual.into_iter().zip(expected) {
+            assert_eq!(
+                got,
+                (got as f32) as f64,
+                "transcendental did not round to binary32"
+            );
+            assert!((got - want as f64).abs() <= 2e-7f64.max((want as f64).abs() * 2e-7));
+        }
     }
     assert_eq!(rows.next(), Some("true true"));
     assert_eq!(rows.next(), Some("true -inf inf"));
@@ -288,6 +310,7 @@ fn native_transcendentals_match_reference_and_special_cases() {
     assert!((row[1] + std::f64::consts::FRAC_PI_2).abs() <= 1e-15);
     assert_eq!(rows.next(), Some("-0 -0 1"));
     assert_eq!(rows.next(), Some("1 -inf"));
+    assert_eq!(rows.next(), Some("true 0"));
     assert_eq!(rows.next(), None);
 }
 
