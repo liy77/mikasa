@@ -16,15 +16,24 @@ fn u64_at(buf: &mut [u8], off: usize, n: u64) {
 }
 
 /// Static PIE: RX load, optional zeroed RW runtime state, NX stack, no linker.
-pub(super) fn elf(
-    mut code: Code,
-    stream: Option<(Label, u32)>,
-    vector_budget: Option<Label>,
-    strings: Option<(Label, u32)>,
-    files: Option<(Label, u32)>,
-    atomic: Option<(Label, u32)>,
-    threads: Option<(Label, u32)>,
-) -> Result<Vec<u8>, String> {
+pub(super) struct ImageState {
+    pub stream: Option<(Label, u32)>,
+    pub vector_budget: Option<Label>,
+    pub strings: Option<(Label, u32)>,
+    pub files: Option<(Label, u32)>,
+    pub atomic: Option<(Label, u32)>,
+    pub threads: Option<(Label, u32)>,
+}
+
+pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> {
+    let ImageState {
+        stream,
+        vector_budget,
+        strings,
+        files,
+        atomic,
+        threads,
+    } = state;
     let has_data = stream.is_some()
         || vector_budget.is_some()
         || strings.is_some()
@@ -110,14 +119,17 @@ const FILE_ALIGN: usize = 512;
 pub(super) fn pe(
     mut code: Code,
     imports: [Label; WIN_IMPORT_COUNT],
-    vector_budget: Option<Label>,
-    stream: Option<(Label, u32)>,
     stream_reads: bool,
-    strings: Option<(Label, u32)>,
-    files: Option<(Label, u32)>,
-    atomic: Option<(Label, u32)>,
-    threads: Option<(Label, u32)>,
+    state: ImageState,
 ) -> Result<Vec<u8>, String> {
+    let ImageState {
+        stream,
+        vector_budget,
+        strings,
+        files,
+        atomic,
+        threads,
+    } = state;
     let fs = files.is_some();
     if code.len() > i32::MAX as usize - 2 * PAGE {
         return Err("native image exceeds 2 GiB".into());

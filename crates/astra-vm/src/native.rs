@@ -224,27 +224,19 @@ impl<'ast> Compiler<'ast> {
                 crate::rust_only_concurrency::NativeAtomicOp::BANK_SIZE,
             )
         });
+        let state = image::ImageState {
+            stream,
+            vector_budget: self.rt.vector_data(),
+            strings: self.rt.string_data(),
+            files: self.rt.fs_data(),
+            atomic,
+            threads,
+        };
         match target {
-            Target::LinuxX64 => image::elf(
-                self.code,
-                stream,
-                self.rt.vector_data(),
-                self.rt.string_data(),
-                self.rt.fs_data(),
-                atomic,
-                threads,
-            ),
-            Target::WindowsX64 => image::pe(
-                self.code,
-                self.rt.imports,
-                self.rt.vector_data(),
-                stream,
-                self.rt.stream_reads(),
-                self.rt.string_data(),
-                self.rt.fs_data(),
-                atomic,
-                threads,
-            ),
+            Target::LinuxX64 => image::elf(self.code, state),
+            Target::WindowsX64 => {
+                image::pe(self.code, self.rt.imports, self.rt.stream_reads(), state)
+            }
         }
     }
 
