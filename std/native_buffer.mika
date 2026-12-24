@@ -15,7 +15,8 @@ func void buffer_write_i64(offset: int, value: int) {
     native_buffer_fill(offset + 8,0,0)
     mut n = value
     for i in 0..8 {
-        low = n & 255
+        mut low = n % 256
+        if low < 0 { low += 256 }
         native_byte_set(offset + i,low)
         n = (n - low) / 256
     }

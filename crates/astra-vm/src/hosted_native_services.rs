@@ -255,15 +255,22 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         .stdout
         .take()
         .ok_or("native service stdout pipe missing")?;
+    let deadline = Instant::now() + Duration::from_secs(timeout + if wsl { 2 } else { 0 });
     let (send_result, result) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let mut state = ServiceState::default();
-        let value = broker(output, input, io::stdout(), |op, args, bank| {
+        let value = broker(output, input, io::stdout(), |op, mut args, bank| {
+            if op == 215 && (1..=60_000).contains(&args[2]) {
+                // Bound direct subprocess waits by the outer guest deadline.
+                let remaining = deadline.saturating_duration_since(Instant::now())
+                    .saturating_sub(Duration::from_millis(300)).as_millis();
+                if remaining == 0 { return Ok(-8); }
+                args[2] = args[2].min(remaining.min(60_000) as i64);
+            }
             state.invoke(op, args, bank)
         });
         let _ = send_result.send(value);
     });
-    let deadline = Instant::now() + Duration::from_secs(timeout + if wsl { 2 } else { 0 });
     let mut broker_done = false;
     let mut status = None;
     loop {
@@ -290,6 +297,8 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                 .ok_or_else(|| format!("native service child terminated: {status}"));
         }
         if Instant::now() >= deadline {
+            drop(guest);
+            let _ = result.recv_timeout(Duration::from_millis(400));
             return Err("native service child timed out".into());
         }
         thread::sleep(Duration::from_millis(5));
