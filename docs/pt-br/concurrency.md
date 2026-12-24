@@ -155,12 +155,17 @@ Guardas Mutex e RwLock de escrita oferecem get() e set(int); o de leitura
 apenas get(). wait(cond_slot) no guard Mutex libera e readquire o lock;
 reavalie a condicao em loop. O unlock manual nao libera uma guarda RAII.
 
-Arc<int>, Arc<bool> e Arc<string> possuem valores imutaveis em um banco
+Arc<int>, Arc<bool>, Arc<string>, Arc<Vec<int>> e Arc<Vec<bool>> possuem
+valores imutaveis em um banco
 separado, com contagem de referencias e 64 slots de alocacao. Declare o tipo
 explicitamente e inicialize via Arc::new(value). clone() deve inicializar
 uma nova variavel local; cada dono libera sua referencia automaticamente.
 get() le o valor. Textos permanecem na arena imutavel ate o fim do processo,
-mas o slot do Arc e reutilizado apos a ultima referencia forte.
+mas o slot do Arc e reutilizado apos a ultima referencia forte. Vetores
+consomem o dono original verificado (inutilizavel ate reinicializacao),
+expoem somente len(), get(index) e indexacao, e liberam a alocacao nativa
+real apos a ultima referencia forte. Nenhum vetor mutavel ou emprestado
+pode escapar do registro Arc.
 
 spawn_arc(owner, worker) conserva o dono do pai e transfere uma referencia
 adicional para uma funcao nomeada com um parametro Arc<T> do mesmo tipo e

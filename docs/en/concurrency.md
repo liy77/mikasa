@@ -199,13 +199,18 @@ support get(). Mutex guard wait(cond_slot) releases and reacquires the same
 mutex with a registered notification; always recheck the predicate in a loop.
 These guards cannot be released via the manual slot-based unlock API.
 
-Arc<int>, Arc<bool> and Arc<string> own immutable payloads in a separate
+Arc<int>, Arc<bool>, Arc<string>, Arc<Vec<int>> and Arc<Vec<bool>> own
+immutable payloads in a separate
 reference-counted registry of 64 allocation slots. Initialize with
 an explicit Arc<T> local type and Arc::new(value). Calling clone() directly
 into a fresh local adds a strong reference; both owners independently release
 at scope exit. get() reads the payload. String data has process lifetime in
 the existing checked immutable arena; the Arc registry slot itself is
-reclaimed after the last strong owner. Other payload types are rejected.
+reclaimed after the last strong owner. Vector payloads consume the original
+checked vector (which cannot be used again until reinitialized), expose only
+len(), get(index), and indexing, and release the actual native allocation at
+the last strong owner. No mutable or borrowed vector handle can escape the
+Arc registry. Other payload types are rejected.
 
 A named worker with exactly one matching Arc<T> parameter and int return
 may receive an additional strong reference via spawn_arc(owner, worker).

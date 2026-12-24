@@ -63,6 +63,12 @@ pub(crate) const STORE: &str = "<native sync cell store>";
 pub(crate) const CAS: &str = "<native sync cell cas>";
 pub(crate) const TEXT_LOAD: &str = "<native sync cell text load>";
 pub(crate) const TEXT_STORE: &str = "<native sync cell text store>";
+pub(crate) const VEC_INT_STORE: &str = "<native sync cell vec int store>";
+pub(crate) const VEC_BOOL_STORE: &str = "<native sync cell vec bool store>";
+pub(crate) const VEC_LEN: &str = "<native sync cell vec len>";
+pub(crate) const VEC_INT_GET: &str = "<native sync cell vec int get>";
+pub(crate) const VEC_BOOL_GET: &str = "<native sync cell vec bool get>";
+pub(crate) const VEC_DROP: &str = "<native sync cell vec drop>";
 
 pub(crate) fn library_name(name: &str) -> String {
     format!("<native sync fn {name}>")
@@ -76,6 +82,12 @@ pub(crate) fn raw_name(name: &str) -> Option<&'static str> {
         "sync_cas" => CAS,
         "sync_text_load" => TEXT_LOAD,
         "sync_text_store" => TEXT_STORE,
+        "sync_vec_int_store" => VEC_INT_STORE,
+        "sync_vec_bool_store" => VEC_BOOL_STORE,
+        "sync_vec_len" => VEC_LEN,
+        "sync_vec_int_get" => VEC_INT_GET,
+        "sync_vec_bool_get" => VEC_BOOL_GET,
+        "sync_vec_drop" => VEC_DROP,
         "yield_now" => YIELD,
         "join" => JOIN,
         _ => return None,
@@ -87,7 +99,7 @@ pub(crate) fn signature(
     &'static [crate::native_ir::Scalar],
     crate::native_ir::Scalar,
 )> {
-    use crate::native_ir::Scalar::{Bool, Int, Str, Unit};
+    use crate::native_ir::Scalar::{Bool, Int, Str, Unit, VecBool, VecInt};
     Some(match name {
         JOIN | LOAD => (&[Int], Int),
         YIELD | FAIL => (&[], Unit),
@@ -96,6 +108,12 @@ pub(crate) fn signature(
         CAS => (&[Int, Int, Int], Bool),
         TEXT_LOAD => (&[Int], Str),
         TEXT_STORE => (&[Int, Str], Unit),
+        VEC_INT_STORE => (&[Int, VecInt], Unit),
+        VEC_BOOL_STORE => (&[Int, VecBool], Unit),
+        VEC_LEN => (&[Int], Int),
+        VEC_INT_GET => (&[Int, Int], Int),
+        VEC_BOOL_GET => (&[Int, Int], Bool),
+        VEC_DROP => (&[Int], Unit),
         _ if spawn_worker(name).is_some() => (&[Int], Int),
         _ if spawn_noarg(name).is_some() => (&[], Int),
         _ => return None,

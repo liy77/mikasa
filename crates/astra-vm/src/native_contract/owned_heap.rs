@@ -1567,6 +1567,25 @@ impl<'a> Lower<'a> {
                     if reserved(name) {
                         return Err(error(at, "reserved compiler vector operation"));
                     }
+                    // The sealed Arc registry store consumes the sole vector owner.
+                    // Unlike a borrow, transfer clears the source slot and leaves
+                    // no lexical destructor holding the allocation.
+                    if matches!(
+                        name.as_str(),
+                        crate::native_sync::VEC_INT_STORE | crate::native_sync::VEC_BOOL_STORE
+                    ) {
+                        let kind = if name == crate::native_sync::VEC_INT_STORE {
+                            Kind::Int
+                        } else {
+                            Kind::Bool
+                        };
+                        let [slot, value] = args.as_mut_slice() else {
+                            return Err(error(at, "invalid private native Arc vector store arity"));
+                        };
+                        self.expr(slot)?;
+                        *value = self.initialize(kind, std::mem::replace(value, unit(at)))?;
+                        return Ok(());
+                    }
                     if matches!(
                         name.as_str(),
                         super::NATIVE_TEXT_FROM_BYTES | super::NATIVE_CSV_FROM_BYTES

@@ -481,7 +481,8 @@ func guard_write_release(slot: int) {
 
 // Typed Arc slots are inaccessible from the explicit scalar Arc/Weak bank.
 // Each allocation has a generation, a strong count, and an immutable tagged
-// scalar. The compiler owns all retain/release calls.
+// payload word. The compiler owns all retain/release calls; a vector
+// payload word uniquely owns its allocation and is never exposed to source.
 func int typed_arc_base(slot: int) {
     if slot < 0 || slot >= 64 { sync_fail() }
     return 2960 + slot * 5
@@ -525,7 +526,13 @@ func int typed_arc_clone(handle: int) {
 }
 func typed_arc_drop(handle: int) {
     base = typed_arc_checked(handle)
-    sync_store(base + 2, sync_load(base + 2) - 1)
+    remaining = sync_load(base + 2) - 1
+    if remaining == 0 {
+        kind = sync_load(base + 3)
+        if kind == 4 || kind == 5 { sync_vec_drop(base + 4) }
+        sync_store(base + 4, 0)
+    }
+    sync_store(base + 2, remaining)
     unlock_cell(base)
 }
 func int typed_arc_get_int(handle: int) {
@@ -556,6 +563,51 @@ func string typed_arc_get_str(handle: int) {
     base = typed_arc_checked(handle)
     if sync_load(base + 3) != 3 { sync_fail() }
     value = sync_text_load(base + 4)
+    unlock_cell(base)
+    return value
+}
+
+// A vector is moved into its private Arc slot, never exposed as an ordinary
+// vector handle. Only scalar reads are admitted while the slot lock is held.
+func int typed_arc_new_vec_int(value: Vec<int>) {
+    handle = typed_arc_new(0, 4)
+    base = typed_arc_checked(handle)
+    sync_vec_int_store(base + 4, value)
+    unlock_cell(base)
+    return handle
+}
+func int typed_arc_new_vec_bool(value: Vec<bool>) {
+    handle = typed_arc_new(0, 5)
+    base = typed_arc_checked(handle)
+    sync_vec_bool_store(base + 4, value)
+    unlock_cell(base)
+    return handle
+}
+func int typed_arc_vec_int_len(handle: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 4 { sync_fail() }
+    length = sync_vec_len(base + 4)
+    unlock_cell(base)
+    return length
+}
+func int typed_arc_vec_bool_len(handle: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 5 { sync_fail() }
+    length = sync_vec_len(base + 4)
+    unlock_cell(base)
+    return length
+}
+func int typed_arc_vec_int_get(handle: int, index: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 4 { sync_fail() }
+    value = sync_vec_int_get(base + 4, index)
+    unlock_cell(base)
+    return value
+}
+func bool typed_arc_vec_bool_get(handle: int, index: int) {
+    base = typed_arc_checked(handle)
+    if sync_load(base + 3) != 5 { sync_fail() }
+    value = sync_vec_bool_get(base + 4, index)
     unlock_cell(base)
     return value
 }

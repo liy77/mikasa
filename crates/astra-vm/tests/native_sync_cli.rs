@@ -482,3 +482,93 @@ func main() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("native sync"));
 }
+
+#[test]
+fn owned_arc_vectors_move_into_registry_and_free_on_last_release() {
+    let p = Project::new();
+    ok(
+        p.run(
+            r#"
+import { Arc, spawn_arc, join, barrier_wait } from sync
+func int worker(a: Arc<Vec<int>>) {
+    barrier_wait(0,2)
+    return a[0] + a.get(1) + a.len()
+}
+func int flags(a: Arc<Vec<bool>>) {
+    if a.get(0) && !a[1] { return a.len() }
+    return -1
+}
+func main() {
+    mut ints: Vec<int> = Vec::new()
+    ints.push(30)
+    ints.push(10)
+    a: Arc<Vec<int>> = Arc::new(ints)
+    b = a.clone()
+    handle = spawn_arc(a, worker)
+    drop(a)
+    println(b[0])
+    drop(b)
+    barrier_wait(0,2)
+    println(join(handle))
+    ints = [77]
+    println(ints[0])
+    mut values: Vec<bool> = Vec::new()
+    values.push(true)
+    values.push(false)
+    booleans: Arc<Vec<bool>> = Arc::new(values)
+    h = spawn_arc(booleans, flags)
+    drop(booleans)
+    println(join(h))
+    empty: Arc<Vec<int>> = Arc::new(Vec::new())
+    println(empty.len())
+    // 17,000 * 4 KiB exceeds the native total heap budget of 64 MiB.
+    // Each vector must be freed on the last Arc release to finish.
+    for i in 0..17000 {
+        mut data: Vec<int> = Vec::new()
+        data.push(i)
+        item: Arc<Vec<int>> = Arc::new(data)
+        copy = item.clone()
+        drop(item)
+        if copy.get(0) != i { println("bad") }
+    }
+    println("reclaimed")
+}
+"#,
+            "arc-vector.exe",
+        ),
+        "30\n42\n77\n2\n0\nreclaimed\n",
+    );
+}
+
+#[test]
+fn owned_arc_vectors_reject_move_reuse_mutation_and_raw_escape() {
+    let p = Project::new();
+    for (body, diagnostic) in [
+        ("println(v.len())", "moved"),
+        ("a.push(2)", "unknown native resource method"),
+        ("a[0]=2", "read-only"),
+        ("x=a.get()", "arity"),
+        ("x=a", "cannot move"),
+        ("drop(a); println(a[0])", "dropped"),
+        ("r=&a[0]; println(*r)", "cannot borrow"),
+    ] {
+        let program = format!("import {{ Arc }} from sync\nfunc main() {{ mut v: Vec<int> = Vec::new(); v.push(1); a: Arc<Vec<int>> = Arc::new(v); {body} }}");
+        let out = p.build(&program, "bad-arc-vec.exe");
+        assert!(!out.status.success(), "{body}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(diagnostic),
+            "{body}: {:?}",
+            out
+        );
+    }
+    for body in [
+        "mut v: Vec<int> = [1]; loan = &v; a: Arc<Vec<int>> = Arc::new(v); println(loan.len())",
+        "v: Vec<bool> = [true]; a: Arc<Vec<int>> = Arc::new(v)",
+    ] {
+        let source = format!("import {{ Arc }} from sync\nfunc main() {{ {body} }}");
+        assert!(!p.build(&source, "bad-move.exe").status.success(), "{body}");
+    }
+    let out = p.run("import { Arc } from sync\nfunc main(){ v: Vec<int> = Vec::new(); a: Arc<Vec<int>> = Arc::new(v); println(a[0]) }", "bad-bound.exe");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("vector index out of bounds"));
+}

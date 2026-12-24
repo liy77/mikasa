@@ -290,7 +290,17 @@ impl<'ast> Compiler<'ast> {
         }
         if matches!(
             name,
-            sync::LOAD | sync::STORE | sync::CAS | sync::TEXT_LOAD | sync::TEXT_STORE
+            sync::LOAD
+                | sync::STORE
+                | sync::CAS
+                | sync::TEXT_LOAD
+                | sync::TEXT_STORE
+                | sync::VEC_INT_STORE
+                | sync::VEC_BOOL_STORE
+                | sync::VEC_LEN
+                | sync::VEC_INT_GET
+                | sync::VEC_BOOL_GET
+                | sync::VEC_DROP
         ) {
             return self.sync_cell(name, args);
         }
@@ -339,10 +349,34 @@ impl<'ast> Compiler<'ast> {
         self.code.emit(&[0x48, 0x8d, 0x14, 0xc2]); // lea rdx,[rdx+rax*8]
         match name {
             sync::LOAD | sync::TEXT_LOAD => self.code.emit(&[0x0f, 0xae, 0xf0, 0x48, 0x8b, 0x02]),
-            sync::STORE | sync::TEXT_STORE => {
+            sync::STORE | sync::TEXT_STORE | sync::VEC_INT_STORE | sync::VEC_BOOL_STORE => {
                 self.code.load(slots[1]);
                 self.code.emit(&[0x48, 0x87, 0x02]);
                 self.code.constant(0);
+            }
+            sync::VEC_LEN | sync::VEC_INT_GET | sync::VEC_BOOL_GET => {
+                // The checked adapter holds the Arc entry lock. These are
+                // read-only scalar projections of the opaque mapping.
+                if name != sync::VEC_LEN {
+                    self.code.rhs_load(slots[1]);
+                }
+                self.code.emit(&[0x48, 0x8b, 0x02]); // mov rax,[rdx]
+                let op = if name == sync::VEC_LEN {
+                    crate::native_ir::vector::VecOp::Len
+                } else {
+                    crate::native_ir::vector::VecOp::Get
+                };
+                let entry = self.rt.vector_op(&mut self.code, op);
+                self.code.call(entry);
+            }
+            sync::VEC_DROP => {
+                // Detach while locked, then release the sole owned mapping.
+                self.code.constant(0);
+                self.code.emit(&[0x48, 0x87, 0x02]); // xchg [rdx],rax
+                let entry = self
+                    .rt
+                    .vector_op(&mut self.code, crate::native_ir::vector::VecOp::Drop);
+                self.code.call(entry);
             }
             sync::CAS => {
                 self.code.load(slots[1]);

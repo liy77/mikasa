@@ -2905,7 +2905,7 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
             if let E::Path { segments } = &callee.kind {
                 if selected.contains("Arc") && segments.as_slice() == ["Arc", "new"] {
                     if args.len() != 1 || turbofish.is_some() {
-                        return Err("native Arc::new requires one value and an explicit Arc<int>, Arc<bool>, or Arc<str> binding".into());
+                        return Err("native Arc::new requires one value and an explicit Arc<int>, Arc<bool>, Arc<str>, Arc<Vec<int>>, or Arc<Vec<bool>> binding".into());
                     }
                     callee.kind = E::Ident("<native typed Arc new>".into());
                 }
@@ -3001,6 +3001,12 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
                 "sync_cas",
                 "sync_text_load",
                 "sync_text_store",
+                "sync_vec_int_store",
+                "sync_vec_bool_store",
+                "sync_vec_len",
+                "sync_vec_int_get",
+                "sync_vec_bool_get",
+                "sync_vec_drop",
                 "yield_now",
             ]
             .into_iter()
@@ -3034,6 +3040,12 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
                     "typed_arc_get_int",
                     "typed_arc_get_bool",
                     "typed_arc_get_str",
+                    "typed_arc_new_vec_int",
+                    "typed_arc_new_vec_bool",
+                    "typed_arc_vec_int_len",
+                    "typed_arc_vec_bool_len",
+                    "typed_arc_vec_int_get",
+                    "typed_arc_vec_bool_get",
                     "typed_arc_clone",
                     "typed_arc_drop",
                 ][..],

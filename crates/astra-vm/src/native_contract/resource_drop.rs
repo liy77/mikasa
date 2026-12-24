@@ -16,6 +16,8 @@ enum NativeResource {
     ArcInt,
     ArcBool,
     ArcStr,
+    ArcVecInt,
+    ArcVecBool,
 }
 
 impl NativeResource {
@@ -27,6 +29,8 @@ impl NativeResource {
             Self::ArcInt => "Arc<i64>",
             Self::ArcBool => "Arc<bool>",
             Self::ArcStr => "Arc<str>",
+            Self::ArcVecInt => "Arc<Vec<i64>>",
+            Self::ArcVecBool => "Arc<Vec<bool>>",
         }
     }
     fn constructor(self) -> &'static str {
@@ -37,6 +41,8 @@ impl NativeResource {
             Self::ArcInt => "typed_arc_new_int",
             Self::ArcBool => "typed_arc_new_bool",
             Self::ArcStr => "typed_arc_new_str",
+            Self::ArcVecInt => "typed_arc_new_vec_int",
+            Self::ArcVecBool => "typed_arc_new_vec_bool",
         }
     }
     fn release(self) -> &'static str {
@@ -44,11 +50,16 @@ impl NativeResource {
             Self::Mutex => "guard_mutex_release",
             Self::Read => "guard_read_release",
             Self::Write => "guard_write_release",
-            Self::ArcInt | Self::ArcBool | Self::ArcStr => "typed_arc_drop",
+            Self::ArcInt | Self::ArcBool | Self::ArcStr | Self::ArcVecInt | Self::ArcVecBool => {
+                "typed_arc_drop"
+            }
         }
     }
     fn is_arc(self) -> bool {
-        matches!(self, Self::ArcInt | Self::ArcBool | Self::ArcStr)
+        matches!(
+            self,
+            Self::ArcInt | Self::ArcBool | Self::ArcStr | Self::ArcVecInt | Self::ArcVecBool
+        )
     }
     fn ty(ty: &Type) -> Option<Self> {
         let Type::Named(name, args) = ty else {
@@ -64,6 +75,8 @@ impl NativeResource {
             "Arc<i64>" | "Arc<int>" => Some(Self::ArcInt),
             "Arc<bool>" => Some(Self::ArcBool),
             "Arc<str>" | "Arc<String>" | "Arc<string>" => Some(Self::ArcStr),
+            "Arc<Vec<i64>>" | "Arc<Vec<int>>" => Some(Self::ArcVecInt),
+            "Arc<Vec<bool>>" => Some(Self::ArcVecBool),
             _ => None,
         }
     }
@@ -78,18 +91,24 @@ impl NativeResource {
             (Self::ArcInt, "get") => ("typed_arc_get_int", 0),
             (Self::ArcBool, "get") => ("typed_arc_get_bool", 0),
             (Self::ArcStr, "get") => ("typed_arc_get_str", 0),
+            (Self::ArcVecInt, "len") => ("typed_arc_vec_int_len", 0),
+            (Self::ArcVecBool, "len") => ("typed_arc_vec_bool_len", 0),
+            (Self::ArcVecInt, "get") => ("typed_arc_vec_int_get", 1),
+            (Self::ArcVecBool, "get") => ("typed_arc_vec_bool_get", 1),
             _ => return None,
         })
     }
 }
 
-const NATIVE_RESOURCES: [NativeResource; 6] = [
+const NATIVE_RESOURCES: [NativeResource; 8] = [
     NativeResource::Mutex,
     NativeResource::Read,
     NativeResource::Write,
     NativeResource::ArcInt,
     NativeResource::ArcBool,
     NativeResource::ArcStr,
+    NativeResource::ArcVecInt,
+    NativeResource::ArcVecBool,
 ];
 const ARC_NEW: &str = "<native typed Arc new>";
 const ARC_SPAWN: &str = "<native sync spawn arc:";
@@ -250,7 +269,7 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
                         || name == "main"
                         || !matches!(return_type, Some(Type::Int))
                     {
-                        return Err(error(*span, "native Arc worker requires a single Arc<int>, Arc<bool>, or Arc<str> argument and int result"));
+                        return Err(error(*span, "native Arc worker requires a single Arc<int>, Arc<bool>, Arc<str>, Arc<Vec<int>>, or Arc<Vec<bool>> argument and int result"));
                     }
                     if arc_workers.insert(name.clone(), kind).is_some() {
                         return Err(error(*span, "duplicate native Arc worker"));
@@ -573,7 +592,7 @@ impl<'a> Lower<'a> {
                 if kind.is_none() {
                     return Err(error(
                         span,
-                        "Arc::new needs an explicit Arc<int>, Arc<bool>, or Arc<str> binding",
+                        "Arc::new needs an explicit Arc<int>, Arc<bool>, Arc<str>, Arc<Vec<int>>, or Arc<Vec<bool>> binding",
                     ));
                 }
             } else {
@@ -818,7 +837,9 @@ impl<'a> Lower<'a> {
     }
 
     fn target(&mut self, e: &mut Expr) -> Check<()> {
-        if self.member(e) {
+        if self.member(e)
+            || matches!(&e.kind, E::Index { base, .. } if matches!(&base.kind, E::Ident(name) if self.owner(name).is_some()))
+        {
             return Err(error(e.span, "checked resource fields are read-only"));
         }
         self.expr(e)
@@ -961,7 +982,10 @@ impl<'a> Lower<'a> {
                 }
             }
             E::Unary { op, expr } => {
-                if matches!(op, UnOp::Ref | UnOp::RefMut) && self.member(expr) {
+                if matches!(op, UnOp::Ref | UnOp::RefMut)
+                    && (self.member(expr)
+                        || matches!(&expr.kind, E::Index { base, .. } if matches!(&base.kind, E::Ident(name) if self.owner(name).is_some())))
+                {
                     return Err(error(span, "cannot borrow a checked resource field"));
                 }
                 self.expr(expr)?;
@@ -975,6 +999,35 @@ impl<'a> Lower<'a> {
                 self.expr(rhs)?;
             }
             E::Index { base, index } => {
+                if let E::Ident(name) = &base.kind {
+                    if let Some((scope, pos)) = self.owner(name) {
+                        let owner = &self.scopes[scope][pos];
+                        if !owner.live || self.destructor {
+                            return Err(error(
+                                span,
+                                "use of dropped or inaccessible native resource",
+                            ));
+                        }
+                        let method = match owner.spec.native {
+                            Some(NativeResource::ArcVecInt) => "typed_arc_vec_int_get",
+                            Some(NativeResource::ArcVecBool) => "typed_arc_vec_bool_get",
+                            _ => {
+                                return Err(error(
+                                    span,
+                                    "only immutable Arc vectors can be indexed",
+                                ))
+                            }
+                        };
+                        let slot = owner.slots[0].clone();
+                        self.expr(index)?;
+                        *e = invocation(
+                            &sync_name(method),
+                            vec![ident(slot, span), *index.clone()],
+                            span,
+                        );
+                        return Ok(());
+                    }
+                }
                 self.expr(base)?;
                 self.expr(index)?;
             }
