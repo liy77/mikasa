@@ -16,6 +16,20 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 
 ### Added
+- **Astra native standard library**: seven portable modules (`cmp`,
+  `num`, `bits`, `collections`, `iter`, `convert`, `slice`), verified
+  standalone Windows x86-64 PE and Linux x86-64 ELF. Native `dbg` writes
+  to stderr without changing the value; direct AOT supports a single
+  `Default` derive on non-generic int/bool structs.
+- **Native concurrency**: seven hardware SeqCst atomic-bank operations
+  and 44 scalar sync imports, including real OS threads, Mutex, RwLock,
+  Once/OnceLock, Barrier, Condvar, bounded FIFO channels and Arc/Weak.
+  Native text and vector reservations are thread-safe. See the
+  [concurrency guide](docs/en/concurrency.md) and
+  [PT-BR guide](docs/pt-br/concurrency.md). Eight simultaneous workers;
+  generic Rust guards, automatic RAII and arbitrary Send/Sync transfers
+  are not implemented in direct AOT.
+
 - **`mikasa update`** — downloads the newest `nightly*` release of
   `liy77/mikasa` whose asset matches this OS (`apple`/`darwin`,
   `windows`, `linux`) and replaces the running `mikasa` binary.

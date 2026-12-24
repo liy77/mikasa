@@ -17,6 +17,11 @@ References: [Mikasa and Astra commands](./docs/en/cli-reference.md) ·
 [Comandos em PT-BR](./docs/pt-br/cli-reference.md) ·
 [Funções em PT-BR](./docs/pt-br/stdlib-reference.md).
 
+**Native concurrency:** direct x86-64 AOT supports real OS threads and
+44 scalar sync imports, with separate generic Rust-backend support.
+[Guide](./docs/en/concurrency.md) / [PT-BR](./docs/pt-br/concurrency.md) /
+[Native example](./examples/native/sync.mika).
+
 ## Install
 
 Start with [INSTALL.md](./INSTALL.md), or open the website in

@@ -8,6 +8,8 @@ Compatibility is per API and route, not per language name. A Rust-generated exec
 
 | API family | Mikasa · generated Rust | Astra · VM | Astra · direct native (AOT) | Astra · JIT |
 | --- | --- | --- | --- | --- |
+| Native numeric and collection helpers | Seven portable modules | Named portable modules | Windows PE and Linux ELF executed | Not verified for this expansion |
+| Atomic and synchronization | Rust atomic and generic sync types; named bank functions | Rejected | Seven SeqCst bank functions and 44 named scalar sync imports; real OS threads, eight workers; [limits](concurrency.md) | Rejected |
 | Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Named read operations, including `as_float` and `object_keys` |
 | CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | `parse`, `stringify`, and `normalize` | Parses and stringifies read-only tables; no matrix construction |
 | Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
