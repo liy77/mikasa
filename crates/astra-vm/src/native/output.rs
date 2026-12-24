@@ -148,7 +148,16 @@ impl<'ast> Compiler<'ast> {
                 Piece::Value(ty, slot) => {
                     self.code.emit(&[0xbf, fd, 0, 0, 0]);
                     self.code.load(*slot);
-                    if *ty == Ty::Int {
+                    if ty.is_float() {
+                        if *ty == Ty::Float32 {
+                            // Convert exactly to binary64 before decimal rendering.
+                            self.code.emit(&[
+                                0x66, 0x0f, 0x6e, 0xc0, 0xf3, 0x0f, 0x5a, 0xc0, 0x66, 0x48, 0x0f,
+                                0x7e, 0xc0,
+                            ]);
+                        }
+                        self.rt.float_output(&mut self.code);
+                    } else if *ty == Ty::Int {
                         self.code.call(self.rt.number);
                     } else {
                         if *ty == Ty::Bool {

@@ -1,0 +1,7 @@
+// Compile: astra native examples/native/float.mika
+func f32 half(value:f32) { return value / 2.0 }
+func main() {
+    println(half(1.5))
+    println(2.0.sqrt())
+    println((1.0 / 0.0).is_infinite())
+}

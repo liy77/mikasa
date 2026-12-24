@@ -46,3 +46,39 @@ Os módulos não exigem capacidade de io, arquivos, rede ou processos. O
 verificador escalar atual ainda pode rejeitar chamadas com Result ou outras
 assinaturas não escalares; isso não significa que toda anotação de capacidade
 verificada já é aceita.
+
+## Escalares de ponto flutuante no nativo direto
+
+O AOT x86-64 do Astra transporta bits IEEE-754 na ABI privada de uma palavra
+e emite operacoes SSE2 binary32/binary64. Use `f32` ou `float32` para precisao
+simples, `f64` ou `float` para dupla. Literais decimais sem tipo sao f64;
+em uma anotacao, argumento, retorno ou operando direito f32, o literal e
+arredondado para binary32. Converta valores explicitamente com
+`as f32`, `as f64` e `as int`. Divisao por zero em ponto flutuante segue
+IEEE, sem o erro fatal da divisao inteira. Aritmetica +, -, *, / e %
+truncado, comparacoes, negacao e atribuicoes compostas sao nativas. NaN
+segue a semantica IEEE de comparacoes nao ordenadas, inclusive em if.
+
+Metodos sem import: `abs()`, `sqrt()`, `recip()`, `floor()`, `ceil()`,
+`round()`, `trunc()`, `is_finite()`, `is_infinite()` e `is_nan()`.
+Round arredonda empates para longe de zero.
+A conversao float -> int trunca e satura; NaN vira zero. A saida nativa
+usa representacao decimal finita exata, nao o formato mais curto do Rust,
+e preserva -0, NaN e infinitos.
+
+```mika
+func f32 half(value:f32) { return value / 2.0 }
+func main() {
+    println(half(1.5))
+    println(2.0.sqrt())
+    println((1.0 / 0.0).is_infinite())
+}
+```
+
+Compile o [exemplo nativo](../../examples/native/float.mika) com `astra native`
+ou `mikasa vm build --native`. Nao ha biblioteca matematica ou formatador
+do host. O suporte e escalar; ainda nao inclui vetores de floats, consultas
+JSON tipadas de float, transcendentes arbitrarias (sin/cos/log/powf) ou
+contratos e invariantes genericos de ponto flutuante. O JIT opcional e a VM
+mantem seu lane existente baseado em f64; a precisao f32 e fornecida
+especificamente no AOT independente.

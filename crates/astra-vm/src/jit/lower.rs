@@ -689,6 +689,7 @@ impl<'a> Lower<'a> {
                         Scalar::Str => 2,
                         Scalar::Unit => 3,
                         Scalar::JitFloat => 4,
+                        Scalar::Float32 => return Err("AOT-only binary32 lane in JIT".into()),
                         Scalar::JitJsonKeys | Scalar::JitNameList => {
                             return Err("cannot print name list handle".into())
                         }

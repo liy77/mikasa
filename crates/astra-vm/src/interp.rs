@@ -990,7 +990,7 @@ impl Interpreter {
         if !matches!(
             (field_type, &value),
             (Type::Int, Value::Int(_))
-                | (Type::Float, Value::Float(_))
+                | (Type::Float | Type::Float32, Value::Float(_))
                 | (Type::Bool, Value::Bool(_))
         ) {
             return Err(reject("expected a scalar field matching its declared type"));
@@ -3245,7 +3245,7 @@ fn type_matches(ty: &mikasa_syntax::expr::Type, v: &Value) -> bool {
     use mikasa_syntax::expr::Type as T;
     match ty {
         T::Int => matches!(v, Value::Int(_)),
-        T::Float => matches!(v, Value::Float(_) | Value::Int(_)),
+        T::Float | T::Float32 => matches!(v, Value::Float(_) | Value::Int(_)),
         T::Bool => matches!(v, Value::Bool(_)),
         T::Str => matches!(v, Value::Str(_)),
         T::Unit => matches!(v, Value::Unit),
@@ -3290,6 +3290,7 @@ fn type_label(ty: &mikasa_syntax::expr::Type) -> String {
     match ty {
         T::Int => "int".into(),
         T::Float => "float".into(),
+        T::Float32 => "f32".into(),
         T::Bool => "bool".into(),
         T::Str => "str".into(),
         T::Unit => "void".into(),
@@ -3308,6 +3309,8 @@ fn cast_value(v: Value, ty: &mikasa_syntax::expr::Type) -> Value {
         (Type::Int, Value::Float(x)) => Value::Int(*x as i64),
         (Type::Int, Value::Bool(b)) => Value::Int(*b as i64),
         (Type::Float, Value::Int(n)) => Value::Float(*n as f64),
+        (Type::Float32, Value::Int(n)) => Value::Float((*n as f32) as f64),
+        (Type::Float32, Value::Float(n)) => Value::Float((*n as f32) as f64),
         (Type::Named(name, _), Value::Float(x))
             if matches!(
                 name.as_str(),

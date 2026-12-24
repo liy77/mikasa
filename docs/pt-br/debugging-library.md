@@ -24,7 +24,7 @@ os tokens da origem; bytecode sem fonte ou imports e interpolações ambíguos
 omitem o número da linha. A saída capturada também contém os diagnósticos. O recurso
 funciona em fonte e bytecode comum da VM. O AOT direto escreve em stderr no
 executável PE/ELF, aceitando zero ou um argumento escalar int, bool, string
-ou unit, ou um registro escalar com derive Debug, cujos campos sao exibidos e o valor devolvido por copia. O JIT usa a mesma preparacao verificada, incluindo seu float. Texto nativo
+f32, f64 ou unit, ou um registro escalar com derive Debug, cujos campos sao exibidos e o valor devolvido por copia. O JIT usa a mesma preparacao verificada, incluindo seu float. Texto nativo
 é emitido em UTF-8 bruto; vários argumentos, vetores e handles opacos são
 rejeitados nos backends compilados. Funções com capacidades declaradas precisam
 de io. Evite expor segredos em logs.

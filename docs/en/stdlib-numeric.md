@@ -58,3 +58,41 @@ These modules require no io, filesystem, network or process capability. The
 current scalar capability verifier can nevertheless reject a call whose
 signature includes Result or another unsupported non-scalar type; this is
 not a claim that every checked annotation is accepted.
+
+## Direct native floating-point scalars
+
+Astra's direct x86-64 AOT backend transports IEEE-754 bits in its private
+one-word ABI and emits SSE2 binary32/binary64 operations. Use explicit
+`f32` or `float32` for single precision, `f64` or `float` for double precision.
+Unsuffixed decimal literals default to f64, and a literal in a typed f32
+binding, argument, return, or right-hand operand rounds to binary32.
+Convert existing values explicitly with `as f32`, `as f64` or `as int`.
+Floating-point division by zero follows IEEE semantics rather than the
+checked integer division trap. Arithmetic (+, -, *, / and truncating %),
+ordered/equality comparisons, unary minus and compound assignment are
+native. Comparisons with NaN follow IEEE unordered rules, including in
+conditional branches.
+
+Methods available without imports: `abs()`, `sqrt()`, `recip()`,
+`floor()`, `ceil()`, `round()`, `trunc()`, `is_finite()`, `is_infinite()`,
+`is_nan()`. Round uses ties away from zero.
+Float-to-int casts truncate and saturate (NaN maps to zero). Direct native
+output uses exact finite decimal rendering, not Rust's shortest-roundtrip
+format; it preserves negative zero and prints NaN and infinities explicitly.
+
+```mika
+func f32 half(value:f32) { return value / 2.0 }
+func main() {
+    println(half(1.5))
+    println(2.0.sqrt())
+    println((1.0 / 0.0).is_infinite())
+}
+```
+
+Build the [native example](../../examples/native/float.mika) with `astra native`
+or `mikasa vm build --native`. No host formatter or math runtime is required.
+This is scalar support, not yet general float vectors, typed JSON float
+retrieval, arbitrary transcendental functions (sin/cos/log/powf), or generic
+floating-point contracts and invariants. The optional JIT and VM retain
+their existing f64-based float lane; f32 precision is specifically provided
+by the standalone AOT path.

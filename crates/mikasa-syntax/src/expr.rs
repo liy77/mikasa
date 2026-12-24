@@ -48,6 +48,9 @@ pub enum Type {
     Fn(Vec<Type>, Box<Type>),
     /// Placeholder until inference runs.
     Unknown,
+    /// Preserve explicit binary32 precision without changing earlier serialized
+    /// enum discriminants. Unsuffixed float literals remain binary64.
+    Float32,
 }
 
 impl Type {
@@ -2222,7 +2225,8 @@ fn type_from_str(s: &str) -> Type {
     match rust.as_str() {
         "i64" | "i8" | "i16" | "i32" | "i128" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
         | "isize" => Type::Int,
-        "f32" | "f64" => Type::Float,
+        "f32" => Type::Float32,
+        "f64" => Type::Float,
         "bool" => Type::Bool,
         "String" | "str" => Type::Str,
         "()" => Type::Unit,

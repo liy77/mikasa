@@ -241,6 +241,7 @@ fn spelling(ty: &Type) -> String {
     match ty {
         Type::Int => "int".into(),
         Type::Float => "float".into(),
+        Type::Float32 => "f32".into(),
         Type::Bool => "bool".into(),
         Type::Str => "string".into(),
         Type::Unit => "void".into(),

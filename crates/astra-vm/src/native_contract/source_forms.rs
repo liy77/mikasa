@@ -367,6 +367,7 @@ fn type_key(ty: &Type) -> String {
         Type::Bool => "bool".into(),
         Type::Str => "str".into(),
         Type::Float => "float".into(),
+        Type::Float32 => "f32".into(),
         Type::Named(name, _) => name.replace(['<', '>', ',', ' '], "_"),
         other => format!("{other:?}"),
     }

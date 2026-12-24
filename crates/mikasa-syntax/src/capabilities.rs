@@ -714,7 +714,7 @@ impl<'a> Graph<'a> {
 fn scalar(ty: &Type) -> bool {
     matches!(
         ty,
-        Type::Int | Type::Float | Type::Bool | Type::Str | Type::Unit
+        Type::Int | Type::Float | Type::Float32 | Type::Bool | Type::Str | Type::Unit
     )
 }
 

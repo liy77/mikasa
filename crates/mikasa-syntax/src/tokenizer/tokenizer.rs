@@ -1316,6 +1316,29 @@ impl Tokenizer {
                     consumed += 1;
                 }
             }
+            // A decimal exponent belongs to this same source token only
+            // when it contains at least one digit. Preserve the legacy
+            // member/range split and never swallow an adjacent identifier.
+            let rest = self.chunk[self.chunk_column..].as_bytes();
+            if matches!(rest.first(), Some(b'e' | b'E')) {
+                let start = if matches!(rest.get(1), Some(b'+' | b'-')) {
+                    2
+                } else {
+                    1
+                };
+                if rest.get(start).is_some_and(u8::is_ascii_digit) {
+                    for _ in 0..start {
+                        value.push(self.current_char());
+                        self.next_char();
+                        consumed += 1;
+                    }
+                    while self.current_char().is_ascii_digit() {
+                        value.push(self.current_char());
+                        self.next_char();
+                        consumed += 1;
+                    }
+                }
+            }
         }
 
         self.token(kind, value);

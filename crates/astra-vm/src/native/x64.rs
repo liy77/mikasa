@@ -18,6 +18,7 @@ pub(super) enum Cond {
     BelowEqual = 6,
     Above = 7,
     NonNegative = 9,
+    Parity = 10,
     Negative = 8,
     Less = 12,
     GreaterEqual = 13,

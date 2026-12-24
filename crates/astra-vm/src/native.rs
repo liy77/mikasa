@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 mod atomic;
+mod float;
 mod image;
 mod output;
 mod runtime;
@@ -272,7 +273,7 @@ impl<'ast> Compiler<'ast> {
             }
             self.frame.define(&p.name, ty, false, slot);
         }
-        let (tail, exits) = self.block(body)?;
+        let (tail, exits) = self.block_as(body, Some(result))?;
         if !exits {
             tail.expect(result, "function tail")?;
             self.code.ret();
@@ -284,13 +285,24 @@ impl<'ast> Compiler<'ast> {
     /// Returns the trailing value type and whether all paths transfer control.
     /// Every statement is still checked, including unreachable code.
     fn block(&mut self, block: &'ast Block) -> NativeResult<(Ty, bool)> {
+        self.block_as(block, None)
+    }
+
+    fn block_as(&mut self, block: &'ast Block, target: Option<Ty>) -> NativeResult<(Ty, bool)> {
         let scope = self.frame.mark();
         let mut exits = false;
         for statement in &block.stmts {
             exits |= self.statement(statement)?;
         }
         let ty = match &block.tail {
-            Some(tail) => self.expr(tail)?,
+            Some(tail) => {
+                if target == Some(Ty::Float32) {
+                    self.expr_expected(tail, Ty::Float32, "function tail")?;
+                    Ty::Float32
+                } else {
+                    self.expr(tail)?
+                }
+            }
             None => Ty::Unit,
         };
         self.frame.restore(scope);
@@ -309,10 +321,17 @@ impl<'ast> Compiler<'ast> {
                 let initial = value
                     .as_ref()
                     .ok_or_else(|| format!("`{name}` needs an initializer"))?;
-                let got = self.expr(initial)?;
-                if let Some(ty) = ty {
-                    got.expect(Ty::from_ast(ty)?, "binding annotation")?;
-                }
+                let expected = ty
+                    .as_ref()
+                    .map(Ty::from_ast)
+                    .transpose()?
+                    .or_else(|| self.frame.lookup(name).map(|local| local.ty));
+                let got = if let Some(target) = expected {
+                    self.expr_expected(initial, target, "binding annotation")?;
+                    target
+                } else {
+                    self.expr(initial)?
+                };
                 let slot = if let Some(local) = self.frame.lookup(name) {
                     if !local.mutable {
                         return Err(format!("assignment to immutable `{name}`"));
@@ -331,7 +350,14 @@ impl<'ast> Compiler<'ast> {
                     return Err("return inside a native value block".into());
                 }
                 let got = match value {
-                    Some(expr) => self.expr(expr)?,
+                    Some(expr) => {
+                        if let Some(target) = self.frame.result {
+                            self.expr_expected(expr, target, "return value")?;
+                            target
+                        } else {
+                            self.expr(expr)?
+                        }
+                    }
                     None => Ty::Unit,
                 };
                 if let Some(ty) = self.frame.result {
@@ -458,9 +484,14 @@ impl<'ast> Compiler<'ast> {
                         return Ok(());
                     }
                 }
-                self.compare_values(*op, lhs, rhs)?;
-                self.code
-                    .branch(if when { cond } else { cond.inverse() }, target);
+                if self.compare_values(*op, lhs, rhs)? {
+                    self.code.emit(&[0x85, 0xc0]); // canonical bool
+                    self.code
+                        .branch(if when { Cond::NotEqual } else { Cond::Equal }, target);
+                } else {
+                    self.code
+                        .branch(if when { cond } else { cond.inverse() }, target);
+                }
             }
             _ => {
                 self.expr(expr)?.expect(Ty::Bool, "condition")?;
@@ -573,6 +604,10 @@ impl<'ast> Compiler<'ast> {
                 self.code.constant(*n);
                 Ok(Ty::Int)
             }
+            ExprKind::Literal(Literal::Float(n)) => {
+                self.code.constant(n.to_bits() as i64);
+                Ok(Ty::JitFloat)
+            }
             ExprKind::Literal(Literal::Bool(b)) => {
                 self.code.constant(i64::from(*b));
                 Ok(Ty::Bool)
@@ -597,7 +632,12 @@ impl<'ast> Compiler<'ast> {
                 op: UnOp::Neg,
                 expr,
             } => {
-                self.expr(expr)?.expect(Ty::Int, "unary minus")?;
+                let ty = self.expr(expr)?;
+                if ty.is_float() {
+                    self.float_negate(ty);
+                    return Ok(ty);
+                }
+                ty.expect(Ty::Int, "unary minus")?;
                 self.code.emit(&[0x48, 0xf7, 0xd8]); // neg rax
                 self.overflow();
                 Ok(Ty::Int)
@@ -611,9 +651,26 @@ impl<'ast> Compiler<'ast> {
                 Ok(Ty::Bool)
             }
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs),
+            ExprKind::Cast { expr, ty } => {
+                let source = self.expr(expr)?;
+                let target = Ty::from_ast(ty)?;
+                self.float_cast(source, target)?;
+                Ok(target)
+            }
             ExprKind::Assign { target, op, value } => {
                 let local = self.place(target)?;
                 let bin = compound(*op);
+                if local.ty.is_float() {
+                    self.expr_expected(value, local.ty, "assignment")?;
+                    if let Some(op) = bin {
+                        self.code.emit(&[0x48, 0x89, 0xc1]);
+                        self.code.load(local.slot);
+                        self.float_binary(local.ty, op)?;
+                    }
+                    self.code.store(local.slot);
+                    self.code.constant(0);
+                    return Ok(Ty::Unit);
+                }
                 if let (Some(op), Some(rhs)) = (bin, int_literal(value)) {
                     Ty::Int.expect(local.ty, "assignment")?;
                     if let (Some(operation), Ok(immediate)) = (accumulator(op), i32::try_from(rhs))
@@ -660,6 +717,10 @@ impl<'ast> Compiler<'ast> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if crate::native_ir::is_float_method(field) && args.is_empty() {
+                        let ty = self.expr(base)?;
+                        return self.float_method(ty, field);
+                    }
                     if field == "to_string" && args.is_empty() {
                         self.expr(base)?.expect(Ty::Str, "to_string receiver")?;
                         return Ok(Ty::Str);
@@ -924,7 +985,7 @@ impl<'ast> Compiler<'ast> {
                 let mut first = None;
                 for (i, arg) in args.iter().enumerate() {
                     let ty = param_type(self, i);
-                    self.expr(arg)?.expect(ty, "function argument")?;
+                    self.expr_expected(arg, ty, "function argument")?;
                     let slot = self.frame.slot()?;
                     first.get_or_insert(slot);
                     self.code.store_argument(slot);
@@ -937,7 +998,7 @@ impl<'ast> Compiler<'ast> {
                 return Ok(result);
             }
             let left = param_type(self, 0);
-            self.expr(first)?.expect(left, "function argument")?;
+            self.expr_expected(first, left, "function argument")?;
             if let [second] = remaining {
                 let right = param_type(self, 1);
                 if let ExprKind::Ident(name) = &second.kind {
@@ -969,8 +1030,9 @@ impl<'ast> Compiler<'ast> {
             }
         }
         if let Some(cond) = comparison(op) {
-            self.compare_values(op, lhs, rhs)?;
-            self.code.boolean(cond);
+            if !self.compare_values(op, lhs, rhs)? {
+                self.code.boolean(cond);
+            }
             return Ok(Ty::Bool);
         }
         let left = self.expr(lhs)?;
@@ -994,6 +1056,11 @@ impl<'ast> Compiler<'ast> {
             self.load_rhs(Ty::Str, rhs, "concatenation")?;
             self.rt.concat(&mut self.code);
             return Ok(Ty::Str);
+        }
+        if left.is_float() {
+            self.load_rhs(left, rhs, "float operands")?;
+            self.float_binary(left, op)?;
+            return Ok(left);
         }
         left.expect(Ty::Int, "integer operator")?;
         if let Some(rhs) = literal {
@@ -1025,7 +1092,12 @@ impl<'ast> Compiler<'ast> {
         Ok(Ty::Int)
     }
 
-    fn compare_values(&mut self, op: BinOp, lhs: &'ast Expr, rhs: &'ast Expr) -> NativeResult<()> {
+    fn compare_values(
+        &mut self,
+        op: BinOp,
+        lhs: &'ast Expr,
+        rhs: &'ast Expr,
+    ) -> NativeResult<bool> {
         // For a strictly positive threshold, all negative remainders (and
         // zero) compare the same way. Keeping the sign bit and low bits of
         // the dividend therefore gives identical comparison flags. Positive
@@ -1043,7 +1115,7 @@ impl<'ast> Compiler<'ast> {
                     self.code.rhs_constant(i64::MIN | ((d - 1) as i64));
                     self.code.emit(&[0x48, 0x21, 0xc8]); // and rax,rcx
                     self.code.accumulate(Accumulate::Compare, k as i32);
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
@@ -1057,10 +1129,15 @@ impl<'ast> Compiler<'ast> {
                     .code
                     .slot_immediate(local.slot, Accumulate::Compare, immediate)
             {
-                return Ok(());
+                return Ok(false);
             }
         }
         let left = self.expr(lhs)?;
+        if left.is_float() {
+            self.load_rhs(left, rhs, "float comparison")?;
+            self.float_compare(left, op);
+            return Ok(true);
+        }
         if !matches!(op, BinOp::Eq | BinOp::Ne) {
             left.expect(Ty::Int, "ordered comparison")?;
         }
@@ -1073,26 +1150,26 @@ impl<'ast> Compiler<'ast> {
         if left == Ty::Str {
             self.load_rhs(Ty::Str, rhs, "string comparison")?;
             self.rt.compare_strings(&mut self.code);
-            return Ok(());
+            return Ok(false);
         }
         // Integer ordering is always signed, including memory operands.
         if let Some(rhs) = int_literal(rhs) {
             Ty::Int.expect(left, "binary operands")?;
             if let Ok(rhs) = i32::try_from(rhs) {
                 self.code.accumulate(Accumulate::Compare, rhs);
-                return Ok(());
+                return Ok(false);
             }
             self.code.rhs_constant(rhs);
         } else if let ExprKind::Ident(name) = &rhs.kind {
             let local = self.frame.local(name)?;
             local.ty.expect(left, "binary operands")?;
             self.code.compare(local.slot);
-            return Ok(());
+            return Ok(false);
         } else {
             self.load_rhs(left, rhs, "binary operands")?;
         }
         self.code.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
-        Ok(())
+        Ok(false)
     }
 
     fn load_rhs(&mut self, ty: Ty, rhs: &'ast Expr, context: &str) -> NativeResult<()> {
@@ -1100,7 +1177,7 @@ impl<'ast> Compiler<'ast> {
         let scope = self.frame.mark();
         let slot = self.frame.slot()?;
         self.code.store(slot);
-        self.expr(rhs)?.expect(ty, context)?;
+        self.expr_expected(rhs, ty, context)?;
         self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
         self.code.load(slot);
         self.frame.restore(scope);

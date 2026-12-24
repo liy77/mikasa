@@ -39,6 +39,8 @@ pub(crate) enum Scalar {
     JitNameList,
     /// IEEE f64 bits transported in the JIT's one-word ABI.
     JitFloat,
+    /// IEEE binary32 bits, zero extended into the AOT one-word ABI.
+    Float32,
     /// Immutable rows and row views, only admitted to the typed JIT.
     JitCsvRows,
     JitCsvRow,
@@ -48,6 +50,8 @@ impl Scalar {
     pub(crate) fn from_ast(ty: &Type) -> Result<Self, String> {
         match ty {
             Type::Int => Ok(Self::Int),
+            Type::Float => Ok(Self::JitFloat),
+            Type::Float32 => Ok(Self::Float32),
             Type::Bool => Ok(Self::Bool),
             Type::Str => Ok(Self::Str),
             Type::Unit => Ok(Self::Unit),
@@ -61,6 +65,10 @@ impl Scalar {
             }
             _ => Err(format!("type {ty:?} is unsupported by the native backend")),
         }
+    }
+
+    pub(crate) fn is_float(self) -> bool {
+        matches!(self, Self::Float32 | Self::JitFloat)
     }
 
     pub(crate) fn is_vec(self) -> bool {
@@ -77,6 +85,7 @@ impl Scalar {
             Self::Str => Ok("str"),
             Self::Unit => Ok("unit"),
             Self::JitFloat => Ok("float"),
+            Self::Float32 => Ok("f32"),
             _ => Err("native/JIT dbg supports only scalar values; inspect elements or encode the collection first".into()),
         }
     }
@@ -131,12 +140,16 @@ impl<'ast> Layout<'ast> {
             .site(span)
     }
 
+    pub(crate) fn is_jit(&self) -> bool {
+        self.jit
+    }
+
     pub(crate) fn value_type(&self, ty: &Type) -> Result<Scalar, String> {
         Self::value_type_on(ty, self.jit)
     }
 
     fn value_type_on(ty: &Type, jit: bool) -> Result<Scalar, String> {
-        if jit && *ty == Type::Float {
+        if jit && matches!(ty, Type::Float | Type::Float32) {
             Ok(Scalar::JitFloat)
         } else {
             Scalar::from_ast(ty)
@@ -350,4 +363,20 @@ pub(crate) fn fold_integers(op: BinOp, a: i64, b: i64) -> Option<(Scalar, Option
         }
     };
     Some((Scalar::Int, value))
+}
+
+pub(crate) fn is_float_method(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "sqrt"
+            | "recip"
+            | "floor"
+            | "ceil"
+            | "round"
+            | "trunc"
+            | "is_nan"
+            | "is_infinite"
+            | "is_finite"
+    )
 }

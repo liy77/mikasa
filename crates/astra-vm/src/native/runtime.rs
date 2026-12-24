@@ -7,6 +7,7 @@ use super::x64::{Code, Cond, Label};
 use super::Target;
 
 mod files;
+mod float;
 mod stream;
 mod strings;
 mod time;
@@ -42,6 +43,7 @@ pub(super) struct Runtime {
     atomic_error: Option<Label>,
     pub stack_error: Label,
     pub number: Label,
+    float_number: Option<Label>,
     write: Label,
     io_error: Label,
     stream: Option<Stream>,
@@ -61,6 +63,7 @@ impl Runtime {
             atomic_error: None,
             stack_error: c.label(),
             number: c.label(),
+            float_number: None,
             write: c.label(),
             io_error: c.label(),
             stream: None,
@@ -249,6 +252,9 @@ impl Runtime {
         self.exit(c, 2);
 
         self.emit_decimal(c);
+        if let Some(entry) = self.float_number {
+            self.emit_float_decimal(c, entry);
+        }
         c.bind(self.write);
         let done = c.label();
         c.emit(&[0x48, 0x85, 0xd2]); // test rdx,rdx

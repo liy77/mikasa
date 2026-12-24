@@ -1047,6 +1047,13 @@ impl<'a> Checker<'a> {
             ExprKind::Binary { op, lhs, rhs } => {
                 return Ok(self.expr(lhs)?.binary(*op, self.expr(rhs)?))
             }
+            ExprKind::Cast { expr: inner, ty } => {
+                if !matches!(ty, Type::Int | Type::Float | Type::Float32) {
+                    return Err(error(at, "native numeric cast requires int, f32 or f64"));
+                }
+                self.expr(inner)?;
+                return Ok(Bounds::ANY);
+            }
             ExprKind::Range { start, end, .. } => {
                 self.expr(start)?;
                 self.expr(end)?;
@@ -1062,6 +1069,10 @@ impl<'a> Checker<'a> {
                     optional: false,
                 } = &mut callee.kind
                 {
+                    if crate::native_ir::is_float_method(field) && args.is_empty() {
+                        self.expr(base)?;
+                        return Ok(Bounds::ANY);
+                    }
                     if self.collection_reads && field == "len" && args.is_empty() {
                         // Stage one checks bindings/effects. The typed JIT
                         // subsequently requires a real CSV row/table or JSON key list.

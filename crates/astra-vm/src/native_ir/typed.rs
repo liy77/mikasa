@@ -333,7 +333,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             self.define(&param.name, self.layout.arg_types[f.arg_start + i], false)?;
         }
         let params = self.next;
-        let (body, exits) = self.block(f.body)?;
+        let (body, exits) = self.block_as(f.body, Some(f.result))?;
         if !exits {
             body.tail
                 .as_ref()
@@ -389,6 +389,14 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
     /// Check every statement, even unreachable ones, and return whether
     /// the block transfers control on all paths.
     fn block(&mut self, block: &'ast ast::Block) -> Check<(Block<'ast>, bool)> {
+        self.block_as(block, None)
+    }
+
+    fn block_as(
+        &mut self,
+        block: &'ast ast::Block,
+        target: Option<Scalar>,
+    ) -> Check<(Block<'ast>, bool)> {
         let mark = self.names.len();
         let mut stmts = Vec::with_capacity(block.stmts.len());
         let mut exits = false;
@@ -400,7 +408,14 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
         let tail = block
             .tail
             .as_deref()
-            .map(|e| self.expr(e).map(Box::new))
+            .map(|e| {
+                if target == Some(Scalar::Float32) {
+                    self.expect(e, Scalar::Float32, "function tail")
+                        .map(Box::new)
+                } else {
+                    self.expr(e).map(Box::new)
+                }
+            })
             .transpose()?;
         self.names.truncate(mark);
         Ok((Block { stmts, tail }, exits))
@@ -423,14 +438,19 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 value,
                 ..
             } => {
-                let e = self.expr(
-                    value
-                        .as_ref()
-                        .ok_or_else(|| format!("`{name}` needs an initializer"))?,
-                )?;
-                if let Some(ty) = ty {
-                    e.ty.expect(self.layout.value_type(ty)?, "binding annotation")?;
-                }
+                let value = value
+                    .as_ref()
+                    .ok_or_else(|| format!("`{name}` needs an initializer"))?;
+                let expected = ty
+                    .as_ref()
+                    .map(|ty| self.layout.value_type(ty))
+                    .transpose()?
+                    .or_else(|| self.lookup(name).map(|local| local.ty));
+                let e = if let Some(expected) = expected {
+                    self.expect(value, expected, "binding annotation")?
+                } else {
+                    self.expr(value)?
+                };
                 let id = if let Some(local) = self.lookup(name) {
                     e.ty.expect(Self::writable(name, local)?.ty, "reassignment")?;
                     local.id
@@ -443,7 +463,16 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 if self.value_depth != 0 {
                     return Err("return inside a native value block".into());
                 }
-                let value = value.as_ref().map(|e| self.expr(e)).transpose()?;
+                let value = value
+                    .as_ref()
+                    .map(|e| {
+                        if let Some(ty) = self.result {
+                            self.expect(e, ty, "return value")
+                        } else {
+                            self.expr(e)
+                        }
+                    })
+                    .transpose()?;
                 if let Some(result) = self.result {
                     value
                         .as_ref()
@@ -552,6 +581,30 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
     }
 
     fn expect(&mut self, expr: &'ast ast::Expr, ty: Scalar, context: &str) -> Check<Expr<'ast>> {
+        if ty == Scalar::Float32 {
+            fn literal(expr: &ast::Expr) -> Option<f64> {
+                match &expr.kind {
+                    ExprKind::Literal(Literal::Float(n)) => Some(*n),
+                    ExprKind::Unary {
+                        op: UnOp::Neg,
+                        expr,
+                    } => literal(expr).map(|n| -n),
+                    _ => None,
+                }
+            }
+            if let Some(n) = literal(expr) {
+                let n = n as f32;
+                if !n.is_finite() {
+                    return Err(
+                        "float literal exceeds f32 range; use an explicit conversion".into(),
+                    );
+                }
+                return Ok(Expr {
+                    ty,
+                    kind: ExprNode::FloatBits(u64::from(n.to_bits())),
+                });
+            }
+        }
         let checked = self.expr(expr)?;
         checked.ty.expect(ty, context)?;
         Ok(checked)
@@ -581,9 +634,9 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 expr,
             } => {
                 let e = self.expr(expr)?;
-                if e.ty == T::JitFloat {
+                if e.ty.is_float() {
                     return Ok(Expr {
-                        ty: T::JitFloat,
+                        ty: e.ty,
                         kind: N::Neg(Box::new(e)),
                     });
                 }
@@ -611,15 +664,16 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         kind: N::NativeText(vec![lhs, rhs]),
                     });
                 }
-                if lhs.ty == T::JitFloat {
+                if lhs.ty.is_float() {
                     let ty = match op {
                         BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                             T::Bool
                         }
-                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => T::JitFloat,
-                        _ => return Err("unsupported float operator in JIT".into()),
+                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => lhs.ty,
+                        BinOp::Rem if !self.layout.is_jit() => lhs.ty,
+                        _ => return Err("unsupported float operator in this backend".into()),
                     };
-                    let rhs = self.expect(rhs, T::JitFloat, "float operands")?;
+                    let rhs = self.expect(rhs, lhs.ty, "float operands")?;
                     return Ok(Expr {
                         ty,
                         kind: N::Binary(*op, Box::new(lhs), Box::new(rhs)),
@@ -677,6 +731,16 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 }
                 (ty, N::Binary(*op, Box::new(lhs), Box::new(rhs)))
             }
+            ExprKind::Cast { expr, ty } if !self.layout.is_jit() => {
+                let value = self.expr(expr)?;
+                let target = self.layout.value_type(ty)?;
+                if !(value.ty.is_float() || value.ty == T::Int)
+                    || !(target.is_float() || target == T::Int)
+                {
+                    return Err("native numeric cast requires int, f32 or f64".into());
+                }
+                (target, N::NativeText(vec![value]))
+            }
             ExprKind::Index { base, index } => {
                 let owner = self.expr(base)?;
                 let (ty, op) = match owner.ty {
@@ -699,8 +763,17 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 let local = self.place(target)?;
                 let bin = compound(*op);
                 let value = self.expect(value, local.ty, "assignment")?;
-                if bin.is_some() {
-                    local.ty.expect(T::Int, "compound assignment")?;
+                if let Some(op) = bin {
+                    if local.ty.is_float() && !self.layout.is_jit() {
+                        if !matches!(
+                            op,
+                            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+                        ) {
+                            return Err("unsupported float assignment".into());
+                        }
+                    } else {
+                        local.ty.expect(T::Int, "compound assignment")?;
+                    }
                 }
                 (T::Unit, N::Assign(local.id, bin, Box::new(value)))
             }
@@ -715,6 +788,22 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if super::is_float_method(field) && args.is_empty() && !self.layout.is_jit() {
+                        let value = self.expr(base)?;
+                        if !value.ty.is_float() {
+                            return Err("float method requires f32 or f64 receiver".into());
+                        }
+                        let ty = if matches!(field.as_str(), "is_nan" | "is_infinite" | "is_finite")
+                        {
+                            T::Bool
+                        } else {
+                            value.ty
+                        };
+                        return Ok(Expr {
+                            ty,
+                            kind: N::NativeText(vec![value]),
+                        });
+                    }
                     if field == "len" && args.is_empty() {
                         let value = self.expr(base)?;
                         let op = match value.ty {

@@ -283,7 +283,9 @@ impl Graph {
                 }
                 n
             }
-            ExprKind::Unary { expr, .. } => self.expr(expr, next, jump),
+            ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+                self.expr(expr, next, jump)
+            }
             ExprKind::Binary { op, lhs, rhs } => {
                 let right = self.expr(rhs, next, jump);
                 let cont = if matches!(op, BinOp::And | BinOp::Or) {

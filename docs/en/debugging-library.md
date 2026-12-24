@@ -27,7 +27,7 @@ source tokens. Bytecode without source and programs with ambiguous imported
 or interpolated source locations omit the line marker rather than invent one.
 
 Direct native AOT supports zero operands (unit) or one int, bool, string,
-or unit operand, and one checked record deriving Debug; it emits real stderr writes inside the standalone PE/ELF,
+f32, f64 or unit operand, and one checked record deriving Debug; it emits real stderr writes inside the standalone PE/ELF,
 without an interpreter or external toolchain. The checked JIT path uses the
 same checked single-operand model (and its existing float type). A record deriving Debug renders its named fields and returns a value copy. Native/JIT
 print text as its actual UTF-8 bytes, not quoted/escaped Debug notation.
