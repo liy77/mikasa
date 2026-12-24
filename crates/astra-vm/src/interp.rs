@@ -353,6 +353,10 @@ impl Interpreter {
             .errors
             .first()
             .map(|e| RuntimeError::new(e.message.clone(), e.span))
+            .or_else(|| {
+                mikasa_syntax::derives::first_explicit(&prog.source)
+                    .map(|span| RuntimeError::new(mikasa_syntax::derives::ASTRA_UNSUPPORTED, span))
+            })
             .or_else(|| self.register_invariant_types(prog).err());
         if self.invariant_error.is_some() {
             return;

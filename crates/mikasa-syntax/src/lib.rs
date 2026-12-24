@@ -24,6 +24,7 @@ pub mod capabilities;
 pub mod comptime;
 pub mod config;
 pub mod contracts;
+pub mod derives;
 pub mod expr;
 pub mod ext;
 pub mod file_import;

@@ -321,15 +321,48 @@ impl ItemParser {
 
     fn parse_item_into(&mut self, out: &mut Vec<Item>) {
         let mut opaque_attr = false;
-        if self.check_effects {
+        // The declaration AST also drives Rust-side diagnostics. Recognize
+        // explicit derives on items here, instead of treating them as stray
+        // expression statements. Config and Astra admission remain separate.
+        let prefix_end = self.toks[self.pos..]
+            .iter()
+            .position(|token| {
+                !matches!(
+                    token.kind,
+                    TokenKind::DocComment | TokenKind::Attribute | TokenKind::Newline
+                )
+            })
+            .map_or(self.toks.len(), |offset| self.pos + offset);
+        let derive_span = self.toks[self.pos..prefix_end].iter().find_map(|token| {
+            (token.kind == TokenKind::Attribute && crate::derives::names(&token.value).is_some())
+                .then_some(span_of(token))
+        });
+        if self.check_effects || derive_span.is_some() {
             while matches!(
                 self.peek_kind(),
                 Some(TokenKind::DocComment | TokenKind::Attribute)
             ) {
-                opaque_attr |= self.peek_kind() == Some(TokenKind::Attribute);
-                self.bump();
+                let token = self.bump().unwrap();
+                opaque_attr |= token.kind == TokenKind::Attribute;
+                if let Some(Err(message)) = crate::derives::names(&token.value) {
+                    self.errors.push(ProgramError {
+                        span: span_of(&token),
+                        message: message.into(),
+                    });
+                }
                 while self.peek_kind() == Some(TokenKind::Newline) {
                     self.bump();
+                }
+            }
+            if let Some(span) = derive_span {
+                while matches!(self.peek_val(), Some("pub" | "public" | "codable")) {
+                    self.bump();
+                }
+                if !matches!(self.peek_val(), Some("struct" | "class" | "enum")) {
+                    self.errors.push(ProgramError {
+                        span,
+                        message: "derive is allowed on a struct, class or enum".into(),
+                    });
                 }
             }
             if matches!(self.peek_val(), Some("pub" | "public"))

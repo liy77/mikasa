@@ -1766,7 +1766,7 @@ impl Parser {
         if token_value == "pub" {
             let item_follows = match self.peek().map(|t| t.value.as_str()) {
                 Some("func") | Some("struct") | Some("class") | Some("actor") | Some("codable")
-                | Some("type") => true,
+                | Some("type") | Some("enum") => true,
                 Some("unsafe") => self
                     .select(self.current + 2)
                     .map(|t| t.value == "func")
@@ -3342,24 +3342,58 @@ impl Parser {
         s
     }
 
-    fn has_preceding_derive(&self) -> bool {
-        let mut idx = self.current;
-        while idx > 0 {
-            idx -= 1;
-            match self.tokens[idx].kind {
+    /// Explicit adjacent derives replace automatic structural derives, even
+    /// when visibility/codable modifiers separate the attribute from the item.
+    fn preceding_derives(&self) -> Option<Vec<String>> {
+        let mut found = false;
+        let mut names = Vec::new();
+        for token in self.tokens[..self.current].iter().rev() {
+            match token.kind {
                 TokenKind::Newline
                 | TokenKind::Whitespace
                 | TokenKind::Comment
                 | TokenKind::DocComment => continue,
                 TokenKind::Attribute => {
-                    if self.tokens[idx].value.contains("derive") {
-                        return true;
+                    if let Some(parsed) = mikasa_syntax::derives::names(&token.value) {
+                        found = true;
+                        // Preserve malformed attributes in output so Rust emits its
+                        // diagnostic; do not append a competing automatic derive.
+                        if let Ok(parsed) = parsed {
+                            names.extend(parsed);
+                        }
                     }
                 }
-                _ => return false,
+                _ if matches!(token.value.as_str(), "pub" | "public" | "codable") => continue,
+                _ => break,
             }
         }
-        false
+        found.then_some(names)
+    }
+
+    fn has_preceding_derive(&self) -> bool {
+        self.preceding_derives().is_some()
+    }
+
+    /// Codable still guarantees both serde traits when explicit ordinary
+    /// derives replace defaults. Avoid duplicate impls for explicitly
+    /// requested serde derives (including qualified paths).
+    fn missing_codable_derives(&self) -> String {
+        let requested = self.preceding_derives().unwrap_or_default();
+        let missing: Vec<_> = ["Serialize", "Deserialize"]
+            .into_iter()
+            .filter(|name| {
+                !requested.iter().any(|path| {
+                    path == name
+                        || path.strip_prefix("serde::") == Some(*name)
+                        || path.strip_prefix("::serde::") == Some(*name)
+                })
+            })
+            .collect();
+        if missing.is_empty() {
+            String::new()
+        } else {
+            format!("#[derive({})]\n", missing.join(", "))
+        }
     }
 
     fn process_class_members(
@@ -3529,7 +3563,7 @@ impl Parser {
                 output.push_str("#[derive(Clone, Debug, PartialEq)]\n");
             }
         } else if want_codable {
-            output.push_str("#[derive(Serialize, Deserialize)]\n");
+            output.push_str(&self.missing_codable_derives());
         }
         output.push_str(&format!("pub struct {}{} {{\n", class_name, generics));
         for (n, t, w, d) in &rust_fields {
@@ -4474,11 +4508,11 @@ impl Parser {
                         AppendMode::ForceAppendWithSpace,
                     );
                 }
-            } else if want_codable && !self.has_preceding_derive() {
-                self.append(
-                    "#[derive(Serialize, Deserialize)]\n",
-                    AppendMode::ForceAppendWithSpace,
-                );
+            } else if want_codable {
+                let missing = self.missing_codable_derives();
+                if !missing.is_empty() {
+                    self.append(&missing, AppendMode::ForceAppendWithSpace);
+                }
             }
             self.append(
                 &format!("{}struct {}{} {{\n", vis, struct_name, generics),
@@ -5438,7 +5472,7 @@ impl Parser {
         }
         let mut consumed = 1;
 
-        // Optional generics: `enum Foo<T> { ... }` — skip for now, collect name only.
+        // Preserve generic headers for Rust derive bounds.
         let name = match self.select(self.current + consumed) {
             Some(t) if t.kind == TokenKind::Identifier => {
                 consumed += 1;
@@ -5447,15 +5481,39 @@ impl Parser {
             _ => return Consumed::consume(0),
         };
 
-        // Skip to opening `{`
+        // Preserve the declaration header (generics and bounds) instead
+        // of emitting a non-generic enum whose payload can still mention T.
+        let start = consumed;
         while let Some(t) = self.select(self.current + consumed) {
-            consumed += 1;
             if t.kind == TokenKind::BraceStart {
                 break;
             }
+            consumed += 1;
         }
+        let header = self.tokens[self.current + start..self.current + consumed]
+            .iter()
+            .filter(|token| {
+                !matches!(
+                    token.kind,
+                    TokenKind::Whitespace
+                        | TokenKind::Newline
+                        | TokenKind::Comment
+                        | TokenKind::DocComment
+                )
+            })
+            .map(|token| token.value.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if self.select(self.current + consumed).is_some() {
+            consumed += 1;
+        }
+        let vis = if std::mem::take(&mut self.pending_pub) {
+            "pub "
+        } else {
+            ""
+        };
 
-        // Collect body tokens until the matching `}`
+        // Collect body tokens until the matching closing brace.
         let mut depth = 1usize;
         let mut parens = 0usize;
         let mut attribute_brackets = 0usize;
@@ -5552,7 +5610,7 @@ impl Parser {
         }
 
         self.result
-            .force_append(&format!("enum {name} {{{body}}}\n"), false);
+            .force_append(&format!("{vis}enum {name} {header} {{{body}}}\n"), false);
         Consumed::consume(consumed as isize)
     }
 

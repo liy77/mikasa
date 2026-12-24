@@ -266,6 +266,14 @@ fn configured<'src>(
 }
 
 fn parse_checked(source: &str, name: impl Display) -> Result<Program, String> {
+    if let Some(span) = mikasa_syntax::derives::first_explicit(source) {
+        return Err(format!(
+            "{name}: {}..{}: {}",
+            span.start,
+            span.end,
+            mikasa_syntax::derives::ASTRA_UNSUPPORTED
+        ));
+    }
     let prog = parse_program(source);
     if prog.errors.is_empty() {
         Ok(prog)

@@ -67,6 +67,14 @@ fn compile_source(
             error.span.start, error.message
         ));
     }
+    if let Some(span) = mikasa_syntax::derives::first_explicit(&program.source) {
+        return Err(format!(
+            "{}..{}: {}",
+            span.start,
+            span.end,
+            mikasa_syntax::derives::ASTRA_UNSUPPORTED
+        ));
+    }
     let checked = crate::native_contract::prepare_owned(program)?;
     if hosted_stream {
         Compiler::new(Layout::new(&checked)?, target, true).build(target)
