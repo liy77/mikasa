@@ -316,8 +316,8 @@ fn native_transcendentals_match_reference_and_special_cases() {
 
 #[test]
 fn native_trig_rejects_values_outside_supported_phase_range() {
-    let project = Project::new();
     for x in ["65537.0.cos()", "(-1e308).sin()"] {
+        let project = Project::new();
         let result = project.run(&format!("func main() {{ println({x}) }}"));
         assert!(!result.status.success());
         assert!(String::from_utf8_lossy(&result.stderr)
