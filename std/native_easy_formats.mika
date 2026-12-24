@@ -1,0 +1,245 @@
+// Managed document facade. No application-visible byte-bank addresses.
+// Document copies alias a handle; query/child return separate snapshots.
+func int __mika_doc_invalid(handle: int) {
+    if handle < 0 { return handle }
+    return -7
+}
+
+func int __mika_doc_parse(format: int, text: &str) {
+    size = text.byte_len()
+    if size > 262144 { return -9 }
+    data = Buffer::from(text)
+    at = __mika_buffer_base(data,size)
+    result = native_service(880,format,at,size,0)
+    _released = native_service(753,data.handle,0,0,0)
+    return result
+}
+
+func int __mika_doc_path(op: int, handle: int, path: &str) {
+    if handle <= 0 { return __mika_doc_invalid(handle) }
+    size = path.byte_len()
+    if size > 4096 { return -9 }
+    temp = Buffer::from(path)
+    at = __mika_buffer_base(temp,size)
+    result = native_service(op,handle,at,size,0)
+    _released = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int __mika_doc_edit(handle: int, path: &str, value: int, mode: int) {
+    if handle <= 0 { return __mika_doc_invalid(handle) }
+    if value <= 0 { return __mika_doc_invalid(value) }
+    size = path.byte_len()
+    if size > 4096 { return -9 }
+    temp = Buffer::from(path)
+    at = __mika_buffer_base(temp,size)
+    mut result = 0
+    if mode == 2 {
+        result = native_service(891,handle,at,size,value)
+    } else {
+        present = native_service(893,handle,at,size,0)
+        if present < 0 {
+            result = present
+        } else if mode == 0 && present == 0 {
+            result = -2
+        } else if mode == 1 && present == 1 {
+            result = -4
+        } else {
+            result = native_service(889,handle,at,size,value)
+        }
+    }
+    _released = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int __mika_doc_output(op: int, handle: int, output: Buffer, index: int) {
+    if handle <= 0 { return __mika_doc_invalid(handle) }
+    capacity = __mika_buffer_size(output)
+    at = __mika_buffer_base(output,capacity)
+    mut size = 0
+    if op == 887 {
+        size = native_service(op,handle,index,at,capacity)
+    } else {
+        size = native_service(op,handle,at,capacity,0)
+    }
+    if size >= 0 {
+        _truncated = native_service(754,output.handle,size,0,0)
+    }
+    return size
+}
+
+func int __mika_doc_hex_digit(value: int) {
+    if value < 10 { return 48 + value }
+    return 97 + value - 10
+}
+
+// JSON string encoding preserves arbitrary UTF-8 and escapes control bytes.
+// Preflight the exact length before touching the pool.
+func int __mika_doc_string(value: &str) {
+    size = value.byte_len()
+    if size > 262142 { return -9 }
+    mut encoded = 2
+    for i in 0..size {
+        b = value.byte_at(i)
+        if b < 32 {
+            encoded += 6
+        } else if b == 34 || b == 92 {
+            encoded += 2
+        } else {
+            encoded += 1
+        }
+        if encoded > 262144 { return -9 }
+    }
+    temp = Buffer::alloc(encoded)
+    at = __mika_buffer_base(temp,encoded)
+    native_byte_set(at,34)
+    mut pos = 1
+    for i in 0..size {
+        b = value.byte_at(i)
+        if b < 32 {
+            native_byte_set(at + pos,92)
+            native_byte_set(at + pos + 1,117)
+            native_byte_set(at + pos + 2,48)
+            native_byte_set(at + pos + 3,48)
+            native_byte_set(at + pos + 4,__mika_doc_hex_digit(b / 16))
+            native_byte_set(at + pos + 5,__mika_doc_hex_digit(b % 16))
+            pos += 6
+        } else if b == 34 || b == 92 {
+            native_byte_set(at + pos,92)
+            native_byte_set(at + pos + 1,b)
+            pos += 2
+        } else {
+            native_byte_set(at + pos,b)
+            pos += 1
+        }
+    }
+    native_byte_set(at + pos,34)
+    result = native_service(880,1,at,encoded,0)
+    _released = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int __mika_doc_edit_text(handle: int, path: &str, value: &str, mode: int) {
+    if handle <= 0 { return __mika_doc_invalid(handle) }
+    temporary = __mika_doc_string(value)
+    if temporary <= 0 { return temporary }
+    result = __mika_doc_edit(handle,path,temporary,mode)
+    _closed = native_service(882,temporary,0,0,0)
+    return result
+}
+
+class Document {
+    handle: int
+
+    static Document parseJSON(text: &str) {
+        return Document { handle: __mika_doc_parse(1,text) }
+    }
+
+    static Document parseTOML(text: &str) {
+        return Document { handle: __mika_doc_parse(2,text) }
+    }
+
+    static Document parseKSON(text: &str) {
+        return Document { handle: __mika_doc_parse(3,text) }
+    }
+
+    static Document parseXML(text: &str) {
+        return Document { handle: __mika_doc_parse(4,text) }
+    }
+
+    static Document fromText(text: &str) {
+        return Document { handle: __mika_doc_string(text) }
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        result = native_service(884,self.handle,0,0,0)
+        if result < 0 { return result }
+        return 0
+    }
+
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(884,self.handle,0,0,0) >= 0
+    }
+
+    Document get(path: &str) {
+        return Document { handle: __mika_doc_path(883,self.handle,path) }
+    }
+
+    int exists(path: &str) {
+        return __mika_doc_path(893,self.handle,path)
+    }
+
+    int kind() {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        return native_service(884,self.handle,0,0,0)
+    }
+
+    int typeCode() {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        return native_service(884,self.handle,0,0,0)
+    }
+
+    int format() {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        return native_service(892,self.handle,0,0,0)
+    }
+
+    int len() {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        return native_service(885,self.handle,0,0,0)
+    }
+
+    Document child(index: int) {
+        if self.handle <= 0 {
+            return Document { handle: __mika_doc_invalid(self.handle) }
+        }
+        return Document { handle: native_service(886,self.handle,index,0,0) }
+    }
+
+    int key(index: int, output: Buffer) {
+        return __mika_doc_output(887,self.handle,output,index)
+    }
+
+    int text(output: Buffer) {
+        return __mika_doc_output(888,self.handle,output,0)
+    }
+
+    int intInto(output: Buffer) {
+        return __mika_doc_output(894,self.handle,output,0)
+    }
+
+    int serialize(output: Buffer) {
+        return __mika_doc_output(881,self.handle,output,0)
+    }
+
+    int replace(path: &str, value: Document) {
+        return __mika_doc_edit(self.handle,path,value.handle,0)
+    }
+
+    int insert(path: &str, value: Document) {
+        return __mika_doc_edit(self.handle,path,value.handle,1)
+    }
+
+    int append(path: &str, value: Document) {
+        return __mika_doc_edit(self.handle,path,value.handle,2)
+    }
+
+    int replaceText(path: &str, value: &str) {
+        return __mika_doc_edit_text(self.handle,path,value,0)
+    }
+
+    int insertText(path: &str, value: &str) {
+        return __mika_doc_edit_text(self.handle,path,value,1)
+    }
+
+    int remove(path: &str) {
+        return __mika_doc_path(890,self.handle,path)
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        return native_service(882,self.handle,0,0,0)
+    }
+}
