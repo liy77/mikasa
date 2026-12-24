@@ -77,38 +77,6 @@ fn find_matching_brace(tokens: &[Token], open: usize) -> Option<usize> {
     None
 }
 
-fn tokens_to_src(tokens: &[Token]) -> String {
-    let mut s = String::new();
-    for t in tokens {
-        if is_trivia(t) {
-            continue;
-        }
-        // Newlines from the tokenizer often carry `;` — keep that so
-        // statements inside `spawn({ … })` stay separated.
-        if t.kind == TokenKind::Newline {
-            if t.value.contains(';') {
-                s.push(';');
-            } else if !s.ends_with(';') && !s.is_empty() {
-                s.push(';');
-            }
-            continue;
-        }
-        if !s.is_empty() {
-            let last = s.chars().last().unwrap_or(' ');
-            let first = t.value.chars().next().unwrap_or(' ');
-            let need_space = ((last.is_ascii_alphanumeric() || last == '_')
-                && (first.is_ascii_alphanumeric() || first == '_'))
-                || last == ','
-                || (last == '>' && first.is_ascii_alphanumeric());
-            if need_space {
-                s.push(' ');
-            }
-        }
-        s.push_str(&t.value);
-    }
-    s
-}
-
 /// True when `sleep`/`spawn`/… is a free call, not `foo.sleep(` / `::sleep(`.
 fn is_free_call(tokens: &[Token], name_i: usize) -> bool {
     match prev_sig(tokens, name_i) {
@@ -160,117 +128,198 @@ fn is_fn_definition(tokens: &[Token], name_i: usize, open: usize, close: usize) 
     false
 }
 
-pub(super) fn rewrite_async_builtins(tokens: Vec<Token>) -> Vec<Token> {
-    // Innermost first: a `sleep` inside `spawn({ sleep(10) })` must lower
-    // before the outer `spawn` snapshots its body as source text.
-    let mut tokens = tokens;
-    for _ in 0..16 {
-        let next = rewrite_async_builtins_once(&tokens);
-        if next.len() == tokens.len()
-            && next
-                .iter()
-                .zip(tokens.iter())
-                .all(|(a, b)| a.value == b.value && a.kind == b.kind)
-        {
-            return tokens;
-        }
-        tokens = next;
-    }
-    tokens
-}
-
-fn rewrite_async_builtins_once(tokens: &[Token]) -> Vec<Token> {
-    // Rewrite the *rightmost* call each pass so nested `sleep` inside
-    // `spawn({…})` lowers before the outer `spawn` snapshots its body.
-    let mut last: Option<(usize, usize, usize)> = None; // name_i, open, close
-    let mut i = 0usize;
-    while i < tokens.len() {
-        let name = tokens[i].value.as_str();
-        let is_ident = matches!(
+/// Lower builtins from right to left. Nested calls have already been
+/// transformed when the outer call is reached. Keep their original argument
+/// tokens so variable bindings, interpolation and ordinary Mikasa syntax are
+/// still handled by the usual parser.
+pub(super) fn rewrite_async_builtins(mut tokens: Vec<Token>) -> Vec<Token> {
+    // Prefix await first; implicit-await builtins recognize the resulting
+    // postfix await and consume it rather than awaiting the result twice.
+    rewrite_prefix_await(&mut tokens);
+    for i in (0..tokens.len()).rev() {
+        let name = tokens[i].value.clone();
+        if !matches!(
             tokens[i].kind,
-            TokenKind::Identifier | TokenKind::Keyword | TokenKind::ModuleVar
-        );
-        if is_ident
-            && matches!(name, "sleep" | "spawn" | "timeout" | "yield_now")
-            && is_free_call(tokens, i)
+            TokenKind::Identifier | TokenKind::Keyword | TokenKind::ModuleVar | TokenKind::Param
+        ) || !matches!(name.as_str(), "sleep" | "spawn" | "timeout" | "yield_now")
+            || !is_free_call(&tokens, i)
         {
-            if let Some(open) = next_sig(tokens, i + 1) {
-                if matches!(
-                    tokens[open].kind,
-                    TokenKind::ParenthesesStart | TokenKind::ParametersStart
-                ) {
-                    if let Some(close) = find_matching_paren(tokens, open) {
-                        if is_fn_definition(tokens, i, open, close) {
-                            i += 1;
-                            continue;
+            continue;
+        }
+        let Some(open) = next_sig(&tokens, i + 1) else {
+            continue;
+        };
+        if !matches!(
+            tokens[open].kind,
+            TokenKind::ParenthesesStart | TokenKind::ParametersStart
+        ) {
+            continue;
+        }
+        let Some(close) = find_matching_paren(&tokens, open) else {
+            continue;
+        };
+        if is_fn_definition(&tokens, i, open, close) {
+            continue;
+        }
+
+        let args = tokens[open + 1..close].to_vec();
+        let mut end = close + 1;
+        if name != "spawn" {
+            // The older bare builtin syntax implicitly awaits. Explicit
+            // .await and prefix await are also accepted, but await once.
+            if let Some(dot) = next_sig(&tokens, end) {
+                if tokens[dot].kind == TokenKind::Dot {
+                    if let Some(aw) = next_sig(&tokens, dot + 1) {
+                        if tokens[aw].value == "await" {
+                            end = aw + 1;
                         }
-                        // Keep scanning inside the args so nested `sleep`
-                        // inside `spawn({…})` becomes the rightmost (last).
-                        last = Some((i, open, close));
                     }
                 }
             }
         }
-        i += 1;
+        let replacement = match name.as_str() {
+            "sleep" => duration_call("tokio::time::sleep", &args, None),
+            "timeout" => {
+                if let Some(c) = top_level_comma(&args) {
+                    duration_call("tokio::time::timeout", &args[..c], Some(&args[c + 1..]))
+                } else {
+                    vec![synth(
+                        TokenKind::Identifier,
+                        "compile_error!(\"timeout expects milliseconds and a future\")",
+                    )]
+                }
+            }
+            "yield_now" => {
+                if next_sig(&args, 0).is_some() {
+                    vec![synth(
+                        TokenKind::Identifier,
+                        "compile_error!(\"yield_now takes no arguments\")",
+                    )]
+                } else {
+                    vec![synth(
+                        TokenKind::Identifier,
+                        "tokio::task::yield_now().await",
+                    )]
+                }
+            }
+            "spawn" => rewrite_spawn(&args),
+            _ => unreachable!(),
+        };
+        tokens.splice(i..end, replacement);
     }
-    let Some((name_i, open, close)) = last else {
-        return tokens.to_vec();
+    tokens
+}
+
+/// Scan a prefix-await operand: an atom followed by calls, indexing,
+/// namespace paths or member access. Binary operators bind less tightly.
+/// Parenthesize a compound future, or the await itself before accessing its
+/// *result*: (await request()).value.
+fn operand_end(tokens: &[Token], start: usize) -> Option<usize> {
+    let first = tokens.get(start)?;
+    let mut end = match first.kind {
+        TokenKind::ParenthesesStart | TokenKind::ParametersStart => {
+            find_matching_paren(tokens, start)? + 1
+        }
+        TokenKind::BraceStart => find_matching_brace(tokens, start)? + 1,
+        TokenKind::Identifier
+        | TokenKind::Keyword
+        | TokenKind::Param
+        | TokenKind::ModuleVar
+        | TokenKind::ModulePath
+        | TokenKind::Type => {
+            if first.value == "async" {
+                let mut b = next_sig(tokens, start + 1)?;
+                if tokens[b].value == "move" {
+                    b = next_sig(tokens, b + 1)?;
+                }
+                if tokens[b].kind != TokenKind::BraceStart {
+                    return None;
+                }
+                find_matching_brace(tokens, b)? + 1
+            } else {
+                start + 1
+            }
+        }
+        _ => return None,
     };
-    let name = tokens[name_i].value.as_str();
-    let args = &tokens[open + 1..close];
-    let replacement = match name {
-        "sleep" => rewrite_sleep(args),
-        "spawn" => rewrite_spawn(args),
-        "timeout" => rewrite_timeout(args),
-        "yield_now" => "tokio::task::yield_now().await".to_string(),
-        _ => return tokens.to_vec(),
-    };
-    let mut out = Vec::with_capacity(tokens.len());
-    out.extend(tokens[..name_i].iter().cloned());
-    out.push(synth(TokenKind::Identifier, &replacement));
-    out.extend(tokens[close + 1..].iter().cloned());
-    out
-}
-
-fn rewrite_sleep(args: &[Token]) -> String {
-    let ms = tokens_to_src(args);
-    format!("tokio::time::sleep(std::time::Duration::from_millis(({ms}) as u64)).await")
-}
-
-fn rewrite_spawn(args: &[Token]) -> String {
-    // Strip a leading `async` / `async move` — we always emit `async move`.
-    let mut i = 0usize;
-    while i < args.len() && (is_trivia(&args[i]) || args[i].kind == TokenKind::Newline) {
-        i += 1;
-    }
-    if i < args.len() && args[i].value == "async" {
-        i += 1;
-        while i < args.len() && (is_trivia(&args[i]) || args[i].kind == TokenKind::Newline) {
-            i += 1;
+    loop {
+        // Do not cross a statement newline looking for a chain.
+        let mut p = end;
+        while p < tokens.len() && is_trivia(&tokens[p]) {
+            p += 1;
         }
-        if i < args.len() && args[i].value == "move" {
-            i += 1;
-        }
-    }
-    while i < args.len() && (is_trivia(&args[i]) || args[i].kind == TokenKind::Newline) {
-        i += 1;
-    }
-    if i < args.len() && args[i].kind == TokenKind::BraceStart {
-        if let Some(close) = find_matching_brace(args, i) {
-            let body = tokens_to_src(&args[i + 1..close]);
-            return format!("tokio::spawn(async move {{ {body} }})");
+        let Some(t) = tokens.get(p) else { break };
+        match t.kind {
+            TokenKind::ParenthesesStart | TokenKind::ParametersStart => {
+                end = find_matching_paren(tokens, p)? + 1
+            }
+            TokenKind::BracketStart => {
+                let mut depth = 0;
+                let mut close = None;
+                for (i, x) in tokens.iter().enumerate().skip(p) {
+                    match x.kind {
+                        TokenKind::BracketStart => depth += 1,
+                        TokenKind::BracketEnd => {
+                            depth -= 1;
+                            if depth == 0 {
+                                close = Some(i);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                end = close? + 1;
+            }
+            TokenKind::Dot => {
+                let member = next_sig(tokens, p + 1)?;
+                if tokens[member].value == "await" {
+                    break;
+                }
+                end = member + 1;
+            }
+            _ if t.value == "::" => {
+                end = next_sig(tokens, p + 1)? + 1;
+            }
+            _ => break,
         }
     }
-    // Fallback: treat the whole arg as a future expression.
-    let fut = tokens_to_src(args);
-    format!("tokio::spawn({fut})")
+    Some(end)
 }
 
-fn rewrite_timeout(args: &[Token]) -> String {
-    // Split on top-level comma: `timeout(ms, fut)`
+fn rewrite_prefix_await(tokens: &mut Vec<Token>) {
+    for i in (0..tokens.len()).rev() {
+        if tokens[i].value != "await"
+            || !matches!(
+                tokens[i].kind,
+                TokenKind::Identifier | TokenKind::Keyword | TokenKind::Param
+            )
+            || prev_sig(tokens, i)
+                .is_some_and(|p| tokens[p].kind == TokenKind::Dot || tokens[p].value == "::")
+        {
+            continue;
+        }
+        let Some(start) = next_sig(tokens, i + 1) else {
+            continue;
+        };
+        let Some(end) = operand_end(tokens, start) else {
+            continue;
+        };
+        // Attach the postfix to the operand (not its surrounding arithmetic).
+        // Keep the original tokens, including their source spans.
+        let origin = tokens[i].clone();
+        let mut dot = synth(TokenKind::Dot, ".");
+        dot.set_origin(origin.clone());
+        let mut aw = synth(TokenKind::Keyword, "await");
+        aw.set_origin(origin);
+        tokens.splice(end..end, [dot, aw]);
+        tokens.drain(i..start);
+    }
+}
+
+fn top_level_comma(args: &[Token]) -> Option<usize> {
     let mut depth = 0isize;
-    let mut comma = None;
-    for (k, t) in args.iter().enumerate() {
+    for (i, t) in args.iter().enumerate() {
         match t.kind {
             TokenKind::ParenthesesStart
             | TokenKind::ParametersStart
@@ -280,22 +329,67 @@ fn rewrite_timeout(args: &[Token]) -> String {
             | TokenKind::ParametersEnd
             | TokenKind::BracketEnd
             | TokenKind::BraceEnd => depth -= 1,
-            _ if depth == 0 && t.value == "," => {
-                comma = Some(k);
-                break;
-            }
+            _ if depth == 0 && t.value == "," => return Some(i),
             _ => {}
         }
     }
-    let Some(c) = comma else {
-        let src = tokens_to_src(args);
-        return format!("tokio::time::timeout(std::time::Duration::from_millis(0), {src}).await");
-    };
-    let ms = tokens_to_src(&args[..c]);
-    let fut = tokens_to_src(&args[c + 1..]);
-    format!("tokio::time::timeout(std::time::Duration::from_millis(({ms}) as u64), {fut}).await")
+    None
 }
 
+fn duration_call(name: &str, ms: &[Token], future: Option<&[Token]>) -> Vec<Token> {
+    let mut out = vec![
+        synth(TokenKind::Identifier, name),
+        synth(TokenKind::ParenthesesStart, "("),
+        synth(TokenKind::Identifier, "std::time::Duration::from_millis"),
+        synth(TokenKind::ParenthesesStart, "("),
+        synth(TokenKind::Identifier, "u64::try_from"),
+        synth(TokenKind::ParenthesesStart, "("),
+    ];
+    out.extend(ms.iter().cloned());
+    out.extend([
+        synth(TokenKind::ParenthesesEnd, ")"),
+        synth(
+            TokenKind::Identifier,
+            ".expect(\"milliseconds must be non-negative and fit in u64\")",
+        ),
+        synth(TokenKind::ParenthesesEnd, ")"),
+    ]);
+    if let Some(fut) = future {
+        out.push(synth(TokenKind::Comma, ","));
+        out.extend(fut.iter().cloned());
+    }
+    out.extend([
+        synth(TokenKind::ParenthesesEnd, ")"),
+        synth(TokenKind::Dot, "."),
+        synth(TokenKind::Keyword, "await"),
+    ]);
+    out
+}
+
+fn rewrite_spawn(args: &[Token]) -> Vec<Token> {
+    let mut i = next_sig(args, 0).unwrap_or(args.len());
+    if args.get(i).is_some_and(|t| t.value == "async") {
+        i = next_sig(args, i + 1).unwrap_or(args.len());
+        if args.get(i).is_some_and(|t| t.value == "move") {
+            i = next_sig(args, i + 1).unwrap_or(args.len());
+        }
+    }
+    let mut out = vec![
+        synth(TokenKind::Identifier, "tokio::spawn"),
+        synth(TokenKind::ParenthesesStart, "("),
+    ];
+    if args.get(i).is_some_and(|t| t.kind == TokenKind::BraceStart)
+        && find_matching_brace(args, i).is_some_and(|close| next_sig(args, close + 1).is_none())
+    {
+        out.push(synth(TokenKind::Keyword, "async"));
+        out.push(synth(TokenKind::Keyword, "move"));
+        out.extend(args[i..].iter().cloned());
+    } else {
+        out.extend(args.iter().cloned());
+    }
+    out.push(synth(TokenKind::ParenthesesEnd, ")"));
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,28 @@
+async func int worker(gate: &tokio::sync::Barrier, n: int) {
+    await gate.wait()
+    await sleep(5)
+    return n
+}
+
+async func int main() {
+    gate = tokio::sync::Barrier::new(2)
+    result = timeout(5000, async {
+        (left, right) = join!(worker(&gate, 20), worker(&gate, 22))
+        return left + right
+    })
+    if result.unwrap() != 42 { return 1 }
+
+    task = spawn({
+        value = 40
+        await yield_now()
+        await sleep(5)
+        return value + 2
+    })
+    answer = (await task).unwrap()
+    if answer != 42 { return 2 }
+
+    await sleep(0)
+    sleep(0).await
+    println!("async Tokio: 42")
+    return 0
+}

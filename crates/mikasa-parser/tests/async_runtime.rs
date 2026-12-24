@@ -34,7 +34,9 @@ fn sleep_lowers_without_citing_tokio_in_source() {
 fn spawn_wraps_async_move() {
     let rust = transpile("async func main() {\n  spawn({ println!(\"x\") })\n}\n");
     assert!(
-        rust.contains("tokio::spawn(async move"),
+        rust.split_whitespace()
+            .collect::<String>()
+            .contains("tokio::spawn(asyncmove"),
         "spawn not lowered: {rust}"
     );
 }
@@ -63,4 +65,41 @@ fn sync_main_unchanged_without_async() {
         !rust.contains("#[tokio::main]"),
         "sync main must not use tokio::main: {rust}"
     );
+}
+
+#[test]
+fn prefix_and_postfix_await_bind_to_future_once() {
+    let rust = transpile("async func int work() { return 4 }\nasync func main() {\n x = await work() + 2\n y = work().await\n await sleep(0)\n sleep(0).await\n}\n");
+    let compact: String = rust.split_whitespace().collect();
+    assert!(compact.contains("work().await+2"), "{rust}");
+    assert!(compact.contains("work().await;"), "{rust}");
+    assert!(!compact.contains(".await.await"), "{rust}");
+    assert_eq!(compact.matches("tokio::time::sleep").count(), 2, "{rust}");
+}
+
+#[test]
+fn all_calls_lower_even_in_long_functions() {
+    let src = format!("async func main() {{\n{}\n}}", "sleep(0)\n".repeat(48));
+    let rust = transpile(&src);
+    assert_eq!(rust.matches("tokio::time::sleep").count(), 48, "{rust}");
+}
+
+#[test]
+fn public_async_function_and_tokio_dependencies() {
+    let tokens =
+        Tokenizer::new("pub async func int value() { return 42 }\n".to_string()).tokenize();
+    let mut parser = mikasa_parser::Parser::new(tokens);
+    let rust = parser.parse();
+    assert!(rust.contains("pub async fn value"), "{rust}");
+    let deps = parser.get_required_dependencies();
+    let tokio = deps.iter().find(|dep| dep.starts_with("tokio@1+")).unwrap();
+    for feature in ["rt-multi-thread", "macros", "time", "sync"] {
+        assert!(tokio.split('+').any(|f| f == feature), "{tokio}");
+    }
+}
+
+#[test]
+fn async_keywords_in_literals_are_not_runtime_usage() {
+    let rust = transpile("func main() {\n println!(\"example: future.await, tokio::test\")\n}\n");
+    assert!(!rust.contains("#[tokio::main]"), "{rust}");
 }

@@ -361,6 +361,7 @@ fn promote_module_pub(code: &str) -> String {
     for line in code.lines() {
         let trimmed = line.trim_start();
         let promote = (trimmed.starts_with("fn ")
+            || trimmed.starts_with("async fn ")
             || trimmed.starts_with("struct ")
             || trimmed.starts_with("enum ")
             || trimmed.starts_with("trait ")
@@ -368,6 +369,7 @@ fn promote_module_pub(code: &str) -> String {
             || trimmed.starts_with("const ")
             || trimmed.starts_with("static "))
             && !trimmed.starts_with("fn main(")
+            && !trimmed.starts_with("async fn main(")
             && !trimmed.starts_with("pub ");
         // Also promote `#[derive…]`-preceded structs: the attribute line is
         // left alone; the next `struct` line gets `pub`.

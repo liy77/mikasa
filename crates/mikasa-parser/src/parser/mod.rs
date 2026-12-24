@@ -545,12 +545,23 @@ impl Parser {
             .iter()
             .any(|t| t.kind == TokenKind::InterpolatedString || t.value.contains("__mika_show"));
         let uses_keypath = lowered.iter().any(|t| t.value.contains("__MikaKeyPath"));
-        let needs_async = lowered.iter().any(|t| {
+        let needs_async = lowered.iter().enumerate().any(|(i, t)| {
+            if matches!(
+                t.kind,
+                TokenKind::String
+                    | TokenKind::InterpolatedString
+                    | TokenKind::Comment
+                    | TokenKind::DocComment
+            ) {
+                return false;
+            }
             t.value == "await"
                 || t.value == "async"
                 || t.value.contains(".await")
                 || t.value.contains("tokio::")
                 || t.value.contains("#[tokio::main]")
+                || (matches!(t.value.as_str(), "join" | "select")
+                    && lowered.get(i + 1).is_some_and(|next| next.value == "!"))
         });
         let mut result = Result::new();
         if needs_async {
@@ -1767,7 +1778,7 @@ impl Parser {
             let item_follows = match self.peek().map(|t| t.value.as_str()) {
                 Some("func") | Some("struct") | Some("class") | Some("actor") | Some("codable")
                 | Some("type") | Some("enum") => true,
-                Some("unsafe") => self
+                Some("unsafe") | Some("async") => self
                     .select(self.current + 2)
                     .map(|t| t.value == "func")
                     .unwrap_or(false),

@@ -70,10 +70,12 @@ pub fn promote_top_level_pub(code: &str) -> String {
     let mut out = String::with_capacity(code.len() + 64);
     for line in code.lines() {
         let promote = (line.starts_with("fn ")
+            || line.starts_with("async fn ")
             || line.starts_with("struct ")
             || line.starts_with("enum ")
             || line.starts_with("trait "))
-            && !line.starts_with("fn main(");
+            && !line.starts_with("fn main(")
+            && !line.starts_with("async fn main(");
         if promote {
             out.push_str("pub ");
         }

@@ -426,7 +426,14 @@ impl<'a> Properties<'a> {
         version: &str,
         features: Vec<String>,
     ) {
-        if self.dependencies.iter().any(|d| d.name == name) {
+        if let Some(existing) = self.dependencies.iter_mut().find(|d| d.name == name) {
+            // Preserve the user-selected version/source but ensure required
+            // features are enabled (notably Tokio's runtime, macros and time).
+            for feature in features {
+                if !existing.features.contains(&feature) {
+                    existing.features.push(feature);
+                }
+            }
             return;
         }
         let actual_version = if version == "latest" {
