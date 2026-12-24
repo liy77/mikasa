@@ -1,4 +1,4 @@
-# Managed native I/O service ABI (200–222)
+# Managed native I/O service ABI (200–228)
 
 [English](../en/native_services_io.md)
 
@@ -39,6 +39,12 @@ output are not decoded as text.
 | 220 set_len | file handle, new length, 0, 0 | 0 |
 | 221 rename | old path offset, length, new path offset, length | 0 |
 | 222 output_len | process handle, stream (0 stdout / 1 stderr), 0, 0 | capture length |
+| 223 process_run_with_input | manifest offset, length, stdin descriptor offset, timeout milliseconds | process-result handle |
+| 224 stdin_read | destination offset, capacity, 0, 0 | bytes read, 0 EOF |
+| 225 stdout_write | source offset, length, 0, 0 | bytes written |
+| 226 stderr_write | source offset, length, 0, 0 | bytes written |
+| 227 stdout_flush | 0, 0, 0, 0 | 0 |
+| 228 stderr_flush | 0, 0, 0, 0 | 0 |
 
 Open flags are additive: read=1, write=2, append=4, truncate=8, create=16,
 exclusive create=32. At least read or write is required; mutation flags require
@@ -63,7 +69,7 @@ key/value pair. Empty values are distinct from absent keys.
 
 Process manifests encode the executable followed by zero or more explicit
 arguments, separated by NUL (a trailing NUL denotes an empty final argument).
-No shell is inserted, stdin is closed, and Windows requires an explicit
+No shell is inserted; operation 215 closes stdin and operation 223 supplies finite binary stdin. Windows requires an explicit
 .exe or .com suffix to avoid implicit batch-file interpretation. Program
 resolution and child working directory follow the OS/runtime. Execution is
 synchronous, with a 1–60,000 ms timeout. On timeout or excess output the
@@ -76,6 +82,23 @@ the polling limit is not a hard disk quota. Cleanup is best effort (e.g.
 descendants can hold files open). Exit status is nonnegative (Windows
 unsigned 32-bit); -256 denotes termination without an exit code on Unix.
 
+For operation 223 the descriptor is exactly two little-endian signed i64
+fields: source bank offset and stdin byte length. The source range must fit
+in the bank and is capped at 1 MiB. Bytes are written to a temporary file
+before spawn and supplied as finite input at offset zero, so a child that
+does not read stdin cannot deadlock a parent pipe writer. Capture and timeout
+semantics are identical to operation 215. This is not interactive subprocess
+stdin; it always reaches EOF once the supplied bytes have been consumed.
+
+Operations 224–228 access the actual hosting process's standard streams.
+In hosted AOT they access the broker's streams, not the guest's private
+protocol pipe. Stdin read is a blocking, explicit user-driven operation that
+returns a potentially short count; reaching EOF returns zero. It has no
+per-read deadline, and an AOT outer child timeout cannot guarantee
+cancellation of a blocked broker I/O call. Writes use write_all and may have
+partially written data on an OS error; explicitly flush to release buffered
+output. Redirected files/pipes preserve binary data, but a real Windows
+console may require valid UTF-8. No new terminal, shell, or prompt is opened.
 Handles are positive monotonically increased i64 values unique within one
 IoState with at most 1024 live resources; IDs are never recycled. Dropping
 IoState releases live files and captured results. Unknown operations return
