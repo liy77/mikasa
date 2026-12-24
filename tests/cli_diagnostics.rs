@@ -106,3 +106,28 @@ fn redirected_help_doctor_config_and_build_failure_are_plain() {
     assert!(String::from_utf8_lossy(&missing.stderr).starts_with("mikasa: Cargo is required"));
     assert!(!f.0.join("dist").exists());
 }
+
+#[test]
+fn bundled_native_library_imports_are_recognized_by_check() {
+    let f = Fixture::new();
+    fs::write(
+        f.0.join("stdlib.mika"),
+        r#"
+import { min } from cmp
+import { checked_add } from num
+import { count_ones } from bits
+import { reverse_ints } from collections
+import { count } from iter
+import { try_u8 } from convert
+import { equal_ints } from slice
+import { atomic_load } from atomic
+import { Mutex } from sync
+func main() {}
+"#,
+    )
+    .unwrap();
+    let checked = f.run(&["check", "stdlib.mika"]);
+    assert!(checked.status.success(), "{checked:?}");
+    let stderr = String::from_utf8_lossy(&checked.stderr);
+    assert!(!stderr.contains("not found"), "{stderr}");
+}

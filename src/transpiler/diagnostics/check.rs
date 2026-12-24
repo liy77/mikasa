@@ -329,10 +329,41 @@ fn check_import(
 
 fn is_known_module(module: &str, from_file: &str) -> bool {
     const STDLIB: &[&str] = &[
-        "std", "core", "alloc", "crate", "super", "self", "mika", "cstd", "fs", "time", "url",
-        "net", "ws", "json", "crypto", "http",
+        "std",
+        "core",
+        "alloc",
+        "crate",
+        "super",
+        "self",
+        "mika",
+        "cstd",
+        "fs",
+        "time",
+        "url",
+        "net",
+        "ws",
+        "json",
+        "crypto",
+        "http",
+        "reflect",
+        "kv",
+        "pqc",
+        "csv_text",
+        "text_data",
+        "zlib_bytes",
+        "portable_data",
+        "atomic",
+        "sync",
+        "grep",
+        "awk",
+        "fd",
+        "du",
+        "jq",
+        "csv",
+        "native_base64",
+        "zlib",
     ];
-    if STDLIB.contains(&module) {
+    if STDLIB.contains(&module) || mikasa_syntax::portable_std::module(module).is_some() {
         return true;
     }
     // Path-style / crate:: imports are left alone.
