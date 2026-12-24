@@ -209,41 +209,68 @@ fn toml_out(v: &V) -> R<toml::Value> {
 // directives or reference expansion, and no unbounded indentation nesting.
 fn kson_guard(src: &str) -> R<()> {
     let clean = lson::kson::strip_comments(src);
-    let mut quote = false;
-    let mut escape = false;
-    let mut depth = 0usize;
     let mut sections = 0;
+    // Reject directives and anchors before the upstream parser can expand
+    // them, even for malformed/unbalanced multiline strings.
     for line in clean.lines() {
-        if !quote && line.trim_start().starts_with('$') {
+        let line = line.trim_start();
+        if line.starts_with(['@', '&']) {
+            return Err(PARSE);
+        }
+        if line.starts_with('$') {
             sections += 1;
             if sections > MAX_DEPTH {
                 return Err(LIMIT);
             }
         }
-        for ch in line.chars() {
-            if quote {
-                if escape {
-                    escape = false;
-                } else if ch == '\\' {
-                    escape = true;
-                } else if ch == '"' {
-                    quote = false;
-                }
+    }
+    let bytes = clean.as_bytes();
+    let mut i = 0;
+    let mut mode = 0; // unquoted, ordinary string, triple string
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if mode == 3 {
+            if bytes[i..].starts_with(b"\"\"\"") {
+                mode = 0;
+                i += 3;
             } else {
-                match ch {
-                    '"' => quote = true,
-                    '@' | '&' | '*' => return Err(PARSE),
-                    '[' | '{' | '(' => {
-                        depth += 1;
-                        if depth > MAX_DEPTH {
-                            return Err(LIMIT);
-                        }
-                    }
-                    ']' | '}' | ')' => depth = depth.saturating_sub(1),
-                    _ => {}
+                i += 1;
+            }
+            continue;
+        }
+        if mode == 1 {
+            if b == b'\\' {
+                i = i.saturating_add(2);
+            } else {
+                if b == b'"' {
+                    mode = 0;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(b"\"\"\"") {
+            mode = 3;
+            i += 3;
+            continue;
+        }
+        match b {
+            b'"' => mode = 1,
+            b'@' | b'&' | b'*' => return Err(PARSE),
+            b'[' | b'{' | b'(' => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return Err(LIMIT);
                 }
             }
+            b']' | b'}' | b')' => depth = depth.saturating_sub(1),
+            _ => {}
         }
+        i += 1;
+    }
+    if mode != 0 {
+        return Err(PARSE);
     }
     Ok(())
 }
@@ -986,6 +1013,11 @@ mod tests {
         assert!(parse(
             Format::Kson,
             &format!("x={}1{}", "[".repeat(100), "]".repeat(100))
+        )
+        .is_err());
+        assert!(parse(
+            Format::Kson,
+            "note = \"\"\"\nquote: \"\n\"\"\"\n&anchor=1\nref=*anchor"
         )
         .is_err());
         assert!(parse(Format::Json, "{bad}").is_err());
