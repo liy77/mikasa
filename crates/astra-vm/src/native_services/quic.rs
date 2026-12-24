@@ -71,8 +71,8 @@ fn address(bank: &[u8], off: i64, len: i64) -> ServiceResult<SocketAddr> {
 fn descriptor<const N: usize>(bank: &[u8], offset: i64) -> ServiceResult<[i64; N]> {
     let bytes = data(bank, offset, (N * 8) as i64)?;
     let mut fields = [0; N];
-    for (field, word) in fields.iter_mut().zip(bytes.chunks_exact(8)) {
-        *field = i64::from_le_bytes(word.try_into().unwrap());
+    for (field, word) in fields.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *field = i64::from_le_bytes(*word);
     }
     Ok(fields)
 }

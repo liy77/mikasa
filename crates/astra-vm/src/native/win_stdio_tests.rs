@@ -77,8 +77,11 @@ fn pe_bank(image: &[u8]) -> Option<&[u8]> {
     let count = u16_at(image, pe + 6);
     let sections = pe + 24 + u16_at(image, pe + 20) as usize;
     image[sections..sections + usize::from(count) * 40]
-        .chunks_exact(40)
+        .as_chunks::<40>()
+        .0
+        .iter()
         .find(|header| header.starts_with(b".bss\0"))
+        .map(|header| header.as_slice())
 }
 
 fn hosted(source: &str) -> Vec<u8> {

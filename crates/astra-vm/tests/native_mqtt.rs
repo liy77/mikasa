@@ -17,7 +17,9 @@ fn put(bank: &mut [u8], at: usize, bytes: &[u8]) -> (i64, i64) {
 }
 fn descriptor(bank: &mut [u8], offset: usize, words: &[i64]) {
     for (slot, word) in bank[offset..offset + words.len() * 8]
-        .chunks_exact_mut(8)
+        .as_chunks_mut::<8>()
+        .0
+        .iter_mut()
         .zip(words)
     {
         slot.copy_from_slice(&word.to_le_bytes());
@@ -157,8 +159,10 @@ fn roundtrip(host: &str, port: u16, tls: bool, root: &[u8]) {
         );
         let out = &bank[9000..9000 + expected as usize];
         let values: Vec<i64> = out[..32]
-            .chunks_exact(8)
-            .map(|b| i64::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| i64::from_le_bytes(*b))
             .collect();
         assert_eq!(values, vec![tl, pl, q, 0]);
         assert_eq!(&out[32..32 + tl as usize], b"mikasa/testing/binary");

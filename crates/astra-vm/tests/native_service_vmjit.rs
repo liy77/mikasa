@@ -213,7 +213,7 @@ fn jit_trapped_invocation_does_not_leak_bank() {
 func main() {
     if native_byte_get(0) != 0 { native_byte_get(-1) }
     native_byte_set(0,1)
-    native_service(-1,0,0,0,0)
+    trapped = native_service(-1,0,0,0,0)
 }
 "#,
     );

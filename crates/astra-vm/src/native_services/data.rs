@@ -37,7 +37,9 @@ fn unhex(bytes: &[u8]) -> Option<Vec<u8>> {
         _ => None,
     };
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| Some((digit(pair[0])? << 4) | digit(pair[1])?))
         .collect()
 }
@@ -70,9 +72,9 @@ fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
     }
     let digit = |b| BASE64.iter().position(|&value| value == b).map(|n| n as u8);
     let mut out = Vec::with_capacity(input.len() / 4 * 3);
-    let groups = input.chunks_exact(4);
+    let (groups, _) = input.as_chunks::<4>();
     let count = groups.len();
-    for (i, ch) in groups.enumerate() {
+    for (i, ch) in groups.iter().enumerate() {
         let a = digit(ch[0])?;
         let b = digit(ch[1])?;
         out.push(a << 2 | b >> 4);
@@ -124,8 +126,8 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
                 return Ok(BAD_DATA);
             }
             let mut n = [0i64; 4];
-            for (v, chunk) in n.iter_mut().zip(input.chunks_exact(8)) {
-                *v = i64::from_le_bytes(chunk.try_into().expect("eight-byte descriptor slot"));
+            for (v, chunk) in n.iter_mut().zip(input.as_chunks::<8>().0) {
+                *v = i64::from_le_bytes(*chunk);
             }
             let key = &bank[range(bank, n[0], n[1])?];
             let msg = &bank[range(bank, n[2], n[3])?];

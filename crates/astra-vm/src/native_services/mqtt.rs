@@ -48,8 +48,8 @@ fn range(bank: &[u8], off: i64, len: i64) -> ResultCode<&[u8]> {
 fn words<const N: usize>(bank: &[u8], offset: i64) -> ResultCode<[i64; N]> {
     let slice = range(bank, offset, (N * 8) as i64)?;
     let mut fields = [0; N];
-    for (word, bytes) in fields.iter_mut().zip(slice.chunks_exact(8)) {
-        *word = i64::from_le_bytes(bytes.try_into().map_err(|_| INVALID)?);
+    for (word, bytes) in fields.iter_mut().zip(slice.as_chunks::<8>().0) {
+        *word = i64::from_le_bytes(*bytes);
     }
     Ok(fields)
 }
@@ -379,7 +379,7 @@ impl Session {
         if out.len() < len {
             return Err(CAPACITY);
         }
-        for (slot, value) in out[..32].chunks_exact_mut(8).zip([
+        for (slot, value) in out[..32].as_chunks_mut::<8>().0.iter_mut().zip([
             topic.len() as i64,
             payload.len() as i64,
             message.qos as i64,
