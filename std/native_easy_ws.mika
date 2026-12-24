@@ -1,0 +1,124 @@
+// Managed WebSocket helpers. Status is payload count or negative error.
+struct WsMessage { status: int, kind: int, close_code: int }
+
+func int ws_open(url: &str, timeout_ms: int) {
+    temp = Buffer::from(url)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(760,temp_at,temp_n,timeout_ms,-1)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int ws_listen_on(address: &str) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(761,temp_at,temp_n,0,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int ws_open_ca(url: &str, timeout_ms: int, ca: Buffer) {
+    urlbuf = Buffer::from(url)
+    urlbuf_n = __mika_buffer_size(urlbuf)
+    urlbuf_at = __mika_buffer_base(urlbuf,urlbuf_n)
+    ca_n = __mika_buffer_size(ca)
+    ca_at = __mika_buffer_base(ca,ca_n)
+    d = __mika_buffer_words([ca_at,ca_n])
+    d_at = __mika_buffer_base(d,16)
+    result = native_service(760,urlbuf_at,urlbuf_n,timeout_ms,d_at)
+    _released_d = native_service(753,d.handle,0,0,0)
+    _released_urlbuf = native_service(753,urlbuf.handle,0,0,0)
+    return result
+}
+
+func int ws_listen_secure(address: &str, chain: Buffer, private_key: Buffer) {
+    addr = Buffer::from(address)
+    addr_n = __mika_buffer_size(addr)
+    addr_at = __mika_buffer_base(addr,addr_n)
+    chain_n = __mika_buffer_size(chain)
+    chain_at = __mika_buffer_base(chain,chain_n)
+    private_key_n = __mika_buffer_size(private_key)
+    private_key_at = __mika_buffer_base(private_key,private_key_n)
+    chain_desc = __mika_buffer_words([chain_at,chain_n])
+    chain_desc_at = __mika_buffer_base(chain_desc,16)
+    key_desc = __mika_buffer_words([private_key_at,private_key_n])
+    key_desc_at = __mika_buffer_base(key_desc,16)
+    result = native_service(762,addr_at,addr_n,chain_desc_at,key_desc_at)
+    _released_chain_desc = native_service(753,chain_desc.handle,0,0,0)
+    _released_key_desc = native_service(753,key_desc.handle,0,0,0)
+    _released_addr = native_service(753,addr.handle,0,0,0)
+    return result
+}
+
+func int ws_send_text_value(handle: int, value: &str) {
+    msg = Buffer::from(value)
+    msg_n = __mika_buffer_size(msg)
+    msg_at = __mika_buffer_base(msg,msg_n)
+    result = native_service(764,handle,msg_at,msg_n,0)
+    _released_msg = native_service(753,msg.handle,0,0,0)
+    return result
+}
+
+func int ws_send_buffer(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(765,handle,data_at,data_n,0)
+}
+
+func int ws_ping_buffer(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(766,handle,data_at,data_n,0)
+}
+
+func int ws_pong_buffer(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(767,handle,data_at,data_n,0)
+}
+
+func int ws_local_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(772,handle,data_at,data_n,0)
+}
+
+func int ws_peer_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(773,handle,data_at,data_n,0)
+}
+
+func int ws_path_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(778,handle,data_at,data_n,0)
+}
+
+func int ws_close_with_reason(handle: int, code: int, reason: &str) {
+    why = Buffer::from(reason)
+    why_n = __mika_buffer_size(why)
+    why_at = __mika_buffer_base(why,why_n)
+    result = native_service(770,handle,code,why_at,why_n)
+    _released_why = native_service(753,why.handle,0,0,0)
+    return result
+}
+
+func WsMessage ws_receive_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    meta = Buffer::alloc(16)
+    meta_at = __mika_buffer_base(meta,16)
+    n = native_service(768,handle,data_at,data_n,meta_at)
+    mut kind = 0
+    mut code = 0
+    if n >= 0 {
+        kind = meta.readInt64LE(0)
+        code = meta.readInt64LE(8)
+        _truncated = native_service(754,data.handle,n,0,0)
+    }
+    _released_meta = native_service(753,meta.handle,0,0,0)
+    return WsMessage { status: n, kind: kind, close_code: code }
+}

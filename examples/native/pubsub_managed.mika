@@ -1,0 +1,25 @@
+import { Buffer } from @buffer
+import { pubsub_bind_on, pubsub_local_into, pubsub_connect_to, pubsub_subscribe_to, pubsub_publish_buffer, pubsub_receive_into, pubsub_close } from @pubsub
+func main() {
+    publisher = pubsub_bind_on("127.0.0.1:0")
+    address = Buffer::alloc(64)
+    n = pubsub_local_into(publisher,address)
+    address.truncate(n)
+    subscriber = pubsub_connect_to(address.toString(),3000)
+    println(subscriber > 0)
+    println(pubsub_subscribe_to(subscriber,"news/",3000) == 0)
+    message = Buffer::from("hello")
+    println(pubsub_publish_buffer(publisher,"news/local",message) == 1)
+    topic = Buffer::alloc(64)
+    payload = Buffer::alloc(64)
+    received = pubsub_receive_into(subscriber,topic,payload,3000)
+    println(received.status == 1)
+    println(topic.toString())
+    println(payload.toString())
+    message.free()
+    address.free()
+    topic.free()
+    payload.free()
+    status = pubsub_close(subscriber)
+    println(status == 0 && pubsub_close(publisher) == 0)
+}

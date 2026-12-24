@@ -98,3 +98,23 @@ Connect/accept use a shared deadline for TCP, WSS and HTTP upgrade. DNS can bloc
 ## Limits
 
 No subprotocol negotiation, custom headers, application authentication/origin policy, compression extensions, proxy, HTTP/2/HTTP/3, mTLS, async control, adoption of an existing socket or native OS descriptors. The server accepts upgrades from clients that reach the listener; bind to loopback in tests and apply authentication/origin policy at the application or proxy layer before exposing a public listener.
+
+## Managed API
+
+These helpers accept strings or managed Buffer objects. Output is truncated to its actual length only after successful receive; preserve error status codes and check capacity before reuse.
+
+`WsMessage { status: int, kind: int, close_code: int }`
+
+- `int ws_open(url: &str, timeout_ms: int)`
+- `int ws_listen_on(address: &str)`
+- `int ws_open_ca(url: &str, timeout_ms: int, ca: Buffer)`
+- `int ws_listen_secure(address: &str, chain: Buffer, private_key: Buffer)`
+- `int ws_send_text_value(handle: int, value: &str)`
+- `int ws_send_buffer(handle: int, data: Buffer)`
+- `int ws_ping_buffer(handle: int, data: Buffer)`
+- `int ws_pong_buffer(handle: int, data: Buffer)`
+- `int ws_local_into(handle: int, data: Buffer)`
+- `int ws_peer_into(handle: int, data: Buffer)`
+- `int ws_path_into(handle: int, data: Buffer)`
+- `int ws_close_with_reason(handle: int, code: int, reason: &str)`
+- `WsMessage ws_receive_into(handle: int, data: Buffer)`

@@ -56,7 +56,7 @@ impl ServiceState {
             760..=779 => self.ws.invoke(op, args, bank),
             780..=799 => self.pubsub.invoke(op, args, bank),
             800..=805 => zip::invoke(op, args, bank),
-            810..=815 => compression::invoke(op, args, bank),
+            810..=821 => compression::invoke(op, args, bank),
             850..=879 => math::invoke(op, args, bank),
             880..=899 => self.formats.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),

@@ -149,6 +149,12 @@ fn build(module: &str) -> Library {
         "json" => &[
             ("json_checked.rs", None, "Checked Rust JSON API"),
             ("json_native.mika", None, "Native checked JSON API"),
+            (
+                "native_formats.mika",
+                None,
+                "Shared native document service",
+            ),
+            ("native_easy_formats.mika", None, "Managed Document API"),
         ],
         "sync" => &[(
             "astra_native_sync.mika",

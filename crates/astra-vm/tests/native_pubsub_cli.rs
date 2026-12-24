@@ -157,3 +157,23 @@ func main() {
     let status = guard.0.wait().unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn managed_pubsub_avoids_manual_bank_offsets() {
+    let p = Temp::new();
+    fs::write(
+        p.0.join("main.mika"),
+        include_str!("../../../examples/native/pubsub_managed.mika"),
+    )
+    .unwrap();
+    let expected = "true\ntrue\ntrue\ntrue\nnews/local\nhello\ntrue\n";
+    for route in [
+        &["run"][..],
+        &["run", "--owned"][..],
+        &["native-services"][..],
+    ] {
+        assert_eq!(p.run(route), expected);
+    }
+    #[cfg(feature = "jit")]
+    assert_eq!(p.run(&["jit"]), expected);
+}

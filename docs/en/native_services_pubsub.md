@@ -151,3 +151,50 @@ Physical bank range errors trap separately. Receive destination capacities do no
 Header is 11 bytes: four bytes ASCII `MPS1`, kind u8, topic length u16 big-endian, payload length u32 big-endian; then topic bytes followed by payload bytes. Kinds: 1 subscribe (topic is binary prefix, empty payload), 2 unsubscribe (same), 3 publication (topic & payload), 4 ACK (no topic and single status byte: 0 accepted, 1 subscription limit). The publisher validates framing and closes malformed connections; only control kinds are accepted from subscribers. The subscriber validates publication/ACK framing before allocating. Little-endian descriptors are separate from the network's big-endian header.
 
 See [native runtime tests](../../crates/astra-vm/src/native_services/pubsub.rs) and [backend CLI test](../../crates/astra-vm/tests/native_pubsub_cli.rs). Related libraries: [TCP/UDP](native_services_net.md), [MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md), [TLS](native_services_tls.md).
+
+## Managed API
+
+These helpers accept strings or managed Buffer objects. Output is truncated to its actual length only after successful receive; preserve error status codes and check capacity before reuse.
+
+`PubSubReceived { status: int, topic_len: int, payload_len: int }`
+
+- `int pubsub_bind_on(address: &str)`
+- `int pubsub_connect_to(address: &str, timeout_ms: int)`
+- `int pubsub_subscribe_to(handle: int, prefix: &str, timeout_ms: int)`
+- `int pubsub_unsubscribe_from(handle: int, prefix: &str, timeout_ms: int)`
+- `int pubsub_subscribe_buffer(handle: int, prefix: Buffer, timeout_ms: int)`
+- `int pubsub_publish_buffer(handle: int, topic: &str, payload: Buffer)`
+- `int pubsub_publish_bytes(handle: int, topic: Buffer, payload: Buffer)`
+- `int pubsub_local_into(handle: int, data: Buffer)`
+- `int pubsub_peer_into(handle: int, data: Buffer)`
+- `PubSubReceived pubsub_receive_into(handle: int, topic: Buffer, payload: Buffer, timeout_ms: int)`
+
+Managed example:
+
+```mika
+import { Buffer } from @buffer
+import { pubsub_bind_on, pubsub_local_into, pubsub_connect_to, pubsub_subscribe_to, pubsub_publish_buffer, pubsub_receive_into, pubsub_close } from @pubsub
+func main() {
+    publisher = pubsub_bind_on("127.0.0.1:0")
+    address = Buffer::alloc(64)
+    n = pubsub_local_into(publisher,address)
+    address.truncate(n)
+    subscriber = pubsub_connect_to(address.toString(),3000)
+    println(subscriber > 0)
+    println(pubsub_subscribe_to(subscriber,"news/",3000) == 0)
+    message = Buffer::from("hello")
+    println(pubsub_publish_buffer(publisher,"news/local",message) == 1)
+    topic = Buffer::alloc(64)
+    payload = Buffer::alloc(64)
+    received = pubsub_receive_into(subscriber,topic,payload,3000)
+    println(received.status == 1)
+    println(topic.toString())
+    println(payload.toString())
+    message.free()
+    address.free()
+    topic.free()
+    payload.free()
+    status = pubsub_close(subscriber)
+    println(status == 0 && pubsub_close(publisher) == 0)
+}
+```

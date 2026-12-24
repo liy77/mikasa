@@ -1,0 +1,104 @@
+// Managed local TCP subscriptions and message buffers.
+struct PubSubReceived { status: int, topic_len: int, payload_len: int }
+
+func int pubsub_bind_on(address: &str) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(780,temp_at,temp_n,0,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int pubsub_connect_to(address: &str, timeout_ms: int) {
+    temp = Buffer::from(address)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(781,temp_at,temp_n,timeout_ms,0)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int pubsub_subscribe_to(handle: int, prefix: &str, timeout_ms: int) {
+    temp = Buffer::from(prefix)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(782,handle,temp_at,temp_n,timeout_ms)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int pubsub_unsubscribe_from(handle: int, prefix: &str, timeout_ms: int) {
+    temp = Buffer::from(prefix)
+    temp_n = __mika_buffer_size(temp)
+    temp_at = __mika_buffer_base(temp,temp_n)
+    result = native_service(783,handle,temp_at,temp_n,timeout_ms)
+    _released_temp = native_service(753,temp.handle,0,0,0)
+    return result
+}
+
+func int pubsub_subscribe_buffer(handle: int, prefix: Buffer, timeout_ms: int) {
+    prefix_n = __mika_buffer_size(prefix)
+    prefix_at = __mika_buffer_base(prefix,prefix_n)
+    return native_service(782,handle,prefix_at,prefix_n,timeout_ms)
+}
+
+func int pubsub_publish_buffer(handle: int, topic: &str, payload: Buffer) {
+    topic_buf = Buffer::from(topic)
+    topic_buf_n = __mika_buffer_size(topic_buf)
+    topic_buf_at = __mika_buffer_base(topic_buf,topic_buf_n)
+    payload_n = __mika_buffer_size(payload)
+    payload_at = __mika_buffer_base(payload,payload_n)
+    d = __mika_buffer_words([payload_at,payload_n])
+    d_at = __mika_buffer_base(d,16)
+    result = native_service(784,handle,topic_buf_at,topic_buf_n,d_at)
+    _released_d = native_service(753,d.handle,0,0,0)
+    _released_topic_buf = native_service(753,topic_buf.handle,0,0,0)
+    return result
+}
+
+func int pubsub_publish_bytes(handle: int, topic: Buffer, payload: Buffer) {
+    topic_n = __mika_buffer_size(topic)
+    topic_at = __mika_buffer_base(topic,topic_n)
+    payload_n = __mika_buffer_size(payload)
+    payload_at = __mika_buffer_base(payload,payload_n)
+    d = __mika_buffer_words([payload_at,payload_n])
+    d_at = __mika_buffer_base(d,16)
+    result = native_service(784,handle,topic_at,topic_n,d_at)
+    _released_d = native_service(753,d.handle,0,0,0)
+    return result
+}
+
+func int pubsub_local_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(786,handle,data_at,data_n,0)
+}
+
+func int pubsub_peer_into(handle: int, data: Buffer) {
+    data_n = __mika_buffer_size(data)
+    data_at = __mika_buffer_base(data,data_n)
+    return native_service(789,handle,data_at,data_n,0)
+}
+
+func PubSubReceived pubsub_receive_into(handle: int, topic: Buffer, payload: Buffer, timeout_ms: int) {
+    topic_n = __mika_buffer_size(topic)
+    topic_at = __mika_buffer_base(topic,topic_n)
+    payload_n = __mika_buffer_size(payload)
+    payload_at = __mika_buffer_base(payload,payload_n)
+    d = __mika_buffer_words([topic_at,topic_n,payload_at,payload_n,0,0])
+    d_at = __mika_buffer_base(d,48)
+    status = native_service(785,handle,d_at,timeout_ms,0)
+    mut topic_len = 0
+    mut payload_len = 0
+    if status == 1 || status == -6 {
+        topic_len = d.readInt64LE(32)
+        payload_len = d.readInt64LE(40)
+    }
+    if status == 1 {
+        _status_topic = native_service(754,topic.handle,topic_len,0,0)
+        _status_payload = native_service(754,payload.handle,payload_len,0,0)
+    }
+    _released_d = native_service(753,d.handle,0,0,0)
+    return PubSubReceived { status: status, topic_len: topic_len, payload_len: payload_len }
+}

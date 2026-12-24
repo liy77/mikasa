@@ -98,3 +98,23 @@ Connect/accept usam um prazo compartilhado para TCP, WSS e upgrade HTTP. DNS pod
 ## Limites
 
 Sem negociação de subprotocolos, cabeçalhos personalizados, autenticação/origin policy de aplicação, extensões de compressão, proxy, HTTP/2/HTTP/3, mTLS, controle assíncrono, servidor adaptado a um socket externo ou acesso a descritores do SO. O servidor aceita upgrades de clientes que alcançam o listener; vincule a loopback nos testes e aplique autenticação/política de origem na aplicação ou proxy antes de expor à rede pública.
+
+## API gerenciada
+
+As funções a seguir recebem strings ou objetos Buffer gerenciados. Os dados são reduzidos ao tamanho real somente após recebimento bem-sucedido; mantenha os códigos de erro e confira a capacidade para reuso.
+
+`WsMessage { status: int, kind: int, close_code: int }`
+
+- `int ws_open(url: &str, timeout_ms: int)`
+- `int ws_listen_on(address: &str)`
+- `int ws_open_ca(url: &str, timeout_ms: int, ca: Buffer)`
+- `int ws_listen_secure(address: &str, chain: Buffer, private_key: Buffer)`
+- `int ws_send_text_value(handle: int, value: &str)`
+- `int ws_send_buffer(handle: int, data: Buffer)`
+- `int ws_ping_buffer(handle: int, data: Buffer)`
+- `int ws_pong_buffer(handle: int, data: Buffer)`
+- `int ws_local_into(handle: int, data: Buffer)`
+- `int ws_peer_into(handle: int, data: Buffer)`
+- `int ws_path_into(handle: int, data: Buffer)`
+- `int ws_close_with_reason(handle: int, code: int, reason: &str)`
+- `WsMessage ws_receive_into(handle: int, data: Buffer)`

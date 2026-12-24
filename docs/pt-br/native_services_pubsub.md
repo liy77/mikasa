@@ -151,3 +151,50 @@ Intervalos físicos inválidos causam erro fatal separadamente. Capacidades de d
 Cabeçalho de 11 bytes: quatro bytes ASCII `MPS1`, tipo u8, comprimento do tópico u16 big-endian, comprimento do payload u32 big-endian; depois bytes do tópico seguidos dos bytes do payload. Tipos: 1 assinatura (tópico é prefixo binário, payload vazio), 2 cancelamento (idem), 3 publicação (tópico e payload), 4 ACK (sem tópico e um byte de status: 0 aceito, 1 limite de assinaturas). O publisher valida enquadramento e fecha conexões malformadas; aceita dos subscribers apenas tipos de controle. O subscriber valida publicação/ACK antes de alocar. Descritores little-endian são separados do cabeçalho de rede big-endian.
 
 Veja [testes do runtime nativo](../../crates/astra-vm/src/native_services/pubsub.rs) e [teste CLI dos backends](../../crates/astra-vm/tests/native_pubsub_cli.rs). Bibliotecas relacionadas: [TCP/UDP](native_services_net.md), [MQTT](native_services_mqtt.md), [QUIC](native_services_quic.md), [TLS](native_services_tls.md).
+
+## API gerenciada
+
+As funções a seguir recebem strings ou objetos Buffer gerenciados. Os dados são reduzidos ao tamanho real somente após recebimento bem-sucedido; mantenha os códigos de erro e confira a capacidade para reuso.
+
+`PubSubReceived { status: int, topic_len: int, payload_len: int }`
+
+- `int pubsub_bind_on(address: &str)`
+- `int pubsub_connect_to(address: &str, timeout_ms: int)`
+- `int pubsub_subscribe_to(handle: int, prefix: &str, timeout_ms: int)`
+- `int pubsub_unsubscribe_from(handle: int, prefix: &str, timeout_ms: int)`
+- `int pubsub_subscribe_buffer(handle: int, prefix: Buffer, timeout_ms: int)`
+- `int pubsub_publish_buffer(handle: int, topic: &str, payload: Buffer)`
+- `int pubsub_publish_bytes(handle: int, topic: Buffer, payload: Buffer)`
+- `int pubsub_local_into(handle: int, data: Buffer)`
+- `int pubsub_peer_into(handle: int, data: Buffer)`
+- `PubSubReceived pubsub_receive_into(handle: int, topic: Buffer, payload: Buffer, timeout_ms: int)`
+
+Exemplo gerenciado:
+
+```mika
+import { Buffer } from @buffer
+import { pubsub_bind_on, pubsub_local_into, pubsub_connect_to, pubsub_subscribe_to, pubsub_publish_buffer, pubsub_receive_into, pubsub_close } from @pubsub
+func main() {
+    publisher = pubsub_bind_on("127.0.0.1:0")
+    address = Buffer::alloc(64)
+    n = pubsub_local_into(publisher,address)
+    address.truncate(n)
+    subscriber = pubsub_connect_to(address.toString(),3000)
+    println(subscriber > 0)
+    println(pubsub_subscribe_to(subscriber,"news/",3000) == 0)
+    message = Buffer::from("hello")
+    println(pubsub_publish_buffer(publisher,"news/local",message) == 1)
+    topic = Buffer::alloc(64)
+    payload = Buffer::alloc(64)
+    received = pubsub_receive_into(subscriber,topic,payload,3000)
+    println(received.status == 1)
+    println(topic.toString())
+    println(payload.toString())
+    message.free()
+    address.free()
+    topic.free()
+    payload.free()
+    status = pubsub_close(subscriber)
+    println(status == 0 && pubsub_close(publisher) == 0)
+}
+```

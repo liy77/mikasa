@@ -145,32 +145,57 @@ func main() {
     println(ws_drop(handle) == 0 && ws_drop(listener) == 0)
 }
 "#;
+const EASY_CLIENT: &str = r#"
+import { Buffer } from @buffer
+import { ws_open, ws_send_text_value, ws_receive_into, ws_ping_buffer, ws_close_with_reason, ws_drop } from @ws
+func main() {
+    handle = ws_open("ws://ADDRESS/native",5000)
+    if handle <= 0 { println(handle) return }
+    sent = ws_send_text_value(handle,"hello")
+    buffer = Buffer::alloc(32)
+    message = ws_receive_into(handle,buffer)
+    println(sent == 5 && message.status == 3 && message.kind == 2 && buffer.get(0) == 0 && buffer.get(1) == 255 && buffer.get(2) == 128)
+    empty = Buffer::alloc(0)
+    ping = ws_ping_buffer(handle,empty)
+    pong = ws_receive_into(handle,buffer)
+    println(ping == 0 && pong.status == 0 && pong.kind == 4)
+    shut = ws_close_with_reason(handle,1000,"")
+    closed = ws_receive_into(handle,buffer)
+    println(shut == 0 && closed.status == 0 && closed.kind == 5)
+    empty.free()
+    buffer.free()
+    discard = ws_drop(handle)
+    println(discard == 0)
+}
+"#;
 #[test]
 fn native_ws_client_all_backends() {
     for mode in modes() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let worker = thread::spawn(move || {
-            let tcp = incoming(&listener);
-            let mut ws = tungstenite::accept(tcp).unwrap();
-            assert_eq!(ws.read().unwrap(), Message::Text("hello".into()));
-            ws.send(Message::Binary(vec![0, 255, 128].into())).unwrap();
-            assert_eq!(ws.read().unwrap(), Message::Ping(Vec::new().into()));
-            ws.flush().unwrap();
-            assert!(matches!(
-                ws.read().unwrap(),
-                Message::Close(Some(CloseFrame {
-                    code: CloseCode::Normal,
-                    ..
-                }))
-            ));
-            let _ = ws.flush();
-        });
-        let p = Project::new();
-        let out = p.run(&mode, &CLIENT.replace("ADDRESS", &address));
-        assert_output(&mode, out, "true\ntrue\ntrue\ntrue\n");
-        worker.join().unwrap();
+        for client in [CLIENT, EASY_CLIENT] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let address = listener.local_addr().unwrap().to_string();
+            let worker = thread::spawn(move || {
+                let tcp = incoming(&listener);
+                let mut ws = tungstenite::accept(tcp).unwrap();
+                assert_eq!(ws.read().unwrap(), Message::Text("hello".into()));
+                ws.send(Message::Binary(vec![0, 255, 128].into())).unwrap();
+                assert_eq!(ws.read().unwrap(), Message::Ping(Vec::new().into()));
+                ws.flush().unwrap();
+                assert!(matches!(
+                    ws.read().unwrap(),
+                    Message::Close(Some(CloseFrame {
+                        code: CloseCode::Normal,
+                        ..
+                    }))
+                ));
+                let _ = ws.flush();
+            });
+            let p = Project::new();
+            let out = p.run(&mode, &client.replace("ADDRESS", &address));
+            assert_output(&mode, out, "true\ntrue\ntrue\ntrue\n");
+            worker.join().unwrap();
+        }
     }
 }
 #[test]
