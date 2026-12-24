@@ -63,3 +63,48 @@ func int zlib_decompress_into(input: Buffer, output: Buffer) {
     output_at = __mika_buffer_base(output,output_n)
     return native_service(509,input_at,input_n,output_at,output_n)
 }
+
+// Managed HMAC descriptor. Only the descriptor is temporary; input key,
+// message and output Buffers retain their caller-owned lifetimes.
+func int hmac_sha256_into(key: Buffer, message: Buffer, output: Buffer) {
+    key_n = __mika_buffer_size(key)
+    key_at = __mika_buffer_base(key,key_n)
+    message_n = __mika_buffer_size(message)
+    message_at = __mika_buffer_base(message,message_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    desc = __mika_buffer_words([key_at,key_n,message_at,message_n])
+    desc_at = __mika_buffer_base(desc,32)
+    n = native_service(503,desc_at,32,output_at,output_n)
+    _released = native_service(753,desc.handle,0,0,0)
+    return n
+}
+
+// Static namespaces delegate to the same procedural wrappers.
+class Crypto {
+    marker: int
+    static Buffer sha256(input: Buffer) { return sha256_buffer(input) }
+    static Buffer sha512(input: Buffer) { return sha512_buffer(input) }
+    static Buffer random(size: int) { return random_buffer(size) }
+    static int hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) {
+        return hmac_sha256_into(key,message,output)
+    }
+}
+
+class Binary {
+    marker: int
+    static Buffer hexEncode(input: Buffer) { return hex_buffer(input) }
+    static Buffer base64Encode(input: Buffer) { return base64_buffer(input) }
+    static int hexDecodeInto(input: Buffer, output: Buffer) {
+        return hex_decode_into(input,output)
+    }
+    static int base64DecodeInto(input: Buffer, output: Buffer) {
+        return base64_decode_into(input,output)
+    }
+    static int zlibCompressInto(input: Buffer, output: Buffer) {
+        return zlib_compress_into(input,output)
+    }
+    static int zlibDecompressInto(input: Buffer, output: Buffer) {
+        return zlib_decompress_into(input,output)
+    }
+}

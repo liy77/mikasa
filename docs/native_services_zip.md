@@ -6,6 +6,60 @@
 
 This is a checked native service for Astra VM, owned VM, JIT and brokered AOT (`astra native-services FILE.mika`). AOT executes actual x86-64 PE/ELF machine code with the native runtime broker; this is not Rust transpilation or freestanding `astra native` archive execution. See [shared native services](native-services.md).
 
+## ZipArchive class (recommended)
+
+Import `ZipArchive` from `@zip` for an archive instance with its own managed memory. Create one member from text or bytes, or open an existing archive Buffer. No bank offset or descriptor is exposed in this class.
+
+```mika
+import { Buffer } from @buffer
+import { ZipArchive } from @zip
+
+func main() {
+    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    if archive.valid() {
+        println(archive.count())
+        println(archive.verify())
+        size = archive.size(0)
+        if size >= 0 {
+            contents = Buffer::alloc(size)
+            written = archive.extract(0,contents)
+            if written >= 0 {
+                contents.truncate(written)
+                println(contents.toString())
+            }
+            contents.free()
+        }
+        archive.free()
+    }
+}
+```
+
+Expected: 1, 1, Hello from Mikasa! See the [multi-archive and codec class fixture](../examples/native/compression_archive_classes.mika) for independent archives, alias behavior and round-trip checks.
+
+| Static factory | Purpose |
+| --- | --- |
+| `ZipArchive::createSingle(name: &str, input: Buffer, capacity: int, level: int) -> ZipArchive` | create one binary member; owns an archive allocation limited by capacity |
+| `ZipArchive::createText(name: &str, text: &str, capacity: int, level: int) -> ZipArchive` | create one UTF-8 text member, levels 0–12 |
+| `ZipArchive::fromBuffer(input: Buffer) -> ZipArchive` | validate structure and clone exact input bytes into owned memory |
+| `ZipArchive::open(input: Buffer) -> ZipArchive` | alias of fromBuffer; opens memory, not a filesystem path |
+
+| Instance method | Successful result / purpose |
+| --- | --- |
+| `valid() -> bool` | true after a successful factory while allocation is live (not CRC verification) |
+| `status() -> int` | 0 if live, negative original ZIP failure or -4 for freed/invalid handle |
+| `length() -> int` | exact ZIP byte length |
+| `count() -> int` | structurally validated entry count |
+| `verify() -> int` | entire archive verified, returns entry count |
+| `nameLength(index: int) -> int` | member name length in bytes |
+| `size(index: int) -> int` | uncompressed member length |
+| `name(index: int, output: Buffer) -> int` | exact name bytes written |
+| `info(index: int, output: Buffer) -> int` | six i64 metadata words, returns 48 (capacity ≥48) |
+| `extract(index: int, output: Buffer) -> int` | extracted bytes after exact-size and CRC verification |
+| `copyInto(output: Buffer) -> int` | copies all archive bytes for saving/transferring, returns their count |
+| `free() -> int` | 0 on release; negative status on an invalid/already released archive |
+
+Factories return an invalid instance on ZIP format, path, level or capacity status failure; consult status() before accessing it. Allocation failures in the bounded Buffer pool remain runtime diagnostics. Each valid instance owns exactly one allocation. fromBuffer/open **clone**, so freeing an archive never frees the caller's Buffer. Copying a ZipArchive value aliases its own allocation (not a second archive); freeing one alias invalidates all aliases, and subsequent methods return -4. To make another independent instance, copy archive bytes into a Buffer of length(), then open that Buffer and free the temporary as desired. No automatic finalizer: call free once per independent live archive. Input and output buffers passed to methods remain caller-owned; truncate output after a successful write when needed. The original procedural APIs below remain unchanged, including multi-member creation.
+
 ## Managed Buffer tutorial (recommended)
 
 For a single file or text member, use the Buffer façade rather than constructing offsets and descriptors. Allocate archive capacity, then call `zip_create_single` with binary data or `zip_create_text` with a string. Check the result before truncating the archive to its actual length; all subsequent operations use Buffer.length().

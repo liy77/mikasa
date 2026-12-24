@@ -44,3 +44,59 @@ func int deflate_decompress_into(input: Buffer, output: Buffer) {
 func int deflate_compress_level_into(input: Buffer, output: Buffer, level: int) {
     return __mika_zlib_fast_level(821,input,output,level)
 }
+
+// Stateless configuration values; no stream/OS handle or extra allocation.
+// The host codec may reuse its internal compressor; these values are independent.
+class Zlib {
+    compressionLevel: int
+
+    static Zlib new(level: int) {
+        return Zlib { compressionLevel: level }
+    }
+    static Zlib fast() {
+        return Zlib { compressionLevel: 1 }
+    }
+    static Zlib best() {
+        return Zlib { compressionLevel: 12 }
+    }
+    static Zlib withLevel(level: int) {
+        return Zlib { compressionLevel: level }
+    }
+    int level() { return self.compressionLevel }
+    bool valid() { return self.compressionLevel >= 0 && self.compressionLevel <= 12 }
+    int compressInto(input: Buffer, output: Buffer) {
+        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
+        return zlib_fast_compress_level_into(input,output,self.compressionLevel)
+    }
+    int decompressInto(input: Buffer, output: Buffer) {
+        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
+        return zlib_fast_decompress_into(input,output)
+    }
+}
+
+class Deflate {
+    compressionLevel: int
+
+    static Deflate new(level: int) {
+        return Deflate { compressionLevel: level }
+    }
+    static Deflate fast() {
+        return Deflate { compressionLevel: 1 }
+    }
+    static Deflate best() {
+        return Deflate { compressionLevel: 12 }
+    }
+    static Deflate withLevel(level: int) {
+        return Deflate { compressionLevel: level }
+    }
+    int level() { return self.compressionLevel }
+    bool valid() { return self.compressionLevel >= 0 && self.compressionLevel <= 12 }
+    int compressInto(input: Buffer, output: Buffer) {
+        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
+        return deflate_compress_level_into(input,output,self.compressionLevel)
+    }
+    int decompressInto(input: Buffer, output: Buffer) {
+        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
+        return deflate_decompress_into(input,output)
+    }
+}

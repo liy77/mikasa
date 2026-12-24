@@ -22,6 +22,8 @@ class Buffer {
         return Buffer { handle: id }
     }
 
+    bool valid() { return native_service(755,self.handle,0,0,0) == 1 }
+
     int length() { return native_service(751,self.handle,0,0,0) }
 
     int get(index: int) {

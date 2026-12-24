@@ -92,6 +92,9 @@ impl Buffers {
                 range.end = end;
                 Ok(0)
             }
+            // Nonthrowing liveness query. Positive handles are monotonic;
+            // freed/unknown IDs return false, never alias another allocation.
+            755 => Ok(i64::from(self.ranges.contains_key(&a))),
             _ => Err("Buffer: unknown management operation".into()),
         }
     }
@@ -114,11 +117,19 @@ mod tests {
         assert_eq!(bank[START - 1], 0xff);
         assert!(b.invoke(752, [first, 11, 2, 0], &mut bank).is_err());
         assert!(b.invoke(752, [first, -1, 1, 0], &mut bank).is_err());
+        assert_eq!(b.invoke(755, [first, 0, 0, 0], &mut bank).unwrap(), 1);
+        assert_eq!(b.invoke(755, [0, 0, 0, 0], &mut bank).unwrap(), 0);
+        assert_eq!(b.invoke(755, [-1, 0, 0, 0], &mut bank).unwrap(), 0);
+        assert_eq!(b.invoke(755, [i64::MAX, 0, 0, 0], &mut bank).unwrap(), 0);
         bank[a] = 0x44;
         b.invoke(753, [first, 0, 0, 0], &mut bank).unwrap();
         assert!(b.invoke(751, [first, 0, 0, 0], &mut bank).is_err());
+        assert_eq!(b.invoke(755, [first, 0, 0, 0], &mut bank).unwrap(), 0);
+        assert_eq!(b.invoke(755, [second, 0, 0, 0], &mut bank).unwrap(), 1);
         let replacement = b.invoke(750, [12, 0, 0, 0], &mut bank).unwrap();
         assert_ne!(replacement, first);
+        assert_eq!(b.invoke(755, [first, 0, 0, 0], &mut bank).unwrap(), 0);
+        assert_eq!(b.invoke(755, [replacement, 0, 0, 0], &mut bank).unwrap(), 1);
         assert_eq!(
             b.invoke(752, [replacement, 0, 12, 0], &mut bank).unwrap() as usize,
             a

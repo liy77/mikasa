@@ -87,3 +87,142 @@ func int zip_entry_name_into(archive: Buffer, index: int, output: Buffer) {
 func int zip_extract_into(archive: Buffer, index: int, output: Buffer) {
     return __mika_zip_entry_into(804,archive,index,output)
 }
+
+// Archive class owns a private copy or the destination allocated by its
+// constructor. Copying the class value aliases that same owned handle.
+func int __mika_zip_archive_status(handle: int) {
+    if handle < 0 { return handle }
+    if native_service(755,handle,0,0,0) == 0 { return -4 }
+    return 0
+}
+
+func int __mika_zip_archive_clone(input: Buffer) {
+    status = __mika_zip_archive_status(input.handle)
+    if status < 0 { return status }
+    count = zip_count_buffer(input)
+    if count < 0 { return count }
+    owned = input.slice(0,input.length())
+    return owned.handle
+}
+
+func int __mika_zip_archive_single(name: &str, input: Buffer, capacity: int, level: int) {
+    if capacity < 0 || level < 0 || level > 12 { return -4 }
+    status = __mika_zip_archive_status(input.handle)
+    if status < 0 { return status }
+    owned = Buffer::alloc(capacity)
+    n = zip_create_single(name,input,owned,level)
+    if n < 0 {
+        owned.free()
+        return n
+    }
+    owned.truncate(n)
+    return owned.handle
+}
+
+func int __mika_zip_archive_text(name: &str, text: &str, capacity: int, level: int) {
+    if capacity < 0 || level < 0 || level > 12 { return -4 }
+    owned = Buffer::alloc(capacity)
+    n = zip_create_text(name,text,owned,level)
+    if n < 0 {
+        owned.free()
+        return n
+    }
+    owned.truncate(n)
+    return owned.handle
+}
+
+class ZipArchive {
+    handle: int
+
+    static ZipArchive fromBuffer(input: Buffer) {
+        return ZipArchive { handle: __mika_zip_archive_clone(input) }
+    }
+
+    static ZipArchive open(input: Buffer) {
+        return ZipArchive { handle: __mika_zip_archive_clone(input) }
+    }
+
+    static ZipArchive createSingle(name: &str, input: Buffer, capacity: int, level: int) {
+        return ZipArchive { handle: __mika_zip_archive_single(name,input,capacity,level) }
+    }
+
+    static ZipArchive createText(name: &str, text: &str, capacity: int, level: int) {
+        return ZipArchive { handle: __mika_zip_archive_text(name,text,capacity,level) }
+    }
+
+    bool valid() {
+        return __mika_zip_archive_status(self.handle) == 0
+    }
+
+    int status() {
+        return __mika_zip_archive_status(self.handle)
+    }
+
+    int length() {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        return native_service(751,self.handle,0,0,0)
+    }
+
+    int count() {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        return zip_count_buffer(Buffer { handle: self.handle })
+    }
+
+    int verify() {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        return zip_verify_buffer(Buffer { handle: self.handle })
+    }
+
+    int info(index: int, output: Buffer) {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        if !output.valid() { return -4 }
+        return zip_entry_info_into(Buffer { handle: self.handle },index,output)
+    }
+
+    int nameLength(index: int) {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        return zip_entry_name_length(Buffer { handle: self.handle },index)
+    }
+
+    int size(index: int) {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        return zip_entry_size(Buffer { handle: self.handle },index)
+    }
+
+    int name(index: int, output: Buffer) {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        if !output.valid() { return -4 }
+        return zip_entry_name_into(Buffer { handle: self.handle },index,output)
+    }
+
+    int extract(index: int, output: Buffer) {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        if !output.valid() { return -4 }
+        return zip_extract_into(Buffer { handle: self.handle },index,output)
+    }
+
+    int copyInto(output: Buffer) {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        if !output.valid() { return -4 }
+        source = Buffer { handle: self.handle }
+        n = source.length()
+        if output.length() < n { return -6 }
+        source.copyTo(output,0,0,n)
+        return n
+    }
+
+    int free() {
+        status = __mika_zip_archive_status(self.handle)
+        if status < 0 { return status }
+        return native_service(753,self.handle,0,0,0)
+    }
+}

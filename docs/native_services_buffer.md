@@ -23,6 +23,7 @@ func main() {
 ```
 
 ### Methods
+- `valid()`: nonthrowing liveness query, false for freed aliases or unknown handles.
 - `length()`, `get(index)`, `set(index,value)`: size and checked byte access.
 - `fill(value)`, `write(text,index)`: fill and write text.
 - `readInt64LE(index)`, `writeInt64LE(index,value)`: signed 64-bit integer.

@@ -4,6 +4,47 @@
 
 Use `@zlib_fast` for real buffer-based compression in Astra VM, owned VM, JIT and brokered native AOT. It uses libdeflate 1.27.1 for compression, keeping one reusable compressor per host thread and level, and zlib-rs 0.6.10 for strict inflation with exact input-consumption checks. These are compiled native compression engines, not a subprocess or simulated codec. The freestanding `@zlib` module remains independently available for direct native AOT, and `@zlib_bytes` keeps its byte-vector API and existing limits (miniz level-1 encoder, strict zlib-rs decoder). `@data` uses the same portable zlib codec.
 
+## Zlib and Deflate classes (recommended)
+
+`Zlib` configures RFC 1950 framed compression; `Deflate` configures raw RFC 1951. Each instance holds its own immutable-by-convention compression level. It is a configuration value, not a stream or native resource handle; it needs no free. The existing fast managed functions and all checked output limits remain unchanged.
+
+```mika
+import { Buffer } from @buffer
+import { Zlib } from @zlib_fast
+
+func main() {
+    codec = Zlib::withLevel(9)
+    input = Buffer::from("Mikasa Mikasa Mikasa")
+    packed = Buffer::alloc(128)
+    n = codec.compressInto(input,packed)
+    if n > 0 {
+        packed.truncate(n)
+        decoded = Buffer::alloc(input.length())
+        size = codec.decompressInto(packed,decoded)
+        if size >= 0 {
+            decoded.truncate(size)
+            println(decoded.toString())
+        }
+        decoded.free()
+    }
+    packed.free()
+    input.free()
+}
+```
+
+Expected: the original string. For raw DEFLATE, import `Deflate` and use the same methods on a Deflate instance; its output is not a zlib-framed stream and has no built-in checksum.
+
+| Factory / method (both classes) | Contract |
+| --- | --- |
+| `new(level: int)`, `withLevel(level: int)` | configuration holding a requested level |
+| `fast()`, `best()` | configurations for levels 1 and 12 respectively |
+| `level() -> int` | configured compression level |
+| `valid() -> bool` | true if the level is 0–12 |
+| `compressInto(input: Buffer, output: Buffer) -> int` | byte count or existing negative status; uses configured level |
+| `decompressInto(input: Buffer, output: Buffer) -> int` | exact byte count or existing negative status; validates config, level does not affect decoding |
+
+An invalid configuration returns -4 from either transform. Buffers are caller-owned and output length remains capacity until truncate after success. Changing configuration means creating another value (no global mutable level). The shared runtime reuses its codec internally where possible. See the [class integration fixture](../../examples/native/compression_archive_classes.mika) for independent Zlib/Deflate configurations.
+
 ## Managed Buffer tutorial (recommended)
 
 Use the Buffer object from `@buffer` rather than manually reserving bank offsets or writing descriptors. Allocate an output buffer with enough capacity, check the returned count/status, and truncate only after success. The input and output must be different allocations for nonempty ranges. These wrappers preserve the same compression and negative status codes as the low-level functions and accept valid managed regions throughout the managed pool (including above the legacy 884736 scratch boundary).

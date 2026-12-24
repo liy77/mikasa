@@ -2,7 +2,43 @@
 
 [Português (Brasil)](pt-br/native_services_data.md)
 
-`@data` exposes real binary algorithms through the [shared native gateway](native-services.md), using the same [1 MiB byte bank](native_services_buffer.md) as the other services. It uses production SHA-2, HMAC, OS-backed secure randomness and miniz zlib code; it is not an encryption or generic Rust API.
+`@data` exposes real binary algorithms through the [shared native gateway](native-services.md), using the same [1 MiB byte bank](native_services_buffer.md) as the other services. It uses production SHA-2, HMAC, OS-backed secure randomness, miniz zlib compression and zlib-rs decompression; it is not an encryption or generic Rust API.
+
+## Crypto and Binary classes (recommended)
+
+Import these static utility classes from `@data`. They delegate to the existing managed Buffer functions and the native algorithms; there is no extra cryptographic implementation or global mutable object.
+
+```mika
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
+
+func main() {
+    input = Buffer::from("abc")
+    digest = Crypto::sha256(input)
+    hex = Binary::hexEncode(digest)
+    println(hex.toString())
+    hex.free()
+    digest.free()
+    input.free()
+}
+```
+
+Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
+
+| Static utility | Result |
+| --- | --- |
+| `Crypto::sha256(input: Buffer) -> Buffer` | owned 32-byte digest Buffer |
+| `Crypto::sha512(input: Buffer) -> Buffer` | owned 64-byte digest Buffer |
+| `Crypto::random(size: int) -> Buffer` | owned Buffer of cryptographically random bytes |
+| `Crypto::hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) -> int` | 32 tag bytes or negative status |
+| `Binary::hexEncode(input: Buffer) -> Buffer` | owned lowercase hex Buffer |
+| `Binary::base64Encode(input: Buffer) -> Buffer` | owned canonical padded Base64 Buffer |
+| `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
+| `Binary::base64DecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
+| `Binary::zlibCompressInto(input: Buffer, output: Buffer) -> int` | portable level-1 zlib byte count or negative status |
+| `Binary::zlibDecompressInto(input: Buffer, output: Buffer) -> int` | strict zlib decoded bytes or negative status |
+
+Static helpers returning Buffer allocate a new independent Buffer, which the caller must free. Into helpers write only within an existing output Buffer and retain its capacity; truncate after success as needed. Inputs remain caller-owned. The HMAC managed wrapper `hmac_sha256_into(key,message,output)` is also available directly. Error and capacity rules below remain in effect; allocation and invalid Buffer handle failures are execution diagnostics. These hashes and HMAC are not encryption or password hashing. For configurable compression levels and raw DEFLATE see [Zlib/Deflate classes](native_services_zlib_fast.md).
 
 ## API reference
 

@@ -23,6 +23,7 @@ func main() {
 ```
 
 ### Métodos
+- `valid()`: consulta se o handle ainda está vivo, sem lançar erro em aliases liberados ou IDs desconhecidos.
 - `length()`, `get(index)`, `set(index,value)`: tamanho e acesso verificado a bytes.
 - `fill(value)`, `write(text,index)`: preenche e escreve texto.
 - `readInt64LE(index)`, `writeInt64LE(index,value)`: inteiro assinado de 64 bits.

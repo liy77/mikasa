@@ -6,6 +6,60 @@
 
 É um serviço nativo verificado para Astra VM, VM com ownership, JIT e AOT hospedado (`astra native-services FILE.mika`). O AOT executa código de máquina x86-64 PE/ELF real com o runtime intermediário; não é transpilação Rust nem execução ZIP no modo independente `astra native`. Consulte [serviços nativos compartilhados](native-services.md).
 
+## Classe ZipArchive (recomendada)
+
+Importe `ZipArchive` de `@zip` para uma instância de arquivo com memória gerenciada própria. Crie um membro a partir de texto ou bytes ou abra um Buffer contendo um ZIP existente. A classe não expõe offsets do banco nem descritores.
+
+```mika
+import { Buffer } from @buffer
+import { ZipArchive } from @zip
+
+func main() {
+    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    if archive.valid() {
+        println(archive.count())
+        println(archive.verify())
+        size = archive.size(0)
+        if size >= 0 {
+            contents = Buffer::alloc(size)
+            written = archive.extract(0,contents)
+            if written >= 0 {
+                contents.truncate(written)
+                println(contents.toString())
+            }
+            contents.free()
+        }
+        archive.free()
+    }
+}
+```
+
+Saída esperada: 1, 1, Hello from Mikasa! Veja o [exemplo integrado de múltiplos arquivos e codecs](../../examples/native/compression_archive_classes.mika) para instâncias independentes, aliases e verificações de round trip.
+
+| Fábrica estática | Finalidade |
+| --- | --- |
+| `ZipArchive::createSingle(name: &str, input: Buffer, capacity: int, level: int) -> ZipArchive` | cria um membro binário; possui uma alocação ZIP limitada pela capacidade |
+| `ZipArchive::createText(name: &str, text: &str, capacity: int, level: int) -> ZipArchive` | cria um membro de texto UTF-8, níveis 0–12 |
+| `ZipArchive::fromBuffer(input: Buffer) -> ZipArchive` | valida estrutura e copia os bytes exatos em memória própria |
+| `ZipArchive::open(input: Buffer) -> ZipArchive` | alias de fromBuffer; abre memória, não caminho do sistema de arquivos |
+
+| Método de instância | Resultado em caso de sucesso / finalidade |
+| --- | --- |
+| `valid() -> bool` | true depois de uma fábrica bem-sucedida enquanto a alocação estiver viva (não verifica CRC) |
+| `status() -> int` | 0 se vivo, status ZIP negativo original ou -4 para handle liberado/inválido |
+| `length() -> int` | comprimento exato do ZIP em bytes |
+| `count() -> int` | quantidade de membros com estrutura validada |
+| `verify() -> int` | arquivo inteiro verificado, retorna quantidade de membros |
+| `nameLength(index: int) -> int` | comprimento do nome do membro em bytes |
+| `size(index: int) -> int` | tamanho descompactado do membro |
+| `name(index: int, output: Buffer) -> int` | bytes exatos do nome escritos |
+| `info(index: int, output: Buffer) -> int` | seis palavras i64 de metadados, retorna 48 (capacidade ≥48) |
+| `extract(index: int, output: Buffer) -> int` | bytes extraídos após validação de tamanho exato e CRC |
+| `copyInto(output: Buffer) -> int` | copia todos os bytes do ZIP para salvar/transferir; retorna seu comprimento |
+| `free() -> int` | 0 ao liberar; status negativo para arquivo inválido/já liberado |
+
+As fábricas retornam uma instância inválida quando o formato, caminho, nível ou capacidade provocam um status de erro ZIP; consulte status() antes de acessá-la. Falhas de alocação do pool limitado de Buffer continuam sendo diagnósticos de execução. Cada instância válida possui exatamente uma alocação. fromBuffer/open **criam uma cópia**, portanto liberar um arquivo nunca libera o Buffer do chamador. Copiar um valor ZipArchive cria um alias de sua própria alocação (não um segundo arquivo); liberar um alias invalida todos, e métodos seguintes retornam -4. Para criar outra instância independente, copie os bytes do ZIP para um Buffer de tamanho length(), abra esse Buffer e libere o temporário se desejar. Não há finalizador automático: chame free uma vez por arquivo independente vivo. Buffers de entrada/saída passados aos métodos pertencem ao chamador; trunque a saída após sucesso quando necessário. As APIs procedurais originais abaixo permanecem inalteradas, inclusive criação de vários membros.
+
 ## Tutorial com Buffer gerenciado (recomendado)
 
 Para um único arquivo ou membro de texto, use a interface Buffer em vez de construir offsets e descritores. Aloque capacidade para o ZIP e chame `zip_create_single` com bytes ou `zip_create_text` com uma string. Confira o retorno antes de truncar o ZIP para o tamanho real; todas as operações seguintes usam Buffer.length().

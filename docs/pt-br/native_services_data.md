@@ -4,6 +4,42 @@
 
 `@data` expõe algoritmos binários reais pelo [gateway nativo compartilhado](native-services.md), usando o mesmo [banco de bytes de 1 MiB](native_services_buffer.md) dos outros serviços. Utiliza implementações de produção de SHA-2, HMAC, aleatoriedade segura apoiada pelo sistema operacional e zlib do miniz; não é uma API de criptografia reversível nem uma API genérica do Rust.
 
+## Classes Crypto e Binary (recomendadas)
+
+Importe estas classes utilitárias estáticas de `@data`. Elas delegam às funções existentes de Buffer gerenciado e aos algoritmos nativos; não há uma segunda implementação criptográfica nem objeto global mutável.
+
+```mika
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
+
+func main() {
+    input = Buffer::from("abc")
+    digest = Crypto::sha256(input)
+    hex = Binary::hexEncode(digest)
+    println(hex.toString())
+    hex.free()
+    digest.free()
+    input.free()
+}
+```
+
+Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
+
+| Utilitário estático | Resultado |
+| --- | --- |
+| `Crypto::sha256(input: Buffer) -> Buffer` | Buffer próprio de digest de 32 bytes |
+| `Crypto::sha512(input: Buffer) -> Buffer` | Buffer próprio de digest de 64 bytes |
+| `Crypto::random(size: int) -> Buffer` | Buffer próprio de bytes aleatórios criptograficamente seguros |
+| `Crypto::hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) -> int` | 32 bytes de autenticação ou status negativo |
+| `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
+| `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
+| `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
+| `Binary::base64DecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
+| `Binary::zlibCompressInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes zlib portátil nível 1 ou status negativo |
+| `Binary::zlibDecompressInto(input: Buffer, output: Buffer) -> int` | bytes zlib descompactados estritamente ou status negativo |
+
+Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o chamador deve liberar. Os utilitários Into gravam apenas no Buffer de saída existente e mantêm sua capacidade; trunque após sucesso quando necessário. Entradas pertencem ao chamador. O wrapper gerenciado HMAC `hmac_sha256_into(key,message,output)` também está disponível diretamente. As regras de erros e capacidade abaixo continuam válidas; falhas de alocação e handles de Buffer inválidos são diagnósticos de execução. Hashes e HMAC não são criptografia de dados nem hash de senha. Para níveis de compactação selecionáveis e DEFLATE bruto, veja as [classes Zlib/Deflate](native_services_zlib_fast.md).
+
 ## Referência da API
 
 | Op | Assinatura | Retorno em caso de sucesso |
