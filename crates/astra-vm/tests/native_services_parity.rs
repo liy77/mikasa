@@ -403,12 +403,13 @@ func main() {
     println(s.receive().status == 1)
     println(s.copy().get() == 2)
     println(s.get() == 1)
+    println(native_service(199,0,1,0,0) == -2)
 }
 "#;
     for (id, mode) in modes().into_iter().enumerate() {
         let out = p.run(&mode, source, id + 950);
         assert!(out.status.success(), "{mode:?}: {out:?}");
-        assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(3));
+        assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n","\n"), "true\n".repeat(4));
     }
 }
 
