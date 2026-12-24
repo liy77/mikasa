@@ -128,16 +128,20 @@ async function start(){
     field.autocomplete='off';
     box.prepend(field);
     box.hidden=false;
-    const list=[...sidebar.querySelectorAll('nav a')];
+    const list=[...sidebar.querySelectorAll('.docs-guide-list a')];
     const empty=document.createElement('p');
     empty.setAttribute('role','status');
-    sidebar.append(empty);
+    empty.className='guide-empty';
+    empty.hidden=true;
+    sidebar.querySelector('.docs-guide-list').after(empty);
     field.addEventListener('input',()=>{
       const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
       const q=normalize(field.value);
       sidebar.scrollTop=0;
+      sidebar.querySelector('.guide-body').scrollTop=0;
       list.forEach(a=>a.hidden=!normalize(a.textContent).includes(q));
-      empty.textContent=list.some(a=>!a.hidden)?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
+      empty.hidden=list.some(a=>!a.hidden);
+      empty.textContent=empty.hidden?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
       sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
     });
     field.addEventListener('keydown',e=>{
@@ -146,7 +150,10 @@ async function start(){
     });
     document.addEventListener('keydown',e=>{
       if(e.key==='/'&&!e.target.matches('input,textarea,[contenteditable]')&&!e.ctrlKey&&!e.metaKey){
-        e.preventDefault();field.focus();field.select();
+        e.preventDefault();
+        const disclosure=sidebar.querySelector('.guide-disclosure');
+        if(disclosure)disclosure.open=true;
+        field.focus();field.select();
       }
     });
   }

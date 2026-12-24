@@ -949,3 +949,95 @@ body.landing{font-family:var(--sans);font-size:1rem;background:radial-gradient(e
 .guide-search button:hover{color:var(--accent-strong)}
 .guide-search:focus-within kbd,.guide-search:has(input:not(:placeholder-shown)) kbd,.guide-search:has(input:placeholder-shown) button{display:none}
 @media(max-width:49rem){.docs-sidebar{padding-right:0}.guide-search{padding-bottom:.6rem}}
+
+/* Responsive documentation shell. Native details works before WebGPU or JS;
+   desktop enhancement keeps both the guide list and TOC permanently open. */
+.guide-summary, .page-toc-summary {
+  list-style: none; cursor: pointer; color: var(--ink);
+}
+.guide-summary::-webkit-details-marker, .page-toc-summary::-webkit-details-marker { display: none; }
+.guide-summary { display: flex; align-items: center; gap: .75rem; min-block-size: 3.65rem; padding: .65rem .8rem; }
+.guide-summary-copy { display: grid; flex: 1; min-inline-size: 0; line-height: 1.35; gap: .16rem; }
+.guide-summary-label { font: 600 .68rem/1.25 var(--mono); letter-spacing: .075em; text-transform: uppercase; color: var(--muted); }
+.guide-summary-current { font-size: .93rem; font-weight: 650; overflow-wrap: anywhere; }
+.guide-summary-icon {
+  width: 2.15rem; height: 2.15rem; flex: 0 0 2.15rem; border: 1px solid var(--line); border-radius: 9px;
+  color: var(--accent-strong); background: var(--surface);
+  display: grid; place-items: center;
+}
+.guide-summary-icon::before {
+  content: ""; width: 15px; height: 12px;
+  background: linear-gradient(currentColor,currentColor) left top / 100% 1.5px no-repeat,
+              linear-gradient(currentColor,currentColor) left center / 75% 1.5px no-repeat,
+              linear-gradient(currentColor,currentColor) left bottom / 90% 1.5px no-repeat;
+}
+.docs-chevron { display: inline-block; width: .5rem; height: .5rem; flex: 0 0 .5rem; margin-inline: .25rem .15rem;
+  border-inline-end: 1.7px solid currentColor; border-block-end: 1.7px solid currentColor; transform: rotate(45deg); color: var(--muted); }
+details[open] > summary > .docs-chevron { transform: rotate(225deg); }
+.guide-body { min-inline-size: 0; }
+.guide-site-nav:empty { display: none; }
+.guide-empty { color: var(--muted); font-size: .9rem; padding: .8rem; }
+.page-toc-summary { display: flex; align-items: center; justify-content: space-between; min-block-size: 2.75rem; padding: .5rem .8rem; font-size: .86rem; font-weight: 650; }
+.docs-page .guide-search button { min-inline-size: 1.75rem; min-block-size: 1.75rem; top: .63rem; right: .6rem; }
+.docs-page .guide-search input { padding-inline-end: 2.65rem; }
+@media (min-width: 49.01rem) {
+  .guide-disclosure[data-enhanced] > .guide-summary,
+  .page-toc[data-enhanced] > .page-toc-summary { display: none; }
+}
+@media (max-width: 49rem) {
+  body.docs-page { --gutter: clamp(1rem, 4.6vw, 1.5rem); --docs-header-height: 3.75rem; }
+  .docs-page[data-docs-nav="mobile"] .site-header { position: sticky; top: 0; }
+  .docs-page[data-docs-nav="mobile"] .header-inner {
+    flex-wrap: nowrap; min-block-size: var(--docs-header-height); padding-block: .4rem; gap: .55rem;
+  }
+  .docs-page .header-tools { gap: .5rem; }
+  .docs-page .header-tools > a { font-size: .82rem!important; min-block-size: 2.5rem; }
+  .docs-page .theme-toggle { min-inline-size: 2.5rem; min-block-size: 2.5rem; justify-content: center; padding-inline: .55rem; }
+  .docs-page .brand { font-size: 1.18rem; gap: .35rem; flex: 0 0 auto; }
+  .docs-page .brand img { inline-size: 2rem; block-size: 2rem; }
+  .docs-page .docs-layout { display: grid; gap: 1.35rem; padding-block: .8rem 3rem; min-inline-size: 0; }
+  .docs-page .docs-sidebar { padding: 0; max-height: none; overflow: visible; position: relative; top: auto; min-inline-size: 0; }
+  .docs-page[data-docs-nav="mobile"] .docs-sidebar { position: sticky; top: calc(var(--docs-header-height) + .55rem); z-index: 5; }
+  .guide-disclosure { border: 1px solid var(--line); border-radius: 14px; overflow: clip; background: var(--paper); box-shadow: 0 4px 18px #0000000d; }
+  .guide-disclosure[open] > .guide-summary { border-block-end: 1px solid var(--line); }
+  .guide-body { padding: .65rem .7rem .8rem; max-block-size: min(62vh, 32rem); max-block-size: min(62dvh, 32rem); overflow-y: auto; overscroll-behavior: contain; }
+  .docs-page .guide-search { top: -.65rem; background: var(--paper); padding: .15rem .1rem .65rem; margin-block-end: .15rem; }
+  .docs-page .guide-search kbd { display: none; }
+  .docs-page .guide-search input { min-block-size: 2.8rem; font-size: 1rem!important; }
+  .docs-page .guide-search button { min-inline-size: 2.2rem; min-block-size: 2.2rem; top: .38rem; right: .42rem; }
+  .docs-page .docs-sidebar .docs-nav-label { display: none; }
+  .docs-page .docs-sidebar .docs-group { display: block; padding-inline: .55rem; margin: .85rem 0 .3rem; font-size: .69rem; letter-spacing: .06em; }
+  .docs-page .docs-sidebar nav.docs-guide-list { display: grid; gap: .1rem; white-space: normal; overflow: visible; }
+  .docs-page .docs-sidebar nav.docs-guide-list a {
+    min-block-size: 2.75rem; padding: .45rem .66rem; line-height: 1.35; font-size: .92rem!important; border-radius: 8px; overflow-wrap: anywhere;
+  }
+  .docs-page .docs-sidebar nav.docs-guide-list a[aria-current] { font-weight: 650; }
+  .guide-site-nav { display: grid; gap: .2rem; margin-block-start: 1rem; border-block-start: 1px solid var(--line); padding-block-start: .8rem; }
+  .guide-site-nav .main-nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .25rem; padding: 0; white-space: normal; overflow: visible; }
+  .guide-site-nav .main-nav a, .guide-site-nav > .github-link {
+    border: 1px solid var(--line); min-block-size: 2.75rem; padding: .45rem .6rem; line-height: 1.25; font-size: .81rem!important; border-radius: 8px;
+  }
+  .guide-site-nav > .github-link { justify-content: center; margin-block-start: .2rem; }
+  .docs-page .prose { max-inline-size: 100%; min-inline-size: 0; font-size: 1rem; line-height: 1.7; overflow-wrap: anywhere; }
+  .docs-page .prose .eyebrow { font-size: .68rem; margin-block-end: .45rem; }
+  .docs-page .prose h1 { font-size: clamp(1.8rem, 7.3vw, 2.6rem); line-height: 1.17; letter-spacing: -.045em; }
+  .docs-page .prose h2 { font-size: clamp(1.25rem, 5.1vw, 1.55rem); line-height: 1.3; margin-block: 1.85rem .6rem; }
+  .docs-page .prose h3 { font-size: 1.12rem; line-height: 1.4; }
+  .docs-page .prose .lead { font-size: 1rem; line-height: 1.6; }
+  .docs-page .prose pre { padding: .9rem .85rem; font-size: .81rem; line-height: 1.65; border-radius: 12px; white-space: pre; overflow-wrap: normal; overflow-x: auto; overscroll-behavior-inline: contain; }
+  .docs-page .prose pre code { white-space: inherit; overflow-wrap: normal; }
+  .docs-page .prose .compare pre { border-radius: 0; }
+  .docs-page .prose .table-scroll { overflow-x: auto; max-inline-size: 100%; min-inline-size: 0; overscroll-behavior-inline: contain; }
+  .docs-page .prose .table-scroll table:not(.bar-table) { min-inline-size: 26rem; overflow-wrap: normal; }
+  .docs-page .prose .table-scroll .bar-table { min-inline-size: 18rem; }
+  .docs-page .prose .page-toc { margin-block: .9rem 1.35rem; border: 1px solid var(--line); border-radius: 12px; overflow: clip; background: var(--surface); }
+  .docs-page .page-toc[open] > .page-toc-summary { border-block-end: 1px solid var(--line); }
+  .docs-page .page-toc .docs-toc { display: grid; gap: 0; margin: 0; padding: .35rem .75rem; border: 0; }
+  .docs-page .page-toc .docs-toc a { display: flex; min-block-size: 2.75rem; padding-block: .35rem; font-size: .88rem; line-height: 1.35; text-decoration: none; }
+  .docs-page .page-toc .docs-toc a + a { border-block-start: 1px solid var(--line); }
+  .docs-page .prose :is(h2,h3,h4)[id] { scroll-margin-block-start: 9rem; }
+  .docs-page .prose blockquote, .docs-page .prose .callout { border-radius: 0 10px 10px 0; }
+  .docs-page .docs-pager { display: grid; grid-template-columns: 1fr; gap: .6rem; }
+  .docs-page .docs-pager a { padding: .8rem .9rem; min-block-size: 2.75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .docs-page .footer-inner { flex-wrap: wrap; }
+}

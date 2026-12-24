@@ -17,6 +17,10 @@ function boot({ reduced = false, supported = true, withFlow = true, withBenchmar
   runInNewContext(script, {
     navigator: {},
     document: {
+      querySelector(selector) {
+        assert.equal(selector, '.guide-disclosure');
+        return null;
+      },
       querySelectorAll(selector) {
         assert.equal(selector, '[data-contract-flow], [data-benchmark-motion]');
         return [...(withFlow ? [flow] : []), ...(withBenchmark ? [benchmark] : [])];

@@ -124,23 +124,57 @@ def parse(page, parser):
     return parsed
 
 def guide_layout(tree, parser):
-    # Use the authored layout for all article types, including generated
-    # reference guides. Only the navigation and rich text vary by route.
+    # One responsive shell for authored and generated guides. Native details
+    # makes the mobile navigation and table of contents usable without JS.
     def find(node, name):
         if node[0] == name: return node
         for child in node[3]:
             result = find(child,name)
             if result is not None: return result
+    def by_class(node, name):
+        if name in node[1].get('class','').split(): return node
+        for child in node[3]:
+            result = by_class(child,name)
+            if result is not None: return result
+    def text_content(node):
+        return (node[2] or '') + ''.join(text_content(c) for c in node[3])
+    def set_text(node, value):
+        node[3][:] = [['Text',{},value,[]]]
     main = find(tree,'Main')
     if not main or 'docs-layout' not in main[1].get('class','').split():
         return
     layout = parse((HERE.parent/'views/Guide.mui').read_text(encoding='utf8'),parser)
-    for name in ('Sidebar','Article'):
-        original, destination = find(main,name), find(layout,name)
-        if original is None or destination is None:
-            raise ValueError('Missing '+name)
-        destination[1].update(original[1])
-        destination[3].extend(original[3])
+    original_sidebar, sidebar = find(main,'Sidebar'), find(layout,'Sidebar')
+    article, destination = find(main,'Article'), find(layout,'Article')
+    if any(node is None for node in (original_sidebar,sidebar,article,destination)):
+        raise ValueError('Missing guide landmarks')
+    sidebar[1].update(original_sidebar[1])
+    guide_body = by_class(sidebar,'guide-body')
+    guide_body[3].extend(original_sidebar[3])
+    guide_nav = find(guide_body,'Navigation')
+    current = next((c for c in guide_nav[3] if c[0]=='Link' and c[1].get('aria_hcurrent')=='page'),None)
+    guide_nav[1]['class']='docs-guide-list'
+    label = by_class(guide_body,'docs-nav-label')
+    heading = find(article,'Heading')
+    set_text(by_class(sidebar,'guide-summary-label'), text_content(label).strip() if label else 'Documentation')
+    set_text(by_class(sidebar,'guide-summary-current'), text_content(current or heading).strip() if (current or heading) else '')
+    destination[1].update(article[1])
+    destination[3].extend(article[3])
+    def enhance(node):
+        for index, child in enumerate(node[3]):
+            classes=child[1].get('class','').split()
+            if child[0]=='Navigation' and 'docs-toc' in classes:
+                title=child[1].get('aria_hlabel','On this page')
+                node[3][index]=['Details',{'class':'page-toc'},None,[
+                    ['Summary',{'class':'page-toc-summary'},None,[
+                        ['Text',{},title,[]],['Span',{'class':'docs-chevron','aria_hhidden':'true'},None,[]]]],
+                    child]]
+            elif child[0]=='Table' and 'table-scroll' not in node[1].get('class','').split():
+                node[3][index]=['VStack',{'class':'table-scroll','tabindex':'0'},None,[child]]
+            else:
+                enhance(child)
+    enhance(destination)
+    tree[1]['class']=('docs-page '+tree[1].get('class','')).strip()
     main[:] = layout
 
 def home(root, parser):
