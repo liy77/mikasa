@@ -1,24 +1,61 @@
-# @async and @task - Native tasks and promises
+# Async / await, tasks and promises (@async)
 
-Native task workers execute real bounded background jobs on host OS threads. They can overlap each other while the Mikasa program continues. Use `@async`, `@task` or `@tasks` (canonical `native_tasks`) interchangeably. A task has one checked handle and a terminal outcome. A promise has a manually resolved or rejected outcome, and does not allocate an OS worker.
+[Português (Brasil)](pt-br/native_services_tasks.md)
 
-This is **not** a general executor for arbitrary user functions, closures, futures, goroutines or a reusable worker pool. The supported jobs are independently asynchronous timers, bounded integer sums, and FNV-1a byte hashes. Unlike synchronous fallback or simulated concurrency, each background job really runs in its own bounded, dynamically created host thread. Promise settlement is synchronous; promises represent completion signals rather than thread creation.
+Use `async func`, `await` and the `Task` and `Promise` classes from `@async`. The same Mikasa source runs in Astra and the Rust backend; neither importing Tokio nor changing syntax is required. `@task` and `@tasks` are aliases of the same library.
 
-For futures and promises in the Rust transpiler, see [Rust async with Tokio](async-rust.md). For native syntax, see [Native async/await](native-async-syntax.md).
+## Getting started
 
-## Run the example
+Tasks start immediately. Create several before awaiting to overlap their work. The `async func TaskResult` below delegates a task without waiting; `await task` and `task.await` return a `TaskResult` containing status and value. There is no need to import `await_task`.
 
-The [full runnable fixture](../examples/native/task_workers.mika) creates overlapping real timer workers, proves independent cancellation and capacity, computes a sum and hash of a copied Buffer, settles two independent promises, races and waits for tasks, and closes resources.
+```mika
+// Real tasks start immediately, so both timer workers can be pending together.
+import { Task, TaskResult, Promise } from @async
 
-```sh
-astra run examples/native/task_workers.mika
-astra run --owned examples/native/task_workers.mika
-astra jit examples/native/task_workers.mika
-astra native-services examples/native/task_workers.mika
-mikasa vm native-services examples/native/task_workers.mika
+async func TaskResult timer(ms: int, value: int) {
+    return await Task::sleep(ms,value)
+}
+
+async func main() {
+    Task::setWorkerLimit(2)
+    first = timer(500,11)
+    second = timer(500,22)
+    println(first.status() == 0 && second.status() == 0 && Task::activeWorkers() == 2)
+    a = await first
+    b = second.await
+    println(a.status == 1 && a.value == 11)
+    println(b.status == 1 && b.value == 22)
+    first.close()
+    second.close()
+    promise = Promise::pending()
+    promise.reject(-77)
+    failed = await promise.task()
+    println(failed.status == 3 && failed.value == -77)
+    promise.close()
+    cancelled = timer(5000,33)
+    cancelled.cancel()
+    result = cancelled.await
+    println(result.status == 2)
+    cancelled.close()
+    println(Task::liveCount() == 0)
+}
 ```
 
-Supported on Astra VM, owned VM, Cranelift JIT (when enabled) and real x86-64 PE/ELF AOT with the checked service host. AOT machine code submits jobs to an actual native host, not a VM interpreter fallback or Rust transpilation. For ELF via WSL the workers belong to the Windows service host. See [native services](native-services.md).
+The complete example above is exercised by VM, JIT, hosted AOT and Rust transpiler tests. Use the same source in every backend:
+
+```sh
+astra run examples/native/task_await_syntax.mika
+astra run --owned examples/native/task_await_syntax.mika
+astra jit examples/native/task_await_syntax.mika
+astra native-services examples/native/task_await_syntax.mika
+mikasa build examples/native/task_await_syntax.mika
+```
+
+It prints `true` six times. `mikasa build` emits Rust with the required dependencies; run the generated project with Cargo. Astra uses OS workers; the Rust backend automatically uses Tokio. On x86-64 PE/ELF hosted AOT, machine code accesses the native service host. For ELF via WSL the workers belong to the Windows host.
+
+## Compatibility and limits
+
+The portable subset currently includes `async func main()`, immediately started tasks, `async func TaskResult` with a single `return await Task::sleep(...)`, `Task::sum(...)` or `Task::hash(...)`, `await`, `.await`, cancellation, `all`, `race`, promises and capacity management. Await occupies the current thread in Astra, but other workers continue; in Rust, Task await is asynchronous. The default await deadline is 60 seconds; use `wait(ms)` for a custom blocking wait. Hash input is a `Buffer` in Astra and bytes/text in Rust; that input type does not yet have parity. Arbitrary async blocks, async methods, generic coroutine functions, callbacks and goroutines still need Astra support. The Rust backend already supports general futures, but they do not change the portable contract. See [threads and synchronization](concurrency.md) for named workers and their limits.
 
 ## Task objects
 
@@ -26,12 +63,12 @@ Supported on Astra VM, owned VM, Cranelift JIT (when enabled) and real x86-64 PE
 | --- | --- |
 | `Task::sleep(ms: int, value: int) -> Task` | Nonblocking submission of a timer (0..60000 ms), returns supplied value on completion |
 | `Task::sum(first: int, last: int) -> Task` | Inclusive signed sum, at most 10,000,000 items; rejects overflow with -3 |
-| `Task::hash(data: Buffer) -> Task` | FNV-1a 64-bit hash of a copied byte snapshot, returns signed i64 bit pattern; not cryptographic |
+| `Task::hash(data: Buffer) -> Task` | FNV-1a 64-bit hash of a copied byte snapshot (Astra: Buffer; Rust: bytes or text), returns signed i64 bit pattern; not cryptographic |
 | `Task::race(first: Task, second: Task, timeout_ms: int) -> int` | 1 or 2 for the first terminal input observed, 0 for timeout; ties choose the lower index |
 | `Task::all(first: Task, second: Task, timeout_ms: int) -> int` | 1 when both terminal, 0 timeout; cancellation and rejection count as terminal |
 | `Task::setWorkerLimit(limit: int) -> int` | 1 on success, limit 1..16; -7 if reducing below the current number of live workers |
-| `Task::workerLimit() -> int` | Current OS-worker limit, default 8 |
-| `Task::activeWorkers() -> int` | OS threads not yet finished, not the number of handles |
+| `Task::workerLimit() -> int` | Current active-job limit, default 8 |
+| `Task::activeWorkers() -> int` | Background jobs still active, not the number of handles |
 | `Task::liveCount() -> int` | Registered handles, including terminal tasks and pending promises |
 | `status() -> int` | Task state (see table), or error |
 | `valid() -> bool` | True for a registered handle, even terminal |
@@ -50,27 +87,7 @@ Supported on Astra VM, owned VM, Cranelift JIT (when enabled) and real x86-64 PE
 | 3 | Rejected; negative error code in value |
 | Negative | Invalid input/handle/resource error; value 0 |
 
-```mika
-import { Task, TaskResult, Promise, await_task } from @task
-func main() {
-    timer = Task::sleep(100,99)
-    sum = Task::sum(1,100)
-    result = sum.wait(3000)
-    println(result.status == 1 && result.value == 5050)
-    elapsed = await_task(timer)
-    println(elapsed.status == 1 && elapsed.value == 99)
-    println(Task::all(timer,sum,0) == 1)
-    timer.close()
-    sum.close()
 
-    promise = Promise::pending()
-    future = promise.task()
-    println(promise.resolve(42) == 1)
-    settled = future.wait(0)
-    println(settled.status == 1 && settled.value == 42)
-    future.close()
-}
-```
 
 ## Promise objects
 
@@ -86,7 +103,7 @@ func main() {
 
 A settlement occurs exactly once under a shared lock. A completed, rejected or cancelled task's result remains stable until close. Copying a task or promise aliases the same handle; closing any alias invalidates all copies, but cannot close an independently created task. `race` never implicitly cancels losing work. `all` observes terminal states but does not imply successful results; inspect each result. Explicit close is required to reclaim handles; runtime destruction cancels all and joins workers. No per-object RAII, implicit detach, arbitrary callback execution or async I/O scheduling is claimed by this library.
 
-## Raw API and descriptor ABI
+## Raw API and descriptor ABI (Astra)
 
 All arguments and return values are signed int (i64). `task_wait` writes one little-endian i64 at the supplied bank offset only on successful completion or rejection; timeout/cancellation leave that output untouched. `task_select` and `task_all` accept 1..64 handles packed as consecutive little-endian signed i64 values; validate all handles before waiting. The wait uses one absolute monotonic deadline, not one timeout per handle.
 
@@ -111,7 +128,7 @@ All arguments and return values are signed int (i64). `task_wait` writes one lit
 
 ## Limits, cancellation, errors
 
-Each execution owns at most 64 registered handles (tasks + promises) and 16 active worker threads, default 8. Workers are created on submission and joined on close or reaped after finishing. Saturation returns -11 immediately: no hidden unbounded task queue. Threads use 256 KiB requested stack size; workers never receive raw pointers or access the live byte bank. Hash input is copied (bank maximum 1 MiB) before submission, so mutating/freeing the original Buffer cannot alter an in-flight result. Timer workers sleep on a condition variable and wake immediately on cancellation; CPU jobs check cancellation every 4096 iterations. Cancel marks terminal state immediately; close also joins the worker. No force-killing, process execution, or unsafe shared memory.
+Each execution owns at most 64 registered handles (tasks + promises) and 16 active jobs, default 8. The following thread details refer to Astra. Workers are created on submission and joined on close or reaped after finishing. Saturation returns -11 immediately: no hidden unbounded task queue. Threads use 256 KiB requested stack size; workers never receive raw pointers or access the live byte bank. Hash input is copied (bank maximum 1 MiB) before submission, so mutating/freeing the original Buffer cannot alter an in-flight result. Timer workers sleep on a condition variable and wake immediately on cancellation; CPU jobs check cancellation every 4096 iterations. Cancel marks terminal state immediately; close also joins the worker. No force-killing, process execution, or unsafe shared memory.
 
 | Error | Meaning |
 | ---: | --- |

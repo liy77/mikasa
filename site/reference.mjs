@@ -44,6 +44,8 @@ export const guides=[
 ];
 
 const fileRoutes=new Map(guides.map(guide=>[guide.file, guide.key]));
+// Old async guide links must converge on one canonical, backend-neutral API.
+for(const file of ['native-async-syntax.md','async-rust.md']) fileRoutes.set(file,'async');
 
 function sitePath(locale, key, hash=''){
   return '/mikasa/docs/'+(locale==='en'?'':'pt-br/')+key+'/'+hash;
@@ -231,6 +233,12 @@ export async function renderReferences(source,stage){
       html=html.replace('</article>', pager+'</article>');
       await mkdir(join(docs,guide.key),{recursive:true});
       await writeFile(join(docs,guide.key,'index.html'),html);
+    }
+    for(const old of ['native-tasks','native-async-syntax','async-rust']) {
+      const route=sitePath(locale,'async');
+      const label=locale==='en'?'Async / await, tasks and promises':'Async / await, tarefas e promises';
+      await mkdir(join(docs,old),{recursive:true});
+      await writeFile(join(docs,old,'index.html'),`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="0;url=${route}"><link rel="canonical" href="https://liy77.github.io${route}"><title>${label} | Mikasa</title></head><body><main><h1>${label}</h1><p><a href="${route}">${label}</a></p></main></body></html>`);
     }
   }
   // Source docs sometimes point at a heading that exists only in the other language.

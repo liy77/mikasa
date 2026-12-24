@@ -359,10 +359,9 @@ fn parse_checked_mapped(
         }
     }
     let mut prog = parse_native_program(source);
-    // Await syntax routes only to the checked source-library task API. An
-    // explicit named import is required so a project cannot silently bind
-    // await to an unrelated local function. The module loader rejects any
-    // collisions with the selected library declarations after import merge.
+    // Await syntax routes only to the checked source-library task API.
+    // Import the language's internal wait helper along with Task; users do
+    // not have to name it. The module loader rejects collisions after merge.
     use mikasa_syntax::tokenizer::{kind::TokenKind, tokenizer::Tokenizer};
     let await_token = Tokenizer::source_tokens(source).find(|(t, _)| {
         t.value == "await"
@@ -372,16 +371,30 @@ fn parse_checked_mapped(
             )
     });
     if let Some((_, range)) = await_token {
-        let imported = prog.items.iter().any(|item| {
-            matches!(item,
-            Item::Import { path, kind: ImportKind::Items(names), .. }
-                if matches!(path.trim_matches(['\'', '"']).trim_start_matches('@'), "async"|"task"|"tasks"|"native_tasks")
-                    && names.iter().any(|n| n == "await_task")
-                    && names.iter().any(|n| n == "Task")
-                    && names.iter().any(|n| n == "TaskResult"))
+        let imported = prog.items.iter_mut().find_map(|item| match item {
+            Item::Import {
+                path,
+                kind: ImportKind::Items(names),
+                ..
+            } if matches!(
+                path.trim_matches(['\'', '"']).trim_start_matches('@'),
+                "async" | "task" | "tasks" | "native_tasks"
+            ) && names.iter().any(|n| n == "Task") =>
+            {
+                Some(names)
+            }
+            _ => None,
         });
-        if !imported {
-            return Err(format!("{name}: {}..{}: native await requires import {{ Task, TaskResult, await_task }} from @async", range.start, range.end));
+        let Some(names) = imported else {
+            return Err(format!(
+                "{name}: {}..{}: await requires import {{ Task }} from @async",
+                range.start, range.end
+            ));
+        };
+        for implicit in ["TaskResult", "await_task"] {
+            if !names.iter().any(|n| n == implicit) {
+                names.push(implicit.into());
+            }
         }
     }
     if prog.errors.is_empty() {

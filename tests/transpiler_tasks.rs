@@ -60,3 +60,41 @@ fn rust_task_and_promise_classes_run_real_tokio_jobs() {
         "Tokio Task and Promise: 42\n",
     );
 }
+
+#[test]
+fn portable_async_fixture_runs_unchanged_on_tokio() {
+    let dir = env::temp_dir().join(format!("mikasa-portable-async-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let f = Fixture(dir);
+    fs::write(
+        f.0.join("properties.kson"),
+        "name = 'mikasa_portable_async'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/task_await_syntax.mika"),
+    )
+    .unwrap();
+    let emitted = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(&f.0)
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_NET_OFFLINE", "true")
+        .args(["build", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(emitted.status.success(), "{emitted:?}");
+    let out = Command::new("cargo")
+        .current_dir(f.0.join("dist/rust"))
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+        "true\n".repeat(6)
+    );
+}

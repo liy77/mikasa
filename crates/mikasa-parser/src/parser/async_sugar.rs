@@ -136,6 +136,7 @@ pub(super) fn rewrite_async_builtins(mut tokens: Vec<Token>) -> Vec<Token> {
     // Prefix await first; implicit-await builtins recognize the resulting
     // postfix await and consume it rather than awaiting the result twice.
     rewrite_prefix_await(&mut tokens);
+    rewrite_portable_task_delegates(&mut tokens);
     for i in (0..tokens.len()).rev() {
         let name = tokens[i].value.clone();
         if !matches!(
@@ -208,6 +209,109 @@ pub(super) fn rewrite_async_builtins(mut tokens: Vec<Token>) -> Vec<Token> {
         tokens.splice(i..end, replacement);
     }
     tokens
+}
+
+/// Keep `async func TaskResult f(...) { return await Task::sleep(...) }`
+/// hot on both Astra and Tokio. Validate the exact same restricted declaration
+/// with the shared native parser before removing the tail await; ordinary Rust
+/// futures (and user-defined TaskResult types) are left untouched.
+fn rewrite_portable_task_delegates(tokens: &mut Vec<Token>) {
+    use mikasa_syntax::{
+        expr::Type,
+        program::{parse_native_program, Item},
+    };
+    let imports_tasks = tokens.iter().any(|t| {
+        t.kind == TokenKind::ModulePath
+            && matches!(
+                t.value.as_str(),
+                "@async" | "@task" | "@tasks" | "@native_tasks" | "native_tasks"
+            )
+    });
+    if !imports_tasks {
+        return;
+    }
+    let mut depth = 0usize;
+    let mut ranges = Vec::new();
+    for i in 0..tokens.len() {
+        if tokens[i].kind == TokenKind::BraceStart {
+            depth += 1;
+        }
+        if tokens[i].kind == TokenKind::BraceEnd {
+            depth = depth.saturating_sub(1);
+        }
+        if depth != 0 || tokens[i].value != "async" || tokens[i].kind != TokenKind::Keyword {
+            continue;
+        }
+        let Some(func) = next_sig(tokens, i + 1) else {
+            continue;
+        };
+        if tokens[func].value != "func" {
+            continue;
+        }
+        let Some(ty) = next_sig(tokens, func + 1) else {
+            continue;
+        };
+        if tokens[ty].value != "TaskResult" {
+            continue;
+        }
+        let Some(name) = next_sig(tokens, ty + 1) else {
+            continue;
+        };
+        let Some(open) = next_sig(tokens, name + 1) else {
+            continue;
+        };
+        if !matches!(
+            tokens[open].kind,
+            TokenKind::ParametersStart | TokenKind::ParenthesesStart
+        ) {
+            continue;
+        }
+        let Some(close) = find_matching_paren(tokens, open) else {
+            continue;
+        };
+        let Some(body) = next_sig(tokens, close + 1) else {
+            continue;
+        };
+        if tokens[body].kind != TokenKind::BraceStart {
+            continue;
+        }
+        let Some(end) = find_matching_brace(tokens, body) else {
+            continue;
+        };
+        let Some(await_i) = (body + 1..end).rev().find(|&k| {
+            !is_trivia(&tokens[k])
+                && !matches!(tokens[k].kind, TokenKind::Newline | TokenKind::Semicolon)
+        }) else {
+            continue;
+        };
+        if tokens[await_i].value != "await" {
+            continue;
+        }
+        let Some(dot) = prev_sig(tokens, await_i) else {
+            continue;
+        };
+        if tokens[dot].value != "." {
+            continue;
+        }
+        let source = tokens[i..=end]
+            .iter()
+            .map(|t| t.value.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let parsed = parse_native_program(&source);
+        if !parsed.errors.is_empty()
+            || !matches!(parsed.items.as_slice(), [Item::Function {return_type:Some(Type::Named(t, args)), ..}] if t=="Task" && args.is_empty())
+        {
+            continue;
+        }
+        ranges.push((i, ty, dot, await_i));
+    }
+    for (i, ty, dot, await_i) in ranges.into_iter().rev() {
+        tokens.drain(dot..=await_i);
+        tokens[ty].value = "Task".into();
+        tokens[ty].length = 4;
+        tokens.remove(i);
+    }
 }
 
 /// Scan a prefix-await operand: an atom followed by calls, indexing,
@@ -394,6 +498,29 @@ fn rewrite_spawn(args: &[Token]) -> Vec<Token> {
 mod tests {
     use super::*;
     use mikasa_syntax::tokenizer::tokenizer::Tokenizer;
+
+    #[test]
+    fn portable_tail_task_is_hot_on_tokio_too() {
+        let src = "import { Task, TaskResult } from @async\nasync func TaskResult timer(ms: int, n: int) { return await Task::sleep(ms,n) }\nasync func main() { a = timer(10,42) println((await a).value) }";
+        let rust = crate::transpile_source(src);
+        assert!(
+            rust.contains("fn timer") && !rust.contains("async fn timer"),
+            "{rust}"
+        );
+        assert!(rust.contains("-> Task"), "{rust}");
+        assert!(rust.contains("#[tokio::main]"), "{rust}");
+        let postfix = crate::transpile_source(
+            &src.replace("await Task::sleep(ms,n)", "Task::sleep(ms,n).await"),
+        );
+        assert!(
+            postfix.contains("fn timer") && !postfix.contains("async fn timer"),
+            "{postfix}"
+        );
+        let unrelated = crate::transpile_source(
+            "async func TaskResult timer(ms: int, n: int) { return await Task::sleep(ms,n) }",
+        );
+        assert!(unrelated.contains("async fn timer"), "{unrelated}");
+    }
 
     #[test]
     fn sleep_inside_spawn_lowers_first() {

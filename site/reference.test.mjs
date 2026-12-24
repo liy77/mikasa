@@ -27,6 +27,17 @@ test('both class guides publish the current inheritance contract and preserve ex
  }
 });
 
+test('there is one async guide and its code is the same runnable fixture for both languages',()=>{
+ const fixture=readFileSync(new URL('../examples/native/task_await_syntax.mika',import.meta.url),'utf8').replaceAll('\r','').trimEnd();
+ assert.deepEqual(guides.filter(g=>['async','native-tasks','native-async-syntax','async-rust'].includes(g.key)).map(g=>g.key),['async']);
+ for(const locale of ['en','pt-br']) {
+   const doc=readFileSync(new URL('../docs/'+locale+'/native_services_tasks.md',import.meta.url),'utf8').replaceAll('\r','');
+   assert.ok(doc.includes('```mika\n'+fixture+'\n```'));
+   const prefix='/mikasa/docs/'+(locale==='en'?'':'pt-br/');
+   for(const alias of ['native_services_tasks.md','native-async-syntax.md','async-rust.md']) assert.ok(markdown('[async]('+alias+')',locale).includes('href="'+prefix+'async/"'));
+ }
+});
+
 test('new native library guides are discoverable in both localized menus',()=>{
  for(const locale of ['en','pt-br']) {
    const prefix='/mikasa/docs/'+(locale==='en'?'':'pt-br/');

@@ -655,17 +655,15 @@ impl ItemParser {
             return None;
         }
         let mut item = self.parse_function(false)?;
-        if !self.native_async {
-            self.errors.push(ProgramError {
-                span: start,
-                message: "async declarations require a backend-specific lowering".into(),
-            });
-            return Some(item);
-        }
+        let native_async = self.native_async;
         let fail = |errors: &mut Vec<ProgramError>| {
             errors.push(ProgramError {
                 span: start,
-                message: "native async func requires TaskResult and a single `return await Task::sleep/sum/hash(...)`; arbitrary coroutine bodies are unsupported".into(),
+                message: if native_async {
+                    "native async func requires TaskResult and a single `return await Task::sleep/sum/hash(...)`; arbitrary coroutine bodies are unsupported"
+                } else {
+                    "async declarations require a backend-specific lowering"
+                }.into(),
             });
         };
         let Item::Function {
@@ -679,6 +677,16 @@ impl ItemParser {
             fail(&mut self.errors);
             return Some(item);
         };
+        // The entry point may use the same `async func main` spelling on
+        // every backend. Astra's entry drives the checked task runtime; its
+        // await expressions are lowered to the portable task wait operation.
+        if name == "main"
+            && self.nested_items == 0
+            && matches!(return_type, None | Some(Type::Int) | Some(Type::Unit))
+        {
+            *span = Span::merge(start, *span);
+            return Some(item);
+        }
         if name == "main"
             || self.nested_items != 0
             || body.tail.is_some()
@@ -1821,6 +1829,11 @@ mod native_async_tests {
         };
         assert!(
             matches!(&expr.kind, ExprKind::Call { callee, args, .. } if args.len() == 2 && matches!(&callee.kind, ExprKind::Path { segments } if segments == &["Task", "sleep"]))
+        );
+        let diagnostics = parse_diagnostics(source);
+        assert!(diagnostics.errors.is_empty(), "{:?}", diagnostics.errors);
+        assert!(
+            matches!(diagnostics.items.as_slice(), [Item::Function { return_type: Some(Type::Named(name, args)), .. }] if name == "Task" && args.is_empty())
         );
     }
 

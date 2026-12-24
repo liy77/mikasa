@@ -1,11 +1,11 @@
 // Real tasks start immediately, so both timer workers can be pending together.
-import { Task, TaskResult, await_task, Promise } from @async
+import { Task, TaskResult, Promise } from @async
 
 async func TaskResult timer(ms: int, value: int) {
     return await Task::sleep(ms,value)
 }
 
-func main() {
+async func main() {
     Task::setWorkerLimit(2)
     first = timer(500,11)
     second = timer(500,22)
