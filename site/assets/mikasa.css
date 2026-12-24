@@ -436,7 +436,7 @@ pre { max-inline-size: 100%; overflow: auto; tab-size: 4; }
 
 .tok-kw, code[data-lang] .tok-keyword { color: var(--code-keyword); }
 .tok-type, code[data-lang] .tok-type { color: var(--code-type); }
-.tok-attr, code[data-lang] .tok-property { color: var(--code-attribute); }
+.tok-attr, code[data-lang] .tok-property, code[data-lang] .tok-variable { color: var(--code-attribute); }
 .tok-name, code[data-lang] .tok-function { color: var(--code-function); }
 .tok-num, code[data-lang] .tok-number { color: var(--code-number); }
 code[data-lang] .tok-constant { color: var(--code-constant); }

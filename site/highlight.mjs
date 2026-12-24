@@ -33,6 +33,7 @@ const attribute = /#\[[a-zA-Z_][\w]*/y;
 const shellWord = /(?:\\[^\r\n]|[^\s"'\x60$;|&<>])+/y;
 const shellFlag = /^-{1,2}[a-zA-Z][\w-]*(?:=.*)?$/;
 const shellPath = /[/\\]|\.(?:mika|mui|ast|rs|toml|kson|wasm|exe|mjs|txt)$/i;
+const mikasaStringVariable = /[A-Za-z_][A-Za-z0-9_]*/y;
 const shellVariable = /\$\{[^}\r\n]*\}|\$[a-zA-Z_][\w]*|\$[\d?#!$@*\-]/y;
 const operator = /(?:=>|->|::|\.\.=|\.\.|&&|\|\||[-+*/%!=<>&|^]=|[+\-*/%=!<>])/y;
 const call = /[ \t]*(?:!(?=[ \t]*[({\[])|(?=\())/y;
@@ -112,15 +113,89 @@ function highlightShell(source, emit) {
   }
 }
 
+// A double-quoted Mikasa string alternates literal text and expression
+// contexts. Keep an explicit stack rather than a regexp or recursion so
+// nested braces, strings, comments and interpolations retain their tokens.
+// Every transition emits the original source slice; escapes stay verbatim.
+function mikasaStringSegment(source, start, emit, contexts) {
+  for (let i = start; i < source.length; i++) {
+    if (source[i] === '\\') {
+      // Inside an expression, an inner quotation may be written as \"
+      // in the surrounding string. A run of 1, 5, ... backslashes before
+      // its quote ends that inner string; 3, 7, ... represent an escaped
+      // quote within it. Ordinary strings still consume escapes in pairs.
+      if (contexts.at(-1).escapedDelimiter) {
+        let after = i + 1;
+        while (source[after] === '\\') after++;
+        if (source[after] === '"' && (after - i) % 2 === 1) {
+          if ((after - i) % 4 === 1) {
+            contexts.pop();
+            return emit('string', after + 1);
+          }
+          i = after;
+          continue;
+        }
+        // Skip the whole run once (odd runs also escape the next character).
+        i = (after - i) % 2 === 1 ? after : after - 1;
+        continue;
+      }
+      // Consuming escaped characters in pairs handles both \$ and even
+      // runs of backslashes before a real interpolation.
+      i++;
+    } else if (source[i] === '"') {
+      contexts.pop();
+      return emit('string', i + 1);
+    } else if (source.startsWith('${', i)) {
+      emit('string', i);
+      contexts.push({ kind: 'expression', braces: 1 });
+      return emit('operator', i + 2);
+    } else if (source[i] === '$') {
+      // Mikasa also supports bare $name interpolation (ASCII identifiers).
+      const name = at(mikasaStringVariable, source, i + 1);
+      if (name) {
+        emit('string', i);
+        emit('operator', i + 1);
+        return emit('variable', i + 1 + name[0].length);
+      }
+    }
+  }
+  contexts.pop();
+  return emit('string', source.length);
+}
+
 function highlightSource(source, language, emit) {
   const config = language === 'toml';
   const json = language === 'json';
   const rust = language === 'rust';
-  const code = language === 'mikasa' || rust;
+  const mikasa = language === 'mikasa';
+  const code = mikasa || rust;
+  const contexts = [];
   const keyword = rust ? rustKeywords : mikasaKeywords;
   for (let i = 0; i < source.length;) {
     const c = source[i];
     let token;
+    const context = contexts.at(-1);
+    if (context?.kind === 'string') {
+      i = mikasaStringSegment(source, i, emit, contexts);
+      continue;
+    }
+    const inInterpolation = context?.kind === 'expression';
+    // Only braces in expression code affect depth, never braces inside
+    // quoted strings, character literals or comments (handled as a token).
+    if (inInterpolation && c === '{') {
+      context.braces++;
+      i = emit('', i + 1);
+      continue;
+    }
+    if (inInterpolation && c === '}') {
+      if (--context.braces === 0) {
+        contexts.pop();
+        i = emit('operator', i + 1);
+      } else {
+        i = emit('', i + 1);
+      }
+      continue;
+    }
     // Put comments and strings first so their contents are not lexed as code.
     if ((code && source.startsWith('//', i)) || (config && c === '#')) {
       i = emit('comment', lineEnd(source, i));
@@ -138,6 +213,12 @@ function highlightSource(source, language, emit) {
         && source[i + token[0].length] !== "'") {
       // 'a and 'static are lifetimes, not unterminated character literals.
       i = emit('constant', i + token[0].length);
+    } else if (inInterpolation && source.startsWith('\\"', i)) {
+      contexts.push({ kind: 'string', escapedDelimiter: true });
+      i = emit('string', i + 2);
+    } else if (mikasa && c === '"') {
+      contexts.push({ kind: 'string' });
+      i = emit('string', i + 1);
     } else if (c === '"' || (!json && c === "'")
         || (rust && (c === 'b' || c === 'c') && /['"]/.test(source[i + 1] || ''))) {
       const start = c === 'b' || c === 'c' ? i + 1 : i;
@@ -158,6 +239,7 @@ function highlightSource(source, language, emit) {
       else if (code && keyword.has(value)) kind = 'keyword';
       else if (code && (types.has(value) || typeName.test(value))) kind = 'type';
       else if (code && at(call, source, end)) kind = 'function';
+      else if (inInterpolation) kind = 'variable';
       i = emit(kind, end);
     } else if (code && (token = at(operator, source, i))) {
       i = emit('operator', i + token[0].length);

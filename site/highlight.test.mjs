@@ -18,7 +18,8 @@ for i in 1..10 { print(i) }`,
     spans: [
       ['keyword', '#[needs'], ['keyword', 'func'], ['function', 'resposta'],
       ['type', 'int'], ['number', '42'], ['comment', '// comentário café'],
-      ['string', '"Tom & Jerry: ${resposta(6)} // não é comentário"'],
+      ['string', '"Tom & Jerry: '], ['operator', '${'], ['number', '6'],
+      ['operator', '}'], ['string', ' // não é comentário"'],
       ['number', '1'], ['number', '10'],
     ],
   },
@@ -176,4 +177,96 @@ test('managed import and the UTF-8 example use real syntax colors',()=>{
  for(const [kind,token] of [['keyword','import'],['property','@buffer'],['keyword','mut'],['string','&quot;Hi:&quot;'],['number','3'],['comment','// byte count']]){
    assert.ok(html.includes('<span class="tok-'+kind+'">'+token+'</span>'),kind+' '+token);
  }
+});
+
+function tokensOf(source, language = 'mikasa') {
+  const rendered = highlight(source, language);
+  assert.equal(textContent(rendered), source);
+  return [...rendered.matchAll(/<span class="tok-([a-z]+)">([\s\S]*?)<\/span>/g)]
+    .map(([, kind, value]) => [kind, textContent(value)]);
+}
+
+test('Mikasa colors variables and expressions without coloring literal text as code', () => {
+  const source = '"Name: ${user}, total: ${calculate(price * 2)}, result: $result"';
+  assert.deepEqual(tokensOf(source), [
+    ['string', '"Name: '],
+    ['operator', '${'],
+    ['variable', 'user'],
+    ['operator', '}'],
+    ['string', ', total: '],
+    ['operator', '${'],
+    ['function', 'calculate'],
+    ['variable', 'price'],
+    ['operator', '*'],
+    ['number', '2'],
+    ['operator', '}'],
+    ['string', ', result: '],
+    ['operator', '$'],
+    ['variable', 'result'],
+    ['string', '"'],
+  ]);
+});
+
+test('Mikasa preserves escaped dollars, quote escapes and even backslash runs', () => {
+  const source = '"\\${ignored} \\$literal \\"quoted\\" \\\\${real} . $bare ${tail}"';
+  const tokens = tokensOf(source);
+  assert.deepEqual(tokens.filter(([kind]) => kind === 'variable'), [
+    ['variable', 'real'], ['variable', 'bare'], ['variable', 'tail'],
+  ]);
+  assert.ok(tokens.some(([kind, text]) => kind === 'string'
+    && text.includes('\\${ignored}') && text.includes('\\$literal') && text.includes('\\"quoted\\"')));
+  assert.deepEqual(tokensOf('"\\${literal} \\$name $5"'), [['string', '"\\${literal} \\$name $5"']]);
+});
+
+test('Mikasa handles braces, strings, characters, nested interpolation and comments', () => {
+  const source = '"Outer: ${ if ready { format("inner ${value}: { brace }", \'}\', key) } /* } */ else { fallback } } End"';
+  const tokens = tokensOf(source);
+  for (const expected of [
+    ['keyword', 'if'], ['keyword', 'else'], ['variable', 'ready'],
+    ['function', 'format'], ['variable', 'value'], ['variable', 'key'],
+    ['variable', 'fallback'], ['string', '"inner '], ['string', ': { brace }"'],
+    ['string', "'}'"], ['comment', '/* } */'], ['string', ' End"'],
+  ]) {
+    assert.ok(tokens.some(token => token[0] === expected[0] && token[1] === expected[1]), JSON.stringify(tokens));
+  }
+
+  const multiline = '"${ call(value) // ignored }\r\n + other } suffix"';
+  const lines = tokensOf(multiline);
+  assert.ok(lines.some(([kind, value]) => kind === 'comment' && value === '// ignored }\r'));
+  assert.ok(lines.some(([kind, value]) => kind === 'variable' && value === 'other'));
+  assert.deepEqual(lines.at(-1), ['string', ' suffix"']);
+});
+
+test('Mikasa handles adjacent slots and deep nesting without dropping code', () => {
+  const source = '"${first}${second} $third"';
+  const tokens = tokensOf(source);
+  assert.deepEqual(tokens.filter(([kind]) => kind === 'variable'), [
+    ['variable', 'first'], ['variable', 'second'], ['variable', 'third'],
+  ]);
+  const depth = 2000;
+  const nested = '"${' + '"${'.repeat(depth) + 'leaf' + '}"'.repeat(depth) + '}"';
+  assert.ok(tokensOf(nested).some(([kind, value]) => kind === 'variable' && value === 'leaf'));
+});
+
+test('incomplete interpolation is safe and other languages keep their literal behavior', () => {
+  for (const source of ['"literal ${', '"${call("unterminated', '"${x /* unfinished', '"${x} \\']) {
+    tokensOf(source);
+  }
+  for (const language of ['rust', 'json', 'toml', 'shell']) {
+    assert.deepEqual(tokensOf('"${name} $name"', language), [['string', '"${name} $name"']]);
+  }
+  assert.deepEqual(tokensOf("'${name}'"), [['string', "'${name}'"]]);
+});
+
+test('nested interpolation also respects escaped quotation delimiters', () => {
+  const slash = String.fromCharCode(92);
+  const quote = slash + '"';
+  const escapedQuote = slash.repeat(3) + '"';
+  const source = '"${format(' + quote + 'literal } ' + escapedQuote + 'inside' + escapedQuote
+    + ' ${inner}' + quote + ', value)} suffix"';
+  const tokens = tokensOf(source);
+  assert.ok(tokens.some(([type, value]) => type === 'string' && value.includes('literal }')));
+  assert.ok(tokens.some(([type, value]) => type === 'variable' && value === 'inner'));
+  assert.ok(tokens.some(([type, value]) => type === 'variable' && value === 'value'));
+  assert.deepEqual(tokens.at(-1), ['string', ' suffix"']);
 });

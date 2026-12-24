@@ -65,6 +65,24 @@ test('pre-renders annotated docs snippets for static hosting without changing so
   await assert.rejects(readFile(join(out, 'highlight.mjs')), { code: 'ENOENT' });
 });
 
+test('publishes Mikasa interpolation with expression colors and unchanged copy text', async t => {
+  const dir = await fixture(t);
+  const page = join(dir, 'docs', 'index.html');
+  const source = '<main id="start"><pre><code data-lang="mikasa">println(&quot;&lt;tag&gt; ${name}: ${count + 2}&amp;&quot;)</code></pre></main>';
+  await writeFile(page, source);
+  const out = join(dir, 'interpolation');
+  const result = run(dir, '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  const artifact = await readFile(join(out, 'docs', 'index.html'), 'utf8');
+  assert.match(artifact, /<span class="tok-string">&quot;&lt;tag&gt; <\/span>/);
+  assert.match(artifact, /<span class="tok-variable">name<\/span>/);
+  assert.match(artifact, /<span class="tok-variable">count<\/span>/);
+  assert.match(artifact, /<span class="tok-number">2<\/span>/);
+  assert.match(artifact, /<span class="tok-string">&amp;&quot;<\/span>/);
+  assert.equal(artifact.replace(/<span class="tok-[a-z]+">|<\/span>/g, ''), source);
+  assert.equal(await readFile(page, 'utf8'), source);
+});
+
 test('reports the source path for missing and unsupported code languages', async t => {
   const dir = await fixture(t);
   const page = join(dir, 'docs', 'index.html');
