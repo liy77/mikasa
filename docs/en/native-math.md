@@ -74,7 +74,7 @@ Build a 32-byte descriptor with `math_vector_descriptor(desc: int, left: int, ri
 
 - math_vector_add, math_vector_sub, math_vector_mul, math_vector_div: elementwise.
 - math_vector_scale: multiply each element by scalar.
-- math_vector_normalize: divide by L2 norm; zero or nonfinite norm traps.
+- math_vector_normalize: divide by L2 norm; zero vector traps; scale-first normalization also works when the mathematical norm exceeds f64 range.
 
 Inputs must be finite; IEEE operations such as division by zero may produce nonfinite output.
 

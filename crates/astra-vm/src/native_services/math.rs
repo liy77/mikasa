@@ -167,6 +167,23 @@ fn norm(values: impl IntoIterator<Item = f64>) -> f64 {
         scale * ss.sqrt()
     }
 }
+fn max_magnitude(x: &[f64]) -> f64 {
+    x.iter().map(|v| v.abs()).fold(0.0, f64::max)
+}
+fn mean(x: &[f64]) -> f64 {
+    let scale = max_magnitude(x);
+    if scale == 0.0 {
+        return 0.0;
+    }
+    (sum(x.iter().map(|v| v / scale)) / x.len() as f64) * scale
+}
+fn scaled_norm(x: &[f64]) -> (f64, f64) {
+    let scale = max_magnitude(x);
+    if scale == 0.0 {
+        return (0.0, 0.0);
+    }
+    (scale, norm(x.iter().map(|v| v / scale)))
+}
 fn finite(x: &[f64]) -> Result<(), String> {
     if x.iter().all(|v| v.is_finite()) {
         Ok(())
@@ -187,11 +204,16 @@ fn reduction(
     finite(&a)?;
     let ans = match code {
         0 => sum(a.iter().copied()),
-        1 if n > 0 => sum(a.iter().map(|x| x / n as f64)),
+        1 if n > 0 => mean(&a),
         2 | 3 | 4 if n > 0 && (code != 3 || n > 1) => {
-            let mean = sum(a.iter().map(|x| x / n as f64));
+            let scale = max_magnitude(&a);
             let denom = if code == 3 { n - 1 } else { n } as f64;
-            let sd = norm(a.iter().map(|x| x - mean)) / denom.sqrt();
+            let sd = if scale == 0.0 {
+                0.0
+            } else {
+                let mid = sum(a.iter().map(|x| x / scale)) / n as f64;
+                (norm(a.iter().map(|x| x / scale - mid)) / denom.sqrt()) * scale
+            };
             if code == 4 {
                 sd
             } else {
@@ -208,16 +230,17 @@ fn reduction(
                 8 => sum(a.iter().zip(&b).map(|(x, y)| x * y)),
                 9 => norm(a.iter().zip(&b).map(|(x, y)| x - y)),
                 10 if n > 0 => {
-                    let na = norm(a.iter().copied());
-                    let nb = norm(b.iter().copied());
+                    let (sa, na) = scaled_norm(&a);
+                    let (sb, nb) = scaled_norm(&b);
                     if na == 0.0 || nb == 0.0 {
                         return Err("math: cosine similarity requires nonzero norms".into());
                     }
-                    sum(a.iter().zip(&b).map(|(x, y)| (x / na) * (y / nb))).clamp(-1.0, 1.0)
+                    sum(a.iter().zip(&b).map(|(x, y)| (x / sa / na) * (y / sb / nb)))
+                        .clamp(-1.0, 1.0)
                 }
                 11 if n > 0 => {
-                    let mean_a = sum(a.iter().map(|x| x / n as f64));
-                    let mean_b = sum(b.iter().map(|x| x / n as f64));
+                    let mean_a = mean(&a);
+                    let mean_b = mean(&b);
                     sum(a
                         .iter()
                         .zip(&b)
@@ -272,12 +295,12 @@ fn transform(
             if b != 0 {
                 return Err("math: reserved norm field must be zero".into());
             }
-            let scale = norm(x.iter().copied());
-            if scale == 0.0 || !scale.is_finite() {
-                return Err("math: normalization requires finite nonzero norm".into());
+            let (scale, unit) = scaled_norm(&x);
+            if scale == 0.0 {
+                return Err("math: normalization requires nonzero norm".into());
             }
             for v in &mut x {
-                *v /= scale
+                *v = (*v / scale) / unit;
             }
         }
         _ => return Err("math: unknown vector transform".into()),
@@ -453,6 +476,21 @@ mod tests {
             Lane::F64.load(&bank, 0, 8).unwrap(),
             [1., 0., 1., 0., 1., 0., 1., 0.]
         );
+    }
+    #[test]
+    fn extreme_finite_vector_scaling() {
+        assert_eq!(mean(&[f64::from_bits(1); 2]).to_bits(), 1);
+        let mut extreme = vec![0; 64];
+        Lane::F64
+            .store(&mut extreme, 0, &[f64::MAX, f64::MAX])
+            .unwrap();
+        let cosine = f64::from_bits(reduction(Lane::F64, 10, 0, 2, 0, &extreme).unwrap() as u64);
+        assert!((cosine - 1.).abs() < 1e-15);
+        for (i, x) in [0i64, 0, 16, 2].into_iter().enumerate() {
+            extreme[32 + i * 8..40 + i * 8].copy_from_slice(&x.to_le_bytes());
+        }
+        transform(Lane::F64, 5, 32, 32, 0, &mut extreme).unwrap();
+        assert!((Lane::F64.load(&extreme, 16, 2).unwrap()[0] - 0.5f64.sqrt()).abs() < 1e-15);
     }
     #[test]
     fn rejects_bounds_and_preserves_destination() {

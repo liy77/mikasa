@@ -74,7 +74,7 @@ Construa um descritor de 32 bytes com `math_vector_descriptor(desc: int, left: i
 
 - math_vector_add, math_vector_sub, math_vector_mul, math_vector_div: elemento a elemento.
 - math_vector_scale: multiplica cada elemento pelo escalar.
-- math_vector_normalize: divide pela norma L2; norma zero ou não finita interrompe a execução.
+- math_vector_normalize: divide pela norma L2; vetor de norma zero interrompe a execução; a normalização escalonada também funciona quando a norma matemática excede o intervalo de f64.
 
 As entradas devem ser finitas; operações IEEE, como divisão por zero, podem produzir saída não finita.
 
