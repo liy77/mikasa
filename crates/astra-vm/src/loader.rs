@@ -539,6 +539,10 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             label: "bundled std/native_easy_math.mika",
             source: include_str!("../../../std/native_easy_math.mika"),
             exports: &[
+                "VectorF64",
+                "VectorF32",
+                "MatrixF64",
+                "MatrixF32",
                 "alloc_f64",
                 "length_f64",
                 "get_f64",
@@ -1848,6 +1852,34 @@ fn collect(
                 }
                 merge_source_library(&PORTABLE_DATA_MODULE, kind, out, visited)?;
                 continue;
+            }
+
+            // Preserve legacy filesystem imports while exposing the managed File
+            // object from @fs as well as @io.
+            if module == "fs" {
+                if let ImportKind::Items(names) = kind {
+                    if names.iter().any(|name| name == "File") {
+                        if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                            return Err("native File class in an owned artifact or source lock requires explicit local copy".into());
+                        }
+                        let easy = &EASY_SERVICES
+                            .iter()
+                            .find(|(name, _)| *name == "native_io")
+                            .unwrap()
+                            .1;
+                        merge_buffer_object(out, visited)?;
+                        merge_source_library(easy, &ImportKind::Items(vec!["File".into()]), out, visited)?;
+                        let legacy = names.iter().filter(|name| *name != "File").cloned().collect::<Vec<_>>();
+                        if legacy.is_empty() {
+                            continue;
+                        }
+                        if let Item::Import { kind, .. } = &mut item {
+                            *kind = ImportKind::Items(legacy);
+                        }
+                        out.push(item);
+                        continue;
+                    }
+                }
             }
 
             // Preserve typed json imports; new document symbols opt in to the
