@@ -1,0 +1,133 @@
+//! Checked gateway shared by the tree-walker and Cranelift host.
+//! All offsets are validated before slicing or copying.
+use super::Scalar;
+use mikasa_syntax::capabilities::Capability;
+use std::ops::Range;
+
+pub(crate) const CAPACITY: usize = crate::native_services::BANK_SIZE;
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Op {
+    Service,
+    Get,
+    Set,
+    Move,
+    Fill,
+}
+impl Op {
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "native_service" => Self::Service,
+            "native_byte_get" => Self::Get,
+            "native_byte_set" => Self::Set,
+            "native_move" => Self::Move,
+            "native_buffer_fill" => Self::Fill,
+            _ => return None,
+        })
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn from_id(id: i32) -> Option<Self> {
+        Some(match id {
+            0 => Self::Service,
+            1 => Self::Get,
+            2 => Self::Set,
+            3 => Self::Move,
+            4 => Self::Fill,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn arity(self) -> usize {
+        match self {
+            Self::Service => 5,
+            Self::Get => 1,
+            Self::Set => 2,
+            Self::Move | Self::Fill => 3,
+        }
+    }
+
+    pub(crate) fn result(self) -> Scalar {
+        match self {
+            Self::Service | Self::Get => Scalar::Int,
+            _ => Scalar::Unit,
+        }
+    }
+
+    pub(crate) fn capabilities(self) -> &'static [Capability] {
+        use Capability::{Env, Fs, Io, Net, Process};
+        match self {
+            Self::Service => &[Io, Net, Fs, Env, Process],
+            _ => &[Io],
+        }
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn byte_cost(self, args: &[i64; 5]) -> usize {
+        match self {
+            Self::Service => CAPACITY,
+            Self::Move => usize::try_from(args[2]).unwrap_or(CAPACITY).min(CAPACITY),
+            Self::Fill => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
+            _ => 1,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Gateway {
+    bank: Option<Vec<u8>>,
+    services: Option<crate::native_services::ServiceState>,
+}
+
+fn range(offset: i64, len: i64) -> Result<Range<usize>, String> {
+    let bad = || "native byte-buffer range is out of bounds".to_owned();
+    let start = usize::try_from(offset).map_err(|_| bad())?;
+    let count = usize::try_from(len).map_err(|_| bad())?;
+    let end = start
+        .checked_add(count)
+        .filter(|&n| n <= CAPACITY)
+        .ok_or_else(bad)?;
+    Ok(start..end)
+}
+
+fn byte(n: i64) -> Result<u8, String> {
+    u8::try_from(n).map_err(|_| "native byte value must be in 0..=255".to_owned())
+}
+
+impl Gateway {
+    pub(crate) fn invoke(&mut self, op: Op, args: &[i64]) -> Result<i64, String> {
+        if args.len() != op.arity() {
+            return Err(format!(
+                "native gateway operation expects {} arguments",
+                op.arity()
+            ));
+        }
+        let bank = self.bank.get_or_insert_with(|| vec![0; CAPACITY]);
+        let [a, b, c, d, e] = std::array::from_fn(|i| args.get(i).copied().unwrap_or(0));
+        match op {
+            Op::Service => {
+                self.services
+                    .get_or_insert_with(Default::default)
+                    .invoke(a, [b, c, d, e], bank)
+            }
+            Op::Get => Ok(i64::from(bank[range(a, 1)?.start])),
+            Op::Set => {
+                let index = range(a, 1)?.start;
+                bank[index] = byte(b)?;
+                Ok(0)
+            }
+            Op::Move => {
+                let dst = range(a, c)?;
+                let src = range(b, c)?;
+                bank.copy_within(src, dst.start);
+                Ok(0)
+            }
+            Op::Fill => {
+                let dst = range(a, b)?;
+                bank[dst].fill(byte(c)?);
+                Ok(0)
+            }
+        }
+    }
+}

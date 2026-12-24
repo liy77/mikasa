@@ -13,7 +13,7 @@
 use crate::owned_artifact::{self, Bundle, Capture};
 use crate::{bytecode, native_lock::SourceTrace, watch::WatchFiles};
 use mikasa_syntax::capabilities::{
-    check_program, check_program_with_builtins, parse_for_check, strip_declarations, CapabilityDecl,
+    check_program_with_builtins, parse_for_check, strip_declarations, CapabilityDecl,
 };
 use mikasa_syntax::config::{filter_source, ConfigTarget};
 use mikasa_syntax::{
@@ -189,6 +189,22 @@ impl<'target> Visited<'target> {
                 }
             }
         }
+        for library in SERVICE_MODULES {
+            if !self.bundled_sources.contains(&library.name) {
+                continue;
+            }
+            let mut seen = HashSet::new();
+            for item in &program.items {
+                if let Item::Function { name, .. } = item {
+                    if library.exports.contains(&name.as_str()) && !seen.insert(name.as_str()) {
+                        return Err(format!(
+                            "{} function {name:?} collides with a project declaration",
+                            library.name
+                        ));
+                    }
+                }
+            }
+        }
         if self.declarations.is_empty() {
             return Ok(());
         }
@@ -234,7 +250,11 @@ impl<'target> Visited<'target> {
             ("linux", "x86_64", "native") => {
                 use crate::native::StreamOp;
                 check_program_with_builtins(&strict, &self.declarations, |name| {
-                    StreamOp::named(name).map(StreamOp::capabilities)
+                    StreamOp::named(name)
+                        .map(StreamOp::capabilities)
+                        .or_else(|| {
+                            crate::native_ir::service::Op::named(name).map(|op| op.capabilities())
+                        })
                 })
             }
             ("windows", "x86_64", "native") => {
@@ -243,9 +263,14 @@ impl<'target> Visited<'target> {
                     StreamOp::named(name)
                         .filter(|op| op.standalone_windows())
                         .map(StreamOp::capabilities)
+                        .or_else(|| {
+                            crate::native_ir::service::Op::named(name).map(|op| op.capabilities())
+                        })
                 })
             }
-            _ => check_program(&strict, &self.declarations),
+            _ => check_program_with_builtins(&strict, &self.declarations, |name| {
+                crate::native_ir::service::Op::named(name).map(|op| op.capabilities())
+            }),
         };
         result.map_err(|error| {
             let source = error
@@ -366,6 +391,151 @@ fn merge_native_utility(
     merge_source_library(library, kind, out, visited)?;
     Ok(true)
 }
+
+// These service wrappers are deliberately Astra-only. Each operation reaches
+// the same checked byte bank on the selected backend, never Rust transpilation.
+const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_buffer",
+        label: "bundled std/native_buffer.mika",
+        source: include_str!("../../../std/native_buffer.mika"),
+        exports: &[
+            "buffer_get",
+            "buffer_set",
+            "buffer_fill",
+            "buffer_copy",
+            "buffer_write_text",
+            "buffer_write_i64",
+            "buffer_read_i64",
+        ],
+    },
+    SourceModule {
+        name: "native_net",
+        label: "bundled std/native_net.mika",
+        source: include_str!("../../../std/native_net.mika"),
+        exports: &[
+            "tcp_connect",
+            "tcp_listen",
+            "tcp_accept",
+            "tcp_read",
+            "tcp_write",
+            "tcp_shutdown",
+            "socket_close",
+            "local_addr",
+            "peer_addr",
+            "read_timeout",
+            "write_timeout",
+            "tcp_set_nodelay",
+            "udp_bind",
+            "udp_connect",
+            "udp_send",
+            "udp_recv",
+            "udp_send_to",
+            "udp_recv_from",
+            "udp_set_broadcast",
+            "socket_set_ttl",
+            "tcp_peek",
+            "udp_peek",
+            "socket_nonblocking",
+            "resolve",
+            "socket_ttl",
+            "tcp_nodelay",
+            "udp_broadcast",
+        ],
+    },
+    SourceModule {
+        name: "native_io",
+        label: "bundled std/native_io.mika",
+        source: include_str!("../../../std/native_io.mika"),
+        exports: &[
+            "file_open",
+            "file_read",
+            "file_write_all",
+            "file_seek",
+            "file_flush",
+            "io_close",
+            "path_metadata",
+            "file_metadata",
+            "dir_create",
+            "dir_list",
+            "file_unlink",
+            "dir_remove",
+            "env_get",
+            "env_set",
+            "env_unset",
+            "process_run",
+            "process_status",
+            "process_stdout",
+            "process_stderr",
+            "file_sync",
+            "file_set_len",
+            "file_rename",
+            "process_output_len",
+        ],
+    },
+    SourceModule {
+        name: "native_data",
+        label: "bundled std/native_data.mika",
+        source: include_str!("../../../std/native_data.mika"),
+        exports: &[
+            "sha256",
+            "sha512",
+            "secure_random",
+            "hmac_sha256",
+            "hex_encode",
+            "hex_decode",
+            "base64_encode",
+            "base64_decode",
+            "zlib_compress",
+            "zlib_decompress",
+        ],
+    },
+    SourceModule {
+        name: "native_mqtt",
+        label: "bundled std/native_mqtt.mika",
+        source: include_str!("../../../std/native_mqtt.mika"),
+        exports: &[
+            "mqtt_connect",
+            "mqtt_disconnect",
+            "mqtt_subscribe",
+            "mqtt_unsubscribe",
+            "mqtt_publish",
+            "mqtt_poll",
+            "mqtt_ping",
+            "mqtt_reconnect",
+            "mqtt_status",
+            "mqtt_close",
+        ],
+    },
+    SourceModule {
+        name: "native_quic",
+        label: "bundled std/native_quic.mika",
+        source: include_str!("../../../std/native_quic.mika"),
+        exports: &[
+            "quic_server",
+            "quic_client",
+            "quic_local_addr",
+            "quic_connect",
+            "quic_accept",
+            "quic_remote_addr",
+            "quic_endpoint_close",
+            "quic_connection_close",
+            "quic_open_bidi",
+            "quic_accept_bidi",
+            "quic_open_uni",
+            "quic_accept_uni",
+            "quic_write",
+            "quic_read",
+            "quic_finish",
+            "quic_reset",
+            "quic_stop",
+            "quic_stream_close",
+            "quic_datagram_send",
+            "quic_datagram_read",
+            "quic_datagram_max",
+        ],
+    },
+];
 
 const PORTABLE_DATA_MODULE: SourceModule = SourceModule {
     name: portable_data::NAME,
@@ -934,6 +1104,17 @@ fn collect(
                     return Err("portable_data in an owned artifact or native source lock requires a project-local copy and an explicit file import".into());
                 }
                 merge_source_library(&PORTABLE_DATA_MODULE, kind, out, visited)?;
+                continue;
+            }
+
+            if let Some(library) = SERVICE_MODULES
+                .iter()
+                .find(|library| library.name == module)
+            {
+                if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                    return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
+                }
+                merge_source_library(library, kind, out, visited)?;
                 continue;
             }
 

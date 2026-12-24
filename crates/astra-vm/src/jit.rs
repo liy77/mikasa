@@ -27,6 +27,7 @@ pub struct JitProgram {
 struct Host {
     strings: Vec<String>,
     vectors: Heap,
+    gateway: native_ir::service::Gateway,
     text: text::Arena,
     docs: json::Documents,
     csv: csv::Tables,
@@ -69,6 +70,7 @@ impl JitProgram {
             Host {
                 strings,
                 vectors: Heap::default(),
+                gateway: native_ir::service::Gateway::default(),
                 text: text::Arena::default(),
                 docs: json::Documents::default(),
                 csv: csv::Tables::default(),
@@ -119,6 +121,11 @@ impl JitProgram {
                 .func_wrap("astra", "vector", vector_call)
                 .map_err(|e| format!("JIT vector binding: {e:#}"))?;
         }
+        if ir.has_service {
+            linker
+                .func_wrap("astra", "service", service_call)
+                .map_err(|e| format!("JIT native gateway binding: {e:#}"))?;
+        }
         let instance = linker
             .instantiate(&mut store, &module)
             .map_err(|e| format!("JIT instantiation: {e:#}"))?;
@@ -138,6 +145,7 @@ impl JitProgram {
         // This also handles unwinding from guest traps or a depleted fuel
         // budget. Subsequent executions cannot observe a failed run's heap.
         self.store.data_mut().vectors = Heap::default();
+        self.store.data_mut().gateway = native_ir::service::Gateway::default();
         self.store.data_mut().text = text::Arena::default();
         self.store.data_mut().docs = json::Documents::default();
         self.store.data_mut().csv = csv::Tables::default();
@@ -205,6 +213,29 @@ pub(crate) fn execute_hosted_snapshot(
         .take()
         .ok_or("missing hosted JIT output")?
         .0)
+}
+
+fn service_call(
+    mut caller: Caller<'_, Host>,
+    op: i32,
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+    e: i64,
+) -> wasmtime::Result<i64> {
+    if caller.data().hosted_output.is_some() {
+        wasmtime::bail!("native gateway denied in guarded execution");
+    }
+    let op = native_ir::service::Op::from_id(op)
+        .ok_or_else(|| wasmtime::format_err!("invalid JIT native gateway operation"))?;
+    let args = [a, b, c, d, e];
+    text::charge(&mut caller, op.byte_cost(&args))?;
+    caller
+        .data_mut()
+        .gateway
+        .invoke(op, &args[..op.arity()])
+        .map_err(|error| wasmtime::format_err!("{error}"))
 }
 
 fn emit(mut caller: Caller<'_, Host>, stream: i32, kind: i32, value: i64) -> wasmtime::Result<()> {

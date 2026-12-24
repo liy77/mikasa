@@ -109,6 +109,8 @@ pub struct Interpreter {
     /// come from the same module). See [`crate::wasm`].
     wasm: HashMap<String, Rc<RefCell<crate::wasm::WasmRuntime>>>,
     owned_vectors: Option<crate::native_ir::vector::host::Heap>,
+    gateway: crate::native_ir::service::Gateway,
+    pure_gateway_depth: usize,
     globals: Option<Rc<RefCell<Env>>>,
     out: Sink,
     /// Overrides only the test-covered services, for this interpreter.
@@ -537,6 +539,26 @@ impl Interpreter {
     }
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        self.gateway = crate::native_ir::service::Gateway::default();
+        let result = self.run_program_inner(prog);
+        self.gateway = crate::native_ir::service::Gateway::default();
+        result
+    }
+
+    fn run_program_inner(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        if let Some((name, span)) = prog.items.iter().find_map(|item| match item {
+            Item::Function { name, span, .. }
+                if crate::native_ir::service::Op::named(name).is_some() =>
+            {
+                Some((name, *span))
+            }
+            _ => None,
+        }) {
+            return Err(RuntimeError::new(
+                format!("cannot shadow built-in `{name}`"),
+                span,
+            ));
+        }
         if let Some((module, span)) = crate::rust_only_concurrency::find_import(&prog.items) {
             return Err(RuntimeError::new(
                 crate::rust_only_concurrency::diagnostic(module),
@@ -850,6 +872,21 @@ impl Interpreter {
     }
 
     fn invoke_bound(
+        &mut self,
+        def: &FuncDef,
+        scope: &Rc<RefCell<Env>>,
+        span: Span,
+        checked_owned: bool,
+    ) -> Result<Value, RuntimeError> {
+        let pure = matches!(&def.return_type, Some(Type::Named(name, args))
+            if args.is_empty() && name.starts_with("Pure<") && name.ends_with('>'));
+        self.pure_gateway_depth += usize::from(pure);
+        let result = self.invoke_bound_inner(def, scope, span, checked_owned);
+        self.pure_gateway_depth -= usize::from(pure);
+        result
+    }
+
+    fn invoke_bound_inner(
         &mut self,
         def: &FuncDef,
         scope: &Rc<RefCell<Env>>,
@@ -1564,6 +1601,36 @@ impl Interpreter {
                             })?;
                             return owned_vector::call(heap, op, &arg_vals)
                                 .map_err(|error| RuntimeError::new(error, expr.span));
+                        }
+                        if let Some(op) = crate::native_ir::service::Op::named(&name) {
+                            if self.pure_gateway_depth != 0 {
+                                return Err(RuntimeError::new(
+                                    "Pure function cannot access native gateway",
+                                    expr.span,
+                                ));
+                            }
+                            if self.guarded_http.is_some() || self.test_services.is_some() {
+                                return Err(RuntimeError::new("native gateway denied in guarded or deterministic test execution", expr.span));
+                            }
+                            let ints = arg_vals
+                                .iter()
+                                .map(|value| match value {
+                                    Value::Int(n) => Ok(*n),
+                                    _ => Err(RuntimeError::new(
+                                        "native gateway argument must be int",
+                                        expr.span,
+                                    )),
+                                })
+                                .collect::<Result<Vec<_>, _>>()?;
+                            let value = self
+                                .gateway
+                                .invoke(op, &ints)
+                                .map_err(|e| RuntimeError::new(e, expr.span))?;
+                            return Ok(if op.result() == crate::native_ir::Scalar::Unit {
+                                Value::Unit
+                            } else {
+                                Value::Int(value)
+                            });
                         }
                         // Imported stdlib function?
                         if let Some(module) = self.imports.get(&name).cloned() {

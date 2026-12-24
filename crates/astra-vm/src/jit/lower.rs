@@ -58,6 +58,12 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
         imports.import("astra", "text_data", EntityType::Function(index));
         index
     });
+    let service = program.has_service.then(|| {
+        let index = types.len();
+        types.ty().function([I32, I64, I64, I64, I64, I64], [I64]);
+        imports.import("astra", "service", EntityType::Function(index));
+        index
+    });
     let first_function = types.len();
     let mut functions = FunctionSection::new();
     // Leave room for both the output import and the entry wrapper.
@@ -80,11 +86,25 @@ pub(super) fn module(program: &Program<'_>) -> Check<(Vec<u8>, Vec<String>)> {
     let mut strings = Strings::default();
     let mut code = CodeSection::new();
     for function in &program.functions {
-        let mut lower = Lower::new(&mut strings, function, first_function, utf8, text_data)?;
+        let mut lower = Lower::new(
+            &mut strings,
+            function,
+            first_function,
+            utf8,
+            text_data,
+            service,
+        )?;
         lower.block(&function.body)?;
         code.function(&lower.finish());
     }
-    let mut entry = Lower::new(&mut strings, &program.top, first_function, utf8, text_data)?;
+    let mut entry = Lower::new(
+        &mut strings,
+        &program.top,
+        first_function,
+        utf8,
+        text_data,
+        service,
+    )?;
     for stmt in &program.top.body.stmts {
         entry.stmt(stmt)?;
     }
@@ -122,6 +142,7 @@ struct Lower<'a> {
     first_function: u32,
     utf8: u32,
     text_data: Option<u32>,
+    service: Option<u32>,
     scratch: u32,
     next_local: u32,
     peak_local: u32,
@@ -136,6 +157,7 @@ impl<'a> Lower<'a> {
         first_function: u32,
         utf8: u32,
         text_data: Option<u32>,
+        service: Option<u32>,
     ) -> Check<Self> {
         let next_local = function
             .locals
@@ -149,6 +171,7 @@ impl<'a> Lower<'a> {
             first_function,
             utf8,
             text_data,
+            service,
             // Checked arithmetic touches these three scratch slots only
             // after both operands have been evaluated.
             scratch: function.locals,
@@ -457,6 +480,18 @@ impl<'a> Lower<'a> {
                     self.expr(arg)?;
                 }
                 self.emit(I::Call(function_index(*id, self.first_function)));
+            }
+            N::Service(op, args) => {
+                self.emit(I::I32Const(*op as i32));
+                for arg in args {
+                    self.expr(arg)?;
+                }
+                for _ in args.len()..5 {
+                    self.emit(I::I64Const(0));
+                }
+                self.emit(I::Call(
+                    self.service.ok_or("missing JIT native gateway binding")?,
+                ));
             }
             N::TextData(op, args) => {
                 self.emit(I::I32Const(*op as i32));

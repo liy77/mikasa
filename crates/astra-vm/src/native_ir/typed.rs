@@ -16,6 +16,7 @@ pub(crate) struct Program<'ast> {
     pub(crate) main: Option<FunctionId>,
     pub(crate) has_vectors: bool,
     pub(crate) has_text_data: bool,
+    pub(crate) has_service: bool,
 }
 
 pub(crate) struct Function<'ast> {
@@ -79,6 +80,7 @@ pub(crate) enum ExprNode<'ast> {
     Call(FunctionId, Vec<Expr<'ast>>),
     Vector(VecOp, LocalId, Vec<Expr<'ast>>),
     TextData(TextOp, Vec<Expr<'ast>>),
+    Service(super::service::Op, Vec<Expr<'ast>>),
     /// Direct-native private calls have typed arguments and cannot enter Wasm.
     NativeText(Vec<Expr<'ast>>),
     Output(Emission<'ast>),
@@ -264,6 +266,7 @@ struct Lower<'layout, 'ast> {
     result: Option<Scalar>,
     has_vectors: bool,
     has_text_data: bool,
+    has_service: bool,
     native_text: bool,
 }
 
@@ -303,6 +306,7 @@ impl<'ast> Program<'ast> {
             main: layout.main,
             has_vectors: lower.has_vectors,
             has_text_data: lower.has_text_data,
+            has_service: lower.has_service,
         })
     }
 }
@@ -318,6 +322,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             result: None,
             has_vectors: false,
             has_text_data: false,
+            has_service: false,
             native_text,
         }
     }
@@ -890,6 +895,20 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     (T::Unit, N::Output(self.output(output, args)?))
                 } else if let Some(op) = VecOp::named(name) {
                     return self.vector(op, args);
+                } else if let Some(op) = super::service::Op::named(name) {
+                    if args.len() != op.arity() {
+                        return Err(format!(
+                            "`{name}` expects {} arguments, got {}",
+                            op.arity(),
+                            args.len()
+                        ));
+                    }
+                    let args = args
+                        .iter()
+                        .map(|arg| self.expect(arg, T::Int, "native gateway argument"))
+                        .collect::<Check<_>>()?;
+                    self.has_service = true;
+                    (op.result(), N::Service(op, args))
                 } else {
                     if crate::native::StreamOp::named(name).is_some() {
                         return Err(format!(

@@ -371,6 +371,7 @@ fn prepare_backend_inner(
             if is_output(name)
                 || name == "dbg"
                 || StreamOp::named(name).is_some()
+                || crate::native_ir::service::Op::named(name).is_some()
                 || name.starts_with(owned_heap::PREFIX)
                 || functions.contains_key(name)
             {
@@ -1226,6 +1227,25 @@ impl<'a> Checker<'a> {
                     }
                     return Ok(match op {
                         owned_heap::Op::Len | owned_heap::Op::ChildLen => Bounds(0, i64::MAX),
+                        _ => Bounds::ANY,
+                    });
+                } else if let Some(op) = crate::native_ir::service::Op::named(name) {
+                    if op.arity() != args.len() {
+                        return Err(error(
+                            at,
+                            format!(
+                                "`{name}` expects {} arguments, got {}",
+                                op.arity(),
+                                args.len()
+                            ),
+                        ));
+                    }
+                    self.output = true;
+                    for arg in args {
+                        self.expr(arg)?;
+                    }
+                    return Ok(match op {
+                        crate::native_ir::service::Op::Get => Bounds(0, 255),
                         _ => Bounds::ANY,
                     });
                 } else if let Some(op) = StreamOp::named(name) {
