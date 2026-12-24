@@ -5,6 +5,9 @@
 use mikasa_syntax::program::{ImportKind, Item};
 
 pub(super) fn reject_unsupported_imports(items: &[Item]) -> Result<(), String> {
+    if let Some((module, _)) = crate::rust_only_concurrency::find_import(items) {
+        return Err(crate::rust_only_concurrency::diagnostic(module));
+    }
     for item in items {
         match item {
             Item::Import { path, kind, .. } if !matches!(kind, ImportKind::File) => {

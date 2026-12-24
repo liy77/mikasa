@@ -100,6 +100,9 @@ pub(crate) fn has_invariants(items: &[Item]) -> bool {
 
 /// Reject source-only builtins before an artifact build or replay.
 pub fn check_portable_imports(items: &[Item]) -> Result<(), String> {
+    if let Some((module, _)) = crate::rust_only_concurrency::find_import(items) {
+        return Err(crate::rust_only_concurrency::diagnostic(module));
+    }
     if crate::stdlib_pqc::imports(items) {
         return Err(crate::stdlib_pqc::SOURCE_ONLY.into());
     }

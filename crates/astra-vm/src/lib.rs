@@ -28,6 +28,7 @@ pub mod pqc_jit;
 mod pqc_profile;
 pub mod project_config;
 pub mod reflect;
+mod rust_only_concurrency;
 pub mod script_args;
 pub mod stdlib;
 mod stdlib_data;

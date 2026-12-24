@@ -532,6 +532,12 @@ impl Interpreter {
     }
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        if let Some((module, span)) = crate::rust_only_concurrency::find_import(&prog.items) {
+            return Err(RuntimeError::new(
+                crate::rust_only_concurrency::diagnostic(module),
+                span,
+            ));
+        }
         if (self.guarded_http.is_some() || self.test_services.is_some())
             && crate::stdlib_pqc::imports(&prog.items)
         {

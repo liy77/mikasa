@@ -936,6 +936,10 @@ fn collect(
                 continue;
             }
 
+            if let Some(module) = crate::rust_only_concurrency::module_name(module) {
+                return Err(crate::rust_only_concurrency::diagnostic(module));
+            }
+
             if crate::stdlib_pqc::is_module(module) {
                 if visited.owned_files.is_some() {
                     return Err("pqc is not supported in checked ownership mode".into());

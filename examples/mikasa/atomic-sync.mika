@@ -1,0 +1,70 @@
+// Run with the Rust transpiler: mikasa run examples/mikasa/atomic-sync.mika
+import { AtomicInt, AtomicBool, Ordering } from atomic
+import { Arc, Mutex, RwLock, OnceLock, channel, Sender, spawn_with } from sync
+
+func int increment(counter: Arc<AtomicInt>) {
+    for _i in 0..1000 {
+        counter.fetch_add(1, Ordering::Relaxed)
+    }
+    return 0
+}
+
+func int increment_with_lock(counter: Arc<Mutex<int>>) {
+    for _i in 0..1000 {
+        mut held = counter.lock().unwrap()
+        *held = *held + 1
+    }
+    return 0
+}
+
+func int send_value(tx: Sender<int>) {
+    tx.send(42).unwrap()
+    return 0
+}
+
+func main() {
+    counter = Arc::new(AtomicInt::new(0))
+    first = spawn_with(counter.clone(), increment)
+    second = spawn_with(counter.clone(), increment)
+    first.join().unwrap()
+    second.join().unwrap()
+    println(counter.load(Ordering::SeqCst))
+    println(counter.compare_exchange(2000, 5, Ordering::SeqCst, Ordering::SeqCst).is_ok())
+    println(counter.swap(7, Ordering::SeqCst))
+    println(counter.load(Ordering::SeqCst))
+
+    flag = AtomicBool::new(false)
+    flag.store(true, Ordering::Release)
+    println(flag.load(Ordering::Acquire))
+
+    locked = Mutex::new(10)
+    {
+        mut held = locked.lock().unwrap()
+        *held = 12
+    }
+    println(*locked.lock().unwrap())
+
+    rw = RwLock::new(20)
+    {
+        mut writer = rw.write().unwrap()
+        *writer = 21
+    }
+    println(*rw.read().unwrap())
+
+    once = OnceLock::new()
+    println(once.set(30).is_ok())
+    println(once.set(31).is_err())
+    println(*once.get().unwrap())
+
+    shared_lock = Arc::new(Mutex::new(0))
+    lock_first = spawn_with(shared_lock.clone(), increment_with_lock)
+    lock_second = spawn_with(shared_lock.clone(), increment_with_lock)
+    lock_first.join().unwrap()
+    lock_second.join().unwrap()
+    println(*shared_lock.lock().unwrap())
+
+    (tx, rx) = channel()
+    sender_worker = spawn_with(tx, send_value)
+    println(rx.recv().unwrap())
+    sender_worker.join().unwrap()
+}

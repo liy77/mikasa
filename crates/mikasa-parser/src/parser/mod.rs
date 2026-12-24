@@ -28,6 +28,8 @@ const CHECKED_JSON: &str = include_str!("../../../../std/json_checked.rs");
 const CSV_TEXT: &str = include_str!("../../../../std/csv_text.rs");
 const PQC_NATIVE: &str = include_str!("../../../../std/pqc.rs");
 const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
+const ATOMIC_NATIVE: &str = include_str!("../../../../std/atomic.rs");
+const SYNC_NATIVE: &str = include_str!("../../../../std/sync.rs");
 const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
 const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
@@ -5693,6 +5695,8 @@ impl Parser {
                 | "ws"
                 | "reflect"
                 | "kv"
+                | "atomic"
+                | "sync"
                 | "text_data"
                 | "portable_data"
                 | "zlib_bytes"
@@ -5709,6 +5713,8 @@ impl Parser {
             "json" => Some((JSON_SOURCE, CHECKED_JSON)),
             "csv_text" => Some(("", CSV_TEXT)),
             "kv" => Some(("", KV_NATIVE)),
+            "atomic" => Some(("", ATOMIC_NATIVE)),
+            "sync" => Some(("", SYNC_NATIVE)),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),

@@ -210,9 +210,8 @@ fn resolve_inner(
         "cstd" | "mika" => return Resolution::Cstd,
         mikasa_syntax::portable_data::NAME => return Resolution::Stdlib,
         "fs" | "net" | "ws" | "http" | "time" | "url" | "json" | "crypto" | "reflect" | "fd"
-        | "du" | "grep" | "awk" | "jq" | "csv_text" | "text_data" | "zlib_bytes" | "pqc" => {
-            return Resolution::Stdlib
-        }
+        | "du" | "grep" | "awk" | "jq" | "csv_text" | "text_data" | "zlib_bytes" | "pqc"
+        | "atomic" | "sync" => return Resolution::Stdlib,
         _ => {}
     }
     if let Some(dir) = doc_dir {
