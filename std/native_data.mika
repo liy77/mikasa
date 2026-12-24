@@ -1,0 +1,40 @@
+// Checked shared runtime API (native AOT, VM and JIT); see docs/native-services.md.
+func int sha256(offset: int, length: int, output: int, capacity: int) {
+    return native_service(500,offset,length,output,capacity)
+}
+
+func int sha512(offset: int, length: int, output: int, capacity: int) {
+    return native_service(501,offset,length,output,capacity)
+}
+
+func int secure_random(offset: int, length: int) {
+    return native_service(502,offset,length,0,0)
+}
+
+func int hmac_sha256(descriptor: int, length: int, output: int, capacity: int) {
+    return native_service(503,descriptor,length,output,capacity)
+}
+
+func int hex_encode(offset: int, length: int, output: int, capacity: int) {
+    return native_service(504,offset,length,output,capacity)
+}
+
+func int hex_decode(offset: int, length: int, output: int, capacity: int) {
+    return native_service(505,offset,length,output,capacity)
+}
+
+func int base64_encode(offset: int, length: int, output: int, capacity: int) {
+    return native_service(506,offset,length,output,capacity)
+}
+
+func int base64_decode(offset: int, length: int, output: int, capacity: int) {
+    return native_service(507,offset,length,output,capacity)
+}
+
+func int zlib_compress(offset: int, length: int, output: int, capacity: int) {
+    return native_service(508,offset,length,output,capacity)
+}
+
+func int zlib_decompress(offset: int, length: int, output: int, capacity: int) {
+    return native_service(509,offset,length,output,capacity)
+}

@@ -24,6 +24,7 @@ pub mod native_contract;
 mod native_derives;
 mod native_ir;
 mod native_lock;
+mod native_services;
 mod native_sync;
 mod native_time;
 mod owned_artifact;

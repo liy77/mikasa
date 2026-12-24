@@ -1,0 +1,84 @@
+// Checked shared runtime API. See docs/native-services.md.
+func int quic_server(descriptor: int) {
+    return native_service(400,descriptor,0,0,0)
+}
+
+func int quic_client(descriptor: int) {
+    return native_service(401,descriptor,0,0,0)
+}
+
+func int quic_local_addr(handle: int, offset: int, capacity: int) {
+    return native_service(402,handle,offset,capacity,0)
+}
+
+func int quic_connect(endpoint: int, descriptor: int, timeout_ms: int) {
+    return native_service(403,endpoint,descriptor,timeout_ms,0)
+}
+
+func int quic_accept(endpoint: int, timeout_ms: int) {
+    return native_service(404,endpoint,timeout_ms,0,0)
+}
+
+func int quic_remote_addr(handle: int, offset: int, capacity: int) {
+    return native_service(405,handle,offset,capacity,0)
+}
+
+func int quic_endpoint_close(handle: int, error_code: int, reason: int, length: int) {
+    return native_service(406,handle,error_code,reason,length)
+}
+
+func int quic_connection_close(handle: int, error_code: int, reason: int, length: int) {
+    return native_service(407,handle,error_code,reason,length)
+}
+
+func int quic_open_bidi(handle: int, timeout_ms: int) {
+    return native_service(410,handle,timeout_ms,0,0)
+}
+
+func int quic_accept_bidi(handle: int, timeout_ms: int) {
+    return native_service(411,handle,timeout_ms,0,0)
+}
+
+func int quic_open_uni(handle: int, timeout_ms: int) {
+    return native_service(412,handle,timeout_ms,0,0)
+}
+
+func int quic_accept_uni(handle: int, timeout_ms: int) {
+    return native_service(413,handle,timeout_ms,0,0)
+}
+
+func int quic_write(handle: int, offset: int, length: int, timeout_ms: int) {
+    return native_service(414,handle,offset,length,timeout_ms)
+}
+
+func int quic_read(handle: int, offset: int, capacity: int, timeout_ms: int) {
+    return native_service(415,handle,offset,capacity,timeout_ms)
+}
+
+func int quic_finish(handle: int) {
+    return native_service(416,handle,0,0,0)
+}
+
+func int quic_reset(handle: int, error_code: int) {
+    return native_service(417,handle,error_code,0,0)
+}
+
+func int quic_stop(handle: int, error_code: int) {
+    return native_service(418,handle,error_code,0,0)
+}
+
+func int quic_stream_close(handle: int) {
+    return native_service(419,handle,0,0,0)
+}
+
+func int quic_datagram_send(handle: int, offset: int, length: int, timeout_ms: int) {
+    return native_service(420,handle,offset,length,timeout_ms)
+}
+
+func int quic_datagram_read(handle: int, offset: int, capacity: int, timeout_ms: int) {
+    return native_service(421,handle,offset,capacity,timeout_ms)
+}
+
+func int quic_datagram_max(handle: int) {
+    return native_service(422,handle,0,0,0)
+}

@@ -1,0 +1,40 @@
+// Checked shared runtime API. See docs/native-services.md.
+func int mqtt_connect(descriptor: int) {
+    return native_service(300,descriptor,0,0,0)
+}
+
+func int mqtt_disconnect(handle: int) {
+    return native_service(301,handle,0,0,0)
+}
+
+func int mqtt_subscribe(handle: int, topic: int, length: int, qos: int) {
+    return native_service(302,handle,topic,length,qos)
+}
+
+func int mqtt_unsubscribe(handle: int, topic: int, length: int) {
+    return native_service(303,handle,topic,length,0)
+}
+
+func int mqtt_publish(handle: int, descriptor: int) {
+    return native_service(304,handle,descriptor,0,0)
+}
+
+func int mqtt_poll(handle: int, offset: int, capacity: int, timeout_ms: int) {
+    return native_service(305,handle,offset,capacity,timeout_ms)
+}
+
+func int mqtt_ping(handle: int) {
+    return native_service(306,handle,0,0,0)
+}
+
+func int mqtt_reconnect(handle: int) {
+    return native_service(307,handle,0,0,0)
+}
+
+func int mqtt_status(handle: int) {
+    return native_service(308,handle,0,0,0)
+}
+
+func int mqtt_close(handle: int) {
+    return native_service(309,handle,0,0,0)
+}

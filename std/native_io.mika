@@ -1,0 +1,92 @@
+// Checked shared runtime API (native AOT, VM and JIT); see docs/native-services.md.
+func int file_open(path: int, length: int, flags: int) {
+    return native_service(200,path,length,flags,0)
+}
+
+func int file_read(handle: int, offset: int, length: int) {
+    return native_service(201,handle,offset,length,0)
+}
+
+func int file_write_all(handle: int, offset: int, length: int) {
+    return native_service(202,handle,offset,length,0)
+}
+
+func int file_seek(handle: int, delta: int, whence: int) {
+    return native_service(203,handle,delta,whence,0)
+}
+
+func int file_flush(handle: int) {
+    return native_service(204,handle,0,0,0)
+}
+
+func int io_close(handle: int) {
+    return native_service(205,handle,0,0,0)
+}
+
+func int path_metadata(path: int, length: int, offset: int, capacity: int) {
+    return native_service(206,path,length,offset,capacity)
+}
+
+func int file_metadata(handle: int, offset: int, capacity: int) {
+    return native_service(207,handle,offset,capacity,0)
+}
+
+func int dir_create(path: int, length: int, recursive: int) {
+    return native_service(208,path,length,recursive,0)
+}
+
+func int dir_list(path: int, length: int, offset: int, capacity: int) {
+    return native_service(209,path,length,offset,capacity)
+}
+
+func int file_unlink(path: int, length: int) {
+    return native_service(210,path,length,0,0)
+}
+
+func int dir_remove(path: int, length: int) {
+    return native_service(211,path,length,0,0)
+}
+
+func int env_get(key: int, key_len: int, offset: int, capacity: int) {
+    return native_service(212,key,key_len,offset,capacity)
+}
+
+func int env_set(key: int, key_len: int, value: int, value_len: int) {
+    return native_service(213,key,key_len,value,value_len)
+}
+
+func int env_unset(key: int, key_len: int) {
+    return native_service(214,key,key_len,0,0)
+}
+
+func int process_run(manifest: int, length: int, timeout_ms: int) {
+    return native_service(215,manifest,length,timeout_ms,0)
+}
+
+func int process_status(handle: int) {
+    return native_service(216,handle,0,0,0)
+}
+
+func int process_stdout(handle: int, stream_offset: int, offset: int, capacity: int) {
+    return native_service(217,handle,stream_offset,offset,capacity)
+}
+
+func int process_stderr(handle: int, stream_offset: int, offset: int, capacity: int) {
+    return native_service(218,handle,stream_offset,offset,capacity)
+}
+
+func int file_sync(handle: int) {
+    return native_service(219,handle,0,0,0)
+}
+
+func int file_set_len(handle: int, length: int) {
+    return native_service(220,handle,length,0,0)
+}
+
+func int file_rename(old_path: int, old_length: int, new_path: int, new_length: int) {
+    return native_service(221,old_path,old_length,new_path,new_length)
+}
+
+func int process_output_len(handle: int, stream: int) {
+    return native_service(222,handle,stream,0,0)
+}

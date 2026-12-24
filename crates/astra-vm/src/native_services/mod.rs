@@ -1,0 +1,55 @@
+//! Shared bounded service ABI used by the checked VM, JIT and hosted AOT runtime.
+//! No raw pointers or OS descriptors are exposed to Mikasa.
+#![forbid(unsafe_code)]
+
+mod data;
+mod io;
+mod mqtt;
+mod net;
+mod quic;
+
+pub(crate) const BANK_SIZE: usize = 1 << 20;
+
+#[derive(Default)]
+pub(crate) struct ServiceState {
+    net: net::NetState,
+    io: io::IoState,
+    mqtt: mqtt::MqttState,
+    quic: quic::QuicState,
+}
+
+impl ServiceState {
+    pub(crate) fn invoke(
+        &mut self,
+        op: i64,
+        args: [i64; 4],
+        bank: &mut [u8],
+    ) -> Result<i64, String> {
+        if bank.len() != BANK_SIZE {
+            return Err("native services: invalid bank size".into());
+        }
+        match op {
+            100..=199 => self.net.invoke(op, args, bank),
+            200..=299 => self.io.invoke(op, args, bank),
+            300..=399 => self.mqtt.invoke(op, args, bank),
+            400..=499 => self.quic.invoke(op, args, bank),
+            500..=599 => data::invoke(op, args, bank),
+            _ => Err("native services: unknown operation".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_ops_and_bad_banks_do_not_dispatch() {
+        let mut state = ServiceState::default();
+        assert!(state.invoke(500, [0; 4], &mut []).is_err());
+        let mut bank = vec![0; BANK_SIZE];
+        assert!(state.invoke(-1, [0; 4], &mut bank).is_err());
+        assert!(state.invoke(99, [0; 4], &mut bank).is_err());
+        assert!(state.invoke(600, [0; 4], &mut bank).is_err());
+    }
+}

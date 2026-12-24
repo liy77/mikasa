@@ -1,0 +1,108 @@
+// Checked shared runtime API (native AOT, VM and JIT); see docs/native-services.md.
+func int tcp_connect(address: int, length: int, timeout_ms: int) {
+    return native_service(100,address,length,timeout_ms,0)
+}
+
+func int tcp_listen(address: int, length: int) {
+    return native_service(101,address,length,0,0)
+}
+
+func int tcp_accept(listener: int, timeout_ms: int) {
+    return native_service(102,listener,timeout_ms,0,0)
+}
+
+func int tcp_read(handle: int, offset: int, length: int) {
+    return native_service(103,handle,offset,length,0)
+}
+
+func int tcp_write(handle: int, offset: int, length: int) {
+    return native_service(104,handle,offset,length,0)
+}
+
+func int tcp_shutdown(handle: int, mode: int) {
+    return native_service(105,handle,mode,0,0)
+}
+
+func int socket_close(handle: int) {
+    return native_service(106,handle,0,0,0)
+}
+
+func int local_addr(handle: int, offset: int, capacity: int) {
+    return native_service(107,handle,offset,capacity,0)
+}
+
+func int peer_addr(handle: int, offset: int, capacity: int) {
+    return native_service(108,handle,offset,capacity,0)
+}
+
+func int read_timeout(handle: int, timeout_ms: int) {
+    return native_service(109,handle,timeout_ms,0,0)
+}
+
+func int write_timeout(handle: int, timeout_ms: int) {
+    return native_service(110,handle,timeout_ms,0,0)
+}
+
+func int tcp_set_nodelay(handle: int, enabled: int) {
+    return native_service(111,handle,enabled,0,0)
+}
+
+func int udp_bind(address: int, length: int) {
+    return native_service(112,address,length,0,0)
+}
+
+func int udp_connect(handle: int, address: int, length: int) {
+    return native_service(113,handle,address,length,0)
+}
+
+func int udp_send(handle: int, offset: int, length: int) {
+    return native_service(114,handle,offset,length,0)
+}
+
+func int udp_recv(handle: int, offset: int, capacity: int) {
+    return native_service(115,handle,offset,capacity,0)
+}
+
+func int udp_send_to(handle: int, offset: int, length: int, descriptor: int) {
+    return native_service(116,handle,offset,length,descriptor)
+}
+
+func int udp_recv_from(handle: int, offset: int, capacity: int, descriptor: int) {
+    return native_service(117,handle,offset,capacity,descriptor)
+}
+
+func int udp_set_broadcast(handle: int, enabled: int) {
+    return native_service(118,handle,enabled,0,0)
+}
+
+func int socket_set_ttl(handle: int, ttl: int) {
+    return native_service(119,handle,ttl,0,0)
+}
+
+func int tcp_peek(handle: int, offset: int, capacity: int) {
+    return native_service(120,handle,offset,capacity,0)
+}
+
+func int udp_peek(handle: int, offset: int, capacity: int) {
+    return native_service(121,handle,offset,capacity,0)
+}
+
+func int socket_nonblocking(handle: int, enabled: int) {
+    return native_service(122,handle,enabled,0,0)
+}
+
+func int resolve(address: int, length: int, offset: int, capacity: int) {
+    return native_service(123,address,length,offset,capacity)
+}
+
+func int socket_ttl(handle: int) {
+    return native_service(124,handle,0,0,0)
+}
+
+func int tcp_nodelay(handle: int) {
+    return native_service(125,handle,0,0,0)
+}
+
+func int udp_broadcast(handle: int) {
+    return native_service(126,handle,0,0,0)
+}
