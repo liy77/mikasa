@@ -36,7 +36,11 @@ func int run_fixture() {
     root_len = read_fixture(96,ca_path_len,1028,4096)
     addr_len = read_fixture(112,addr_path_len,128,64)
     if root_len <= 0 || addr_len <= 0 { return 0 }
-    for i in 0..4 { buffer_set(1024 + i,(root_len >> (i * 8)) & 255) }
+    mut root_size = root_len
+    for i in 0..4 {
+        buffer_set(1024 + i,root_size % 256)
+        root_size /= 256
+    }
     buffer_write_i64(256,0)
     buffer_write_i64(264,bind_len)
     buffer_write_i64(272,1024)
