@@ -11,6 +11,8 @@ use std::{
 };
 
 const READ_BLOCK: usize = 128 * 1024;
+const LARGE_READ_BLOCK: usize = 512 * 1024;
+const LARGE_FILE: u64 = 64 * 1024 * 1024;
 const CANDIDATES: usize = 128;
 const MAX_RECORD: u64 = 1024 * 1024;
 const MAX_OUTPUT: usize = 2 * 1024 * 1024;
@@ -30,20 +32,21 @@ fn stripe(
     start: u64,
     end: u64,
     file_end: u64,
+    read_block: usize,
     finder: &memmem::Finder<'_>,
     abort: &AtomicBool,
 ) -> Option<Vec<u64>> {
     let overlap = finder.needle().len().checked_sub(1)?;
     let mut buffer = Vec::new();
-    buffer.try_reserve_exact(READ_BLOCK + overlap).ok()?;
-    buffer.resize(READ_BLOCK + overlap, 0);
+    buffer.try_reserve_exact(read_block + overlap).ok()?;
+    buffer.resize(read_block + overlap, 0);
     let mut hits = Vec::new();
     let mut offset = start;
     while offset < end {
         if abort.load(Ordering::Relaxed) {
             return None;
         }
-        let core = (end - offset).min(READ_BLOCK as u64) as usize;
+        let core = (end - offset).min(read_block as u64) as usize;
         let length = (file_end - offset).min((core + overlap) as u64) as usize;
         file.read_exact_at(&mut buffer[..length], offset).ok()?;
         for hit in finder.find_iter(&buffer[..length]) {
@@ -151,6 +154,11 @@ pub(super) fn scout(
     if remaining < 8 * 1024 * 1024 || cores < 3 {
         return None;
     }
+    let read_block = if remaining >= LARGE_FILE {
+        LARGE_READ_BLOCK
+    } else {
+        READ_BLOCK
+    };
     let abort = AtomicBool::new(false);
     let results = std::thread::scope(|scope| {
         let mut jobs = Vec::with_capacity(cores);
@@ -158,8 +166,9 @@ pub(super) fn scout(
         for worker in 0..cores {
             let at = start + (remaining as u128 * worker as u128 / cores as u128) as u64;
             let stop = start + (remaining as u128 * (worker + 1) as u128 / cores as u128) as u64;
-            let job = std::thread::Builder::new()
-                .spawn_scoped(scope, move || stripe(file, at, stop, end, finder, abort));
+            let job = std::thread::Builder::new().spawn_scoped(scope, move || {
+                stripe(file, at, stop, end, read_block, finder, abort)
+            });
             match job {
                 Ok(job) => jobs.push(job),
                 Err(_) => {
@@ -188,6 +197,37 @@ pub(super) fn scout(
 mod tests {
     use super::*;
     use std::io::{BufReader, SeekFrom};
+    #[test]
+    fn large_read_block_preserves_matches_at_block_boundaries() {
+        let path =
+            std::env::temp_dir().join(format!("mikasa-scout-large-block-{}", std::process::id()));
+        struct Remove(std::path::PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _remove = Remove(path.clone());
+        let mut data = vec![b'x'; LARGE_READ_BLOCK * 2 + 9];
+        let hits = [LARGE_READ_BLOCK - 2, LARGE_READ_BLOCK * 2 + 1];
+        for &at in &hits {
+            data[at..at + 4].copy_from_slice(b"WARN");
+        }
+        std::fs::write(&path, &data).unwrap();
+        let file = File::open(&path).unwrap();
+        let finder = memmem::Finder::new("WARN");
+        let result = stripe(
+            &file,
+            0,
+            data.len() as u64,
+            data.len() as u64,
+            LARGE_READ_BLOCK,
+            &finder,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(result, hits.map(|x| x as u64));
+    }
     #[test]
     fn scout_matches_cross_stripe_binary_crlf_and_unterminated_records() {
         let cores = std::thread::available_parallelism()
