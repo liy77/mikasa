@@ -149,3 +149,19 @@ fn unix_paths_are_lossless_and_du_deduplicates_hard_links_without_following_syml
         format!("{}\treport\n", 512 * blocks)
     );
 }
+
+#[test]
+fn fd_ascii_fast_path_keeps_unicode_folding_and_literal_patterns() {
+    let tree = Tree::new();
+    tree.file("logs/KELVIN.txt", 1);
+    tree.file("logs/K-sign.txt", 1);
+    tree.file("logs/notes[1].txt", 1);
+    let ascii = text(tree.run(&["fd", "-i", "Kelvin", "logs"]));
+    assert_eq!(ascii, "logs/KELVIN.txt\n");
+    let unicode = text(tree.run(&["fd", "-i", "k-sign", "logs"]));
+    assert_eq!(unicode.to_lowercase(), "logs/k-sign.txt\n");
+    assert_eq!(
+        text(tree.run(&["fd", "[1]", "logs"])),
+        "logs/notes[1].txt\n"
+    );
+}

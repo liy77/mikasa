@@ -5,7 +5,7 @@
 use clap::{Args, ValueEnum};
 use std::{
     ffi::OsStr,
-    fs::{self, Metadata, ReadDir},
+    fs::{self, DirEntry, FileType, Metadata, ReadDir},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -59,6 +59,30 @@ pub struct Du {
     print0: bool,
 }
 
+// A directory walk already has file types from readdir/FindFirstFile on
+// common filesystems. Only the explicit root needs a fresh metadata call;
+// DU asks for full file metadata lazily. FD never stats every child.
+enum MetadataSource {
+    Root(Metadata),
+    Entry(DirEntry),
+}
+
+struct TreeNode {
+    path: PathBuf,
+    kind: FileType,
+    depth: usize,
+    source: MetadataSource,
+}
+
+impl TreeNode {
+    fn metadata(&self) -> io::Result<Metadata> {
+        match &self.source {
+            MetadataSource::Root(metadata) => Ok(metadata.clone()),
+            MetadataSource::Entry(entry) => entry.metadata().map_err(|e| annotate(e, &self.path)),
+        }
+    }
+}
+
 struct TreeWalk {
     start: Option<PathBuf>,
     // A DFS retains one iterator per ancestor, not a list of all entries.
@@ -79,21 +103,40 @@ impl TreeWalk {
         }
     }
 
-    fn visit(&mut self, path: PathBuf, depth: usize) -> io::Result<(PathBuf, Metadata, usize)> {
-        let metadata = fs::symlink_metadata(&path).map_err(|e| annotate(e, &path))?;
-        if metadata.is_dir() && depth < self.max_depth {
-            self.pending_child = Some(path.clone());
+    fn visit(&mut self, node: TreeNode) -> TreeNode {
+        if node.kind.is_dir() && node.depth < self.max_depth {
+            self.pending_child = Some(node.path.clone());
         }
-        Ok((path, metadata, depth))
+        node
+    }
+
+    fn visit_root(&mut self, path: PathBuf) -> io::Result<TreeNode> {
+        let metadata = fs::symlink_metadata(&path).map_err(|e| annotate(e, &path))?;
+        Ok(self.visit(TreeNode {
+            path,
+            kind: metadata.file_type(),
+            depth: 0,
+            source: MetadataSource::Root(metadata),
+        }))
+    }
+
+    fn visit_child(&mut self, entry: DirEntry, depth: usize) -> io::Result<TreeNode> {
+        let path = entry.path();
+        let kind = entry.file_type().map_err(|e| annotate(e, &path))?;
+        Ok(self.visit(TreeNode {
+            path,
+            kind,
+            depth,
+            source: MetadataSource::Entry(entry),
+        }))
     }
 }
 
 impl Iterator for TreeWalk {
-    type Item = io::Result<(PathBuf, Metadata, usize)>;
-
+    type Item = io::Result<TreeNode>;
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(root) = self.start.take() {
-            return Some(self.visit(root, 0));
+            return Some(self.visit_root(root));
         }
         if let Some(dir) = self.pending_child.take() {
             match fs::read_dir(&dir) {
@@ -109,7 +152,7 @@ impl Iterator for TreeWalk {
                         if !self.hidden && entry.file_name().as_encoded_bytes().starts_with(b".") {
                             continue;
                         }
-                        return Some(self.visit(entry.path(), depth));
+                        return Some(self.visit_child(entry, depth));
                     }
                     Err(e) => return Some(Err(e)),
                 }
@@ -118,7 +161,6 @@ impl Iterator for TreeWalk {
         }
     }
 }
-
 fn annotate(error: io::Error, path: &Path) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
@@ -129,12 +171,21 @@ fn matches(name: &OsStr, needle: &str, folded: Option<&str>) -> bool {
     }
     if let Some(folded) = folded {
         if let Some(name) = name.to_str() {
+            if name.is_ascii() {
+                return name
+                    .as_bytes()
+                    .windows(folded.len())
+                    .any(|window| window.eq_ignore_ascii_case(folded.as_bytes()));
+            }
             return name.to_lowercase().contains(folded);
         }
         return name
             .as_encoded_bytes()
             .windows(needle.len())
             .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()));
+    }
+    if let Some(name) = name.to_str() {
+        return name.contains(needle);
     }
     name.as_encoded_bytes()
         .windows(needle.len())
@@ -174,7 +225,7 @@ fn report(name: &str, result: io::Result<()>) -> ExitCode {
 
 impl Fd {
     pub fn run(self) -> ExitCode {
-        let mut out = BufWriter::new(io::stdout().lock());
+        let mut out = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
         report("fd", self.write(&mut out).and_then(|()| out.flush()))
     }
 
@@ -182,15 +233,17 @@ impl Fd {
         let folded = self.ignore_case.then(|| self.pattern.to_lowercase());
         for root in self.paths {
             for entry in TreeWalk::new(root, self.hidden, self.max_depth.unwrap_or(usize::MAX)) {
-                let (path, metadata, depth) = entry?;
+                let TreeNode {
+                    path, kind, depth, ..
+                } = entry?;
                 let selected = match self.selection {
-                    Selection::File => metadata.is_file(),
-                    Selection::Dir => metadata.is_dir(),
-                    Selection::Both => metadata.is_dir() || metadata.is_file(),
+                    Selection::File => kind.is_file(),
+                    Selection::Dir => kind.is_dir(),
+                    Selection::Both => kind.is_dir() || kind.is_file(),
                 };
                 // The root directory is just the search scope, not a result.
                 if selected
-                    && !(depth == 0 && metadata.is_dir())
+                    && !(depth == 0 && kind.is_dir())
                     && path
                         .file_name()
                         .is_some_and(|name| matches(name, &self.pattern, folded.as_deref()))
@@ -205,7 +258,7 @@ impl Fd {
 
 impl Du {
     pub fn run(self) -> ExitCode {
-        let mut out = BufWriter::new(io::stdout().lock());
+        let mut out = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
         report("du", self.write(&mut out).and_then(|()| out.flush()))
     }
 
@@ -222,7 +275,11 @@ impl Du {
             let mut links = std::collections::HashSet::new();
             let mut sum = 0_u128;
             for entry in TreeWalk::new(root.clone(), true, usize::MAX) {
-                let (_, metadata, _) = entry?;
+                let node = entry?;
+                if !node.kind.is_file() {
+                    continue;
+                }
+                let metadata = node.metadata()?;
                 if !metadata.is_file() {
                     continue;
                 }
