@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod borrowed;
+mod parallel;
 mod projected;
 
 use clap::Args;
@@ -180,6 +181,8 @@ type ResultRow = Result<(), Failure>;
 enum Output<'a> {
     Value(&'a Value),
     String(&'a str),
+    // Already encoded raw records; produced only by ordered file workers.
+    Batch(&'a [u8], bool),
 }
 
 impl<'a> Output<'a> {
@@ -187,6 +190,7 @@ impl<'a> Output<'a> {
         match self {
             Self::Value(v) => v.as_str(),
             Self::String(s) => Some(s),
+            Self::Batch(_, _) => unreachable!("batch is only emitted to the final sink"),
         }
     }
 
@@ -194,6 +198,7 @@ impl<'a> Output<'a> {
         match self {
             Self::Value(v) => v == expected,
             Self::String(s) => expected.as_str() == Some(s),
+            Self::Batch(_, _) => unreachable!("batch is only emitted to the final sink"),
         }
     }
 
@@ -207,6 +212,7 @@ impl<'a> Output<'a> {
             (Self::Value(v), false) => serde_json::to_writer_pretty(out, v),
             (Self::String(s), true) => serde_json::to_writer(out, s),
             (Self::String(s), false) => serde_json::to_writer_pretty(out, s),
+            (Self::Batch(_, _), _) => unreachable!("batch is only emitted to the final sink"),
         }
     }
 }
@@ -341,17 +347,36 @@ fn stream_file(
     mut file: File,
     limit: u64,
     ops: &[Op],
+    parallel_raw: bool,
+    compact: bool,
     sink: &mut impl FnMut(Output<'_>) -> ResultRow,
 ) -> ResultRow {
-    if limit < (2 * FILE_BATCH_BYTES) as u64 || !file.metadata().is_ok_and(|meta| meta.is_file()) {
+    let metadata = file.metadata().ok();
+    if limit < (2 * FILE_BATCH_BYTES) as u64
+        || !metadata.as_ref().is_some_and(|meta| meta.is_file())
+    {
         return stream(BufReader::new(file), limit, ops, sink);
     }
-
-    let mut bytes = Vec::with_capacity(2 * FILE_BATCH_BYTES);
     let mut projection = projected::Projection::for_ops(ops);
+    let workers = if parallel_raw
+        && projection.is_some()
+        && metadata
+            .as_ref()
+            .is_some_and(|meta| meta.len() >= parallel::MIN_FILE_BYTES)
+    {
+        parallel::workers(ops)
+    } else {
+        1
+    };
+    let batch_bytes = if workers > 1 {
+        parallel::MAX_BATCH_BYTES.min((limit / 2) as usize)
+    } else {
+        FILE_BATCH_BYTES
+    };
+    let mut bytes = Vec::with_capacity(2 * batch_bytes);
     loop {
         let pending = bytes.len();
-        bytes.resize(pending + FILE_BATCH_BYTES, 0);
+        bytes.resize(pending + batch_bytes, 0);
         let count = loop {
             match file.read(&mut bytes[pending..]) {
                 Ok(n) => break n,
@@ -372,14 +397,39 @@ fn stream_file(
         };
         bytes.truncate(pending + count);
         let mut consumed = 0;
-        if let Some(project) = &projection {
+        let parallel_result = if workers > 1 {
+            if let Some(project) = &projection {
+                parallel::process(
+                    &bytes,
+                    count == 0,
+                    parallel::Settings {
+                        limit,
+                        workers,
+                        compact,
+                    },
+                    ops,
+                    project,
+                    sink,
+                )?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some((prefix, fallback)) = parallel_result {
+            consumed = prefix;
+            if fallback {
+                projection = None;
+            }
+        } else if let Some(project) = &projection {
             // One complete object per line is a common streaming format.
             // Accept it only after a complete JSON parse, not by assuming
             // line breaks or the requested fields imply valid input.
             let mut end = 0;
             while end < bytes.len() {
                 let begin = end;
-                end = match bytes[begin..].iter().position(|&b| b == b'\n') {
+                end = match memchr::memchr(b'\n', &bytes[begin..]) {
                     Some(pos) => begin + pos + 1,
                     None if count == 0 => bytes.len(),
                     None => break,
@@ -446,7 +496,7 @@ fn stream_file(
         // Never discard whitespace preceding the next value; it counts
         // against that value's size budget. Long unfinished input takes the
         // same bounded reader path as stdin.
-        if bytes.len() - consumed > FILE_BATCH_BYTES {
+        if bytes.len() - consumed > batch_bytes {
             return stream(
                 (&bytes[consumed..]).chain(BufReader::new(file)),
                 limit,
@@ -471,6 +521,11 @@ impl Jq {
         let mut out = BufWriter::with_capacity(FILE_BATCH_BYTES, io::stdout().lock());
         let mut status = 4;
         let mut sink = |value: Output<'_>| {
+            if let Output::Batch(bytes, last) = value {
+                out.write_all(bytes).map_err(Failure::Io)?;
+                status = u8::from(last);
+                return Ok(());
+            }
             if let Some(s) = value.as_str().filter(|_| self.raw_output) {
                 out.write_all(s.as_bytes()).map_err(Failure::Io)?;
             } else {
@@ -497,9 +552,16 @@ impl Jq {
                 let result = if path == Path::new("-") {
                     stream(stdin.lock(), self.max_value_bytes, &ops, &mut sink)
                 } else {
-                    File::open(&path)
-                        .map_err(Failure::Io)
-                        .and_then(|file| stream_file(file, self.max_value_bytes, &ops, &mut sink))
+                    File::open(&path).map_err(Failure::Io).and_then(|file| {
+                        stream_file(
+                            file,
+                            self.max_value_bytes,
+                            &ops,
+                            self.raw_output && !self.unbuffered,
+                            self.compact_output,
+                            &mut sink,
+                        )
+                    })
                 };
                 result.map_err(|e| (path, e))
             })

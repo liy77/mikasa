@@ -23,6 +23,9 @@ The script generates deterministic UTF-8 JSON Lines, message logs, and comma-del
 
 Each measured run starts a fresh process, reads the same file, performs the same operation and writes stdout to the null device. Input generation and correctness hashing are not timed. The script alternates rivals in seeded, shuffled order, performs warmups, and records every wall-time sample, the median and nearest-rank p95. This is warm-cache process latency, not a cold-disk benchmark. The receipt stores host CPU, logical CPUs, RAM, OS, filesystem, locale, candidate commit, exact argument vectors, versions and executable hashes.
 
+### JSON projection mode
+
+For releases with ordered parallel file projection, the two JSON workloads use the default raw-output regular-file path (no explicit thread flags). The implementation caps workers at the smaller of eight and Rust's available_parallelism(), partitions batches of at most 4 MiB into complete-line ranges of at least 256 KiB, and reduces concurrency for shorter batches. The existing serde validator still parses every field. Output and errors are committed in input order; pretty/multivalue documents or composite output return to the original parser, and stdin, --unbuffered, non-raw or more general filters stay sequential. The workload's 56.6 MB file permits the full configured worker cap on sufficiently parallel hosts.
 ## Rival versions and official sources
 
 Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:

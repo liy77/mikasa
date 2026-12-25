@@ -287,3 +287,69 @@ fn regular_file_batches_match_reader_parser_at_boundaries() {
         "\"first\"\n\"next\"\n",
     );
 }
+
+#[test]
+fn large_raw_parallel_projection_matches_reader_and_stops_at_first_error() {
+    use std::fs::{self, File, OpenOptions};
+
+    let path = std::env::temp_dir().join(format!("astra-jq-parallel-{}.jsonl", std::process::id()));
+    let mut data = Vec::new();
+    let mut index = 0;
+    // Cross the larger parallel batch boundary, with varied records and a
+    // duplicate escaped key so both worker and file-batch ordering matter.
+    while data.len() < 4 * 1024 * 1024 + 1024 {
+        writeln!(
+            data,
+            "{{\"key\":\"first\",\"flag\":{},\"ignored\":{{\"name\":\"test\",\"arr\":[1,true,null,-2]}},\"\\u006bey\":\"row-{index:07}\"}}",
+            index % 3 == 0
+        )
+        .unwrap();
+        index += 1;
+    }
+    data.extend_from_slice(
+        b"{\"key\":false,\"flag\":true}\n{\"key\":\"filtered\",\"flag\":false}\n",
+    );
+    let args = ["jq", "-r", "-e", "select(.flag == true) | .key"];
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_astra"));
+        command
+            .args(args)
+            .env("PATH", "/__astra_no_external_programs__");
+        command
+    };
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    file.write_all(&data).unwrap();
+    drop(file);
+
+    let ordinary = command()
+        .stdin(File::open(&path).unwrap())
+        .output()
+        .unwrap();
+    let parallel = command().arg(&path).output().unwrap();
+    let unbuffered = command().arg("--unbuffered").arg(&path).output().unwrap();
+    assert_eq!(ordinary.status.code(), Some(1));
+    assert_eq!(parallel.status.code(), ordinary.status.code());
+    assert_eq!(unbuffered.status.code(), ordinary.status.code());
+    assert!(parallel.stdout == ordinary.stdout);
+    assert!(unbuffered.stdout == ordinary.stdout);
+
+    // The ignored field is invalid UTF-8 even though its predicate is false.
+    // Later valid rows must not leak out of workers after this input error.
+    let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(b"{\"key\":\"bad\",\"flag\":false,\"ignored\":\"\xff\"}\n{\"key\":\"too late\",\"flag\":true}\n").unwrap();
+    drop(file);
+    let ordinary_error = command()
+        .stdin(File::open(&path).unwrap())
+        .output()
+        .unwrap();
+    let parallel_error = command().arg(&path).output().unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(ordinary_error.status.code(), Some(4));
+    assert_eq!(parallel_error.status.code(), ordinary_error.status.code());
+    assert!(parallel_error.stdout == ordinary_error.stdout);
+    assert!(parallel_error.stdout == ordinary.stdout);
+}
