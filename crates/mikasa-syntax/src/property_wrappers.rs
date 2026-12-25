@@ -578,13 +578,58 @@ impl Walker<'_> {
         Ok(true)
     }
     fn expr(&mut self, e: &Expr, borrow: bool) -> Result<()> {
-        match &e.kind{
- E::Member{base,..}=>{if let Some((w,name))=self.member(e)?{if borrow{return fail(e.span,"cannot take a reference to wrapped storage; read the integer value or assign it");}self.edit(range(e.span),format!("({name}.{} + 0)",w.hidden),range(e.span));}else{self.expr(base,borrow)?;}},
- E::Assign{target,op,value}=>{if !self.assignment(target,*op,value)?{self.expr(target,borrow)?;self.expr(value,borrow)?;}},
- E::StructLit{name,fields,spread}=>{let relevant:Vec<_>=self.fields.values().filter(|w|&w.owner==name).cloned().collect();if !relevant.is_empty()&&spread.is_some(){return fail(e.span,"wrapped records require explicit initialization, not struct spread");}for w in &relevant{if !fields.iter().any(|(n,_)|n==&w.name){return fail(e.span,format!("wrapped field {} must be explicitly initialized",w.name));}}
-  for(field,value) in fields{if let Some(w)=relevant.iter().find(|w|&w.name==field){let idx=self.ts.iter().rposition(|t|t.range.end<=value.span.start as usize&&t.range.start>=e.span.start as usize);let Some(i)=idx else{return fail(value.span,"wrapped field initializer must be explicit: field: value");};if self.ts[i].text!=":"||i==0||self.ts[i-1].text!=*field{return fail(value.span,"wrapped field initializer must be explicit: field: value");}let r=self.ts[i-1].range.clone();self.edit(r.clone(),w.hidden.clone(),r);self.wrap(value,w);}self.expr(value,borrow)?;}if let Some(v)=spread{self.expr(v,borrow)?;}},
- E::Call{callee,args,..}=>{self.expr(callee,borrow)?;for a in args{self.expr(a,borrow)?;}}, E::Index{base,index}=>{self.expr(base,borrow)?;self.expr(index,borrow)?;}, E::Cast{expr,..}|E::Try{expr}=>self.expr(expr,borrow)?,
- E::Unary{op,expr}=>self.expr(expr,borrow||matches!(op,UnOp::Ref|UnOp::RefMut))?, E::Binary{lhs,rhs,..}|E::NullCoalesce{lhs,rhs}=>{self.expr(lhs,borrow)?;self.expr(rhs,borrow)?;}, E::Ternary{cond,then,els}=>{self.expr(cond,borrow)?;self.expr(then,borrow)?;self.expr(els,borrow)?;}, E::Range{start,end,..}=>{self.expr(start,borrow)?;self.expr(end,borrow)?;}, E::Array(v)|E::Tuple(v)=>{for x in v{self.expr(x,borrow)?;}}, E::Closure{body,..}=>self.expr(body,borrow)?, E::If{cond,then,els}=>{self.expr(cond,borrow)?;self.expr(then,borrow)?;if let Some(v)=els{self.expr(v,borrow)?;}}, E::Match{scrutinee,arms}=>{self.expr(scrutinee,borrow)?;for a in arms{if let Some(g)=&a.guard{self.expr(g,borrow)?;}self.expr(&a.body,borrow)?;}}, E::Block(b)=>self.block(b)?, E::Raw(..)=>return fail(e.span,"raw or unsupported expression in a property wrapper source; cannot guarantee checked storage"), E::Literal(Literal::Str(t))=>{if t.parts.iter().any(|p|matches!(p,crate::expr::StrPart::Expr(_)))&&self.source.get(range(e.span)).is_some_and(|s|self.fields.keys().any(|n|s.contains(&format!(".{n}")))){return fail(e.span,"bind a wrapped field value before string interpolation");}}, _=>{}}
+        match &e.kind {
+            E::Member { base, .. } => {
+                if let Some((w, name)) = self.member(e)? {
+                    if borrow { return fail(e.span, "cannot take a reference to wrapped storage; read the integer value or assign it"); }
+                    self.edit(range(e.span), format!("({name}.{} + 0)", w.hidden), range(e.span));
+                } else { self.expr(base, borrow)?; }
+            }
+            E::Assign { target, op, value } if !self.assignment(target, *op, value)? => {
+                self.expr(target, borrow)?;
+                self.expr(value, borrow)?;
+            }
+            E::Assign { .. } => {}
+            E::StructLit { name, fields, spread } => {
+                let relevant: Vec<_> = self.fields.values().filter(|w| &w.owner == name).cloned().collect();
+                if !relevant.is_empty() && spread.is_some() { return fail(e.span, "wrapped records require explicit initialization, not struct spread"); }
+                for w in &relevant {
+                    if !fields.iter().any(|(n, _)| n == &w.name) { return fail(e.span, format!("wrapped field {} must be explicitly initialized", w.name)); }
+                }
+                for (field, value) in fields {
+                    if let Some(w) = relevant.iter().find(|w| &w.name == field) {
+                        let idx = self.ts.iter().rposition(|t| t.range.end <= value.span.start as usize && t.range.start >= e.span.start as usize);
+                        let Some(i) = idx else { return fail(value.span, "wrapped field initializer must be explicit: field: value"); };
+                        if self.ts[i].text != ":" || i == 0 || self.ts[i - 1].text != *field { return fail(value.span, "wrapped field initializer must be explicit: field: value"); }
+                        let r = self.ts[i - 1].range.clone();
+                        self.edit(r.clone(), w.hidden.clone(), r);
+                        self.wrap(value, w);
+                    }
+                    self.expr(value, borrow)?;
+                }
+                if let Some(v) = spread { self.expr(v, borrow)?; }
+            }
+            E::Call { callee, args, .. } => { self.expr(callee, borrow)?; for a in args { self.expr(a, borrow)?; } }
+            E::Index { base, index } => { self.expr(base, borrow)?; self.expr(index, borrow)?; }
+            E::Cast { expr, .. } | E::Try { expr } => self.expr(expr, borrow)?,
+            E::Unary { op, expr } => self.expr(expr, borrow || matches!(op, UnOp::Ref | UnOp::RefMut))?,
+            E::Binary { lhs, rhs, .. } | E::NullCoalesce { lhs, rhs } => { self.expr(lhs, borrow)?; self.expr(rhs, borrow)?; }
+            E::Ternary { cond, then, els } => { self.expr(cond, borrow)?; self.expr(then, borrow)?; self.expr(els, borrow)?; }
+            E::Range { start, end, .. } => { self.expr(start, borrow)?; self.expr(end, borrow)?; }
+            E::Array(values) | E::Tuple(values) => { for value in values { self.expr(value, borrow)?; } }
+            E::Closure { body, .. } => self.expr(body, borrow)?,
+            E::If { cond, then, els } => { self.expr(cond, borrow)?; self.expr(then, borrow)?; if let Some(v) = els { self.expr(v, borrow)?; } }
+            E::Match { scrutinee, arms } => {
+                self.expr(scrutinee, borrow)?;
+                for arm in arms { if let Some(g) = &arm.guard { self.expr(g, borrow)?; } self.expr(&arm.body, borrow)?; }
+            }
+            E::Block(b) => self.block(b)?,
+            E::Raw(..) => return fail(e.span, "raw or unsupported expression in a property wrapper source; cannot guarantee checked storage"),
+            E::Literal(Literal::Str(t)) if t.parts.iter().any(|p| matches!(p, crate::expr::StrPart::Expr(_))) && self.source.get(range(e.span)).is_some_and(|s| self.fields.keys().any(|n| s.contains(&format!(".{n}")))) => {
+                return fail(e.span, "bind a wrapped field value before string interpolation");
+            }
+            _ => {}
+        }
         Ok(())
     }
     fn stmt(&mut self, s: &Stmt) -> Result<()> {
