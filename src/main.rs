@@ -1076,7 +1076,21 @@ fn main() -> std::process::ExitCode {
     } else {
         clap::ColorChoice::Never
     };
-    let matches = BASE_CMD.clone().color(color).get_matches();
+    let argv: Vec<_> = env::args_os().collect();
+    // A direct host tool has no compiler options to parse. Build just the
+    // exact same derived Tool subcommands rather than initializing the
+    // compiler's full command tree. Root/global flags preceding the tool
+    // still take the ordinary parser, including legacy invocation forms.
+    let direct_tool = argv
+        .get(1)
+        .and_then(|arg| arg.to_str())
+        .is_some_and(astra_vm::cli_tools::Tool::is_name);
+    let command = if direct_tool {
+        astra_vm::cli_tools::Tool::augment_subcommands(ClapCommand::new("mikasa"))
+    } else {
+        BASE_CMD.clone()
+    };
+    let matches = command.color(color).get_matches_from(argv);
     // Host-native CLI utilities never start Tokio, invoke Cargo, or load a VM.
     if let Some(tool) = astra_vm::cli_tools::Tool::selected(&matches) {
         return tool.run();

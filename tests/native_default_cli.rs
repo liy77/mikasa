@@ -221,3 +221,34 @@ func main() {
         b"42\n"
     );
 }
+
+#[test]
+fn direct_tool_parser_matches_full_command_tree_for_help_and_errors() {
+    let f = Fixture::new();
+    for tool in ["jq", "grep", "rg", "awk", "fd", "du"] {
+        let direct = f.run(&[tool, "--help"]);
+        let full = f.run(&["--verbose", tool, "--help"]);
+        assert!(direct.status.success(), "{tool}: {direct:?}");
+        assert_eq!(direct.status.code(), full.status.code(), "{tool}");
+        assert_eq!(direct.stdout, full.stdout, "{tool}: help");
+        assert_eq!(direct.stderr, full.stderr, "{tool}: help stderr");
+    }
+    for args in [
+        &["grep", "--not-a-real-option"][..],
+        &["jq", "--"][..],
+        &["awk", "--"][..],
+    ] {
+        let direct = f.run(args);
+        let mut full_args = vec!["--verbose"];
+        full_args.extend_from_slice(args);
+        let full = f.run(&full_args);
+        assert_eq!(direct.status.code(), Some(2), "{args:?}");
+        assert_eq!(direct.status.code(), full.status.code(), "{args:?}");
+        assert_eq!(direct.stderr, full.stderr, "{args:?}: diagnostic");
+    }
+    let input = b"prefix WARN\nignore\n";
+    assert_eq!(
+        ok(f.pipe(&["grep", "-F", "WARN"], input)),
+        ok(f.pipe(&["--verbose", "grep", "-F", "WARN"], input))
+    );
+}

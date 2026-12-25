@@ -26,15 +26,17 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub fn selected(matches: &clap::ArgMatches) -> Option<Self> {
-        match matches.subcommand_name()? {
-            "jq" | "fd" | "du" | "grep" | "rg" | "awk" => {
-                Some(Self::from_arg_matches(matches).unwrap_or_else(|error| error.exit()))
-            }
-            _ => None,
-        }
+    pub fn is_name(name: &str) -> bool {
+        matches!(name, "jq" | "fd" | "du" | "grep" | "rg" | "awk")
     }
 
+    pub fn selected(matches: &clap::ArgMatches) -> Option<Self> {
+        if Self::is_name(matches.subcommand_name()?) {
+            Some(Self::from_arg_matches(matches).unwrap_or_else(|error| error.exit()))
+        } else {
+            None
+        }
+    }
     pub fn run(self) -> ExitCode {
         match self {
             Self::Jq(tool) => tool.run(),
