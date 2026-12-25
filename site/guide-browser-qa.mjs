@@ -85,6 +85,22 @@ try {
   }else assert.ok(!sizes.keyVisible,'mobile omits desktop keyboard badge');
   console.log('Compact controls:',mobile?'mobile':'desktop',JSON.stringify(sizes));
  };
+ const appearance=async(light)=>{
+  const state=await js(`(()=>{const css=getComputedStyle(document.documentElement),brand=document.querySelector('.brand img');return {paper:css.getPropertyValue('--paper').trim(),surface:css.getPropertyValue('--surface').trim(),filter:getComputedStyle(brand).filter,theme:document.documentElement.dataset.theme||'system'}})()`);
+  if(light){
+   assert.equal(state.paper,'#e8e3db','soft light page color');
+   assert.equal(state.surface,'#f1ece4','soft light surfaces');
+   assert.match(state.filter,/drop-shadow\(/,'white bird has contour');
+   if(process.env.MIKASA_GUIDE_QA_LIGHT_SCREENSHOT){
+    const shot=await call('Page.captureScreenshot',{format:'png'});
+    await fs.writeFile(process.env.MIKASA_GUIDE_QA_LIGHT_SCREENSHOT,Buffer.from(shot.data,'base64'));
+   }
+  }else{
+   assert.equal(state.paper,'#0b0b10','dark background unchanged');
+   assert.equal(state.filter,'none','dark bird unchanged');
+  }
+  console.log('Appearance:',JSON.stringify(state));
+ };
  const scrollList=()=>js('(()=>{const b=document.querySelector(".guide-body"),a=[...document.querySelectorAll(".docs-guide-list a")];const link=a[Math.min(70,a.length-6)];b.scrollTop+=link.getBoundingClientRect().top-b.getBoundingClientRect().top-110;return {top:b.scrollTop,path:link.href}})()');
  const currentList=()=>js('document.querySelector(".guide-body").scrollTop');
  const clickLink=href=>js('([...document.querySelectorAll(".docs-guide-list a")].find(a=>a.href==='+JSON.stringify(href)+')).click()');
@@ -96,16 +112,20 @@ try {
 
  // Desktop: field is visible at both ends of the article; scrolling the
  // category column, navigating, reloading and clearing search keep its place.
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
  await metrics(1440,900,false);await navigate(base+'pt-br/library-index/');
  await compactControls(false);
+ await appearance(true);
  const initialTheme=await js('document.querySelector(".theme-toggle").getAttribute("aria-label")');
  await js('document.querySelector(".theme-toggle").click()');
  await eventually(()=>js('document.querySelector(".theme-toggle").getAttribute("aria-label")!=='+JSON.stringify(initialTheme)),'theme cycles');
  await compactControls(false);
+ await appearance(false);
  const next=await js('document.querySelector(".theme-toggle").getAttribute("aria-label")');
  await js('document.querySelector(".theme-toggle").click()');
  await eventually(()=>js('document.querySelector(".theme-toggle").getAttribute("aria-label")!=='+JSON.stringify(next)),'theme cycles again');
  await compactControls(false);
+ await appearance(true);
  if(process.env.MIKASA_GUIDE_QA_SCREENSHOT){
   const image=await call('Page.captureScreenshot',{format:'png'});
   await fs.writeFile(process.env.MIKASA_GUIDE_QA_SCREENSHOT,Buffer.from(image.data,'base64'));
