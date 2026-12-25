@@ -228,6 +228,7 @@ const PIPE_WORKERS: usize = 4;
 const PIPE_ADAPTIVE_FILE: u64 = 16 * 1024 * 1024;
 const RAW_LITERAL_BLOCK: usize = 128 * 1024;
 const PIPE_ENTER_DIVISOR: usize = 8;
+const PIPE_ENTER_SAMPLE: usize = 640 * 1024;
 const PIPE_LEAVE_DIVISOR: usize = 32;
 const PIPE_LEAVE_STREAK: usize = 4;
 const PIPE_MAX_SESSIONS: usize = 2;
@@ -475,6 +476,7 @@ fn literal_stream(
         known_size.is_some_and(|size| size >= PIPE_MIN_FILE) && max_threads >= 2;
     let mut sessions = 0;
     let mut selected = false;
+    let mut dense_bytes = 0usize;
     #[cfg(unix)]
     let mut scouter = scout;
     #[cfg(unix)]
@@ -495,6 +497,11 @@ fn literal_stream(
                     break Ok(selected);
                 }
                 let dense = next.output.len() >= next.length.div_ceil(PIPE_ENTER_DIVISOR);
+                dense_bytes = if dense {
+                    dense_bytes.saturating_add(next.length)
+                } else {
+                    0
+                };
                 work = next;
                 #[cfg(unix)]
                 {
@@ -513,7 +520,9 @@ fn literal_stream(
                         }
                     }
                 }
-                parallel_allowed && dense
+                // A brief burst can end before workers repay their startup
+                // cost; sample sustained density when a sparse scout is available.
+                parallel_allowed && dense && (scout.is_none() || dense_bytes >= PIPE_ENTER_SAMPLE)
             }
             Ok(GrepNext::LongRecord(prefix)) => {
                 // The sequential block is smaller than worker blocks. Give a
@@ -553,6 +562,7 @@ fn literal_stream(
                 Some(Ok(PipelineProgress::Complete(hit))) => break Ok(selected || hit),
                 Some(Ok(PipelineProgress::Resume(hit))) => {
                     selected |= hit;
+                    dense_bytes = 0;
                     #[cfg(unix)]
                     {
                         scouter = scout;
@@ -1405,7 +1415,11 @@ mod tests {
         alternating.extend(miss.repeat(8 * 1024 * 1024 / miss.len()));
         alternating.extend(dense.repeat(8 * 1024 * 1024 / dense.len()));
         alternating.extend_from_slice(b"lastWARN\r");
+        // The initial dense burst ends before the pipeline-entry sample.
+        let mut short_burst = dense.repeat(500 * 1024 / dense.len());
+        short_burst.extend(miss.repeat(9 * 1024 * 1024 / miss.len()));
         for (data, should_select) in [
+            (short_burst, true),
             (alternating, true),
             (bytes, true),
             (
