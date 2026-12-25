@@ -106,6 +106,8 @@ def main():
     parser.add_argument('--baseline-sdk-manifest', type=Path, help='verify a complete SDK used as the paired reference, not as an external rival')
     parser.add_argument('--alternate-mikasa', help='optional third Mikasa executable; separate build experiment, not an external rival')
     parser.add_argument('--alternate-build', help='required build/profile description when timing an alternate Mikasa executable')
+    parser.add_argument('--alternate-sdk-manifest', type=Path, help='verify a complete SDK used as the third Mikasa executable')
+    parser.add_argument('--alternate-revision', help='revision of the alternate SDK manifest')
     parser.add_argument('--startup-output', type=Path, help='separate receipt for an empty regular file (process-entry proxy; not one of the 13 scan workloads)')
     parser.add_argument('--frontend-core', type=Path, help='record pinned sibling core for a derived frontend; grep never launches it')
     parser.add_argument('--workspace', type=Path, required=True)
@@ -118,6 +120,8 @@ def main():
         parser.error('samples must be positive, warmup nonnegative')
     if bool(args.alternate_mikasa) != bool(args.alternate_build):
         parser.error('--alternate-mikasa and --alternate-build must be supplied together')
+    if bool(args.alternate_sdk_manifest) != bool(args.alternate_revision) or (args.alternate_sdk_manifest and not args.alternate_mikasa):
+        parser.error('alternate SDK manifest requires alternate executable and revision')
     tools = {}
     env = dict(os.environ)
     env.pop('RIPGREP_CONFIG_PATH', None)
@@ -142,6 +146,8 @@ def main():
               'tools': {name: {'version': version, 'binary_sha256': sha, 'binary_size_bytes': Path(path).stat().st_size} for name, (path, version, sha) in tools.items()}, 'workloads': []}
     if args.alternate_build:
         report['methodology']['alternate_mikasa_build'] = args.alternate_build
+    if args.alternate_sdk_manifest:
+        report['methodology']['alternate_sdk_reference'] = verify_sdk_manifest(args.alternate_sdk_manifest, tools['alternate_mikasa'][0], args.alternate_revision)
     if args.sdk_manifest:
         report["methodology"]["sdk_frontend"] = verify_sdk_manifest(args.sdk_manifest, tools["mikasa"][0], args.revision)
     if args.baseline_sdk_manifest:
