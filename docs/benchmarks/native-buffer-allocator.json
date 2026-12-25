@@ -1,0 +1,112 @@
+{
+  "recorded_at": "2026-12-25T00:29:23.089156+00:00",
+  "scope": "in-process allocator kernel; not end-to-end or a Rust/other-language comparison",
+  "baseline_revision": "04c7539b17821f0389678fa8665676cc6f12ea2f",
+  "baseline_allocator_sha256": "521a22e5909fb5d375c1bbabeacf90d1aa4d6c03f2855553734bff74405cadd5",
+  "current_allocator_sha256": "b4c4545c11a6ca58b46f4aceeb06a2588e3f80ec0a04b1f8afe586b5686cb87b",
+  "harness_sha256": "125d13a9e36e2baefed9ad436de5cee7ad8d74e2af61f42d19835057932a1d4c",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "logical_cpus": 16,
+  "host_isolation": "shared machine, no affinity restriction",
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "samples": 16,
+  "warmup_pairs": 3,
+  "rounds_per_sample": 4,
+  "workloads": {
+    "dense": {
+      "checksum": 10770456576,
+      "baseline": {
+        "median_ms": 58.6259375,
+        "p95_ms": 73.42865,
+        "samples_ms": [
+          52.9546,
+          58.5736,
+          61.885925,
+          51.6548,
+          55.599425,
+          51.93305,
+          58.76575,
+          70.8396,
+          72.21765,
+          58.678275,
+          56.5566,
+          63.39595,
+          64.14545,
+          56.142525,
+          53.664775,
+          73.42865
+        ]
+      },
+      "optimized": {
+        "median_ms": 2.226025,
+        "p95_ms": 2.43705,
+        "samples_ms": [
+          2.00395,
+          1.965225,
+          2.396125,
+          2.409,
+          2.227825,
+          2.158025,
+          2.43705,
+          2.2656,
+          2.18425,
+          2.37915,
+          2.224225,
+          2.351725,
+          2.00085,
+          2.263525,
+          2.20585,
+          2.11955
+        ]
+      }
+    },
+    "fragmented": {
+      "checksum": 9528975360,
+      "baseline": {
+        "median_ms": 52.8024875,
+        "p95_ms": 64.82925,
+        "samples_ms": [
+          51.23195,
+          47.969875,
+          51.09125,
+          54.3834,
+          51.77935,
+          47.5235,
+          52.78225,
+          49.89005,
+          52.822725,
+          51.9993,
+          56.27,
+          54.393775,
+          54.615675,
+          64.82925,
+          62.83245,
+          63.866225
+        ]
+      },
+      "optimized": {
+        "median_ms": 4.901325,
+        "p95_ms": 5.959925,
+        "samples_ms": [
+          4.63785,
+          4.816275,
+          4.986375,
+          4.379625,
+          4.684625,
+          4.6425,
+          4.30515,
+          5.5627,
+          3.939175,
+          5.959925,
+          5.840425,
+          5.338075,
+          5.533375,
+          4.768325,
+          5.4172,
+          5.19895
+        ]
+      }
+    }
+  }
+}
