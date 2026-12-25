@@ -237,8 +237,7 @@ function setupGuideScroll(disclosure, guideBody, guideNav, locale) {
       else flush();
     }, 100);
   }, {passive:true});
-  guideNav.addEventListener?.('click', event => {
-    const link = event.target.closest?.('a[href]');
+  const select = link => {
     if (!link) return;
     if (filtering) {
       // A searched-for destination may be outside the old unfiltered range.
@@ -247,7 +246,8 @@ function setupGuideScroll(disclosure, guideBody, guideNav, locale) {
       flush();
       write(key(),{top:prior?.top || 0,anchor:path(link),offset:0});
     } else save();
-  }, true);
+  };
+  guideNav.addEventListener?.('click', event => select(event.target.closest?.('a[href]')), true);
   disclosure.querySelector?.('summary')?.addEventListener?.('click',() => {
     if (disclosure.open) save();
   });
@@ -259,7 +259,7 @@ function setupGuideScroll(disclosure, guideBody, guideNav, locale) {
   window.addEventListener?.('pageshow',event => { if (event.persisted) restore(); });
   mobile?.addEventListener?.('change',() => { flush(); restore(); });
   return {
-    restore,
+    restore, select,
     filter(active) {
       if (active && !filtering) save();
       if (!active && filtering) {
@@ -273,6 +273,130 @@ function setupGuideScroll(disclosure, guideBody, guideNav, locale) {
   };
 }
 
+
+// Search actual rendered documentation. Token offsets refer to the original
+// text, so accent-folded matches can still be highlighted in real excerpts.
+function guideWords(text) {
+  return [...String(text).matchAll(/[\p{L}\p{N}\p{M}]+/gu)].map(m=>({
+    term:m[0].normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase(),
+    start:m.index,end:m.index+m[0].length
+  })).filter(w=>w.term);
+}
+function guideQuery(text) {
+  return [...new Set(guideWords(String(text).slice(0,160)).map(w=>w.term))].slice(0,8);
+}
+function guideWordMatch(term, terms) {
+  return terms.some(q=>term===q || q.length>=3 && term.startsWith(q));
+}
+function guideSnippet(text, terms) {
+  text=String(text??'');
+  if(!text)return '';
+  const words=guideWords(text);
+  const hit=words.find(w=>terms.includes(w.term))||words.find(w=>guideWordMatch(w.term,terms));
+  if(text.length<=165)return text;
+  // Align to word boundaries so a snippet never invents a partial identifier.
+  let start=hit?Math.max(0,hit.start-52):0;
+  let end=Math.min(text.length,start+165);
+  if(hit && hit.end>end)end=Math.min(text.length,hit.end+30);
+  if(start>0){const next=words.find(w=>w.start>=start);start=next?.start??start;}
+  if(end<text.length){let previous;for(const word of words){if(word.end>end)break;previous=word;}end=Math.max(start,previous?.end??end);}
+  return (start?'…':'')+text.slice(start,end).trim()+(end<text.length?'…':'');
+}
+function createGuideSearchIndex(data) {
+  if(data?.version!==1 || !Array.isArray(data.pages) || !Array.isArray(data.sections))throw Error('Invalid documentation search index');
+  const pages=data.pages,sections=data.sections;
+  const postings=new Map(),pageSummaries=new Map();
+  const pageFields=pages.map(page=>{
+    if(!Array.isArray(page)||typeof page[0]!=='string'||!page[0].startsWith('/mikasa/docs/')||typeof page[1]!=='string'||typeof page[2]!=='string')throw Error('Invalid guide');
+    return [guideWords(page[1]),guideWords(page[2])];
+  });
+  const add=(terms,words,weight,maxCount=1)=>{
+    const counts=new Map();
+    for(const {term} of words)counts.set(term,Math.min(maxCount,(counts.get(term)||0)+1));
+    for(const [term,n] of counts)terms.set(term,(terms.get(term)||0)+weight*n);
+  };
+  sections.forEach((section,id)=>{
+    if(!Array.isArray(section)||!pageFields[section[0]]||section.slice(1).some(x=>typeof x!=='string'))throw Error('Invalid search section');
+    if(section[3].length>=40&&!pageSummaries.has(section[0]))pageSummaries.set(section[0],section[3]);
+    const fields=pageFields[section[0]],terms=new Map();
+    add(terms,fields[0],34);add(terms,fields[1],20);
+    add(terms,guideWords(section[2]),45);add(terms,guideWords(section[3]),6,3);
+    for(const [term,score] of terms){
+      if(!postings.has(term))postings.set(term,[]);
+      postings.get(term).push([id,score]);
+    }
+  });
+  const vocabulary=[...postings.keys()].sort();
+  const lowerBound=prefix=>{
+    let lo=0,hi=vocabulary.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(vocabulary[mid]<prefix)lo=mid+1;else hi=mid;}
+    return lo;
+  };
+  return {
+    search(value,limit=24) {
+      const terms=guideQuery(value);
+      if(!terms.length)return {items:[],related:false,terms};
+      const ranked=new Map();
+      for(const term of terms){
+        const candidates=new Map();
+        for(const [id,score] of postings.get(term)||[])candidates.set(id,{score,exact:true});
+        // Prefix matching finds related terminology but never outranks an
+        // exact lexical hit (e.g. `auto` before `automatic` or `autofocus`).
+        if(term.length>=3){
+          let i=lowerBound(term),n=0;
+          while(i<vocabulary.length&&vocabulary[i].startsWith(term)&&n++<128){
+            const word=vocabulary[i++];if(word===term)continue;
+            for(const [id,weight] of postings.get(word)){
+              const score=weight*.22;
+              if(!candidates.has(id)||!candidates.get(id).exact&&score>candidates.get(id).score)candidates.set(id,{score,exact:false});
+            }
+          }
+        }
+        for(const [id,{score,exact}] of candidates){
+          const rank=ranked.get(id)||{id,matched:0,exact:0,score:0};
+          rank.matched++;rank.exact+=Number(exact);rank.score+=score;ranked.set(id,rank);
+        }
+      }
+      const phrase=terms.join(' ');
+      const ordered=[...ranked.values()];
+      for(const rank of ordered){
+        const section=sections[rank.id],page=pages[section[0]];
+        const headline=guideQuery(section[2]).join(' ');
+        const title=guideQuery(page[1]).join(' ');
+        if(headline===phrase)rank.score+=100;
+        else if(title===phrase)rank.score+=80;
+        else if(terms.length>1&&(headline.includes(phrase)||title.includes(phrase)))rank.score+=32;
+      }
+      ordered.sort((a,b)=>b.matched-a.matched||b.exact-a.exact||b.score-a.score||a.id-b.id);
+      const complete=ordered.some(rank=>rank.matched===terms.length);
+      const items=[],seen=new Set(),perPage=new Map();
+      for(const rank of ordered){
+        if(complete&&rank.matched!==terms.length)continue;
+        const [pageId,anchor,heading,body]=sections[rank.id];
+        const [path,title]=pages[pageId];
+        const href=path+(anchor?'#'+encodeURIComponent(anchor):'');
+        if(seen.has(href)||(perPage.get(pageId)||0)>=3)continue;
+        seen.add(href);perPage.set(pageId,(perPage.get(pageId)||0)+1);
+        // A title-only landing section can show the first substantial,
+        // real paragraph of that same guide. Never synthesize an excerpt
+        // or take text from a different page.
+        const excerpt=body||((!heading||heading===title)?pageSummaries.get(pageId):'')||'';
+        items.push({href,title,heading,snippet:guideSnippet(excerpt,terms),exact:rank.exact===terms.length});
+        if(items.length>=Math.min(Math.max(1,limit),48))break;
+      }
+      return {items,related:items.length>0&&(!complete||!items.some(item=>item.exact)),terms};
+    }
+  };
+}
+function guideHighlight(node,text,terms) {
+  let cursor=0;
+  for(const word of guideWords(text)){
+    if(!guideWordMatch(word.term,terms))continue;
+    if(word.start>cursor)node.append(document.createTextNode(text.slice(cursor,word.start)));
+    const mark=document.createElement('mark');mark.textContent=text.slice(word.start,word.end);node.append(mark);cursor=word.end;
+  }
+  if(cursor<text.length)node.append(document.createTextNode(text.slice(cursor)));
+}
 
 // Search is a semantic TextField in the compiled Guide.mui document. Its
 // behavior must not wait for WebGPU, the optional WASM demo mount or a fetch.
@@ -288,7 +412,8 @@ function setupGuideSearch() {
   if(!field || !guideNav || !disclosure || !guideBody) return;
   const clear=box.querySelector('button');
   const portuguese=document.documentElement.lang.toLowerCase().startsWith('pt');
-  const prompt=portuguese?'Buscar guias':'Search guides';
+  const indexUrl=document.querySelector('meta[name="mikasa-doc-search"]')?.content;
+  const prompt=portuguese?(indexUrl?'Buscar na documentação':'Buscar guias'):(indexUrl?'Search documentation':'Search guides');
   const stickyHeader=document.querySelector('.site-header');
   const headerInner=stickyHeader?.querySelector('.header-inner');
   const headerTools=headerInner?.querySelector('.header-tools');
@@ -303,7 +428,7 @@ function setupGuideSearch() {
     if(summaryHeight) document.body.style.setProperty('--guide-summary-height',summaryHeight+'px');
   };
   const scroll=setupGuideScroll(disclosure,guideBody,guideNav,portuguese?'pt-br':'en');
-  field.placeholder=prompt;
+  field.placeholder=indexUrl?(portuguese?'Buscar na doc':'Search docs'):prompt;
   field.setAttribute('aria-label',prompt);
   field.setAttribute('aria-keyshortcuts','/');
   clear.setAttribute('aria-label',portuguese?'Limpar pesquisa':'Clear search');
@@ -314,26 +439,94 @@ function setupGuideSearch() {
   guideNav.after(empty);
   const links=()=>[...guideNav.querySelectorAll('a')];
   const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-  const filter=()=>{
-    const q=normalize(field.value);
-    if(q) scroll.filter(true);
-    const list=links();
+  let results,engine,loading=false,failed=false;
+  if(indexUrl) {
+    results=document.createElement('nav');
+    results.className='guide-search-results';results.id='guide-search-results';results.hidden=true;
+    results.setAttribute('aria-label',portuguese?'Resultados da documentação':'Documentation results');
+    field.setAttribute('aria-controls',results.id);
+    empty.after(results);
+  }
+  const clearResults=()=>{if(results){results.hidden=true;results.replaceChildren();}guideNav.hidden=false;};
+  const fallback=q=>{
+    clearResults();const list=links();
     list.forEach(a=>a.hidden=!normalize(a.textContent).includes(q));
     empty.hidden=list.some(a=>!a.hidden);
     empty.textContent=empty.hidden?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
+  };
+  const drawResults=()=>{
+    const q=field.value.trim();if(!q||!engine||!results)return;
+    const {items,related,terms}=engine.search(q);
+    results.replaceChildren();results.hidden=false;guideNav.hidden=true;
+    empty.hidden=false;
+    const status=portuguese
+      ? (items.length?(related?'Resultados relacionados':'Resultados na documentação'):'Nenhum resultado na documentação.')
+      : (items.length?(related?'Related results':'Documentation results'):'No documentation results.');
+    empty.textContent=items.length?`${status} (${items.length})`:status;
+    for(const item of items) {
+      const anchor=document.createElement('a');anchor.href=item.href;anchor.className='guide-result';
+      const heading=document.createElement('strong');guideHighlight(heading,item.heading||item.title,terms);anchor.append(heading);
+      if(item.heading&&item.heading!==item.title){const page=document.createElement('span');page.className='guide-result-page';guideHighlight(page,item.title,terms);anchor.append(page);}
+      if(item.snippet){const snippet=document.createElement('span');snippet.className='guide-result-snippet';guideHighlight(snippet,item.snippet,terms);anchor.append(snippet);}
+      results.append(anchor);
+    }
+  };
+  const loadIndex=()=>{
+    if(!indexUrl||engine||loading||failed)return;
+    loading=true;
+    fetch(indexUrl,{credentials:'same-origin'}).then(response=>{
+      if(!response.ok)throw Error('Documentation search unavailable');return response.json();
+    }).then(data=>{
+      if(data.locale!==(portuguese?'pt-br':'en'))throw Error('Invalid documentation locale');
+      engine=createGuideSearchIndex(data);loading=false;
+      if(field.value.trim())drawResults();
+    }).catch(()=>{
+      loading=false;failed=true;
+      if(field.value.trim())filter();
+    });
+  };
+  const filter=()=>{
+    const q=normalize(field.value);
+    if(q){if(!disclosure.open){disclosure.open=true;scroll.restore();}scroll.filter(true);}
     sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
-    if(!q) scroll.filter(false);
+    // Title-only fallback remains instantaneous and works without network.
+    fallback(q);
+    if(!q){scroll.filter(false);return;}
+    if(engine){drawResults();return;}
+    if(indexUrl){
+      loadIndex();empty.hidden=false;
+      empty.textContent=failed
+        ?(portuguese?'Pesquisa de conteúdo indisponível. Mostrando guias por título.':'Content search unavailable. Showing guide titles.')
+        :(portuguese?'Carregando pesquisa de conteúdo…':'Loading content search…');
+    }
   };
   const reset=()=>{field.value='';filter()};
   clear.addEventListener('click',()=>{reset();field.focus()});
   field.addEventListener('input',filter);
+  const resultLinks=()=>results&&!results.hidden?[...results.querySelectorAll('a')]:links().filter(a=>!a.hidden);
+  results?.addEventListener('click',event=>{
+    const link=event.target.closest('a[href]');if(!link)return;
+    scroll.select(link);
+    // Same-page section navigation does not reload the guide shell. Close
+    // the mobile disclosure and restore the normal list before the hash jump.
+    if(link.pathname===window.location.pathname){reset();if(document.body.dataset.docsNav==='mobile')disclosure.open=false;}
+  });
+  results?.addEventListener('keydown',event=>{
+    const list=resultLinks(),index=list.indexOf(event.target.closest('a[href]'));
+    if(index<0)return;
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      event.preventDefault();const next=index+(event.key==='ArrowDown'?1:-1);
+      if(next<0)field.focus();else list[Math.min(next,list.length-1)]?.focus();
+    }else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();reset();field.focus();}
+  });
   const openGuides=()=>{
     if(!disclosure.open) { disclosure.open=true; scroll.restore(); }
   };
   field.addEventListener('focus',openGuides);
   field.addEventListener('keydown',e=>{
     if(e.isComposing) return;
-    if(e.key==='Enter') {e.preventDefault();links().find(a=>!a.hidden)?.click()}
+    if(e.key==='Enter') {e.preventDefault();resultLinks()[0]?.click()}
+    if(e.key==='ArrowDown'&&field.value.trim()){e.preventDefault();resultLinks()[0]?.focus()}
     if(e.key==='Escape'){e.preventDefault();reset()}
   });
   document.addEventListener('keydown',e=>{

@@ -106,6 +106,11 @@ try {
  const currentList=()=>js('document.querySelector(".guide-body").scrollTop');
  const clickLink=href=>js('([...document.querySelectorAll(".docs-guide-list a")].find(a=>a.href==='+JSON.stringify(href)+')).click()');
  const checkList=async(expected,label)=>{await eventually(async()=>Math.abs(await currentList()-expected)<=3,label);};
+ const searchResults=()=>js('!document.querySelector(".guide-search-results")?.hidden && [...document.querySelectorAll(".guide-search-results a")].length>0');
+ const search=async text=>{
+  await slash();await call('Input.insertText',{text});
+  await eventually(searchResults,'full content results: '+text);
+ };
  const slash=async()=>{
   await js('document.activeElement.blur()');await key('/','Slash',191);
   await eventually(()=>js('document.activeElement===document.querySelector(".guide-search input") && document.querySelector(".guide-disclosure").open'),'slash focus');
@@ -139,8 +144,21 @@ try {
  const origin=await js('performance.timeOrigin');await call('Page.reload');
  await eventually(async()=>await js('performance.timeOrigin')!==origin&&await ready(),'reload');
  await checkList(position.top,'reload restore');
- await slash();await call('Input.insertText',{text:'QUIC'});
- await eventually(()=>js('[...document.querySelectorAll(".docs-guide-list a")].some(a=>a.hidden)'),'filter');
+ assert.equal(await js('performance.getEntriesByType("resource").filter(e=>/guide-search-.*\\.json/.test(e.name)).length'),0,'search corpus is lazy');
+ await search('monotonico');
+ assert.ok(await js('[...document.querySelectorAll(".guide-result-snippet mark")].some(m=>m.textContent.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().startsWith("monotonico"))'),'unaccented body query highlights accented source excerpt');
+ assert.ok(await js('[...document.querySelectorAll(".guide-search-results a")].some(a=>a.hash&&a.textContent.toLowerCase().includes("monot"))'),'real section anchors');
+ await visible('body search desktop');
+ await search('auto');
+ assert.ok(await js('[...document.querySelectorAll(".guide-result mark")].some(m=>m.textContent.toLowerCase()==="auto")'),'exact code term highlighted');
+ assert.equal(await js('performance.getEntriesByType("resource").filter(e=>/guide-search-.*\\.json/.test(e.name)).length'),1,'one corpus request per locale page');
+ await slash();await call('Input.insertText',{text:'phantom'});
+ await eventually(()=>js('!document.querySelector(".guide-search-results").hidden'),'phantom indexed search');
+ const phantomIndexed=await js('(async()=>{const u=document.querySelector(\'meta[name="mikasa-doc-search"]\').content;const index=await fetch(u).then(r=>r.json());return index.sections.some(x=>/\\bphantom\\b/i.test(x[2]+" "+x[3]));})()');
+ if(phantomIndexed)assert.ok(await js('[...document.querySelectorAll(".guide-result mark")].some(m=>m.textContent.toLowerCase()==="phantom")'),'phantom exact body/code/section');
+ else assert.equal(await js('document.querySelectorAll(".guide-search-results a").length'),0,'no fabricated phantom results before docs exist');
+ await search('QUIC');
+ if(process.env.MIKASA_SEARCH_QA_SCREENSHOT){const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_SEARCH_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));}
  await js('document.querySelector(".guide-search button").click()');
  await checkList(position.top,'search clear restored');
  await navigate(base+'library-index/');assert.equal(await currentList(),0,'locale independent');
@@ -158,11 +176,14 @@ try {
  assert.ok(await js('!document.querySelector(".guide-disclosure").open'));
  await visible('mobile destination');await js('document.querySelector(".guide-summary").click()');
  await checkList(position.top,'mobile reopen restore');
- await slash();await call('Input.insertText',{text:'QUIC'});
- await eventually(()=>js('[...document.querySelectorAll(".docs-guide-list a")].filter(a=>!a.hidden).length>0'),'mobile filter');
- const result=await js('[...document.querySelectorAll(".docs-guide-list a")].find(a=>!a.hidden).href');
+ await search('QUIC');
+ await visible('mobile full content results');
+ if(process.env.MIKASA_SEARCH_QA_MOBILE_SCREENSHOT){const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_SEARCH_QA_MOBILE_SCREENSHOT,Buffer.from(shot.data,'base64'));}
+ assert.ok(await js('[...document.querySelectorAll(".guide-search-results a")].every(a=>a.scrollWidth<=a.clientWidth+1)'),'mobile result cards fit');
+ const result=await js('document.querySelector(".guide-search-results a").href');
  await key('Enter','Enter',13);
  await eventually(()=>js('location.href==='+JSON.stringify(result)+' && document.readyState==="complete" && !!document.querySelector(".site-header .guide-search")'),'mobile search result');
+ assert.ok(await js('!location.hash || !!document.getElementById(decodeURIComponent(location.hash.slice(1)))'),'section destination exists');
  assert.ok(await js('!document.querySelector(".guide-disclosure").open'));
  await js('document.querySelector(".guide-summary").click()');
  await eventually(()=>js('(()=>{const a=document.querySelector(".docs-guide-list a[aria-current]"),b=document.querySelector(".guide-body");return a&&a.getBoundingClientRect().top>=b.getBoundingClientRect().top-2&&a.getBoundingClientRect().bottom<=b.getBoundingClientRect().bottom+2})()'),'searched guide is visible in full list');
