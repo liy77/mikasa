@@ -5,6 +5,18 @@ const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<',
 const labelsPt = {'json-project':'Projeção JSON','json-select':'Filtro JSON','literal-search':'Busca literal','awk-fields':'Projeção de campos'};
 const fmt = (n,pt) => Number(n).toLocaleString(pt?'pt-BR':'en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hash = /^[a-f0-9]{64}$/;
+// Use actual silhouette artwork where a project supplies it; the remaining
+// utilities use clearly identifiable monochrome lettermarks, not invented logos.
+export function benchmarkMark(tool) {
+ const mark=({mikasa:'mikasa',bjq:'blood',bgrep:'blood',bawk:'blood',blood:'blood',jq:'jq',ripgrep:'rg',gawk:'awk',rust:'rust',c:'c'})[tool];
+ if(!mark)return '';
+ const text=({rg:'rg',awk:'awk',c:'C'})[mark]??'';
+ return '<span class="benchmark-mark mark-'+mark+'" aria-hidden="true">'+text+'</span>';
+}
+function benchmarkName(r) {
+ const version=r.version?.match(/\bv?\d+\.\d+(?:\.\d+)?(?:[-+][\w.-]+)?/)?.[0];
+ return benchmarkMark(r.tool)+'<span class="bench-tool-name">'+esc(r.label)+(version?'<small class="bench-tool-version">'+esc(version)+'</small>':'')+'</span>';
+}
 export function validateReceipt(data) {
  if(data?.schema_version!==1 || !Array.isArray(data.workloads) || !data.environment || !data.methodology) throw Error('Invalid native CLI benchmark receipt');
  for(const w of data.workloads){
@@ -31,26 +43,27 @@ export function renderCliBenchmarks(data,{pt=false,home=false,baseline=null}={})
   let series='';
   const winner=measured.reduce((best,r)=>!best||r.median_ms<best.median_ms?r:best,null);
   for(const r of w.results){
-   const version=r.version?.split('\n')[0]??'';
-   const name=esc(version.toLowerCase().startsWith(r.label.toLowerCase()+' ')?version:r.label+' '+version);
+   const name=benchmarkName(r);
    if(r.status==='ok'){
     series+='<li class="cli-bench-row'+(r.tool==='mikasa'?' is-mikasa':'')+'"><span class="cli-bench-label">'+name+(r===winner?' <small class="cli-bench-winner">'+(pt?'Menor mediana':'Lowest median')+'</small>':'')+'</span><strong>'+fmt(r.median_ms,pt)+' ms</strong><span class="cli-bench-track" aria-hidden="true"><i style="width:'+(100*r.median_ms/scale).toFixed(3)+'%"></i></span>'+(!home?'<span class="cli-bench-tail">p95 '+fmt(r.p95_ms,pt)+' ms</span>':'')+'</li>';
    } else {
     series+='<li class="cli-bench-row is-missing"><span>'+name+'</span><small>'+(pt?'Sem medição':'Not measured')+'</small>'+(!home?'<span class="cli-bench-tail">'+esc(r.reason??r.status)+'</span>':'')+'</li>';
    }
   }
-  const prior=baseline?.workloads.find(b=>b.id===w.id&&b.input_sha256===w.input_sha256&&b.expected_output_sha256===w.expected_output_sha256)?.results.find(r=>r.tool==='mikasa'&&r.status==='ok');
-  const before=prior&&baseline.mikasa_revision!==data.mikasa_revision?'<p class="cli-bench-note">'+(pt?'Mikasa anterior: ':'Previous Mikasa: ')+fmt(prior.median_ms,pt)+' ms</p>':'';
-  rows+='<figure class="cli-bench-card"><figcaption>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</figcaption><p>'+fmt(w.input_bytes/1048576,pt)+' MiB · '+(pt?'mediana':'median')+'</p><ul>'+series+'</ul>'+before+'</figure>';
+  rows+='<figure class="cli-bench-card" data-benchmark-motion><figcaption>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</figcaption><p>'+fmt(w.input_bytes/1048576,pt)+' MiB · '+(pt?'mediana':'median')+'</p><ul>'+series+'</ul></figure>';
  }
  const platform=esc(data.environment.platform);
  const cpu=esc(data.environment.cpu);
  const footer='<p class="cli-bench-note">'+cpu+' · '+platform+' · '+esc(data.environment.filesystem??'')+' · '+esc(data.mikasa_revision?.slice(0,10)??'')+' · '+data.methodology.samples+' '+(pt?'amostras após':'samples after')+' '+data.methodology.warmup+' '+(pt?'aquecimentos. Os resultados valem para estes filtros e entradas, não para todos os recursos de cada ferramenta.':'warm-ups. These results apply to these filters and inputs, not every feature of each tool.')+'</p>';
  const workers=data.methodology.mikasa_jq_parallelism;
+ const grepWorkers=data.methodology.mikasa_grep_parallelism;
+ const grepText=grepWorkers?'<p class="cli-bench-note">'+(pt?'Grep: pipeline ordenado de arquivos grandes, até ':'Grep: ordered large-file pipeline, up to ')+esc(grepWorkers.max_workers)+(pt?' workers.':' workers.')+'</p>':'';
+ const awkWorkers=data.methodology.mikasa_awk_parallelism;
+ const awkText=awkWorkers?'<p class="cli-bench-note">'+(pt?'AWK: projeção paralela ordenada com validação UTF-8, até ':'AWK: ordered parallel projection with UTF-8 validation, up to ')+esc(awkWorkers.max_workers)+(pt?' workers.':' workers.')+'</p>':'';
  const workerText=workers?'<p class="cli-bench-note">'+(pt?'JSON: paralelismo padrão adaptativo, até ':'JSON: default adaptive parallel projection, up to ')+esc(workers.max_workers_per_full_batch)+(pt?' workers por lote. Ferramentas rivais usam os próprios padrões.':' workers per batch. Rival tools use their own defaults.')+'</p>':'';
  const link=home?'<a class="text-link" href="./docs/benchmarks/#cli-tools">'+detail+' →</a>':'';
  const commands=home?'': '<details class="cli-bench-method"><summary>'+(pt?'Comandos e hashes de validação':'Commands and validation hashes')+'</summary>'+data.workloads.map(w=>'<h3>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</h3><p><code>SHA-256: '+esc(w.expected_output_sha256)+'</code></p><ul>'+w.results.map(r=>'<li><strong>'+esc(r.label)+'</strong>: <code>'+esc((r.argv??[]).map(a=>JSON.stringify(a)).join(' '))+'</code></li>').join('')+'</ul>').join('')+'</details><p><a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/cli-tools.json">'+(pt?'Dados brutos (JSON)':'Raw JSON receipt')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/cli-tools-initial.json">'+(pt?'Medição anterior':'Previous receipt')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/scripts/bench_native_cli.py">'+(pt?'Script reproduzível':'Reproduction harness')+'</a></p>';
- return '<div class="cli-bench-content"><h2 id="cli-tools">'+title+'</h2><p>'+intro+'</p><div class="cli-bench-grid">'+rows+'</div>'+footer+workerText+link+commands+'</div>';
+ return '<div class="cli-bench-content"><h2 id="cli-tools">'+title+'</h2><p>'+intro+'</p><div class="cli-bench-grid">'+rows+'</div>'+footer+workerText+grepText+awkText+link+commands+'</div>';
 }
 
 export function renderBufferBenchmark(data,pt=false){
@@ -64,6 +77,25 @@ export function renderBufferBenchmark(data,pt=false){
   cards+='<figure class="cli-bench-card"><figcaption>'+label+' · '+fmt(before/after,pt)+'×</figcaption><ul>'+[[pt?'Anterior':'Before',before,false],[pt?'Otimizado':'Optimized',after,true]].map(([n,v,m])=>'<li class="cli-bench-row'+(m?' is-mikasa':'')+'"><span>'+n+'</span><strong>'+fmt(v,pt)+' ms</strong><span class="cli-bench-track" aria-hidden="true"><i style="width:'+(100*v/scale).toFixed(3)+'%"></i></span></li>').join('')+'</ul></figure>';
  }
  return '<div class="cli-bench-content"><h2 id="buffer-kernel">'+(pt?'Alocador nativo de Buffer':'Native Buffer allocator')+'</h2><p>'+(pt?'Microbenchmark do alocador interno: versões anterior e otimizada do Mikasa, não uma comparação com Rust ou o tempo total de um programa.':'Internal allocator microbenchmark: before vs. after Mikasa, not Rust or whole-program execution.')+'</p><div class="cli-bench-grid">'+cards+'</div><p class="cli-bench-note">'+esc(data.cpu)+' · '+esc(data.platform)+' · '+data.samples+' '+(pt?'amostras alternadas, checksums idênticos.':'alternating samples, identical checksums.')+' <a href="https://github.com/liy77/mikasa/blob/main/docs/native-buffer-allocator-performance.md">'+(pt?'Reprodução e metodologia':'Reproduction and methodology')+'</a>.</p></div>';
+}
+
+// Decorate the existing checked build/run tables. Until a comparable Blood
+// compiler receipt exists, a placeholder is explicit rather than inventing
+// a duration or borrowing the unrelated CLI tool timings.
+export function decorateNativeBenchmarks(html,pt=false) {
+ const heading=(name,tool)=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool)+esc(name)+'</span></th>';
+ html=html.replace(/<table class="results">[\s\S]*?<\/table>/g, table=>{
+  if(!table.includes('<th scope="col">Mikasa</th>')||!table.includes('<th scope="col">C23</th>'))return table;
+  const unavailable=pt?'Sem medição comparável':'No comparable measurement';
+  return table.replace('<th scope="col">Mikasa</th>',heading('Mikasa','mikasa'))
+   .replace('<th scope="col">Rust</th>',heading('Rust','rust'))
+   .replace('<th scope="col">C23</th>',heading('C23','c')+heading('Blood','blood'))
+   .replace(/(<tbody>[\s\S]*?<\/tbody>)/,body=>body.replace(/<\/tr>/g,'<td class="bench-unmeasured" title="'+unavailable+'" aria-label="'+unavailable+'">—</td></tr>'));
+ });
+ return html.replace(/<table class="bar-table">[\s\S]*?<\/table>/g,table=>table
+  .replace('<table class="bar-table">','<table class="bar-table" data-benchmark-motion>')
+  .replace(/<th scope="col">(Mikasa AOT)<\/th>/g,(_,name)=>heading(name,'mikasa'))
+  .replace(/<th scope="col">(C · GCC -O3)<\/th>/g,(_,name)=>heading(name,'c')));
 }
 
 export async function renderCliBenchmarkPages(source,stage){
@@ -81,7 +113,11 @@ export async function renderCliBenchmarkPages(source,stage){
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
   html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+(buffer?renderBufferBenchmark(buffer,pt):''));
   // The article outline/navigation must link to the actual results.
-  if(!home)html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1<a href="#cli-tools">'+(pt?'Ferramentas CLI':'CLI tools')+'</a> ');
+  if(!home){
+   html=decorateNativeBenchmarks(html,pt);
+   html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1<a href="#cli-tools">'+(pt?'Ferramentas CLI':'CLI tools')+'</a> ');
+   html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
+  }
   await writeFile(p,html);
  }
 }

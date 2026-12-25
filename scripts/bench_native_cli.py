@@ -140,11 +140,19 @@ def options():
     parser.add_argument("--workspace", type=Path, help="parent directory for temporary data; default system temp")
     parser.add_argument("--mikasa-jq-available-parallelism", type=int, default=None,
                         help="record measured Rust available_parallelism for a candidate with parallel raw projection (metadata only; does not set threads)")
+    parser.add_argument("--mikasa-grep-available-parallelism", type=int, default=None,
+                        help="record measured Rust available_parallelism for the pipelined literal grep candidate (metadata only)")
+    parser.add_argument("--mikasa-awk-available-parallelism", type=int, default=None,
+                        help="record measured Rust available_parallelism for the pipelined single-field awk candidate (metadata only)")
     args = parser.parse_args()
     if not (4 <= args.rows <= 2_000_000 and 1 <= args.samples <= 1000 and 0 <= args.warmup <= 100 and 0 < args.timeout <= 3600):
         parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
     if args.mikasa_jq_available_parallelism is not None and args.mikasa_jq_available_parallelism < 1:
         parser.error("--mikasa-jq-available-parallelism must be positive")
+    if args.mikasa_grep_available_parallelism is not None and args.mikasa_grep_available_parallelism < 1:
+        parser.error("--mikasa-grep-available-parallelism must be positive")
+    if args.mikasa_awk_available_parallelism is not None and args.mikasa_awk_available_parallelism < 1:
+        parser.error("--mikasa-awk-available-parallelism must be positive")
     return args
 
 
@@ -188,6 +196,32 @@ def main():
             "unbuffered": False,
             "explicit_thread_flag": None,
             "sequential_routes": ["stdin", "--unbuffered", "non-raw", "general filters", "fallback from incomplete/non-line-delimited/complex input"],
+        }
+    if args.mikasa_grep_available_parallelism is not None:
+        workers = min(4, args.mikasa_grep_available_parallelism - 1)
+        report["methodology"]["mikasa_grep_parallelism"] = {
+            "mode": "ordered reusable literal-search workers for large regular files",
+            "rust_available_parallelism": args.mikasa_grep_available_parallelism,
+            "worker_cap": 4,
+            "max_workers": workers if workers >= 2 else 0,
+            "medium_input_block_bytes": 256 * 1024,
+            "large_input_block_bytes": 512 * 1024,
+            "large_file_threshold_bytes": 64 * 1024 * 1024,
+            "min_regular_file_bytes": 8 * 1024 * 1024,
+            "explicit_thread_flag": None,
+            "sequential_routes": ["stdin", "small files", "regex", "line numbers", "filename prefixes", "invert", "count", "quiet", "empty or CR-containing patterns", "long-record fallback"],
+        }
+    if args.mikasa_awk_available_parallelism is not None:
+        workers = min(4, args.mikasa_awk_available_parallelism - 1)
+        report["methodology"]["mikasa_awk_parallelism"] = {
+            "mode": "ordered reusable UTF-8 validated single-field projection workers",
+            "rust_available_parallelism": args.mikasa_awk_available_parallelism,
+            "worker_cap": 4,
+            "max_workers": workers if workers >= 2 else 0,
+            "input_block_bytes": 512 * 1024,
+            "min_regular_file_bytes": 4 * 1024 * 1024,
+            "explicit_thread_flag": None,
+            "sequential_routes": ["stdin", "small/nonregular files", "multiple fields", "NR/NF", "multi-byte separators (except whole record)", "long-record fallback"],
         }
     rng = random.Random(args.seed)
     with tempfile.TemporaryDirectory(prefix="mikasa-cli-benchmark-", dir=args.workspace) as tmp:

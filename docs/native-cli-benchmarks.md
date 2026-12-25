@@ -1,6 +1,6 @@
 # Reproducing the native CLI benchmarks
 
-The machine-readable measurement receipt is [benchmarks/cli-tools.json](benchmarks/cli-tools.json). The [published charts](https://liy77.github.io/mikasa/docs/benchmarks/#cli-tools) use its verified results directly. These are end-to-end measurements of four small, precisely defined CLI operations, not rankings of every feature of every tool or language.
+The machine-readable measurement receipt is [benchmarks/cli-tools.json](benchmarks/cli-tools.json). The [published charts](https://liy77.github.io/mikasa/docs/benchmarks/#cli-tools) use its verified results directly. These are end-to-end measurements of four small, precisely defined CLI operations, not rankings of every feature of every tool or language. Historical receipts: [initial](benchmarks/cli-tools-initial.json) and [JSON parallel pass](benchmarks/cli-tools-json-parallel.json).
 
 ## Build and run
 
@@ -26,6 +26,14 @@ Each measured run starts a fresh process, reads the same file, performs the same
 ### JSON projection mode
 
 For releases with ordered parallel file projection, the two JSON workloads use the default raw-output regular-file path (no explicit thread flags). The implementation caps workers at the smaller of eight and Rust's available_parallelism(), chooses worker count using a 256 KiB target per partition in batches of at most 4 MiB, aligns partition boundaries to complete lines, and reduces concurrency for shorter batches. The existing serde validator still parses every field. Output and errors are committed in input order; pretty/multivalue documents or composite output return to the original parser, and stdin, --unbuffered, non-raw or more general filters stay sequential. The workload's 56.6 MB file permits the full configured worker cap on sufficiently parallel hosts. Record the host runtime's actual Rust available_parallelism value with the harness option --mikasa-jq-available-parallelism N (metadata only; it never changes the candidate's thread count).
+
+### Literal grep pipeline mode
+
+For the pipelined native grep release, the large-file literal search uses a single sequential file descriptor and up to four persistent workers with reusable inputs and ordered output; the reader reserves a host parallelism slot. Blocks are 256 KiB for files below 64 MiB and 512 KiB for larger files. The optimization is enabled by default for eligible regular files of at least 8 MiB, without explicit thread flags. Small files, stdin, regular expressions, filename/line-number prefixes, count, invert and quiet modes retain the ordinary scanner. An overlong record continues through the ordinary scanner with its unread prefix; CRLF and unterminated records retain their existing semantics. Use `--mikasa-grep-available-parallelism N` to record measured host parallelism (metadata only). Sparse and no-match inputs can favor other tools; the benchmark measures the specified fixture, not every search workload.
+
+### AWK field projection pipeline mode
+
+Regular files at least 4 MiB use up to four persistent workers for single-field projections (`$0` or `$N` with default whitespace or a single ASCII separator). Each worker reuses a 512 KiB input block and bounded output, validates the entire input as UTF-8, and returns complete records in original order, including the first invalid-record error. Standard input, small files, general projections, and multi-byte separators for `$N` stay sequential; an overlong record falls back without rereading earlier records. Record available parallelism using `--mikasa-awk-available-parallelism N` (metadata only). The reported workload is comma-delimited `$2`, not general AWK scripting.
 ## Rival versions and official sources
 
 Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:

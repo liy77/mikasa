@@ -1285,17 +1285,38 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .cli-bench-card p {font-size:.8rem;margin:0 0 1rem;color:var(--muted)}
 .cli-bench-card ul {margin:0;padding:0;list-style:none;display:grid;gap:.8rem}
 .cli-bench-card .cli-bench-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem .6rem;align-items:baseline;min-inline-size:0;list-style:none;font-size:.86rem}
-.cli-bench-label {overflow-wrap:anywhere}
+.cli-bench-label {display:flex;align-items:center;flex-wrap:wrap;gap:.28rem .45rem;min-inline-size:0;overflow-wrap:anywhere}
+.bench-tool-name {display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:.28rem;min-inline-size:0;font-weight:650}
+.bench-tool-version {font:400 .72rem/1.3 var(--mono);color:var(--muted);white-space:nowrap}
+.benchmark-mark {display:inline-grid;place-items:center;vertical-align:middle;inline-size:1.45rem;block-size:1.45rem;flex:0 0 1.45rem;color:var(--ink);font:700 .65rem/1 var(--mono)}
+.benchmark-mark:is(.mark-mikasa,.mark-blood,.mark-rust,.mark-jq) {background:currentColor;mask:var(--bench-logo) center / var(--bench-logo-size,contain) no-repeat}
+.benchmark-mark.mark-mikasa {--bench-logo:url('./mikasa-bird-mask.svg');--bench-logo-size:132%}
+.benchmark-mark.mark-blood {--bench-logo:url('./blood-mark.svg');--bench-logo-size:72%}
+.benchmark-mark.mark-rust {--bench-logo:url('./rust-logo.svg');--bench-logo-size:90%}
+.benchmark-mark.mark-jq {--bench-logo:url('./jq-mark.svg');--bench-logo-size:95%}
+.benchmark-mark:is(.mark-rg,.mark-awk,.mark-c) {border:1px solid var(--rim);border-radius:6px;letter-spacing:-.055em;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.bench-heading {display:inline-flex;align-items:center;gap:.36rem;white-space:nowrap}
+.bench-unmeasured {color:var(--muted);font-size:.82rem}
 .cli-bench-row strong {font:600 .88rem var(--mono);white-space:nowrap;color:var(--ink)}
 .cli-bench-row.is-mikasa strong,.cli-bench-row.is-mikasa .cli-bench-label {color:var(--accent-strong)}
 .cli-bench-track {grid-column:1/-1;display:block;block-size:.55rem;background:var(--surface-muted);border-radius:10px;overflow:hidden}
 .cli-bench-track i {display:block;block-size:100%;background:var(--muted);border-radius:10px}
 .cli-bench-row.is-mikasa .cli-bench-track i {background:var(--accent)}
+.cli-bench-row:has(.mark-blood) .cli-bench-track i {background:color-mix(in srgb,var(--ink) 80%,var(--muted))}
 .cli-bench-tail {grid-column:1/-1;font-size:.75rem;color:var(--muted);overflow-wrap:anywhere}
 .cli-bench-row.is-missing small {color:var(--muted)}
 .cli-bench-note {font-size:.83rem}
 .cli-bench-method code {overflow-wrap:anywhere}
 @media(max-width:680px){.cli-bench-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){
+ .cli-bench-card[data-animated] .cli-bench-track i,
+ .bar-table[data-animated] .bar-track i {
+  transform-origin:left center;animation:cli-benchmark-grow 760ms cubic-bezier(.22,.68,.24,1) both;
+ }
+ .cli-bench-card[data-animated] li:nth-child(2) .cli-bench-track i{animation-delay:85ms}
+ .cli-bench-card[data-animated] li:nth-child(3) .cli-bench-track i{animation-delay:170ms}
+}
+@keyframes cli-benchmark-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 
 
 /* Documentation search lives in the sticky header, outside the guide list.

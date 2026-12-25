@@ -170,7 +170,28 @@ try {
  await metrics(320,568,true);await navigate(base+'pt-br/library-index/');await visible('320 collapsed');
  await compactControls(true);
  await slash();await eventually(()=>js('document.querySelector(".guide-body").getBoundingClientRect().bottom<=innerHeight+1'),'320 open panel fits');
- await visible('320 expanded');console.log('Guide browser regression passed: desktop 1440, mobile 390/320, reload, locale, search, scrolling, navigation.');
+ await visible('320 expanded');
+
+ // Benchmarks animate measured bars on first view and keep icons legible in
+ // either theme. Reduced motion must show the same static values immediately.
+ await metrics(1440,900,false);
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'no-preference'}]});
+ await navigate(base+'pt-br/benchmarks/');
+ await js('document.querySelector(".cli-bench-card").scrollIntoView({block:"center"})');
+ await eventually(()=>js('document.querySelector(".cli-bench-card").hasAttribute("data-animated")'),'benchmark becomes visible');
+ const bench=await js('(()=>{const card=document.querySelector(".cli-bench-card"),marks=[...card.querySelectorAll(".benchmark-mark")],bar=card.querySelector(".cli-bench-track i");return {marks:marks.map(m=>({type:m.className,mask:getComputedStyle(m).maskImage})),animation:getComputedStyle(bar).animationName,old:card.textContent.includes("Mikasa anterior"),blood:[...document.querySelectorAll(".results th")].some(th=>th.textContent.includes("Blood"))}})()');
+ assert.ok(bench.marks.length===3&&bench.marks.every(mark=>mark.mask!=='none'),'real monochrome marks in JSON comparison');
+ assert.equal(bench.animation,'cli-benchmark-grow');assert.ok(!bench.old&&bench.blood,'new labels and Blood table');
+ await sleep(950);
+ if(process.env.MIKASA_BENCHMARK_QA_SCREENSHOT){
+  const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_BENCHMARK_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));
+ }
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'reduce'}]});
+ const beforeReload=await js('performance.timeOrigin');await call('Page.reload');await eventually(async()=>await js('performance.timeOrigin')!==beforeReload&&await ready(),'reduced motion reload');
+ await js('document.querySelector(".cli-bench-card").scrollIntoView({block:"center"})');await sleep(250);
+ assert.ok(await js('!document.querySelector(".cli-bench-card").hasAttribute("data-animated")&&getComputedStyle(document.querySelector(".cli-bench-track i")).animationName==="none"'),'reduced motion leaves chart static');
+ await metrics(390,844,true);await visible('benchmark mobile');
+ console.log('Guide and benchmark regression passed: desktop 1440, mobile 390/320, themes, reload, locale, search, scrolling, navigation, chart motion.');
 } finally {
  socket?.close();server.close();browser.kill();
  await sleep(300);try{await fs.rm(profile,{recursive:true,force:true});}catch{}
