@@ -16,6 +16,9 @@ const BLOCK_SIZE: usize = 128 * 1024;
 
 #[path = "awk_parallel.rs"]
 mod awk_parallel;
+#[cfg(unix)]
+#[path = "grep_sparse.rs"]
+mod grep_sparse;
 
 #[derive(Args, Debug, PartialEq, Eq)]
 pub struct Grep {
@@ -412,7 +415,13 @@ fn literal_regular_file(
     if !metadata.is_file() {
         return None;
     }
-    literal_stream(file, Some(metadata.len()), finder, out)
+    #[cfg(unix)]
+    let scout = (metadata.len() >= PIPE_MIN_FILE)
+        .then(|| file.try_clone().ok())
+        .flatten();
+    #[cfg(not(unix))]
+    let scout: Option<File> = None;
+    literal_stream(file, Some(metadata.len()), finder, out, scout.as_ref())
 }
 
 // Inspect a clone of the stdin descriptor, but continue reading the original
@@ -447,6 +456,7 @@ fn literal_stream(
     known_size: Option<u64>,
     finder: &memmem::Finder<'_>,
     out: &mut BufWriter<impl Write>,
+    scout: Option<&File>,
 ) -> Option<io::Result<bool>> {
     let size = known_size.unwrap_or(RAW_LITERAL_BLOCK as u64);
     let block = (size.saturating_add(1).min(RAW_LITERAL_BLOCK as u64) as usize).max(4096);
@@ -461,6 +471,8 @@ fn literal_stream(
         known_size.is_some_and(|size| size >= PIPE_MIN_FILE) && max_threads >= 2;
     let mut sessions = 0;
     let mut selected = false;
+    #[cfg(unix)]
+    let mut scouter = scout;
     Some(loop {
         let enter_parallel = match read_grep_chunk(file, &mut pending, work) {
             Err(err) => break Err(err),
@@ -478,6 +490,15 @@ fn literal_stream(
                 }
                 let dense = next.output.len() >= next.length.div_ceil(PIPE_ENTER_DIVISOR);
                 work = next;
+                #[cfg(unix)]
+                if !dense && size >= PIPE_MIN_FILE && max_threads >= 2 {
+                    if let Some(scout) = scouter.take() {
+                        if let Some(result) = grep_sparse::scout(scout, pending.len(), finder, out)
+                        {
+                            break result.map(|hit| selected || hit);
+                        }
+                    }
+                }
                 parallel_allowed && dense
             }
             Ok(GrepNext::LongRecord(prefix)) => {
@@ -505,11 +526,24 @@ fn literal_stream(
                 out,
                 size,
                 &mut pending,
-                max_threads,
-                allow_resume,
+                PipelinePolicy {
+                    max_threads,
+                    allow_resume,
+                    leave_streak: if scout.is_some() {
+                        2
+                    } else {
+                        PIPE_LEAVE_STREAK
+                    },
+                },
             ) {
                 Some(Ok(PipelineProgress::Complete(hit))) => break Ok(selected || hit),
-                Some(Ok(PipelineProgress::Resume(hit))) => selected |= hit,
+                Some(Ok(PipelineProgress::Resume(hit))) => {
+                    selected |= hit;
+                    #[cfg(unix)]
+                    {
+                        scouter = scout;
+                    }
+                }
                 Some(Err(err)) => break Err(err),
                 None => parallel_allowed = false,
             }
@@ -518,15 +552,25 @@ fn literal_stream(
     })
 }
 
+struct PipelinePolicy {
+    max_threads: usize,
+    allow_resume: bool,
+    leave_streak: usize,
+}
+
 fn pipelined_literal_file(
     file: &mut impl Read,
     finder: &memmem::Finder<'_>,
     out: &mut BufWriter<impl Write>,
     size: u64,
     pending: &mut Vec<u8>,
-    max_threads: usize,
-    allow_resume: bool,
+    policy: PipelinePolicy,
 ) -> Option<io::Result<PipelineProgress>> {
+    let PipelinePolicy {
+        max_threads,
+        allow_resume,
+        leave_streak,
+    } = policy;
     // Allocate and spawn the initial slots before reading; failure leaves
     // the original handle untouched for fallback.
     // Smaller chunks reduce coordination latency and keep medium-file
@@ -597,7 +641,7 @@ fn pipelined_literal_file(
                 if stop.is_none() && !paused {
                     if allow_resume && work.output.len() < work.length / PIPE_LEAVE_DIVISOR {
                         low_streak += 1;
-                        if low_streak >= PIPE_LEAVE_STREAK {
+                        if low_streak >= leave_streak {
                             // Drain all previously dispatched records in order.
                             // The pending prefix and file cursor are then ready
                             // for the same sequential scanner to resume.
@@ -809,7 +853,7 @@ impl Grep {
                         let mut reader = stdin.lock();
                         let known_size = stdin_regular_size(&reader);
                         if let Some(result) =
-                            literal_stream(&mut reader, known_size, finder, &mut out)
+                            literal_stream(&mut reader, known_size, finder, &mut out, None)
                         {
                             selected |= result?;
                             return Ok(true);
