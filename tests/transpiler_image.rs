@@ -21,6 +21,33 @@ fn portable_image_fixture_runs_with_real_rust_codecs() {
     )
     .unwrap();
     let cli = env!("CARGO_BIN_EXE_mikasa");
+    let checked = Command::new(cli)
+        .current_dir(&f.0)
+        .args(["check", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    fs::write(
+        f.0.join("bad.mika"),
+        "import { Iamge } from @image\nfunc main() { println(1) }\n",
+    )
+    .unwrap();
+    let checked = Command::new(cli)
+        .current_dir(&f.0)
+        .args(["check", "bad.mika"])
+        .output()
+        .unwrap();
+    assert!(!checked.status.success(), "{checked:?}");
+    let diagnostics = format!(
+        "{}{}",
+        String::from_utf8_lossy(&checked.stdout),
+        String::from_utf8_lossy(&checked.stderr)
+    );
+    assert!(
+        diagnostics.contains("did you mean") && diagnostics.contains("Image"),
+        "{diagnostics}"
+    );
+    fs::remove_file(f.0.join("bad.mika")).unwrap();
     // The explicit Rust backend is required by the native-first CLI.
     let out = Command::new(cli)
         .args(["build", "--help"])
