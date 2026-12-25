@@ -1478,3 +1478,13 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .benchmark-mark.mark-gnu{background:currentColor;mask:url('./gnu-mark.svg') center/95% no-repeat}
 .benchmark-mark.mark-jq{inline-size:2.15rem;flex-basis:2.15rem;--bench-logo-size:contain}
 .benchmark-mark.mark-rg{border:0;border-radius:0;background:transparent;font:800 .94rem/1 var(--mono);letter-spacing:-.09em;inline-size:1.8rem;flex-basis:1.8rem}
+.grep-verification{margin-block-start:1.4rem;padding-block-start:1rem;border-top:1px solid var(--line)}
+.prose .grep-verification h3{margin:.2rem 0 .6rem;font:650 1.15rem/1.35 var(--display)}
+.grep-verification .table-scroll{margin:1rem 0;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.grep-verification-table{min-inline-size:41rem;width:100%;border-collapse:collapse;font-size:.78rem;font-variant-numeric:tabular-nums}
+.grep-verification-table caption{text-align:start;padding:.75rem .8rem;color:var(--ink);font-weight:650}
+.grep-verification-table :is(td,th){padding:.6rem .55rem;text-align:start;border-top:1px solid var(--line);vertical-align:top}
+.grep-verification-table td{white-space:nowrap}
+.grep-verification-table td small,.grep-workload-meta{display:block;font-weight:400;color:var(--muted);font-size:.65rem;margin-block-start:.25rem}
+.grep-verification-table .bench-delta{display:block;font:.66rem var(--mono);margin-block-start:.25rem;color:var(--accent-strong)}
+.grep-confirmation-note{background:var(--surface-muted);border:1px solid var(--line);border-radius:10px;padding:.8rem .9rem}

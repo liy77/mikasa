@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
@@ -78,4 +78,13 @@ test('adaptive grep disclosure is linked to actual receipt metadata',()=>{
  const measured=structuredClone(receipt); measured.methodology.mikasa_grep_parallelism={max_workers:4,adaptive_min_file_bytes:16777216,adaptive_initial_workers:2,adaptive_widen_output_fraction:0.5};
  assert.match(renderCliBenchmarks(measured),/ordered adaptive pipeline[\s\S]*?starts with 2 workers and widens to 4/);
  assert.doesNotMatch(renderCliBenchmarks(receipt),/ordered adaptive pipeline/);
+});
+
+test('grep confirmation and all eight supplemental cases are independently shown, even when Blood wins',async()=>{
+ const {readFile}=await import('node:fs/promises');const load=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name,import.meta.url),'utf8'));
+ const primary=await load('cli-tools.json'),confirmation=await load('grep-adaptive-confirmation.json'),variants=await load('grep-adaptive-variants.json');
+ const verified=validateGrepVerification(primary,confirmation,variants);const html=renderGrepVerification(verified,true);
+ assert.match(html,/8,83 ms/);assert.match(html,/8,94 ms/);assert.match(html,/9,99 ms/);assert.match(html,/9,78 ms/);assert.match(html,/40 amostras/);assert.match(html,/Sem correspondências/);assert.match(html,/Esparso → denso/);assert.match(html,/alternou entre rodadas/);
+ const invalid=structuredClone(variants);invalid.workloads[0].results.mikasa.median_ms=1;assert.throws(()=>validateGrepVerification(primary,confirmation,invalid),/aggregates/);
+ const bad=structuredClone(confirmation);bad.workloads[0].results[0].binary_sha256='e'.repeat(64);assert.throws(()=>validateGrepVerification(primary,bad,variants),/identity mismatch/);
 });

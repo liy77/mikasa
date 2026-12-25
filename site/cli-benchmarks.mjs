@@ -1,5 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {allLibraries} from './library-guides.mjs';
 
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -195,10 +196,62 @@ export function renderRecordedLibraryBenchmark(data,key,pt=false){
  }).join('');
  return '<div class="cli-bench-content"><h2 id="library-benchmark">'+(pt?'Benchmark da biblioteca':'Library benchmark')+'</h2><p>'+esc(recordedLabel(lib.note,pt))+'</p><div class="cli-bench-grid'+(lib.cards.length===1?' cli-bench-single':'')+'">'+cards+'</div><p class="cli-bench-note">'+(pt?'Resumo de medições documentadas anteriormente; não é uma nova execução.':'Summary of previously documented measurements; not a new run.')+' <a href="https://github.com/liy77/mikasa/blob/main/'+esc(lib.source)+'">'+(pt?'Fonte e metodologia':'Source and methodology')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/library-recorded.json">'+(pt?'Dados estruturados':'Structured data')+'</a>.</p></div>';
 }
+
+const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=0.000001;
+function checkedTiming(r,samples){
+ if(!r||!Array.isArray(r.samples_ms)||r.samples_ms.length!==samples||r.samples_ms.some(v=>!Number.isFinite(v)||v<=0))throw Error('Invalid grep timing samples');
+ const sorted=[...r.samples_ms].sort((a,b)=>a-b),middle=(sorted.length-1)/2;
+ if(!near(r.median_ms,(sorted[Math.floor(middle)]+sorted[Math.ceil(middle)])/2)||!near(r.p95_ms,sorted[Math.ceil(samples*.95)-1]))throw Error('Grep timing aggregates do not match samples');
+ return r;
+}
+const grepTools=['mikasa','bgrep','ripgrep','baseline_mikasa'];
+function grepStandardRow(receipt){
+ validateReceipt(receipt);const w=receipt.workloads.find(w=>w.id==='literal-search');if(!w||!w.baseline_mikasa||w.baseline_mikasa.status!=='ok'||w.baseline_mikasa.output_sha256!==w.expected_output_sha256)throw Error('Missing verified grep baseline');
+ const results=Object.fromEntries([...w.results,w.baseline_mikasa].map(r=>[r.tool,r]));
+ for(const tool of grepTools){const r=results[tool];if(!r||r.status!=='ok'||!hash.test(r.binary_sha256))throw Error('Missing matched grep tool '+tool);checkedTiming(r,receipt.methodology.samples);}
+ return {w,results};
+}
+export function validateGrepVerification(primary,confirmation,variants){
+ const first=grepStandardRow(primary),second=grepStandardRow(confirmation);
+ if(primary.mikasa_revision!==confirmation.mikasa_revision||primary.baseline_mikasa_revision!==confirmation.baseline_mikasa_revision||first.w.input_sha256!==second.w.input_sha256||first.w.expected_output_sha256!==second.w.expected_output_sha256||primary.methodology.rows!==confirmation.methodology.rows)throw Error('Grep repeat is not comparable');
+ if(variants?.schema_version!==1||variants.mikasa_revision!==primary.mikasa_revision||variants.baseline_mikasa_revision!==primary.baseline_mikasa_revision||!Number.isSafeInteger(variants.methodology?.samples)||variants.methodology.samples<1||!Array.isArray(variants.workloads)||variants.workloads.length!==8)throw Error('Invalid supplemental grep receipt');
+ for(const tool of grepTools){if(first.results[tool].binary_sha256!==second.results[tool].binary_sha256||first.results[tool].binary_sha256!==variants.tools?.[tool]?.binary_sha256)throw Error('Grep binary identity mismatch '+tool);}
+ for(const w of variants.workloads){if(!w.id||!Number.isSafeInteger(w.input_bytes)||w.input_bytes<1||!Number.isSafeInteger(w.output_bytes)||w.output_bytes<0||!hash.test(w.input_sha256)||!hash.test(w.output_sha256)||!Number.isSafeInteger(w.rows)||!Number.isSafeInteger(w.matches)||w.matches<0||w.matches>w.rows||w.exit_status!==(w.matches===0?1:0))throw Error('Invalid grep variant fixture');for(const tool of grepTools)checkedTiming(w.results?.[tool],variants.methodology.samples);}
+ return {first,second,variants};
+}
+const variantTitles={
+ 'small-mixed':['Small file','Arquivo pequeno'],'large-mixed':['Large file','Arquivo grande'],dense:['Dense matches','Correspondências densas'],sparse:['Sparse matches','Correspondências esparsas'],'no-match':['No matches','Sem correspondências'],'shift-to-dense':['Sparse → dense','Esparso → denso'],'shift-to-sparse':['Dense → sparse','Denso → esparso'],'variable-length':['Variable record length','Registros de tamanho variável']
+};
+const grepVerificationSource='https://github.com/liy77/mikasa/blob/main/docs/benchmarks/';
+function renderGrepTable(rows,pt,caption){
+ const titles={mikasa:'Mikasa',bgrep:'Blood',ripgrep:'ripgrep',baseline_mikasa:pt?'Base Mikasa':'Mikasa baseline'};
+ return '<div class="table-scroll" role="region" tabindex="0" aria-label="'+esc(caption)+'"><table class="results grep-verification-table"><caption>'+esc(caption)+'</caption><thead><tr><th scope="col">'+(pt?'Carga':'Workload')+'</th>'+grepTools.map(tool=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool==='baseline_mikasa'?'mikasa':tool)+titles[tool]+'</span></th>').join('')+'</tr></thead><tbody>'+rows.map(({label,meta,results})=>{
+  const best=Math.min(...grepTools.map(tool=>results[tool].median_ms));
+  return '<tr><th scope="row">'+esc(label)+'<span class="grep-workload-meta">'+esc(meta)+'</span></th>'+grepTools.map(tool=>{const r=results[tool],win=r.median_ms===best;return '<td'+(win?' class="bench-fastest"':'')+'>'+duration(r.median_ms,pt)+'<small>p95 '+duration(r.p95_ms,pt)+'</small>'+(win?'<span class="bench-delta">'+(pt?'Menor mediana':'Lowest median')+'</span>':'')+'</td>';}).join('')+'</tr>';
+ }).join('')+'</tbody></table></div>';
+}
+function grepVerificationSummary(verification,pt){
+ const {first,second}=verification;
+ const value=(result,tool)=>duration(result.results[tool].median_ms,pt);
+ const gain=result=>fmt((1-result.results.mikasa.median_ms/result.results.baseline_mikasa.median_ms)*100,pt)+'%';
+ return pt?'O grep melhorou '+gain(first)+' no teste principal ('+value(first,'mikasa')+' Mikasa, '+value(first,'bgrep')+' Blood) e '+gain(second)+' na confirmação independente ('+value(second,'mikasa')+' Mikasa, '+value(second,'bgrep')+' Blood). A liderança foi estreita e alternou entre rodadas; não é uma vitória universal.':'Grep improved '+gain(first)+' in the main test ('+value(first,'mikasa')+' Mikasa, '+value(first,'bgrep')+' Blood) and '+gain(second)+' in independent confirmation ('+value(second,'mikasa')+' Mikasa, '+value(second,'bgrep')+' Blood). The narrow lead alternated across runs; it is not a universal win.';
+}
+export function renderGrepVerification(verification,pt=false){
+ const {first,second,variants}=verification;
+ const repeatRows=[{label:pt?'Teste principal':'Main test',meta:pt?'20 amostras':'20 samples',results:first.results},{label:pt?'Confirmação independente':'Independent confirmation',meta:pt?'40 amostras':'40 samples',results:second.results}];
+ const variantRows=variants.workloads.map(w=>({label:variantTitles[w.id]?.[pt?1:0]??w.id,meta:fmt(w.input_bytes/1048576,pt)+' MiB · '+Number(w.matches).toLocaleString(pt?'pt-BR':'en-US')+' '+(pt?'linhas':'matches'),results:w.results}));
+ return '<div data-grep-verification class="grep-verification"><h3 id="grep-verification">'+(pt?'Confirmação em outras cargas':'Independent confirmation and workloads')+'</h3><p>'+esc(grepVerificationSummary(verification,pt))+'</p>'+renderGrepTable(repeatRows,pt,pt?'Mesmo arquivo, rodadas independentes · mediana e p95':'Same file, independent rounds · median and p95')+'<p>'+ (pt?'Os quatro executáveis passaram pela mesma verificação de saída e status de saída em oito variações adicionais. A carga sem correspondências usa status 1.':'All four binaries passed the same byte-level output and exit-status check in eight additional variations. The no-match case uses exit status 1.')+'</p>'+renderGrepTable(variantRows,pt,pt?'Variações de tamanho, densidade e conteúdo · mediana e p95':'Input size, match density and content variations · median and p95')+'<p class="cli-bench-note"><a href="'+grepVerificationSource+'grep-adaptive-confirmation.json">'+(pt?'40 amostras':'40-sample repeat')+'</a> · <a href="'+grepVerificationSource+'grep-adaptive-variants.json">'+(pt?'Oito cenários':'Eight scenarios')+'</a> · <a href="'+grepVerificationSource+'grep-adaptive-build.json">'+(pt?'Proveniência e hashes':'Build provenance and hashes')+'</a></p></div>';
+}
+async function loadGrepVerification(source,primary){
+ const dir=join(source,'..','docs','benchmarks');let build;try{build=JSON.parse(await readFile(join(dir,'grep-adaptive-build.json'),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
+ const verified=async name=>{const bytes=await readFile(join(dir,name));if(createHash('sha256').update(bytes).digest('hex')!==build.receipts?.[name])throw Error('Grep receipt hash mismatch '+name);return JSON.parse(bytes.toString('utf8'));};
+ await verified('cli-tools.json');return validateGrepVerification(primary,await verified('grep-adaptive-confirmation.json'),await verified('grep-adaptive-variants.json'));
+}
+
 const cliLibraryRoutes={'lib-jq':{name:'@jq',ids:['json-project','json-select']},'lib-grep':{name:'@grep',ids:['literal-search']},'lib-awk':{name:'@awk',ids:['awk-fields']}};
-export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false){
+export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null){
  const route=cliLibraryRoutes[guide.key];let inner,state='measured';
- if(route)inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});
+ if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);}
  else if(guide.key==='native-buffer'&&buffer)inner=renderBufferBenchmark(buffer,pt).replace('id="buffer-kernel"','id="library-benchmark"');
  else if(recorded?.libraries?.[guide.key])inner=renderRecordedLibraryBenchmark(recorded,guide.key,pt);
  else{
@@ -210,13 +263,13 @@ export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=fals
  }
  return '<section class="library-benchmark-section'+(state==='unmeasured'?' library-benchmark-pending':'')+'" data-library-benchmark="'+esc(guide.key)+'" data-benchmark-state="'+state+'"><span class="library-benchmark-kicker">'+(state==='measured'?(pt?'Medição publicada':'Published measurement'):(pt?'Medição pendente':'Measurement pending'))+'</span>'+inner+'</section>';
 }
-export async function renderLibraryBenchmarkPages(source,stage,data,buffer){
+export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null){
  let recorded;try{recorded=JSON.parse(await readFile(join(source,'..','docs','benchmarks','library-recorded.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  for(const guide of allLibraries){for(const pt of [false,true]){
   const p=join(stage,'docs',...(pt?['pt-br']:[]),guide.key,'index.html');let html;try{html=await readFile(p,'utf8');}catch(e){if(e.code==='ENOENT')continue;throw e;}
   const pager=/<nav\b[^>]*class="docs-pager"/;
   if(!pager.test(html))throw Error('Library benchmark insertion point missing: '+guide.key);
-  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt);
+  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification);
   html=html.replace(pager,match=>section+match);
   await writeFile(p,html);
  }}
@@ -232,12 +285,13 @@ export async function renderCliBenchmarkPages(source,stage){
  try{buffer=JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-buffer-allocator.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  let compiler;
  try{compiler=validateCompilerReceipt(JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-four-2858a6b.json'),'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}
+ const verification=await loadGrepVerification(source,data);
  const pages=[['index.html',false,true],['docs/benchmarks/index.html',false,false],['docs/pt-br/benchmarks/index.html',true,false]];
  for(const [name,pt,home] of pages){
   const p=join(stage,name);let html=await readFile(p,'utf8');
   const marker=home?/<div\b[^>]*id="cli-bench-mount"[^>]*>\s*<\/div>/:/<div id="cli-tools"><!-- Native CLI benchmark receipt --><\/div>/;
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
-  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+(buffer?renderBufferBenchmark(buffer,pt):''));
+  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+(verification?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':'')+(buffer?renderBufferBenchmark(buffer,pt):''));
   // The article outline/navigation must link to the actual results.
   if(home&&compiler){
    html=html.replace(/<figure class="benchmark-figure"[\s\S]*?<\/figure>/,renderCompilerHome(compiler));
@@ -255,5 +309,5 @@ export async function renderCliBenchmarkPages(source,stage){
   }
   await writeFile(p,html);
  }
- await renderLibraryBenchmarkPages(source,stage,data,buffer);
+ await renderLibraryBenchmarkPages(source,stage,data,buffer,verification);
 }
