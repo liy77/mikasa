@@ -4,6 +4,7 @@
 
 include!("../../../../std/host_process.rs");
 
+mod ai;
 mod buffer;
 mod c_ffi;
 mod compression;
@@ -37,6 +38,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 
 #[derive(Default)]
 pub(crate) struct ServiceState {
+    ai: ai::AiState,
     buffers: buffer::Buffers,
     schema: schema::SchemaState,
     c: c_ffi::CState,
@@ -108,6 +110,7 @@ impl ServiceState {
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
             1100..=1109 => process::terminal(op, args, bank),
+            1110..=1117 => self.ai.invoke(op, args, bank),
             1140..=1146 => self.schema.invoke(op, args, bank),
             1147 => Ok(effect::effect_now()),
             1148..=1152 => self.schema.invoke(op, args, bank),

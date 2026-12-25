@@ -87,6 +87,8 @@ pub fn documentation(name: &str) -> String {
         "Trusted, explicitly declared scalar C ABI library loading. VM, owned VM, optional JIT, service-backed AOT, and the generated Rust backend. Not a sandbox; never load untrusted libraries or guess a signature."
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
+    } else if canonical == "native_ai" {
+        "OpenAI-compatible model client with explicit HTTPS or loopback endpoint, text, JSON object, embeddings, tools and incremental SSE. VM, checked VM, JIT, hosted AOT and generated Rust."
     } else if canonical == "native_js" {
         "Run trusted JavaScript/TypeScript using installed Node.js, Bun or Deno selected by PATH or an absolute path; persistent local modules, checked JSON/scalar export calls, bounded capture and timeout. Native service-backed AOT, VM/owned VM, JIT and Rust; no shell, embedded JS engine, sandbox or implicit installation."
     } else if builtin_imports::is_service(canonical) {

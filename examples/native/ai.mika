@@ -1,0 +1,45 @@
+import { AiClient } from @ai
+
+func main() {
+    ai = AiClient::create("http://127.0.0.1:59999/v1", "fixture-model")
+    println(ai.valid())
+    println(ai.apiKey("fixture-key") == 0)
+    println(ai.system("Be concise.") == 0)
+    answer = ai.generateText("Hello")
+    println(answer.ok())
+    println(answer.text())
+    println(answer.finishReason())
+    _a = answer.close()
+
+    println(ai.schema("{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"integer\"}},\"required\":[\"answer\"],\"additionalProperties\":false}") == 0)
+    object = ai.generateObject("Return an object")
+    println(object.ok())
+    println(object.outputJson())
+    _b = object.close()
+
+    embedding = ai.embed("hello")
+    println(embedding.ok())
+    println(embedding.embeddingJson())
+    _c = embedding.close()
+
+    tool = ai.chatJson("{\"messages\":[{\"role\":\"user\",\"content\":\"Use tool\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}]}")
+    println(tool.ok())
+    println(tool.toolCallsJson() == "[{\"function\":{\"arguments\":\"{}\",\"name\":\"lookup\"},\"id\":\"call_1\",\"type\":\"function\"}]")
+    _tool = tool.close()
+
+    invalid = ai.chatJson("{\"messages\":[],\"endpoint\":\"not-allowed\"}")
+    println(!invalid.ok() && invalid.status() == 0)
+    _invalid = invalid.close()
+
+    stream = ai.streamText("Stream")
+    println(stream.ok())
+    println(stream.nextText())
+    println(stream.nextText())
+    println(stream.nextText() == "")
+    println(stream.done())
+    println(stream.error() == "")
+    _d = stream.close()
+    _e = ai.close()
+    other = AiClient::create("http://example.com/v1", "model")
+    println(!other.valid())
+}

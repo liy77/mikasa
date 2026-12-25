@@ -988,6 +988,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
         exports: &["Effect", "EffectResult", "RetryPolicy", "Deadline"],
     },
     SourceModule {
+        name: "native_ai",
+        label: "bundled std/native_ai.mika",
+        source: include_str!("../../../std/native_ai.mika"),
+        exports: &["AiClient", "AiResult", "AiStream"],
+    },
+    SourceModule {
         name: "native_uikit",
         label: "bundled std/native_uikit.mika",
         source: include_str!("../../../std/native_uikit.mika"),
@@ -2364,7 +2370,7 @@ fn collect(
                     merge_source_library(library, kind, out, visited)?;
                     continue;
                 }
-                if library.name == "native_schema" {
+                if matches!(library.name, "native_schema" | "native_ai") {
                     merge_buffer_object(out, visited)?;
                 }
                 if library.name == "native_container" {

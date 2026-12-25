@@ -5801,6 +5801,7 @@ impl Parser {
                 | "native_effect"
                 | "native_c"
                 | "native_js"
+                | "native_ai"
         ) || portable_std::module(name).is_some()
     }
 
@@ -5822,6 +5823,14 @@ impl Parser {
             "native_schema" => Some(("", include_str!("../../../../std/native_schema.rs"))),
             "native_effect" => Some(("", include_str!("../../../../std/native_effect.rs"))),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
+            "native_ai" => Some((
+                "",
+                concat!(
+                    include_str!("../../../../std/native_ai_core.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_ai.rs")
+                ),
+            )),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
             "native_process" => Some((
                 "",
@@ -5996,6 +6005,7 @@ impl Parser {
             "native_js" => &["serde_json@1"],
             "native_schema" => &["serde@1", "serde_json@1"],
             "native_image" => &["image@!=0.25.10+jpeg+png+bmp+gif+webp"],
+            "native_ai" => &["ureq@2", "serde_json@1", "url@2"],
             "native_c" => &["libloading@=0.8.9"],
             "native_terminal" => &["anstream@1", "terminal_size@=0.4.4"],
             _ => &[],
