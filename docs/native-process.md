@@ -87,4 +87,3 @@ Status: -1 invalid input, -2 executable/path not found, -3 permission denied, -4
 The engine bounds 32 builders, 16 children, 256 arguments and environment overrides, 64 KiB argument/environment metadata, 64 KiB builder stdin, and 8 MiB total captured output per child. stdout/stderr are captured into private host files with a monitored size cap, then read with a hard in-memory limit. A very fast writer can briefly exceed the disk cap before termination. Descendants that inherit handles are outside the direct child's lifetime contract. Rust handles are local to the creating thread; copied handles alias the same resource. Only run trusted executables.
 
 This replaces neither a sandbox nor a terminal shell. For the older bounded NUL-separated manifest process API see [@io](native_services_io.md).
-

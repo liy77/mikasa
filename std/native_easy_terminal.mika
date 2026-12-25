@@ -41,4 +41,3 @@ class Terminal {
     int cursorMove(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
     int flush() { return native_service(1109,self.stream,0,0,0) }
 }
-

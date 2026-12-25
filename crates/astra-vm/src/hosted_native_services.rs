@@ -267,6 +267,7 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
             let timeout_index = match op {
                 215 => Some(2),
                 223 => Some(3),
+                1087 | 1090 | 1099 => Some(1),
                 _ => None,
             };
             if let Some(idx) = timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])) {

@@ -17,4 +17,3 @@ func main() {
     if child.valid() { child.close() }
     command.close()
 }
-

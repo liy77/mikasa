@@ -43,4 +43,3 @@ Run through `mikasa run --services main.mika`, explicit VM, or the Rust backend;
 Style flags: 1 bold, 2 dim, 4 italic, 8 underline, 16 reverse, 32 strikethrough; combine by addition. Every styled write resets attributes at the end. RGB maps to the nearest available color on legacy Windows consoles. Cursor/clear operations are no-ops on pipes, dumb terminals and consoles without ANSI cursor support. A pipe never receives escape sequences; styled/rgb retain safe text. Text is limited to 64 KiB per write. Write/control methods return 0 on success or no-op, -1 invalid, -5 host I/O error, -9 length limit.
 
 The library provides output controls, not interactive raw-mode input, mouse or screen drawing. The hosted AOT terminal belongs to the broker's host console, including when the PE/ELF guest itself has a pipe. No universal terminal performance claim is made.
-

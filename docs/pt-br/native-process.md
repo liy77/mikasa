@@ -87,4 +87,3 @@ Códigos: -1 entrada inválida, -2 executável/caminho ausente, -3 permissão, -
 Limites: 32 builders, 16 filhos, 256 argumentos e overrides, 64 KiB de metadados, 64 KiB de stdin, 8 MiB de saída total por filho. A saída fica em arquivos privados do host, com monitoramento de tamanho e leitura final limitada em memória; um produtor muito rápido pode exceder brevemente o limite em disco antes do encerramento. Descendentes que herdam handles estão fora do contrato de vida do filho direto. No Rust, handles pertencem à thread de criação; copiar um handle cria um alias do recurso. Execute somente executáveis confiáveis.
 
 Não é uma sandbox nem shell. A API anterior de manifesto separado por NUL continua em [@io](native_services_io.md).
-

@@ -43,4 +43,3 @@ Execute com `mikasa run --services main.mika`, VM explícita ou backend Rust; o 
 Flags: 1 negrito, 2 atenuado, 4 itálico, 8 sublinhado, 16 reverso, 32 riscado; combine por soma. Escritas estilizadas restauram atributos ao final. RGB é aproximado à cor disponível em consoles Windows legados. Operações de cursor/limpeza são no-op em pipes, terminal dumb e consoles sem suporte a cursor ANSI. Pipes nunca recebem sequências de escape; styled/rgb preservam texto seguro. Limite de 64 KiB por escrita. Escrita/controles retornam 0 em sucesso/no-op, -1 inválido, -5 I/O host e -9 limite.
 
 Essa biblioteca oferece controles de saída, não entrada interativa raw-mode, mouse ou desenho de tela. No AOT hospedado, o terminal pertence ao console host do broker (mesmo que o guest PE/ELF use pipes). Não se alega ganho de desempenho universal.
-

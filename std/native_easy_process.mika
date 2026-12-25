@@ -128,4 +128,3 @@ class Child {
     str stderr() { return __child_text(self.handle,1) }
     int close() { return native_service(1096,self.handle,0,0,0) }
 }
-

@@ -46,4 +46,3 @@ func main() {
     out.flush()
     err.writeLine("terminal-stderr")
 }
-
