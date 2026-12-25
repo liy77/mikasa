@@ -19,6 +19,8 @@ pub(crate) enum StreamOp {
     Read,
     ByteGet,
     ByteSet,
+    Base64Pairs,
+    Base64Unpairs,
     Move,
     Write,
     Exit,
@@ -38,13 +40,15 @@ pub(crate) enum StreamOp {
 }
 
 impl StreamOp {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 24] = [
         Self::Argc,
         Self::ArgLoad,
         Self::OpenArg,
         Self::Read,
         Self::ByteGet,
         Self::ByteSet,
+        Self::Base64Pairs,
+        Self::Base64Unpairs,
         Self::Move,
         Self::Write,
         Self::Exit,
@@ -73,6 +77,8 @@ impl StreamOp {
             "native_read" => Self::Read,
             "native_byte_get" => Self::ByteGet,
             "native_byte_set" => Self::ByteSet,
+            "native_base64_pairs" => Self::Base64Pairs,
+            "native_base64_unpairs" => Self::Base64Unpairs,
             "native_move" => Self::Move,
             "native_write" => Self::Write,
             "native_hosted_write_output" => Self::WriteOutput,
@@ -99,6 +105,8 @@ impl StreamOp {
             Self::Read
                 | Self::ByteGet
                 | Self::ByteSet
+                | Self::Base64Pairs
+                | Self::Base64Unpairs
                 | Self::Move
                 | Self::Write
                 | Self::WriteOutput
@@ -135,6 +143,8 @@ impl StreamOp {
             Self::Read => "native_read",
             Self::ByteGet => "native_byte_get",
             Self::ByteSet => "native_byte_set",
+            Self::Base64Pairs => "native_base64_pairs",
+            Self::Base64Unpairs => "native_base64_unpairs",
             Self::Move => "native_move",
             Self::Write => "native_write",
             Self::WriteOutput => "native_hosted_write_output",
@@ -170,7 +180,7 @@ impl StreamOp {
             | Self::UdpSend
             | Self::UdpRecv => 2,
             Self::ArgLoad | Self::Move | Self::Fill => 3,
-            Self::EnvGet => 4,
+            Self::EnvGet | Self::Base64Pairs | Self::Base64Unpairs => 4,
             Self::Service => 5,
         }
     }
@@ -189,6 +199,8 @@ impl StreamOp {
             Self::Read
             | Self::ByteGet
             | Self::ByteSet
+            | Self::Base64Pairs
+            | Self::Base64Unpairs
             | Self::Move
             | Self::Write
             | Self::WriteOutput
@@ -202,6 +214,7 @@ impl StreamOp {
             | Self::ArgLoad
             | Self::Read
             | Self::ByteGet
+            | Self::Base64Unpairs
             | Self::EnvGet
             | Self::ProcessRun
             | Self::TcpConnect
@@ -228,6 +241,7 @@ pub(super) struct Stream {
     op: [Option<Label>; StreamOp::ALL.len()],
     bad_buffer: Label,
     bad_byte: Label,
+    bad_base64: Label,
     bad_status: Label,
     bad_arg: Label,
     long_arg: Label,
@@ -247,6 +261,7 @@ impl Stream {
             op: [None; StreamOp::ALL.len()],
             bad_buffer: c.label(),
             bad_byte: c.label(),
+            bad_base64: c.label(),
             bad_status: c.label(),
             bad_arg: c.label(),
             long_arg: c.label(),
@@ -411,6 +426,8 @@ impl Stream {
                 },
                 StreamOp::ByteGet => self.emit_byte_get(c),
                 StreamOp::ByteSet => self.emit_byte_set(c),
+                StreamOp::Base64Pairs => self.emit_base64_pairs(c),
+                StreamOp::Base64Unpairs => self.emit_base64_unpairs(c),
                 StreamOp::Move => self.emit_move(c),
                 StreamOp::Write | StreamOp::WriteOutput => {
                     self.base(c);
@@ -499,6 +516,14 @@ impl Stream {
             rt.string(c);
             rt.exit(c, 2);
         }
+        if self.uses(StreamOp::Base64Pairs) || self.uses(StreamOp::Base64Unpairs) {
+            c.bind(self.bad_base64);
+            c.emit(&[0x48, 0x83, 0xe4, 0xf0]);
+            c.string("astra: invalid native base64 block length\n");
+            c.emit(&[0xbf, 2, 0, 0, 0]);
+            rt.string(c);
+            rt.exit(c, 2);
+        }
     }
 
     pub(super) fn framed_stdout(&self) -> Option<Label> {
@@ -548,6 +573,133 @@ impl Stream {
         self.base(c);
         c.emit(&[0x41, 0x88, 0x4c, 0x00, BANK]); // mov [r8+rax+BANK],cl
         c.emit(&[0x31, 0xc0]); // Unit
+    }
+
+    // Encode complete triplets using a caller-supplied table of 4096 pairs.
+    // Source, destination, and the 8192-byte table are checked before any
+    // writes. Destination may not overlap either input range.
+    fn emit_base64_pairs(&self, c: &mut Code) {
+        c.emit(&[
+            0x49, 0x8b, 0x00, // rax = source offset
+            0x4d, 0x8b, 0x50, 0xf8, // r10 = destination offset
+            0x49, 0x8b, 0x48, 0xf0, // rcx = input length
+            0x4d, 0x8b, 0x58, 0xe8, // r11 = table offset
+            0x49, 0x89, 0xc9, // r9 = input length
+            0x41, 0x53, // save table offset
+        ]);
+        self.base(c);
+        self.range(c);
+        c.emit(&[
+            0x48, 0x89, 0xf7, // rdi = source address
+            0x4c, 0x89, 0xc8, 0x31, 0xd2, // rax = length; edx = 0
+            0xb9, 0x03, 0, 0, 0, 0x48, 0xf7, 0xf1, // divide by 3
+            0x48, 0x85, 0xd2,
+        ]);
+        c.branch(Cond::NotEqual, self.bad_base64);
+        c.emit(&[
+            0x48, 0xc1, 0xe0, 0x02, 0x48, 0x89, 0xc1, // rcx = output length
+            0x4c, 0x89, 0xd0, // rax = destination offset
+        ]);
+        self.range(c);
+        c.emit(&[
+            0x49, 0x89, 0xf2, // r10 = destination address
+            0x49, 0x89, 0xd3, // r11 = output length
+            0x58, // rax = table offset
+            0xb9, 0x00, 0x20, 0, 0, // rcx = table size
+        ]);
+        self.range(c); // rsi = table address
+        let done = c.label();
+        let source_disjoint = c.label();
+        let table_disjoint = c.label();
+        c.emit(&[0x4d, 0x85, 0xc9]); // test input length
+        c.branch(Cond::Equal, done);
+        c.emit(&[0x4a, 0x8d, 0x04, 0x0f, 0x49, 0x39, 0xc2]); // dst >= src + n
+        c.branch(Cond::AboveEqual, source_disjoint);
+        c.emit(&[0x4b, 0x8d, 0x04, 0x1a, 0x48, 0x39, 0xc7]); // src >= dst + out
+        c.branch(Cond::AboveEqual, source_disjoint);
+        c.jump(self.bad_buffer);
+        c.bind(source_disjoint);
+        c.emit(&[0x48, 0x8d, 0x86, 0x00, 0x20, 0, 0, 0x49, 0x39, 0xc2]);
+        c.branch(Cond::AboveEqual, table_disjoint); // dst >= table + 8192
+        c.emit(&[0x4b, 0x8d, 0x04, 0x1a, 0x48, 0x39, 0xc6]); // table >= dst + out
+        c.branch(Cond::AboveEqual, table_disjoint);
+        c.jump(self.bad_buffer);
+        c.bind(table_disjoint);
+        let next = c.label();
+        c.bind(next);
+        c.emit(&[
+            0x0f, 0xb6, 0x07, 0xc1, 0xe0, 0x10, // first byte << 16
+            0x0f, 0xb6, 0x4f, 0x01, 0xc1, 0xe1, 0x08, 0x09, 0xc8, 0x0f, 0xb6, 0x4f, 0x02, 0x09,
+            0xc8, // assemble 24 bits
+            0x89, 0xc1, 0xc1, 0xe8, 0x0c, 0x81, 0xe1, 0xff, 0x0f, 0, 0, 0x0f, 0xb7, 0x04, 0x46,
+            0x0f, 0xb7, 0x0c, 0x4e, // lookup pairs
+            0x66, 0x41, 0x89, 0x02, 0x66, 0x41, 0x89, 0x4a, 0x02, 0x48, 0x83, 0xc7, 0x03, 0x49,
+            0x83, 0xc2, 0x04, 0x49, 0x83, 0xe9, 0x03,
+        ]);
+        c.branch(Cond::NotEqual, next);
+        c.bind(done);
+        c.emit(&[0x31, 0xc0]); // Unit
+    }
+
+    // Decode ordinary quartets until an invalid pair or padding appears.
+    // Return the number of input bytes consumed; the caller handles that tail.
+    fn emit_base64_unpairs(&self, c: &mut Code) {
+        c.emit(&[
+            0x49, 0x8b, 0x00, 0x4d, 0x8b, 0x50, 0xf8, // source and destination offsets
+            0x49, 0x8b, 0x48, 0xf0, 0x4d, 0x8b, 0x58, 0xe8, // length and table
+            0x49, 0x89, 0xc9, 0x41, 0x53, // save length and table offset
+        ]);
+        self.base(c);
+        self.range(c);
+        c.emit(&[0x48, 0x89, 0xf7]); // rdi = source address
+        c.emit(&[0x49, 0xf7, 0xc1, 0x03, 0, 0, 0]); // test length % 4
+        c.branch(Cond::NotEqual, self.bad_base64);
+        c.emit(&[
+            0x4c, 0x89, 0xc8, 0x48, 0xc1, 0xe8, 0x02, 0x48, 0x8d, 0x0c, 0x40, 0x4c, 0x89,
+            0xd0, // rcx = maximum output length; rax = destination
+        ]);
+        self.range(c);
+        c.emit(&[
+            0x49, 0x89, 0xf2, 0x49, 0x89, 0xd3, // destination address and length
+            0x58, 0xb9, 0, 0, 0x02, 0, // table offset; 131072-byte table
+        ]);
+        self.range(c); // rsi = table address
+        let done = c.label();
+        let source_disjoint = c.label();
+        let table_disjoint = c.label();
+        c.emit(&[0x4d, 0x89, 0xc8, 0x4d, 0x85, 0xc9]); // r8 = original length
+        c.branch(Cond::Equal, done);
+        c.emit(&[0x4a, 0x8d, 0x04, 0x0f, 0x49, 0x39, 0xc2]);
+        c.branch(Cond::AboveEqual, source_disjoint);
+        c.emit(&[0x4b, 0x8d, 0x04, 0x1a, 0x48, 0x39, 0xc7]);
+        c.branch(Cond::AboveEqual, source_disjoint);
+        c.jump(self.bad_buffer);
+        c.bind(source_disjoint);
+        c.emit(&[0x48, 0x8d, 0x86, 0, 0, 0x02, 0, 0x49, 0x39, 0xc2]);
+        c.branch(Cond::AboveEqual, table_disjoint);
+        c.emit(&[0x4b, 0x8d, 0x04, 0x1a, 0x48, 0x39, 0xc6]);
+        c.branch(Cond::AboveEqual, table_disjoint);
+        c.jump(self.bad_buffer);
+        c.bind(table_disjoint);
+        let next = c.label();
+        c.bind(next);
+        c.emit(&[
+            0x0f, 0xb7, 0x07, 0x0f, 0xb7, 0x4f, 0x02, // read two byte pairs
+            0x0f, 0xb7, 0x04, 0x46, 0x0f, 0xb7, 0x0c, 0x4e, // lookup values
+            0x3d, 0xff, 0x0f, 0, 0, // first must be a 12-bit pair
+        ]);
+        c.branch(Cond::Above, done);
+        c.emit(&[0x81, 0xf9, 0xff, 0x0f, 0, 0]);
+        c.branch(Cond::Above, done);
+        c.emit(&[
+            0x89, 0xc2, 0xc1, 0xe8, 0x04, 0x41, 0x88, 0x02, // output byte 1
+            0x83, 0xe2, 0x0f, 0xc1, 0xe2, 0x04, 0x89, 0xc8, 0xc1, 0xe8, 0x08, 0x09, 0xc2, 0x41,
+            0x88, 0x52, 0x01, 0x41, 0x88, 0x4a, 0x02, 0x48, 0x83, 0xc7, 0x04, 0x49, 0x83, 0xc2,
+            0x03, 0x49, 0x83, 0xe9, 0x04,
+        ]);
+        c.branch(Cond::NotEqual, next);
+        c.bind(done);
+        c.emit(&[0x4c, 0x89, 0xc0, 0x4c, 0x29, 0xc8]); // consumed = original - remaining
     }
 
     fn emit_move(&self, c: &mut Code) {

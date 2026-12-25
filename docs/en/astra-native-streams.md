@@ -14,11 +14,25 @@ An entire `(offset, len)` range must fit in the bank. Only a zero-length range c
 | `native_read(offset, len)` | Reads up to `len` bytes from the selected input, or stdin if no file is selected. |
 | `native_byte_get(offset)` | Returns the byte as an integer from 0 to 255. |
 | `native_byte_set(offset, byte)` | Writes an integer from 0 to 255. |
+| `native_base64_pairs(src, dst, len, table)` | Encodes complete triplets using a checked pair table. |
+| `native_base64_unpairs(src, dst, len, table)` | Decodes ordinary quartets until a table entry is invalid; returns input bytes consumed. |
 | `native_move(dest, src, len)` | Copies a range within the bank, including overlapping ranges. |
 | `native_write(offset, len)` | Writes to stdout, retrying partial writes. |
 | `native_exit(status)` | Exits immediately with status 0 to 255. |
 
 All arguments are `int`. These names denote backend operations, not VM libraries; neither the JIT nor the transpiler supports them. In `#[needs(...)]`, reading arguments requires `env`, opening a file requires `fs` and `env`, and exiting requires `process`. Reading, writing and accessing the bank require `io`. None of these operations is allowed in `Pure<T>`. This checks declared effects; it does not restrict which files the process can read on the operating system.
+
+The pair operations are low-level helpers used by `@base64`, not complete
+streaming codecs. The encoder requires `len` divisible by 3 and an 8192-byte
+table of 4096 two-byte entries indexed by 12-bit value. The decoder requires
+`len` divisible by 4 and a 131072-byte table of 65536 little-endian entries
+indexed by `first_byte + 256 * second_byte`; values above 4095 stop it before
+that quartet.
+The caller must populate the tables and handle padding and canonical tail
+validation. Source, destination and table ranges are checked before writes;
+the destination must not overlap either input range. A bad range, overlap or
+block length exits with status 2. Both operations also work in native Windows
+x86-64 code; they are not available in the VM or JIT.
 
 [`grep.mika`](../../examples/native/grep.mika) uses these operations to search text incrementally while preserving original output bytes. It sends complete lines directly from the read buffer and saves a fragment only when a line spans reads. See [how to build and use the example](astra-utilities.md#standalone-grep-written-in-mikasa).
 

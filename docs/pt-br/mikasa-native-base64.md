@@ -34,8 +34,8 @@ import { base64_encode_stream, base64_decode_stream } from @base64
 As funções `base64_encode_stream()` e `base64_decode_stream()` leem a
 entrada nativa atual e escrevem em stdout; só a segunda retorna
 `bool` (validade). O chamador escolhe stdin ou abre o arquivo antes.
-Durante a chamada, o módulo reserva os bytes `0..152920` e
-`160000..160256` do banco nativo. Processa blocos de até 64 KiB e
+Durante a chamada, o módulo reserva os bytes `0..152920`, `160000..160320`,
+`180000..188192` e `200000..331072` do banco nativo. Processa blocos de até 64 KiB e
 preserva a parte incompleta de um grupo entre leituras curtas. Não
 carrega o arquivo inteiro na memória.
 

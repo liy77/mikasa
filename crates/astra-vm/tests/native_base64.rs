@@ -119,6 +119,20 @@ fn strictly_rejects_bad_padding_alphabet_and_noncanonical_tail_bits() {
         assert_eq!(result.status.code(), Some(1), "{invalid:?}");
         assert!(String::from_utf8_lossy(&result.stderr).contains("non-canonical"));
     }
+    // Exercise the pair-table path before each malformed final quartet.
+    for suffix in [
+        &b"AA=A"[..],
+        &b"AB=="[..],
+        &b"===="[..],
+        &b"_AAA"[..],
+        &b"\xffAAA"[..],
+    ] {
+        let mut input = b"QUFB".repeat(8200);
+        input.extend_from_slice(suffix);
+        let result = f.run(&["-d"], input);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+    }
 }
 
 #[test]
@@ -127,7 +141,21 @@ fn oracle_and_large_binary_block_edges() {
     // Independent bit-reservoir oracle rather than the program's sextet
     // arithmetic. Fixtures include all byte values, invalid UTF-8 and NULs.
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for len in [1, 2, 65535, 65536, 65537, 131075, 1024 * 1024 + 2] {
+    for len in [
+        1,
+        2,
+        8191,
+        8192,
+        8193,
+        24575,
+        24576,
+        24577,
+        65535,
+        65536,
+        65537,
+        131075,
+        1024 * 1024 + 2,
+    ] {
         let data: Vec<u8> = (0..len)
             .map(|i| ((i * 131 + i / 433) % 256) as u8)
             .collect();
@@ -180,4 +208,8 @@ fn pipes_keep_partial_groups_across_short_reads() {
     let f = Fixture::build();
     fragmented(&f.binary(), &[], b"foob", b"ar", b"Zm9vYmFy");
     fragmented(&f.binary(), &["-d"], b"Zm9vY", b"mFy", b"foobar");
+    let tail = vec![b'a'; 8192];
+    let mut expected = b"Zm9vWGFh".to_vec();
+    expected.extend_from_slice("YWFh".repeat(2730).as_bytes());
+    fragmented(&f.binary(), &[], b"fooX", &tail, &expected);
 }

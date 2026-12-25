@@ -205,6 +205,54 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
         ("native_byte_set(-1, 0)", "bank range out of bounds"),
         ("native_byte_set(1048576, 0)", "bank range out of bounds"),
         (
+            "native_base64_pairs(0, 9000, 4, 100)",
+            "invalid native base64 block length",
+        ),
+        (
+            "native_base64_pairs(-1, 9000, 3, 100)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_pairs(0, 1048574, 3, 100)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_pairs(0, 9000, 3, 1040385)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_pairs(0, 1, 3, 100)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_pairs(0, 100, 3, 100)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_unpairs(0, 9000, 5, 200000)",
+            "invalid native base64 block length",
+        ),
+        (
+            "native_base64_unpairs(-1, 9000, 4, 200000)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_unpairs(0, 1048574, 4, 200000)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_unpairs(0, 9000, 4, 917505)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_unpairs(0, 1, 4, 200000)",
+            "bank range out of bounds",
+        ),
+        (
+            "native_base64_unpairs(0, 200000, 4, 200000)",
+            "bank range out of bounds",
+        ),
+        (
             "while true { native_byte_set(0, 256); break }",
             "byte value out of range",
         ),
@@ -253,6 +301,60 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
     status(&result, 37);
     assert!(result.stderr.is_empty());
     assert_eq!(result.stdout, b"0\n0\n0\n");
+}
+
+#[test]
+fn base64_pair_kernel_checks_ranges_and_encodes_the_requested_block() {
+    let dir = Scratch::new();
+    let executable = dir.build(
+        "base64-pairs",
+        r#"func main() {
+            native_byte_set(0, 102)
+            native_byte_set(1, 111)
+            native_byte_set(2, 111)
+            native_byte_set(3296, 90)
+            native_byte_set(3297, 109)
+            native_byte_set(7922, 57)
+            native_byte_set(7923, 118)
+            native_base64_pairs(0, 10, 3, 20)
+            native_base64_pairs(1048576, 1048576, 0, 0)
+            native_write(10, 4)
+        }"#,
+    );
+    let result = dir.run(&executable, &[] as &[&str], "");
+    status(&result, 0);
+    assert_eq!(result.stdout, b"Zm9v");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn base64_unpair_kernel_stops_before_invalid_pairs() {
+    let dir = Scratch::new();
+    let executable = dir.build(
+        "base64-unpairs",
+        r#"func main() {
+            native_buffer_fill(200000, 131072, 255)
+            native_byte_set(0, 90)
+            native_byte_set(1, 109)
+            native_byte_set(2, 57)
+            native_byte_set(3, 118)
+            native_byte_set(4, 63)
+            native_byte_set(5, 63)
+            native_byte_set(6, 63)
+            native_byte_set(7, 63)
+            native_byte_set(255988, 102)
+            native_byte_set(255989, 6)
+            native_byte_set(260530, 111)
+            native_byte_set(260531, 15)
+            if native_base64_unpairs(0, 10, 8, 200000) != 4 { native_exit(1) }
+            if native_base64_unpairs(1048576, 1048576, 0, 0) != 0 { native_exit(1) }
+            native_write(10, 4)
+        }"#,
+    );
+    let result = dir.run(&executable, &[] as &[&str], "");
+    status(&result, 0);
+    assert_eq!(result.stdout, b"foo\0");
+    assert!(result.stderr.is_empty());
 }
 
 #[test]

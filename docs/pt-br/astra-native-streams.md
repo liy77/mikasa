@@ -26,6 +26,8 @@ efetivamente lido. Com `len > 0`, o retorno 0 indica fim de entrada.
 | `native_read(offset, len)` | Lê até `len` bytes da entrada escolhida; sem arquivo selecionado, lê de stdin. |
 | `native_byte_get(offset)` | Retorna o byte como inteiro de 0 a 255. |
 | `native_byte_set(offset, byte)` | Escreve um inteiro de 0 a 255. |
+| `native_base64_pairs(origem, destino, len, tabela)` | Codifica trincas completas usando uma tabela de pares verificada. |
+| `native_base64_unpairs(origem, destino, len, tabela)` | Decodifica quartetos comuns até uma entrada inválida; retorna os bytes de entrada consumidos. |
 | `native_move(destino, origem, len)` | Copia um intervalo no banco, inclusive quando há sobreposição. |
 | `native_write(offset, len)` | Escreve em stdout, repetindo escritas parciais. |
 | `native_exit(status)` | Encerra imediatamente com status de 0 a 255. |
@@ -37,6 +39,19 @@ são bibliotecas da VM nem estão disponíveis no JIT ou no transpilador. Em
 banco requerem `io`. `Pure<T>` não permite nenhuma dessas operações.
 Isso verifica a declaração de efeitos, não restringe quais arquivos o
 processo pode ler no sistema operacional.
+
+As operações de pares são auxiliares de baixo nível usadas por `@base64`,
+não codecs de fluxo completos. O codificador exige `len` múltiplo de 3 e
+uma tabela de 8192 bytes com 4096 entradas de dois bytes indexadas pelo valor
+de 12 bits. O decodificador exige `len` múltiplo de 4 e uma tabela de 131072
+bytes com 65536 entradas little-endian indexadas por
+`primeiro_byte + 256 * segundo_byte`; valores acima de 4095 o fazem parar
+antes do quarteto. O chamador preenche as
+tabelas e trata padding e validação canônica da cauda. Origem, destino e
+tabela são verificados antes da escrita; o destino não pode se sobrepor às
+entradas. Intervalo, sobreposição ou comprimento inválido encerra com status 2.
+As duas operações também funcionam em código nativo Windows x86-64; não estão
+disponíveis na VM ou no JIT.
 
 [`grep.mika`](../../examples/native/grep.mika) usa essas operações para procurar
 texto de forma incremental, preservando os bytes originais da saída. O

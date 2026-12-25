@@ -103,6 +103,7 @@ func main() {
     }
     eprintln("read-complete")
 }
+
 "#;
     let bytes = hosted(source);
     let bank = pe_bank(&bytes).expect("private zero-filled bank");
@@ -139,6 +140,42 @@ func main() {
     assert_eq!(got.status.code(), Some(2), "{got:?}");
     assert!(got.stdout.is_empty());
     assert!(String::from_utf8_lossy(&got.stderr).contains("native input read failed"));
+}
+
+#[test]
+fn windows_pe_base64_pair_kernels_and_bounds() {
+    let scratch = Scratch::new();
+    let source = r#"func main() {
+        native_byte_set(0, 102); native_byte_set(1, 111); native_byte_set(2, 111)
+        native_byte_set(3296, 90); native_byte_set(3297, 109)
+        native_byte_set(7922, 57); native_byte_set(7923, 118)
+        native_base64_pairs(0, 10, 3, 20)
+        native_buffer_fill(200000, 131072, 255)
+        native_byte_set(255988, 102); native_byte_set(255989, 6)
+        native_byte_set(260530, 111); native_byte_set(260531, 15)
+        if native_base64_unpairs(10, 14, 4, 200000) != 4 { native_exit(1) }
+        native_write(14, 3)
+    }"#;
+    let bytes = compile_owned(parse_program(source), Target::WindowsX64).unwrap();
+    let image = scratch.image("base64-pairs.exe", &bytes);
+    let got = scratch.pipe(&image, b"");
+    assert!(got.status.success(), "{got:?}");
+    assert_eq!(got.stdout, b"foo");
+    for (index, operation) in [
+        "native_base64_pairs(0, 1, 3, 100)",
+        "native_base64_unpairs(0, 200000, 4, 200000)",
+        "native_base64_unpairs(0, 9000, 4, 917505)",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let source = format!("func main() {{ {operation}; }}");
+        let bytes = compile_owned(parse_program(&source), Target::WindowsX64).unwrap();
+        let image = scratch.image(&format!("base64-invalid-{index}.exe"), &bytes);
+        let got = scratch.pipe(&image, b"");
+        assert_eq!(got.status.code(), Some(2), "{got:?}");
+        assert!(String::from_utf8_lossy(&got.stderr).contains("byte bank range out of bounds"));
+    }
 }
 
 #[test]

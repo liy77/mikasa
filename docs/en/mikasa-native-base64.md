@@ -19,7 +19,7 @@ The module is bundled with Astra. Import its functions from a native program:
 import { base64_encode_stream, base64_decode_stream } from @base64
 ```
 
-`base64_encode_stream()` and `base64_decode_stream()` read the current native input and write to stdout; only the latter returns a `bool` indicating validity. The caller selects stdin or opens a file beforehand. During the call, the module reserves bytes `0..152920` and `160000..160256` of the native bank. It processes blocks of up to 64 KiB, preserving incomplete groups across short reads rather than loading the entire file into memory.
+`base64_encode_stream()` and `base64_decode_stream()` read the current native input and write to stdout; only the latter returns a `bool` indicating validity. The caller selects stdin or opens a file beforehand. During the call, the module reserves bytes `0..152920`, `160000..160320`, `180000..188192` and `200000..331072` of the native bank. It processes blocks of up to 64 KiB, preserving incomplete groups across short reads rather than loading the entire file into memory.
 
 ## Verification and timing
 

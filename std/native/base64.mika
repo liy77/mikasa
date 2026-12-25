@@ -1,6 +1,8 @@
 // RFC 4648 standard alphabet with mandatory padding and zero tail bits.
 // Freestanding Linux native byte bank: input [0,65536), output
-// [65536,152920), lookup [160000,160256). This module owns those regions
+// [65536,152920), lookup [160000,160320), encode pairs [180000,188192),
+// decode pairs [200000,331072).
+// This module owns those regions
 // during a call. Transforms the current native input stream to stdout.
 
 func base64_encode_stream() {
@@ -12,22 +14,36 @@ func base64_encode_stream() {
     native_byte_set(160062, 43)
     native_byte_set(160063, 47)
     mut pending = 0
+    mut pair_ready = false
     loop {
         mut read = native_read(pending, 65536 - pending)
         if read == 0 { break }
         mut count = pending + read
         mut i = 0
         mut out = 65536
-        while i + 3 <= count {
-            mut a = native_byte_get(i)
-            mut b = native_byte_get(i + 1)
-            mut c = native_byte_get(i + 2)
-            native_byte_set(out, native_byte_get(160000 + a / 4))
-            native_byte_set(out + 1, native_byte_get(160000 + (a & 3) * 16 + b / 16))
-            native_byte_set(out + 2, native_byte_get(160000 + (b & 15) * 4 + c / 64))
-            native_byte_set(out + 3, native_byte_get(160000 + (c & 63)))
-            i += 3
-            out += 4
+        if count >= 8192 || pair_ready {
+            if !pair_ready {
+                for index in 0..4096 {
+                    native_byte_set(180000 + index * 2, native_byte_get(160000 + index / 64))
+                    native_byte_set(180001 + index * 2, native_byte_get(160000 + (index & 63)))
+                }
+                pair_ready = true
+            }
+            i = count - count % 3
+            native_base64_pairs(0, 65536, i, 180000)
+            out = 65536 + (i / 3) * 4
+        } else {
+            while i + 3 <= count {
+                mut a = native_byte_get(i)
+                mut b = native_byte_get(i + 1)
+                mut c = native_byte_get(i + 2)
+                native_byte_set(out, native_byte_get(160000 + a / 4))
+                native_byte_set(out + 1, native_byte_get(160000 + (a & 3) * 16 + b / 16))
+                native_byte_set(out + 2, native_byte_get(160000 + (b & 15) * 4 + c / 64))
+                native_byte_set(out + 3, native_byte_get(160000 + (c & 63)))
+                i += 3
+                out += 4
+            }
         }
         if out > 65536 { native_write(65536, out - 65536) }
         pending = count - i
@@ -59,6 +75,7 @@ func base64_decode_stream() -> bool {
     native_byte_set(160061, 64)
     mut pending = 0
     mut sealed = false
+    mut pair_ready = false
     loop {
         mut read = native_read(pending, 65536 - pending)
         if read == 0 { return pending == 0 }
@@ -66,6 +83,32 @@ func base64_decode_stream() -> bool {
         mut count = pending + read
         mut i = 0
         mut out = 65536
+        if count >= 32768 || pair_ready {
+            if !pair_ready {
+                native_buffer_fill(200000, 131072, 255)
+                for index in 0..26 {
+                    native_byte_set(160256 + index, 65 + index)
+                    native_byte_set(160282 + index, 97 + index)
+                }
+                for index in 0..10 { native_byte_set(160308 + index, 48 + index) }
+                native_byte_set(160318, 43)
+                native_byte_set(160319, 47)
+                for first in 0..64 {
+                    mut a = native_byte_get(160256 + first)
+                    for second in 0..64 {
+                        mut b = native_byte_get(160256 + second)
+                        mut at = 200000 + (a + b * 256) * 2
+                        mut value = first * 64 + second
+                        native_byte_set(at, value & 255)
+                        native_byte_set(at + 1, value / 256)
+                    }
+                }
+                pair_ready = true
+            }
+            mut complete = count - count % 4
+            i = native_base64_unpairs(0, 65536, complete, 200000)
+            out = 65536 + (i / 4) * 3
+        }
         // Decode two ordinary quartets together. Padding and malformed bytes
         // always go through the canonical scalar checks below.
         while i + 8 <= count {
