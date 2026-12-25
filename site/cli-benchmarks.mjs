@@ -10,7 +10,7 @@ const hash = /^[a-f0-9]{64}$/;
 const sizeNumber=(n,pt)=>Number(n).toLocaleString(pt?'pt-BR':'en-US');
 const validSize=n=>Number.isSafeInteger(n)&&n>0;
 const binarySize=(n,pt)=>(pt?'Binário: ':'Binary: ')+(validSize(n)?sizeNumber(n,pt)+' bytes':(pt?'não registrado':'not recorded'));
-const reproductionLink=pt=>'<section class="cli-bench-content" data-benchmark-reproduce><h2>Don’t trust? Test yourself</h2><p>'+(pt?'Rode os mesmos testes, examine os resultados brutos e confira os tamanhos dos executáveis na sua máquina.':'Run the same tests, inspect the raw results and check executable sizes on your own machine.')+'</p><a class="text-link" href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks">'+(pt?'Todos os scripts e instruções de benchmark':'All benchmark scripts and instructions')+' →</a></section>';
+const reproductionLink=pt=>'<section class="cli-bench-content" data-benchmark-reproduce><h2>'+ (pt?'Não confia? Teste você mesmo':'Don’t trust? Test yourself')+'</h2><p>'+(pt?'Rode os mesmos testes, examine os resultados brutos e confira os tamanhos dos executáveis na sua máquina.':'Run the same tests, inspect the raw results and check executable sizes on your own machine.')+'</p><a class="text-link" href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks">'+(pt?'Todos os scripts e instruções de benchmark':'All benchmark scripts and instructions')+' →</a></section>';
 const compilerSize=(c,tool,pt)=>{
  const samples=c.executable_size_bytes?.[tool]?.samples;
  if(!Array.isArray(samples)||!samples.length||!samples.every(validSize))return binarySize(null,pt);

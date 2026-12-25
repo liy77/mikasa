@@ -210,5 +210,8 @@ test('binary sizes follow measured identity, not version labels, and missing val
  assert.match(fs,/Binary: 12,483 bytes/);
  const library=renderLibraryBenchmarkSection({key:'lib-fs'},receipt,null,libs);
  assert.match(library,/Don’t trust\? Test yourself/);
+ const portuguese=renderLibraryBenchmarkSection({key:'lib-fs'},receipt,null,libs,true);
+ assert.match(portuguese,/Não confia\? Teste você mesmo/);
+ assert.doesNotMatch(portuguese,/Don’t trust\? Test yourself/);
  assert.match(library,/github\.com\/liy77\/mikasa\/tree\/main\/scripts\/benchmarks/);
 });
