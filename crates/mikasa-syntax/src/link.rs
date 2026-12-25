@@ -363,13 +363,17 @@ impl<'a, 's> Cursor<'a, 's> {
     }
     fn lane(&mut self) -> Result<String> {
         let t = self.take()?;
-        if matches!(t.text, "i32" | "i64" | "f32" | "f64") {
-            Ok(t.text.to_owned())
-        } else {
-            Err(error(
+        // These four C names have fixed ABI widths on the supported registry
+        // hosts. In particular, c_long and c_char intentionally aren't guessed.
+        match t.text {
+            "i32" | "c_int" => Ok("i32".to_owned()),
+            "i64" | "c_longlong" => Ok("i64".to_owned()),
+            "f32" | "c_float" => Ok("f32".to_owned()),
+            "f64" | "c_double" => Ok("f64".to_owned()),
+            _ => Err(error(
                 t.range.clone(),
-                "foreign declarations require explicit homogeneous i32, i64, f32 or f64 C types",
-            ))
+                "foreign declarations require explicit homogeneous i32, i64, f32 or f64 C types (c_int, c_longlong, c_float, c_double); pointers, void and other ABI types require the Rust-backed route",
+            )),
         }
     }
 }
@@ -682,6 +686,25 @@ func main(){println(add(20,22))}"#;
         let at = lowered.source.find("bindLinkedI32").unwrap() as u32;
         let mapped = lowered.original_span(Span::new(at, at + 3));
         assert!(src[mapped.start as usize..mapped.end as usize].contains("func i32 add"));
+    }
+
+    #[test]
+    fn c_aliases_lower_only_exact_supported_lanes() {
+        let src = r#"#[link(path="/tmp/example.so")]
+extern "C" {
+    func c_int add(x:c_int,y:i32);
+    func c_longlong large(x:c_longlong);
+    func c_float single(x:f32);
+    func c_double square(x:c_double);
+}"#;
+        let lowered = lower_source(src).unwrap().source;
+        for name in ["I32", "I64", "F32", "F64"] {
+            assert!(lowered.contains(&format!("bindLinked{name}")));
+        }
+        for ty in ["c_void", "c_char", "c_long", "c_uint", "*mut c_void"] {
+            let src = format!(r#"#[link(path="/tmp/example.so")] extern "C" {{ func {ty} f(); }}"#);
+            assert!(lower_source(&src).is_err());
+        }
     }
 
     #[test]

@@ -83,7 +83,7 @@ Value-preserving stderr diagnostic: dbg(value) or dbg!(value). Rust and ordinary
 
 ## atomic
 
-Real Rust-backed atomic types: `AtomicInt`, `AtomicUInt`, `AtomicBool`, integer width variants, `Ordering`, `fence`, and `compiler_fence`. Use the Rust memory-ordering contract. Direct x86-64 AOT supports a separate checked 64-cell SeqCst bank: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Native OS threads can share the AOT bank; generic Rust atomic types and JIT/VM bank imports are still rejected.
+Real Rust-backed atomic types: `AtomicInt`, `AtomicUInt`, `AtomicBool`, `AtomicPtr<T>`, integer width variants, `Ordering`, `fence`, and `compiler_fence`. Use the Rust memory-ordering contract. Direct x86-64 AOT supports a separate checked 64-cell SeqCst bank: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Native OS threads can share the AOT bank; generic Rust atomic types and JIT/VM bank imports are still rejected.
 
 [Atomic declarations (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
 

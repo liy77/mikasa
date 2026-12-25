@@ -80,7 +80,7 @@
     </aside>
     <article class="prose"><p class="eyebrow">Documentação</p><h1>MocidaUI</h1>
       <p><a href="/mikasa/#interfaces">Teste o contador ao vivo</a> · <a href="https://liy77.github.io/mocida/pt/index.html#mikasa">Leia o guia do Mocida</a></p>
-      <nav class="docs-toc" aria-label="Nesta página"><a href="#counter">Defina uma interface reativa</a> <a href="#host">Visualize ou compile com um host Mocida</a> <a href="#editor">Edite no VS Code</a></nav><h2 id="counter">Defina uma interface reativa</h2><p>Use .mui para uma interface independente. App() configura a janela; view declara os componentes. Um signal guarda o estado: quando um evento o altera, o texto associado pode ser atualizado.</p><pre><code data-lang="mikasa">view Counter(start: int = 0) {
+      <nav class="docs-toc" aria-label="Nesta página"><a href="#counter">Defina uma interface reativa</a> <a href="#host">Visualize ou compile com um host Mocida</a> <a href="#editor">Edite no VS Code</a></nav><p>Para construir interfaces diretamente em Mikasa, sem escrever uma view declarativa, consulte a <a href="/mikasa/docs/pt-br/native-uikit/">referência completa de @uikit</a>: Window, controles, layouts, eventos e integração nativa Precise com SignalBridge e desktop_glass.</p><h2 id="counter">Defina uma interface reativa</h2><p>Use .mui para uma interface independente. App() configura a janela; view declara os componentes. Um signal guarda o estado: quando um evento o altera, o texto associado pode ser atualizado.</p><pre><code data-lang="mikasa">view Counter(start: int = 0) {
     mut count = signal(start)
     Stack(orientation: vertical, gap: 8, padding: 16) {
         Text("Count: ${count}")

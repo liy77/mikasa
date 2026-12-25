@@ -1,8 +1,39 @@
-# FFI escalar C confiável (@c)
+# Tipos ABI C e FFI escalar confiável (@c)
 
 [English](../en/native-c-ffi.md)
 
 A biblioteca @c carrega uma biblioteca C compartilhada local pelo próprio sistema operacional, vincula assinaturas escalares C declaradas explicitamente e chama a função nativa real. Use exclusivamente **código nativo confiável** cuja ABI você conhece. Não é uma sandbox. O comando [mikasa c-lib](mikasa-c-interop.md) exporta funções Mikasa para um programa C; aqui é o caminho inverso.
+
+## Tipos da ABI C no Mikasa com backend Rust e Precise
+
+Importe tipos C do alvo real sem supor que `char` tem sinal ou que `long`
+sempre tem 64 bits:
+
+```mikasa
+import { c_void, c_char, c_int, c_long, c_uint, CStr, CString } from @c
+```
+
+O módulo Rust gerado exporta `c_void`, `c_char`, `c_schar`, `c_uchar`, `c_short`,
+`c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`,
+`c_ulonglong`, `c_float`, `c_double`, `CStr` e `CString`. São os tipos
+reais de `std::ffi` do Rust, não handles inteiros. Em projetos com
+`syntax = "precise"`, por exemplo:
+
+```mikasa
+import { c_void } from @c
+extern "C" func *mut c_void identity(p: *mut c_void) { return p }
+```
+
+Um ponteiro `c_void` é um endereço opaco, não um inteiro Mikasa.
+Desreferenciá-lo ou chamar funções estrangeiras inseguras exige respeitar
+as invariantes de segurança do Rust. Precise usa Rust/Cargo; o backend Rust
+gerado também fornece essas importações de tipos. Endereços brutos, callbacks,
+tipos sem sinal ou misturados e retornos void **não** são expostos pelo broker
+escalar Astra. Nas declarações `#[link]` hospedadas de VM/AOT, use diretamente
+os aliases exatos `c_int` (i32), `c_longlong` (i64), `c_float` (f32) e
+`c_double` (f64), sem importá-los, para assinaturas homogêneas.
+As outras grafias de ABI são rejeitadas, não aproximadas. As funções Mikasa
+geradas conservam os tipos de valores int/f32/f64 existentes. No [Precise](precise-stdlib.md), o compilador Rust resolve os nomes públicos de todo o módulo std::ffi; o broker escalar continua separado.
 
 ## Chame uma função C
 

@@ -67,6 +67,8 @@ pub fn documentation(name: &str) -> String {
     let canonical = builtin_imports::bundled_module(name).unwrap_or(name);
     let backend = if canonical == "native_gpu" {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
+    } else if canonical == "native_path" {
+        "Lexical UTF-8 path helpers using the host OS path syntax. Astra VM, owned VM, JIT, service-backed AOT and generated Rust text methods. No filesystem I/O or containment guarantee."
     } else if canonical == "native_cpu" {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
     } else if canonical == "native_pdf" {
@@ -163,6 +165,36 @@ fn build(module: &str) -> Library {
             "Direct native Linux x86-64 utility"
         };
         add_contract(&mut lib, contract, contract.exports, description);
+        if module == "native_c" {
+            for name in [
+                "c_void",
+                "c_char",
+                "c_schar",
+                "c_uchar",
+                "c_short",
+                "c_ushort",
+                "c_int",
+                "c_uint",
+                "c_long",
+                "c_ulong",
+                "c_longlong",
+                "c_ulonglong",
+                "c_float",
+                "c_double",
+                "CStr",
+                "CString",
+            ] {
+                lib.symbols.insert(
+                    name.into(),
+                    named(
+                        name,
+                        "Target C ABI type or C string (Rust backend only; not a hosted FFI lane)",
+                        true,
+                    ),
+                );
+            }
+        }
+
         if let Some((_, easy)) = EASY_SERVICES.iter().find(|(name, _)| *name == module) {
             // WebSocket explicitly re-exports the local event classes; their
             // definitions are supplied as a separate module by the loader.
@@ -773,6 +805,11 @@ mod tests {
                 assert!(methods.contains_key(method), "{class}.{method}");
             }
         }
+        for name in [
+            "c_void", "c_char", "c_int", "c_long", "c_double", "CStr", "CString",
+        ] {
+            assert!(lib.symbols[name].rust);
+        }
         assert!(lib.missing_export("CLibray").unwrap().contains("CLibrary"));
         assert!(documentation("@c").contains("Not a sandbox"));
     }
@@ -905,8 +942,9 @@ mod tests {
             assert!(lib.closed_exports);
             assert_eq!(
                 lib.symbols
-                    .keys()
-                    .map(String::as_str)
+                    .iter()
+                    .filter(|(_, symbol)| !symbol.rust)
+                    .map(|(name, _)| name.as_str())
                     .collect::<BTreeSet<_>>(),
                 expected,
                 "{}",

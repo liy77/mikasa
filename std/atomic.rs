@@ -4,7 +4,7 @@
 //! semantics, not ordinary integers wrapped in a library facade.
 pub use std::sync::atomic::{
     compiler_fence, fence, AtomicBool, AtomicI16, AtomicI32, AtomicI64, AtomicI8, AtomicIsize,
-    AtomicU16, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+    AtomicPtr, AtomicU16, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
 };
 
 /// Atomic counter using Mikasa's default signed integer type.
@@ -51,4 +51,22 @@ pub fn atomic_compare_exchange(index: i64, expected: i64, value: i64) -> bool {
 
 pub fn atomic_fence() {
     fence(Ordering::SeqCst);
+}
+
+// The bank's named ordered operations accept no raw pointer or runtime
+// ordering code; invalid load/store order combinations cannot be expressed.
+pub fn atomic_load_relaxed(index: i64) -> i64 {
+    cell(index).load(Ordering::Relaxed)
+}
+
+pub fn atomic_load_acquire(index: i64) -> i64 {
+    cell(index).load(Ordering::Acquire)
+}
+
+pub fn atomic_store_relaxed(index: i64, value: i64) {
+    cell(index).store(value, Ordering::Relaxed);
+}
+
+pub fn atomic_store_release(index: i64, value: i64) {
+    cell(index).store(value, Ordering::Release);
 }

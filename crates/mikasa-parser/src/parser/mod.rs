@@ -5820,6 +5820,7 @@ impl Parser {
                 | "native_image"
                 | "native_pdf"
                 | "native_uikit"
+                | "native_path"
                 | "native_process"
                 | "native_terminal"
                 | "native_container"
@@ -5869,6 +5870,15 @@ impl Parser {
             )),
             "native_pdf" => Some(("", include_str!("../../../../std/native_pdf.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
+            "native_path" => Some((
+                "",
+                concat!(
+                    "mod shared_path {\n",
+                    include_str!("../../../../std/path_lexical.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_path.rs")
+                ),
+            )),
             "native_process" => Some((
                 "",
                 concat!(

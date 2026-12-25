@@ -42,12 +42,16 @@ pub(crate) enum NativeAtomicOp {
     FetchSub,
     CompareExchange,
     Fence,
+    LoadRelaxed,
+    LoadAcquire,
+    StoreRelaxed,
+    StoreRelease,
 }
 
 impl NativeAtomicOp {
     pub(crate) const CELLS: i64 = 64;
     pub(crate) const BANK_SIZE: u32 = Self::CELLS as u32 * 8;
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Load,
         Self::Store,
         Self::Swap,
@@ -55,6 +59,10 @@ impl NativeAtomicOp {
         Self::FetchSub,
         Self::CompareExchange,
         Self::Fence,
+        Self::LoadRelaxed,
+        Self::LoadAcquire,
+        Self::StoreRelaxed,
+        Self::StoreRelease,
     ];
 
     pub(crate) fn export(self) -> &'static str {
@@ -66,6 +74,10 @@ impl NativeAtomicOp {
             Self::FetchSub => "atomic_fetch_sub",
             Self::CompareExchange => "atomic_compare_exchange",
             Self::Fence => "atomic_fence",
+            Self::LoadRelaxed => "atomic_load_relaxed",
+            Self::LoadAcquire => "atomic_load_acquire",
+            Self::StoreRelaxed => "atomic_store_relaxed",
+            Self::StoreRelease => "atomic_store_release",
         }
     }
 
@@ -78,6 +90,10 @@ impl NativeAtomicOp {
             Self::FetchSub => "<native atomic fetch sub>",
             Self::CompareExchange => "<native atomic compare exchange>",
             Self::Fence => "<native atomic fence>",
+            Self::LoadRelaxed => "<native atomic load relaxed>",
+            Self::LoadAcquire => "<native atomic load acquire>",
+            Self::StoreRelaxed => "<native atomic store relaxed>",
+            Self::StoreRelease => "<native atomic store release>",
         }
     }
 
@@ -92,7 +108,7 @@ impl NativeAtomicOp {
 
     pub(crate) fn params(self) -> &'static [&'static str] {
         match self {
-            Self::Load => &["index"],
+            Self::Load | Self::LoadRelaxed | Self::LoadAcquire => &["index"],
             Self::Fence => &[],
             Self::CompareExchange => &["index", "expected", "value"],
             _ => &["index", "value"],
@@ -107,8 +123,8 @@ impl NativeAtomicOp {
     ) {
         use crate::native_ir::Scalar::{Bool, Int, Unit};
         match self {
-            Self::Load => (&[Int], Int),
-            Self::Store => (&[Int, Int], Unit),
+            Self::Load | Self::LoadRelaxed | Self::LoadAcquire => (&[Int], Int),
+            Self::Store | Self::StoreRelaxed | Self::StoreRelease => (&[Int, Int], Unit),
             Self::Fence => (&[], Unit),
             Self::CompareExchange => (&[Int, Int, Int], Bool),
             _ => (&[Int, Int], Int),

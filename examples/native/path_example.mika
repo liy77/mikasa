@@ -1,0 +1,25 @@
+import { Path, path_basename } from @path
+import { Buffer } from @buffer
+func main() {
+    sep = Path::separator()
+    p = Path::join("assets", "café.png")
+    println((sep == "/" && p == "assets/café.png") || (sep == "\\" && p == "assets\\café.png"))
+    norm = Path::normalize("assets/./textures/../café.png")
+    println((sep == "/" && norm == "assets/textures/../café.png") || (sep == "\\" && norm == "assets\\textures\\..\\café.png"))
+    println(Path::parent(p) == "assets")
+    println(path_basename(p) == "café.png")
+    println(Path::fileName(p) == "café.png")
+    println(Path::stem(p) == "café")
+    println(Path::extension(p) == "png")
+    println(Path::extension(".gitignore") == "")
+    println(Path::isRelative(p))
+    println(!Path::isAbsolute(p))
+    out = Buffer::alloc(2)
+    println(Path::basenameInto(p,out) == -6)
+    out.free()
+    larger = Buffer::alloc(32)
+    n = Path::basenameInto(p,larger)
+    larger.truncate(n)
+    println(larger.toString() == "café.png")
+    larger.free()
+}

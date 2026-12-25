@@ -65,14 +65,12 @@ pub fn to_rust(src: &str) -> Result<String, Error> {
 }
 
 /// The Rust path behind a Mikasa library name (`@atomic` -> `std::sync::atomic`).
-// Used once the `import` handler lands.
-#[allow(dead_code)]
 fn library(name: &str) -> Option<&'static str> {
     Some(match name {
         "atomic" => "std::sync::atomic",
         "sync" => "std::sync",
         "mpsc" => "std::sync::mpsc",
-        "ffi" => "std::ffi",
+        "ffi" | "c" => "std::ffi",
         "path" => "std::path",
         "time" => "std::time",
         "collections" => "std::collections",
@@ -105,6 +103,18 @@ fn library(name: &str) -> Option<&'static str> {
         "marker" => "std::marker",
         "panic" => "std::panic",
         "array" => "std::array",
+        "alloc" => "std::alloc",
+        "arch" => "std::arch",
+        "ascii" => "std::ascii",
+        "backtrace" => "std::backtrace",
+        "default" => "std::default",
+        "future" => "std::future",
+        "hint" => "std::hint",
+        "option" => "std::option",
+        "pin" => "std::pin",
+        "primitive" => "std::primitive",
+        "result" => "std::result",
+        "task" => "std::task",
         _ => return None,
     })
 }
@@ -405,6 +415,19 @@ impl<'a> Translator<'a> {
     }
 
     fn boundary(&self, stmt: &[Node], next: &Node) -> bool {
+        // A named import may put the braces, `from`, or library on another line.
+        if self.head_keyword(stmt).as_deref() == Some("import")
+            && matches!(self.text(next), "{" | "from" | "@")
+        {
+            return false;
+        }
+        if self.head_keyword(stmt).as_deref() == Some("import")
+            && stmt
+                .last()
+                .is_some_and(|n| self.is_tok(n, "@") || self.is_tok(n, "from"))
+        {
+            return false;
+        }
         let first = self.tok(next.first());
         if !first.line_start {
             return false;
@@ -541,6 +564,98 @@ impl<'a> Translator<'a> {
         None
     }
 
+    // Named std imports resolve through rustc, with no reimplemented API. In
+    // particular @uikit in Precise is the linked Mocida Rust host API, not
+    // the Astra renderer process protocol; Cargo must provide mui-runtime.
+    fn named_library_import(&mut self, stmt: &[Node]) {
+        let Some(k) = stmt.iter().position(|n| self.is_tok(n, "import")) else {
+            return;
+        };
+        let line = self.tok(stmt[k].first()).line;
+        let fail = |this: &mut Self, message: &str| {
+            this.errors.push(Error {
+                line,
+                message: message.into(),
+            });
+        };
+        let rest = &stmt[k + 1..];
+        let rest = if rest.last().is_some_and(|n| self.is_tok(n, ";")) {
+            &rest[..rest.len() - 1]
+        } else {
+            rest
+        };
+        let [Node::Group { children, open, .. }, from, at, lib] = rest else {
+            fail(self, "expected named import: import { Name } from @library");
+            return;
+        };
+        if self.tok(*open).text != "{" || !self.is_tok(from, "from") || !self.is_tok(at, "@") {
+            fail(self, "expected named import: import { Name } from @library");
+            return;
+        }
+        let (rust_path, exports): (&str, Option<&[&str]>) = match self.text(lib) {
+            "uikit" => (
+                "mui_runtime::native",
+                Some(&["desktop_glass", "SignalBridge"]),
+            ),
+            name => match library(name) {
+                Some(path) => (path, None),
+                None => {
+                    fail(
+                        self,
+                        "unsupported Precise builtin import; use an explicit Rust use path",
+                    );
+                    return;
+                }
+            },
+        };
+        let mut names = children.as_slice();
+        let mut count = 0;
+        while !names.is_empty() {
+            let name = self.text(&names[0]);
+            if !matches!(names[0], Node::Tok(i) if self.tok(i).kind == Kind::Ident)
+                || exports.is_some_and(|allowed| !allowed.contains(&name))
+            {
+                fail(
+                    self,
+                    &format!("unsupported Precise export {name} from @{}", self.text(lib)),
+                );
+                return;
+            }
+            count += 1;
+            names = &names[1..];
+            if names.first().is_some_and(|n| self.is_tok(n, "as")) {
+                if !matches!(names.get(1), Some(Node::Tok(i)) if self.tok(*i).kind == Kind::Ident) {
+                    fail(self, "expected named import alias");
+                    return;
+                }
+                names = &names[2..];
+            }
+            if !names.is_empty() {
+                if !self.is_tok(&names[0], ",") {
+                    fail(self, "expected comma in named import");
+                    return;
+                }
+                names = &names[1..];
+            }
+        }
+        if count == 0 {
+            fail(self, "empty named import");
+            return;
+        }
+        let import = self.tok(stmt[k].first());
+        self.edits.push((
+            import.start,
+            import.end - import.start,
+            format!("use ::{rust_path}::"),
+        ));
+        // Individual token edits preserve comments even in multiline imports.
+        for n in [from, at, lib] {
+            let t = self.tok(n.first());
+            self.edits.push((t.start, t.end - t.start, String::new()));
+        }
+        self.ensure_semi(stmt);
+    }
+
     fn item(&mut self, stmt: &[Node], top: bool) {
         let head = self.item_head(stmt);
         match head.as_deref() {
@@ -566,6 +681,7 @@ impl<'a> Translator<'a> {
                     self.ensure_semi(stmt);
                 }
             }
+            Some("import") => self.named_library_import(stmt),
             Some("use") | Some("type") | Some("extern_crate") => self.ensure_semi(stmt),
             Some("const") | Some("static") => {
                 if let Some(eq) = stmt.iter().position(|n| self.is_tok(n, "=")) {

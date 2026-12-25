@@ -1,0 +1,85 @@
+// Managed path helpers. Text conveniences return "" for no component/error;
+// use the Into methods for an explicit status (>=0 bytes; negative error).
+func int __mika_path_into(op: int, text: &str, output: Buffer) {
+    if text.byte_len() > 32768 { return -9 }
+    input = Buffer::from(text)
+    n = __mika_buffer_size(input)
+    cap = __mika_buffer_size(output)
+    result = native_service(op,__mika_buffer_base(input,n),n,__mika_buffer_base(output,cap),cap)
+    input.free()
+    return result
+}
+func str __mika_path_text(op: int, text: &str) {
+    out = Buffer::alloc(32768)
+    mut n = __mika_path_into(op,text,out)
+    if n < 0 { n = 0 }
+    out.truncate(n)
+    result = out.toString()
+    out.free()
+    return result
+}
+func int __mika_path_join_into(base: &str, child: &str, output: Buffer) {
+    if base.byte_len() > 32768 || child.byte_len() > 32768 { return -9 }
+    left = Buffer::from(base)
+    right = Buffer::from(child)
+    ln = __mika_buffer_size(left)
+    rn = __mika_buffer_size(right)
+    desc = __mika_buffer_words([__mika_buffer_base(left,ln),ln,__mika_buffer_base(right,rn),rn])
+    cap = __mika_buffer_size(output)
+    result = native_service(741,__mika_buffer_base(desc,32),32,__mika_buffer_base(output,cap),cap)
+    desc.free()
+    left.free()
+    right.free()
+    return result
+}
+func str path_join(base: &str, child: &str) {
+    out = Buffer::alloc(32768)
+    mut n = __mika_path_join_into(base,child,out)
+    if n < 0 { n = 0 }
+    out.truncate(n)
+    result = out.toString()
+    out.free()
+    return result
+}
+func str path_normalize(text: &str) { return __mika_path_text(736,text) }
+func str path_parent(text: &str) { return __mika_path_text(737,text) }
+func str path_basename(text: &str) { return __mika_path_text(738,text) }
+func str path_stem(text: &str) { return __mika_path_text(739,text) }
+func str path_extension(text: &str) { return __mika_path_text(740,text) }
+func bool __mika_path_predicate(op: int, text: &str) {
+    if text.byte_len() > 32768 { return false }
+    input = Buffer::from(text)
+    n = __mika_buffer_size(input)
+    result = native_service(op,__mika_buffer_base(input,n),n,0,0)
+    input.free()
+    return result == 1
+}
+func bool path_is_absolute(text: &str) { return __mika_path_predicate(742,text) }
+func bool path_is_relative(text: &str) { return __mika_path_predicate(743,text) }
+func str path_separator() {
+    out = Buffer::alloc(1)
+    n = native_service(744,0,0,__mika_buffer_base(out,1),1)
+    out.truncate(n)
+    result = out.toString()
+    out.free()
+    return result
+}
+class Path {
+    reserved: int
+    static str join(base: &str, child: &str) { return path_join(base,child) }
+    static str normalize(text: &str) { return path_normalize(text) }
+    static str parent(text: &str) { return path_parent(text) }
+    static str basename(text: &str) { return path_basename(text) }
+    static str fileName(text: &str) { return path_basename(text) }
+    static str stem(text: &str) { return path_stem(text) }
+    static str extension(text: &str) { return path_extension(text) }
+    static bool isAbsolute(text: &str) { return path_is_absolute(text) }
+    static bool isRelative(text: &str) { return path_is_relative(text) }
+    static str separator() { return path_separator() }
+    static int normalizeInto(text: &str, output: Buffer) { return __mika_path_into(736,text,output) }
+    static int parentInto(text: &str, output: Buffer) { return __mika_path_into(737,text,output) }
+    static int basenameInto(text: &str, output: Buffer) { return __mika_path_into(738,text,output) }
+    static int stemInto(text: &str, output: Buffer) { return __mika_path_into(739,text,output) }
+    static int extensionInto(text: &str, output: Buffer) { return __mika_path_into(740,text,output) }
+    static int joinInto(base: &str, child: &str, output: Buffer) { return __mika_path_join_into(base,child,output) }
+}

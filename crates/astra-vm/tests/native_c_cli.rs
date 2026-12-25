@@ -35,6 +35,17 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path)
         .replace("\r\n", "\n")
         .replace('\n', "\r\n");
+    let linked_aliases = linked
+        .replace("func i32", "func c_int")
+        .replace(": i32", ": c_int")
+        .replace("func i64", "func c_longlong")
+        .replace(": i64", ": c_longlong")
+        .replace("func f32 add_f32", "func c_float add_f32")
+        .replace("a: f32, b: f32", "a: c_float, b: c_float")
+        .replace(
+            "a: f64, b: f64) -> f64",
+            "a: c_double, b: c_double) -> c_double",
+        );
     let combined = include_str!("../../../examples/native/c_link_repr.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     #[allow(unused_mut)]
@@ -60,6 +71,18 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
             "true\n".repeat(16)
         );
         fs::write(&main, &linked).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&f.0)
+            .args(&mode)
+            .arg(&main)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(7)
+        );
+        fs::write(&main, &linked_aliases).unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_astra"))
             .current_dir(&f.0)
             .args(&mode)

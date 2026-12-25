@@ -91,7 +91,7 @@
       <p><a href="/mikasa/#interfaces">Try the live counter</a> · <a href="https://liy77.github.io/mocida/en/index.html#mikasa">Read the Mocida guide</a></p>
       <p class="lead">Build declarative views with Mikasa expressions. MocidaUI is the UI format; it needs a compatible host for rendering.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#counter">Counter example</a> <a href="#host">Preview and build</a> <a href="#editor">MUI editor support</a></nav>
-      <h2 id="counter">Define a reactive view</h2>
+      <p>To build interfaces directly in Mikasa without authoring a declarative view, see the <a href="/mikasa/docs/native-uikit/">complete @uikit reference</a>: Window, controls, layouts, events, and Precise native host integration with SignalBridge and desktop_glass.</p><h2 id="counter">Define a reactive view</h2>
       <p>Use <code>.mui</code> for a standalone UI document. A <code>.mika</code> file containing a <code>view</code> or <code>App()</code> can also be recognized as MocidaUI by the CLI. If supplied, <code>App()</code> configures the window; a <code>view</code> declares the widget tree.</p>
       <pre><code data-lang="mikasa">view Counter(start: int = 0) {
     mut count = signal(start)

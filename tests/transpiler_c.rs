@@ -36,10 +36,30 @@ fn portable_scalar_c_fixture_runs_through_generated_rust() {
         "name = 'mikasa_c_rust'\nversion = '0.1.0'\nedition = 2021\n",
     )
     .unwrap();
+    let aliases = include_str!("../examples/native/c_link.mika")
+        .replace("func i32", "func c_int")
+        .replace(": i32", ": c_int")
+        .replace("func i64", "func c_longlong")
+        .replace(": i64", ": c_longlong")
+        .replace("func f32 add_f32", "func c_float add_f32")
+        .replace("a: f32, b: f32", "a: c_float, b: c_float")
+        .replace(
+            "a: f64, b: f64) -> f64",
+            "a: c_double, b: c_double) -> c_double",
+        );
+    let abi_types = r#"import { c_void, c_long, c_char, CString } from @c
+func main() {
+    p = std::ptr::null_mut::<c_void>()
+    println(p.is_null())
+    println(std::mem::size_of::<c_char>() == 1)
+    println(std::mem::size_of::<c_long>() == std::mem::size_of::<std::ffi::c_long>())
+}"#;
     for (source, expected) in [
         (include_str!("../examples/native/c_ffi.mika"), 16),
         (include_str!("../examples/native/c_link.mika"), 7),
         (include_str!("../examples/native/c_link_repr.mika"), 2),
+        (&aliases, 7),
+        (abi_types, 3),
     ] {
         let source = source.replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
         // Exercise Windows-style C declarations even on an LF checkout.

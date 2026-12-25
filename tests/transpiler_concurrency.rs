@@ -132,3 +132,45 @@ fn all_checked_astra_entry_points_reject_even_unused_unsupported_concurrency() {
         }
     }
 }
+
+#[test]
+fn explicit_ordering_uses_real_rust_atomic_modes() {
+    let f = Fixture::new();
+    fs::write(
+        f.0.join("main.mika"),
+        r#"import { AtomicInt, AtomicBool, Ordering, fence, compiler_fence } from @atomic
+func main() {
+    v = AtomicInt::new(0)
+    v.store(1, Ordering::Relaxed)
+    println(v.fetch_add(2, Ordering::AcqRel))
+    v.store(8, Ordering::Release)
+    println(v.load(Ordering::Acquire))
+    println(v.compare_exchange(8, 9, Ordering::AcqRel, Ordering::Acquire).is_ok())
+    println(v.load(Ordering::SeqCst))
+    flag = AtomicBool::new(false)
+    flag.store(true, Ordering::Release)
+    println(flag.load(Ordering::Acquire))
+    fence(Ordering::SeqCst)
+    compiler_fence(Ordering::Acquire)
+}
+"#,
+    )
+    .unwrap();
+    ok(f.mikasa(&["build", "--backend", "rust", "main.mika"]));
+    let target = f.0.join("cargo-target");
+    let rust = f.0.join("dist/rust");
+    ok(Command::new("cargo")
+        .current_dir(rust)
+        .args(["build", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", &target)
+        .output()
+        .unwrap());
+    let exe = target
+        .join("debug")
+        .join(format!("mikasa_concurrency_cli{}", env::consts::EXE_SUFFIX));
+    assert_eq!(
+        ok(Command::new(exe).output().unwrap()),
+        "1\n8\ntrue\n9\ntrue\n"
+    );
+}

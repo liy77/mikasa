@@ -261,3 +261,17 @@ fn pqc_generates_a_separate_provider_crate_with_minimal_features() {
     );
     assert!(output.main_deps.is_empty(), "{:?}", output.main_deps);
 }
+
+#[test]
+fn c_abi_named_exports_preserve_rust_types() {
+    let out = transpile(
+        "import { c_void, c_long, c_char, CString } from @c\nfunc main() {\n p = std::ptr::null_mut::<c_void>()\n println(p.is_null())\n println(std::mem::size_of::<c_char>() == 1)\n println(std::mem::size_of::<c_long>() == std::mem::size_of::<std::ffi::c_long>())\n}\n",
+    );
+    let lib = out.lib("native_c").expect("native C crate exported");
+    assert!(lib.contains("pub use std::ffi"));
+    for ty in ["c_void", "c_long", "c_char", "CString"] {
+        assert!(lib.contains(ty), "{ty}");
+        assert!(out.rust.contains(ty), "{ty}: {}", out.rust);
+    }
+    assert!(out.rust.contains("null_mut::<c_void>"), "{}", out.rust);
+}

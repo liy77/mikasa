@@ -1,0 +1,12 @@
+// Path operations use the host's lexical path syntax. No filesystem access.
+// Low-level ABI: from offset/length into caller's output offset/capacity.
+func int path_normalize_into(at: int,n: int,out: int,cap: int) { return native_service(736,at,n,out,cap) }
+func int path_parent_into(at: int,n: int,out: int,cap: int) { return native_service(737,at,n,out,cap) }
+func int path_basename_into(at: int,n: int,out: int,cap: int) { return native_service(738,at,n,out,cap) }
+func int path_stem_into(at: int,n: int,out: int,cap: int) { return native_service(739,at,n,out,cap) }
+func int path_extension_into(at: int,n: int,out: int,cap: int) { return native_service(740,at,n,out,cap) }
+// join descriptor contains two little endian (offset,length) pairs.
+func int path_join_into(desc: int,n: int,out: int,cap: int) { return native_service(741,desc,n,out,cap) }
+func int path_is_absolute_raw(at: int,n: int) { return native_service(742,at,n,0,0) }
+func int path_is_relative_raw(at: int,n: int) { return native_service(743,at,n,0,0) }
+func int path_separator_into(out: int,cap: int) { return native_service(744,0,0,out,cap) }

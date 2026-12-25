@@ -27,6 +27,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("http", "native_http"),
     ("data", "native_data"),
     ("system", "native_system"),
+    ("path", "native_path"),
     ("pubsub", "native_pubsub"),
     ("events", "native_events"),
     ("uikit", "native_uikit"),
@@ -215,6 +216,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_data"
             | "native_formats"
             | "native_system"
+            | "native_path"
             | "native_zip"
             | "native_zlib_fast"
             | "native_math"

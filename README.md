@@ -164,7 +164,7 @@ Run with `mikasa run --services main.mika`. Output: `hello`. This uses real loop
 
 Build declarative `.mui` views with [MocidaUI](./docs/en/mui.md) or use [`@uikit` classes](./docs/en/native-uikit.md) from ordinary Mikasa source (the native renderer must be installed). Work with real pixels using [`@image`](./docs/en/native-image.md), or explore the interactive [image](https://liy77.github.io/mikasa/docs/native-image/) and [Effect](https://liy77.github.io/mikasa/docs/native-effect/) guides.
 
-Interop is explicit: [trusted C scalar FFI](./docs/en/native-c-ffi.md) loads real libraries with a declared ABI, [`@js`](./docs/en/native-js.md) executes trusted local JavaScript/TypeScript through installed runtimes, and the Rust backend supports [Cargo integration](./docs/en/astra-cargo-bridge.md). These host integrations are not sandboxes.
+Interop is explicit: [trusted C scalar FFI](./docs/en/native-c-ffi.md) loads real libraries with a declared ABI, [`@js`](./docs/en/native-js.md) executes trusted local JavaScript/TypeScript through installed runtimes, and the Rust backend supports [Cargo integration](./docs/en/astra-cargo-bridge.md). These host integrations are not sandboxes. For Rust-backed projects with `syntax = "precise"`, see the [direct Rust standard-library imports](./docs/en/precise-stdlib.md), including `@path`, `@atomic`, `@c` and linked Mocida host APIs.
 
 ## Built-in CLI utilities
 

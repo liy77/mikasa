@@ -83,7 +83,9 @@ Diagnostico em stderr que preserva o valor: dbg(valor) ou dbg!(valor). Rust e VM
 
 ## atomic
 
-Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. O AOT x86-64 oferece banco SeqCst com 64 celulas e indice verificado: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Threads AOT reais compartilham o banco; tipos atomicos genericos e banco na VM/JIT ainda sao rejeitados.
+Tipos atomicos reais no backend Rust: `AtomicInt`, `AtomicUInt`, `AtomicBool`, `AtomicPtr<T>`, variantes de tamanho inteiro, `Ordering`, `fence` e `compiler_fence`. Respeitam a ordenacao de memoria do Rust. O AOT x86-64 oferece banco SeqCst com 64 celulas e indice verificado: atomic_load/store/swap/fetch_add/fetch_sub/compare_exchange/fence. Threads AOT reais compartilham o banco; tipos atomicos genericos e banco na VM/JIT ainda sao rejeitados.
+
+As variantes Relaxed/Acquire de leitura e Relaxed/Release de escrita tambem existem como funcoes nomeadas; veja [concorrencia](concurrency.md).
 
 [Declaracoes atomicas (Rust)](https://github.com/liy77/mikasa/blob/main/std/atomic.rs)
 

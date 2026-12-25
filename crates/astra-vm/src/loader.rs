@@ -612,6 +612,26 @@ func str __mika_buffer_decode(start: int, size: int) {
 
 const EASY_SERVICES: &[(&str, SourceModule)] = &[
     (
+        "native_path",
+        SourceModule {
+            name: "easy_path",
+            label: "bundled std/native_easy_path.mika",
+            source: include_str!("../../../std/native_easy_path.mika"),
+            exports: &[
+                "Path",
+                "path_join",
+                "path_normalize",
+                "path_parent",
+                "path_basename",
+                "path_stem",
+                "path_extension",
+                "path_is_absolute",
+                "path_is_relative",
+                "path_separator",
+            ],
+        },
+    ),
+    (
         "native_process",
         SourceModule {
             name: "easy_process",
@@ -1050,6 +1070,22 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
 ];
 
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_path",
+        label: "bundled std/native_path.mika",
+        source: include_str!("../../../std/native_path.mika"),
+        exports: &[
+            "path_normalize_into",
+            "path_parent_into",
+            "path_basename_into",
+            "path_stem_into",
+            "path_extension_into",
+            "path_join_into",
+            "path_is_absolute_raw",
+            "path_is_relative_raw",
+            "path_separator_into",
+        ],
+    },
     SourceModule {
         name: "native_process",
         label: "bundled std/native_process.mika",

@@ -192,3 +192,10 @@ impl CF64 {
         c_require(c_registry().close_function(self.handle));
     }
 }
+
+// Actual target-dependent C ABI types for the generated Rust backend.
+// The hosted scalar registry still never passes raw pointers or guesses ABI.
+pub use std::ffi::{
+    c_char, c_double, c_float, c_int, c_long, c_longlong, c_schar, c_short, c_uchar, c_uint,
+    c_ulong, c_ulonglong, c_ushort, c_void, CStr, CString,
+};

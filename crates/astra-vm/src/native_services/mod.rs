@@ -23,6 +23,7 @@ mod js;
 mod math;
 mod mqtt;
 mod net;
+mod path;
 mod pdf;
 mod process;
 mod pubsub;
@@ -85,7 +86,8 @@ impl ServiceState {
             400..=499 => self.quic.invoke(op, args, bank),
             500..=599 => data::invoke(op, args, bank),
             600..=699 => self.tls.invoke(op, args, bank),
-            700..=749 => self.system.invoke(op, args, bank),
+            736..=744 => Ok(path::invoke(op, args, bank)),
+            700..=735 | 745..=749 => self.system.invoke(op, args, bank),
             750..=759 => self.buffers.invoke(op, args, bank),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;

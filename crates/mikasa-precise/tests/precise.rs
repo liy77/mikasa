@@ -82,3 +82,92 @@ unsafe extern "system" fn proc_(h: isize, msg: u32) -> isize {
     assert!(mika.contains("    total: usize = map.values().sum()\n"));
     assert!(from_rust("fn func() {}").is_err());
 }
+
+#[test]
+fn scoped_builtin_imports_preserve_rust_types_and_aliases() {
+    same(
+        "import { c_void, c_char as Character, c_long, c_ulonglong, } from @c\nimport { Path, PathBuf } from @path\nimport { desktop_glass, SignalBridge } from @uikit\nfunc *mut c_void keep(p: *mut c_void) { return p }\n",
+        "use ::std::ffi::{c_void,c_char as Character,c_long,c_ulonglong,}; use ::std::path::{Path,PathBuf}; use ::mui_runtime::native::{desktop_glass,SignalBridge}; fn keep(p: *mut c_void) -> *mut c_void { p }",
+    );
+    let multi = to_rust("import {\n c_void, // preserved\n c_int\n}\nfrom\n@c\n").unwrap();
+    assert!(multi.contains("// preserved"));
+    syn::parse_file(&multi).unwrap();
+    for source in [
+        "import { Window } from @uikit",
+        "import { * } from @c",
+        "import { c_void } from @unknown",
+        "import { } from @c",
+        "import { c_int c_long } from @c",
+        "import { c_int as } from @c",
+    ] {
+        assert!(to_rust(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn precise_c_abi_aliases_compile_and_call() {
+    let source = r#"import { c_void, c_char, c_long, c_uint, CString } from @c
+import { AtomicU64, Ordering, fence } from @atomic
+import { File } from @fs
+import { Mutex, Arc } from @sync
+import { HashMap } from @collections
+import { Duration } from @time
+extern "C" func *mut c_void echo(p: *mut c_void) {
+    return p
+}
+func void main() {
+    let n: c_uint = 42;
+    let p = &n as *const c_uint as *mut c_void;
+    let callback: extern "C" fn(*mut c_void) -> *mut c_void = echo;
+    assert_eq!(callback(p), p);
+    let state = AtomicU64::new(0);
+    state.store(7, Ordering::Release);
+    fence(Ordering::SeqCst);
+    assert_eq!(state.load(Ordering::Acquire), 7);
+    let state = Arc::new(Mutex::new(HashMap::<u32, Duration>::new()));
+    state.lock().unwrap().insert(1, Duration::from_secs(3));
+    assert_eq!(state.lock().unwrap()[&1].as_secs(), 3);
+    assert_eq!(File::open(file!()).unwrap().metadata().unwrap().is_file(), true);
+    assert_eq!(std::mem::size_of::<c_long>(), std::mem::size_of::<std::ffi::c_long>());
+    assert_eq!(std::mem::size_of::<c_char>(), 1);
+    assert_eq!(CString::new("ok").unwrap().as_bytes(), b"ok");
+}
+"#;
+    let rust = to_rust(source).unwrap();
+    let dir = std::env::temp_dir().join(format!("mikasa-precise-c-abi-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(dir.clone());
+    let input = dir.join("main.rs");
+    let binary = dir.join(format!("main{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&input, &rust).unwrap();
+    let out = std::process::Command::new("rustc")
+        .args(["--edition=2021"])
+        .arg(&input)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{rust}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(std::process::Command::new(&binary)
+        .status()
+        .unwrap()
+        .success());
+}
+
+#[test]
+fn precise_atomic_imports_match_rust() {
+    same(
+        "import { AtomicU64, Ordering, fence } from @atomic\nfunc u64 count(a: &AtomicU64) { return a.load(Ordering::Acquire) }\n",
+        "use ::std::sync::atomic::{AtomicU64,Ordering,fence}; fn count(a: &AtomicU64) -> u64 { a.load(Ordering::Acquire) }",
+    );
+}

@@ -6,7 +6,7 @@ Os módulos são implementados com primitivas reais do Rust e estão disponívei
 no backend que transpila para Rust. O Astra AOT tambem implementa atomics e sync nativos com API escalar. Não são simulados na VM.
 
 - atomic: AtomicInt (AtomicI64, equivalente ao int), AtomicUInt, AtomicBool,
-  tipos atômicos com diferentes larguras, Ordering, fence e compiler_fence.
+  tipos atômicos com diferentes larguras, AtomicPtr<T>, Ordering, fence e compiler_fence.
 - sync: Arc, Weak, Mutex, RwLock, guardas RAII, Barrier, Condvar, Once,
   OnceLock, canais, threads, JoinHandle e spawn_with.
 
@@ -47,8 +47,18 @@ JIT e ownership verificado; o AOT direto oferece o banco atomico e a API sync es
 do verificador de capacidades para efeitos opacos. Um arquivo local pode ser
 importado por caminho explícito; os nomes simples atomic e sync são reservados.
 
+`Ordering` possui cinco variantes reais do Rust: Relaxed, Acquire, Release,
+AcqRel e SeqCst. Leituras aceitam Relaxed, Acquire e SeqCst; escritas aceitam
+Relaxed, Release e SeqCst. A ordenação da falha de compare_exchange não aceita
+Release nem AcqRel. Barreiras não aceitam Relaxed. `AtomicPtr<T>` é um ponteiro
+atômico real sem propriedade do objeto apontado; a desreferência exige as
+garantias de segurança do Rust. No AOT direto as sete operações originais permanecem SeqCst,
+com rejeição explícita de Ordering, tipos genéricos e ponteiros.
+
 [Exemplo completo](../../examples/mikasa/atomic-sync.mika).
 
+
+No [Precise](precise-stdlib.md), os imports nomeados de `@atomic` resolvem diretamente os itens públicos de `std::sync::atomic` do Rust, incluindo o `Ordering` real e os atomics disponíveis no alvo. Esse perfil usa Rust/Cargo; não é o banco AOT independente.
 
 ## Banco atômico AOT direto (Linux/Windows x86-64)
 
@@ -62,8 +72,8 @@ atomic_load lê, atomic_store grava, atomic_swap troca e devolve o valor
 anterior. atomic_fetch_add e atomic_fetch_sub retornam o valor anterior e
 fazem aritmética com wrap. atomic_compare_exchange devolve bool indicando
 se substituiu o valor esperado; atomic_fence emite a barreira.
-A ordenação é SeqCst: instruções XCHG, LOCK XADD, LOCK CMPXCHG ou MFENCE,
-e leitura alinhada com barreira.
+A ordenação das sete funções originais é SeqCst: instruções XCHG, LOCK XADD, LOCK CMPXCHG ou MFENCE,
+e leitura alinhada com barreira. As quatro funções adicionais `atomic_load_relaxed(index)`, `atomic_load_acquire(index)`, `atomic_store_relaxed(index,value)` e `atomic_store_release(index,value)` emitem MOV alinhado de 64 bits sem MFENCE/XCHG; o TSO de x86-64 fornece a semântica acquire/release. Não aceitam um argumento enum Ordering nem ponteiros.
 
 ```mikasa
 import { atomic_load, atomic_store, atomic_fetch_add } from @atomic

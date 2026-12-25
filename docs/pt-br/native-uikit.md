@@ -1,8 +1,15 @@
-# UI programática com Mocida (@uikit)
+# @uikit — referência completa
 
 [English](../en/native-uikit.md)
 
-Crie uma janela diretamente em um arquivo Mikasa comum. Importe a classe Window de @uikit, sem escrever .mui nem uma view declarativa. O mesmo construtor limitado atende os serviços Astra e a biblioteca Rust gerada. O processo mui-dev instalado renderiza controles reais pelo Mocida nativo. Internamente uma view .mika temporária e privada é entregue ao renderer, sem shell, controles simulados ou navegador.
+Crie interfaces por código Mikasa ou integre diretamente o host Mocida em projetos Precise. São dois perfis distintos: escolha antes de importar. A biblioteca não inclui automaticamente o renderer.
+
+[Primeira janela](#primeira-janela) · [Ciclo de vida](#ciclo-de-vida-da-janela) · [Controles](#controles-e-feedback) · [Layout](#layout-e-composição) · [Eventos](#eventos-e-polling) · [Propriedades](#propriedades-json) · [Erros](#limites-e-erros) · [Precise](#integração-mocida-no-mesmo-processo-somente-projetos-precise) · [Capturas](#captura-reproduzível)
+
+| Perfil | Importação | Execução |
+| --- | --- | --- |
+| Programático hospedado | `Window` | VM, Rust gerado, Native AOT de serviços; JIT opcional. Renderer externo compatível. |
+| Precise no mesmo processo | `SignalBridge`, `desktop_glass` | Projeto Cargo com mui-runtime; glass somente Windows + feature. |
 
 ## Primeira janela
 
@@ -34,50 +41,70 @@ mikasa run --backend rust main.mika
 
 O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astra, astra native-services main.mika, astra run main.mika e astra jit main.mika selecionam os modos equivalentes. O AOT executa código de máquina PE/ELF real com o host de serviços UIKit, não é independente do host. Os alvos AOT hospedados são Windows e Linux x86-64; a disponibilidade do renderer depende do sistema. Não se presume paridade de GPU/renderização entre plataformas.
 
-## Métodos públicos de Window
+## Ciclo de vida da janela
 
-| Método | Descrição |
+| Assinatura | Descrição |
 | --- | --- |
-| `Window::new(title,width,height)` | Cria uma janela independente; dimensões de 1 a 8192 pixels. |
-| `valid(), status()` | Validade e estado; 0 construção, 1 host em execução, 2 host encerrou com sucesso, negativo erro. |
-| `background(rgb)` | Cor de fundo RGB inteira, de 0 a 16777215. |
-| `text(text,size,rgb)` | Texto com fonte de 1–128 e RGB. |
-| `button(text,width,height)` | Botão real do Mocida; use buttonEvent para receber cliques. |
-| `input(placeholder,width,height)` | Campo editável em uma linha. |
-| `textArea(text,width,height)` | Campo de várias linhas. |
-| `rectangle(width,height,rgb)` | Retângulo colorido com bordas arredondadas. |
-| `image(path,width,height)` | Imagem local; resolve arquivo existente para caminho absoluto. |
-| `counter(label,initial)` | Contador reativo local, botões de mais e menos. |
-| `toggle(label,checked)` | Switch real com interação local. |
-| `slider(min,max,value)` | Slider nativo com valor inicial. |
-| `spacer(length)` | Espaçador transparente de 0–256 px. |
-| `divider(rgb)` | Separador fixo de 240 pixels. |
-| `beginStack(horizontal,gap,padding)` | Abre stack aninhada horizontal ou vertical; espaçamento e padding de 0–256. |
-| `endStack()` | Fecha a stack atual. |
-| `show()` | Inicia o processo do renderer; sucesso no spawn não prova um frame renderizado. |
-| `wait(ms)` | Espera a saída do host até 120000 ms. Retorna o código de saída do renderer ou -12 no timeout. |
-| `capture(path,ms)` | Renderiza em janela oculta separada e salva PNG completo, sem sobrescrever arquivos. Antes de show(). |
-| `close()` | Libera handle, encerra o processo correspondente se necessário e remove fonte temporária. |
+| `Window::new(title: &str, width: int, height: int) -> Window` | Cria um construtor independente; dimensões 1–8192 px, título não vazio. |
+| `valid() -> bool` | Verdadeiro se status não for negativo. Não significa que uma janela renderizou. |
+| `status() -> int` | 0 em construção, 1 em execução, 2 encerrado com sucesso, erro negativo. |
+| `background(color: int) -> int` | Define o fundo RGB da janela antes de abrir. |
+| `show() -> int` | Inicia o processo renderer; exige ao menos uma entrada e contêineres fechados. |
+| `wait(timeout: int) -> int` | Espera o encerramento (0–120000 ms); retorna código do renderer ou erro negativo. |
+| `capture(path: &str, timeout: int) -> int` | Antes de show, salva PNG completo em arquivo novo; timeout 100–120000 ms. |
+| `close() -> int` | Libera handle, encerra/coleta renderer e remove arquivos temporários próprios. |
 
-As operações retornam 0 em sucesso e negativos nos erros: -1 I/O/renderer, -2 handle inválido, -3 entrada inválida, -7 estado incorreto (inclui stack não fechada ou host já em execução), -11 capacidade, -12 timeout. Limites: 16 janelas simultâneas, 256 entradas de widgets/stacks por janela, aninhamento 16 e 4096 bytes de texto por campo. Chame close explicitamente em cada janela. No Rust, o registro de handles pertence à thread criadora; não compartilhe entre threads. Execute apenas aplicações confiáveis, pois o renderer pode acessar o sistema de arquivos do host.
+## Controles e feedback
 
-## Captura reproduzível
+| Assinatura | Descrição |
+| --- | --- |
+| `text(text: &str, size: int, color: int) -> int` | Texto; tamanho 1–128 e RGB. |
+| `button(text: &str, width: int, height: int) -> int` | Botão sem evento entregue ao Mikasa. |
+| `input(text: &str, width: int, height: int) -> int` | Entrada de linha única com placeholder. |
+| `textArea(text: &str, width: int, height: int) -> int` | Área de texto editável multilinha. |
+| `rectangle(width: int, height: int, color: int) -> int` | Retângulo arredondado colorido. |
+| `image(path: &str, width: int, height: int) -> int` | Resolve uma imagem local existente. |
+| `counter(text: &str, initial: int) -> int` | Contador reativo local: inicial -1000000–1000000. |
+| `toggle(text: &str, checked: bool) -> int` | Interruptor local. |
+| `slider(min: int, max: int, value: int) -> int` | Slider local, min < max e min <= value <= max. |
+| `checkbox(label: &str, checked: bool) -> int` | Caixa de seleção com valor booleano inicial. |
+| `progress(value: int, max: int, width: int, height: int) -> int` | Indicador de progresso; max > 0, value em 0..max. |
+| `spinner(radius: int, color: int) -> int` | Spinner indeterminado, raio 0–256 e RGB. |
+| `spacer(length: int) -> int` | Espaçador transparente, 0–256 px. |
+| `divider(color: int) -> int` | Divisor fixo de 240 pixels, RGB. |
 
-O exemplo [uikit_window.mika](../../examples/native/uikit_window.mika) gera um PNG de 580 × 440 com texto, botão, retângulo, contador, switch, slider e campo de entrada reais. Execute em pasta sem uikit-preview.png e com o renderer configurado. [Veja a captura Windows Direct3D12](https://liy77.github.io/mikasa/assets/uikit-preview.png).
+## Layout e composição
 
-```sh
-mikasa run --services examples/native/uikit_window.mika
-```
+| Assinatura | Descrição |
+| --- | --- |
+| `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal se true, senão vertical; gap/padding 0–256. |
+| `endStack() -> int` | Fecha o contêiner atual. |
+| `beginGrid(columns: int, gap: int, cellHeight: int) -> int` | Grade; colunas 1–64. |
+| `beginScroll(width: int, height: int, gap: int) -> int` | Contêiner com rolagem. |
+| `beginList(width: int, height: int, itemHeight: int) -> int` | Contêiner ListView. |
+| `beginTabs(width: int, height: int, selected: int, eventId: int) -> int` | TabBar, índice inicial 0–63; ID de evento obrigatório. |
+| `tab(label: &str) -> int` | Adiciona TabItem à TabBar. |
+| `widget(kind: &str, label: &str, propertiesJson: &str) -> int` | Controle folha validado (veja tabelas de propriedades). |
+| `beginContainer(kind: &str, propertiesJson: &str) -> int` | Contêiner validado (veja tabelas de propriedades). |
+| `endContainer() -> int` | Fecha o contêiner atual (igual a endStack). |
 
-Validação de 24/12/2026, Windows x86-64 com Direct3D12: a VM, o AOT PE hospedado e o Rust gerado executaram o mesmo exemplo com 15 verificações verdadeiras; os três PNGs foram idênticos byte a byte (14.207 bytes; SHA-256 `8033417c721eda04752436c8d84ec048acf28c7eee51c71c57801bffc4ea4c70`). Não é um teste de desempenho nem de outros renderers.
+## Eventos e polling
 
-Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação PNG e encerramento do host; não mede apenas criação de widgets. Nenhum ganho sobre Rust ou Blood é alegado sem medição comparável.
+| Assinatura | Descrição |
+| --- | --- |
+| `buttonEvent(label: &str, width: int, height: int, eventId: int) -> int` | Botão que entrega ID e valor 1 ao clicar. |
+| `sliderEvent(min: int, max: int, value: int, eventId: int) -> int` | Slider que entrega valor inteiro ao mudar. |
+| `pollEvent(timeout: int) -> int` | Próximo ID; 0 sem evento; timeout 0–120000 ms. |
+| `eventValue() -> int` | Valor do último evento recebido, inicializado em 0. |
+| `droppedEvents() -> int` | Quantidade descartada por fila cheia após a abertura. |
 
-A API ampliada abaixo expõe controles comuns. Animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa e leitura de texto continuam fora do escopo. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
+### Eventos do host real
 
-## Controles nativos ampliados e componentes reutilizáveis
+Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `pollEvent(timeoutMs)` retorna o ID (0 sem evento); `eventValue()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `droppedEvents()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
 
-`widget(tipo, texto, propriedadesJson)` e `beginContainer(tipo, propriedadesJson)` / `endContainer()` permitem usar diretamente os controles do Mocida. O texto é a legenda dos controles de texto, botão, checkbox, radio, switch, textarea e itens de abas, ou caminho local da imagem. Use texto vazio quando o controle utiliza propriedades nomeadas. JSON é **dados**, não código: propriedades e componentes desconhecidos, IDs duplicados, valores inválidos e `onClick` arbitrário são rejeitados. Cores são RGB inteiro ou `"#rrggbb"` / `"#rrggbbaa"`, dimensões são pixels. Crie componentes reutilizáveis em funções/classes normais do Mikasa, sem escrever `.mui`.
+## Propriedades JSON
+
+Use `widget` para componentes folha e `beginContainer` para contêineres; sempre feche com `endContainer()`. JSON é dado validado, não código. Todas as propriedades abaixo são aceitas pelo construtor; suporte visual depende do renderer compatível.
 
 ```mikasa
 import { Window } from @uikit
@@ -97,30 +124,143 @@ func main() {
 }
 ```
 
-| Componente | Propriedades selecionadas |
+Propriedades comuns a todos: `id`, `width`, `height`, `x`, `y`, `opacity`. Rectangle pode ser folha ou contêiner. TabBar, SegmentedControl e NavBar aceitam exclusivamente TabItem, Segment e NavItem respectivamente como filhos.
+
+| Controle ou contêiner | Propriedades específicas |
 | --- | --- |
-| `Text`, `Button` | `size`, `fontSize`, `fontFamily`, `weight`, `textAlign`, `color` (texto), `background`, `hoverBackground`, `textColor`, `radius`, `enabled` (botão) |
-| `Input`, `TextArea` | `value`, `placeholder`, `size`, `fontFamily`, `background`, `textColor`, `placeholderColor`, `caretColor`, `selectionColor`, `borderColor`, `borderColorFocused`, `radius`, `padding`, `maxLength`, `password`, `autofocus` |
-| `Checkbox`, `RadioButton`, `Switch` | `value` ou `selected`, `group` (radio), `size`, `labelSize`, `textColor`, cores próprias de marcação e fundo |
-| `Slider`, `ProgressBar`, `Spinner` | `value`, `min`, `max`, `trackColor`, `fillColor`, `knobColor`, `trackHeight`, `knobRadius`, `indeterminate`, `radius`, `color`, `thickness`, `speed` conforme componente |
-| `Image`, `Icon` | Caminho local da imagem, `fillMode`, `radius`; ícone `glyph`, `fontFamily`, `size`, `tint`, `fallback` local |
-| `Stack`, `HStack`, `VStack` | `orientation`, `gap`, `padding`, `align`, `justify`, `wrap`, `rowGap`, `columnGap` e padding por lado |
-| `Grid`, `GridView`, `ListView` | `columns`, `cellWidth`, `cellHeight`, `gap`, `itemHeight` conforme componente |
-| `Scroll` | `direction`, `gap`, `wheelSpeed`, `dragScroll`, `scrollbar`, cores e largura da barra |
-| `Rectangle`, `Glass`, `Popup` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
+| `Text` | `size`, `fontSize`, `color`, `fontFamily`, `weight`, `textAlign` |
+| `Button` | `size`, `fontSize`, `background`, `hoverBackground`, `textColor`, `radius`, `borderWidth`, `fontFamily`, `weight`, `textAlign`, `enabled`, `cursor`, `eventId` |
+| `Input` | `value`, `placeholder`, `size`, `fontSize`, `fontFamily`, `background`, `textColor`, `placeholderColor`, `caretColor`, `selectionColor`, `borderColor`, `borderColorFocused`, `borderWidth`, `radius`, `padding`, `maxLength`, `password`, `autofocus` |
+| `TextArea` | `value`, `placeholder`, `size`, `fontSize`, `fontFamily`, `background`, `textColor`, `selectionColor`, `borderColor`, `borderWidth`, `radius`, `padding`, `maxLength`, `lineSpacing`, `lineNumbers`, `cursor`, `highlight`, `wrap` |
+| `Checkbox` | `value`, `size`, `background`, `checkColor`, `borderColor`, `borderWidth`, `radius`, `labelSize`, `textColor` |
+| `RadioButton` | `selected`, `group`, `size`, `boxColor`, `dotColor`, `borderColor`, `borderWidth`, `labelSize`, `textColor`, `enabled` |
+| `Switch` | `value`, `onColor`, `offColor`, `knobColor`, `borderColor`, `borderWidth`, `labelSize`, `textColor` |
+| `Slider` | `min`, `max`, `value`, `trackColor`, `fillColor`, `knobColor`, `trackHeight`, `knobRadius`, `eventId` |
+| `ProgressBar` | `value`, `max`, `trackColor`, `fillColor`, `radius`, `indeterminate` |
+| `Spinner` | `radius`, `color`, `thickness`, `speed` |
+| `Image` | `fillMode`, `radius` |
+| `Icon` | `glyph`, `fontFamily`, `size`, `tint`, `fallback` |
+| `TabItem / Segment` | `symbol`, `icon` |
+| `NavItem` | `value` |
+| `Rectangle` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
+| `Stack / HStack / VStack` | `orientation`, `gap`, `padding`, `align`, `justify`, `wrap`, `rowGap`, `columnGap`, `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom` |
+| `Grid` | `columns`, `gap`, `cellHeight` |
+| `Scroll` | `direction`, `gap`, `wheelSpeed`, `dragScroll`, `scrollbar`, `scrollbarColor`, `scrollbarTrackColor`, `scrollbarWidth` |
+| `ListView` | `itemHeight` |
+| `GridView` | `columns`, `cellWidth`, `cellHeight` |
+| `Glass` | `background`, `radius`, `tint`, `tintOpacity`, `blur`, `refraction`, `noise`, `padding`, `gap`, `orientation`, `align`, `justify`, `visible` |
 | `Dialog` | `cardWidth`, `cardHeight`, `cardColor`, `backdropColor`, `radius`, `dismissOnBackdrop`, `visible` |
-| `TabBar`, `SegmentedControl`, `NavBar` | `selected`, cores e tamanho; somente filhos `TabItem`, `Segment`, `NavItem` respectivamente (`symbol`, `icon` local, `value`) |
+| `Popup` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
+| `TabBar / SegmentedControl` | `selected`, `background`, `selectedColor`, `selectedBackground`, `textColor`, `selectedTextColor`, `borderColor`, `borderWidth`, `radius`, `iconSize`, `fontSize`, `eventId` |
+| `NavBar` | `brand`, `selected`, `background`, `titleColor`, `textColor`, `selectedTextColor`, `fontSize`, `brandSize`, `fontFamily`, `borderColor`, `borderWidth` |
 
-Propriedades comuns `id`, `width`, `height`, `x`, `y`, `opacity` também são aceitas. O resultado depende da versão do renderer Mocida instalada. A API não promete todas as expressões MUI, componentes especializados de mídia ou 3D.
+### Valores e validação
 
-Métodos simplificados: `checkbox(label, checked)`, `progress(value, max, width, height)`, `spinner(radius, color)`, `beginGrid(columns, gap, cellHeight)`, `beginScroll(width, height, gap)`, `beginList(width, height, itemHeight)`, `beginTabs(width, height, selected, eventId)`, `tab(label)`, `buttonEvent(label, width, height, eventId)`, `sliderEvent(min, max, value, eventId)`. Feche cada container com `endContainer()`.
+- Cores: RGB inteiro (0–16777215) ou strings #rrggbb / #rrggbbaa.
+- `id` único por janela, 1–128 bytes, ASCII alfanumérico, _ e -.
+- Dimensões: 1–8192; coordenadas e zIndex -8192–8192; opacidade 0–1.
+- Texto: Strings UTF-8 até 4096 bytes, sem NUL. Caminhos de imagem e propriedades icon/fallback exigem arquivos locais existentes.
+- Para Input use label vazio e placeholder/value no JSON. TextArea usa label inicial se value não estiver presente.
+- Valores de slider: -1000000–1000000, min < max; com evento, apenas inteiros. Seleção: inteiro 0–63; ProgressBar: 0 <= value <= max, max > 0.
+- `orientation`: horizontal, vertical; `direction`: horizontal, vertical, both; `align`: start, center, end, stretch; `justify`: start, center, end, spaceBetween.
+- `textAlign`: left, center, right; `weight`: normal, bold, light, medium, semibold; `cursor`: default, pointer, text.
+- `fillMode`: none, stretch, scale, tile, center, fit, fitwidth, fitheight, cover. TextArea wrap: word, none, char; Stack wrap é booleano.
+- Cada JSON: objeto de até 16384 bytes e 32 propriedades, sem código onClick arbitrário.
 
-### Eventos do host real
+## Limites e erros
 
-Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `pollEvent(timeoutMs)` retorna o ID (0 sem evento); `eventValue()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `droppedEvents()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
+Operações do construtor retornam 0 no sucesso. Trate erros antes de seguir. Cada janela aceita no máximo 256 entradas, profundidade 16 e fila de 256 eventos. Até 16 janelas simultâneas. Handles pertencem à thread de criação; feche explicitamente. O renderer possui acesso ao sistema do host: execute somente apps confiáveis.
+
+| Código | Significado |
+| --- | --- |
+| -1 | Falha de I/O do host ou renderer |
+| -2 | Handle inválido |
+| -3 | Entrada inválida ou valor não aceito |
+| -7 | Estado inválido (contêineres abertos, já em execução etc.) |
+| -11 | Capacidade excedida |
+| -12 | Tempo limite |
+
+IDs de eventos são únicos por janela: 1–2147483647. `show()` confirma apenas inicialização do processo, não desenho; consulte status/wait. `capture()` exige caminho novo, PNG completo e estado de construção; valide o resultado.
+
+## Integração Mocida no mesmo processo (somente projetos Precise)
+
+Um projeto com backend Rust e `syntax = "precise"` pode importar as APIs
+**reais** do host do Mocida:
+
+```mikasa
+import { SignalBridge } from @uikit
+func void update(bridge: &mut SignalBridge<'_>) {
+    bridge.set_i32("count", bridge.get_i32("count") + 1)
+}
+```
+
+No Windows, com a feature Cargo `desktop-glass` do Mocida habilitada:
+
+```mikasa
+#[cfg(windows)]
+import { desktop_glass } from @uikit
+```
+
+Essas importações viram `use mui_runtime::native::{...};` no Rust e exigem
+a fonte/SDK compatível do Mocida. Declare a dependência explicitamente em
+`properties.kson`, ajustando o caminho para seu checkout:
+
+```kson
+syntax = "precise"
+$dependencies
+    mui-runtime = { path = "../mocida/mocida-rs/mui-runtime", features = ["desktop-glass"] }
+```
+
+O `SignalBridge<'_>` é emprestado pelo callback síncrono
+`native::Options::on_tick` do host Mocida. Lê e escreve os sinais reais
+(`get`, `get_i32`, `set`, `set_i32`, `keep_animating`); não fabrique uma
+instância nem retenha a referência emprestada após o callback. O módulo
+`desktop_glass` é o glass sobre o desktop real, específico do Windows
+(não é o fundo comum da janela). Usa o HWND real e captura do desktop;
+ative somente em experiências desktop confiáveis e autorizadas pelo usuário.
+A importação por si só não captura nada. A API depende da biblioteca
+compatível no Windows e da feature habilitada.
+
+O construtor `Window` documentado aqui usa um processo separado. Seu protocolo
+limitado de eventos não pode transferir HWND, uma referência mutável emprestada
+ou callback do host entre processos. As duas importações novas **não** são APIs
+Astra VM/JIT/Native AOT hospedado e não possuem fallback SDL nem simulado;
+um projeto Precise Cargo deve fornecer a dependência nativa compatível.
+Inversamente, o construtor hospedado não vira implicitamente a API no mesmo
+processo em código Precise.
+
+| API real | Descrição |
+| --- | --- |
+| `get(name: &str) -> Option<&str>` | Valor emprestado do sinal, ou None. |
+| `get_i32(name: &str) -> i32` | Converte o sinal em inteiro; 0 se ausente/inválido. |
+| `set(name: &str, value: impl Into<String>)` | Altera sinal de texto no host. |
+| `set_i32(name: &str, value: i32)` | Altera sinal inteiro. |
+| `keep_animating()` | Mantém o timer de animação composta ativo no próximo quadro. |
+| `desktop_glass::follow(window: isize, on_change: fn())` | Acompanha HWND real; requer módulo Windows. |
+| `desktop_glass::stop()` | Para acompanhamento. |
+| `desktop_glass::regions() -> Vec<Region>` | Regiões de glass publicadas pelo host. |
+| `desktop_glass::backdrop() -> Option<Backdrop>` | Backdrop disponível, quando houver. |
+
+Consulte o [código do host Mocida](https://github.com/liy77/mocida/blob/main/mocida-rs/mui-runtime/src/native.rs) e o [módulo desktop_glass](https://github.com/liy77/mocida/blob/main/mocida-rs/mui-runtime/src/native/desktop_glass.rs) para as APIs de captura/pintura de baixo nível, que pertencem ao renderer, não ao construtor Window.
+
+## Captura reproduzível
+
+O exemplo [uikit_window.mika](../../examples/native/uikit_window.mika) gera um PNG de 580 × 440 com texto, botão, retângulo, contador, switch, slider e campo de entrada reais. Execute em pasta sem uikit-preview.png e com o renderer configurado. [Veja a captura Windows Direct3D12](https://liy77.github.io/mikasa/assets/uikit-preview.png).
+
+```sh
+mikasa run --services examples/native/uikit_window.mika
+```
+
+Validação de 24/12/2026, Windows x86-64 com Direct3D12: a VM, o AOT PE hospedado e o Rust gerado executaram o mesmo exemplo com 15 verificações verdadeiras; os três PNGs foram idênticos byte a byte (14.207 bytes; SHA-256 `8033417c721eda04752436c8d84ec048acf28c7eee51c71c57801bffc4ea4c70`). Não é um teste de desempenho nem de outros renderers.
+
+Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação PNG e encerramento do host; não mede apenas criação de widgets. Nenhum ganho sobre Rust ou Blood é alegado sem medição comparável.
+
+A API ampliada abaixo expõe controles comuns. Animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa e leitura de texto continuam fora do escopo. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
 
 [Exemplo do dashboard](../../examples/native/uikit_dashboard.mika) · [Exemplo interativo de eventos](../../examples/native/uikit_events.mika).
 
 [Abra a captura real do dashboard ampliado](https://liy77.github.io/mikasa/assets/uikit-dashboard.png) (640 × 620, Windows Direct3D12).
 
-Validação da expansão (25/12/2026, Windows x86-64): 22 verificações de builder em VM, owned VM e AOT PE; 24 verificações do dashboard e PNG idêntico em VM, owned VM, PE, ELF via WSL com broker Windows e Rust gerado. O teste de eventos `scripts/test-uikit-events.ps1` usa a automação nativa do Mocida sem mover o mouse do sistema: botão 42/1, slider 43/82, aba 44/1 em VM, owned e PE. O JIT não foi executado nesta rodada.
+Validação da expansão (25/12/2026, Windows x86-64): 22 verificações de builder em VM, owned VM e AOT PE; 24 verificações do dashboard e PNG idêntico em VM, owned VM, PE, ELF via WSL com broker Windows e Rust gerado. O teste de eventos `scripts/test-uikit-events.ps1` usa a automação do renderer Mocida (`MOCIDA_SCRIPT`) sem mover o mouse do sistema: botão 42/1, slider 43/82, aba 44/1 em VM, owned e PE. O script não confirma o backend da interface; esses eventos e capturas Direct3D12 não comprovam UI Win32 sem SDL. O JIT não foi executado nesta rodada.
+
+![Dashboard real renderizado pelo MocidaUI](https://liy77.github.io/mikasa/assets/uikit-dashboard.png)

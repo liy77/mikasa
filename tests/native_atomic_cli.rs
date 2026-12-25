@@ -233,6 +233,8 @@ fn native_atomic_is_not_a_pure_or_general_vm_library() {
         "import { atomic_load } from atomic\n#[needs()]\nfunc int read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
         "import { atomic_load } from atomic\nfunc int atomic_load(index: int) { return 100 }\nfunc main() {}\n",
         "import { AtomicInt } from atomic\nfunc main() {}\n",
+        "import { Ordering } from @atomic\nfunc main() {}\n",
+        "import { AtomicPtr } from @atomic\nfunc main() {}\n",
         "import { Mutex } from sync\nfunc main() {}\n",
         "import * from atomic\nfunc main() {}\n",
     ] {
@@ -240,5 +242,69 @@ fn native_atomic_is_not_a_pure_or_general_vm_library() {
         let output=f.mikasa(&["vm","build","main.mika","--native","--target","windows-x86_64","-o","rejected.exe"]);
         assert!(!output.status.success(),"{source}: unexpectedly succeeded");
         assert!(!f.0.join("rejected.exe").exists());
+    }
+}
+
+#[test]
+fn ordered_atomic_bank_emits_unlocked_mov_and_preserves_values() {
+    let f = Fixture::new();
+    f.source(r#"import { atomic_load_relaxed, atomic_load_acquire, atomic_store_relaxed, atomic_store_release } from @atomic
+func main() {
+    println(atomic_load_relaxed(0))
+    atomic_store_relaxed(0, 7)
+    println(atomic_load_acquire(0))
+    atomic_store_release(63, -42)
+    println(atomic_load_relaxed(63))
+}"#);
+    let elf = f.build("linux-x86_64", "ordered.native");
+    let pe = f.build("windows-x86_64", "ordered.exe");
+    for path in [&elf, &pe] {
+        let b = fs::read(path).unwrap();
+        // After LEA computes the checked bank address, the load is a MOV;
+        // stores load the operand slot and then use an ordinary aligned MOV.
+        assert!(b
+            .windows(7)
+            .any(|w| w == [0x48, 0x8d, 0x14, 0xc2, 0x48, 0x8b, 0x02]));
+        assert!(b.windows(32).any(|w| w[..4] == [0x48, 0x8d, 0x14, 0xc2]
+            && w[4..].windows(3).any(|x| x == [0x48, 0x89, 0x02])));
+    }
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    {
+        let host = if cfg!(windows) { &pe } else { &elf };
+        assert_eq!(ok(Command::new(host).output().unwrap()), "0\n7\n-42\n");
+        let target = if cfg!(windows) {
+            "windows-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        for (case, (op, args)) in [
+            ("atomic_load_relaxed", "-1"),
+            ("atomic_load_acquire", "64"),
+            ("atomic_store_relaxed", "64, 9"),
+            ("atomic_store_release", "-1, 9"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let call = if op.contains("load") {
+                format!("println({op}({args}))")
+            } else {
+                format!("{op}({args})")
+            };
+            f.source(&format!(
+                "import {{ {op} }} from @atomic\nfunc main() {{ {call} }}"
+            ));
+            let bad = f.build(
+                target,
+                &format!(
+                    "ordered-bad-{case}.{}",
+                    if cfg!(windows) { "exe" } else { "native" }
+                ),
+            );
+            let output = Command::new(bad).output().unwrap();
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            assert!(log(&output).contains("atomic index must be 0..63"));
+        }
     }
 }

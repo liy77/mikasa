@@ -8,7 +8,7 @@ library crates use only Rust's standard library (no third-party packages).
 
 | Module | Exports |
 | --- | --- |
-| `atomic` | `AtomicInt` (`AtomicI64`, matching Mikasa `int`), `AtomicUInt` (`AtomicU64`), `AtomicBool`, signed and unsigned 8/16/32/64-bit/platform-size atomic types, `Ordering`, `fence`, `compiler_fence` |
+| `atomic` | `AtomicInt` (`AtomicI64`, matching Mikasa `int`), `AtomicUInt` (`AtomicU64`), `AtomicBool`, signed and unsigned 8/16/32/64-bit/platform-size atomic types, `AtomicPtr<T>`, `Ordering`, `fence`, `compiler_fence` |
 | `sync` | `Arc`, `Weak`, `Mutex`, `RwLock` and their guards, poisoning and try-lock results, `Barrier`, `Condvar`, `Once`, `OnceLock`, `channel`, `sync_channel`, channel sender/receiver/error types, `mpsc`, `thread`, `spawn`, `spawn_with`, `JoinHandle`, `Thread`, `current`, `yield_now` |
 
 The numeric atomics provide the Rust methods `new`, `load`, `store`,
@@ -16,7 +16,7 @@ The numeric atomics provide the Rust methods `new`, `load`, `store`,
 `compare_exchange` and `compare_exchange_weak`. Operations take explicit
 `Ordering` values: `Relaxed`, `Acquire`, `Release`, `AcqRel`,
 `SeqCst`. Use valid orderings for each method; Rust enforces the method's
-ordering constraints (some invalid orderings panic). Read-modify-write
+ordering constraints (some invalid orderings panic). Loads accept Relaxed, Acquire and SeqCst; stores accept Relaxed, Release and SeqCst. Compare-exchange failure order cannot be Release or AcqRel. Fences cannot be Relaxed. AtomicPtr<T> is a real Rust atomic pointer with no ownership of its pointee; dereferencing it requires Rust safety guarantees. Read-modify-write
 addition/subtraction wraps as in Rust.
 
 ```mikasa
@@ -74,14 +74,18 @@ Bare module names `atomic` and `sync` are reserved; a project-local module with
 the same filename must be imported through an explicit file path.
 
 
+In [Precise](en/precise-stdlib.md), named `@atomic` imports resolve directly to public Rust `std::sync::atomic` items, including real `Ordering` and target-supported atomics. This is a Rust/Cargo profile, not the standalone AOT bank.
+
 ## Direct-native atomic bank (ELF and PE, x86-64)
 
-The AOT compiler supports seven named functions from `atomic`, with the same
+The AOT compiler does not expose `Ordering`, generic atomic types or pointer atomics; unsupported imports fail explicitly. The original seven functions remain SeqCst. The AOT compiler supports eleven named functions from `atomic`, with the same
 low-level functions also available in the Rust-transpiled backend:
 
 | Function | Semantics |
 | --- | --- |
 | `atomic_load(index: int) -> int` | Load the current value |
+| `atomic_load_relaxed(index)` / `atomic_load_acquire(index)` | Aligned qword MOV load; x86-64 TSO supplies acquire ordering without the SeqCst fence |
+| `atomic_store_relaxed(index,value)` / `atomic_store_release(index,value)` | Aligned qword MOV store; x86-64 TSO supplies release ordering without locked XCHG |
 | `atomic_store(index: int, value: int) -> void` | Store a value |
 | `atomic_swap(index: int, value: int) -> int` | Replace and return the previous value |
 | `atomic_fetch_add(index: int, value: int) -> int` | Return old value and add, wrapping at the signed 64-bit boundary |
@@ -93,7 +97,7 @@ The bank contains **64 zero-initialized, naturally aligned i64 cells per
 process**; indices are checked to be in `0..=63` before memory access. Cells
 are process-global (shared by functions, not shared across different
 processes) and the bank resides in separate, zero-filled writable,
-non-executable storage. Every operation uses sequentially consistent
+non-executable storage. The original seven operations use sequentially consistent
 ordering: a fenced aligned load, implicit-LOCK x86-64 `XCHG`,
 `LOCK XADD`, `LOCK CMPXCHG` or `MFENCE`. No untyped pointers or
 addresses escape to Mikasa code. Invalid indices terminate the process

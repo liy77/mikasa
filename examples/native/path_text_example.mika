@@ -1,0 +1,19 @@
+import { Path, path_basename } from @path
+func main() {
+    sep = Path::separator()
+    p = Path::join("assets", "café.png")
+    println((sep == "/" && p == "assets/café.png") || (sep == "\\" && p == "assets\\café.png"))
+    norm = Path::normalize("assets/./textures/../café.png")
+    println((sep == "/" && norm == "assets/textures/../café.png") || (sep == "\\" && norm == "assets\\textures\\..\\café.png"))
+    println(Path::parent(&p) == "assets")
+    println(path_basename(&p) == "café.png")
+    println(Path::fileName(&p) == "café.png")
+    println(Path::stem(&p) == "café")
+    println(Path::extension(&p) == "png")
+    println(Path::extension(".gitignore") == "")
+    println(Path::isRelative(&p))
+    println(!Path::isAbsolute(&p))
+    println(Path::basename("") == "")
+    println(Path::isRelative(""))
+    println(Path::join("relative",&p) == Path::join(&Path::join("relative","assets"),"café.png"))
+}

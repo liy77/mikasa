@@ -49,6 +49,18 @@ impl<'ast> Compiler<'ast> {
                 // before the load for a conservative full ordering barrier.
                 self.code.emit(&[0x0f, 0xae, 0xf0, 0x48, 0x8b, 0x02]);
             }
+            Op::LoadRelaxed | Op::LoadAcquire => {
+                // x86-64 TSO aligned MOV loads supply acquire ordering
+                // without MFENCE; the direct emitter does not reorder accesses.
+                self.code.emit(&[0x48, 0x8b, 0x02]);
+            }
+            Op::StoreRelaxed | Op::StoreRelease => {
+                // Naturally aligned qword stores are atomic. TSO store
+                // ordering provides release semantics without locked XCHG.
+                self.code.load(slots[1]);
+                self.code.emit(&[0x48, 0x89, 0x02]); // mov [rdx],rax
+                self.code.constant(0);
+            }
             Op::Store | Op::Swap => {
                 self.code.load(slots[1]);
                 self.code.emit(&[0x48, 0x87, 0x02]); // xchg rax,[rdx] (implicit LOCK)
