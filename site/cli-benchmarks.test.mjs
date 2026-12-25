@@ -127,6 +127,16 @@ test('sparse scout shows every run and the independent residual loss honestly',a
   assert.ok(html.includes(pt?'13/13 contra ambos os rivais':'13/13 against both rivals'));
   assert.ok(html.includes(pt?'12/13 medianas contra ambos':'12/13 medians vs both'));
   assert.match(html,/data-scout-repeat="grep-scout-confirm-v2-concurrent.json" open/);
+  assert.doesNotMatch(html,/<th[^>]*>[^<]*(?:Previous SDK|SDK anterior)/);
+  const grepTables=[...html.matchAll(/<table class="results grep-verification-table">([\s\S]*?)<\/table>/g)];
+  assert.equal(grepTables.length,3);
+  for(let n=0;n<runs.length;n++){
+   const rows=[...grepTables[n][1].matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)];assert.equal(rows.length,13);
+   for(let r=0;r<rows.length;r++){const cells=[...rows[r][0].matchAll(/<td([^>]*)>/g)];assert.equal(cells.length,3);
+    const data=runs[n].data.workloads[r].results,values=['mikasa','bgrep','ripgrep'].map(k=>data[k].median_ms),best=Math.min(...values);
+    assert.deepEqual(cells.map(c=>c[1].includes('bench-fastest')),values.map(v=>v===best));
+   }
+  }
   for(const mark of ['mikasa','blood','jq','rg','gnu'])assert.ok(html.includes('mark-'+mark),'missing '+mark);
  }
 });
