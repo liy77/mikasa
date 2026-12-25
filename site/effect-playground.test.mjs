@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readOutcome,readPurePlan,readPurePair,readRetry,readDeadline,runBrowserPlan,exampleCode} from './assets/effect-playground.js';
+import {readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,exampleCode,exampleCatalog} from './assets/effect-playground.js';
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
@@ -61,7 +61,7 @@ test('real lazy scalar plan and ordered pure pair; failure stops plan execution'
 test('live browser host timers and Promise settlement produce real shared WASM outcomes',async()=>{
  const state={mode:16,duration:25,timeout:100,status:0,value:42};
  const slept=await runBrowserPlan(e,state);assert.deepEqual(slept.result,result(0,0));assert.ok(slept.elapsedMs>=25);
- const timed=await runBrowserPlan(e,{...state,mode:21,duration:250,timeout:15});assert.deepEqual(timed.result,result(-8,0));assert.ok(timed.elapsedMs>=15);
+ const timed=await runBrowserPlan(e,{...state,mode:21,duration:250,timeout:15});assert.deepEqual(timed.result,result(-8,0));assert.ok(timed.elapsedMs>=15);assert.equal(timed.reason,'timeout');
  assert.deepEqual((await runBrowserPlan(e,{...state,duration:-1})).result,result(-3,0));
  assert.deepEqual((await runBrowserPlan(e,{...state,mode:21,timeout:-1})).result,result(-3,0));
  assert.deepEqual((await runBrowserPlan(e,{...state,mode:17,timeout:0})).result,result(0,42));
@@ -72,6 +72,47 @@ test('live browser host timers and Promise settlement produce real shared WASM o
  setTimeout(()=>controller.abort(),10);await assert.rejects(pending,{name:'AbortError'});
  const already=new AbortController();already.abort();await assert.rejects(runBrowserPlan(e,state,already.signal),{name:'AbortError'});
 });
+test('real result states distinguish fatal from ordinary failure and observed timeout',()=>{
+ assert.equal(resultKind(result(0,42)),'success');
+ assert.equal(resultKind(result(-8,0)),'failure');
+ assert.equal(resultKind(result(-8,0),'timeout'),'timeout');
+ assert.equal(resultKind(result(-8,0,0,-8),'timeout'),'fatal');
+ assert.equal(resultKind(result(0,42,-5)),'cleanup');
+ assert.equal(resultKind(result(7,0,0,7)),'fatal');
+ const state={mode:32,status:0,value:10,nextStatus:0,nextValue:42,sourceKind:0,cleanup:-5};
+ assert.deepEqual(readOutcome(e,state),result(0,10,-5));
+ assert.deepEqual(readOutcome(e,{...state,sourceKind:1,status:7}),result(7,0,-5,7));
+ assert.deepEqual(readOutcome(e,{...state,mode:33}),result(0,10));
+});
+test('every public @effect method has a real selectable example',async()=>{
+ const source=await readFile(new URL('../std/native_effect.mika',import.meta.url),'utf8');
+ const labels=new Set(exampleCatalog().map(item=>item.title)),missing=[];
+ let className='',count=0;
+ const titleFor=(cls,method)=>{
+   if(cls==='Effect')return 'Effect::'+method;
+   if(cls==='EffectResult')return method==='ok'?'EffectResult.ok':method;
+   if(cls==='EffectPlan')return 'plan.'+method;
+   if(cls==='EffectPair')return 'EffectPair.'+method;
+   if(cls==='EffectList')return method==='create'?'EffectList::create':'list.'+method;
+   if(cls==='EffectBatch')return method==='ok'?'EffectBatch.ok':'batch.'+method;
+   if(cls==='RetryPolicy')return method==='exponential'?'RetryPolicy::exponential':'policy.'+method;
+   if(cls==='Deadline')return method==='after'?'Deadline::after':'deadline.'+method;
+   return '';
+ };
+ for(const line of source.split(/\r?\n/)){
+   const found=/^class (\w+)/.exec(line);if(found){className=found[1];continue;}
+   const method=/^ {4}(?:static )?\w+ (\w+)\(/.exec(line);
+   if(!method)continue;
+   const name=titleFor(className,method[1]);if(!name)continue;
+   count++;if(!labels.has(name))missing.push(className+'.'+method[1]);
+ }
+ assert.equal(count,52);assert.deepEqual(missing,[]);
+ for(const example of exampleCatalog()){
+   const code=exampleCode(example.tab,example.state);
+   const method=example.title.split(/::|\./).at(-1);
+   assert.ok(code.includes(method+'('),example.title+' must actually call its method');
+ }
+});
 test('actual bounded retry policy and no fake scheduling',()=>{
  const state={attempts:5,initial:100,maximum:250,status:7,cleanup:0};
  const rows=readRetry(e,state);
@@ -81,6 +122,8 @@ test('actual bounded retry policy and no fake scheduling',()=>{
  assert.ok(readRetry(e,{...state,status:0}).rows.every(x=>!x.retry));
  assert.ok(readRetry(e,{...state,cleanup:-5}).rows.every(x=>!x.retry));
  assert.ok(readRetry(e,{...state,sourceKind:1}).rows.every(x=>!x.retry));
+ assert.deepEqual(readRetryAt(e,state,2),{attempt:2,retry:true,delay:200});
+ assert.deepEqual(readRetryAt(e,state,99),{attempt:99,retry:false,delay:-1});
  for(const invalid of [{attempts:0},{attempts:65},{initial:-1},{maximum:99},{maximum:60001}]){
   const actual=readRetry(e,{...state,...invalid});
   assert.deepEqual(actual,{valid:false,rows:[{attempt:1,retry:false,delay:-1}]});
@@ -136,6 +179,6 @@ test('both locales expose the accessible lab and local assets',async()=>{
 });
 
 test('vendored nonmusical UI feedback is WAV with explicit CC0 provenance',async()=>{
- for(const file of ['effect-click.wav','effect-run.wav','effect-success.wav','effect-failure.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
+ for(const file of ['effect-click.wav','effect-run.wav','effect-success.wav','effect-failure.wav','effect-fatal.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
  const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/CC0 1.0 Universal/);assert.match(license,/9950fe66f993a6660dab9c2651dcbcd899ffd83b/);
 });

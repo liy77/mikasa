@@ -46,7 +46,7 @@ try {
  for(const locale of ['en','pt-br']){
   for(const width of [1440,390,320]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:width>800?950:820,deviceScaleFactor:1,mobile:width<800});
-   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-color-scheme',value:'dark'}]});
    await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
    await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-values"))'),'WASM '+locale+' '+width);
    assert.deepEqual(await outcome(),[0,42,0,0]);
@@ -57,6 +57,8 @@ try {
    assert.deepEqual(animations.map(x=>x.name),Array(4).fill('effect-card-enter'));
    assert.deepEqual(animations.map(x=>x.delay),['0.034s','0.068s','0.102s','0.136s']);
    assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'success');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-success-pop');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-check-stroke")).animationName'),'effect-check-draw');
    assert.equal(await js('document.querySelector("[data-effect-status]").getAttribute("aria-live")'),'polite');
    assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
@@ -65,7 +67,8 @@ try {
    await press('Enter');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
    assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
-   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),6);
+   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),7);
+   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),44);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::allPure','Effect::tryPromise','map','flatMap','orElse']){
@@ -81,6 +84,7 @@ try {
    assert.match(await js('window.effectPlayed.at(-1)'),/effect-failure\.wav/);
    await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
    assert.equal(await js('window.effectMedia.at(-1).volume'),.78);
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-failure-nudge');
    const click=async selector=>{
      const pos=await js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()');
      await call('Input.dispatchMouseEvent',{type:'mousePressed',...pos,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...pos,button:'left',clickCount:1});
@@ -98,16 +102,34 @@ try {
      await eventually(()=>js('window.effectMedia.length>='+String(before+2)+'&&window.effectMedia['+String(before+1)+'].played'),'run followed by '+kind);
      const cues=await js('window.effectMedia.slice('+String(before)+','+String(before+2)+')');
      assert.match(cues[0].src,/effect-run\.wav/);assert.equal(cues[0].volume,.74);assert.equal(cues[0].played,true);assert.equal(cues[0].ended,true);
-     assert.match(cues[1].src,new RegExp('effect-'+kind+'\\.wav'));assert.equal(cues[1].volume,.78);
+     assert.match(cues[1].src,new RegExp('effect-'+kind+'\\.wav'));assert.equal(cues[1].volume,kind==='fatal'?.82:.78);
    };
    await hearRun('failure');
    await change('mode',2);await hearRun('success');
    // Constructors and expanded plans produce actual shared WASM results.
+   const capture=async name=>{if(!process.env.MIKASA_EFFECT_QA_SCREENSHOTS)return;const out=process.env.MIKASA_EFFECT_QA_SCREENSHOTS;await fs.mkdir(out,{recursive:true});const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(out,name+'-'+locale+'-'+width+'.png'),Buffer.from(shot.data,'base64'));};
    await change('mode',7);assert.deepEqual(await outcome(),[7,0,0,7]);
+   assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'fatal');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-fatal-impact');
+   assert.equal(await js('document.querySelectorAll(".effect-state-mark svg circle").length'),2);await hearRun('fatal');
+   await js('document.querySelector("[data-effect-output]").scrollIntoView({block:"center"})');await capture('effect-fatal-dark');
    await change('mode',6);assert.deepEqual(await outcome(),[0,10,0,0]);
-   await change('mode',2);await change('sourceKind',1);assert.deepEqual(await outcome(),[7,0,0,7]);
+   await change('mode',2);
+   const sourceGlyph=await js('document.querySelector("[data-field=sourceKind] .effect-picker-value svg").innerHTML');
+   await click('[data-field=sourceKind] .effect-picker-button');
+   assert.equal(await js('document.querySelectorAll("[data-field=sourceKind] .effect-picker-option > svg").length'),2);await capture('effect-kind-dark');
+   await click('[data-field=sourceKind] .effect-picker-option[data-operation="1"]');assert.deepEqual(await outcome(),[7,0,0,7]);
+   assert.notEqual(await js('document.querySelector("[data-field=sourceKind] .effect-picker-value svg").innerHTML'),sourceGlyph);
+   assert.equal(await js('document.querySelectorAll("[data-field=sourceKind] .effect-picker-value svg circle").length'),2);
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-fatal\.wav/);await eventually(()=>js('window.effectMedia.at(-1).played'),'fatal sample decoded');
    await change('sourceKind',0);assert.deepEqual(await outcome(),[0,42,0,0]);
+   await change('mode',32);await change('status',0);await change('cleanup',-5);assert.deepEqual(await outcome(),[0,10,-5,0]);
+   assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'cleanup');
+   await change('mode',33);assert.deepEqual((await outcome()).slice(0,4),[0,10,0,0]);assert.equal(await js('document.querySelector(".effect-values dd:last-of-type")!==null'),true);
+   await change('status',7);await change('cleanup',0);
    await change('mode',14);assert.deepEqual(await outcome(),[0,23,0,0]);
+   await click('[data-field=operation] .effect-picker-button');assert.equal(await js('document.querySelectorAll("[data-field=operation] .effect-picker-option > svg").length'),5);
+   await click('[data-field=operation] .effect-picker-option[data-operation="3"]');
    await change('operation',3);await change('right',0);assert.deepEqual(await outcome(),[-2,0,0,0]);
    await change('operation',0);await change('right',2);
    await change('mode',15);assert.deepEqual(await outcome(),[0,23,42,2,0,0]);
@@ -131,13 +153,18 @@ try {
    await change('duration',500);await run();await click('[data-effect-cancel]');
    assert.equal(await js('document.querySelector("[data-effect-cancel]").hidden'),true);
    assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
+   assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'cancelled');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-cancel-settle');
    await sleep(600);assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
    await change('mode',21);await change('duration',300);await change('timeout',20);await run();
    await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real timeout result');
    browserResult=await outcome();assert.deepEqual(browserResult.slice(0,4),[-8,0,0,0]);assert.ok(browserResult[4]>=20&&browserResult[4]<300);
+   assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'timeout');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-timeout-turn');
    await change('mode',17);await change('status',-7);await change('timeout',1000);await run();
    await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real rejected promise');
    assert.deepEqual((await outcome()).slice(0,4),[-7,0,0,-7]);
+   assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'fatal');
    assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Promise::pending/);
    await change('mode',30);await run();await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real recoverable rejection');
    assert.deepEqual((await outcome()).slice(0,4),[-7,0,0,0]);
@@ -153,6 +180,9 @@ try {
    assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),true);
    assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
    assert.match(await js('document.querySelector("[data-effect-output]").textContent'),/mikasa run --services main.mika/);
+   await change('mode',44);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/list\.at\(0\)/);
+   await change('mode',47);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/batch\.valueAt\(0\)/);
+   assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),true);
    await change('status',7);
    await change('mode',1);assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);assert.deepEqual(await outcome(),[7,0,0,0]);
    await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5,0]);
@@ -171,7 +201,7 @@ try {
    await change('attempts',0);
    assert.equal(await js('document.querySelectorAll(".effect-retry-table tbody tr").length'),1);
    await hearRun('failure');
-   await select('deadline');await change('duration',800);const deadlineCueStart=await js('window.effectMedia.length');await click('[data-effect-run]');
+   await select('deadline');await change('mode',62);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/println\(deadline\.remainingMs\(\)\)/);await change('duration',800);const deadlineCueStart=await js('window.effectMedia.length');await click('[data-effect-run]');
    const first=await js('window.deadlineNode=document.querySelector(".effect-deadline");window.deadlineText=deadlineNode.querySelector("strong");window.deadlineProgress=deadlineNode.querySelector("progress");window.deadlineAnimation=deadlineNode.getAnimations()[0];Number(deadlineProgress.value)');
    await sleep(180);
    assert.ok(await js('window.deadlineNode===document.querySelector(".effect-deadline")&&window.deadlineText===deadlineNode.querySelector("strong")&&window.deadlineProgress===deadlineNode.querySelector("progress")&&window.deadlineAnimation===deadlineNode.getAnimations()[0]'));
@@ -190,7 +220,14 @@ try {
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-enter")).animationName'),'none');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-step")).opacity'),'1');
    assert.equal(await js('document.querySelector(".effect-result-enter").getAnimations().length'),0);
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'none');
    await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+   const darkPaper=await js('getComputedStyle(document.documentElement).getPropertyValue("--paper")');
+   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-color-scheme',value:'light'}]});
+   const lightPaper=await js('getComputedStyle(document.documentElement).getPropertyValue("--paper")');assert.notEqual(darkPaper,lightPaper);
+   await change('mode',7);assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'fatal');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).color'),'rgb(255, 255, 255)');await js('document.querySelector("[data-effect-output]").scrollIntoView({block:"center"})');await sleep(350);await capture('effect-fatal-light');
+   await change('mode',1);
    const layout=await js('(()=>{const root=document.querySelector("[data-effect-playground]"),r=root.getBoundingClientRect();return {page:document.documentElement.scrollWidth,width:innerWidth,left:r.left,right:r.right,lab:root.scrollWidth,client:root.clientWidth,selected:document.querySelector("[data-effect-tab=outcome]").getAttribute("aria-selected")};})()');
    assert.ok(layout.page<=layout.width+1,JSON.stringify(layout));
    assert.ok(layout.left>=-1&&layout.right<=layout.width+1,JSON.stringify(layout));
@@ -210,7 +247,7 @@ try {
     const picker=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(out,'effect-operations-'+locale+'-'+width+'.png'),Buffer.from(picker.data,'base64'));
     await press('Escape');
    }
-   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, expanded grouped methods, native examples, keyboard, media and layout OK');
+   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 52 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
   }
  }
  assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);

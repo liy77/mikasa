@@ -1,10 +1,10 @@
 /* Effect lab — UI for the exact std/native_effect.rs WebAssembly adapter.
    No network requests, user-code execution, synthetic task or retry runner. */
 const initial=Object.freeze({
-  outcome:{mode:2,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100},
+  outcome:{mode:2,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0},
   cleanup:{status:7,value:10,cleanup:-5,cleanupAgain:-6,nextValue:42,mode:3},
-  retry:{attempts:5,initial:100,maximum:250,status:7,cleanup:0,sourceKind:0},
-  deadline:{duration:1500},
+  retry:{mode:50,attempts:5,initial:100,maximum:250,status:7,cleanup:0,sourceKind:0,attempt:1},
+  deadline:{mode:60,duration:1500},
 });
 const labels={
   outcome:{description:['Combine already evaluated outcomes, or recover from a failed operation. A zero status is success.','Combine resultados já avaliados ou recupere uma operação que falhou. Status zero representa sucesso.'],note:['andThen and recover consume values here, not delayed computations. The laboratory does not run a callback.','andThen e recover recebem valores, não computações adiadas. O laboratório não executa callbacks.']},
@@ -19,13 +19,15 @@ const operationGroups={
   pure:['Pure execution · WASM','Execução pura · WASM'],
   browser:['Browser host · live timers','Host do navegador · relógios reais'],
   native:['Native runtime · examples','Runtime nativo · exemplos'],
+  resource:['Native collections & handles','Coleções e handles nativos'],
 };
 const outcomeChoices=[
   [0,'Effect::fromStatus','create'],[5,'Effect::fail','create'],[6,'Effect::succeed','create'],[7,'Effect::die','create'],
   [1,'andThen','compose'],[2,'recover','compose'],[8,'flatMap','compose'],[9,'tap','compose'],[10,'catchAll','compose'],[28,'orElse','compose'],
-  [11,'asValue','transform'],[12,'mapAdd','transform'],[13,'mapMultiply','transform'],[27,'map','transform'],[19,'isFailure','transform'],[20,'isDefect','transform'],
-  [14,'Effect::sync','pure'],[29,'Effect::trySync','pure'],[24,'Effect::succeedPlan','pure'],[25,'Effect::failPlan','pure'],[26,'Effect::diePlan','pure'],[15,'Effect::allPure','pure'],[18,'Effect::all','pure'],[31,'Effect::all2','pure'],
+  [11,'asValue','transform'],[12,'mapAdd','transform'],[13,'mapMultiply','transform'],[27,'map','transform'],[19,'isFailure','transform'],[20,'isDefect','transform'],[33,'EffectResult.ok','transform'],[32,'withCleanup','transform'],
+  [14,'Effect::sync','pure'],[29,'Effect::trySync','pure'],[24,'Effect::succeedPlan','pure'],[25,'Effect::failPlan','pure'],[26,'Effect::diePlan','pure'],[15,'Effect::allPure','pure'],[18,'Effect::all','pure'],[31,'Effect::all2','pure'],[34,'plan.runPure','pure'],[35,'plan.run','pure'],[36,'EffectPair.ok','pure'],
   [16,'Effect::sleep','browser'],[17,'Effect::promise','browser'],[30,'Effect::tryPromise','browser'],[21,'plan.timeout','browser'],[22,'plan.retry','native'],[23,'plan.ensuring','native'],
+  [40,'EffectList::create','resource'],[41,'list.valid','resource'],[42,'list.count','resource'],[43,'list.push','resource'],[44,'list.at','resource'],[45,'list.close','resource'],[46,'EffectBatch.ok','resource'],[47,'batch.valueAt','resource'],[48,'batch.close','resource'],
 ];
 const operationNotes={
   6:['Create a successful value without executing a delayed computation.','Crie um valor de sucesso sem executar uma computação adiada.'],
@@ -46,14 +48,21 @@ const operationNotes={
   21:['Race the real browser timer against a second real timeout. This is different from inspecting a deadline.','Dispute o temporizador real do navegador com um segundo limite de tempo real. É diferente de apenas inspecionar um prazo.'],
   22:['Retry a native plan with the bounded policy. This example executes attempts rather than only listing delays.','Repita um plano nativo com a política limitada. Este exemplo executa tentativas em vez de apenas listar atrasos.'],
   23:['Execute a cleanup plan after the original plan; its error remains separate.','Execute um plano de liberação após o plano original; seu erro permanece separado.'],
+  32:['Record a cleanup code on an existing outcome without losing its original status or defect.','Registre um código de liberação num resultado sem perder o status ou defeito original.'],
+  33:['Inspect ok directly; a successful status, no cleanup error and no defect are required.','Inspecione ok diretamente; exige status de sucesso, sem erro de liberação ou defeito.'],
+  34:['Execute a bounded deferred integer plan via runPure, without host tasks.','Execute um plano inteiro adiado e limitado via runPure, sem tarefas do host.'],
+  35:['For this pure calculation, the browser runs the exact runPure subset. The native program calls the full run method.','Neste cálculo puro, o navegador executa o subconjunto exato runPure. O programa nativo chama o método run completo.'],
+  36:['Inspect the actual ok flag of an ordered pair of pure plans.','Inspecione o sinal ok real de um par ordenado de planos puros.'],
 };
 const browserAsync=new Set(outcomeChoices.filter(choice=>choice[2]==='browser').map(choice=>choice[0]));
-const nativeOnly=new Set(outcomeChoices.filter(choice=>choice[2]==='native').map(choice=>choice[0]));
+const nativeOnly=new Set(outcomeChoices.filter(choice=>choice[2]==='native'||choice[2]==='resource').map(choice=>choice[0]));
 const binaryChoices=[[0,['Add (+)','Somar (+)']],[1,['Subtract (−)','Subtrair (−)']],[2,['Multiply (×)','Multiplicar (×)']],[3,['Divide (÷)','Dividir (÷)']],[4,['Inclusive sum (Σ)','Soma inclusiva (Σ)']]];
 const sourceChoices=[[0,['Status','Status']],[1,['Defect / die','Defeito / die']]];
 const inputs={
   modeOutcome:{label:['Operation','Operação'],choices:outcomeChoices},
   modeCleanup:{label:['After cleanup','Após liberar'],choices:[[3,'recover'],[4,'withCleanup']]},
+  modeRetry:{label:['Retry method','Método de retentativa'],choices:[[50,'RetryPolicy::exponential'],[51,'policy.valid'],[52,'policy.shouldRetry'],[53,'policy.delayMs']]},
+  modeDeadline:{label:['Deadline method','Método de prazo'],choices:[[60,'Deadline::after'],[61,'deadline.valid'],[62,'deadline.remainingMs'],[63,'deadline.expired']]},
   sourceKind:{label:['First outcome kind','Tipo do primeiro resultado'],options:sourceChoices},
   mapOperation:{label:['Checked transform','Transformação verificada'],options:binaryChoices.slice(0,4)},
   operation:{label:['First calculation','Primeiro cálculo'],options:binaryChoices},
@@ -69,16 +78,18 @@ const inputs={
   nextValue:{label:['Next / fallback value','Próximo valor / recuperação']},
   cleanup:{label:['Cleanup status','Status da liberação']},
   cleanupAgain:{label:['Second cleanup status','Status da segunda liberação']},
+  index:{label:['Zero-based index','Índice a partir de zero'],min:-1,max:65},
+  attempt:{label:['One-based attempt','Tentativa a partir de um'],min:0,max:65},
   attempts:{label:['Maximum attempts','Máximo de tentativas'],min:0,max:65},
   initial:{label:['Initial delay (ms)','Atraso inicial (ms)'],min:-1,max:60001},
   maximum:{label:['Maximum delay (ms)','Atraso máximo (ms)'],min:-1,max:60001},
   duration:{label:['Duration (ms)','Duração (ms)'],min:-1,max:60001},
 };
 const fields={
-  outcome:['modeOutcome','sourceKind','status','value','nextStatus','nextValue','mapOperation','operation','left','right','operation2','left2','right2','duration','timeout','cleanup','attempts','initial','maximum'],
+  outcome:['modeOutcome','sourceKind','status','value','nextStatus','nextValue','mapOperation','operation','left','right','operation2','left2','right2','duration','timeout','cleanup','attempts','initial','maximum','index'],
   cleanup:['modeCleanup','status','value','cleanup','cleanupAgain','nextValue'],
-  retry:['attempts','initial','maximum','sourceKind','status','cleanup'],
-  deadline:['duration'],
+  retry:['modeRetry','attempts','initial','maximum','sourceKind','status','cleanup','attempt'],
+  deadline:['modeDeadline','duration'],
 };
 // Operation glyphs use the same 24px monochrome stroke language as the Image lab.
 const operationIcons={
@@ -108,18 +119,53 @@ const operationIcons={
   3:'<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/><path d="m9 12 2 2 4-4"/>',
   4:'<path d="m12 3-8 4v5c0 5 3 8 8 10 5-2 8-5 8-10V7zM8 12l3 3 5-6"/>',
 };
+// Drawn vector icons, with a distinct skull for defects (not an implied
+// recoverable error) and recognizable arithmetic icons for secondary selects.
+const skull='<path d="M12 3a8 8 0 0 0-5 14v3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3a8 8 0 0 0-5-14Z"/><circle cx="9" cy="11" r="1.5"/><circle cx="15" cy="11" r="1.5"/><path d="m12 14-1 2h2m-3 3v2m4-2v2"/>';
+operationIcons[7]=skull;operationIcons[20]=skull;
+operationIcons[32]=operationIcons[4];operationIcons[33]=operationIcons[6];operationIcons[34]=operationIcons[14];operationIcons[35]=operationIcons[14];operationIcons[36]=operationIcons[15];
+for(const id of [40,41,42,43,44,45,46,47,48])operationIcons[id]=operationIcons[18];
+operationIcons[40]='<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 8v8m-4-4h8"/>';
+operationIcons[41]=operationIcons[6];operationIcons[42]='<path d="M4 6h16M4 12h16M4 18h16M7 4v4m6 2v4m4 2v4"/>';
+operationIcons[43]=operationIcons[12];operationIcons[44]='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h5"/><circle cx="17" cy="16" r="1.5"/>';
+operationIcons[45]=operationIcons[5];operationIcons[46]=operationIcons[6];operationIcons[47]=operationIcons[44];operationIcons[48]=operationIcons[5];
+operationIcons[50]=operationIcons[22];operationIcons[51]=operationIcons[6];operationIcons[52]=operationIcons[22];operationIcons[53]=operationIcons[21];
+operationIcons[60]=operationIcons[21];operationIcons[61]=operationIcons[6];operationIcons[62]=operationIcons[17];operationIcons[63]=operationIcons[19];
+const sourceIcons={0:operationIcons[5],1:skull};
+const mathIcons={0:'<path d="M5 12h14m-7-7v14"/>',1:'<path d="M5 12h14"/>',2:'<path d="m6 6 12 12m0-12L6 18"/>',3:'<path d="M5 12h14"/><circle cx="12" cy="6" r="1"/><circle cx="12" cy="18" r="1"/>',4:'<path d="M19 4H5l8 8-8 8h14"/>'};
 operationIcons[24]=operationIcons[6];operationIcons[25]=operationIcons[5];operationIcons[26]=operationIcons[7];operationIcons[27]=operationIcons[12];operationIcons[28]=operationIcons[10];operationIcons[29]=operationIcons[14];operationIcons[30]=operationIcons[17];operationIcons[31]=operationIcons[15];
 const glyph=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+path+'</svg>';
 const bi=n=>BigInt(n);
 const numeric=n=>Number(n);
 
+const resultGlyphs={
+  success:'<circle cx="12" cy="12" r="9"/><path class="effect-check-stroke" d="m7.5 12 3 3 6-6"/>',
+  failure:'<circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7m0-7-7 7"/>',
+  fatal:skull,
+  timeout:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2M12 3V1m7 4 2-2"/>',
+  cleanup:'<path d="M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7zM12 8v5m0 3h.01"/>',
+  cancelled:'<circle cx="12" cy="12" r="9"/><path d="m6 18 12-12"/>',
+  running:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  expired:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2m-7 3 2 2 5-5"/>',
+};
+export function resultKind(result,reason='settled'){
+  // A user-created fail(-8) is not an observed timeout. Only the real browser
+  // race supplies the timeout reason; a WASM defect always has priority.
+  if(result.defect!==0)return 'fatal';
+  if(result.ok)return 'success';
+  if(reason==='timeout')return 'timeout';
+  if(result.cleanupStatus!==0)return 'cleanup';
+  return 'failure';
+}
+const cueFor=kind=>kind==='fatal'?'fatal':kind==='success'||kind==='expired'?'success':'failure';
 function decodeResult(get){
   const result=[0,1,2,3,4,5,6].map(field=>numeric(get(field)));
   return {status:result[0],value:result[1],cleanupStatus:result[2],ok:result[3]===1,defect:result[4],isFailure:result[5]===1,isDefect:result[6]===1};
 }
 export function readOutcome(engine,state,cleanup=false){
-  const args=[state.mode,bi(state.status),bi(state.value),bi(cleanup?0:state.nextStatus),
-    bi(state.nextValue),bi(cleanup?state.cleanup:0),bi(cleanup?state.cleanupAgain:0),bi(cleanup?0:state.sourceKind??0),bi(state.mapOperation??0)];
+  const singleCleanup=state.mode===32,mode=singleCleanup?4:state.mode===33?19:state.mode;
+  const args=[mode,bi(state.status),bi(state.value),bi(cleanup||singleCleanup?0:state.nextStatus),
+    bi(state.nextValue),bi(cleanup||singleCleanup?state.cleanup:0),bi(cleanup?state.cleanupAgain:0),bi(cleanup?0:state.sourceKind??0),bi(state.mapOperation??0)];
   return decodeResult(field=>engine.outcome(...args,field));
 }
 export function readPurePlan(engine,state){
@@ -158,7 +204,7 @@ async function raceBrowserTimeout(work,timeout,signal){
     if(local.signal.aborted)throw abortError();
     return await Promise.race([
       work(local.signal),
-      checkedDelay(timeout,local.signal).then(()=>({kind:'failure',code:-8})),
+      checkedDelay(timeout,local.signal).then(()=>({kind:'failure',code:-8,reason:'timeout'})),
     ]);
   }finally{
     signal.removeEventListener('abort',cancel);local.abort();
@@ -188,9 +234,13 @@ export async function runBrowserPlan(engine,state,signal=new AbortController().s
     }
   }else throw Error('Unsupported browser scheduling operation');
   if(signal.aborted)throw abortError();
-  return {result:fromBrowserEvent(engine,event),elapsedMs:Math.floor(performance.now()-start)};
+  return {result:fromBrowserEvent(engine,event),elapsedMs:Math.floor(performance.now()-start),reason:event.reason??'settled'};
 }
 
+export function readRetryAt(engine,state,attempt){
+  const args=[state.attempts,state.initial,state.maximum,state.status,state.cleanup,state.sourceKind??0].map(bi);
+  return {attempt,retry:engine.retry(...args,bi(attempt),1)===1n,delay:numeric(engine.retry(...args,bi(attempt),2))};
+}
 export function readRetry(engine,state){
   const args=[state.attempts,state.initial,state.maximum,state.status,state.cleanup,state.sourceKind??0].map(bi);
   const valid=engine.retry(...args,1n,0)===1n;
@@ -224,14 +274,16 @@ export function exampleCode(tab,s){
       body=['first = '+first,'result = first.'+methods[m]+'('+s.nextValue+')'];
     }else if(m===27){
       body=['first = '+first,'result = first.map('+s.mapOperation+', '+s.nextValue+')'];
-    }else if(m===19||m===20){
-      body=['result = '+first,'println(result.'+(m===19?'isFailure':'isDefect')+'())'];
-    }else if(m===14||m===29){
-      body=['plan = '+(m===29?'Effect::trySync('+s.operation+', '+s.left+', '+s.right+')':plan(s.operation,s.left,s.right)),'result = plan.runPure()'];
+    }else if(m===19||m===20||m===33){
+      body=['result = '+first];if(m!==33)body.push('println(result.'+(m===19?'isFailure':'isDefect')+'())');
+    }else if(m===32){
+      body=['first = '+first,'result = first.withCleanup('+s.cleanup+')'];
+    }else if([14,29,34,35].includes(m)){
+      body=['plan = '+(m===29?'Effect::trySync('+s.operation+', '+s.left+', '+s.right+')':plan(s.operation,s.left,s.right)),'result = plan.'+(m===35?'run':'runPure')+'()'];
     }else if([24,25,26].includes(m)){
       const modes={24:'succeedPlan',25:'failPlan',26:'diePlan'};
       body=['plan = Effect::'+modes[m]+'('+(m===24?s.value:s.status)+')','result = plan.runPure()'];
-    }else if(m===15){
+    }else if(m===15||m===36){
       body=['first = '+plan(s.operation,s.left,s.right),'second = '+plan(s.operation2,s.left2,s.right2),'result = Effect::allPure(first, second)','println(result.ok())','println(result.count)','println(result.first)','println(result.second)','println(result.status)','println(result.defect)','println(result.cleanupStatus)'];
     }else if(m===16){
       body=['plan = Effect::sleep('+s.duration+')','result = plan.run()'];
@@ -242,7 +294,7 @@ export function exampleCode(tab,s){
       body=['first = '+plan(s.operation,s.left,s.right),'second = '+plan(s.operation2,s.left2,s.right2),'result = Effect::all2(first, second)','println(result.ok())','println(result.status)','println(result.defect)','println(result.cleanupStatus)','println(result.count)','println(result.first)','println(result.second)'];
     }else if(m===18){
       imports='Effect, EffectList';
-      body=['list = EffectList::create()','println(list.push('+plan(s.operation,s.left,s.right)+'))','println(list.push('+plan(s.operation2,s.left2,s.right2)+'))','result = Effect::all(list)','println(result.status)','println(result.defect)','println(result.cleanupStatus)','println(result.count)','if result.count > 0 {','    firstValue = result.valueAt(0)','    println(firstValue.value)','}','if result.count > 1 {','    secondValue = result.valueAt(1)','    println(secondValue.value)','}','println(result.close())','println(list.close())'];
+      body=['list = EffectList::create()','println(list.push('+plan(s.operation,s.left,s.right)+'))','println(list.push('+plan(s.operation2,s.left2,s.right2)+'))','result = Effect::all(list)','println(result.ok())','println(result.status)','println(result.defect)','println(result.cleanupStatus)','println(result.count)','if result.count > 0 {','    firstValue = result.valueAt(0)','    println(firstValue.value)','}','if result.count > 1 {','    secondValue = result.valueAt(1)','    println(secondValue.value)','}','println(result.close())','println(list.close())'];
     }else if(m===21){
       body=['plan = Effect::sleep('+s.duration+')','result = plan.timeout('+s.timeout+')'];
     }else if(m===22){
@@ -250,19 +302,53 @@ export function exampleCode(tab,s){
       body=['policy = RetryPolicy::exponential('+s.attempts+', '+s.initial+', '+s.maximum+')','plan = '+plan(s.operation,s.left,s.right),'result = plan.retry(policy)'];
     }else if(m===23){
       body=['plan = '+plan(s.operation,s.left,s.right),'cleanup = '+(s.cleanup===0?'Effect::succeedPlan(0)':'Effect::failPlan('+s.cleanup+')'),'result = plan.ensuring(cleanup)'];
+    }else if(m>=40&&m<=48){
+      imports='Effect, EffectList';
+      body=['list = EffectList::create()'];
+      const firstPlan=plan(s.operation,s.left,s.right),secondPlan=plan(s.operation2,s.left2,s.right2);
+      if(m===40){body.push('println(list.valid())','println(list.count())','println(list.close())');}
+      else if(m===41){body.push('println(list.valid())','closed = list.close()','println(closed)','println(list.valid())');}
+      else if(m===42){body.push('println(list.count())','println(list.push(Effect::succeedPlan(1)))','println(list.push(Effect::succeedPlan(2)))','println(list.count())','println(list.close())');}
+      else if(m===43){body.push('println(list.push('+firstPlan+'))','println(list.push('+secondPlan+'))','println(list.count())','println(list.close())');}
+      else if(m===44){body.push('println(list.push('+firstPlan+'))','println(list.push('+secondPlan+'))','selected = list.at('+s.index+')','result = selected.runPure()',...outputs,'println(list.close())');}
+      else if(m===45){body.push('closed = list.close()','println(closed)','println(list.valid())');}
+      else{
+        body.push('println(list.push('+firstPlan+'))','println(list.push('+secondPlan+'))','batch = Effect::all(list)');
+        if(m===46)body.push('println(batch.ok())','println(batch.status)','println(batch.count)','println(batch.close())');
+        else if(m===47)body.push('result = batch.valueAt('+s.index+')',...outputs,'println(batch.close())');
+        else body.push('closed = batch.close()','println(closed)','result = batch.valueAt(0)','println(result.status)');
+        body.push('println(list.close())');
+      }
     }
-    if(m!==15&&m!==18&&m!==31)body.push(...outputs);
+    if(![15,18,31,36].includes(m)&&!(m>=40&&m<=48))body.push(...outputs);
   }else if(tab==='cleanup'){
     body=[`first = Effect::fromStatus(${s.status}, ${s.value})`,`closed = first.withCleanup(${s.cleanup})`,`cleaned = closed.withCleanup(${s.cleanupAgain})`];
     body.push(s.mode===3?`result = cleaned.recover(Effect::succeed(${s.nextValue}))`:"result = cleaned","println(result.status)","println(result.cleanupStatus)","println(result.ok())");
   }else if(tab==='retry'){
-    imports="Effect, RetryPolicy";
-    body=[`policy = RetryPolicy::exponential(${s.attempts}, ${s.initial}, ${s.maximum})`,`result = ${s.sourceKind===1?"Effect::die("+s.status+")":"Effect::fromStatus("+s.status+", 0)"}`,`finished = result.withCleanup(${s.cleanup})`,"println(policy.valid())","if policy.valid() {",`    for attempt in 1..${Math.max(1,s.attempts+1)} {`,"        println(policy.shouldRetry(attempt, finished))","        println(policy.delayMs(attempt))","    }","} else {","    println(policy.shouldRetry(1, finished))","    println(policy.delayMs(1))","}"];
+    imports='Effect, RetryPolicy';
+    body=['policy = RetryPolicy::exponential('+s.attempts+', '+s.initial+', '+s.maximum+')'];
+    if(s.mode===51)body.push('println(policy.valid())');
+    else if(s.mode===53)body.push('println(policy.delayMs('+s.attempt+'))');
+    else{
+      body.push('result = '+(s.sourceKind===1?'Effect::die('+s.status+')':'Effect::fromStatus('+s.status+', 0)'),'finished = result.withCleanup('+s.cleanup+')');
+      if(s.mode===52)body.push('println(policy.shouldRetry('+s.attempt+', finished))');
+      else body.push('println(policy.valid())','if policy.valid() {','    for attempt in 1..'+Math.max(1,s.attempts+1)+' {','        println(policy.shouldRetry(attempt, finished))','        println(policy.delayMs(attempt))','    }','} else {','    println(policy.shouldRetry(1, finished))','    println(policy.delayMs(1))','}');
+    }
   }else{
-    imports="Deadline";
-    body=[`deadline = Deadline::after(${s.duration})`,"println(deadline.valid())","println(deadline.remainingMs())","println(deadline.expired())"];
+    imports='Deadline';body=['deadline = Deadline::after('+s.duration+')'];
+    if(s.mode===61)body.push('println(deadline.valid())');
+    else if(s.mode===62)body.push('println(deadline.remainingMs())');
+    else if(s.mode===63)body.push('println(deadline.expired())');
+    else body.push('println(deadline.valid())','println(deadline.remainingMs())','println(deadline.expired())');
   }
   return `import { ${imports} } from @effect\n\nfunc main() {\n${body.map(line=>'    '+line).join('\n')}\n}`;
+}
+
+// Keep the public-method example inventory auditable and reusable for actual
+// CLI integration tests. Entries are the same selections rendered by the UI.
+export function exampleCatalog(){
+  return [['outcome',inputs.modeOutcome],['cleanup',inputs.modeCleanup],['retry',inputs.modeRetry],['deadline',inputs.modeDeadline]]
+    .flatMap(([tab,spec])=>spec.choices.map(([mode,title])=>({tab,mode,title,state:{...initial[tab],mode}})));
 }
 
 function create(tag,attrs={},text=''){
@@ -285,7 +371,7 @@ function versionedAsset(name){
   return url;
 }
 
-function mountOperationPicker(wrapper,native,caption,choices,onChange,t){
+function mountOperationPicker(wrapper,native,caption,choices,onChange,t,icons=operationIcons){
   // Keep the native select as the single value source (also used by Run).
   const picker=create('div',{class:'effect-picker'});
   const button=create('button',{type:'button',role:'combobox','aria-haspopup':'listbox','aria-expanded':'false','aria-labelledby':caption.id+' '+caption.id+'-value','aria-controls':caption.id+'-list',class:'effect-picker-button'});
@@ -305,13 +391,13 @@ function mountOperationPicker(wrapper,native,caption,choices,onChange,t){
     const item=create('div',{role:'option',id:caption.id+'-option-'+id,'aria-selected':'false',class:'effect-picker-option','data-operation':String(id)});
     const name=create('span',{},title),tick=create('span',{class:'effect-picker-check','aria-hidden':'true'});
     tick.innerHTML=glyph('<path d="m5 12 4 4 10-10"/>');
-    item.innerHTML=glyph(operationIcons[id]);item.append(name,tick);container(group).append(item);return item;
+    item.innerHTML=glyph(icons[id]);item.append(name,tick);container(group).append(item);return item;
   });
   picker.append(button,list);wrapper.append(picker);native.hidden=true;native.tabIndex=-1;
   let active=0,open=false,typing='',typedAt=0;
   const index=()=>Math.max(0,choices.findIndex(([id])=>String(id)===native.value));
   const sync=()=>{
-    const selected=index();displayed.innerHTML=glyph(operationIcons[choices[selected][0]]);
+    const selected=index();displayed.innerHTML=glyph(icons[choices[selected][0]]);
     displayed.append(create('span',{},choices[selected][1]));
     items.forEach((item,i)=>item.setAttribute('aria-selected',String(i===selected)));
   };
@@ -378,7 +464,7 @@ export async function mount(root){
   }
   // Existing UI SFX CC0 minimal interface samples, not synthesized notes. Keep
   // peaks safely below full-scale and play only one cue at a time.
-  const volumes={click:.72,run:.74,success:.78,failure:.78};
+  const volumes={click:.72,run:.74,success:.78,failure:.78,fatal:.82};
   function cancelAudio(){
     queuedCue=null;playingKind=null;
     if(playing){const clip=playing;playing=null;clip.pause();}
@@ -466,19 +552,20 @@ export async function mount(root){
       const add=(...names)=>names.forEach(name=>visible.add(name));
       if([0,5,7,25,26].includes(mode))add('status');
       if([0,6,24].includes(mode))add('value');
-      if([1,2,8,9,10,11,12,13,19,20,27,28].includes(mode)){
+      if([1,2,8,9,10,11,12,13,19,20,27,28,32,33].includes(mode)){
         add('sourceKind','status');if(states.outcome.sourceKind===0)add('value');
       }
       if([1,2,8,9,10,28].includes(mode))add('nextStatus','nextValue');
       if([11,12,13,27].includes(mode))add('nextValue');
       if(mode===27)add('mapOperation');
-      if([14,15,18,22,23,29,31].includes(mode))add('operation','left','right');
-      if([15,18,31].includes(mode))add('operation2','left2','right2');
+      if([14,15,18,22,23,29,31,34,35,36,43,44,46,47,48].includes(mode))add('operation','left','right');
+      if([15,18,31,36,43,44,46,47,48].includes(mode))add('operation2','left2','right2');
       if([16,21].includes(mode))add('duration');
       if([17,21,30].includes(mode))add('timeout');
       if([17,30].includes(mode))add('value','status');
       if(mode===22)add('attempts','initial','maximum');
-      if(mode===23)add('cleanup');
+      if(mode===23||mode===32)add('cleanup');
+      if([44,47].includes(mode))add('index');
       for(const wrapper of options.querySelectorAll('[data-field]'))wrapper.hidden=!visible.has(wrapper.dataset.field);
       const rename=(key,en,br)=>{const wrapper=options.querySelector('[data-field='+key+']');if(wrapper?.firstChild?.nodeType===3)wrapper.firstChild.textContent=t(en,br);};
       if([5,25].includes(mode))rename('status','Failure code','Código de falha');
@@ -490,6 +577,9 @@ export async function mount(root){
       else rename('nextValue','Next / fallback value','Próximo valor / recuperação');
 
       updateOperationControls();
+    } else if(tab==='retry'){
+      const method=states.retry.mode;
+      for(const wrapper of options.querySelectorAll('[data-field]')){const key=wrapper.dataset.field;wrapper.hidden=key==='attempt'?![52,53].includes(method):['sourceKind','status','cleanup'].includes(key)&&[51,53].includes(method);}
     } else if(tab==='cleanup'){
       const wrapper=options.querySelector('[data-field=nextValue]');
       if(wrapper)wrapper.hidden=states.cleanup.mode!==3;
@@ -499,16 +589,14 @@ export async function mount(root){
     options.replaceChildren();
     for(const key of fields[tab]){
       const spec=inputs[key],name=key.startsWith('mode')?'mode':key;
-      const label=create(spec.choices?'div':'label',{'data-field':key,...(spec.choices?{class:'is-wide effect-operation-field'}:{})},spec.choices?'':spec.label[pt?1:0]);
+      const choices=spec.choices??spec.options?.map(([id,title])=>[id,Array.isArray(title)?t(...title):title]);
+      const label=create(choices?'div':'label',{'data-field':key,...(choices?{class:spec.choices?'is-wide effect-operation-field':'effect-operation-field is-compact'}:{})},choices?'':spec.label[pt?1:0]);
       let caption;
-      if(spec.choices){caption=create('span',{id:'effect-label-'+key},spec.label[pt?1:0]);label.append(caption);}
+      if(choices){caption=create('span',{id:'effect-label-'+key},spec.label[pt?1:0]);label.append(caption);}
       let control;
-      if(spec.choices){
+      if(choices){
         control=create('select',{'data-effect-field':name});
-        for(const [id,title] of spec.choices)control.append(create('option',{value:String(id)},title));
-      }else if(spec.options){
-        control=create('select',{'data-effect-field':name});
-        for(const [id,title] of spec.options)control.append(create('option',{value:String(id)},Array.isArray(title)?t(...title):title));
+        for(const [id,title] of choices)control.append(create('option',{value:String(id)},title));
       }else{
         control=create('input',{type:'number',min:String(spec.min??-1000000),max:String(spec.max??1000000),step:'1','data-effect-field':name});
       }
@@ -521,17 +609,32 @@ export async function mount(root){
       };
       control.addEventListener('change',commit);
       label.append(control);options.append(label);
-      if(spec.choices)mountOperationPicker(label,control,caption,spec.choices,commit,t);
+      if(choices)mountOperationPicker(label,control,caption,choices,commit,t,key==='sourceKind'?sourceIcons:spec.options?mathIcons:operationIcons);
     }
     hideUnused();updateOperationControls();
   }
-  function outcomePanel(result){
+  const resultNames={
+    success:['Success','Sucesso'],failure:['Failure','Falha'],fatal:['Fatal defect','Defeito fatal'],
+    timeout:['Timed out','Tempo esgotado'],cleanup:['Cleanup failed','Falha na liberação'],
+    cancelled:['Cancelled','Cancelado'],running:['Running','Executando'],expired:['Expired','Expirou'],
+  };
+  function resultBadge(kind,label=t(...resultNames[kind])){
+    const badge=create('span',{class:'effect-result-badge','data-ok':String(kind==='success'||kind==='expired'),'data-result-state':kind});
+    const icon=create('span',{class:'effect-state-mark','aria-hidden':'true'});
+    icon.innerHTML=glyph(resultGlyphs[kind]);badge.append(icon,create('span',{class:'effect-state-label'},label));
+    return badge;
+  }
+  function resultStatus(kind,fromBrowser=false){
+    const [en,br]=resultNames[kind];
+    setStatus((fromBrowser?'Browser + WASM · ':'WASM · ')+en,(fromBrowser?'Navegador + WASM · ':'WASM · ')+br,kind);
+  }
+  function outcomePanel(result,kind=resultKind(result)){
     const wrapper=create('div',{class:'effect-outcome'});
-    const badge=create('strong',{class:'effect-result-badge','data-ok':String(result.ok)},result.ok?t('Success','Sucesso'):result.defect!==0?t('Defect','Defeito'):t('Failure','Falha'));
+    const badge=resultBadge(kind);
     const dl=create('dl',{class:'effect-values'});
     const keys=['status','value','cleanupStatus','defect'];if('count' in result)keys.splice(1,1,'first','second','count');
     if('elapsedMs' in result)keys.push('elapsedMs');
-    if(tab==='outcome'&&[19,20].includes(states.outcome.mode))keys.push(states.outcome.mode===19?'isFailure':'isDefect');
+    if(tab==='outcome'&&[19,20,33,36].includes(states.outcome.mode))keys.push(states.outcome.mode===19?'isFailure':states.outcome.mode===20?'isDefect':'ok');
     for(const key of keys){
       const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(stagger(entry,dl.children.length+1));
     }
@@ -539,7 +642,9 @@ export async function mount(root){
   }
   function retryPanel(data){
     const section=create('div',{class:'effect-retry-result'});
-    section.append(stagger(create('p',{class:'effect-retry-valid'},data.valid?t('Policy valid','Política válida'):t('Invalid policy','Política inválida')),0));
+    section.append(stagger(resultBadge(data.valid?'success':'failure',data.valid?t('Policy valid','Política válida'):t('Invalid policy','Política inválida')),0));
+    if([52,53].includes(states.retry.mode)){const selected=readRetryAt(engine,states.retry,states.retry.attempt),key=states.retry.mode===52?'shouldRetry':'delayMs';
+      section.append(stagger(create('p',{class:'effect-selected-policy'},key+'('+selected.attempt+'): '+(states.retry.mode===52?String(selected.retry):selected.delay+' ms')),1));}
     const table=create('table',{class:'effect-retry-table'}),head=create('thead'),hr=create('tr');
     for(const title of [t('Attempt','Tentativa'),t('Retry?','Repetir?'),t('Policy delay','Atraso')])hr.append(create('th',{scope:'col'},title));
     head.append(stagger(hr,1));table.append(head);
@@ -561,7 +666,8 @@ export async function mount(root){
     const firstFrame=!deadlineView;
     if(firstFrame){
       const wrapper=create('div',{class:'effect-deadline','data-phase':phase});
-      const title=stagger(create('span',{class:'effect-deadline-title'}),0);
+      const title=create('div',{class:'effect-deadline-title'});
+      title.append(stagger(resultBadge(result.valid?result.expired?'expired':'running':'failure',label),0));
       const remaining=stagger(create('strong'),1);
       const flags=stagger(create('span',{class:'effect-deadline-flags'}),3);
       let progress=null;
@@ -571,12 +677,14 @@ export async function mount(root){
         wrapper.append(progress);
       }
       wrapper.append(flags);deadlineView={wrapper,title,remaining,progress,flags};
-      present(wrapper,result.valid?'deadline':'failure');
+      present(wrapper,result.valid?result.expired?'expired':'deadline':'failure');
     }
     const {wrapper,title,remaining,progress,flags}=deadlineView;
     const phaseChanged=wrapper.dataset.phase!==phase;
-    if(phaseChanged)wrapper.dataset.phase=phase;
-    if(title.textContent!==label)title.textContent=label;
+    if(phaseChanged){
+      wrapper.dataset.phase=phase;title.replaceChildren(resultBadge(result.valid?'expired':'failure',label));
+      wrapper.dataset.resultKind=output.dataset.resultKind=result.valid?'expired':'failure';
+    }
     const time=result.remaining<0?'-':result.remaining+' ms';
     if(remaining.textContent!==time)remaining.textContent=time;
     if(progress)progress.value=result.remaining;
@@ -603,7 +711,7 @@ export async function mount(root){
     const controller=new AbortController(),state={...states.outcome};browserRun=controller;
     const start=performance.now();
     const wrapper=create('div',{class:'effect-browser-pending'});
-    const title=create('strong',{},t('Running in browser','Executando no navegador'));
+    const title=resultBadge('running',t('Running in browser','Executando no navegador'));
     const elapsed=create('span',{'data-effect-elapsed':''},'0 ms');
     const line=create('div',{class:'effect-browser-elapsed'});
     line.append(create('span',{},t('Elapsed time','Tempo decorrido')),elapsed);
@@ -622,10 +730,8 @@ export async function mount(root){
       const data=await runBrowserPlan(engine,state,controller.signal);
       if(browserRun!==controller)return;
       browserRun=null;stop();
-      const result={...data.result,elapsedMs:data.elapsedMs};
-      present(outcomePanel(result),result.ok?'success':'failure');
-      setStatus(result.ok?'Browser + WASM · Success':'Browser + WASM · Failure',result.ok?'Navegador + WASM · Sucesso':'Navegador + WASM · Falha',result.ok?'success':'failure');
-      terminalCue(result.ok?'success':'failure',event);
+      const result={...data.result,elapsedMs:data.elapsedMs},kind=resultKind(result,data.reason);
+      present(outcomePanel(result,kind),kind);resultStatus(kind,true);terminalCue(cueFor(kind),event);
     }catch(error){
       if(browserRun!==controller||error.name==='AbortError')return;
       browserRun=null;stop();
@@ -654,10 +760,9 @@ export async function mount(root){
         resultCue(data.valid?'success':'failure',event,explicitRun);
       }else{
         const mode=states[tab].mode;
-        const result=tab==='outcome'&&[14,29].includes(mode)?readPurePlan(engine,states.outcome):tab==='outcome'&&[15,18,31].includes(mode)?readPurePair(engine,states.outcome):readOutcome(engine,states[tab],tab==='cleanup');
-        present(outcomePanel(result),result.ok?'success':'failure');
-        setStatus(result.ok?'WASM · Success':'WASM · Failure',result.ok?'WASM · Sucesso':'WASM · Falha',result.ok?'success':'failure');
-        resultCue(result.ok?'success':'failure',event,explicitRun);
+        const result=tab==='outcome'&&[14,29,34,35].includes(mode)?readPurePlan(engine,states.outcome):tab==='outcome'&&[15,18,31,36].includes(mode)?readPurePair(engine,states.outcome):readOutcome(engine,states[tab],tab==='cleanup');
+        const kind=resultKind(result);present(outcomePanel(result,kind),kind);resultStatus(kind);
+        resultCue(cueFor(kind),event,explicitRun);
       }
     }catch(error){
       stop();present(create('p',{class:'effect-error'},t('Execution unavailable.','Execução indisponível.')),'failure');setStatus('Error','Erro','failure');resultCue('failure',event,explicitRun);console.error(error);
@@ -698,7 +803,8 @@ export async function mount(root){
     hideUnused();evaluate(event,true);
   });
   cancel.addEventListener('click',event=>{if(!browserRun)return;stop();
-    present(create('p',{},t('Browser example cancelled. No terminal Effect result was produced.','Exemplo do navegador cancelado. Nenhum resultado final de Effect foi produzido.')),'idle');setStatus('Cancelled','Cancelado');feedback('click',event);run.focus();
+    const cancelled=create('div',{class:'effect-cancelled'});cancelled.append(resultBadge('cancelled'),create('p',{},t('Browser example cancelled. No terminal Effect result was produced.','Exemplo do navegador cancelado. Nenhum resultado final de Effect foi produzido.')));
+    present(cancelled,'cancelled');setStatus('Cancelled','Cancelado','cancelled');feedback('click',event);run.focus();
   });
   reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab]};select(tab);});
   copy.addEventListener('click',async event=>{

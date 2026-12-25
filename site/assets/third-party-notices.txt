@@ -72,3 +72,4 @@ Effect playground interface sounds: UI SFX minimal collection, Yuki Capital.
 Source: https://github.com/romainsimon/uisfx/tree/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/minimal
 License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/).
 Converted from existing Ogg assets to WAV, gain +3 dB. See effect-sounds-LICENSE.txt for immutable revision and hashes.
+Fatal cue additionally uses blocked.ogg from the same CC0 release cinematic collection, same conversion and provenance: https://github.com/romainsimon/uisfx/blob/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/cinematic/blocked.ogg

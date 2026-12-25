@@ -7,6 +7,8 @@ readings are supplied by performance.now() to the same clock arithmetic
 that native calls use with Instant. The UI generates Mikasa examples rather
 than compiling arbitrary user code. Pure scalar plans (including sync/trySync and allPure) run in WASM; deferred error/defect constructors use the same core. Sleep and timeout run actual Web timers; promise and tryPromise settle real browser Promises. Browser settlement is mapped to the same WASM Effect constructors. The two pure input plans in all/all2 execute through allPure; native EffectList storage and native OS/Tokio workers are not emulated. Native-only retry and cleanup-plan examples supply copyable programs and the native run command, without fabricated results.
 
+The method catalog supplies one selectable example for every public @effect method (52 methods; the two cleanup shortcuts are additional entries). The test audits declarations in std/native_effect.mika and confirms each example calls its selected method. Browser state icons and sound are presentation only: fatal means a real nonzero defect, timeout means an observed browser timer race, and cancellation produces no fake EffectResult. Audio assets are existing CC0 UI SFX; see site/assets/effect-sounds-LICENSE.txt.
+
 Rebuild from repository root:
 
     rustup target add wasm32-unknown-unknown

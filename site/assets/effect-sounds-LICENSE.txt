@@ -1,4 +1,4 @@
-UI SFX (minimal collection) — copyright dedication by Yuki Capital.
+UI SFX (minimal and cinematic collections) — copyright dedication by Yuki Capital.
 The upstream audio collection is released under CC0 1.0 Universal.
 Source: https://github.com/romainsimon/uisfx/tree/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/minimal
 Upstream license: https://github.com/romainsimon/uisfx/blob/9950fe66f993a6660dab9c2651dcbcd899ffd83b/LICENSE-AUDIO
@@ -15,3 +15,5 @@ effect-click.wav | press.ogg | 174b27587e2bd6a26cd5af32caecd13ba73cc30df9b0c0325
 effect-run.wav | start.ogg | f6af645ad0ab885d643b1c6506891e35d9051a4cb0e706c74e3252b4f6c4ae21 | 700baee82821517f1828ed7e0baa431e004ebf0157d05705d4204c1ed65cca4d
 effect-success.wav | success.ogg | 3ac1831f9bd1db0e872ed7398a5ecaa34873185dee27e06d057d39bc6cfbeaf5 | b8a7438860fd758a24f023110f70eb3690468f80f6d0c5a74e5eb0a34a79d7cc
 effect-failure.wav | error.ogg | 798a782a320756af3d9cffc9dff15135706396ea58ed4ea55663149eb52c74ee | 2efab7730fae47f6917e1e4e9da108cdf6e41027ae396d2782cec616ac8cf843
+effect-fatal.wav | cinematic/blocked.ogg | 8ef63dfe60f15a0686531eae569d9c3473dfbd9baf130d04195d1bb7a71d5878 | 42a25c3deafa989d7f3c569846cdf2322ac3162d25e433219b9b62b5acb062fa
+Fatal source: https://github.com/romainsimon/uisfx/blob/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/cinematic/blocked.ogg
