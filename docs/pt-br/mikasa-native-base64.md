@@ -100,3 +100,14 @@ executáveis no armazenamento Linux, três aquecimentos e 30 amostras. Medianas 
 O compilador agora emite diretamente as escritas de bytes verificadas em laços.
 O GNU continua mais rápido nas duas operações. Os [dados da medição](../benchmarks/base64-gnu-inline-2026-12-25.json)
 contêm amostras, hashes e detalhes de validação.
+
+### Tabelas de pares verificadas (2026-12-25)
+
+O codificador e o decodificador nativos agora usam tabelas de pares verificadas para blocos grandes; padding e entradas inválidas continuam com validação estrita. No mesmo WSL2 Ryzen 7 5700G, CPU 2, com entrada de 16 MiB e executáveis no armazenamento Linux, a medição pareada teve três aquecimentos e 30 amostras. Mediana / p95 em milissegundos, incluindo inicialização e E/S:
+
+| Operação | Mikasa anterior | Mikasa com pares | GNU coreutils 9.7 |
+|---|---:|---:|---:|
+| codificar | 38.8857 / 45.6016 | 8.7000 / 9.4154 | 13.3775 / 14.3506 |
+| decodificar | 51.9577 / 57.2551 | 15.3121 / 17.8670 | 28.6330 / 37.2683 |
+
+Uma repetição independente com 40 amostras manteve a ordem. As saídas foram verificadas byte a byte e entradas inválidas foram comparadas com o executável anterior. Essas medições não garantem vitória em todos os tamanhos ou máquinas: o teste exploratório de arquivos pequenos mostra alguma regressão frente ao Mikasa anterior em certos tamanhos. [Dados completos](../benchmarks/base64-pairs-2026-12-25.json), [repetição](../benchmarks/base64-pairs-confirmation-2026-12-25.json), [arquivos pequenos](../benchmarks/base64-pairs-small-2026-12-25.json). Reproduza com `scripts/benchmarks/base64_ab.py`.

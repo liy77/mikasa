@@ -67,3 +67,14 @@ executables on Linux storage, three warmups and 30 samples. Median times in ms:
 The compiler now inlines checked byte writes in loops. GNU remains faster in
 both cases. The [receipt](../benchmarks/base64-gnu-inline-2026-12-25.json)
 records raw samples, hashes, and validation details.
+
+### Checked pair tables (2026-12-25)
+
+The native encoder and decoder now use checked pair tables for large blocks; strict scalar validation remains for padding and invalid input. On the same WSL2 Ryzen 7 5700G, CPU 2, with 16 MiB input and executables on Linux storage, the paired run used three warmups and 30 samples. Median / p95 in milliseconds, including process startup and I/O:
+
+| Operation | Previous Mikasa | Checked-pair Mikasa | GNU coreutils 9.7 |
+|---|---:|---:|---:|
+| encode | 38.8857 / 45.6016 | 8.7000 / 9.4154 | 13.3775 / 14.3506 |
+| decode | 51.9577 / 57.2551 | 15.3121 / 17.8670 | 28.6330 / 37.2683 |
+
+A separate 40-sample repeat preserves the ordering. Output was checked byte-for-byte, and invalid inputs were tested against the previous executable. These measurements do not guarantee a win for all input sizes or machines: the small-file pilot shows a modest regression versus the previous Mikasa in some sizes. [Raw results](../benchmarks/base64-pairs-2026-12-25.json), [repeat](../benchmarks/base64-pairs-confirmation-2026-12-25.json), [small files](../benchmarks/base64-pairs-small-2026-12-25.json). Reproduce with `scripts/benchmarks/base64_ab.py`.

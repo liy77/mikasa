@@ -67,6 +67,14 @@ test('historical documented throughput ranks larger and capacity ranks smaller; 
  const base=renderRecordedLibraryBenchmark(data,'lib-native-base64',false);
  assert.match(base,/is-winner[\s\S]*?GNU coreutils[\s\S]*?11\.40 ms/);
  assert.match(base,/GNU paired WSL2/);assert.match(base,/base64-gnu-inline-2026-12-25\.json/);
+ const pairs=JSON.parse(await readFile(new URL('../docs/benchmarks/base64-pairs-2026-12-25.json',import.meta.url),'utf8'));
+ for(const phase of ['encode','decode']){
+  const card=data.libraries['lib-native-base64'].cards.find(card=>card.id===phase+'-gnu-pairs');
+  assert.equal(card.results[0].value,pairs.timings.candidate[phase].median_ms);
+  assert.equal(card.results[1].value,pairs.timings.reference[phase].median_ms);
+ }
+ assert.match(base,/base64-pairs-confirmation-2026-12-25\.json/);
+ assert.match(base,/base64-pairs-small-2026-12-25\.json/);
  const fs=renderRecordedLibraryBenchmark(data,'lib-fs',false);
  assert.match(fs,/Bounded read · 101 operations/);assert.match(fs,/Blood/);
  assert.match(fs,/C validates ASCII only/);assert.match(fs,/fs-read-native-2026-12-25\.json/);

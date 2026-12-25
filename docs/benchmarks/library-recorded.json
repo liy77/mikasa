@@ -235,8 +235,8 @@
     "lib-native-base64": {
       "source": "docs/en/mikasa-native-base64.md",
       "note": {
-        "en": "Recorded historical end-to-end encode/decode on Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; seven samples after warmup. Output checked byte for byte; tools include I/O and startup. New paired WSL2 Ryzen 7 5700G measurements below use uutils coreutils 0.8.0 (not GNU), 11 samples and 3 warmups, deterministic 16 MiB file, output /dev/null. Separate machines; do not compare across generations. The latest WSL2 paired recheck uses GNU coreutils 9.7, 30 samples, three warmups and executables on the Linux filesystem.",
-        "pt": "Medição histórica da codificação/decodificação completa em Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; sete amostras após aquecimento. Saída conferida byte a byte, com E/S e inicialização. Novas medições pareadas WSL2 Ryzen 7 5700G abaixo usam uutils coreutils 0.8.0 (não GNU), 11 amostras e três aquecimentos, arquivo determinístico de 16 MiB, saída /dev/null. Máquinas diferentes; não compare gerações. O reteste pareado mais recente no WSL2 usa GNU coreutils 9.7, 30 amostras, três aquecimentos e executáveis no sistema de arquivos Linux."
+        "en": "Recorded historical end-to-end encode/decode on Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; seven samples after warmup. Output checked byte for byte; tools include I/O and startup. New paired WSL2 Ryzen 7 5700G measurements below use uutils coreutils 0.8.0 (not GNU), 11 samples and 3 warmups, deterministic 16 MiB file, output /dev/null. Separate machines; do not compare across generations. The latest checked-pair results use GNU coreutils 9.7, 30 samples, three warmups and executables on the Linux filesystem; 40 independent samples confirm the same ordering. Small files can regress versus the previous Mikasa version.",
+        "pt": "Medição histórica da codificação/decodificação completa em Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; sete amostras após aquecimento. Saída conferida byte a byte, com E/S e inicialização. Novas medições pareadas WSL2 Ryzen 7 5700G abaixo usam uutils coreutils 0.8.0 (não GNU), 11 amostras e três aquecimentos, arquivo determinístico de 16 MiB, saída /dev/null. Máquinas diferentes; não compare gerações. Os resultados mais recentes com pares verificados usam GNU coreutils 9.7, 30 amostras, três aquecimentos e executáveis no sistema de arquivos Linux; 40 amostras independentes confirmam a mesma ordem. Arquivos pequenos podem ter regressão frente à versão anterior do Mikasa."
       },
       "cards": [
         {
@@ -352,6 +352,52 @@
               "tool": "rust",
               "value": 82.5762,
               "p95": 105.8875
+            }
+          ]
+        },
+        {
+          "id": "encode-gnu-pairs",
+          "title": {
+            "en": "Encode · checked pairs, GNU WSL2",
+            "pt": "Codificação · pares verificados, GNU WSL2"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 8.7,
+              "p95": 9.4154
+            },
+            {
+              "label": "GNU coreutils 9.7",
+              "tool": "gnu",
+              "value": 13.3775,
+              "p95": 14.3506
+            }
+          ]
+        },
+        {
+          "id": "decode-gnu-pairs",
+          "title": {
+            "en": "Decode · checked pairs, GNU WSL2",
+            "pt": "Decodificação · pares verificados, GNU WSL2"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 15.3121,
+              "p95": 17.867
+            },
+            {
+              "label": "GNU coreutils 9.7",
+              "tool": "gnu",
+              "value": 28.633,
+              "p95": 37.2683
             }
           ]
         },
