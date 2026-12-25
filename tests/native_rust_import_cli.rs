@@ -178,8 +178,10 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
 
 #[test]
 fn declarative_runtime_and_prepare_require_explicit_trust_and_respect_cli_overrides() {
-    let scratch =
-        Scratch(std::env::temp_dir().join(format!("mikasa-kson-rust-prep-{}", std::process::id())));
+    let scratch = Scratch(std::env::temp_dir().join(format!(
+        "mikasa project with spaces - prepare-{}",
+        std::process::id()
+    )));
     fs::create_dir(&scratch.0).unwrap();
     let root = &scratch.0;
     let config = r#"name = "configured"

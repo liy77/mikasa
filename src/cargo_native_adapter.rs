@@ -149,6 +149,33 @@ fn shared_cache() -> Result<PathBuf, String> {
     local_dir(&home, &["mikasa-native-adapters"])
 }
 
+// Cargo 1.101 forwards verbatim Windows target paths to the MSVC linker.
+// In a path containing spaces this can produce LNK1181 for the bogus ".obj"
+// input, even when the same directory works with an ordinary absolute path.
+// Convert only when both spellings resolve to the exact same directory.
+#[cfg(windows)]
+fn cargo_target_path(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    let ordinary = if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(disk) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(disk)
+    } else {
+        return path;
+    };
+    if ordinary.is_absolute()
+        && path
+            .canonicalize()
+            .is_ok_and(|original| ordinary.canonicalize().ok().as_ref() == Some(&original))
+    {
+        ordinary
+    } else {
+        path
+    }
+}
+
 fn host_target() -> Result<String, String> {
     let output = Command::new("rustc")
         .arg("-vV")
@@ -308,6 +335,8 @@ fn bind_inner(
     } else {
         local_dir(&cache, &["target"])?
     };
+    #[cfg(windows)]
+    let target_dir = cargo_target_path(target_dir);
     let host = host_target()?;
     if fs::symlink_metadata(&module).is_ok() && !replace {
         return Err(format!(
@@ -335,9 +364,17 @@ fn bind_inner(
         .output()
         .map_err(|e| format!("could not start cargo: {e}"))?;
     if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let hint = if cfg!(windows)
+            && host.ends_with("-msvc")
+            && (stderr.contains("LNK1181") || stderr.contains("LNK1104"))
+        {
+            "\nIf the linker cannot open a long intermediate path, retry preparation with CARGO_TARGET_DIR set to a short absolute directory."
+        } else {
+            ""
+        };
         return Err(format!(
-            "Cargo adapter build failed: {}\n{}",
-            String::from_utf8_lossy(&result.stderr),
+            "Cargo adapter build failed: {stderr}\n{}{hint}",
             String::from_utf8_lossy(&result.stdout)
         ));
     }
@@ -767,7 +804,16 @@ pub fn bind_rust(project: &Path, input: &Path, trust: bool) -> Result<PathBuf, S
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     let src_dir = local_dir(&generated, &["src"])?;
-    let package = format!("mikasa-rust-adapter-{}", &key[3..19]);
+    // Cargo 1.101 nests intermediate files under build/<package>/<hash>/out
+    // and rustc repeats the crate name in object filenames. Keep the generated
+    // Windows package/target name compact to stay within MSVC linker path
+    // limits, while retaining the same 64-bit package discriminator. The
+    // full input identity and content-addressed DLL names are unchanged.
+    let package = if cfg!(windows) {
+        format!("m{}", &key[3..19])
+    } else {
+        format!("mikasa-rust-adapter-{}", &key[3..19])
+    };
     let mut manifest=format!("[package]\nname={package:?}\nversion=\"0.1.0\"\nedition=\"2021\"\n[lib]\ncrate-type=[\"cdylib\"]\n[workspace]\n");
     let mut code = String::new();
     if let Some((name, path, _)) = &dependency {

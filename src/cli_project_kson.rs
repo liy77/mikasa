@@ -135,7 +135,7 @@ fn parse(root: &Path, source: &str) -> Result<Option<DeclarativeProject>, String
     // Preserve existing legacy fallback when no declarative sections are requested.
     let has_sections = source.lines().any(|line| {
         matches!(
-            line.trim().split_whitespace().next(),
+            line.split_whitespace().next(),
             Some("$runtime" | "$cargo" | "$rust_adapters")
         )
     });
