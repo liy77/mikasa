@@ -37,7 +37,7 @@ pinned core; install a complete newly built/extracted package instead. This
 prevents a frontend/core version mismatch. No external process is launched
 for direct host tools, even when the compiler executable is absent.
 
-## Measured Linux WSL2 package
+## Original measured Linux WSL2 package (history)
 
 The packaged frontend is benchmarked separately from the legacy standalone
 compiler; it is not a renamed tool-only test binary. The actual compiler,
@@ -67,3 +67,27 @@ an emitted native ELF, and a Node-API addon loaded by actual Node. Windows
 validated the frontend/tools and delegation using a separately built compatible
 core, including native PE and Node-API output; the actual complete candidate
 SDK receipt and all performance claims above are Linux-only.
+
+## Grep: positional sparse scout
+
+The update uses bounded lookahead with positional reads. The selected version
+admits scouting only after 1 MiB of sustained sparse output, reducing the
+overhead at transitions to dense input. The real frontend was rebuilt; the
+previous SDK's core and Astra are pinned in the measured package. This is
+not a complete rebuild of the new compiler.
+
+- 20 samples: 13/13 medians against Blood and ripgrep; p95 against Blood in 11/13.
+- Independent 40-sample confirmation: 12/13 against Blood and 13/13 against
+  ripgrep (Blood led large no-match, 8.93 vs 9.41 ms).
+- An earlier run with no tracked compiler jobs at the start also showed 13/13;
+  both rounds of the selected implementation overlapped an external build.
+- The four standard workloads also led by median in this round, with verified
+  output and status. Delegating to the same core added around 1-1.3 ms.
+
+This is not a universal speed guarantee. See the individual receipts:
+
+- [Selected round](benchmarks/grep-scout-formal-v2-concurrent.json)
+- [Independent confirmation](benchmarks/grep-scout-confirm-v2-concurrent.json)
+- [Four CLI workloads](benchmarks/grep-scout-primary-v2-concurrent.json)
+- [Delegation](benchmarks/grep-scout-delegation-v2-concurrent.json)
+- [Provenance and hashes](benchmarks/grep-scout-build.json)

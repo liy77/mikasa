@@ -34,7 +34,7 @@ atualizador é avaliada. O `cargo build --release --bin mikasa`, o download
 pacote completo para evitar versões incompatíveis. Nenhum processo externo
 é chamado para ferramentas diretas, mesmo se o compilador estiver ausente.
 
-## Medição real do pacote Linux WSL2
+## Medição original do pacote Linux WSL2 (histórico)
 
 O frontend foi medido separadamente do compilador convencional, não como
 um executável de teste renomeado. O compilador, Astra e frontend reais foram
@@ -62,3 +62,28 @@ um ELF nativo emitido e addon Node-API carregado por Node real. No Windows,
 frontend, ferramentas e encaminhamento foram validados com compilador
 compatível compilado separadamente, incluindo PE nativo e Node-API. O benchmark
 do pacote completo e os resultados de desempenho apresentados são Linux-only.
+
+## Grep: busca posicional esparsa
+
+A atualização usa leituras posicionais com uma busca antecipada limitada. A
+versão escolhida só admite a busca após 1 MiB de comportamento esparso,
+reduzindo o custo de transições para entradas densas. O frontend real foi
+recompilado; o núcleo e Astra do SDK anterior permanecem fixados no pacote
+medido. Não é uma recompilação integral do novo compilador.
+
+- 20 amostras: 13/13 medianas contra Blood e ripgrep; p95 contra Blood em 11/13.
+- Confirmação de 40 amostras: 12/13 contra Blood e 13/13 contra ripgrep
+  (Blood liderou arquivo grande sem correspondências, 8,93 vs 9,41 ms).
+- Uma rodada anterior sem compilação externa no início também mostrou 13/13;
+  as duas rodadas da versão escolhida coincidiram com uma compilação externa.
+- As quatro cargas primárias também lideraram por mediana nesta rodada,
+  com verificação de saída e status. O encaminhamento ao mesmo núcleo
+  acrescentou cerca de 1-1,3 ms.
+
+Não é uma garantia universal de velocidade. Consulte os dados individuais:
+
+- [Rodada selecionada](../benchmarks/grep-scout-formal-v2-concurrent.json)
+- [Confirmação independente](../benchmarks/grep-scout-confirm-v2-concurrent.json)
+- [Quatro cargas CLI](../benchmarks/grep-scout-primary-v2-concurrent.json)
+- [Delegação](../benchmarks/grep-scout-delegation-v2-concurrent.json)
+- [Procedência e hashes](../benchmarks/grep-scout-build.json)
