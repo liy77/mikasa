@@ -75,11 +75,12 @@ class Parser{
       if(name==='widget'){
         this.expect('(');const type=this.identifier();if(!imports.has(type)||!own(componentMethods,type))this.error('unsupportedWidget',type);this.expect('::');const method=this.identifier();args=this.args();this.expect(')');
         if(method==='new')name=componentMethods[type];
+        else if(type==='Text'&&method==='bold')name='boldText';
         else if(type==='Text'&&method==='centered')name='centeredText';
         else if(type==='Rectangle'&&method==='rounded')name='roundedRectangle';
         else this.error('unsupportedMethod',type+'::'+method);
       }else if(name==='layout'||name==='begin'){
-        this.expect('(');const type=this.identifier();if(!imports.has(type)||!layoutTypes.includes(type))this.error('unsupportedWidget',type);this.expect('::');this.expect('new');args=this.args();this.expect(')');args=[type,...args];name=name==='layout'?'typedRoot':'typedContainer';
+        this.expect('(');const type=this.identifier();if(!imports.has(type)||!layoutTypes.includes(type))this.error('unsupportedWidget',type);this.expect('::');const method=this.identifier();if(method!=='new'&&!(method==='fill'&&name==='layout'&&type!=='ZStack'))this.error('unsupportedMethod',type+'::'+method);args=this.args();this.expect(')');args=[type,...args];name=name==='layout'?'typedRoot':'typedContainer';
       }else args=this.args();
       this.take(';');calls.push({name,args,at});
       if(calls.length>MAX_ENTRIES*2)this.error('entryLimit');
@@ -254,6 +255,7 @@ export function compileUIKit(input){
         countArgs(a,5,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail),width:int(a[3],1,width-32,fail,'width'),height:int(a[4],1,height-16,fail,'height'),align:'center'},fail);break;
       case 'roundedRectangle':
         countArgs(a,4,fail);appendLeaf('Rectangle',undefined,{width:int(a[0],1,width-32,fail,'width'),height:int(a[1],1,height-16,fail,'height'),background:color(a[2],fail),radius:int(a[3],0,128,fail,'radius')},fail);break;
+      case 'boldText':countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail),weight:'bold'},fail);break;
       case 'text':
         countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail)},fail);break;
       case 'button':countArgs(a,3,fail);button(a[0],a[1],a[2],undefined,fail);break;

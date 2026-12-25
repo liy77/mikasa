@@ -29,11 +29,26 @@ fn main() {
     writeln!(out, "__MIKASA_SIGNAL_READY__:1:{backend}").unwrap();
     out.flush().unwrap();
     let mut state = BTreeMap::from([(1, 4), (2, i32::MIN), (3, 0)]);
+    let mut strings = BTreeMap::from([(4, "c3a9".to_owned())]);
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         let args: Vec<_> = line.split_ascii_whitespace().collect();
         let seq = args[1].parse::<i64>().unwrap();
         let id = args[2].parse::<i32>().unwrap();
+        if matches!(args[0], "GETS" | "SETS") {
+            assert!(source.contains("mut mika_bridge_4 = signal(\"é\")"));
+            let (status, value) = match (args[0], strings.get_mut(&id)) {
+                ("GETS", Some(value)) => (0, value.clone()),
+                ("SETS", Some(value)) => {
+                    *value = args.get(3).copied().unwrap_or("").to_owned();
+                    (0, value.clone())
+                }
+                _ => (-2, String::new()),
+            };
+            writeln!(out, "__MIKASA_SIGNAL_SREPLY__:1:{seq}:{status}:{value}").unwrap();
+            out.flush().unwrap();
+            continue;
+        }
         let (status, value) = match (args[0], state.get_mut(&id)) {
             ("GET", Some(v)) => (0, *v),
             ("SET", Some(v)) => {

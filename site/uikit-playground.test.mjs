@@ -187,3 +187,19 @@ test('typed constructors require explicit imports and use actual bounded WASM',a
   assert.throws(()=>compileUIKit(typed.replace('Rectangle::new','Rectangle::arbitrary')),UIKitSyntaxError);
   assert.throws(()=>compileUIKit(typed.replace('Rectangle::new(160','Rectangle::new(run()')),UIKitSyntaxError);
 });
+
+test('typed fill and bold use the actual bounded WebAssembly layout',async()=>{
+  const source='import { Window, VStack, Align, Text, Color } from @uikit\nfunc main(){ app=Window::new("Typed",480,360) app.layout(VStack::fill(12,16,Align::stretch())) app.widget(Text::bold("Heading",24,Color::white())) app.show() }';
+  const r=await runtime(source);
+  assert.equal(r.model.width,480);assert.equal(r.model.height,360);
+  assert.ok(r.model.nodes.some(n=>n.kind===1&&n.text==='Heading'&&n.bold));
+});
+test('ordinary UIKit guides use typed code snippets and retain advanced JSON API table',async()=>{
+  for(const path of ['../docs/native-uikit.md','../docs/en/native-uikit.md','../docs/pt-br/native-uikit.md']){
+    const source=await readFile(new URL(path,import.meta.url),'utf8');
+    const snippets=[...source.matchAll(/```mikasa\n([\s\S]*?)```/g)].map(m=>m[1]);
+    assert.ok(snippets.some(s=>s.includes('Anchor::bottomRight(8)')));
+    assert.ok(snippets.every(s=>!s.match(/\.(?:widgetJson|rootLayout|beginZStack|beginContainer)\(/)));
+    assert.ok(source.includes('widgetJson(kind:'));
+  }
+});

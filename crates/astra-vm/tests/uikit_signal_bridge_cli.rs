@@ -25,15 +25,19 @@ fn acknowledged_signal_transport_on_vm_and_hosted_aot() {
     assert!(out.status.success(), "{out:?}");
     let main = tmp.0.join("main.mika");
     let mika = r#"import { Window, SignalBridge, SignalRead } from @uikit
+import { Buffer } from @buffer
 func main() {
     w=Window::new("Signal transport",400,300)
     println(w.signalSlider(1,-8,8,4))
     println(w.signalInt(2,-2147483648))
     println(w.signalInt(2,99))
     println(w.signalBool(3,false))
+    println(w.signalString(4,"é"))
+    println(w.signalInt(4,1))
     a=SignalBridge::bind(w,1)
     b=SignalBridge::bind(w,2)
     c=SignalBridge::bind(w,3)
+    d=SignalBridge::bind(w,4)
     r=a.get_i32()
     println(r.status())
     println(w.show())
@@ -53,6 +57,26 @@ func main() {
     println(c.get_bool())
     println(c.set_bool(false))
     println(c.get_bool())
+    short=Buffer::alloc(1)
+    println(d.get_string_into(short))
+    short.free()
+    first=Buffer::alloc(32)
+    n=d.get_string_into(first)
+    println(n)
+    first.truncate(n)
+    println(first.toString())
+    first.free()
+    println(d.set_string("Olá!"))
+    second=Buffer::alloc(32)
+    n2=d.get_string_into(second)
+    println(n2)
+    second.truncate(n2)
+    println(second.toString())
+    second.free()
+    println(d.set_string(""))
+    empty=Buffer::alloc(32)
+    println(d.get_string_into(empty))
+    empty.free()
     println(w.close())
     closed=a.get_i32()
     println(closed.status())
@@ -74,7 +98,7 @@ func main() {
         assert!(out.status.success(), "{mode:?}: {out:?}");
         assert_eq!(
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-            "0\n0\n-3\n0\n-7\n0\n0\n4\n0\n0\n-8\n-3\n0\n2147483647\nfalse\n0\ntrue\n0\nfalse\n0\n-2\n"
+            "0\n0\n-3\n0\n0\n-3\n-7\n0\n0\n4\n0\n0\n-8\n-3\n0\n2147483647\nfalse\n0\ntrue\n0\nfalse\n-11\n2\né\n0\n5\nOlá!\n0\n0\n0\n-2\n"
         );
     }
     let invalid = r#"import { Window, SignalBridge, SignalRead } from @uikit
