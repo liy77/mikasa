@@ -11,12 +11,12 @@ import { Window } from @uikit
 func main() {
     app = Window::new("Mikasa UIKit",580,440)
     println(app.valid())
-    app.text("Bem-vindo",30,16777215)
-    app.button("Continuar",160,42)
-    app.counter("Contador",3)
-    app.toggle("Ativo",true)
+    app.text("Welcome",30,16777215)
+    app.button("Continue",160,42)
+    app.counter("Count",3)
+    app.toggle("Enabled",true)
     app.slider(0,100,65)
-    app.input("Seu nome",220,42)
+    app.input("Your name",220,42)
     if app.show() == 0 {
         app.wait(60000)
     }
