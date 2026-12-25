@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+  "baseline_revision": "a0b847a22a5799970988fe449feed1cd970abc2f",
+  "harness_revision": "75cd37a16bc979c96dbac9aa022b7a3f68fa755f",
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25) LLVM 23.1.5; cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "host": "x86_64-unknown-linux-gnu; Ubuntu WSL2 Linux 6.6.114.1",
+  "lson_submodule": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3",
+  "baseline_build": "cargo build --locked --release --bin mikasa -j 6",
+  "package_build": "python3 scripts/build-frontend-sdk.py --target x86_64-unknown-linux-gnu --target-dir <cached> --out <sdk> --archive <sdk.tar.gz> --revision d1a7db3ba1c983002f162455f96feb62bb709aac -j 6",
+  "profile": "default release profile; no custom RUSTFLAGS or LTO override; omit --with-lsp for measured package",
+  "baseline_binary": {
+    "sha256": "22bd073ec2187c454089f709119b5d2981881e920d49dd00b9e9bdda6c541c5e",
+    "bytes": 43913712,
+    "elf_relative_relocations": 53249,
+    "maximum_glibc_version": "2.39"
+  },
+  "sdk": {
+    "archive_sha256": "253db12abc8ce042d0c8b5e9edc436678967a10b6e850a744981175f8c7b4f91",
+    "archive_bytes": 30873853,
+    "manifest_sha256": "4d17e04122d607c540d9767b4927cc900fbcb16d4b6d40d15907e5ca8b03884f",
+    "manifest": {
+      "schema_version": 1,
+      "revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+      "target": "x86_64-unknown-linux-gnu",
+      "core": "mikasa-core-e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
+      "core_sha256": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
+      "files": {
+        "astra": "7a796955d76c649a4eef9a6f7320f5f608ae120de69c455bae4a4565aace08cb",
+        "cforge": "c2fd946dff6feef90ab0ce587168123cf687ea021671a45d5da572fb72c9788b",
+        "mikasa": "c2fd946dff6feef90ab0ce587168123cf687ea021671a45d5da572fb72c9788b",
+        "mikasa-core-e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520"
+      }
+    },
+    "frontend_bytes": 4283328,
+    "frontend_elf_relative_relocations": 12465,
+    "frontend_maximum_glibc_version": "2.34",
+    "compiler_core_bytes": 44134336,
+    "package_extracted_before_measurement": true
+  },
+  "exact_linux_parity_cases": 66,
+  "scope": "Actual package built from source and extracted on Linux WSL2. Small frontend/tools unit tests, Windows frontend delegation with a separately-built compatible compiler core, and native package Windows packaging route not fully benchmarked."
+}
