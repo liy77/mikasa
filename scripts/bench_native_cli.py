@@ -138,9 +138,13 @@ def options():
     parser.add_argument("--workload", choices=WORKLOADS, action="append", help="subset; repeat for multiple workloads")
     parser.add_argument("--output", type=Path, help="write JSON receipt to this path; omit for stdout")
     parser.add_argument("--workspace", type=Path, help="parent directory for temporary data; default system temp")
+    parser.add_argument("--mikasa-jq-available-parallelism", type=int, default=None,
+                        help="record measured Rust available_parallelism for a candidate with parallel raw projection (metadata only; does not set threads)")
     args = parser.parse_args()
     if not (4 <= args.rows <= 2_000_000 and 1 <= args.samples <= 1000 and 0 <= args.warmup <= 100 and 0 < args.timeout <= 3600):
         parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
+    if args.mikasa_jq_available_parallelism is not None and args.mikasa_jq_available_parallelism < 1:
+        parser.error("--mikasa-jq-available-parallelism must be positive")
     return args
 
 
@@ -171,6 +175,20 @@ def main():
               "methodology": {"rows": args.rows, "samples": args.samples, "warmup": args.warmup,
                               "seed": args.seed, "description": "Wall time includes process startup, read, transform and stdout writes to the null device. Warm-cache, randomized interleaved sequential runs. Nearest-rank p95. Byte-identical expected stdout checked before and after each workload."},
               "workloads": []}
+    if args.mikasa_jq_available_parallelism is not None:
+        report["methodology"]["mikasa_jq_parallelism"] = {
+            "mode": "default ordered parallel projection of large raw regular files",
+            "rust_available_parallelism": args.mikasa_jq_available_parallelism,
+            "worker_cap": 8,
+            "max_workers_per_full_batch": min(8, args.mikasa_jq_available_parallelism),
+            "max_batch_bytes": 4 * 1024 * 1024,
+            "target_min_partition_bytes": 256 * 1024,
+            "min_regular_file_bytes": 1024 * 1024,
+            "raw_output": True,
+            "unbuffered": False,
+            "explicit_thread_flag": None,
+            "sequential_routes": ["stdin", "--unbuffered", "non-raw", "general filters", "fallback from incomplete/non-line-delimited/complex input"],
+        }
     rng = random.Random(args.seed)
     with tempfile.TemporaryDirectory(prefix="mikasa-cli-benchmark-", dir=args.workspace) as tmp:
         cwd = Path(tmp)
