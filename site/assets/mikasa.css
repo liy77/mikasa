@@ -1589,3 +1589,7 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .docs-sidebar .guide-empty:not([hidden]){padding:.45rem .55rem .6rem;margin:0;font-size:.76rem;line-height:1.35;overflow-wrap:anywhere}
 .docs-page .prose :is(h1,h5,h6)[id]{scroll-margin-block-start:calc(var(--docs-header-height,5.25rem) + 1rem)}
 @media(max-width:49rem){.docs-sidebar .guide-search-results{gap:.42rem;padding:.1rem .15rem .6rem}.docs-sidebar .guide-search-results .guide-result{padding:.7rem .75rem}.guide-result-snippet{font-size:.8rem}.docs-page .prose :is(h1,h5,h6)[id]{scroll-margin-block-start:calc(var(--docs-header-height,6.6rem) + var(--guide-summary-height,3.65rem) + 1rem)}}
+
+/* Real terminal capture, rendered at its natural aspect ratio on small screens. */
+.prose .doc-screenshot{margin:1.25rem 0 1.5rem;min-inline-size:0;max-inline-size:100%;overflow:hidden;border-radius:14px;border:1px solid var(--line);background:var(--surface)}
+.prose .doc-screenshot img{display:block;width:100%;max-width:100%;height:auto;object-fit:contain}

@@ -14,6 +14,18 @@ test('examples are escaped, labels are escaped and counterpart links stay on Pag
  assert.throws(()=>markdown('```sh\nunclosed','en'));
 });
 
+test('safe local documentation screenshots render as responsive images, external embeds do not',()=>{
+ const html=markdown('![Real capture & "labels"](https://liy77.github.io/mikasa/assets/terminal-dashboard.png)','en');
+ assert.match(html,/<figure class="doc-screenshot"><img src="\/mikasa\/assets\/terminal-dashboard\.png" alt="Real capture &amp; &quot;labels&quot;" loading="lazy" decoding="async">/);
+ assert.doesNotMatch(markdown('![remote](https://other.example/image.png)','en'),/<img\b/);
+ const fixture=readFileSync(new URL('../examples/native/terminal_dashboard.mika',import.meta.url),'utf8').replaceAll('\r','').trimEnd();
+ for(const locale of ['en','pt-br']){
+  const doc=readFileSync(new URL('../docs/'+locale+'/native-terminal.md',import.meta.url),'utf8').replaceAll('\r','');
+  assert.ok(doc.includes('```mikasa\n'+fixture+'\n```'));
+  assert.match(markdown(doc,locale),/<img src="\/mikasa\/assets\/terminal-dashboard\.png"/);
+ }
+});
+
 test('both class guides publish the current inheritance contract and preserve examples',()=>{
  for(const locale of ['en','pt-br']) {
    const route=locale==='en'?'classes/':'pt-br/classes/';

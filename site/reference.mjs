@@ -117,6 +117,10 @@ export function markdown(text,locale){
       if(i===lines.length)throw Error('Unclosed reference code fence');i++;
       const lang=({mika:'mikasa',mikasa:'mikasa',bash:'shell',sh:'shell',shell:'shell',rust:'rust',toml:'toml',json:'json',js:'javascript',javascript:'javascript',ts:'typescript',typescript:'typescript'})[fence[1]]||'text';
       out.push('<pre><code data-lang="'+lang+'">'+esc(code.join('\n'))+'</code></pre>');continue;}
+    // Render only explicitly local, static raster captures. Do not turn
+    // arbitrary author HTML or external Markdown image URLs into embeds.
+    const screenshot=/^!\[([^\]\r\n]+)\]\(https:\/\/liy77\.github\.io\/mikasa\/assets\/([a-z0-9][a-z0-9._-]*\.(?:png|webp|jpe?g))\)$/i.exec(l);
+    if(screenshot){out.push('<figure class="doc-screenshot"><img src="/mikasa/assets/'+esc(screenshot[2])+'" alt="'+esc(screenshot[1])+'" loading="lazy" decoding="async"></figure>');continue;}
     const h=/^(#{1,6}) (.+)$/.exec(l); if(h){
       const stem=h[2].toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/\s+/g,'-') || 'section';
       let id=stem,k=1;while(ids.has(id))id=stem+'-'+k++;ids.add(id);

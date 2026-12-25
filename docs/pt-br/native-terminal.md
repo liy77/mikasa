@@ -118,3 +118,74 @@ Não incluem mouse, janela GUI nem garantia após encerramento forçado.
 Com NO_COLOR, o seletor mostra números RGB/hex sem prévia colorida.
 No AOT hospedado, o terminal pertence ao console host do broker, mesmo
 que o guest PE/ELF use pipes.
+
+## Dashboard TUI completo (exemplo executável)
+
+Um painel de release com cabeçalho RGB, estado, tabela, barra de progresso, aviso em moldura e teclado. Os valores são **demonstrativos**; o exemplo não executa builds nem processos. Ele usa somente as classes de `@terminal` e mantém texto seguro quando a saída é redirecionada.
+
+![Dashboard de release Mikasa, com barra de progresso de 75%, tabela de quatro etapas, moldura de próxima ação e confirmação da tecla Enter](https://liy77.github.io/mikasa/assets/terminal-dashboard.png)
+
+*Captura real: saída ANSI de 76 × 24 células de uma PTY Linux isolada, gerada pelo backend Rust do Mikasa e reproduzida fielmente em PNG. A tecla Enter foi injetada na PTY; o programa confirmou o encerramento e restaurou o modo original do terminal. O fundo padrão do terminal pode variar conforme o tema.*
+
+Execute [terminal_dashboard.mika](../../examples/native/terminal_dashboard.mika):
+
+```sh
+mikasa run --services examples/native/terminal_dashboard.mika
+```
+
+```mikasa
+import { Terminal, Color, Style, Key } from @terminal
+
+func main() {
+    term = Terminal::stdout()
+    white = Color::rgb(235,242,255)
+    navy = Color::rgb(34,55,87)
+    cyan = Color::rgb(115,212,255)
+    muted = Color::rgb(145,165,190)
+    green = Color::rgb(111,223,168)
+    default_bg = Color::defaultColor()
+    banner = Style::of(white,navy,1)
+    accent = Style::of(cyan,default_bg,1)
+    subtle = Style::text(muted)
+    success = Style::of(green,default_bg,1)
+
+    term.paint("  MIKASA  /  RELEASE CONSOLE                                    DEMO  ",banner)
+    term.writeLine("")
+    term.paint("  STATUS  ",subtle)
+    term.paint("READY",success)
+    term.paint("     PROFILE  ",subtle)
+    term.paint("NATIVE TERMINAL",accent)
+    term.writeLine("")
+    term.writeLine("")
+
+    term.paint("  BUILD PIPELINE",accent)
+    term.writeLine("")
+    term.table(" STAGE\t RESULT\t ELAPSED\n Check\t PASS\t 0.4 s\n Compile\t PASS\t 1.2 s\n Test\t PASS\t 0.8 s\n Package\t QUEUED\t --",70)
+    term.writeLine("")
+    term.paint("  PROGRESS      ",subtle)
+    term.progress(3,4,48)
+    term.writeLine("")
+    term.boxText("NEXT ACTION: package release artifact\nDemo values only; no processes are executed.",70)
+    term.writeLine("")
+
+    if term.isTTY() {
+        term.paint("  [ENTER] ",accent)
+        term.paint("close preview   ",subtle)
+        term.paint("[ESC] ",accent)
+        term.paint("cancel",subtle)
+        term.writeLine("")
+        term.flush()
+        key = term.readKey(8000)
+        if key == Key::enter() { term.paint("  Session complete.",success); }
+        else if key == Key::escape() { term.paint("  Session cancelled.",subtle); }
+        else { term.paint("  Preview closed.",subtle); }
+        term.writeLine("")
+    } else {
+        term.writeLine("  Preview complete (non-interactive).")
+    }
+    term.flush()
+    return
+}
+```
+
+Validado: `mikasa check`, VM, VM com ownership e PE AOT hospedado produziram saída idêntica com streams redirecionados. O Rust gerado compilou e executou em uma PTY Linux real, com RGB, tabela, progresso de 75% e Enter. A captura não representa medição de desempenho; os tempos na tabela são dados de exemplo. Para reproduzir a imagem após compilar o backend Rust, use `scripts/capture-terminal-dashboard.py` em Linux/WSL, informando o executável gerado e um Chromium instalado. O script salva os bytes ANSI exatos, o HTML reconstruído e o PNG opcional, sem alterar o terminal do usuário.
