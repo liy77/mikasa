@@ -80,6 +80,8 @@ const ptDescriptions = {
 'astra fd':'Busca arquivos regulares por nome literal em uma árvore de diretórios.',
 'astra jit-pqc':'Compila o perfil fechado ML-KEM-768 no JIT Cranelift.',
 'astra du':'Mede o tamanho dos arquivos regulares de uma árvore de diretórios.',
+'astra grep':'Busca texto em arquivos e stdin.',
+'astra awk':'Projeta campos de registros textuais.',
 'astra jq':'Seleciona valores de JSON em arquivos ou na entrada padrão sem jq externo.',
 'astra native-hosted-file':'Executa o perfil nativo com acesso de leitura a um arquivo concedido.',
 'astra native-hosted-list':'Lista um diretório explicitamente autorizado no perfil nativo.',

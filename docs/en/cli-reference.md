@@ -2,7 +2,7 @@
 
 [Português](../pt-br/cli-reference.md)
 
-Start with mikasa init, check the project with mikasa check, and run it with mikasa run. Use astra native to produce a standalone executable of the native subset. A passing VM test does not guarantee AOT or JIT compatibility.
+Start with mikasa init, check the project with mikasa check, and run it with mikasa run. Run/build default to native AOT; select --backend vm or rust explicitly. Use mikasa build for standalone executables. A passing VM test does not guarantee AOT or JIT compatibility.
 
 Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]` is optional. Defaults, public aliases and allowed values appear beside each option. Append --help to any command. The help subcommand also navigates the tree; it does not run your program.
 
@@ -29,49 +29,53 @@ Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]
 - [`mikasa cache`](#mikasa-cache)
 - [`mikasa build`](#mikasa-build)
 - [`mikasa format`](#mikasa-format)
-- [`mikasa vm`](#mikasa-vm)
-- [`mikasa vm run`](#mikasa-vm-run)
-- [`mikasa vm check`](#mikasa-vm-check)
-- [`mikasa vm build`](#mikasa-vm-build)
-- [`mikasa vm lock`](#mikasa-vm-lock)
+- [`mikasa lock`](#mikasa-lock)
 - [`mikasa update`](#mikasa-update)
 - [`mikasa test`](#mikasa-test)
 - [`mikasa check`](#mikasa-check)
+- [`mikasa jq`](#mikasa-jq)
+- [`mikasa fd`](#mikasa-fd)
+- [`mikasa du`](#mikasa-du)
+- [`mikasa grep`](#mikasa-grep)
+- [`mikasa awk`](#mikasa-awk)
 - [`astra`](#astra)
 - [`astra property`](#astra-property)
 - [`astra run`](#astra-run)
 - [`astra build`](#astra-build)
+- [`astra jq`](#astra-jq)
 - [`astra check`](#astra-check)
+- [`astra fd`](#astra-fd)
+- [`astra du`](#astra-du)
 - [`astra native`](#astra-native)
+- [`astra grep`](#astra-grep)
 - [`astra jit`](#astra-jit)
-- [`astra native-hosted-json`](#astra-native-hosted-json)
+- [`astra awk`](#astra-awk)
 - [`astra watch`](#astra-watch)
 - [`astra test`](#astra-test)
 - [`astra lock`](#astra-lock)
-- [`astra native-hosted-pqc`](#astra-native-hosted-pqc)
+- [`astra native-services`](#astra-native-services)
+- [`astra native-hosted-json`](#astra-native-hosted-json)
 - [`astra targets`](#astra-targets)
-- [`astra fd`](#astra-fd)
+- [`astra native-hosted-pqc`](#astra-native-hosted-pqc)
 - [`astra jit-pqc`](#astra-jit-pqc)
-- [`astra du`](#astra-du)
-- [`astra jq`](#astra-jq)
+- [`astra run-guarded`](#astra-run-guarded)
 - [`astra native-hosted-file`](#astra-native-hosted-file)
 - [`astra native-hosted-list`](#astra-native-hosted-list)
-- [`astra run-guarded`](#astra-run-guarded)
 - [`astra native-hosted-write`](#astra-native-hosted-write)
 - [`astra jit-hosted-file`](#astra-jit-hosted-file)
 - [`astra native-hosted-csv`](#astra-native-hosted-csv)
 
 ## mikasa
 
-Mikasa language toolchain. Start with mikasa init, then mikasa run.
+Mikasa native language toolchain. Start with mikasa init, then mikasa run.
 
 ```text
-Mikasa language toolchain. Start with mikasa init, then mikasa run.
+Mikasa native language toolchain. Start with mikasa init, then mikasa run.
 
 Usage: mikasa [OPTIONS] [COMMAND]
 
 Commands:
-  run               Run a program (default: project entry or main.mika)
+  run               Run native machine code (default: project entry or main.mika)
   run-guarded-rust  Compile and run one guarded HTTP expression as native Rust (restricted subset)
   jit-guarded       Run the guarded HTTP expression subset as native Cranelift code (optional jit feature)
   aot-guarded       Run the guarded HTTP expression subset as hosted Windows or Linux x86-64 machine code
@@ -88,12 +92,17 @@ Commands:
   remove            Remove a dependency from properties.kson and properties.lock [aliases: uninstall]
   list              List dependencies declared in properties.kson [aliases: ls]
   cache             Inspect or clean Mikasa transpilation and registry caches
-  build             Build a file, directory, or configured project entry
+  build             Build a native executable (default: project entry or main.mika)
   format            Pretty-print Mikasa (.mika/.crs) and MocidaUI (.mui / .mika with a view): indentation, spacing, blank lines (comments preserved). [aliases: fmt]
-  vm                Run a .mika through the Astra interpreter (no Rust build) [aliases: virtual]
+  lock              Record exact project-local inputs for a direct native build
   update            Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed) [aliases: upgrade]
   test              Run named test blocks in a Mikasa file
   check             Check source syntax, imports, and warnings without compiling
+  jq                Query JSON from stdin or files with a bounded jq-compatible subset
+  fd                Find regular files by literal names in a directory tree
+  du                Measure regular files in a directory tree
+  grep              Search text in files or stdin (literal by default; regex with -E) [aliases: rg]
+  awk               Project fields of text records from files or stdin
   help              Print this message or the help of the given subcommand(s)
 
 Options:
@@ -101,15 +110,15 @@ Options:
   -V, --verbose  Enable verbose output
   -h, --help     Print help
 
-Project defaults: mikasa config init. Command options: mikasa help <command>. Legacy -c -i FILE still works.
+Run/build default to native machine code. Use --backend vm or --backend rust explicitly. Tools: mikasa jq, awk, grep, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.
 ```
 
 ## mikasa run
 
-Run a program (default: project entry or main.mika)
+Run native machine code (default: project entry or main.mika)
 
 ```text
-Run a program (default: project entry or main.mika)
+Run native machine code (default: project entry or main.mika)
 
 Usage: mikasa run [OPTIONS] [FILE] [-- [ARGS]...]
 
@@ -118,12 +127,28 @@ Arguments:
   [ARGS]...  Arguments passed to the program after --
 
 Options:
-  -o, --output <output>  Output directory for compiled files
-  -r, --release          Compile in release mode
-      --debug            Use debug mode even if the project defaults to release
-      --target <TARGET>  Rust target (builds without running)
-      --listen [<PORT>]  Serve a MocidaUI file as a WASM site on PORT (default 3000). Example: mikasa run --listen=3000 app.mui
-  -h, --help             Print help
+  -o, --output <output>
+          Output directory for Rust builds (native runs use a temporary executable)
+  -r, --release
+          Compile in release mode
+      --debug
+          Use debug mode even if the project defaults to release
+      --target <TARGET>
+          Native target (host by default); Rust target with --backend rust
+      --backend <backend>
+          Execution backend (default: native) [possible values: native, vm, rust, jit]
+      --owned
+          Check local heap ownership with --backend vm
+      --services
+          Grant host service access to checked native source (network, filesystem, processes)
+      --wsl
+          Run checked native services in Ubuntu WSL on Windows
+      --timeout-seconds <timeout-seconds>
+          Native service execution timeout (default: 120 seconds)
+      --listen [<PORT>]
+          Serve a MocidaUI file as a WASM site on PORT (default 3000). Example: mikasa run --listen=3000 app.mui
+  -h, --help
+          Print help
 ```
 
 ## mikasa run-guarded-rust
@@ -410,10 +435,10 @@ Options:
 
 ## mikasa build
 
-Build a file, directory, or configured project entry
+Build a native executable (default: project entry or main.mika)
 
 ```text
-Build a file, directory, or configured project entry
+Build a native executable (default: project entry or main.mika)
 
 Usage: mikasa build [OPTIONS] [FILE]
 
@@ -421,15 +446,20 @@ Arguments:
   [FILE]  File (.mika/.mui, or a legacy .crs/.crm) or directory to compile
 
 Options:
-  -o, --output <output>  Output directory for compiled files
-  -r, --release          Compile in release mode
-      --debug            Use debug mode even if the project defaults to release
-      --clean            Clean the output directory before compiling
-  -b, --bundle           Embed app.bundle into the executable (.mui only)
-      --web              Build browser package <name>_web/ for a MocidaUI file
-      --target <TARGET>  Cross-compile target (windows, mac, linux, web or a Rust triple)
-  -V, --verbose          Enable verbose output
-  -h, --help             Print help
+  -o, --output <output>    Output executable path; directory for --backend rust
+      --backend <backend>  Execution backend (default: native) [possible values: native, vm, rust, jit]
+      --owned              Build checked source artifact with --backend vm
+  -r, --release            Compile in release mode
+      --debug              Use debug mode even if the project defaults to release
+      --clean              Clean the output directory before compiling
+  -b, --bundle             Embed app.bundle into the executable (.mui only)
+      --web                Build browser package <name>_web/ for a MocidaUI file
+      --target <TARGET>    Native windows-x86_64/linux-x86_64; Rust target with --backend rust
+      --max-bytes <BYTES>  Refuse native executable exceeding this size
+      --locked             Verify native source lock
+      --lockfile <FILE>
+  -V, --verbose            Enable verbose output
+  -h, --help               Print help
 ```
 
 ## mikasa format
@@ -450,92 +480,14 @@ Options:
   -h, --help    Print help
 ```
 
-## mikasa vm
-
-Run a .mika through the Astra interpreter (no Rust build)
-
-```text
-Run a .mika through the Astra interpreter (no Rust build)
-
-Usage: mikasa vm <COMMAND>
-
-Commands:
-  run    Interpret a .mika file with Astra
-  check  Verify ownership of source or a checked source package without running it
-  build  Build Astra bytecode or a native executable
-  lock   Record exact project-local inputs for a direct native build
-  help   Print this message or the help of the given subcommand(s)
-
-Options:
-  -h, --help  Print help
-```
-
-## mikasa vm run
-
-Interpret a .mika file with Astra
-
-```text
-Interpret a .mika file with Astra
-
-Usage: mikasa vm run [OPTIONS] [FILE] [-- [ARGS]...]
-
-Arguments:
-  [FILE]
-  [ARGS]...  Arguments passed to the program after --
-
-Options:
-      --owned  Verify local heap ownership from source or a checked source package
-  -h, --help   Print help
-```
-
-## mikasa vm check
-
-Verify ownership of source or a checked source package without running it
-
-```text
-Verify ownership of source or a checked source package without running it
-
-Usage: mikasa vm check --owned [FILE]
-
-Arguments:
-  [FILE]
-
-Options:
-      --owned  Run the checked VM ownership verifier
-  -h, --help   Print help
-```
-
-## mikasa vm build
-
-Build Astra bytecode or a native executable
-
-```text
-Build Astra bytecode or a native executable
-
-Usage: mikasa vm build [OPTIONS] [FILE]
-
-Arguments:
-  [FILE]
-
-Options:
-      --native             Emit a standalone native executable instead of .ast bytecode
-      --owned              Verify and package source for 'mikasa vm run --owned'
-      --target <target>    [possible values: linux-x86_64, windows-x86_64]
-      --max-bytes <BYTES>  Refuse to write a native executable larger than this many bytes
-      --locked             Require unchanged inputs from the native source lock
-      --lockfile <FILE>    Override the default astra.<target>.lock path
-  -o, --output <FILE>
-  -h, --help               Print help
-```
-
-## mikasa vm lock
+## mikasa lock
 
 Record exact project-local inputs for a direct native build
 
 ```text
 Record exact project-local inputs for a direct native build
 
-Usage: mikasa vm lock [OPTIONS] [FILE]
+Usage: mikasa lock [OPTIONS] [FILE]
 
 Arguments:
   [FILE]  Source file (default: configured entry or main.mika)
@@ -592,11 +544,128 @@ Arguments:
   [PATH]...  Files or directories to check (default: project entry or .)
 
 Options:
-      --deny-warnings    Treat warnings as errors (exit 1)
-      --miri             Transpile + run the Rust verifier (Miri). Needs cargo/rustup; pass a single .mika file.
-      --no-miri          Heavy path without Miri: transpile + cargo check (type/borrow only)
-      --target <TARGET>  Evaluate source configuration for this Rust target
-  -h, --help             Print help
+      --deny-warnings      Treat warnings as errors (exit 1)
+      --miri               Transpile + run the Rust verifier (Miri). Needs cargo/rustup; pass a single .mika file.
+      --no-miri            Heavy path without Miri: transpile + cargo check (type/borrow only)
+      --target <TARGET>    Evaluate source configuration for this target
+      --backend <backend>  Check the selected backend, instead of fast source diagnostics [possible values: native, rust, vm]
+  -h, --help               Print help
+```
+
+## mikasa jq
+
+Query JSON from stdin or files with a bounded jq-compatible subset
+
+```text
+Query JSON from stdin or files with a bounded jq-compatible subset
+
+Usage: mikasa jq [OPTIONS] <FILTER> [FILES]...
+
+Arguments:
+  <FILTER>    Filter: ., paths, .[], length, select(PATH == STRING/BOOL/NULL), and |
+  [FILES]...  Read these files in order. Use - for stdin (the default)
+
+Options:
+  -r, --raw-output
+          Output strings without JSON quotes
+  -c, --compact-output
+          Emit one compact JSON result per line
+  -e, --exit-status
+          Exit 1 for a last output of false/null and 4 for no output
+  -n, --null-input
+          Invoke the filter once with null, without reading input
+      --unbuffered
+          Flush after each JSON result for long-running streams
+      --max-value-bytes <MAX_VALUE_BYTES>
+          Maximum bytes consumed per input value, including leading whitespace [default: 16777216]
+  -h, --help
+          Print help
+```
+
+## mikasa fd
+
+Find regular files by literal names in a directory tree
+
+```text
+Find regular files by literal names in a directory tree
+
+Usage: mikasa fd [OPTIONS] [PATTERN] [PATH]...
+
+Arguments:
+  [PATTERN]  Literal name substring (default: all names) [default: ""]
+  [PATH]...  Files or directories to search (default: current directory) [default: .]
+
+Options:
+  -H, --hidden                 Include dot-prefixed entries
+  -i, --ignore-case            Compare names using Unicode lowercase (ASCII folding for non-UTF-8 names)
+  -t, --type <SELECTION>       Select regular files, directories, or both [default: file] [possible values: file, dir, both]
+      --max-depth <MAX_DEPTH>  Limit descent; zero visits only the explicit starting path
+  -0, --print0                 Terminate paths with NUL instead of LF
+  -h, --help                   Print help
+```
+
+## mikasa du
+
+Measure regular files in a directory tree
+
+```text
+Measure regular files in a directory tree
+
+Usage: mikasa du [OPTIONS] [PATH]...
+
+Arguments:
+  [PATH]...  Files or directories to measure (default: current directory) [default: .]
+
+Options:
+      --allocated    Count actual blocks for regular files instead of logical bytes (Unix)
+  -l, --count-links  Count each hard-link path instead of deduplicating inodes (Unix)
+  -0, --print0       Terminate records with NUL instead of LF
+  -h, --help         Print help
+```
+
+## mikasa grep
+
+Search text in files or stdin (literal by default; regex with -E)
+
+```text
+Search text in files or stdin (literal by default; regex with -E)
+
+Usage: mikasa grep [OPTIONS] <PATTERN> [PATHS]...
+
+Arguments:
+  <PATTERN>   Pattern, interpreted literally unless -E is supplied
+  [PATHS]...  Files, directory trees, or - for stdin (default)
+
+Options:
+  -F, --fixed-strings  Literal matching (default)
+  -E, --regex          Enable regular-expression matching
+  -i, --ignore-case    Ignore case
+  -v, --invert-match   Invert selected lines
+  -n, --line-number    Prefix selected lines with their one-based line numbers
+  -c, --count          Count selected lines rather than printing them
+  -q, --quiet          Print no output; stop after a match
+  -H, --with-filename  Prefix each match even with one input file
+      --no-filename    Don't prefix matches with filenames, even for multiple inputs
+      --hidden         Include dot-prefixed files when traversing directories
+  -h, --help           Print help
+```
+
+## mikasa awk
+
+Project fields of text records from files or stdin
+
+```text
+Project fields of text records from files or stdin
+
+Usage: mikasa awk [OPTIONS] <PROGRAM> [FILES]...
+
+Arguments:
+  <PROGRAM>   Field projection: e.g. '{print $2}', '{print NR, NF, $1}', or '{print $0}'
+  [FILES]...  Read files in order; - or no files reads stdin
+
+Options:
+  -F, --separator <SEPARATOR>  Literal field separator. A space collapses runs of space and tab [default: " "]
+  -h, --help                   Print help
 ```
 
 ## astra
@@ -612,22 +681,25 @@ Commands:
   property             Exhaustively test a pure integer predicate using a real host-native executable
   run                  Run Mikasa source or a portable Astra artifact
   build                Build a portable .ast package or a native executable
+  jq                   Query JSON from stdin or files with a bounded jq-compatible subset
   check                Check source with Mikasa, or use --owned or --native to check an Astra subset
+  fd                   Find regular files by literal names in a directory tree
+  du                   Measure regular files in a directory tree
   native               Build a standalone executable. Short for 'astra build --native'
+  grep                 Search text in files or stdin (literal by default; regex with -E) [aliases: rg]
   jit                  Compile and execute checked scalar Mikasa in process with Cranelift
-  native-hosted-json   Execute checked JSON on Windows PE or Linux ELF with a typed broker
+  awk                  Project fields of text records from files or stdin
   watch                Recheck native Mikasa on source changes, reusing verified contracts
   test                 Run named `test` blocks, or a program with virtual files and a deterministic clock
   lock                 Record exact project-local inputs for a direct native build
-  native-hosted-pqc    Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF
+  native-services      Compile genuine native PE/ELF from checked source and launch its host service companion
+  native-hosted-json   Execute checked JSON on Windows PE or Linux ELF with a typed broker
   targets              List the native targets and the host default
-  fd                   Find regular files by literal name in a directory tree
+  native-hosted-pqc    Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF
   jit-pqc              Compile a closed ML-KEM-768 source profile with the Cranelift JIT
-  du                   Measure the size of regular files in a directory tree
-  jq                   Select values from JSON files or stdin without an external jq
+  run-guarded          Run explicit .mika source without legacy host network or process calls
   native-hosted-file   Execute a checked native PE/ELF file profile with one read grant
   native-hosted-list   List one explicitly granted directory from a checked native PE/ELF profile
-  run-guarded          Run explicit .mika source without legacy host network or process calls
   native-hosted-write  Replace exactly one explicitly granted file from a checked native PE/ELF profile
   jit-hosted-file      Execute the closed hosted file profile as Cranelift machine code (optional JIT)
   native-hosted-csv    Parse, edit and serialize a bounded CSV table in a native PE or ELF
@@ -672,7 +744,7 @@ Run Mikasa source or a portable Astra artifact.
 ```text
 Run Mikasa source or a portable Astra artifact.
 
-Extra args after the file are forwarded to the program (`import { args } from @std`). Use 'astra run -- ARGS' to pass arguments when omitting FILE.
+Extra args after the file are forwarded to the program (`import { args } from mika`). Use 'astra run -- ARGS' to pass arguments when omitting FILE.
 
 Usage: astra run [OPTIONS] [FILE] [ARGS]...
 
@@ -723,6 +795,36 @@ Examples:
   astra build --native main.mika --target linux-x86_64
 ```
 
+## astra jq
+
+Query JSON from stdin or files with a bounded jq-compatible subset
+
+```text
+Query JSON from stdin or files with a bounded jq-compatible subset
+
+Usage: astra jq [OPTIONS] <FILTER> [FILES]...
+
+Arguments:
+  <FILTER>    Filter: ., paths, .[], length, select(PATH == STRING/BOOL/NULL), and |
+  [FILES]...  Read these files in order. Use - for stdin (the default)
+
+Options:
+  -r, --raw-output
+          Output strings without JSON quotes
+  -c, --compact-output
+          Emit one compact JSON result per line
+  -e, --exit-status
+          Exit 1 for a last output of false/null and 4 for no output
+  -n, --null-input
+          Invoke the filter once with null, without reading input
+      --unbuffered
+          Flush after each JSON result for long-running streams
+      --max-value-bytes <MAX_VALUE_BYTES>
+          Maximum bytes consumed per input value, including leading whitespace [default: 16777216]
+  -h, --help
+          Print help
+```
+
 ## astra check
 
 Check source with Mikasa, or use --owned or --native to check an Astra subset
@@ -750,6 +852,47 @@ Examples:
   astra check --no-miri main.mika
 ```
 
+## astra fd
+
+Find regular files by literal names in a directory tree
+
+```text
+Find regular files by literal names in a directory tree
+
+Usage: astra fd [OPTIONS] [PATTERN] [PATH]...
+
+Arguments:
+  [PATTERN]  Literal name substring (default: all names) [default: ""]
+  [PATH]...  Files or directories to search (default: current directory) [default: .]
+
+Options:
+  -H, --hidden                 Include dot-prefixed entries
+  -i, --ignore-case            Compare names using Unicode lowercase (ASCII folding for non-UTF-8 names)
+  -t, --type <SELECTION>       Select regular files, directories, or both [default: file] [possible values: file, dir, both]
+      --max-depth <MAX_DEPTH>  Limit descent; zero visits only the explicit starting path
+  -0, --print0                 Terminate paths with NUL instead of LF
+  -h, --help                   Print help
+```
+
+## astra du
+
+Measure regular files in a directory tree
+
+```text
+Measure regular files in a directory tree
+
+Usage: astra du [OPTIONS] [PATH]...
+
+Arguments:
+  [PATH]...  Files or directories to measure (default: current directory) [default: .]
+
+Options:
+      --allocated    Count actual blocks for regular files instead of logical bytes (Unix)
+  -l, --count-links  Count each hard-link path instead of deduplicating inodes (Unix)
+  -0, --print0       Terminate records with NUL instead of LF
+  -h, --help         Print help
+```
+
 ## astra native
 
 Build a standalone executable. Short for 'astra build --native'
@@ -771,6 +914,33 @@ Options:
   -h, --help               Print help
 ```
 
+## astra grep
+
+Search text in files or stdin (literal by default; regex with -E)
+
+```text
+Search text in files or stdin (literal by default; regex with -E)
+
+Usage: astra grep [OPTIONS] <PATTERN> [PATHS]...
+
+Arguments:
+  <PATTERN>   Pattern, interpreted literally unless -E is supplied
+  [PATHS]...  Files, directory trees, or - for stdin (default)
+
+Options:
+  -F, --fixed-strings  Literal matching (default)
+  -E, --regex          Enable regular-expression matching
+  -i, --ignore-case    Ignore case
+  -v, --invert-match   Invert selected lines
+  -n, --line-number    Prefix selected lines with their one-based line numbers
+  -c, --count          Count selected lines rather than printing them
+  -q, --quiet          Print no output; stop after a match
+  -H, --with-filename  Prefix each match even with one input file
+      --no-filename    Don't prefix matches with filenames, even for multiple inputs
+      --hidden         Include dot-prefixed files when traversing directories
+  -h, --help           Print help
+```
+
 ## astra jit
 
 Compile and execute checked scalar Mikasa in process with Cranelift
@@ -790,22 +960,22 @@ Options:
   -h, --help             Print help
 ```
 
-## astra native-hosted-json
+## astra awk
 
-Execute checked JSON on Windows PE or Linux ELF with a typed broker
+Project fields of text records from files or stdin
 
 ```text
-Execute checked JSON on Windows PE or Linux ELF with a typed broker
+Project fields of text records from files or stdin
 
-Usage: astra native-hosted-json [OPTIONS] <FILE>
+Usage: astra awk [OPTIONS] <PROGRAM> [FILES]...
 
 Arguments:
-  <FILE>  Explicit .mika source with named imports from hosted_json
+  <PROGRAM>   Field projection: e.g. '{print $2}', '{print NR, NF, $1}', or '{print $0}'
+  [FILES]...  Read files in order; - or no files reads stdin
 
 Options:
-      --wsl    On Windows x64, explicitly run the generated ELF in Ubuntu WSL
-      --trace  Report the machine-code route and number of broker calls on stderr
-  -h, --help   Print help
+  -F, --separator <SEPARATOR>  Literal field separator. A space collapses runs of space and tab [default: " "]
+  -h, --help                   Print help
 ```
 
 ## astra watch
@@ -872,6 +1042,55 @@ Options:
   -h, --help             Print help
 ```
 
+## astra native-services
+
+Compile genuine native PE/ELF from checked source and launch its host service companion
+
+```text
+Compile genuine native PE/ELF from checked source and launch its host service companion
+
+Usage: astra native-services [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The explicit .mika source. This command grants the program host service access
+
+Options:
+      --wsl                                Execute generated Linux ELF in Ubuntu WSL on Windows x64
+      --timeout-seconds <TIMEOUT_SECONDS>  Maximum child execution time in seconds [default: 120]
+  -h, --help                               Print help
+```
+
+## astra native-hosted-json
+
+Execute checked JSON on Windows PE or Linux ELF with a typed broker
+
+```text
+Execute checked JSON on Windows PE or Linux ELF with a typed broker
+
+Usage: astra native-hosted-json [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  Explicit .mika source with named imports from hosted_json
+
+Options:
+      --wsl    On Windows x64, explicitly run the generated ELF in Ubuntu WSL
+      --trace  Report the machine-code route and number of broker calls on stderr
+  -h, --help   Print help
+```
+
+## astra targets
+
+List the native targets and the host default
+
+```text
+List the native targets and the host default
+
+Usage: astra targets
+
+Options:
+  -h, --help  Print help
+```
+
 ## astra native-hosted-pqc
 
 Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF
@@ -889,41 +1108,6 @@ Options:
       --wsl              On Windows x64, explicitly launch the Linux ELF via Ubuntu WSL
       --trace            Report the executed target and protocol after a successful run
   -h, --help             Print help
-```
-
-## astra targets
-
-List the native targets and the host default
-
-```text
-List the native targets and the host default
-
-Usage: astra targets
-
-Options:
-  -h, --help  Print help
-```
-
-## astra fd
-
-Find regular files by literal name in a directory tree
-
-```text
-Find regular files by literal name in a directory tree
-
-Usage: astra fd [OPTIONS] [PATTERN] [PATH]...
-
-Arguments:
-  [PATTERN]  Literal name substring (default: all names) [default: ""]
-  [PATH]...  Files or directories to search (default: current directory) [default: .]
-
-Options:
-  -H, --hidden                 Include dot-prefixed entries
-  -i, --ignore-case            Compare names using Unicode lowercase (ASCII folding for non-UTF-8 names)
-  -t, --type <SELECTION>       Select regular files, directories, or both [default: file] [possible values: file, dir, both]
-      --max-depth <MAX_DEPTH>  Limit descent; zero visits only the explicit starting path
-  -0, --print0                 Terminate paths with NUL instead of LF
-  -h, --help                   Print help
 ```
 
 ## astra jit-pqc
@@ -944,51 +1128,23 @@ Options:
   -h, --help             Print help
 ```
 
-## astra du
+## astra run-guarded
 
-Measure the size of regular files in a directory tree
-
-```text
-Measure the size of regular files in a directory tree
-
-Usage: astra du [OPTIONS] [PATH]...
-
-Arguments:
-  [PATH]...  Files or directories to measure (default: current directory) [default: .]
-
-Options:
-      --allocated    Count actual blocks for regular files instead of logical bytes (Unix)
-  -l, --count-links  Count each hard-link path instead of deduplicating inodes (Unix)
-  -0, --print0       Terminate records with NUL instead of LF
-  -h, --help         Print help
-```
-
-## astra jq
-
-Select values from JSON files or stdin without an external jq
+Run explicit .mika source without legacy host network or process calls
 
 ```text
-Select values from JSON files or stdin without an external jq
+Run explicit .mika source without legacy host network or process calls
 
-Usage: astra jq [OPTIONS] <FILTER> [FILES]...
+Usage: astra run-guarded [OPTIONS] <FILE>
 
 Arguments:
-  <FILTER>    Filter: ., paths, .[], length, select(PATH == STRING/BOOL/NULL), and |
-  [FILES]...  Read these files in order. Use - for stdin (the default)
+  <FILE>  Explicit Mikasa .mika source; artifacts and external UI are rejected
 
 Options:
-  -r, --raw-output
-          Output strings without JSON quotes
-  -c, --compact-output
-          Emit one compact JSON result per line
-  -e, --exit-status
-          Exit 1 for a last output of false/null and 4 for no output
-  -n, --null-input
-          Invoke the filter once with null, without reading input
-      --unbuffered
-          Flush after each JSON result for long-running streams
-      --max-value-bytes <MAX_VALUE_BYTES>
-          Maximum bytes consumed per input value, including leading whitespace [default: 16777216]
+      --allow-http-origin <ALLOW_HTTP_ORIGIN>
+          Explicit HTTP origin granted by the host (default: no network)
+      --http-connect-ip <HTTP_CONNECT_IP>
+          Pin a named HTTPS origin to this IP; the VM does not resolve DNS
   -h, --help
           Print help
 ```
@@ -1029,27 +1185,6 @@ Options:
       --wsl
       --trace
   -h, --help                     Print help
-```
-
-## astra run-guarded
-
-Run explicit .mika source without legacy host network or process calls
-
-```text
-Run explicit .mika source without legacy host network or process calls
-
-Usage: astra run-guarded [OPTIONS] <FILE>
-
-Arguments:
-  <FILE>  Explicit Mikasa .mika source; artifacts and external UI are rejected
-
-Options:
-      --allow-http-origin <ALLOW_HTTP_ORIGIN>
-          Explicit HTTP origin granted by the host (default: no network)
-      --http-connect-ip <HTTP_CONNECT_IP>
-          Pin a named HTTPS origin to this IP; the VM does not resolve DNS
-  -h, --help
-          Print help
 ```
 
 ## astra native-hosted-write
