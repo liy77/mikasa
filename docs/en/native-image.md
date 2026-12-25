@@ -2,7 +2,16 @@
 
 [Português (Brasil)](../pt-br/native-image.md)
 
-The managed Image class stores checked RGBA8 pixels in real host memory and uses image-rs 0.25.10 for PNG/JPEG/BMP/WebP/GIF decoding, encoding and image operations. The same class interface for file and pixel operations works in the Astra VM, owned VM, optional JIT, service-backed native PE/ELF AOT and Rust transpiler. It does not launch external programs, invoke a VM from native code or pretend to execute GPU work.
+The managed Image class stores checked RGBA8 pixels in real host memory and uses image-rs 0.25.10 for PNG/JPEG/BMP/WebP/GIF/TIFF/QOI decoding, encoding and image operations. The same class interface for file and pixel operations works in the Astra VM, owned VM, optional JIT, service-backed native PE/ELF AOT and Rust transpiler. It does not launch external programs, invoke a VM from native code or pretend to execute GPU work.
+
+## Visual example with real codecs
+
+The [reproducible fixture](https://github.com/liy77/mikasa/blob/main/examples/native/image_codec_showcase.mika) rasterizes a local 320 × 180 SVG and writes five formats. These previews are the actual encoded files, not a simulation; the sizes apply only to this fixture. The checkerboard shows transparency; JPEG discards alpha.
+
+![Actual SVG to PNG, JPEG, WebP, TIFF and QOI output](https://liy77.github.io/mikasa/assets/native-image-codec-showcase.png)
+
+[Size and SHA-256 receipt](https://github.com/liy77/mikasa/blob/main/docs/image-codec-showcase.json).
+
 
 ## Quickstart
 
@@ -32,7 +41,7 @@ Pixels are integers `0..4294967295` holding `0xRRGGBBAA` (red, green, blue, alph
 | Method | Meaning |
 | --- | --- |
 | `Image::create(width,height,rgba)` | New filled RGBA8 image |
-| `Image::open(path)` | Decode PNG/JPEG/BMP/WebP/GIF from a regular file |
+| `Image::open(path)` | Decode PNG/JPEG/BMP/WebP/GIF/TIFF/QOI from a regular file |
 | `status()`, `valid()` | 0 for live handle, negative error otherwise; bool shorthand |
 | `width()`, `height()`, `byteLength()` | Dimensions and RGBA byte count |
 | `getPixel(x,y)`, `setPixel(x,y,rgba)` | Checked packed pixel read/write |
@@ -108,9 +117,49 @@ Rotation uses the image center, expands the bounding canvas, and preserves exact
 PNG and lossless WebP preserve RGBA, and BMP writes 32-bit V4 RGBA (other BMP readers may ignore alpha). JPEG discards alpha and uses quality 1-100. GIF is a single static palette image; decoding an animated file reads only the first image, and writing GIF quantizes colors/transparency without preserving animation. The class does not implement animation timelines, color profiles, EXIF orientation, or arbitrary plugin scripts.
 
 - `saveBmp(path)`, `saveWebp(path)` (lossless VP8L), `saveGif(path)` (static).
-- `Image::open(path)` and `Image::decode(buffer)` recognize genuine PNG, JPEG, BMP, WebP and GIF magic bytes. Formats other than these return -10.
+- `Image::open(path)` and `Image::decode(buffer)` recognize genuine PNG, JPEG, BMP, WebP, GIF, TIFF and QOI magic bytes. Formats other than these return -10.
 - `encode(buffer,format)` uses 0 PNG, 1-100 JPEG quality, 101 BMP, 102 lossless WebP, 103 static GIF. Capacity errors leave the target buffer unchanged.
 
+
+
+## Typed codec settings, metadata and safe SVG
+
+```mika
+import { Image, ImageOptions, ImageInfo, PngFilter, JpegSampling } from @image
+func main() {
+    art = Image::renderSvg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\"><rect width=\"40\" height=\"40\" fill=\"#2563eb\"/></svg>", 80, 40)
+    if art.valid() {
+        println(art.saveWith("art.png", ImageOptions::png(9, PngFilter::paeth(), true)))
+        println(art.saveWith("art.jpg", ImageOptions::jpeg(90, true, JpegSampling::s420())))
+        println(art.saveWith("art.webp", ImageOptions::webpLossless()))
+        info = Image::inspect("art.png")
+        if info.ok() {
+            println(info.width())
+            println(info.height())
+            println(info.hasAlpha())
+            println(info.encodedBytes())
+        }
+        art.close()
+    }
+}
+```
+
+| Typed options | Real behavior |
+| --- | --- |
+| `ImageOptions::png(level, filter, alpha)` | DEFLATE 0 (uncompressed), 1–9; choose adaptive, none, sub, up, average or Paeth via `PngFilter`. true writes RGBA, false discards alpha (no compositing). |
+| `ImageOptions::jpeg(quality, progressive, sampling)` | Quality 1–100; progressive or baseline; `JpegSampling::s444()`, `s422()`, `s420()` specify actual chroma sampling. JPEG discards alpha; legacy saveJpeg retains its original encoder. |
+| `ImageOptions::webpLossless()` | Lossless VP8L RGBA. Lossy WebP quality is **not implemented** by the selected encoder; there is no ignored quality flag. |
+| `ImageOptions::bmp()`, `gif()`, `tiff()`, `qoi()` | Real BMP RGBA, single static quantized GIF, TIFF RGBA, and lossless QOI RGBA. No GIF animation or multi-page TIFF API. |
+| `image.saveWith(path, options)` | Encode first, then write; invalid options do not truncate an existing output. |
+| `image.encodeWith(buffer, options)` | Astra Buffer route only; returns bytes written and truncates buffer only after success. |
+| `Image::convert(input, output, options)` | Open actual raster input, save with requested codec, close the temporary image. Use normal resize/crop/contain/cover first for geometry changes. |
+| `Image::inspect(path)` | Decoder-reported source width, height, format, alpha, channels, bits-per-pixel, encoded bytes, and ICC/EXIF payload byte counts. |
+
+`ImageInfo` exposes `ok()`, `status()`, `width()`, `height()`, `format()`, `hasAlpha()`, `channelCount()`, `bitsPerPixel()`, `encodedBytes()`, `iccBytes()`, `exifBytes()`. Compare format to `ImageFormatId::png()`, `jpeg()`, `webp()`, `bmp()`, `gif()`, `svg()`, `tiff()`, or `qoi()`. Inspection reads bounded input and validates dimensions without materializing RGBA pixels; ICC and EXIF counts depend on what the decoder exposes. It does not interpret orientation, edit metadata, or convert color profiles. Re-encoding discards metadata.
+
+JPEG options use jpeg-encoder 0.7.1; PNG and other raster formats use image-rs 0.25.10. SVG uses resvg/usvg 0.51.0 without default raster, text, system-font or compressed SVG support. `Image::renderSvg(source,width,height)` and `Image::openSvg(path,width,height)` render a **static vector subset** (basic geometry, paths, fills, gradients, clipping) into a transparent centered RGBA canvas, preserving aspect ratio. SVG is explicitly rasterized, not passed to an external process or browser. The initial XML source is bounded to 256 KiB, 4,096 elements, 48 nested levels and 64 attributes per element; output obeys the existing dimension and resident-image limits plus a 4,194,304-pixel SVG cap, at most three nested isolated groups, and at most 32 non-nested clip paths. DTD, processing instructions, scripts, styles, event handlers, external href/xlink, data URIs, external images, fonts/text, foreignObject, filters, masks, patterns, use, and markers are refused (not silently fetched); the renderer's two resource resolvers always return none. This is a constrained parser, not an OS sandbox or support for arbitrary active SVG. `Image::open()` continues to decode raster files; SVG requires explicit render/openSvg. No SVG writing, DOM or animation.
+
+The codec output writer caps writes and seeks at 80 MiB before growing its buffer, including TIFF. This limits encoded output, not the codec provider’s transient process memory. The portable file/options/SVG API is implemented in the shared VM, owned VM, JIT, service-backed native AOT and generated Rust imaging engine. Buffer methods remain Astra-only. The [codec fixture](../../examples/native/image_codecs.mika) exercises real format files, alpha, dimensions, conversion, invalid settings and SVG rejection.
 
 
 ## Binary buffers (Astra)
@@ -135,7 +184,7 @@ func main() {
 }
 ```
 
-`fromRgba(width,height,data)` requires exactly width*height*4 row-major bytes. `decode(data)` consumes PNG/JPEG/BMP/WebP/GIF bytes. `readRgba(output,offset)` and `writeRgba(input,offset)` transfer exactly the buffer length at the image's byte offset (arbitrary byte boundaries allowed); an out-of-range request fails before mutation. `encode(output,format)` writes PNG for format 0 or JPEG at quality 1–100, returning exact bytes written and truncating the output Buffer to that length only on success. On insufficient capacity the Buffer is unchanged. The shared Buffer pool is smaller than the image limit; large images can be read/written in chunks or saved directly to disk.
+`fromRgba(width,height,data)` requires exactly width*height*4 row-major bytes. `decode(data)` consumes PNG/JPEG/BMP/WebP/GIF/TIFF/QOI bytes. `readRgba(output,offset)` and `writeRgba(input,offset)` transfer exactly the buffer length at the image's byte offset (arbitrary byte boundaries allowed); an out-of-range request fails before mutation. `encode(output,format)` writes PNG for format 0 or JPEG at quality 1–100, returning exact bytes written and truncating the output Buffer to that length only on success. On insufficient capacity the Buffer is unchanged. The shared Buffer pool is smaller than the image limit; large images can be read/written in chunks or saved directly to disk.
 
 ## Raw ABI (Astra only)
 

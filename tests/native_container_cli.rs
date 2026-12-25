@@ -134,3 +134,131 @@ func main() {
         expected
     );
 }
+
+#[test]
+fn typed_container_plan_secure_flags_config_and_lifecycle_reach_real_argv_without_daemon() {
+    let dir =
+        Scratch(env::temp_dir().join(format!("mikasa-container-plan-{}", std::process::id())));
+    fs::create_dir(&dir.0).unwrap();
+    let probe = dir.0.join("probe.exe");
+    fs::write(dir.0.join("probe.rs"),r#"
+fn main(){
+  let a:Vec<String>=std::env::args().skip(1).collect();
+  match a.first().map(String::as_str){
+    Some("run")=>{
+      let expected=["run","--name","demo","--pull","never","--network","bridge","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--user","1000:1000","--memory","128m","--memory-swap","128m","--cpus","0.500","--pids-limit","64","--tmpfs","/tmp:rw,nosuid,noexec,nodev,size=8m,mode=1777","--detach","--env","EXAMPLE=space ; $(not a shell)","--mount","type=volume,source=cache,target=/cache","--mount","type=bind,source=/tmp/project,target=/data,readonly","--","alpine:3.20","--privileged"];
+      assert_eq!(a,expected);
+      println!("argv-ok");
+    }
+    Some("logs")=>{assert_eq!(a,["logs","--tail","250","--","demo"]);println!("logs-ok");}
+    Some("stats")=>{assert_eq!(a,["stats","--no-stream","--","demo"]);println!("stats-ok");}
+    _=>panic!("unexpected engine execution: {a:?}")
+  }
+}
+"#).unwrap();
+    let compiled = Command::new("rustc")
+        .arg(dir.0.join("probe.rs"))
+        .arg("-o")
+        .arg(&probe)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let path = probe.to_string_lossy().replace('\\', "/");
+    let source=r#"
+import { ContainerPlan, ContainerEngine } from @containers
+func main() {
+    plan = ContainerPlan::linux("alpine:3.20","demo")
+    println(plan.status() == 0)
+    println(plan.memoryMiB(128) == 0 && plan.cpuMilli(500) == 0)
+    println(plan.pidsLimit(64) == 0 && plan.user(1000,1000) == 0)
+    println(plan.tmpMiB(8) == 0 && plan.network("bridge") == 0)
+    println(plan.detached(true) == 0 && plan.pullPolicy("never") == 0)
+    println(plan.env("EXAMPLE","space ; $(not a shell)") == 0)
+    println(plan.bindReadOnly("/tmp/project","/data") == 0)
+    println(plan.volumeReadWrite("cache","/cache") == 0)
+    println(plan.commandArg("--privileged") == 0)
+    count = plan.argCount()
+    println(count > 20 && plan.argAt(0) == "run" && plan.argAt(count-1) == "--privileged")
+    result = plan.run("__PROBE__",5000)
+    println(result.valid() && result.status()==0 && result.stdoutLen()>0)
+    result.close()
+    println(plan.close()==0 && plan.status()==-7)
+    config = ContainerPlan::fromJson("{\"image\":\"alpine:3.20\",\"name\":\"demo\",\"memory_mib\":128,\"cpu_milli\":500,\"pids\":64,\"uid\":1000,\"gid\":1000,\"tmp_mib\":8,\"network\":\"bridge\",\"detached\":true,\"env\":{\"EXAMPLE\":\"space ; $(not a shell)\"},\"mounts\":[{\"kind\":\"bind\",\"source\":\"/tmp/project\",\"target\":\"/data\",\"read_only\":true},{\"kind\":\"volume\",\"source\":\"cache\",\"target\":\"/cache\",\"read_only\":false}],\"args\":[\"--privileged\"]}")
+    println(config.status()==0)
+    copy = config.run("__PROBE__",5000)
+    println(copy.valid() && copy.status()==0)
+    copy.close()
+    config.close()
+    bad = ContainerPlan::linux("alpine:3.20","bad")
+    println(bad.network("host") == -1 && bad.status() == -1)
+    refused = bad.run("__PROBE__",5000)
+    println(!refused.valid() && refused.status()==-1)
+    bad.close()
+    rejected = ContainerPlan::fromJson("{\"image\":\"alpine\",\"name\":\"bad\",\"privileged\":true}")
+    println(rejected.status()==-1)
+    safe = ContainerPlan::linux("alpine:3.20","safe")
+    println(safe.bindReadOnly("/var/run/docker.sock","/data")==-1 && safe.status()==-1)
+    safe.close()
+    engine = ContainerEngine::open("__PROBE__")
+    logs = engine.logsTail("demo",250,5000)
+    println(logs.valid() && logs.status()==0)
+    logs.close()
+    stats = engine.stats("demo",5000)
+    println(stats.valid() && stats.status()==0)
+    stats.close()
+    _closed = engine.close()
+}
+"#.replace("__PROBE__",&path);
+    fs::write(dir.0.join("main.mika"), source).unwrap();
+    fs::write(
+        dir.0.join("properties.kson"),
+        "name = 'container_plan_fixture'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    let exe = env!("CARGO_BIN_EXE_mikasa");
+    let expected = "true\n".repeat(20);
+    #[allow(unused_mut)]
+    let mut routes: Vec<&[&str]> = vec![
+        &["vm", "run"],
+        &["vm", "run", "--owned"],
+        &["vm", "native-services"],
+    ];
+    #[cfg(feature = "jit")]
+    routes.push(&["jit"]);
+    for route in routes {
+        let out = Command::new(exe)
+            .current_dir(&dir.0)
+            .args(route)
+            .arg("main.mika")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{route:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+            expected,
+            "{route:?}: {out:?}"
+        );
+    }
+    let emitted = Command::new(exe)
+        .current_dir(&dir.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(emitted.status.success(), "{emitted:?}");
+    let out = Command::new("cargo")
+        .current_dir(dir.0.join("dist/rust"))
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", dir.0.join("rust-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        expected,
+        "{out:?}"
+    );
+}

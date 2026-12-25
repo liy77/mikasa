@@ -166,8 +166,14 @@ def main():
         return 0
     entries=json.loads(CATALOG.read_text())
     results={}
+    version=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    sdk_version=subprocess.check_output([bins["mikasa"],"--version"],text=True).strip()
     if args.only and args.output.exists():
-        results=json.loads(args.output.read_text())["results"]
+        previous=json.loads(args.output.read_text())
+        results=previous["results"]
+        for result in results.values():
+            result.setdefault("source_base",previous["source"])
+            result.setdefault("sdk_version",previous.get("mikasa_version",""))
     unknown=set(args.only or ())-entries.keys()
     if unknown:parser.error(f"unknown entries {unknown}")
     with tempfile.TemporaryDirectory(prefix="mikasa-cli-examples-") as tmp:
@@ -190,15 +196,16 @@ def main():
             for key,item in entries.items():
                 if args.only and key not in args.only:continue
                 result=capture(key,item,args,env,work,bins)
+                result["source_base"]=version
+                result["sdk_version"]=sdk_version
                 results[key]=result
                 print(f"{key}: {result['state']}",flush=True)
                 if result["state"]=="failed":
                     print(json.dumps(result,ensure_ascii=False),flush=True)
         finally:
             if server:server.shutdown();server.server_close()
-    version=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     receipt={"source":version,"working_tree_modified":bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True).strip()),"host":platform.system()+" "+platform.machine(),
-             "mikasa_version":subprocess.check_output([bins["mikasa"],"--version"],text=True).strip(),
+             "mikasa_version":sdk_version,
              "results":results}
     args.output.write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return 1 if any(x["state"]=="failed" for x in results.values()) else 0

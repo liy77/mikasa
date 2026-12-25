@@ -739,9 +739,20 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 }
                 (ty, N::Binary(*op, Box::new(lhs), Box::new(rhs)))
             }
-            ExprKind::Cast { expr, ty } if !self.layout.is_jit() => {
+            ExprKind::Cast { expr, ty } => {
                 let value = self.expr(expr)?;
                 let target = self.layout.value_type(ty)?;
+                if self.layout.is_jit() {
+                    // The checked AST represents int/i64/usize (and the
+                    // other integer spellings) by a single signed 64-bit
+                    // lane. Match direct AOT for identity casts, including
+                    // vector lengths and indexes. Retain rejection of other
+                    // conversions until the JIT has exact numeric lowering.
+                    if value.ty == T::Int && target == T::Int {
+                        return Ok(value);
+                    }
+                    return Err("JIT numeric casts currently require the same int lane".into());
+                }
                 if !(value.ty.is_float() || value.ty == T::Int)
                     || !(target.is_float() || target == T::Int)
                 {

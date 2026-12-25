@@ -1,0 +1,14 @@
+// Deterministic, local-only vector fixture. Execute in an empty test directory.
+import { Image, ImageOptions, PngFilter, JpegSampling } from @image
+
+func main() {
+    svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"180\" viewBox=\"0 0 320 180\"><defs><linearGradient id=\"sea\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#152948\"/><stop offset=\"1\" stop-color=\"#167e91\"/></linearGradient></defs><rect x=\"6\" y=\"6\" width=\"308\" height=\"168\" rx=\"19\" fill=\"url(#sea)\"/><circle cx=\"245\" cy=\"47\" r=\"23\" fill=\"#f5cd83\"/><path d=\"M16 143 L79 66 L135 125 L175 83 L300 165 L16 165 Z\" fill=\"#294a72\"/><path d=\"M16 155 L91 112 L134 146 L198 110 L304 161 L304 167 L16 167 Z\" fill=\"#10253c\"/><path d=\"M20 150 Q95 116 169 148 T302 147\" stroke=\"#6de0c4\" stroke-width=\"3\" fill=\"none\"/><circle cx=\"55\" cy=\"38\" r=\"5\" fill=\"#d9faf2\"/><circle cx=\"72\" cy=\"50\" r=\"2\" fill=\"#d9faf2\"/><circle cx=\"35\" cy=\"60\" r=\"3\" fill=\"#d9faf2\"/></svg>"
+    image = Image::renderSvg(svg,320,180)
+    println(image.valid())
+    println(image.saveWith("showcase.png",ImageOptions::png(9,PngFilter::paeth(),true)) == 0)
+    println(image.saveWith("showcase.jpg",ImageOptions::jpeg(90,true,JpegSampling::s444())) == 0)
+    println(image.saveWith("showcase.webp",ImageOptions::webpLossless()) == 0)
+    println(image.saveWith("showcase.tiff",ImageOptions::tiff()) == 0)
+    println(image.saveWith("showcase.qoi",ImageOptions::qoi()) == 0)
+    _closed = image.close()
+}

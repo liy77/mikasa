@@ -5892,6 +5892,9 @@ impl Parser {
                 "",
                 concat!(
                     include_str!("../../../../std/host_process.rs"),
+                    "\nmod shared_container_plan {\n",
+                    include_str!("../../../../std/container_plan.rs"),
+                    "\n}\n",
                     include_str!("../../../../std/native_container.rs")
                 ),
             )),
@@ -5950,6 +5953,12 @@ impl Parser {
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
+            "fmt" => portable_std::module(name).map(|library| {
+                (
+                    library.source,
+                    "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }",
+                )
+            }),
             _ => portable_std::module(name).map(|library| (library.source, "")),
         }
     }
@@ -5962,7 +5971,18 @@ impl Parser {
     /// `__mikasa__/std/<name>/src/lib.rs`. Most std modules export their
     /// functions automatically, while portable_data uses the shared allowlist.
     fn transpile_std_module_lib(mod_name: &str, crs_source: &str, native: &str) -> String {
-        let mut tk = Tokenizer::new(crs_source.to_string());
+        // The Rust compatibility parser accepts an alias for a class method's
+        // vector return type, while the direct-native path needs the explicit
+        // type when combined with the sealed text_data library. Keep the
+        // same implementation, adapt only these return type spellings.
+        let source = if mod_name == "fmt" {
+            crs_source
+                .replace("class Fmt {", "type FmtBytes = Vec<int>\nclass Fmt {")
+                .replace("static Vec<int>", "static FmtBytes")
+        } else {
+            crs_source.to_owned()
+        };
+        let mut tk = Tokenizer::new(source);
         let tokens = tk.tokenize();
         let mut sub = Parser::new(tokens);
         let raw = sub.parse();
@@ -6085,10 +6105,16 @@ impl Parser {
                 "url@2",
                 "base64@0.22",
             ],
-            "native_image" => &["image@!=0.25.10+jpeg+png+bmp+gif+webp"],
+            "native_image" => &[
+                "image@!=0.25.10+jpeg+png+bmp+gif+webp+tiff+qoi",
+                "jpeg-encoder@!=0.7.1+std",
+                "resvg@!=0.51.0",
+                "quick-xml@0.40.1",
+            ],
             "native_ai" => &["ureq@2", "serde_json@1", "url@2"],
             "native_pdf" => &["lopdf@!=0.38.0", "image@!=0.25.10+jpeg+png"],
             "native_uikit" => &["serde_json@1"],
+            "native_container" => &["serde@1+derive", "serde_json@1"],
             "native_c" => &["libloading@=0.8.9", "sha2@0.10"],
             "native_terminal" => &[
                 "anstream@1",

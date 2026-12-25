@@ -135,14 +135,56 @@ The executable is actual standalone machine code, not a service launcher.
 
 These ordinary helpers are also pure Mikasa, not the original Rust traits.
 
-- `fmt_int_bytes(value)`, `fmt_int_radix_bytes(value,radix)` and
-  `fmt_bool_bytes(value)` produce ASCII `Vec<int>` bytes. Radix 2–36
-  uses lowercase digits and a leading minus for negative values.
-  `fmt_int_radix_bytes` returns real Result with Err(1) for an invalid
-  radix; `fmt_radix_valid` checks the range. The negative-domain algorithm
-  also formats i64.min exactly. Byte output is deliberate: arbitrary
-  string formatting and Rust formatting traits are not available in every
-  checked profile.
+### Native formatting with @fmt
+
+`@fmt` produces owned UTF-8 byte vectors (`Vec<int>`) without Cargo or a host broker.
+Use `@text_data` to decode them for textual output:
+
+```mika
+import { Fmt } from @fmt
+import { utf8_from_bytes } from @text_data
+
+func main() {
+    bytes = Fmt::grouped(1234567)
+    println(utf8_from_bytes(bytes).unwrap())
+}
+```
+
+Output: `1,234,567`. Run with `mikasa run main.mika` or build with
+`mikasa build main.mika -o report` (choose `report.exe` on Windows).
+The result is standalone machine code, not a Rust-generated program.
+
+| Need | API |
+| --- | --- |
+| Short common forms | `Fmt::integer`, `Fmt::boolean`, `Fmt::hex`, `Fmt::binary`, `Fmt::octal`, `Fmt::grouped`, `Fmt::decimal` (two fractional digits) |
+| Custom integer | `fmt_int_options_bytes(value,radix,upper,prefix,sign,group,separator,minDigits)`: radix 2–36, prefix only for 2/8/16, sign 0 negative only / 1 explicit plus / 2 space for nonnegative, group 0 off or 1–64, ASCII separator 32–126 when grouping, minimum digits 0–64 |
+| Standalone integer helpers | Existing `fmt_int_bytes`, `fmt_int_radix_bytes`, `fmt_radix_valid`, `fmt_bool_bytes` plus `fmt_hex_bytes`, `fmt_binary_bytes`, `fmt_octal_bytes`, `fmt_grouped_bytes`; signed magnitude even for i64.MIN |
+| Floating point | `fmt_float_fixed_bytes(value,precision)`, `fmt_float_scientific_bytes(value,precision,upper)`; 0–18 fractional digits, IEEE binary64 exact conversion with nearest-even decimal rounding, signed zero preserved, `inf`, `-inf`, `nan`; exponent sign and at least two digits |
+| Padding | `fmt_align_bytes(text,width,fill,direction)` with 0 left/1 right/2 center (odd extra on right), or `fmt_pad_left_bytes`, `fmt_pad_right_bytes`, `fmt_center_bytes`; Unicode fill is scalar integer |
+| Truncation | `fmt_truncate_bytes(text,maximum,ellipsis)`; never cuts a UTF-8 scalar, optional U+2026 counts toward maximum |
+| Repetition and joining | `fmt_repeat_text_bytes(text,count)`; `fmt_join_ints_bytes(values,separator)` consumes an owned integer vector |
+| Numeric tables | `fmt_table_row_bytes(&values,&widths,separator)`: right-aligned decimal fields, minimum widths, equal vector lengths, printable ASCII separator, no trailing separator |
+| Diagnostics | `fmt_quote_bytes(text)`: quotes, backslash and ASCII controls escaped; preserves UTF-8; not a JSON serializer |
+
+All advanced functions return `Result<Vec<int>,int>`. `Err(1)` means invalid
+options/shape and `Err(2)` means the bounded output/input would exceed 65,536
+bytes/items. Width/truncation counts Unicode scalars, **not grapheme clusters
+or terminal cell widths**. Locale-specific numbers, shortest float formatting,
+arbitrary formatting traits, general template interpolation, and monetary
+decimal arithmetic are outside this API. Binary64 precision is the rounding
+of the actual binary value, not the original decimal spelling. For example,
+1.125 at two fractional digits is 1.12, and 1.375 is 1.38.
+
+See the [readable showcase](../../examples/mikasa/fmt-showcase.mika) and
+[boundary checks](../../examples/mikasa/fmt-extended.mika). The same byte
+formatters use pure-source standalone AOT, hosted AOT when combined with
+services, VM and checked-VM; the optional generated Rust backend uses the
+same formatting algorithm and native bit conversion. No external renderer
+or JSON service is used. Native support is still profile-specific; the
+examples do not imply generic Rust formatting compatibility.
+
+### Other scalar helpers
+
 - `int_min()`, `int_max()`, `int_bits()`, `int_is_negative(value)`,
   `int_is_positive(value)`, `int_signum(value)`, `int_is_even(value)`,
   `bool_not(value)` and `bool_xor(a,b)` operate on the existing portable

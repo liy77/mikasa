@@ -33,6 +33,89 @@ func int __mika_image_descriptor(op: int,handle: int,a: int,b: int,c: int,d: int
 func int __mika_image_crop(handle: int,x: int,y: int,w: int,h: int) {
     return __mika_image_descriptor(1008,handle,x,y,w,h)
 }
+
+class ImageOptions {
+    format: int
+    a: int
+    b: int
+    c: int
+    static ImageOptions png(level: int,filter: int,alpha: bool) {
+        mut keep = 0
+        if alpha { keep = 1 }
+        return ImageOptions { format: 1,a: level,b: filter,c: keep }
+    }
+    static ImageOptions jpeg(quality: int,progressive: bool,sampling: int) {
+        mut mode = 0
+        if progressive { mode = 1 }
+        return ImageOptions { format: 2,a: quality,b: mode,c: sampling }
+    }
+    static ImageOptions webpLossless() { return ImageOptions { format: 3,a: 0,b: 0,c: 0 } }
+    static ImageOptions bmp() { return ImageOptions { format: 4,a: 0,b: 0,c: 0 } }
+    static ImageOptions gif() { return ImageOptions { format: 5,a: 0,b: 0,c: 0 } }
+    static ImageOptions tiff() { return ImageOptions { format: 7,a: 0,b: 0,c: 0 } }
+    static ImageOptions qoi() { return ImageOptions { format: 8,a: 0,b: 0,c: 0 } }
+}
+class ImageFormatId {
+    marker: int
+    static int png() { return 1 }
+    static int jpeg() { return 2 }
+    static int webp() { return 3 }
+    static int bmp() { return 4 }
+    static int gif() { return 5 }
+    static int svg() { return 6 }
+    static int tiff() { return 7 }
+    static int qoi() { return 8 }
+}
+class PngFilter {
+    marker: int
+    static int adaptive() { return 0 }
+    static int none() { return 1 }
+    static int sub() { return 2 }
+    static int up() { return 3 }
+    static int average() { return 4 }
+    static int paeth() { return 5 }
+}
+class JpegSampling {
+    marker: int
+    static int s444() { return 0 }
+    static int s422() { return 1 }
+    static int s420() { return 2 }
+}
+
+class ImageInfo {
+    code: int
+    w: int
+    h: int
+    kind: int
+    alpha: int
+    channels: int
+    depth: int
+    encoded: int
+    icc: int
+    exif: int
+    int status() { return self.code }
+    bool ok() { return self.code == 0 }
+    int width() { return self.w }
+    int height() { return self.h }
+    int format() { return self.kind }
+    bool hasAlpha() { return self.alpha != 0 }
+    int channelCount() { return self.channels }
+    int bitsPerPixel() { return self.depth }
+    int encodedBytes() { return self.encoded }
+    int iccBytes() { return self.icc }
+    int exifBytes() { return self.exif }
+}
+func ImageInfo __mika_image_info_error(code: int) {
+    return ImageInfo { code: code,w: 0,h: 0,kind: 0,alpha: 0,channels: 0,depth: 0,encoded: 0,icc: 0,exif: 0 }
+}
+func int __mika_image_options(op: int,handle: int,buffer: Buffer,n: int,options: ImageOptions) {
+    if !buffer.valid() { return -2 }
+    desc = __mika_buffer_words([__mika_buffer_base(buffer,n),n,options.format,options.a,options.b,options.c])
+    result = native_service(op,handle,__mika_buffer_base(desc,48),48,0)
+    desc.free()
+    return result
+}
+
 class Image {
     handle: int
 
@@ -120,6 +203,59 @@ class Image {
         if n < 0 { return n }
         result = native_service(1019,self.handle,__mika_buffer_base(output,n),n,format)
         if result >= 0 { output.truncate(result) }
+        return result
+    }
+
+    static ImageInfo inspect(path: &str) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return __mika_image_info_error(-3) }
+        pathBuf = Buffer::from(path)
+        out = Buffer::alloc(72)
+        code = native_service(1492,__mika_buffer_base(pathBuf,n),n,__mika_buffer_base(out,72),72)
+        pathBuf.free()
+        if code < 0 { out.free(); return __mika_image_info_error(code) }
+        info = ImageInfo { code: 0,w: out.readInt64LE(0),h: out.readInt64LE(8),kind: out.readInt64LE(16),alpha: out.readInt64LE(24),channels: out.readInt64LE(32),depth: out.readInt64LE(40),encoded: out.readInt64LE(48),icc: out.readInt64LE(56),exif: out.readInt64LE(64) }
+        out.free()
+        return info
+    }
+    static Image renderSvg(source: &str,width: int,height: int) {
+        n = source.byte_len()
+        if n == 0 { return Image { handle: -10 } }
+        if n > 262144 { return Image { handle: -9 } }
+        buf = Buffer::from(source)
+        handle = native_service(1493,__mika_buffer_base(buf,n),n,width,height)
+        buf.free()
+        return Image { handle: handle }
+    }
+    static Image openSvg(path: &str,width: int,height: int) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return Image { handle: -3 } }
+        buf = Buffer::from(path)
+        handle = native_service(1494,__mika_buffer_base(buf,n),n,width,height)
+        buf.free()
+        return Image { handle: handle }
+    }
+    int saveWith(path: &str,options: ImageOptions) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return -3 }
+        buf = Buffer::from(path)
+        result = __mika_image_options(1490,self.handle,buf,n,options)
+        buf.free()
+        return result
+    }
+    int encodeWith(output: Buffer,options: ImageOptions) {
+        n = __mika_buffer_size(output)
+        if n < 0 { return n }
+        result = __mika_image_options(1491,self.handle,output,n,options)
+        if result >= 0 { output.truncate(result) }
+        return result
+    }
+    static int convert(source: &str,destination: &str,options: ImageOptions) {
+        img = Image::open(source)
+        status = img.status()
+        if status != 0 { return status }
+        result = img.saveWith(destination,options)
+        img.close()
         return result
     }
     int close() { return native_service(1013,self.handle,0,0,0) }

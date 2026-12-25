@@ -1,0 +1,44 @@
+import { Fmt, fmt_int_options_bytes, fmt_align_bytes, fmt_pad_left_bytes, fmt_truncate_bytes, fmt_repeat_text_bytes, fmt_join_ints_bytes, fmt_quote_bytes, fmt_float_fixed_bytes, fmt_float_scientific_bytes, fmt_table_row_bytes } from @fmt
+func bool fmt_check_bytes(bytes: &Vec<int>, expected: &Vec<int>) {
+    if bytes.len() != expected.len() { return false }
+    for i in 0..bytes.len() {
+        if bytes[i] != expected[i] { return false }
+    }
+    return true
+}
+func main() {
+    expected1: Vec<int> = [45,52,50]; actual1 = Fmt::integer(-42); println(fmt_check_bytes(&actual1,&expected1))
+    expected2: Vec<int> = [48,120,102,102]; actual2 = Fmt::hex(255); println(fmt_check_bytes(&actual2,&expected2))
+    expected3: Vec<int> = [49,46,49,50]; actual3 = Fmt::decimal(1.125); println(fmt_check_bytes(&actual3,&expected3))
+    expected4: Vec<int> = [45,49,44,50,51,52,44,53,54,55]; actual4 = Fmt::grouped(-1234567); println(fmt_check_bytes(&actual4,&expected4))
+    match fmt_int_options_bytes(-255,16,true,true,0,2,95,6) {
+      Ok(v) => { expected5: Vec<int> = [45,48,88,48,48,95,48,48,95,70,70]; println(fmt_check_bytes(&v,&expected5)) }
+      Err(_) => { println(false) }
+    }
+    match fmt_int_options_bytes(1,10,false,true,0,0,95,0) { Ok(_) => { println(false) } Err(e) => { println(e==1) } }
+    match fmt_align_bytes("á猫",5,42,2) { Ok(v) => { expected6: Vec<int> = [42,195,161,231,140,171,42,42]; println(fmt_check_bytes(&v,&expected6)) } Err(_) => { println(false) } }
+    match fmt_pad_left_bytes("猫",3,128512) { Ok(v) => { expected7: Vec<int> = [240,159,152,128,240,159,152,128,231,140,171]; println(fmt_check_bytes(&v,&expected7)) } Err(_) => { println(false) } }
+    match fmt_truncate_bytes("a😀猫z",3,true) { Ok(v) => { expected8: Vec<int> = [97,240,159,152,128,226,128,166]; println(fmt_check_bytes(&v,&expected8)) } Err(_) => { println(false) } }
+    match fmt_repeat_text_bytes("é",3) { Ok(v) => { expected9: Vec<int> = [195,169,195,169,195,169]; println(fmt_check_bytes(&v,&expected9)) } Err(_) => { println(false) } }
+    match fmt_repeat_text_bytes("é",32769) { Ok(_) => { println(false) } Err(e) => { println(e==2) } }
+    values: Vec<int> = [-1,0,123]
+    match fmt_join_ints_bytes(values," | ") { Ok(v) => { expected10: Vec<int> = [45,49,32,124,32,48,32,124,32,49,50,51]; println(fmt_check_bytes(&v,&expected10)) } Err(_) => { println(false) } }
+    match fmt_quote_bytes("a\n猫") { Ok(v) => { expected11: Vec<int> = [34,97,92,120,48,97,231,140,171,34]; println(fmt_check_bytes(&v,&expected11)) } Err(_) => { println(false) } }
+    match fmt_float_fixed_bytes(9.999,2) { Ok(v) => { expected12: Vec<int> = [49,48,46,48,48]; println(fmt_check_bytes(&v,&expected12)) } Err(_) => { println(false) } }
+    match fmt_float_fixed_bytes(1.375,2) { Ok(v) => { expected13: Vec<int> = [49,46,51,56]; println(fmt_check_bytes(&v,&expected13)) } Err(_) => { println(false) } }
+    match fmt_float_fixed_bytes(-0.0,3) { Ok(v) => { expected14: Vec<int> = [45,48,46,48,48,48]; println(fmt_check_bytes(&v,&expected14)) } Err(_) => { println(false) } }
+    match fmt_float_scientific_bytes(0.00125,2,false) { Ok(v) => { expected15: Vec<int> = [49,46,50,53,101,45,48,51]; println(fmt_check_bytes(&v,&expected15)) } Err(_) => { println(false) } }
+    match fmt_float_scientific_bytes(999.9,2,true) { Ok(v) => { expected16: Vec<int> = [49,46,48,48,69,43,48,51]; println(fmt_check_bytes(&v,&expected16)) } Err(_) => { println(false) } }
+    match fmt_float_scientific_bytes(0.0,3,false) { Ok(v) => { expected17: Vec<int> = [48,46,48,48,48,101,43,48,48]; println(fmt_check_bytes(&v,&expected17)) } Err(_) => { println(false) } }
+    match fmt_float_fixed_bytes(1.0,19) { Ok(_) => { println(false) } Err(e) => { println(e==1) } }
+    match fmt_float_fixed_bytes(native_math_from_bits64(9218868437227405312),2) { Ok(v) => { expected18: Vec<int> = [105,110,102]; println(fmt_check_bytes(&v,&expected18)) } Err(_) => { println(false) } }
+    match fmt_float_fixed_bytes(native_math_from_bits64(9221120237041090560),2) { Ok(v) => { expected19: Vec<int> = [110,97,110]; println(fmt_check_bytes(&v,&expected19)) } Err(_) => { println(false) } }
+    match fmt_float_scientific_bytes(native_math_from_bits64(1),4,false) { Ok(v) => { expected20: Vec<int> = [52,46,57,52,48,55,101,45,51,50,52]; println(fmt_check_bytes(&v,&expected20)) } Err(_) => { println(false) } }
+    row: Vec<int> = [12,-4,1234]
+    widths: Vec<int> = [4,3,2]
+    match fmt_table_row_bytes(&row,&widths,124) {
+        Ok(v) => { expected21: Vec<int> = [32,32,49,50,124,32,45,52,124,49,50,51,52]; println(fmt_check_bytes(&v,&expected21)) }
+        Err(_) => { println(false) }
+    }
+    match fmt_align_bytes("cat",10,55296,1) { Ok(_) => { println(false) } Err(e) => { println(e==1) } }
+}

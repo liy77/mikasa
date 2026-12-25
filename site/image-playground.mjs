@@ -12,7 +12,7 @@ export async function renderImagePlayground(stage) {
   await copyFile(new URL('./highlight.mjs',import.meta.url),join(stage,'assets','image-playground-highlight.js'));
   const markup=`<section class="image-playground" id="image-playground" data-image-playground data-language="${pt?'pt':'en'}" aria-labelledby="image-playground-title">
     <h2 id="image-playground-title">${t('Interactive image playground','Playground de imagem interativo')}</h2>
-    <p>${t('Every effect and codec runs through the same native @image engine, compiled to WebAssembly. Your files stay in this browser.','Cada efeito e codec usa o mesmo motor nativo de @image, compilado para WebAssembly. Seus arquivos ficam no próprio navegador.')}</p>
+    <p>${t('The raster effects and codecs available below run through the real @image WebAssembly engine. Your files stay in this browser. Advanced typed codecs, SVG and metadata inspection are available in the native SDK examples, not this playground.','Os efeitos e codecs raster disponíveis abaixo usam o motor real de @image em WebAssembly. Seus arquivos ficam no próprio navegador. Codecs tipados avançados, SVG e inspeção de metadados estão nos exemplos do SDK nativo, não neste playground.')}</p>
     <div class="image-playground-frame">
       <div class="image-playground-toolbar">
         <label class="image-upload-button">${t('Open / decode image','Abrir / decodificar imagem')}<input data-image-upload type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp" aria-label="${t('Open an image','Abrir uma imagem')}"></label>

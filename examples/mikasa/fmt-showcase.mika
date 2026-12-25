@@ -1,0 +1,21 @@
+import { Fmt, fmt_float_scientific_bytes, fmt_center_bytes, fmt_truncate_bytes } from @fmt
+import { utf8_from_bytes } from @text_data
+
+func main() {
+    amount = Fmt::grouped(1234567)
+    println(utf8_from_bytes(amount).unwrap())
+    price = Fmt::decimal(19.875)
+    println(utf8_from_bytes(price).unwrap())
+    match fmt_center_bytes("Mikasa",10,45) {
+        Ok(bytes) => { println(utf8_from_bytes(bytes).unwrap()) }
+        Err(code) => { println(code) }
+    }
+    match fmt_truncate_bytes("a😀猫z",3,true) {
+        Ok(bytes) => { println(utf8_from_bytes(bytes).unwrap()) }
+        Err(code) => { println(code) }
+    }
+    match fmt_float_scientific_bytes(0.00125,2,false) {
+        Ok(bytes) => { println(utf8_from_bytes(bytes).unwrap()) }
+        Err(code) => { println(code) }
+    }
+}

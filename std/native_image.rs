@@ -2,15 +2,21 @@
 // Resource handles are monotonic and bounded; coordinate checks precede all indexing.
 use image::{
     codecs::{
-        bmp::BmpEncoder, gif::GifEncoder, jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder,
+        bmp::BmpEncoder,
+        gif::GifEncoder,
+        jpeg::JpegEncoder,
+        png::{CompressionType as PngCompression, FilterType as PngFilterType, PngEncoder},
+        qoi::QoiEncoder,
+        tiff::TiffEncoder,
+        webp::WebPEncoder,
     },
     imageops::{self, FilterType},
-    ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Rgba, RgbaImage,
+    ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Rgba, RgbaImage,
 };
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{Cursor, Read, Write},
+    io::{Cursor, Read, Seek, SeekFrom, Write},
     path::Path,
     sync::{Mutex, OnceLock},
 };
@@ -26,6 +32,80 @@ const MAX_PIXELS: usize = 4096 * 4096;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 const MAX_INPUT: usize = 80 * 1024 * 1024;
 const MAX_IMAGES: usize = 64;
+
+// Bound encoded output before growth, including seekable TIFF writes.
+// Codec scratch allocations remain subject to the codec and image dimensions,
+// not a separate whole-process memory quota.
+struct CappedOutput {
+    inner: Cursor<Vec<u8>>,
+    limit: usize,
+    limited: bool,
+}
+impl CappedOutput {
+    fn new(limit: usize) -> Self {
+        Self {
+            inner: Cursor::new(Vec::new()),
+            limit,
+            limited: false,
+        }
+    }
+    fn finish(self, result: Result<(), i64>) -> Result<Vec<u8>, i64> {
+        if self.limited {
+            return Err(LIMIT);
+        }
+        result?;
+        Ok(self.inner.into_inner())
+    }
+    fn too_large(&mut self) -> std::io::Error {
+        self.limited = true;
+        std::io::Error::other("image encoded output exceeds limit")
+    }
+}
+impl Write for CappedOutput {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let Some(end) = usize::try_from(self.inner.position())
+            .ok()
+            .and_then(|n| n.checked_add(buf.len()))
+            .filter(|n| *n <= self.limit)
+        else {
+            return Err(self.too_large());
+        };
+        let backing = self.inner.get_mut();
+        if end > backing.capacity() {
+            let target = end
+                .max(backing.capacity().saturating_mul(2))
+                .max(4096)
+                .min(self.limit);
+            if backing.try_reserve_exact(target - backing.len()).is_err() {
+                return Err(self.too_large());
+            }
+        }
+        self.inner.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+impl Seek for CappedOutput {
+    fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+        let position = match from {
+            SeekFrom::Start(n) => i128::from(n),
+            SeekFrom::Current(n) => i128::from(self.inner.position()) + i128::from(n),
+            SeekFrom::End(n) => self.inner.get_ref().len() as i128 + i128::from(n),
+        };
+        if position < 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "negative image output seek",
+            ));
+        }
+        if position > self.limit as i128 {
+            return Err(self.too_large());
+        }
+        self.inner.set_position(position as u64);
+        Ok(position as u64)
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Images {
@@ -63,7 +143,9 @@ fn format(data: &[u8]) -> Result<ImageFormat, i64> {
             | ImageFormat::Jpeg
             | ImageFormat::Bmp
             | ImageFormat::WebP
-            | ImageFormat::Gif),
+            | ImageFormat::Gif
+            | ImageFormat::Tiff
+            | ImageFormat::Qoi),
         ) => Ok(f),
         _ => Err(CODEC),
     }
@@ -84,6 +166,451 @@ fn checked_path(path: &Path) -> Result<(), i64> {
     }
 }
 
+// Portable checked encoding descriptor. Fields are deliberately scalar so
+// managed VM/AOT/JIT and generated Rust use the exact same codec settings.
+#[derive(Clone, Copy)]
+pub struct ImageOptions {
+    pub format: i64,
+    pub a: i64,
+    pub b: i64,
+    pub c: i64,
+}
+impl ImageOptions {
+    pub fn png(level: i64, filter: i64, alpha: bool) -> Self {
+        Self {
+            format: 1,
+            a: level,
+            b: filter,
+            c: i64::from(alpha),
+        }
+    }
+    pub fn jpeg(quality: i64, progressive: bool, sampling: i64) -> Self {
+        Self {
+            format: 2,
+            a: quality,
+            b: i64::from(progressive),
+            c: sampling,
+        }
+    }
+    #[allow(non_snake_case)]
+    pub fn webpLossless() -> Self {
+        Self {
+            format: 3,
+            a: 0,
+            b: 0,
+            c: 0,
+        }
+    }
+    pub fn bmp() -> Self {
+        Self {
+            format: 4,
+            a: 0,
+            b: 0,
+            c: 0,
+        }
+    }
+    pub fn gif() -> Self {
+        Self {
+            format: 5,
+            a: 0,
+            b: 0,
+            c: 0,
+        }
+    }
+    pub fn tiff() -> Self {
+        Self {
+            format: 7,
+            a: 0,
+            b: 0,
+            c: 0,
+        }
+    }
+    pub fn qoi() -> Self {
+        Self {
+            format: 8,
+            a: 0,
+            b: 0,
+            c: 0,
+        }
+    }
+}
+pub struct ImageFormatId;
+impl ImageFormatId {
+    pub fn png() -> i64 {
+        1
+    }
+    pub fn jpeg() -> i64 {
+        2
+    }
+    pub fn webp() -> i64 {
+        3
+    }
+    pub fn bmp() -> i64 {
+        4
+    }
+    pub fn gif() -> i64 {
+        5
+    }
+    pub fn svg() -> i64 {
+        6
+    }
+    pub fn tiff() -> i64 {
+        7
+    }
+    pub fn qoi() -> i64 {
+        8
+    }
+}
+pub struct PngFilter;
+impl PngFilter {
+    pub fn adaptive() -> i64 {
+        0
+    }
+    pub fn none() -> i64 {
+        1
+    }
+    pub fn sub() -> i64 {
+        2
+    }
+    pub fn up() -> i64 {
+        3
+    }
+    pub fn average() -> i64 {
+        4
+    }
+    pub fn paeth() -> i64 {
+        5
+    }
+}
+pub struct JpegSampling;
+impl JpegSampling {
+    pub fn s444() -> i64 {
+        0
+    }
+    pub fn s422() -> i64 {
+        1
+    }
+    pub fn s420() -> i64 {
+        2
+    }
+}
+const MAX_SVG_BYTES: usize = 256 * 1024;
+const MAX_SVG_NODES: usize = 4096;
+const MAX_SVG_DEPTH: usize = 48;
+const MAX_SVG_PIXELS: usize = 4 * 1024 * 1024;
+const MAX_SVG_ISOLATION: usize = 3;
+
+// Only static vector geometry in an SVG document. No DTD, stylesheet,
+// scripts, text/fonts, HTML, images, external hrefs or filters. Resvg has
+// no raster-image/font/svgz features enabled; no filesystem resolver is used.
+fn svg_tree(source: &str) -> Result<resvg::usvg::Tree, i64> {
+    use quick_xml::{events::Event, Reader};
+    if source.len() > MAX_SVG_BYTES {
+        return Err(LIMIT);
+    }
+    if source.contains('\0') {
+        return Err(INVALID);
+    }
+    let mut reader = Reader::from_str(source);
+    let mut depth = 0usize;
+    let mut count = 0usize;
+    let mut root = false;
+    loop {
+        let event = reader.read_event().map_err(|_| CODEC)?;
+        let start = match &event {
+            Event::Start(e) | Event::Empty(e) => Some(e),
+            _ => None,
+        };
+        if let Some(e) = start {
+            count += 1;
+            if count > MAX_SVG_NODES {
+                return Err(LIMIT);
+            }
+            let tag = e.local_name();
+            let tag = std::str::from_utf8(tag.as_ref()).map_err(|_| CODEC)?;
+            if !root {
+                if tag != "svg" {
+                    return Err(CODEC);
+                }
+                root = true;
+            }
+            if matches!(
+                tag,
+                "script"
+                    | "style"
+                    | "image"
+                    | "feImage"
+                    | "foreignObject"
+                    | "text"
+                    | "tspan"
+                    | "textPath"
+                    | "filter"
+                    | "mask"
+                    | "pattern"
+                    | "use"
+                    | "marker"
+            ) || tag.starts_with("fe")
+            {
+                return Err(INVALID);
+            }
+            let mut attr_count = 0;
+            for attr in e.attributes().with_checks(true) {
+                let attr = attr.map_err(|_| CODEC)?;
+                attr_count += 1;
+                if attr_count > 64 {
+                    return Err(LIMIT);
+                }
+                let key = attr.key.local_name();
+                let key = std::str::from_utf8(key.as_ref()).map_err(|_| CODEC)?;
+                let value = attr
+                    .decoded_and_normalized_value(
+                        quick_xml::XmlVersion::Implicit1_0,
+                        reader.decoder(),
+                    )
+                    .map_err(|_| CODEC)?;
+                if key.starts_with("on") || matches!(key, "src" | "style" | "mask") {
+                    return Err(INVALID);
+                }
+                if key == "href"
+                    && !(value.starts_with('#')
+                        && value.len() > 1
+                        && value.bytes().all(|c| !c.is_ascii_whitespace()))
+                {
+                    return Err(INVALID);
+                }
+                // Presentation attributes can reference only local definitions.
+                let lower = value.to_ascii_lowercase();
+                if lower.contains("url(")
+                    && !(lower.starts_with("url(#")
+                        && lower.ends_with(')')
+                        && !lower[5..lower.len() - 1].contains(['(', ')', ' ', '\t', '\n', '\r']))
+                {
+                    return Err(INVALID);
+                }
+            }
+        }
+        match event {
+            Event::Start(_) => {
+                depth += 1;
+                if depth > MAX_SVG_DEPTH {
+                    return Err(LIMIT);
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1).ok_or(CODEC)?;
+            }
+            Event::DocType(_) | Event::PI(_) => return Err(INVALID),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if !root || depth != 0 {
+        return Err(CODEC);
+    }
+    let opts = resvg::usvg::Options {
+        max_depth: MAX_SVG_DEPTH as u32,
+        ..Default::default()
+    };
+    let resolvers = resvg::usvg::Resolvers {
+        image_href: resvg::usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+    };
+    let tree = resvg::usvg::Tree::from_str(source, &opts, &resolvers).map_err(|_| CODEC)?;
+    validate_svg_group(tree.root(), 0, true)?;
+    if tree.clip_paths().len() > 32 {
+        return Err(LIMIT);
+    }
+    for clip in tree.clip_paths() {
+        if clip.clip_path().is_some() {
+            return Err(INVALID);
+        }
+        validate_svg_group(clip.root(), 0, false)?;
+    }
+    Ok(tree)
+}
+fn validate_svg_group(
+    group: &resvg::usvg::Group,
+    isolated: usize,
+    allow_clip: bool,
+) -> Result<(), i64> {
+    let depth = isolated + usize::from(group.should_isolate());
+    if depth > MAX_SVG_ISOLATION {
+        return Err(LIMIT);
+    }
+    if !group.filters().is_empty()
+        || group.mask().is_some()
+        || (!allow_clip && group.clip_path().is_some())
+    {
+        return Err(INVALID);
+    }
+    for node in group.children() {
+        match node {
+            resvg::usvg::Node::Group(child) => validate_svg_group(child, depth, allow_clip)?,
+            resvg::usvg::Node::Path(_) => {}
+            _ => return Err(INVALID),
+        }
+    }
+    Ok(())
+}
+fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, i64> {
+    checked_path(path)?;
+    let file = File::open(path).map_err(|_| IO_ERROR)?;
+    let meta = file.metadata().map_err(|_| IO_ERROR)?;
+    if !meta.is_file() {
+        return Err(INVALID);
+    }
+    if meta.len() > limit as u64 {
+        return Err(LIMIT);
+    }
+    let mut bytes = Vec::new();
+    file.take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| IO_ERROR)?;
+    if bytes.len() > limit {
+        return Err(LIMIT);
+    }
+    Ok(bytes)
+}
+fn format_id(f: ImageFormat) -> i64 {
+    match f {
+        ImageFormat::Png => 1,
+        ImageFormat::Jpeg => 2,
+        ImageFormat::WebP => 3,
+        ImageFormat::Bmp => 4,
+        ImageFormat::Gif => 5,
+        ImageFormat::Tiff => 7,
+        ImageFormat::Qoi => 8,
+        _ => 0,
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct ImageInfo {
+    pub code: i64,
+    pub w: i64,
+    pub h: i64,
+    pub format: i64,
+    pub alpha: i64,
+    pub channels: i64,
+    pub depth: i64,
+    pub encoded: i64,
+    pub icc: i64,
+    pub exif: i64,
+}
+#[allow(non_snake_case)]
+impl ImageInfo {
+    fn failed(code: i64) -> Self {
+        Self {
+            code,
+            w: 0,
+            h: 0,
+            format: 0,
+            alpha: 0,
+            channels: 0,
+            depth: 0,
+            encoded: 0,
+            icc: 0,
+            exif: 0,
+        }
+    }
+    pub fn status(&self) -> i64 {
+        self.code
+    }
+    pub fn ok(&self) -> bool {
+        self.code == 0
+    }
+    pub fn width(&self) -> i64 {
+        self.w
+    }
+    pub fn height(&self) -> i64 {
+        self.h
+    }
+    pub fn format(&self) -> i64 {
+        self.format
+    }
+    pub fn hasAlpha(&self) -> bool {
+        self.alpha != 0
+    }
+    pub fn channelCount(&self) -> i64 {
+        self.channels
+    }
+    pub fn bitsPerPixel(&self) -> i64 {
+        self.depth
+    }
+    pub fn encodedBytes(&self) -> i64 {
+        self.encoded
+    }
+    pub fn iccBytes(&self) -> i64 {
+        self.icc
+    }
+    pub fn exifBytes(&self) -> i64 {
+        self.exif
+    }
+    pub(crate) fn words(&self) -> [i64; 9] {
+        [
+            self.w,
+            self.h,
+            self.format,
+            self.alpha,
+            self.channels,
+            self.depth,
+            self.encoded,
+            self.icc,
+            self.exif,
+        ]
+    }
+}
+pub(crate) fn inspect_path(path: &Path) -> Result<ImageInfo, i64> {
+    let bytes = read_bounded(path, MAX_INPUT)?;
+    if let Ok(f) = format(&bytes) {
+        let mut reader = ImageReader::with_format(Cursor::new(&bytes), f);
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_DIM);
+        limits.max_image_height = Some(MAX_DIM);
+        limits.max_alloc = Some(MAX_BYTES as u64);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().map_err(codec_error)?;
+        let (w, h) = decoder.dimensions();
+        dimensions(i64::from(w), i64::from(h))?;
+        let c = decoder.color_type();
+        let icc = decoder
+            .icc_profile()
+            .map_err(codec_error)?
+            .map_or(0, |v| v.len() as i64);
+        let exif = decoder
+            .exif_metadata()
+            .map_err(codec_error)?
+            .map_or(0, |v| v.len() as i64);
+        return Ok(ImageInfo {
+            code: 0,
+            w: i64::from(w),
+            h: i64::from(h),
+            format: format_id(f),
+            alpha: i64::from(c.has_alpha()),
+            channels: i64::from(c.channel_count()),
+            depth: i64::from(c.bits_per_pixel()),
+            encoded: bytes.len() as i64,
+            icc,
+            exif,
+        });
+    }
+    let tree = svg_tree(std::str::from_utf8(&bytes).map_err(|_| CODEC)?)?;
+    let size = tree.size().to_int_size();
+    dimensions(i64::from(size.width()), i64::from(size.height()))?;
+    Ok(ImageInfo {
+        code: 0,
+        w: i64::from(size.width()),
+        h: i64::from(size.height()),
+        format: 6,
+        alpha: 1,
+        channels: 4,
+        depth: 32,
+        encoded: bytes.len() as i64,
+        icc: 0,
+        exif: 0,
+    })
+}
 fn filter_type(filter: i64) -> Result<FilterType, i64> {
     match filter {
         0 => Ok(FilterType::Nearest),
@@ -803,60 +1330,221 @@ impl Images {
         raw[offset..end].copy_from_slice(bytes);
         Ok(bytes.len() as i64)
     }
-    pub(crate) fn encode(&self, id: i64, format: i64) -> Result<Vec<u8>, i64> {
-        let img = self.get(id)?;
-        let mut out = Vec::new();
-        if format == 0 {
-            PngEncoder::new(&mut out)
-                .write_image(
-                    img.as_raw(),
-                    img.width(),
-                    img.height(),
-                    ExtendedColorType::Rgba8,
-                )
-                .map_err(codec_error)?;
-        } else if (1..=100).contains(&format) {
-            let mut rgb = Vec::with_capacity(img.as_raw().len() / 4 * 3);
-            for p in img.pixels() {
-                rgb.extend_from_slice(&p.0[..3]);
-            }
-            JpegEncoder::new_with_quality(&mut out, format as u8)
-                .encode(&rgb, img.width(), img.height(), ExtendedColorType::Rgb8)
-                .map_err(codec_error)?;
-        } else if format == 101 {
-            BmpEncoder::new(&mut out)
-                .encode(
-                    img.as_raw(),
-                    img.width(),
-                    img.height(),
-                    ExtendedColorType::Rgba8,
-                )
-                .map_err(codec_error)?;
-        } else if format == 102 {
-            WebPEncoder::new_lossless(&mut out)
-                .encode(
-                    img.as_raw(),
-                    img.width(),
-                    img.height(),
-                    ExtendedColorType::Rgba8,
-                )
-                .map_err(codec_error)?;
-        } else if format == 103 {
-            GifEncoder::new_with_speed(&mut out, 10)
-                .encode(
-                    img.as_raw(),
-                    img.width(),
-                    img.height(),
-                    ExtendedColorType::Rgba8,
-                )
-                .map_err(codec_error)?;
-        } else {
-            return Err(INVALID);
-        }
-        if out.len() > MAX_INPUT {
+
+    pub(crate) fn render_svg(&mut self, source: &str, width: i64, height: i64) -> Result<i64, i64> {
+        let (w, h, bytes) = dimensions(width, height)?;
+        if bytes / 4 > MAX_SVG_PIXELS {
             return Err(LIMIT);
         }
-        Ok(out)
+        self.reserve(bytes)?;
+        let tree = svg_tree(source)?;
+        let size = tree.size();
+        let sx = w as f32 / size.width();
+        let sy = h as f32 / size.height();
+        let scale = sx.min(sy);
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(INVALID);
+        }
+        let dx = (w as f32 - size.width() * scale) * 0.5;
+        let dy = (h as f32 - size.height() * scale) * 0.5;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).ok_or(LIMIT)?;
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, dx, dy),
+            &mut pixmap.as_mut(),
+        );
+        let mut rgba = pixmap.take();
+        for p in rgba.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(p[3]);
+            for c in &mut p[..3] {
+                *c = (u32::from(*c) * 255 + alpha / 2)
+                    .checked_div(alpha)
+                    .unwrap_or(0)
+                    .min(255) as u8;
+            }
+        }
+        self.insert(RgbaImage::from_raw(w, h, rgba).ok_or(CODEC)?)
+    }
+    pub(crate) fn open_svg(&mut self, path: &Path, width: i64, height: i64) -> Result<i64, i64> {
+        let bytes = read_bounded(path, MAX_SVG_BYTES)?;
+        self.render_svg(
+            std::str::from_utf8(&bytes).map_err(|_| CODEC)?,
+            width,
+            height,
+        )
+    }
+    pub(crate) fn encode_with(&self, id: i64, options: ImageOptions) -> Result<Vec<u8>, i64> {
+        let img = self.get(id)?;
+        let mut out = CappedOutput::new(MAX_INPUT);
+        let ImageOptions { format, a, b, c } = options;
+        if matches!(format, 3..=5) && [a, b, c] == [0, 0, 0] {
+            return self.encode(
+                id,
+                match format {
+                    3 => 102,
+                    4 => 101,
+                    _ => 103,
+                },
+            );
+        }
+        let result = (|| -> Result<(), i64> {
+            match format {
+                1 => {
+                    let level = match a {
+                        0 => PngCompression::Uncompressed,
+                        1..=9 => PngCompression::Level(a as u8),
+                        _ => return Err(INVALID),
+                    };
+                    let filter = match b {
+                        0 => PngFilterType::Adaptive,
+                        1 => PngFilterType::NoFilter,
+                        2 => PngFilterType::Sub,
+                        3 => PngFilterType::Up,
+                        4 => PngFilterType::Avg,
+                        5 => PngFilterType::Paeth,
+                        _ => return Err(INVALID),
+                    };
+                    if !(0..=1).contains(&c) {
+                        return Err(INVALID);
+                    }
+                    let enc = PngEncoder::new_with_quality(&mut out, level, filter);
+                    if c == 1 {
+                        enc.write_image(
+                            img.as_raw(),
+                            img.width(),
+                            img.height(),
+                            ExtendedColorType::Rgba8,
+                        )
+                        .map_err(codec_error)?
+                    } else {
+                        let rgb: Vec<u8> = img
+                            .pixels()
+                            .flat_map(|p| p.0[..3].iter().copied())
+                            .collect();
+                        enc.write_image(&rgb, img.width(), img.height(), ExtendedColorType::Rgb8)
+                            .map_err(codec_error)?;
+                    }
+                }
+                2 => {
+                    if !(1..=100).contains(&a) || !(0..=1).contains(&b) {
+                        return Err(INVALID);
+                    }
+                    let sample = match c {
+                        0 => jpeg_encoder::SamplingFactor::F_1_1,
+                        1 => jpeg_encoder::SamplingFactor::F_2_1,
+                        2 => jpeg_encoder::SamplingFactor::F_2_2,
+                        _ => return Err(INVALID),
+                    };
+                    let mut enc = jpeg_encoder::Encoder::new(&mut out, a as u8);
+                    enc.set_sampling_factor(sample);
+                    enc.set_progressive(b == 1);
+                    let rgb: Vec<u8> = img
+                        .pixels()
+                        .flat_map(|p| p.0[..3].iter().copied())
+                        .collect();
+                    enc.encode(
+                        &rgb,
+                        img.width() as u16,
+                        img.height() as u16,
+                        jpeg_encoder::ColorType::Rgb,
+                    )
+                    .map_err(|_| CODEC)?;
+                }
+                7 if [a, b, c] == [0, 0, 0] => TiffEncoder::new(&mut out)
+                    .write_image(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        ExtendedColorType::Rgba8,
+                    )
+                    .map_err(codec_error)?,
+                8 if [a, b, c] == [0, 0, 0] => QoiEncoder::new(&mut out)
+                    .write_image(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        ExtendedColorType::Rgba8,
+                    )
+                    .map_err(codec_error)?,
+                _ => return Err(INVALID),
+            }
+            Ok(())
+        })();
+        out.finish(result)
+    }
+    pub(crate) fn save_with(
+        &self,
+        id: i64,
+        path: &Path,
+        options: ImageOptions,
+    ) -> Result<i64, i64> {
+        checked_path(path)?;
+        match std::fs::metadata(path) {
+            Ok(m) if !m.is_file() => return Err(INVALID),
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err(IO_ERROR),
+        }
+        let bytes = self.encode_with(id, options)?;
+        let mut file = File::create(path).map_err(|_| IO_ERROR)?;
+        file.write_all(&bytes).map_err(|_| IO_ERROR)?;
+        file.flush().map_err(|_| IO_ERROR)?;
+        Ok(0)
+    }
+    pub(crate) fn encode(&self, id: i64, format: i64) -> Result<Vec<u8>, i64> {
+        let img = self.get(id)?;
+        let mut out = CappedOutput::new(MAX_INPUT);
+        let result = (|| -> Result<(), i64> {
+            if format == 0 {
+                PngEncoder::new(&mut out)
+                    .write_image(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        ExtendedColorType::Rgba8,
+                    )
+                    .map_err(codec_error)?;
+            } else if (1..=100).contains(&format) {
+                let mut rgb = Vec::with_capacity(img.as_raw().len() / 4 * 3);
+                for p in img.pixels() {
+                    rgb.extend_from_slice(&p.0[..3]);
+                }
+                JpegEncoder::new_with_quality(&mut out, format as u8)
+                    .encode(&rgb, img.width(), img.height(), ExtendedColorType::Rgb8)
+                    .map_err(codec_error)?;
+            } else if format == 101 {
+                BmpEncoder::new(&mut out)
+                    .encode(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        ExtendedColorType::Rgba8,
+                    )
+                    .map_err(codec_error)?;
+            } else if format == 102 {
+                WebPEncoder::new_lossless(&mut out)
+                    .encode(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        ExtendedColorType::Rgba8,
+                    )
+                    .map_err(codec_error)?;
+            } else if format == 103 {
+                GifEncoder::new_with_speed(&mut out, 10)
+                    .encode(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        ExtendedColorType::Rgba8,
+                    )
+                    .map_err(codec_error)?;
+            } else {
+                return Err(INVALID);
+            }
+            Ok(())
+        })();
+        out.finish(result)
     }
     pub(crate) fn save(&self, id: i64, path: &Path, format: i64) -> Result<i64, i64> {
         checked_path(path)?;
@@ -1060,7 +1748,52 @@ impl Image {
         }
         access(|s| s.save(self.handle, path.as_ref(), quality))
     }
+
+    pub fn inspect(path: impl AsRef<Path>) -> ImageInfo {
+        inspect_path(path.as_ref()).unwrap_or_else(ImageInfo::failed)
+    }
+    pub fn renderSvg(source: impl AsRef<str>, width: i64, height: i64) -> Self {
+        Self::from_handle(access(|s| s.render_svg(source.as_ref(), width, height)))
+    }
+    pub fn openSvg(path: impl AsRef<Path>, width: i64, height: i64) -> Self {
+        Self::from_handle(access(|s| s.open_svg(path.as_ref(), width, height)))
+    }
+    pub fn saveWith(&self, path: impl AsRef<Path>, options: ImageOptions) -> i64 {
+        access(|s| s.save_with(self.handle, path.as_ref(), options))
+    }
+    pub fn convert(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        options: ImageOptions,
+    ) -> i64 {
+        let input = Self::open(source);
+        let status = input.status();
+        if status != 0 {
+            return status;
+        }
+        let result = input.saveWith(destination, options);
+        input.close();
+        result
+    }
     pub fn close(&self) -> i64 {
         access(|s| s.close(self.handle))
+    }
+}
+
+#[cfg(test)]
+mod codec_output_bounds {
+    use super::*;
+    #[test]
+    fn capped_writer_rejects_before_growth_even_after_seek() {
+        let mut w = CappedOutput::new(16);
+        w.write_all(b"abc").unwrap();
+        w.seek(SeekFrom::Start(15)).unwrap();
+        assert!(w.write_all(b"xy").is_err());
+        assert_eq!(w.inner.get_ref(), b"abc");
+        assert_eq!(w.finish(Err(CODEC)), Err(LIMIT));
+        let mut w = CappedOutput::new(16);
+        assert!(w.seek(SeekFrom::Start(17)).is_err());
+        assert!(w.inner.get_ref().is_empty());
+        assert_eq!(w.finish(Ok(())), Err(LIMIT));
     }
 }

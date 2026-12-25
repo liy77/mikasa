@@ -3,7 +3,7 @@
 #[path = "../../../../std/native_image.rs"]
 mod engine;
 
-use engine::{Images, CAPACITY, INVALID};
+use engine::{ImageOptions, Images, CAPACITY, INVALID};
 use std::path::Path;
 
 pub(crate) type ImageState = Images;
@@ -35,6 +35,26 @@ fn words(bank: &[u8], offset: i64, count: i64) -> Result<[i64; 4], i64> {
         *v = i64::from_le_bytes(*b);
     }
     Ok(out)
+}
+
+fn option_words(bank: &[u8], offset: i64, count: i64) -> Result<([i64; 2], ImageOptions), i64> {
+    if count != 48 {
+        return Err(INVALID);
+    }
+    let bytes = &bank[range(bank, offset, count)?];
+    let mut words = [0i64; 6];
+    for (v, b) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *v = i64::from_le_bytes(*b)
+    }
+    Ok((
+        [words[0], words[1]],
+        ImageOptions {
+            format: words[2],
+            a: words[3],
+            b: words[4],
+            c: words[5],
+        },
+    ))
 }
 
 impl Images {
@@ -97,6 +117,37 @@ impl Images {
                 self.contain(a[0], w, h, filter, fill)
             }
             1225 => self.cover(a[0], a[1], a[2], a[3]),
+            1490 => {
+                let ([offset, len], options) = option_words(bank, a[1], a[2])?;
+                self.save_with(a[0], path(bank, offset, len)?, options)
+            }
+            1491 => {
+                let ([offset, len], options) = option_words(bank, a[1], a[2])?;
+                let r = range(bank, offset, len)?;
+                let encoded = self.encode_with(a[0], options)?;
+                if encoded.len() > r.len() {
+                    return Err(CAPACITY);
+                }
+                bank[r.start..r.start + encoded.len()].copy_from_slice(&encoded);
+                Ok(encoded.len() as i64)
+            }
+            1492 => {
+                if a[3] != 72 {
+                    return Err(INVALID);
+                }
+                let r = range(bank, a[2], a[3])?;
+                let info = engine::inspect_path(path(bank, a[0], a[1])?)?;
+                for (slot, value) in bank[r].as_chunks_mut::<8>().0.iter_mut().zip(info.words()) {
+                    slot.copy_from_slice(&value.to_le_bytes());
+                }
+                Ok(0)
+            }
+            1493 => self.render_svg(
+                std::str::from_utf8(&bank[range(bank, a[0], a[1])?]).map_err(|_| INVALID)?,
+                a[2],
+                a[3],
+            ),
+            1494 => self.open_svg(path(bank, a[0], a[1])?, a[2], a[3]),
             _ => Err(INVALID),
         })();
         Ok(result.unwrap_or_else(|e| e))
@@ -240,5 +291,106 @@ mod tests {
         assert!(gif.starts_with(b"GIF"));
         let decoded = s.decode(&gif).unwrap();
         assert_eq!(s.pixel(decoded, 0, 0), Ok(0x0000ffff));
+    }
+    #[test]
+    fn typed_codec_settings_and_safe_svg_are_real() {
+        use engine::{ImageOptions, LIMIT};
+        let mut state = Images::default();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="4" height="4" fill="#ff0000" fill-opacity="0.5"/></svg>"##;
+        let id = state.render_svg(svg, 8, 4).unwrap();
+        assert_eq!(state.pixel(id, 1, 1), Ok(0xff000080));
+        assert_eq!(state.pixel(id, 6, 1), Ok(0));
+        let png = state
+            .encode_with(id, ImageOptions::png(9, 5, true))
+            .unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(png[25], 6);
+        let round = state.decode(&png).unwrap();
+        assert_eq!(state.pixel(round, 1, 1), Ok(0xff000080));
+        let rgb = state
+            .encode_with(id, ImageOptions::png(0, 1, false))
+            .unwrap();
+        assert_eq!(rgb[25], 2);
+        // Parse SOF marker to confirm the encoder actually emitted progressive
+        // or baseline JPEG with the requested Y sampling factors.
+        fn sof(bytes: &[u8]) -> (u8, u8) {
+            let mut p = 2;
+            while p + 4 < bytes.len() {
+                assert_eq!(bytes[p], 0xff);
+                let m = bytes[p + 1];
+                let n = u16::from_be_bytes([bytes[p + 2], bytes[p + 3]]) as usize;
+                if matches!(m, 0xc0 | 0xc2) {
+                    return (m, bytes[p + 11]);
+                }
+                p += 2 + n;
+            }
+            panic!("JPEG frame header missing")
+        }
+        for (progressive, sampling, expected) in [
+            (false, 0, (0xc0, 0x11)),
+            (true, 1, (0xc2, 0x21)),
+            (true, 2, (0xc2, 0x22)),
+        ] {
+            let bytes = state
+                .encode_with(id, ImageOptions::jpeg(90, progressive, sampling))
+                .unwrap();
+            assert_eq!(sof(&bytes), expected);
+            let decoded = state.decode(&bytes).unwrap();
+            assert_eq!(state.width(decoded), Ok(8));
+            assert_eq!(state.height(decoded), Ok(4));
+        }
+        for (options, signature) in [
+            (ImageOptions::tiff(), &b"II"[..]),
+            (ImageOptions::qoi(), &b"qoif"[..]),
+            (ImageOptions::webpLossless(), &b"RIFF"[..]),
+        ] {
+            let bytes = state.encode_with(id, options).unwrap();
+            assert!(bytes.starts_with(signature));
+            let decoded = state.decode(&bytes).unwrap();
+            assert_eq!(state.pixel(decoded, 1, 1), Ok(0xff000080));
+            assert_eq!(state.pixel(decoded, 6, 1), Ok(0));
+        }
+        assert_eq!(
+            state.encode_with(id, ImageOptions::jpeg(0, false, 0)),
+            Err(INVALID)
+        );
+        assert_eq!(
+            state.encode_with(id, ImageOptions::png(10, 0, true)),
+            Err(INVALID)
+        );
+        assert_eq!(state.render_svg(svg, 4097, 1), Err(LIMIT));
+        assert_eq!(state.render_svg(svg, 4096, 4096), Err(LIMIT));
+        for input in [
+            r#"<svg width="8" height="4"><image href="https://example.invalid/a.png"/></svg>"#,
+            r#"<svg width="8" height="4" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="file:///etc/passwd"/></svg>"#,
+            r#"<svg width="8" height="4"><image href="data:image/png;base64,AAAA"/></svg>"#,
+            r#"<svg width="8" height="4"><rect fill="url(file:///etc/passwd)" width="4" height="4"/></svg>"#,
+            r#"<!DOCTYPE svg SYSTEM "file:///etc/passwd"><svg width="8" height="4"/>"#,
+            r#"<?xml-stylesheet href="https://example.invalid/css"?><svg width="8" height="4"/>"#,
+            r#"<svg width="8" height="4"><style>@import 'bad';</style></svg>"#,
+        ] {
+            assert!(state.render_svg(input, 8, 4).is_err());
+        }
+        let temp = std::env::temp_dir().join(format!(
+            "mikasa-image-codec-info-{}.png",
+            std::process::id()
+        ));
+        state
+            .save_with(id, &temp, ImageOptions::png(6, 0, true))
+            .unwrap();
+        let info = engine::inspect_path(&temp).unwrap();
+        assert!(info.ok() && info.hasAlpha());
+        assert_eq!(
+            (
+                info.width(),
+                info.height(),
+                info.format(),
+                info.channelCount(),
+                info.bitsPerPixel()
+            ),
+            (8, 4, 1, 4, 32)
+        );
+        assert!(info.encodedBytes() > 0);
+        std::fs::remove_file(temp).unwrap();
     }
 }

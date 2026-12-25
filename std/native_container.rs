@@ -257,6 +257,36 @@ impl ContainerEngine {
     pub fn logs(&self, name: &str, timeout_ms: i64) -> ContainerResult {
         self.subject("logs", name, timeout_ms)
     }
+    pub fn logsTail(&self, name: &str, lines: i64, timeout_ms: i64) -> ContainerResult {
+        if name.is_empty() || !(0..=10_000).contains(&lines) {
+            return ContainerResult::failed(INVALID);
+        }
+        let cmd = self.command("logs");
+        for arg in ["--tail", &lines.to_string(), "--", name] {
+            cmd.arg(arg);
+        }
+        let result = cmd.run(timeout_ms);
+        cmd.close();
+        result
+    }
+    pub fn stats(&self, name: &str, timeout_ms: i64) -> ContainerResult {
+        if name.is_empty() {
+            return ContainerResult::failed(INVALID);
+        }
+        let cmd = self.command("stats");
+        for arg in ["--no-stream", "--", name] {
+            cmd.arg(arg);
+        }
+        let result = cmd.run(timeout_ms);
+        cmd.close();
+        result
+    }
+    pub fn restart(&self, name: &str, timeout_ms: i64) -> ContainerResult {
+        self.subject("restart", name, timeout_ms)
+    }
+    pub fn wait(&self, name: &str, timeout_ms: i64) -> ContainerResult {
+        self.subject("wait", name, timeout_ms)
+    }
     pub fn start(&self, name: &str, timeout_ms: i64) -> ContainerResult {
         self.subject("start", name, timeout_ms)
     }
@@ -287,5 +317,151 @@ impl ContainerEngine {
             return self.error;
         }
         0
+    }
+}
+
+/// No engine action is performed until run() is explicitly called.
+#[derive(Clone)]
+pub struct ContainerPlan {
+    inner: Arc<Mutex<Option<shared_container_plan::Plan>>>,
+    error: i64,
+}
+#[allow(non_snake_case)]
+impl ContainerPlan {
+    fn new(spec: Result<shared_container_plan::Spec, i64>) -> Self {
+        match spec {
+            Ok(spec) => Self {
+                inner: Arc::new(Mutex::new(Some(shared_container_plan::Plan::new(spec)))),
+                error: BAD_HANDLE,
+            },
+            Err(error) => Self {
+                inner: Arc::new(Mutex::new(None)),
+                error,
+            },
+        }
+    }
+    pub fn linux(image: &str, name: &str) -> Self {
+        Self::new(shared_container_plan::Spec::new(image, name))
+    }
+    pub fn fromJson(text: &str) -> Self {
+        Self::new(shared_container_plan::Spec::from_json(text))
+    }
+    pub fn status(&self) -> i64 {
+        lock(&self.inner)
+            .as_ref()
+            .map_or(self.error, |p| p.status())
+    }
+    fn number(&self, field: i64, a: i64, b: i64) -> i64 {
+        lock(&self.inner)
+            .as_mut()
+            .map_or(self.error, |p| p.number(field, a, b))
+    }
+    fn text(&self, field: i64, value: &str) -> i64 {
+        lock(&self.inner)
+            .as_mut()
+            .map_or(self.error, |p| p.text(field, value))
+    }
+    fn pair(&self, field: i64, a: &str, b: &str) -> i64 {
+        lock(&self.inner)
+            .as_mut()
+            .map_or(self.error, |p| p.pair(field, a, b))
+    }
+    pub fn memoryMiB(&self, value: i64) -> i64 {
+        self.number(0, value, 0)
+    }
+    pub fn cpuMilli(&self, value: i64) -> i64 {
+        self.number(1, value, 0)
+    }
+    pub fn tmpMiB(&self, value: i64) -> i64 {
+        self.number(2, value, 0)
+    }
+    pub fn pidsLimit(&self, value: i64) -> i64 {
+        self.number(3, value, 0)
+    }
+    pub fn user(&self, uid: i64, gid: i64) -> i64 {
+        self.number(4, uid, gid)
+    }
+    pub fn detached(&self, value: bool) -> i64 {
+        self.number(5, i64::from(value), 0)
+    }
+    pub fn autoRemove(&self, value: bool) -> i64 {
+        self.number(6, i64::from(value), 0)
+    }
+    pub fn network(&self, value: &str) -> i64 {
+        self.text(0, value)
+    }
+    pub fn pullPolicy(&self, value: &str) -> i64 {
+        self.text(1, value)
+    }
+    pub fn commandArg(&self, value: &str) -> i64 {
+        self.text(2, value)
+    }
+    pub fn env(&self, key: &str, value: &str) -> i64 {
+        self.pair(0, key, value)
+    }
+    pub fn bindReadOnly(&self, host: &str, target: &str) -> i64 {
+        self.pair(1, host, target)
+    }
+    pub fn bindReadWrite(&self, host: &str, target: &str) -> i64 {
+        self.pair(2, host, target)
+    }
+    pub fn volumeReadOnly(&self, volume: &str, target: &str) -> i64 {
+        self.pair(3, volume, target)
+    }
+    pub fn volumeReadWrite(&self, volume: &str, target: &str) -> i64 {
+        self.pair(4, volume, target)
+    }
+    fn argv(&self) -> Result<Vec<String>, i64> {
+        lock(&self.inner).as_ref().ok_or(self.error)?.argv()
+    }
+    pub fn argCount(&self) -> i64 {
+        self.argv()
+            .map(|args| args.len() as i64)
+            .unwrap_or_else(|e| e)
+    }
+    pub fn argAt(&self, index: i64) -> String {
+        let Ok(index) = usize::try_from(index) else {
+            return String::new();
+        };
+        self.argv()
+            .ok()
+            .and_then(|a| a.get(index).cloned())
+            .unwrap_or_default()
+    }
+    pub fn command(&self, executable: &str) -> ContainerCommand {
+        if executable.is_empty() || executable.len() > 4096 || !valid_text(executable) {
+            return ContainerCommand::failed(INVALID);
+        }
+        let args = match self.argv() {
+            Ok(args) => args,
+            Err(code) => return ContainerCommand::failed(code),
+        };
+        let mut argv = Vec::with_capacity(args.len() + 1);
+        argv.push(executable.to_owned());
+        argv.extend(args);
+        let size = argv.iter().map(|a| a.len() + 1).sum::<usize>() - 1;
+        if size > MANIFEST_LIMIT {
+            return ContainerCommand::failed(LIMIT);
+        }
+        ContainerCommand {
+            inner: Arc::new(Mutex::new(CommandState {
+                argv,
+                size,
+                status: 0,
+            })),
+        }
+    }
+    pub fn run(&self, executable: &str, timeoutMs: i64) -> ContainerResult {
+        let cmd = self.command(executable);
+        let result = cmd.run(timeoutMs);
+        cmd.close();
+        result
+    }
+    pub fn close(&self) -> i64 {
+        if lock(&self.inner).take().is_some() {
+            0
+        } else {
+            self.error
+        }
     }
 }

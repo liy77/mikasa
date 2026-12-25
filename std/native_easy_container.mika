@@ -176,6 +176,29 @@ class ContainerEngine {
     ContainerResult images(timeoutMs: int) { return __mika_container_simple(self,"images",timeoutMs) }
     ContainerResult inspect(name: &str, timeoutMs: int) { return __mika_container_subject(self,"inspect",name,timeoutMs) }
     ContainerResult logs(name: &str, timeoutMs: int) { return __mika_container_subject(self,"logs",name,timeoutMs) }
+    ContainerResult logsTail(name: &str, lines: int, timeoutMs: int) {
+        if name.byte_len() == 0 || lines < 0 || lines > 10000 { return ContainerResult { handle: -1 } }
+        cmd = self.command("logs")
+        _a = cmd.arg("--tail")
+        _b = cmd.arg(__mika_container_decimal(lines))
+        _c = cmd.arg("--")
+        _d = cmd.arg(name)
+        result = cmd.run(timeoutMs)
+        _closed = cmd.close()
+        return result
+    }
+    ContainerResult stats(name: &str, timeoutMs: int) {
+        if name.byte_len() == 0 { return ContainerResult { handle: -1 } }
+        cmd = self.command("stats")
+        _a = cmd.arg("--no-stream")
+        _b = cmd.arg("--")
+        _c = cmd.arg(name)
+        result = cmd.run(timeoutMs)
+        _closed = cmd.close()
+        return result
+    }
+    ContainerResult restart(name: &str, timeoutMs: int) { return __mika_container_subject(self,"restart",name,timeoutMs) }
+    ContainerResult wait(name: &str, timeoutMs: int) { return __mika_container_subject(self,"wait",name,timeoutMs) }
     ContainerResult start(name: &str, timeoutMs: int) { return __mika_container_subject(self,"start",name,timeoutMs) }
     ContainerResult stop(name: &str, timeoutMs: int) { return __mika_container_subject(self,"stop",name,timeoutMs) }
     ContainerResult remove(name: &str, timeoutMs: int) { return __mika_container_subject(self,"rm",name,timeoutMs) }
@@ -214,4 +237,143 @@ func ContainerResult __mika_container_subject(engine: ContainerEngine, verb: &st
     result = cmd.run(timeoutMs)
     _closed = cmd.close()
     return result
+}
+
+func str __mika_container_decimal(n: int) {
+    b = Buffer::alloc(6)
+    if !b.valid() { return "" }
+    mut i = 5
+    mut x = n
+    b.set(i,48+x%10)
+    x /= 10
+    while x > 0 {
+        i -= 1
+        b.set(i,48+x%10)
+        x /= 10
+    }
+    part = b.slice(i,6)
+    text = part.toString()
+    part.free()
+    b.free()
+    return text
+}
+
+func int __mika_container_plan_text(handle: int, field: int, value: &str) {
+    n = value.byte_len()
+    if n > 65536 { return native_service(1510,handle,-9,0,0) }
+    b = Buffer::from(value)
+    if !b.valid() { return native_service(1510,handle,-9,0,0) }
+    result = native_service(1503,handle,field,__mika_buffer_base(b,n),n)
+    b.free()
+    return result
+}
+func int __mika_container_plan_pair(handle: int, field: int, first: &str, second: &str) {
+    ln = first.byte_len()
+    rn = second.byte_len()
+    if ln > 65536 || rn > 65536 { return native_service(1510,handle,-9,0,0) }
+    left = Buffer::from(first)
+    right = Buffer::from(second)
+    if !left.valid() || !right.valid() { left.free() right.free() return native_service(1510,handle,-9,0,0) }
+    desc = __mika_buffer_words([__mika_buffer_base(left,ln),ln,__mika_buffer_base(right,rn),rn])
+    if !desc.valid() { left.free() right.free() return native_service(1510,handle,-9,0,0) }
+    result = native_service(1504,handle,field,__mika_buffer_base(desc,32),32)
+    desc.free()
+    left.free()
+    right.free()
+    return result
+}
+
+// Validated Linux container plan. Creation, configuration and preview do not launch an engine.
+class ContainerPlan {
+    handle: int
+    static ContainerPlan linux(image: &str, name: &str) {
+        ln = image.byte_len()
+        rn = name.byte_len()
+        if ln > 1024 || rn > 128 { return ContainerPlan { handle: -1 } }
+        left = Buffer::from(image)
+        right = Buffer::from(name)
+        if !left.valid() || !right.valid() { left.free() right.free() return ContainerPlan { handle: -9 } }
+        handle = native_service(1500,__mika_buffer_base(left,ln),ln,__mika_buffer_base(right,rn),rn)
+        left.free()
+        right.free()
+        return ContainerPlan { handle: handle }
+    }
+    static ContainerPlan fromJson(value: &str) {
+        n = value.byte_len()
+        if n > 65536 { return ContainerPlan { handle: -9 } }
+        b = Buffer::from(value)
+        if !b.valid() { return ContainerPlan { handle: -9 } }
+        handle = native_service(1509,__mika_buffer_base(b,n),n,0,0)
+        b.free()
+        return ContainerPlan { handle: handle }
+    }
+    int status() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(1501,self.handle,0,0,0)
+    }
+    int memoryMiB(value: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,0,value,0) }
+    int cpuMilli(value: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,1,value,0) }
+    int tmpMiB(value: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,2,value,0) }
+    int pidsLimit(value: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,3,value,0) }
+    int user(uid: int, gid: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,4,uid,gid) }
+    int detached(value: bool) {
+        if self.status() < 0 { return self.status() }
+        mut n = 0
+        if value { n = 1 }
+        return native_service(1502,self.handle,5,n,0)
+    }
+    int autoRemove(value: bool) {
+        if self.status() < 0 { return self.status() }
+        mut n = 0
+        if value { n = 1 }
+        return native_service(1502,self.handle,6,n,0)
+    }
+    int network(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,0,value) }
+    int pullPolicy(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,1,value) }
+    int commandArg(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,2,value) }
+    int env(key: &str, value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_pair(self.handle,0,key,value) }
+    int bindReadOnly(host: &str, target: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_pair(self.handle,1,host,target) }
+    int bindReadWrite(host: &str, target: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_pair(self.handle,2,host,target) }
+    int volumeReadOnly(volume: &str, target: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_pair(self.handle,3,volume,target) }
+    int volumeReadWrite(volume: &str, target: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_pair(self.handle,4,volume,target) }
+    int argCount() {
+        if self.status() < 0 { return self.status() }
+        return native_service(1505,self.handle,0,0,0)
+    }
+    str argAt(index: int) {
+        if self.status() < 0 { return "" }
+        output = Buffer::alloc(16384)
+        if !output.valid() { return "" }
+        n = native_service(1506,self.handle,index,__mika_buffer_base(output,16384),16384)
+        if n < 0 { output.free() return "" }
+        output.truncate(n)
+        value = output.toString()
+        output.free()
+        return value
+    }
+    ContainerCommand command(executable: &str) {
+        code = self.status()
+        if code < 0 { return ContainerCommand { handle: code } }
+        n = executable.byte_len()
+        if n == 0 || n > 4096 || __mika_container_text_valid(executable) < 0 { return ContainerCommand { handle: -1 } }
+        state = Buffer::alloc(65544)
+        if !state.valid() { return ContainerCommand { handle: -9 } }
+        _w = state.write(executable,8)
+        state.set(8+n,0)
+        base = __mika_buffer_base(state,65544)
+        written = native_service(1507,self.handle,base+9+n,65535-n,0)
+        if written < 0 { state.free() return ContainerCommand { handle: written } }
+        state.writeInt64LE(0,n+1+written)
+        return ContainerCommand { handle: state.handle }
+    }
+    ContainerResult run(executable: &str, timeoutMs: int) {
+        cmd = self.command(executable)
+        result = cmd.run(timeoutMs)
+        _closed = cmd.close()
+        return result
+    }
+    int close() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        return native_service(1508,self.handle,0,0,0)
+    }
 }

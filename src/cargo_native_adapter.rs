@@ -149,6 +149,48 @@ fn shared_cache() -> Result<PathBuf, String> {
     local_dir(&home, &["mikasa-native-adapters"])
 }
 
+// std::fs::canonicalize uses Windows verbatim paths. Preserve them in
+// receipts, path comparisons and filesystem validation, but hand Cargo/MSVC
+// ordinary drive/UNC spellings. Some MSVC linker versions fail to open
+// verbatim `.obj` inputs even when the underlying path exists.
+#[cfg(any(windows, test))]
+fn ordinary_windows_path(path: &str) -> String {
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    if let Some(rest) = path.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\'
+        {
+            return rest.to_owned();
+        }
+    }
+    path.to_owned()
+}
+
+fn cargo_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        let ordinary = PathBuf::from(ordinary_windows_path(text));
+        // Do not change the identity of Windows names only representable in
+        // verbatim syntax (for example a trailing dot or space). Default
+        // adapter paths already exist and must canonicalize identically.
+        if ordinary != path
+            && path
+                .canonicalize()
+                .ok()
+                .zip(ordinary.canonicalize().ok())
+                .is_some_and(|(original, candidate)| original == candidate)
+        {
+            return ordinary;
+        }
+    }
+    path.to_path_buf()
+}
+
 fn host_target() -> Result<String, String> {
     let output = Command::new("rustc")
         .arg("-vV")
@@ -239,7 +281,7 @@ fn bind_inner(
             "--offline",
             "--manifest-path",
         ])
-        .arg(&manifest)
+        .arg(cargo_path(&manifest))
         .output()
         .map_err(|e| format!("could not start cargo: {e}"))?;
     if !metadata.status.success() {
@@ -325,13 +367,13 @@ fn bind_inner(
             "--message-format=json-render-diagnostics",
             "--manifest-path",
         ])
-        .arg(&manifest)
+        .arg(cargo_path(&manifest))
         .arg("--package")
         .arg(package_name)
         .arg("--target")
         .arg(&host)
         .arg("--target-dir")
-        .arg(&target_dir)
+        .arg(cargo_path(&target_dir))
         .output()
         .map_err(|e| format!("could not start cargo: {e}"))?;
     if !result.status.success() {
@@ -628,7 +670,7 @@ pub fn bind_rust(project: &Path, input: &Path, trust: bool) -> Result<PathBuf, S
                 "--locked",
                 "--manifest-path",
             ])
-            .arg(&input)
+            .arg(cargo_path(&input))
             .output()
             .map_err(|e| format!("Cargo metadata: {e}"))?;
         if !out.status.success() {
@@ -767,17 +809,25 @@ pub fn bind_rust(project: &Path, input: &Path, trust: bool) -> Result<PathBuf, S
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     let src_dir = local_dir(&generated, &["src"])?;
-    let package = format!("mikasa-rust-adapter-{}", &key[3..19]);
-    let mut manifest=format!("[package]\nname={package:?}\nversion=\"0.1.0\"\nedition=\"2021\"\n[lib]\ncrate-type=[\"cdylib\"]\n[workspace]\n");
+    // MSVC's codegen object filenames repeat the library crate stem and
+    // disambiguator. Keep this generated target stem short regardless of the
+    // source path and receipt key. All snapshots still use full SHA-256 names,
+    // and bind_inner holds the shared lock across build and snapshot.
+    let package = format!("ma-{}", &key[3..19]);
+    let mut manifest=format!("[package]\nname={package:?}\nversion=\"0.1.0\"\nedition=\"2021\"\n[lib]\nname=\"mika_abi\"\ncrate-type=[\"cdylib\"]\n[workspace]\n");
     let mut code = String::new();
     if let Some((name, path, _)) = &dependency {
         // TOML strings use serde JSON escaping for valid Unicode paths.
+        let path = cargo_path(path);
         let path = path.to_str().ok_or("Cargo path must be UTF-8")?;
         manifest.push_str(&format!(
             "[dependencies]\nrust_input={{package={name:?},path={path:?}}}\n"
         ));
     } else {
-        let path = source.to_str().ok_or("Rust source path must be UTF-8")?;
+        let source_path = cargo_path(&source);
+        let path = source_path
+            .to_str()
+            .ok_or("Rust source path must be UTF-8")?;
         code.push_str(&format!("#[path={path:?}] mod rust_input;\n"));
     }
     for e in &exports {
@@ -821,7 +871,7 @@ pub fn bind_rust(project: &Path, input: &Path, trust: bool) -> Result<PathBuf, S
                 "--offline",
                 "--manifest-path",
             ])
-            .arg(&manifest_path)
+            .arg(cargo_path(&manifest_path))
             .output()
             .map_err(|e| format!("adapter dependency resolution: {e}"))?;
         if !resolved.status.success() {
@@ -871,4 +921,30 @@ pub fn bind_rust(project: &Path, input: &Path, trust: bool) -> Result<PathBuf, S
         &serde_json::to_vec(&receipt).map_err(|e| e.to_string())?,
     )?;
     Ok(wrapper)
+}
+
+#[cfg(test)]
+mod windows_argument_tests {
+    use super::ordinary_windows_path;
+
+    #[test]
+    fn windows_cargo_paths_keep_drive_unc_unicode_and_unknown_prefixes() {
+        assert_eq!(
+            ordinary_windows_path(r"\\?\C:\Users\João\Temp\target"),
+            r"C:\Users\João\Temp\target"
+        );
+        assert_eq!(
+            ordinary_windows_path(r"\\?\UNC\servidor\pasta\target"),
+            r"\\servidor\pasta\target"
+        );
+        assert_eq!(
+            ordinary_windows_path(r"D:\already\normal"),
+            r"D:\already\normal"
+        );
+        assert_eq!(
+            ordinary_windows_path(r"\\?\Volume{guid}\target"),
+            r"\\?\Volume{guid}\target"
+        );
+        assert_eq!(ordinary_windows_path(r"\\?\C:relative"), r"\\?\C:relative");
+    }
 }

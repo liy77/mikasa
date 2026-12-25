@@ -9,6 +9,7 @@ mod browser;
 mod buffer;
 mod c_ffi;
 mod compression;
+mod container;
 mod cpu;
 mod data;
 #[path = "../../../../std/native_effect.rs"]
@@ -43,6 +44,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 #[derive(Default)]
 pub(crate) struct ServiceState {
     paths: path::PathBufState,
+    containers: container::Plans,
     ai: ai::AiState,
     buffers: buffer::Buffers,
     schema: schema::SchemaState,
@@ -93,6 +95,7 @@ impl ServiceState {
             1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
             1400..=1429 => self.system.invoke(op, args, bank),
+            1500..=1510 => Ok(self.containers.invoke(op, args, bank)),
             750..=759 => self.buffers.invoke(op, args, bank),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;
@@ -118,7 +121,7 @@ impl ServiceState {
             920..=939 => self.gpu.invoke(op, args, bank),
             940..=959 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
-            1000..=1019 | 1210..=1225 => self.images.invoke(op, args, bank),
+            1000..=1019 | 1210..=1225 | 1490..=1494 => self.images.invoke(op, args, bank),
             1160..=1177 => self.pdfs.invoke(op, args, bank),
             1040..=1059 => self.c.invoke(op, args, bank),
             1060..=1070 => self.js.invoke(op, args, bank),

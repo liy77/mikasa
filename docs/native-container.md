@@ -101,3 +101,76 @@ A result can be read in multiple chunks. Combine the bytes before decoding text 
 **Important:** container operations may outlive the client timeout because the engine runs independently. This library is not a security sandbox; trusted code selects the engine and arguments, and normal engine permissions apply. Do not supply untrusted engine options. Only explicitly chosen commands run. The current API is finite/noninteractive (stdin closed, no TTY or attach streaming).
 
 [Shared process and I/O service](native_services_io.md)
+
+## Typed Linux container plans
+
+`@containers` is an alias of `@container`. The new `ContainerPlan` is a validated, reusable argument builder for Linux containers, including Linux containers served by Docker Desktop. Construction and preview **never** execute an engine. This is a service-backed AOT API, not a standalone ELF container engine.
+
+```mika
+import { ContainerPlan } from @containers
+func main() {
+    plan = ContainerPlan::linux("mikasa-scratch:local", "demo")
+    plan.memoryMiB(64)
+    plan.cpuMilli(250)
+    plan.pidsLimit(32)
+    plan.tmpMiB(0)
+    plan.autoRemove(true)
+    if plan.status() == 0 {
+        count = plan.argCount()
+        for i in 0..count { println(plan.argAt(i)) }
+    }
+    _closed = plan.close()
+}
+```
+
+Default arguments: network disabled; no automatic image download; read-only root; all Linux capabilities dropped; no-new-privileges; UID/GID 65532; 256 MiB memory and equal memory+swap limit (no additional swap requested); one CPU; 128 processes; 16 MiB `/tmp` tmpfs (nosuid/noexec/nodev). No host mounts or credentials are added. The engine must support these flags and resource controls. Check the actual command status: a rootless engine, unsupported cgroup setup, remote daemon or incompatible image may refuse the plan. The API cannot attest OS enforcement.
+
+| ContainerPlan method | Effect |
+| --- | --- |
+| linux(image, name) / fromJson(text) | Create a plan from explicit identifiers or validated JSON |
+| status() / close() | 0 ready, negative error; release shared plan handle |
+| memoryMiB(n) / cpuMilli(n) / pidsLimit(n) | 16–1,048,576 MiB; 100–64,000 milli-CPU; 16–4,096 PIDs |
+| tmpMiB(n) | 0 disables tmpfs; otherwise 1–4,096 MiB, not above memory |
+| user(uid, gid) | Nonzero numeric UID and GID, each at most 2,147,483,647 |
+| network(name) | Default none; explicitly select bridge or a named network; host/container modes rejected |
+| pullPolicy(policy) | never (default), missing, always |
+| detached(bool) / autoRemove(bool) | Both off by default; explicitly request background execution or removal on exit |
+| env(key, value) | Add/replace an explicit environment value |
+| bindReadOnly(host, target) / bindReadWrite(host, target) | Explicit absolute host path and container path |
+| volumeReadOnly(name, target) / volumeReadWrite(name, target) | Explicit named volume; the engine may create it |
+| commandArg(value) | Append one argument after the image |
+| argCount() / argAt(index) | Preview exact engine arguments, starting with run, no executable included |
+| command(executable) | Create a separate ContainerCommand without executing |
+| run(executable, timeoutMs) | Execute explicitly via the selected engine and return ContainerResult |
+
+Setters return 0 or a negative error and an invalid plan stays invalid. Arguments and configuration are bounded: 64 KiB JSON/command manifest, up to 128 environment entries and 128 command arguments (4 KiB per value), 32 mounts; Astra additionally limits live shared resources. Mount paths must be clean absolute paths with forward slashes, without comma/equal/quote/control characters; overlapping mounts, direct socket paths and common sensitive paths such as /proc, /sys, /dev and /run are refused. These checks are syntactic, not filesystem or namespace security validation. Explicit mounts can expose sensitive data through aliases, symlinks or parent directories; trusted code must select them. Preview contains environment values; do not log secrets.
+
+### Declarative configuration
+
+Pass a JSON string (e.g. a bounded file read using @fs) to `ContainerPlan::fromJson`. Nothing is automatically executed when the JSON is loaded. Unknown fields and invalid values are rejected, not ignored.
+
+```json
+{
+  "image": "mikasa-scratch:local",
+  "name": "demo",
+  "memory_mib": 64,
+  "cpu_milli": 250,
+  "pids": 32,
+  "tmp_mib": 0,
+  "auto_remove": true,
+  "network": "none",
+  "pull": "never",
+  "env": {"MODE": "demo"},
+  "args": []
+}
+```
+
+Only image and name are required. Additional optional keys are uid, gid, detached and mounts. Every mount is an object with kind ("bind" or "volume"), source, target and read_only (boolean). A writable mount, named network or new pull policy is an explicit relaxation, not a default. The engine's exit code and diagnostics determine success; loading a plan does not check whether an image, volume, or network exists.
+
+### Lifecycle and finite observation
+
+Use ContainerEngine::open(executable) with a trusted absolute CLI path. Existing start, stop, inspect and remove methods remain available. New methods `logsTail(name, lines, timeoutMs)` (0–10,000 lines), `stats(name, timeoutMs)` (one finite sample, no streaming), `restart(name, timeoutMs)` and `wait(name, timeoutMs)` complement them. Explicitly stop/remove a container when needed; closing handles frees Mikasa resources only. Client timeout does not stop an independently running container.
+
+### Ultra-small scratch image
+
+See [container-scratch example](https://github.com/liy77/mikasa/tree/main/examples/native/container-scratch) in the repository: a freestanding Linux x86-64 AOT executable, no base OS or service broker, and a reproducible OCI layout generated by a Python standard-library-only packer. The verified example built a **618 B executable**, **475 B compressed layer**, and **1,529 B (1.49 KiB) total OCI file contents**. Two layouts were byte-identical; the ELF ran directly on Linux. These sizes are for this minimal example, not a general guarantee; no Docker/Podman daemon was used to test running the OCI image. Other native targets and hosted programs needing shared libraries or the Astra broker are not supported by this scratch packer.

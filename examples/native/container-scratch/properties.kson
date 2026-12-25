@@ -1,0 +1,7 @@
+name = "container_scratch"
+version = "0.1.0"
+edition = 2021
+$runtime
+    backend = "native"
+    entry = "main.mika"
+    native_target = "linux-x86_64"

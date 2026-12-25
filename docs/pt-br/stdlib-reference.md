@@ -722,11 +722,29 @@ Divisão por piso, resto euclidiano, deslocamento à esquerda com verificação 
 
 ## fmt
 
-Formatação ASCII de i64 com sinal e bool em vetores de bytes; base verificada.
+Formatação nativa de inteiros, floats binary64, alinhamento/truncamento por escalar Unicode, linhas de dados e diagnóstico escapado em vetores UTF-8 limitados. Opções avançadas retornam erros explícitos.
 
 - [`func Result<Vec<int>,int> fmt_int_radix_bytes(value: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L25)
+- [`func Vec<int> fmt_int_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L29)
 - [`func bool fmt_radix_valid(radix: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L30)
 - [`func Vec<int> fmt_bool_bytes(value: bool)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L31)
+- [`func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L51)
+- [`func Vec<int> fmt_hex_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L94)
+- [`func Vec<int> fmt_binary_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L95)
+- [`func Vec<int> fmt_octal_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L96)
+- [`func Vec<int> fmt_grouped_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L97)
+- [`func Result<Vec<int>,int> fmt_align_bytes(text: &str, width: int, fill: int, direction: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L126)
+- [`func Result<Vec<int>,int> fmt_pad_left_bytes(text: &str, width: int, fill: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L152)
+- [`func Result<Vec<int>,int> fmt_pad_right_bytes(text: &str, width: int, fill: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L153)
+- [`func Result<Vec<int>,int> fmt_center_bytes(text: &str, width: int, fill: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L154)
+- [`func Result<Vec<int>,int> fmt_truncate_bytes(text: &str, maximum: int, ellipsis: bool)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L158)
+- [`func Result<Vec<int>,int> fmt_repeat_text_bytes(text: &str, count: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L187)
+- [`func Result<Vec<int>,int> fmt_join_ints_bytes(values: Vec<int>, separator: &str)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L199)
+- [`func Result<Vec<int>,int> fmt_table_row_bytes(values: &Vec<int>, widths: &Vec<int>, separator: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L220)
+- [`func Result<Vec<int>,int> fmt_quote_bytes(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L246)
+- [`func Result<Vec<int>,int> fmt_float_fixed_bytes(value: f64, precision: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L384)
+- [`func Result<Vec<int>,int> fmt_float_scientific_bytes(value: f64, precision: int, upper: bool)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L388)
+- [`class Fmt`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L423): `integer`, `boolean`, `hex`, `binary`, `octal`, `grouped`, `decimal`.
 
 ## primitive
 

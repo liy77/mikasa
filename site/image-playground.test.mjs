@@ -2,15 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-test('playground exposes every public Image class method',async()=>{
+test('playground exposes all browser-supported Image methods and explicitly excludes host-only advanced codecs',async()=>{
  const source=await readFile(new URL('../std/native_easy_image.mika',import.meta.url),'utf8');
  const editor=await readFile(new URL('./assets/image-playground.js',import.meta.url),'utf8');
- const expected=[...source.matchAll(/^    (?:static )?(?:Image|int|bool|str|Buffer|void) (\w+)\(/gm)].map(match=>match[1]);
+ const imageClass=source.slice(source.indexOf('\nclass Image {'));
+ assert.ok(imageClass.startsWith('\nclass Image {'),'Image class exists');
+ const expected=[...imageClass.matchAll(/^    (?:static )?(?:Image|ImageInfo|int|bool|str|Buffer|void) (\w+)\(/gm)].map(match=>match[1]);
+ const nativeOnly=new Set(['inspect','renderSvg','openSvg','saveWith','encodeWith','convert']);
+ const markup=await readFile(new URL('./image-playground.mjs',import.meta.url),'utf8');
+ assert.ok(markup.includes('Advanced typed codecs')&&markup.includes('Codecs tipados avançados'),'native-only scope disclosed in both languages');
  const registry=editor.match(/export const methods = \[([\s\S]*?)^\];/m)?.[1];
  assert.ok(registry,'method registry exists');
  const actual=new Set([...registry.matchAll(/\['(\w+)','(?:input|effect|layer|inspect|mutate|binary|export)'/g)].map(match=>match[1]));
- for(const method of expected)assert.ok(actual.has(method),`missing Image.${method}`);
- assert.equal(actual.size,expected.length,'no phantom image methods');
+ for(const method of expected)assert.ok(actual.has(method)||nativeOnly.has(method),`missing Image.${method}`);
+ for(const method of nativeOnly)assert.ok(expected.includes(method)&&!actual.has(method),`native-only classification for Image.${method}`);
+ assert.equal(actual.size+nativeOnly.size,expected.length,'no phantom image methods');
+
 });
 
 test('browser WebAssembly executes the real image kernel and each codec',async()=>{

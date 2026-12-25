@@ -91,3 +91,49 @@ fn advanced_image_filters_alpha_and_additional_codecs() {
         ],
     );
 }
+
+#[test]
+fn typed_codecs_svg_and_inspection() {
+    run(
+        include_str!("../../../examples/native/image_codecs.mika"),
+        25,
+        &[
+            ("image-codecs.png", b"\x89PNG\r\n\x1a\n"),
+            ("image-codecs-rgb.png", b"\x89PNG\r\n\x1a\n"),
+            ("image-codecs.jpg", &[255, 216]),
+            ("image-codecs.webp", b"RIFF"),
+            ("image-codecs.tiff", b"II"),
+            ("image-codecs.qoi", b"qoif"),
+        ],
+    );
+}
+
+#[test]
+fn typed_codecs_svg_and_inspection_buffers() {
+    run(
+        r#"import { Image, ImageOptions, PngFilter, JpegSampling } from @image
+import { Buffer } from @buffer
+func main() {
+    img=Image::create(2,2,4278190208)
+    short=Buffer::alloc(1)
+    short.set(0,77)
+    println(img.encodeWith(short,ImageOptions::png(9,PngFilter::paeth(),true)) == -6)
+    println(short.length() == 1 && short.get(0) == 77)
+    out=Buffer::alloc(4096)
+    n=img.encodeWith(out,ImageOptions::png(9,PngFilter::paeth(),true))
+    println(n > 8 && out.length() == n)
+    decoded=Image::decode(out)
+    println(decoded.valid() && decoded.getPixel(0,0) == 4278190208)
+    jpg=Buffer::alloc(4096)
+    j=img.encodeWith(jpg,ImageOptions::jpeg(90,true,JpegSampling::s444()))
+    println(j > 2 && jpg.length() == j && jpg.get(0) == 255 && jpg.get(1) == 216)
+    _x=decoded.close()
+    _y=img.close()
+    short.free()
+    out.free()
+    jpg.free()
+}"#,
+        5,
+        &[],
+    );
+}

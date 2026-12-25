@@ -1,8 +1,8 @@
 {
-  "source": "3681fc9dded1672d5271bac2b28a1608da41e019",
+  "source": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
   "working_tree_modified": true,
   "host": "Linux x86_64",
-  "mikasa_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)",
+  "mikasa_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)",
   "results": {
     "mikasa": {
       "state": "passed",
@@ -10,11 +10,13 @@
         {
           "command": "mikasa --version",
           "exit": 0,
-          "stdout": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)",
+          "stdout": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)",
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
     },
     "mikasa run": {
       "state": "passed",
@@ -26,7 +28,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa run-guarded-rust": {
       "state": "passed",
@@ -38,7 +42,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa jit-guarded": {
       "state": "passed",
@@ -50,7 +56,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa aot-guarded": {
       "state": "passed",
@@ -62,7 +70,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa config": {
       "state": "passed",
@@ -74,7 +84,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa config init": {
       "state": "passed",
@@ -92,7 +104,9 @@
           "bytes": 320,
           "sha256": "29ba0733e5e523c2a982b94870cbe5493f05e25d4dd7a126bc0c429fd0a33e80"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa jit": {
       "state": "passed",
@@ -104,7 +118,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa verify": {
       "state": "passed",
@@ -116,7 +132,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa proof": {
       "state": "passed",
@@ -128,7 +146,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa fix": {
       "state": "expected-diagnostic",
@@ -140,7 +160,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa inspect": {
       "state": "passed",
@@ -152,7 +174,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa doctor": {
       "state": "passed",
@@ -160,11 +184,13 @@
         {
           "command": "mikasa doctor",
           "exit": 0,
-          "stdout": "Mikasa v0.26.12 (2026-12-25, 3681fc9)\nConfig: not found (use `mikasa config init` to create mikasa.toml)\nWorking directory: .\nEntry: main.mika\nOutput directory: ./dist\nRelease: false\nRust target: host\n[… 4 lines omitted …]\nAstra VM: built in\nAstra native targets: linux-x86_64, windows-x86_64",
+          "stdout": "Mikasa v0.26.12 (2026-12-25, aae5a38)\nConfig: not found (use `mikasa config init` to create mikasa.toml)\nWorking directory: .\nEntry: main.mika\nOutput directory: ./dist\nRelease: false\nRust target: host\n[… 4 lines omitted …]\nAstra VM: built in\nAstra native targets: linux-x86_64, windows-x86_64",
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
     },
     "mikasa js-lib": {
       "state": "passed",
@@ -182,7 +208,9 @@
           "bytes": 441584,
           "sha256": "2dda25f16570755c6abbeca7810c52c1d241c3224e2c34c5a326f946a92e473b"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa c-lib": {
       "state": "passed",
@@ -200,7 +228,9 @@
           "bytes": 24048176,
           "sha256": "fe85ac79e3060328ddce79683c1fe15af36494e324334beeeb846f662a9af53c"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa port-rust": {
       "state": "passed",
@@ -212,7 +242,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa package": {
       "state": "passed",
@@ -224,7 +256,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa package add": {
       "state": "passed",
@@ -236,7 +270,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa package install": {
       "state": "passed",
@@ -254,7 +290,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa package list": {
       "state": "passed",
@@ -272,7 +310,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa package remove": {
       "state": "passed",
@@ -290,7 +330,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa init": {
       "state": "passed",
@@ -318,7 +360,9 @@
           "bytes": 14,
           "sha256": "7518491a7d910baf174ace3f13c2d8ecd59e3960ee2e445b4736f5577ac2ef55"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa install": {
       "state": "passed",
@@ -330,7 +374,9 @@
           "stderr": "Locking 1 package to highest compatible version"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa rust": {
       "state": "passed",
@@ -342,7 +388,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa rust bind": {
       "state": "passed",
@@ -350,7 +398,7 @@
         {
           "command": "mikasa rust bind ./helper.rs --trust",
           "exit": 0,
-          "stdout": "Prepared native Rust import: ./.mikasa/cargo/rs-920aefa72fb6ad41e548a3ac15b75b4d391f459338a68686805125f1fc48b/adapter-linux-x86_64.mika",
+          "stdout": "Prepared native Rust import: ./.mikasa/cargo/rs-703612dac4c1959407817727fbc58e75147e235f1ee06bb2db43b863b0776/adapter-linux-x86_64.mika",
           "stderr": ""
         },
         {
@@ -363,10 +411,12 @@
       "artifacts": [
         {
           "path": "Rust adapter 1",
-          "bytes": 413352,
-          "sha256": "20d5fae72ab01421a35fc2ede8f8666260fe102791e71284862c36f90aabd3ed"
+          "bytes": 413328,
+          "sha256": "28a96f7038e8abcf3b18127b12250c90fccaf81265f388ce545d23e170af9e3b"
         }
-      ]
+      ],
+      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
     },
     "mikasa cargo": {
       "state": "passed",
@@ -378,7 +428,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa cargo fetch": {
       "state": "passed",
@@ -390,7 +442,9 @@
           "stderr": "Locking 1 package to highest compatible version"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa cargo remove": {
       "state": "passed",
@@ -408,7 +462,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa cargo unbind": {
       "state": "passed",
@@ -438,7 +494,9 @@
           "bytes": 416872,
           "sha256": "2826358c1c1897d794aeefabd690a26b973764d6b1429d0d4f0865d3a98488aa"
         }
-      ]
+      ],
+      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
     },
     "mikasa cargo bind": {
       "state": "passed",
@@ -468,7 +526,9 @@
           "bytes": 416872,
           "sha256": "2826358c1c1897d794aeefabd690a26b973764d6b1429d0d4f0865d3a98488aa"
         }
-      ]
+      ],
+      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
     },
     "mikasa remove": {
       "state": "passed",
@@ -486,7 +546,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa list": {
       "state": "passed",
@@ -498,7 +560,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa cache": {
       "state": "passed",
@@ -510,7 +574,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa build": {
       "state": "passed",
@@ -534,7 +600,9 @@
           "bytes": 619,
           "sha256": "d8318e3cb87d70be68fed79acd8157bcaef9d166f126ccc24fca70bcfb4817ad"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa format": {
       "state": "passed",
@@ -546,7 +614,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa lock": {
       "state": "passed",
@@ -575,11 +645,15 @@
           "bytes": 619,
           "sha256": "d8318e3cb87d70be68fed79acd8157bcaef9d166f126ccc24fca70bcfb4817ad"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa update": {
       "state": "not-run",
-      "reason": "updates-installation"
+      "reason": "updates-installation",
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa test": {
       "state": "passed",
@@ -591,7 +665,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa check": {
       "state": "passed",
@@ -603,7 +679,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa jq": {
       "state": "passed",
@@ -615,7 +693,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa fd": {
       "state": "passed",
@@ -627,7 +707,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa du": {
       "state": "passed",
@@ -639,7 +721,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa grep": {
       "state": "passed",
@@ -651,7 +735,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa awk": {
       "state": "passed",
@@ -663,7 +749,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra jq": {
       "state": "passed",
@@ -675,7 +763,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra fd": {
       "state": "passed",
@@ -687,7 +777,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra du": {
       "state": "passed",
@@ -699,7 +791,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra grep": {
       "state": "passed",
@@ -711,7 +805,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra awk": {
       "state": "passed",
@@ -723,7 +819,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra": {
       "state": "passed",
@@ -735,7 +833,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra property": {
       "state": "passed",
@@ -747,7 +847,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra run": {
       "state": "passed",
@@ -759,7 +861,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra build": {
       "state": "passed",
@@ -783,7 +887,9 @@
           "bytes": 284,
           "sha256": "eae8f47cdcb1fb540169edf94ac807844789c2a1c5bd6485a5cd7298cf016785"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra check": {
       "state": "passed",
@@ -795,7 +901,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native": {
       "state": "passed",
@@ -819,7 +927,9 @@
           "bytes": 619,
           "sha256": "d8318e3cb87d70be68fed79acd8157bcaef9d166f126ccc24fca70bcfb4817ad"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra jit": {
       "state": "passed",
@@ -831,7 +941,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra watch": {
       "state": "passed",
@@ -843,7 +955,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra test": {
       "state": "passed",
@@ -855,7 +969,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra lock": {
       "state": "passed",
@@ -873,7 +989,9 @@
           "bytes": 188,
           "sha256": "020a65ef409ad3675fd5b5e16d8c2369cf5d6ddd0161150e2b3f0ecebda2579e"
         }
-      ]
+      ],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-services": {
       "state": "passed",
@@ -885,7 +1003,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-hosted-json": {
       "state": "passed",
@@ -897,7 +1017,9 @@
           "stderr": "astra native-hosted-json: target=linux-x86_64 execution=elf-child broker=json-scalar requests=10"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra targets": {
       "state": "passed",
@@ -909,7 +1031,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-hosted-pqc": {
       "state": "passed",
@@ -921,7 +1045,9 @@
           "stderr": "astra native-hosted-pqc: target=linux-x86_64 execution=elf-child broker=pqc-handles-v1 steps=12"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra jit-pqc": {
       "state": "passed",
@@ -933,7 +1059,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra run-guarded": {
       "state": "passed",
@@ -945,7 +1073,9 @@
           "stderr": ""
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-hosted-file": {
       "state": "passed",
@@ -957,7 +1087,9 @@
           "stderr": "astra native-hosted-file: target=linux-x86_64 execution=elf-child access=single-read host-filesystem=linux"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-hosted-list": {
       "state": "passed",
@@ -969,7 +1101,9 @@
           "stderr": "astra native-hosted-list: target=linux-x86_64 execution=elf-child access=single-list host-filesystem=linux"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-hosted-write": {
       "state": "passed",
@@ -981,7 +1115,9 @@
           "stderr": "astra native-hosted-write: target=linux-x86_64 execution=elf-child access=single-atomic-write host-filesystem=linux"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra jit-hosted-file": {
       "state": "passed",
@@ -993,7 +1129,9 @@
           "stderr": "astra jit-hosted-file: execution=cranelift access=single-read"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "astra native-hosted-csv": {
       "state": "passed",
@@ -1005,7 +1143,9 @@
           "stderr": "astra native-hosted-csv: target=linux-x86_64 execution=elf-child access=literal-csv-cell"
         }
       ],
-      "artifacts": []
+      "artifacts": [],
+      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
     "mikasa prepare": {
       "state": "passed",
@@ -1013,7 +1153,7 @@
         {
           "command": "mikasa prepare --offline --trust",
           "exit": 0,
-          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.\nPrepared Rust adapter helper: ./.mikasa/cargo/rs-e83c9719582406e9c56c3e4e39176e43bb2917b2c0d623fc2d005f86aa6a9/adapter-linux-x86_64.mika\nPrepared Rust adapter math: ./.mikasa/cargo/rs-b072db1602bcc37f367a4abbb0705348c306f0d7d4f47b3e657eb7c1a07b2/adapter-linux-x86_64.mika",
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.\nPrepared Rust adapter helper: ./.mikasa/cargo/rs-26254d20393e703f54c32fc62144b31b83258a5c2732a4da60ffee4701c5b/adapter-linux-x86_64.mika\nPrepared Rust adapter math: ./.mikasa/cargo/rs-b5ff15bb4b8238adb7c0f3dfd1792b4941d84ad9344ad9567ee8e26636e11/adapter-linux-x86_64.mika",
           "stderr": "Locking 1 package to highest compatible version"
         },
         {
@@ -1038,20 +1178,22 @@
       "artifacts": [
         {
           "path": "Rust adapter 1",
-          "bytes": 413360,
-          "sha256": "ed91d0059c855aa3e8c32dbd42816e5377a20c1d536b3d8d74b77c5df83090ae"
+          "bytes": 413328,
+          "sha256": "ed404c70cf27fdb6e25038495091dce51c0729665a8fb1af2d9806b67705e1a2"
         },
         {
           "path": "Rust adapter 2",
-          "bytes": 413352,
-          "sha256": "051b0e1217565308faa679a860f89be4e92ed7088c4cb04416569309803e96bf"
+          "bytes": 413336,
+          "sha256": "fd46f46d9fa44ebe5f00ea600b22fdd33e84b49eb1643469ad2649993444f034"
         },
         {
           "path": "guest.elf",
           "bytes": 7485,
-          "sha256": "75a275f61a34a12f50508f8b88d86c241af4e60a95d7093681307126a234b83d"
+          "sha256": "d30e257a5882b0570f2dc61382e25b433575e4a8e8e4c52246776a0f0eed5340"
         }
-      ]
+      ],
+      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
     }
   }
 }

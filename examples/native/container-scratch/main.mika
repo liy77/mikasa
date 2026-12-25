@@ -1,0 +1,4 @@
+// Linux x86-64 freestanding AOT; requires no libc, shell, interpreter or host broker.
+func main() {
+    println("Mikasa container ready")
+}

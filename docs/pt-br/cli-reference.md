@@ -99,8 +99,8 @@ mikasa --version
 **Saída real verificada** · Linux x86-64 · código(s) de saída 0
 
 ```text
-mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)
-Mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)
+mikasa v0.26.12 (build 2026-12-25, commit aae5a38)
+Mikasa v0.26.12 (build 2026-12-25, commit aae5a38)
 ```
 
 <!-- cli-help:start -->
@@ -429,8 +429,8 @@ $ mikasa prepare --offline --trust
 Cargo registry cache: <cargo-cache>
 Locked transitive graph: .mikasa/cargo/Cargo.lock
 Download only; no Rust build, Cargo install, or build script execution.
-Prepared Rust adapter helper: ./.mikasa/cargo/rs-e83c9719582406e9c56c3e4e39176e43bb2917b2c0d623fc2d005f86aa6a9/adapter-linux-x86_64.mika
-Prepared Rust adapter math: ./.mikasa/cargo/rs-b072db1602bcc37f367a4abbb0705348c306f0d7d4f47b3e657eb7c1a07b2/adapter-linux-x86_64.mika
+Prepared Rust adapter helper: ./.mikasa/cargo/rs-26254d20393e703f54c32fc62144b31b83258a5c2732a4da60ffee4701c5b/adapter-linux-x86_64.mika
+Prepared Rust adapter math: ./.mikasa/cargo/rs-b5ff15bb4b8238adb7c0f3dfd1792b4941d84ad9344ad9567ee8e26636e11/adapter-linux-x86_64.mika
 [diagnóstico]
 Locking 1 package to highest compatible version
 
@@ -446,7 +446,7 @@ $ mikasa build main.mika --backend native --target linux-x86_64 -o guest.elf
 compiled: ./guest.elf
 ```
 
-**Artefatos gerados:** `Rust adapter 1` (403,67 KiB) · `Rust adapter 2` (403,66 KiB) · `guest.elf` (7,31 KiB).
+**Artefatos gerados:** `Rust adapter 1` (403,64 KiB) · `Rust adapter 2` (403,65 KiB) · `guest.elf` (7,31 KiB).
 
 ![Saída real de mikasa prepare](https://liy77.github.io/mikasa/assets/cli-mikasa-prepare.png)
 
@@ -651,7 +651,7 @@ mikasa doctor
 **Saída real verificada** · Linux x86-64 · código(s) de saída 0
 
 ```text
-Mikasa v0.26.12 (2026-12-25, 3681fc9)
+Mikasa v0.26.12 (2026-12-25, aae5a38)
 Config: not found (use `mikasa config init` to create mikasa.toml)
 Working directory: .
 Entry: main.mika
@@ -1109,13 +1109,13 @@ mikasa run --backend native --services rust-main.mika
 
 ```text
 $ mikasa rust bind ./helper.rs --trust
-Prepared native Rust import: ./.mikasa/cargo/rs-920aefa72fb6ad41e548a3ac15b75b4d391f459338a68686805125f1fc48b/adapter-linux-x86_64.mika
+Prepared native Rust import: ./.mikasa/cargo/rs-703612dac4c1959407817727fbc58e75147e235f1ee06bb2db43b863b0776/adapter-linux-x86_64.mika
 
 $ mikasa run --backend native --services rust-main.mika
 42
 ```
 
-**Artefatos gerados:** `Rust adapter 1` (403,66 KiB).
+**Artefatos gerados:** `Rust adapter 1` (403,64 KiB).
 
 ![Saída real de mikasa rust bind](https://liy77.github.io/mikasa/assets/cli-mikasa-rust-bind.png)
 

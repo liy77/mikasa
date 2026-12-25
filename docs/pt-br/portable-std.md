@@ -125,13 +125,56 @@ A última rota gera código de máquina independente, não um launcher de servi�
 
 Também escritas em Mikasa puro; não são os traits originais do Rust.
 
-- `fmt_int_bytes(value)`, `fmt_int_radix_bytes(value,radix)`,
-  `fmt_bool_bytes(value)` produzem bytes ASCII em `Vec<int>`. Base 2–36,
-  letras minúsculas e sinal negativo. Formatação por base retorna Result;
-  Err(1) indica base inválida; `fmt_radix_valid` verifica a base.
-  O algoritmo representa i64.min sem overflow. A saída em bytes é
-  deliberada: formatação arbitrária de strings e traits Rust não estão em
-  todos os perfis verificados.
+### Formatação nativa com @fmt
+
+`@fmt` produz vetores UTF-8 próprios (`Vec<int>`) sem Cargo nem broker.
+Use `@text_data` para decodificá-los e exibir o texto:
+
+```mika
+import { Fmt } from @fmt
+import { utf8_from_bytes } from @text_data
+
+func main() {
+    bytes = Fmt::grouped(1234567)
+    println(utf8_from_bytes(bytes).unwrap())
+}
+```
+
+Resultado: `1,234,567`. Rode com `mikasa run main.mika` ou compile com
+`mikasa build main.mika -o report` (use `report.exe` no Windows).
+O resultado é código de máquina independente, não um programa gerado em Rust. O exemplo também foi verificado na VM, artefato owned, JIT opcional e Rust gerado; a API nativa não depende deles.
+
+| Necessidade | API |
+| --- | --- |
+| Formas curtas | `Fmt::integer`, `Fmt::boolean`, `Fmt::hex`, `Fmt::binary`, `Fmt::octal`, `Fmt::grouped`, `Fmt::decimal` (duas casas decimais) |
+| Inteiro personalizado | `fmt_int_options_bytes(value,radix,upper,prefix,sign,group,separator,minDigits)`: base 2–36, prefixo apenas em 2/8/16, sinal 0 apenas negativo / 1 mais explícito / 2 espaço em não negativos, agrupamento 0 desativado ou 1–64, separador ASCII 32–126 quando agrupado, mínimo de dígitos 0–64 |
+| Inteiros avulsos | `fmt_int_bytes`, `fmt_int_radix_bytes`, `fmt_radix_valid`, `fmt_bool_bytes` originais e `fmt_hex_bytes`, `fmt_binary_bytes`, `fmt_octal_bytes`, `fmt_grouped_bytes`; magnitude com sinal inclusive i64.MIN |
+| Ponto flutuante | `fmt_float_fixed_bytes(value,precision)`, `fmt_float_scientific_bytes(value,precision,upper)`; 0–18 casas, conversão IEEE binary64 exata e arredondamento ao par mais próximo, preserva zero com sinal, `inf`, `-inf`, `nan`; expoente com sinal e no mínimo dois dígitos |
+| Alinhamento | `fmt_align_bytes(text,width,fill,direction)` com 0 esquerda/1 direita/2 centro (excedente ímpar à direita), ou `fmt_pad_left_bytes`, `fmt_pad_right_bytes`, `fmt_center_bytes`; preenchimento é escalar Unicode inteiro |
+| Truncamento | `fmt_truncate_bytes(text,maximum,ellipsis)`; não divide escalar UTF-8, U+2026 opcional ocupa uma posição do máximo |
+| Repetição e junção | `fmt_repeat_text_bytes(text,count)`; `fmt_join_ints_bytes(values,separator)` consome vetor de inteiros próprio |
+| Tabelas numéricas | `fmt_table_row_bytes(&values,&widths,separator)`: campos decimais alinhados à direita, larguras mínimas, vetores de mesmo comprimento, separador ASCII imprimível, sem separador final |
+| Diagnósticos | `fmt_quote_bytes(text)`: escapa aspas, barras invertidas e controles ASCII; preserva UTF-8; não é serializador JSON |
+
+As funções avançadas retornam `Result<Vec<int>,int>`. `Err(1)` indica opções
+ou dimensões inválidas e `Err(2)` indica entrada/saída acima do limite de
+65.536 bytes/itens. Alinhamento e truncamento contam escalares Unicode,
+**não clusters de grafemas nem colunas de terminal**. Formatação regionalizada,
+representação float mais curta, traits genéricos, templates arbitrários e
+aritmética decimal monetária não fazem parte da API. O arredondamento usa o
+valor binário real, não a grafia decimal original: 1.125 com duas casas vira
+1.12, e 1.375 vira 1.38.
+
+Veja o [exemplo legível](../../examples/mikasa/fmt-showcase.mika) e os
+[testes de limites](../../examples/mikasa/fmt-extended.mika). Os formatadores
+em bytes usam fonte Mikasa no AOT independente, AOT hospedado quando combinado
+com serviços, VM e VM verificada; a rota Rust opcional reaproveita o mesmo
+algoritmo e a conversão nativa de bits. Não há renderer nem serviço JSON.
+O suporte nativo continua específico ao perfil, sem promessa de compatibilidade
+genérica com formatação do Rust.
+
+### Outros auxiliares escalares
+
 - `int_min()`, `int_max()`, `int_bits()`, `int_is_negative(value)`,
   `int_is_positive(value)`, `int_signum(value)`, `int_is_even(value)`,
   `bool_not(value)`, `bool_xor(a,b)` operam nos tipos i64/bool

@@ -101,3 +101,76 @@ Leia o resultado em vários blocos. Reúna os bytes antes de decodificar texto s
 **Importante:** operações iniciadas no daemon podem continuar após o timeout do cliente, pois o motor é independente. A biblioteca não é um sandbox; código confiável escolhe motor e argumentos, e as permissões normais do motor se aplicam. Não forneça opções não confiáveis ao motor. Somente comandos escolhidos explicitamente são executados. A API atual é finita e não interativa (stdin fechado, sem TTY ou streaming attach).
 
 [Serviço de processo e I/O](native_services_io.md)
+
+## Planos tipados para contêineres Linux
+
+`@containers` é um alias de `@container`. A classe `ContainerPlan` constrói argumentos validados e reutilizáveis para contêineres Linux, inclusive os servidos pelo Docker Desktop. Criar e inspecionar um plano **não** executa o motor. A API AOT depende dos serviços nativos; não é um motor OCI autônomo.
+
+```mika
+import { ContainerPlan } from @containers
+func main() {
+    plan = ContainerPlan::linux("mikasa-scratch:local", "demo")
+    plan.memoryMiB(64)
+    plan.cpuMilli(250)
+    plan.pidsLimit(32)
+    plan.tmpMiB(0)
+    plan.autoRemove(true)
+    if plan.status() == 0 {
+        count = plan.argCount()
+        for i in 0..count { println(plan.argAt(i)) }
+    }
+    _closed = plan.close()
+}
+```
+
+Padrões: rede desativada; sem download automático de imagem; raiz somente leitura; todas as capabilities Linux removidas; no-new-privileges; UID/GID 65532; 256 MiB de memória e limite memória+swap igual (sem solicitar swap adicional); uma CPU; 128 processos; tmpfs em /tmp de 16 MiB (nosuid/noexec/nodev). Nenhum volume do host ou credencial é adicionado. O motor precisa suportar os argumentos e controles. Verifique o código de saída: ambientes rootless, cgroups incompatíveis, daemon remoto ou imagem incompatível podem recusar o plano. A API não confirma a aplicação do isolamento pelo sistema operacional.
+
+| Método ContainerPlan | Efeito |
+| --- | --- |
+| linux(image, name) / fromJson(text) | Cria plano com identificadores explícitos ou JSON validado |
+| status() / close() | 0 pronto, negativo em erro; libera handle compartilhado |
+| memoryMiB(n) / cpuMilli(n) / pidsLimit(n) | 16–1.048.576 MiB; 100–64.000 milésimos de CPU; 16–4.096 PIDs |
+| tmpMiB(n) | 0 desativa o tmpfs; caso contrário, 1–4.096 MiB, até o limite de memória |
+| user(uid, gid) | UID e GID numéricos não zero, cada um até 2.147.483.647 |
+| network(name) | none por padrão; escolha bridge ou rede nomeada; host/container recusados |
+| pullPolicy(policy) | never (padrão), missing, always |
+| detached(bool) / autoRemove(bool) | Desativados por padrão; execução em segundo plano ou remoção ao encerrar |
+| env(key, value) | Adiciona/substitui variável de ambiente explícita |
+| bindReadOnly(host, target) / bindReadWrite(host, target) | Caminho absoluto explícito no host e no contêiner |
+| volumeReadOnly(name, target) / volumeReadWrite(name, target) | Volume nomeado explícito; o motor pode criá-lo |
+| commandArg(value) | Acrescenta um argumento depois da imagem |
+| argCount() / argAt(index) | Prévia dos argumentos exatos do motor, iniciando por run, sem executável |
+| command(executable) | Cria ContainerCommand separado, sem executar |
+| run(executable, timeoutMs) | Executa explicitamente no motor escolhido e retorna ContainerResult |
+
+Alterações retornam 0 ou erro negativo; um plano inválido permanece inválido. Limites: 64 KiB de JSON/manifesto de argumentos, até 128 variáveis de ambiente e 128 argumentos (4 KiB por valor), 32 montagens; o Astra também limita os recursos compartilhados vivos. Caminhos de montagem devem ser absolutos e limpos, com barras normais, sem vírgula, igual, aspas ou caracteres de controle. Montagens sobrepostas, sockets diretos e caminhos sensíveis comuns como /proc, /sys, /dev e /run são recusados. São verificações sintáticas, não validação de segurança do sistema de arquivos ou namespace. Montagens explícitas podem expor dados por aliases, links simbólicos ou diretórios superiores; só código confiável deve escolhê-las. A prévia contém valores de ambiente; não registre segredos.
+
+### Configuração declarativa
+
+Passe uma string JSON (por exemplo, leitura de arquivo limitada via @fs) para `ContainerPlan::fromJson`. Carregar o JSON não executa nada automaticamente. Campos desconhecidos e valores inválidos são recusados, não ignorados.
+
+```json
+{
+  "image": "mikasa-scratch:local",
+  "name": "demo",
+  "memory_mib": 64,
+  "cpu_milli": 250,
+  "pids": 32,
+  "tmp_mib": 0,
+  "auto_remove": true,
+  "network": "none",
+  "pull": "never",
+  "env": {"MODE": "demo"},
+  "args": []
+}
+```
+
+Só image e name são obrigatórios. Também são aceitas as chaves uid, gid, detached e mounts. Cada montagem é um objeto com kind ("bind" ou "volume"), source, target e read_only (booleano). Montagem gravável, rede nomeada ou outra política de download exigem escolha explícita. O código de saída e diagnóstico do motor determinam o sucesso; carregar o plano não verifica existência de imagem, rede ou volume.
+
+### Ciclo de vida e observação finita
+
+Use ContainerEngine::open(executable) com o caminho absoluto de um CLI confiável. Os métodos start, stop, inspect e remove continuam disponíveis. Os novos métodos `logsTail(name, lines, timeoutMs)` (0–10.000 linhas), `stats(name, timeoutMs)` (uma amostra, sem streaming), `restart(name, timeoutMs)` e `wait(name, timeoutMs)` complementam a API. Pare/remova um contêiner explicitamente quando necessário; fechar handles só libera recursos do Mikasa. O timeout do cliente não encerra um contêiner que roda independentemente.
+
+### Imagem scratch minúscula
+
+Veja o [exemplo container-scratch](https://github.com/liy77/mikasa/tree/main/examples/native/container-scratch) no repositório: executável AOT autônomo Linux x86-64, sem sistema operacional base ou broker de serviços, e layout OCI reproduzível criado com um empacotador que usa apenas a biblioteca padrão Python. O exemplo verificado gerou **618 B de executável**, **475 B de camada compactada** e **1.529 B (1,49 KiB) de conteúdo total dos arquivos OCI**. Dois layouts ficaram idênticos byte a byte; o ELF rodou diretamente no Linux. Os tamanhos são desse exemplo mínimo, não uma garantia geral; não foi usado daemon Docker/Podman para testar a execução da imagem OCI. Outros alvos nativos ou programas que precisem de serviços Astra/bibliotecas compartilhadas não são suportados por esse empacotador scratch.

@@ -761,7 +761,14 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             name: "easy_image",
             label: "bundled std/native_easy_image.mika",
             source: include_str!("../../../std/native_easy_image.mika"),
-            exports: &["Image"],
+            exports: &[
+                "Image",
+                "ImageOptions",
+                "ImageInfo",
+                "ImageFormatId",
+                "PngFilter",
+                "JpegSampling",
+            ],
         },
     ),
     (
@@ -1229,7 +1236,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
         name: "native_container",
         label: "bundled std/native_easy_container.mika",
         source: include_str!("../../../std/native_easy_container.mika"),
-        exports: &["ContainerEngine", "ContainerCommand", "ContainerResult"],
+        exports: &[
+            "ContainerEngine",
+            "ContainerCommand",
+            "ContainerResult",
+            "ContainerPlan",
+        ],
     },
     SourceModule {
         name: "native_c",

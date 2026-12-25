@@ -102,6 +102,20 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
         .unwrap());
     let original_lock = fs::read(root.join("internal-crate/Cargo.lock")).unwrap();
     ok(cli(&["rust", "bind", "helper.rs", "--trust"]));
+    // MSVC repeats the Rust library stem in codegen object names. Confirm
+    // the generated adapter uses the compact name, while its receipt and
+    // shared target remain in the original cache. The actual CI bind above
+    // is the Windows linker regression, not a mocked linker test.
+    let generated = home.join("mikasa-native-adapters/rust-sources");
+    let source_dir = fs::read_dir(&generated)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let generated_manifest = fs::read_to_string(source_dir.join("Cargo.toml")).unwrap();
+    assert!(generated_manifest.contains("[lib]\nname=\"mika_abi\""));
+    assert!(home.join("mikasa-native-adapters/target").is_dir());
     fail(cli(&run), "not prepared");
     ok(cli(&["rust", "bind", "internal-crate", "--trust"]));
     assert_eq!(
@@ -174,6 +188,31 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
         cli(&["rust", "bind", "external.rs", "--trust"]),
         "external modules/includes",
     );
+    #[cfg(feature = "jit")]
+    {
+        // This fixture owns its temporary Cargo home. Change only a copied
+        // test adapter after binding and verify JIT fails before native code
+        // is called, even when the receipt's source fingerprint is unchanged.
+        let module_name = format!(
+            "adapter-{}-{}.mika",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        let wrapper = fs::read_dir(root.join(".mikasa/cargo"))
+            .unwrap()
+            .filter_map(|d| d.ok())
+            .filter_map(|d| fs::read_to_string(d.path().join(&module_name)).ok())
+            .find(|s| s.contains("mikasa_native_add"))
+            .unwrap();
+        let snapshot = wrapper
+            .split('"')
+            .find(|s| s.ends_with(std::env::consts::DLL_SUFFIX))
+            .unwrap();
+        let mut bytes = fs::read(snapshot).unwrap();
+        bytes.push(0);
+        fs::write(snapshot, bytes).unwrap();
+        fail(jit(), "digest mismatch");
+    }
 }
 
 #[test]

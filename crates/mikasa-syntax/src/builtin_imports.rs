@@ -14,6 +14,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("tcp", "native_net"),
     ("udp", "native_net"),
     ("container", "native_container"),
+    ("containers", "native_container"),
     ("schema", "native_schema"),
     ("zod", "native_schema"),
     ("effect", "native_effect"),

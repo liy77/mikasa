@@ -1,0 +1,51 @@
+{
+  "fixture": "examples/native/image_codec_showcase.mika",
+  "route": "Linux x86-64 hosted Native AOT",
+  "width": 320,
+  "height": 180,
+  "checks": [
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true"
+  ],
+  "results": [
+    {
+      "file": "showcase.png",
+      "bytes": 11178,
+      "sha256": "981cb153dd06bc57996914ab91a86e86a29bdca9f161fab98fe3376d3efc3115",
+      "width": 320,
+      "height": 180
+    },
+    {
+      "file": "showcase.jpg",
+      "bytes": 14616,
+      "sha256": "39cef208879eb5124a09f3cfb413c7f97341253c710253cf2d68beef4c9dcdf8",
+      "width": 320,
+      "height": 180
+    },
+    {
+      "file": "showcase.webp",
+      "bytes": 26248,
+      "sha256": "6f0d94519fb3043d876af16b154ee0898b0462759676e898691c2d55544a7d35",
+      "width": 320,
+      "height": 180
+    },
+    {
+      "file": "showcase.tiff",
+      "bytes": 230614,
+      "sha256": "db7750af3a1025449dfd0fbfe6be12e87e7427a13805e07b74298efb94dc3956",
+      "width": 320,
+      "height": 180
+    },
+    {
+      "file": "showcase.qoi",
+      "bytes": 22338,
+      "sha256": "08250a1a24bea798b98e1202731e102d98a75aec61c853b1c20632877c207ab0",
+      "width": 320,
+      "height": 180
+    }
+  ]
+}

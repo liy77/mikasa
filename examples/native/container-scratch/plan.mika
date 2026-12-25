@@ -1,0 +1,15 @@
+// Preview only. No engine, image pull, container, network or mount is created.
+import { ContainerPlan } from @containers
+func main() {
+    plan = ContainerPlan::linux("mikasa-scratch:local","mikasa-demo")
+    plan.memoryMiB(64)
+    plan.cpuMilli(250)
+    plan.pidsLimit(32)
+    plan.tmpMiB(0)
+    plan.autoRemove(true)
+    if plan.status() == 0 {
+        count = plan.argCount()
+        for i in 0..count { println(plan.argAt(i)) }
+    }
+    _closed = plan.close()
+}

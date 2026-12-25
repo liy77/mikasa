@@ -76,7 +76,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_pdf" {
         "Native PDF creation (text, drawings, images), trusted local PDF reading, metadata, extraction and plain page merge/split; shared class in Astra and Rust."
     } else if canonical == "native_image" {
-        "PNG, JPEG, BMP, static GIF and WebP; bounded RGBA image manipulation, blur, arbitrary rotation, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
+        "PNG, JPEG (typed progressive and sampling), BMP, static GIF, lossless WebP, TIFF, QOI, bounded static SVG rasterization, metadata inspection; bounded RGBA image manipulation, filters, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
     } else if canonical == "native_process" {
         "Native Command and Child handles; real host processes and bounded capture. VM, owned VM, JIT, hosted AOT and Rust. No implicit shell."
     } else if canonical == "native_terminal" {

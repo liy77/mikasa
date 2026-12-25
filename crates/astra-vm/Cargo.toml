@@ -28,7 +28,9 @@ memchr = "2"
 sysinfo = { version = "=0.37.2", default-features = false, features = ["system", "disk", "network", "apple-app-store"] }
 wgpu = { version = "=0.19.4", default-features = false, features = ["wgsl", "dx12", "metal"] }
 pollster = "=0.3.0"
-image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "bmp", "gif", "webp"] }
+jpeg-encoder = { version = "=0.7.1", default-features = false, features = ["std"] }
+resvg = { version = "=0.51.0", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "bmp", "gif", "webp", "tiff", "qoi"] }
 lopdf = { version = "=0.38.0", default-features = false }
 toml = { version = "1.1.2", default-features = false, features = ["std", "serde", "parse", "display"] }
 bincode = "1"

@@ -331,6 +331,32 @@ mod tests {
     }
 
     #[test]
+    fn integer_lane_casts_are_identity_and_do_not_admit_float_casts() {
+        let mut program = program(
+            r#"
+func echo(x: int) -> int { return x }
+func main() {
+    mut xs = __astra_vec_int_new()
+    xs = __astra_vec_push(xs, 42)
+    len = __astra_vec_len(xs) as i64
+    index = echo(0) as usize
+    if len != 1 || __astra_vec_get(xs,index) != 42 || (-7 as i64) != -7 {
+        println(1/0)
+    }
+    __astra_vec_drop(xs)
+}
+"#,
+        );
+        program.execute(100_000).unwrap();
+        let invalid = parse_program("func main() { println(1.25 as i64) }");
+        assert!(invalid.errors.is_empty());
+        assert!(JitProgram::compile_checked(&invalid)
+            .err()
+            .unwrap()
+            .contains("same int lane"));
+    }
+
+    #[test]
     fn vector_jit_keeps_calls_dense_and_releases_after_fuel_traps() {
         let mut program = program(
             r#"

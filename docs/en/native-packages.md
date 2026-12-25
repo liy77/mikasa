@@ -106,7 +106,7 @@ mikasa rust bind ./math-crate --trust
 mikasa run --backend native --services main.mika
 ```
 
-Expected output is `42` and `true`. On Linux x86-64 the example passed exactly this workflow: the app ELF is **7.31 KiB** (7,485 bytes); the two adapters are approximately **403.7 KiB** each (413,360 and 413,352 bytes). The Astra broker is also required. The installer uses `@cargo/` for downloads only. `rust bind` prepares the verified native adapter, without ABI JSON or a handwritten wrapper. The application remains Mikasa machine code on hosted AOT; imports do not invoke Cargo. When Rust source or Cargo.lock changes, run `rust bind` again.
+Expected output is `42` and `true`. On Linux x86-64 the example passed exactly this workflow: the app ELF is **7.31 KiB** (7,485 bytes); the two adapters are approximately **403.7 KiB** each (413,328 and 413,336 bytes). The Astra broker is also required. The installer uses `@cargo/` for downloads only. `rust bind` prepares the verified native adapter, without ABI JSON or a handwritten wrapper. The application remains Mikasa machine code on hosted AOT; imports do not invoke Cargo. When Rust source or Cargo.lock changes, run `rust bind` again.
 
 Automatic adaptation covers safe public functions with 0–3 homogeneous arguments and return values of `i32`, `i64`, `f32` or `f64`. Local crates and path dependencies must reside in dedicated project subdirectories with an existing Cargo lock. A standalone `.rs` file must be self-contained. Complex Rust types, generics, references and methods are not automatically adapted. Freestanding AOT cannot load dynamic libraries; this integration requires Astra services. Native code and build scripts are trusted, not sandboxed; `--trust` is explicit authorization.
 

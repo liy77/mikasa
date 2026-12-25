@@ -44,3 +44,389 @@ func Vec<int> fmt_bool_bytes(value: bool) {
     }
     return out
 }
+
+// Advanced integer formatting. sign: 0 negative only, 1 explicit plus,
+// 2 space for nonnegative. Radices 2..36; prefix only 2,8,16.
+// group=0 disables grouping; minDigits supplies leading zeroes.
+func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int) {
+    if !fmt_radix_valid(radix) || sign < 0 || sign > 2 || group < 0 || group > 64 || minDigits < 0 || minDigits > 64 { return Err(1) }
+    if group > 0 && (separator < 32 || separator > 126) { return Err(1) }
+    if prefix && radix != 2 && radix != 8 && radix != 16 { return Err(1) }
+    return Ok(fmt_int_options_core(value,radix,upper,prefix,sign,group,separator,minDigits))
+}
+func Vec<int> fmt_int_options_core(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int) {
+    mut n = value
+    if n > 0 { n = -n }
+    mut reversed: Vec<int> = []
+    mut more = true
+    while more {
+        digit = 0 - (n % radix)
+        mut byte = 48 + digit
+        if digit >= 10 {
+            byte = 87 + digit
+            if upper { byte = 55 + digit }
+        }
+        reversed.push(byte)
+        n = n / radix
+        if n == 0 { more = false }
+    }
+    while reversed.len() < minDigits as usize { reversed.push(48) }
+    mut out: Vec<int> = []
+    if value < 0 { out.push(45) }
+    else if sign == 1 { out.push(43) }
+    else if sign == 2 { out.push(32) }
+    if prefix {
+        out.push(48)
+        mut letter = 120
+        if radix == 2 { letter = 98 }
+        if radix == 8 { letter = 111 }
+        if upper { letter -= 32 }
+        out.push(letter)
+    }
+    mut i = reversed.len()
+    while i > 0 {
+        i -= 1
+        out.push(reversed[i])
+        if group > 0 && i > 0 && i % (group as usize) == 0 { out.push(separator) }
+    }
+    return out
+}
+func Vec<int> fmt_hex_bytes(value: int) { return fmt_int_options_core(value,16,false,true,0,0,95,0) }
+func Vec<int> fmt_binary_bytes(value: int) { return fmt_int_options_core(value,2,false,true,0,0,95,0) }
+func Vec<int> fmt_octal_bytes(value: int) { return fmt_int_options_core(value,8,false,true,0,0,95,0) }
+func Vec<int> fmt_grouped_bytes(value: int) { return fmt_int_options_core(value,10,false,false,0,3,44,0) }
+
+func int fmt_scalar_width(scalar: int) {
+    if scalar < 0 || scalar > 1114111 || (scalar >= 55296 && scalar <= 57343) { return 0 }
+    if scalar < 128 { return 1 }
+    if scalar < 2048 { return 2 }
+    if scalar < 65536 { return 3 }
+    return 4
+}
+func Vec<int> fmt_scalar_bytes(scalar: int) {
+    mut out: Vec<int> = []
+    if scalar < 128 { out.push(scalar) }
+    else {
+        if scalar < 2048 { out.push(192 + scalar/64) }
+        else if scalar < 65536 {
+            out.push(224 + scalar/4096)
+            out.push(128 + scalar/64%64)
+        } else {
+            out.push(240 + scalar/262144)
+            out.push(128 + scalar/4096%64)
+            out.push(128 + scalar/64%64)
+        }
+        out.push(128 + scalar%64)
+    }
+    return out
+}
+
+// Counts Unicode scalars, not graphemes or terminal cell widths.
+// direction: 0 left, 1 right, 2 centered (odd extra padding on right).
+func Result<Vec<int>,int> fmt_align_bytes(text: &str, width: int, fill: int, direction: int) {
+    if width < 0 || width > 65536 || direction < 0 || direction > 2 || fmt_scalar_width(fill) == 0 { return Err(1) }
+    size = text.byte_len()
+    if size > 65536 { return Err(2) }
+    mut count = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        if b < 128 || b >= 192 { count += 1 }
+    }
+    mut padding = width-count
+    if padding < 0 { padding = 0 }
+    unit = fmt_scalar_bytes(fill)
+    if padding > (65536-size)/fmt_scalar_width(fill) { return Err(2) }
+    mut left = 0
+    if direction == 1 { left = padding }
+    if direction == 2 { left = padding/2 }
+    mut out: Vec<int> = []
+    for i in 0..left {
+        for j in 0..unit.len() { out.push(unit[j]) }
+    }
+    for i in 0..size { out.push(text.byte_at(i)) }
+    for i in left..padding {
+        for j in 0..unit.len() { out.push(unit[j]) }
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> fmt_pad_left_bytes(text: &str, width: int, fill: int) { return fmt_align_bytes(text,width,fill,1) }
+func Result<Vec<int>,int> fmt_pad_right_bytes(text: &str, width: int, fill: int) { return fmt_align_bytes(text,width,fill,0) }
+func Result<Vec<int>,int> fmt_center_bytes(text: &str, width: int, fill: int) { return fmt_align_bytes(text,width,fill,2) }
+
+// Truncates at a scalar boundary. If ellipsis=true, U+2026 consumes the
+// final scalar slot only when truncation is actually needed.
+func Result<Vec<int>,int> fmt_truncate_bytes(text: &str, maximum: int, ellipsis: bool) {
+    if maximum < 0 || maximum > 65536 { return Err(1) }
+    size = text.byte_len()
+    if size > 65536 { return Err(2) }
+    mut count = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        if b < 128 || b >= 192 { count += 1 }
+    }
+    mut limit = maximum
+    clipped = count > maximum
+    if clipped && ellipsis && maximum > 0 { limit -= 1 }
+    mut out: Vec<int> = []
+    mut seen = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        if b < 128 || b >= 192 {
+            if seen == limit { break }
+            seen += 1
+        }
+        out.push(b)
+    }
+    if clipped && ellipsis && maximum > 0 {
+        if out.len() > 65533 { return Err(2) }
+        out.push(226); out.push(128); out.push(166)
+    }
+    return Ok(out)
+}
+
+func Result<Vec<int>,int> fmt_repeat_text_bytes(text: &str, count: int) {
+    if count < 0 || count > 65536 { return Err(1) }
+    size = text.byte_len()
+    if size > 65536 { return Err(2) }
+    if size > 0 && count > 65536/size { return Err(2) }
+    mut out: Vec<int> = []
+    if size == 0 { return Ok(out) }
+    for i in 0..count {
+        for j in 0..size { out.push(text.byte_at(j)) }
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> fmt_join_ints_bytes(values: Vec<int>, separator: &str) {
+    size = separator.byte_len()
+    if size > 65536 || values.len() > 65536 { return Err(2) }
+    mut out: Vec<int> = []
+    mut i: usize = 0
+    while i < values.len() {
+        digits = fmt_int_bytes(values[i])
+        if i > 0 {
+            current = out.len()
+            if size > 65536-(current as i64) { return Err(2) }
+            for j in 0..size { out.push(separator.byte_at(j)) }
+        }
+        if digits.len() > 65536-out.len() { return Err(2) }
+        for j in 0..digits.len() { out.push(digits[j]) }
+        i += 1
+    }
+    return Ok(out)
+}
+
+// Numeric table row with right-aligned decimal fields. Width is minimum,
+// not maximum, and fields larger than their width are never truncated.
+func Result<Vec<int>,int> fmt_table_row_bytes(values: &Vec<int>, widths: &Vec<int>, separator: int) {
+    if values.len() != widths.len() || separator < 32 || separator > 126 { return Err(1) }
+    if values.len() > 65536 { return Err(2) }
+    mut out: Vec<int> = []
+    mut i: usize = 0
+    while i < values.len() {
+        width = widths[i]
+        if width < 0 || width > 65536 { return Err(1) }
+        digits = fmt_int_bytes(values[i])
+        n = digits.len()
+        mut padding = width-(n as i64)
+        if padding < 0 { padding = 0 }
+        current = out.len()
+        mut required = padding+(n as i64)
+        if i > 0 { required += 1 }
+        if required > 65536-(current as i64) { return Err(2) }
+        if i > 0 { out.push(separator) }
+        for j in 0..padding { out.push(32) }
+        for j in 0..n { out.push(digits[j]) }
+        i+=1
+    }
+    return Ok(out)
+}
+
+// Quoted diagnostic text: escapes ASCII control bytes, backslash and quotes;
+// preserves UTF-8. This is not a JSON serializer.
+func Result<Vec<int>,int> fmt_quote_bytes(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(2) }
+    mut out: Vec<int> = [34]
+    for i in 0..size {
+        b = text.byte_at(i)
+        if b == 34 || b == 92 {
+            if out.len() > 65533 { return Err(2) }
+            out.push(92); out.push(b)
+        } else if b < 32 || b == 127 {
+            if out.len() > 65531 { return Err(2) }
+            out.push(92); out.push(120)
+            high = b/16
+            low = b%16
+            mut h = 48+high
+            mut l = 48+low
+            if high >= 10 { h=87+high }
+            if low >= 10 { l=87+low }
+            out.push(h); out.push(l)
+        } else {
+            if out.len() > 65534 { return Err(2) }
+            out.push(b)
+        }
+    }
+    out.push(34)
+    return Ok(out)
+}
+
+// Exact decimal expansion of IEEE binary64 magnitude. Little-endian decimal
+// digits; m*2^e becomes m*5^-e / 10^-e for negative exponents. No floating
+// multiplication, overflow, locale dependence or double rounding.
+func int fmt_float_magnitude(bits: int) {
+    if bits < 0 { return bits-(-9223372036854775807-1) }
+    return bits
+}
+func int fmt_float_exponent(magnitude: int) {
+    e = magnitude/4503599627370496
+    if e == 0 { return -1074 }
+    return e-1075
+}
+func Vec<int> fmt_float_digits(magnitude: int) {
+    exponent = fmt_float_exponent(magnitude)
+    mut mantissa = magnitude%4503599627370496
+    if magnitude/4503599627370496 != 0 { mantissa += 4503599627370496 }
+    mut digits: Vec<int> = []
+    mut more = true
+    while more {
+        digits.push(mantissa%10)
+        mantissa /= 10
+        if mantissa == 0 { more = false }
+    }
+    if magnitude == 0 { return digits }
+    mut factor = 2
+    mut steps = exponent
+    if exponent < 0 { factor=5; steps=0-exponent }
+    for step in 0..steps {
+        mut carry = 0
+        for i in 0..digits.len() {
+            n = digits[i]*factor+carry
+            digits[i]=n%10
+            carry=n/10
+        }
+        if carry > 0 { digits.push(carry) }
+    }
+    return digits
+}
+// Drop low decimal places, with round-to-nearest, ties to even.
+// Negative drop adds zeros. Zero always has a digit.
+func Vec<int> fmt_round_digits(digits: &Vec<int>, drop: int) {
+    mut out: Vec<int> = []
+    if drop <= 0 {
+        for i in 0..(0-drop) { out.push(0) }
+        for i in 0..digits.len() { out.push(digits[i]) }
+        return out
+    }
+    digitCount = digits.len()
+    count = digitCount as i64
+    if drop < count {
+        for i in (drop as usize)..digits.len() { out.push(digits[i]) }
+    }
+    if out.len() == 0 { out.push(0) }
+    mut up = false
+    if drop <= count {
+        half = digits[(drop-1) as usize]
+        if half > 5 { up=true }
+        if half == 5 {
+            up = out[0]%2 != 0
+            for i in 0..((drop-1) as usize) {
+                if digits[i] != 0 { up=true }
+            }
+        }
+    }
+    if up {
+        mut carry = 1
+        mut i: usize = 0
+        while i < out.len() && carry > 0 {
+            n = out[i]+carry
+            out[i]=n%10
+            carry=n/10
+            i+=1
+        }
+        if carry > 0 { out.push(carry) }
+    }
+    return out
+}
+func Vec<int> fmt_float_special(bits: int, magnitude: int) {
+    mut out: Vec<int> = []
+    if magnitude%4503599627370496 != 0 {
+        out.push(110); out.push(97); out.push(110)
+    } else {
+        if bits < 0 { out.push(45) }
+        out.push(105); out.push(110); out.push(102)
+    }
+    return out
+}
+func Vec<int> fmt_float_fixed_core(value: f64, precision: int) {
+    bits = native_math_to_bits64(value)
+    magnitude = fmt_float_magnitude(bits)
+    if magnitude/4503599627370496 == 2047 { return fmt_float_special(bits,magnitude) }
+    mut scale = 0
+    exponent = fmt_float_exponent(magnitude)
+    if exponent < 0 && magnitude != 0 { scale=0-exponent }
+    digits = fmt_float_digits(magnitude)
+    rounded = fmt_round_digits(&digits,scale-precision)
+    mut out: Vec<int> = []
+    if bits < 0 { out.push(45) }
+    roundedCount = rounded.len()
+    mut count = roundedCount as i64
+    if count <= precision { count=precision+1 }
+    mut i = count
+    while i > 0 {
+        i-=1
+        if precision > 0 && i == precision-1 { out.push(46) }
+        if i >= roundedCount as i64 { out.push(48) }
+        else { out.push(48+rounded[i as usize]) }
+    }
+    return out
+}
+func Result<Vec<int>,int> fmt_float_fixed_bytes(value: f64, precision: int) {
+    if precision < 0 || precision > 18 { return Err(1) }
+    return Ok(fmt_float_fixed_core(value,precision))
+}
+func Result<Vec<int>,int> fmt_float_scientific_bytes(value: f64, precision: int, upper: bool) {
+    if precision < 0 || precision > 18 { return Err(1) }
+    bits = native_math_to_bits64(value)
+    magnitude = fmt_float_magnitude(bits)
+    if magnitude/4503599627370496 == 2047 { return Ok(fmt_float_special(bits,magnitude)) }
+    mut scale = 0
+    exponent = fmt_float_exponent(magnitude)
+    if exponent < 0 && magnitude != 0 { scale=0-exponent }
+    digits = fmt_float_digits(magnitude)
+    sig = precision+1
+    digitCount = digits.len()
+    mut decimalExponent = (digitCount as i64)-1-scale
+    rounded = fmt_round_digits(&digits,(digitCount as i64)-sig)
+    roundedCount = rounded.len()
+    if roundedCount as i64 > sig { decimalExponent += 1 }
+    mut out: Vec<int> = []
+    if bits < 0 { out.push(45) }
+    mut i = roundedCount as i64
+    mut printed = 0
+    while printed < sig {
+        i-=1
+        if printed == 1 { out.push(46) }
+        out.push(48+rounded[i as usize])
+        printed+=1
+    }
+    if upper { out.push(69) } else { out.push(101) }
+    if decimalExponent < 0 { out.push(45); decimalExponent=0-decimalExponent }
+    else { out.push(43) }
+    if decimalExponent < 10 { out.push(48) }
+    expBytes = fmt_int_bytes(decimalExponent)
+    for j in 0..expBytes.len() { out.push(expBytes[j]) }
+    return Ok(out)
+}
+
+// Short, infallible common cases. Advanced options return Result above.
+class Fmt {
+    reserved: int
+    static Vec<int> integer(value: int) { return fmt_int_bytes(value) }
+    static Vec<int> boolean(value: bool) { return fmt_bool_bytes(value) }
+    static Vec<int> hex(value: int) { return fmt_hex_bytes(value) }
+    static Vec<int> binary(value: int) { return fmt_binary_bytes(value) }
+    static Vec<int> octal(value: int) { return fmt_octal_bytes(value) }
+    static Vec<int> grouped(value: int) { return fmt_grouped_bytes(value) }
+    static Vec<int> decimal(value: f64) { return fmt_float_fixed_core(value,2) }
+}
