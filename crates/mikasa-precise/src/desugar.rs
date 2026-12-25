@@ -54,9 +54,132 @@ pub fn to_rust(src: &str) -> Result<String, Error> {
         src,
         tokens: &tokens,
         edits: Vec::new(),
+        errors: Vec::new(),
+        tests: HashSet::new(),
     };
     t.items(&nodes);
+    if let Some(e) = t.errors.drain(..).next() {
+        return Err(e);
+    }
     Ok(t.apply())
+}
+
+/// The Rust path behind a Mikasa library name (`@atomic` -> `std::sync::atomic`).
+fn library(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "atomic" => "std::sync::atomic",
+        "sync" => "std::sync",
+        "mpsc" => "std::sync::mpsc",
+        "ffi" => "std::ffi",
+        "path" => "std::path",
+        "time" => "std::time",
+        "collections" => "std::collections",
+        "fs" => "std::fs",
+        "io" => "std::io",
+        "thread" => "std::thread",
+        "process" => "std::process",
+        "env" => "std::env",
+        "fmt" => "std::fmt",
+        "mem" => "std::mem",
+        "ptr" => "std::ptr",
+        "cmp" => "std::cmp",
+        "net" => "std::net",
+        "os" => "std::os",
+        "rc" => "std::rc",
+        "cell" => "std::cell",
+        "hash" => "std::hash",
+        "iter" => "std::iter",
+        "str" => "std::str",
+        "string" => "std::string",
+        "borrow" => "std::borrow",
+        "ops" => "std::ops",
+        "any" => "std::any",
+        "num" => "std::num",
+        "error" => "std::error",
+        "char" => "std::char",
+        "slice" => "std::slice",
+        "vec" => "std::vec",
+        "convert" => "std::convert",
+        "marker" => "std::marker",
+        "panic" => "std::panic",
+        "array" => "std::array",
+        _ => return None,
+    })
+}
+
+/// A string literal holding `text`, for assertion messages.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' | '\r' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// `old(expr)` in an `ensures` clause: each becomes a value captured on entry.
+fn take_olds(cond: &str, olds: &mut Vec<String>) -> String {
+    let mut out = String::with_capacity(cond.len());
+    let mut rest = cond;
+    while let Some(at) = rest.find("old(") {
+        let word_before = rest[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c == '_' || c.is_ascii_alphanumeric());
+        if word_before {
+            out.push_str(&rest[..at + 4]);
+            rest = &rest[at + 4..];
+            continue;
+        }
+        let inner = &rest[at + 4..];
+        let mut depth = 1;
+        let mut end = None;
+        for (i, c) in inner.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
+            out.push_str(rest);
+            return out;
+        };
+        out.push_str(&rest[..at]);
+        out.push_str(&format!("__old_{}", olds.len()));
+        olds.push(inner[..end].trim().to_string());
+        rest = &inner[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let out = out.trim_matches('_').to_string();
+    if out.is_empty() {
+        "unnamed".into()
+    } else {
+        out
+    }
 }
 
 fn build(tokens: &[Token], pos: &mut usize, closer: Option<&str>) -> Result<Vec<Node>, Error> {
@@ -131,8 +254,11 @@ const BLOCK_HEADS: &[&str] = &[
 ];
 
 const ITEM_HEADS: &[&str] = &[
-    "func", "struct", "enum", "union", "impl", "trait", "mod", "use", "static", "type",
+    "func", "struct", "enum", "union", "impl", "trait", "mod", "use", "import", "static", "type",
 ];
+
+/// Contract clauses between a function's signature and its body.
+const CLAUSES: &[&str] = &["requires", "ghost", "ensures"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pending {
@@ -148,6 +274,9 @@ struct Translator<'a> {
     tokens: &'a [Token],
     /// (byte offset, bytes to delete, text to insert)
     edits: Vec<(usize, usize, String)>,
+    errors: Vec<Error>,
+    /// Function names already given to `test "..."` blocks.
+    tests: HashSet<String>,
 }
 
 impl<'a> Translator<'a> {
