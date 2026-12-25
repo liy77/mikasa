@@ -422,7 +422,7 @@ impl Pdfs {
             return Err(LIMIT);
         }
         let mut pixels = Vec::with_capacity(iw as usize * ih as usize * 3);
-        for p in im.as_raw().chunks_exact(4) {
+        for p in im.as_raw().as_chunks::<4>().0 {
             let a = p[3] as u32;
             for &c in &p[..3] {
                 pixels.push(((c as u32 * a + 255 * (255 - a) + 127) / 255) as u8);

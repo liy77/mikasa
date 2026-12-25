@@ -24,8 +24,8 @@ fn text(bank: &[u8], offset: i64, len: i64) -> Result<&str, String> {
 fn words<const N: usize>(bank: &[u8], offset: i64) -> Result<[i64; N], String> {
     let data = &bank[range(bank, offset, (N * 8) as i64)?];
     let mut out = [0i64; N];
-    for (chunk, value) in data.chunks_exact(8).zip(out.iter_mut()) {
-        *value = i64::from_le_bytes(chunk.try_into().unwrap());
+    for (chunk, value) in data.as_chunks::<8>().0.iter().zip(out.iter_mut()) {
+        *value = i64::from_le_bytes(*chunk);
     }
     Ok(out)
 }

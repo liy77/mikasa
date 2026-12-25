@@ -21,8 +21,8 @@ fn words<const N: usize>(data: &[u8]) -> Result<[i64; N], i64> {
         return Err(INVALID);
     }
     let mut out = [0; N];
-    for (v, c) in out.iter_mut().zip(data.chunks_exact(8)) {
-        *v = i64::from_le_bytes(c.try_into().map_err(|_| INVALID)?);
+    for (v, c) in out.iter_mut().zip(data.as_chunks::<8>().0) {
+        *v = i64::from_le_bytes(*c);
     }
     Ok(out)
 }

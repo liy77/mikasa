@@ -24,8 +24,8 @@ impl BrowserState {
                 1184 | 1185 => {
                     let bytes = &bank[range(bank, a[2], 32)?];
                     let mut w = [0i64; 4];
-                    for (v, b) in w.iter_mut().zip(bytes.chunks_exact(8)) {
-                        *v = i64::from_le_bytes(b.try_into().map_err(|_| -1)?);
+                    for (v, b) in w.iter_mut().zip(bytes.as_chunks::<8>().0) {
+                        *v = i64::from_le_bytes(*b);
                     }
                     let x = string(bank, w[0], w[1])?;
                     let y = string(bank, w[2], w[3])?;

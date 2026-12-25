@@ -427,7 +427,8 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
                 }
             }
             AstNode::Class { name, span, .. } => {
-                if (description == "Ergonomic Astra service adapter"
+                if (description == "Astra shared service"
+                    || description == "Ergonomic Astra service adapter"
                     || description.starts_with("Managed native ")
                     || description == "Checked Astra Buffer class")
                     && allowed.is_none_or(|names| names.contains(&name.as_str()))
