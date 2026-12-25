@@ -224,8 +224,8 @@ fn js_name(text: &str, range: Range<usize>) -> Result<Option<String>, Capability
             "expected #[js.export] or #[js.export(\"name\")]",
         )
     };
-    let rest = text.strip_prefix("export").ok_or_else(&invalid)?.trim();
-    let rest = rest.strip_suffix(']').ok_or_else(&invalid)?.trim();
+    let rest = text.strip_prefix("export").ok_or_else(invalid)?.trim();
+    let rest = rest.strip_suffix(']').ok_or_else(invalid)?.trim();
     if rest.is_empty() {
         return Ok(None);
     }
@@ -234,7 +234,7 @@ fn js_name(text: &str, range: Range<usize>) -> Result<Option<String>, Capability
         .and_then(|s| s.strip_suffix(')'))
         .and_then(|s| s.trim().strip_prefix('"'))
         .and_then(|s| s.strip_suffix('"'))
-        .ok_or_else(&invalid)?;
+        .ok_or_else(invalid)?;
     if !portable_export_name(alias) || alias == "default" {
         return Err(CapabilityError::at(
             range,
@@ -322,11 +322,11 @@ pub fn strip_js_exports(source: &str) -> Result<(Cow<'_, str>, Vec<JsExport>), C
                 let open = head_words
                     .iter()
                     .position(|&word| word == "(")
-                    .ok_or_else(&signature_error)?;
+                    .ok_or_else(signature_error)?;
                 let close = head_words
                     .iter()
                     .position(|&word| word == ")")
-                    .ok_or_else(&signature_error)?;
+                    .ok_or_else(signature_error)?;
                 if close <= open {
                     return Err(signature_error());
                 }
