@@ -65,7 +65,48 @@
     "candidate_main_stack_reserve_bytes": 80,
     "original_ordinary_6c_main_text_bytes": 6645,
     "candidate_main_text_bytes": 420,
-    "diagnostic": "Disassembly of actual ELF native Rust entry function; does not quantify total loader/process time. Empty regular input benchmark is an entry proxy, including metadata, file open/check/close and shutdown, not a direct internal scan timer."
+    "diagnostic": "Disassembly of actual ELF native Rust entry function; does not quantify total loader/process time. Empty regular input benchmark is an entry proxy, including metadata, file open/check/close and shutdown, not a direct internal scan timer.",
+    "diagnostic_file": "grep-startup-49662dc-loader-diagnostic.json",
+    "diagnostic_runner_revision": "3b2a65cb210deb74047328fb5f8ab913fa42f4c2",
+    "diagnostic_runner_source_sha256": "fb4c45c3520fa3efe55cc7a5c6cca8355798f0937b590091a93f189e945b6430",
+    "diagnostic_contention": "No Windows cargo/rustc observed at start; a Windows cargo process appeared by end. Not a fully controlled quiet repetition.",
+    "diagnostic_medians_ms": {
+      "ordinary_5d": 3.7255969999999996,
+      "ordinary_upstream": 3.672672,
+      "ordinary_candidate": 3.6384365,
+      "ordinary_relr": 3.3959045000000003,
+      "sdk_candidate": 2.204583,
+      "blood": 2.2347710000000003,
+      "ripgrep": 2.390577
+    },
+    "loader_medians": {
+      "ordinary_5d": {
+        "loader_cycles": 953574,
+        "relocation_cycles": 680734.5,
+        "relative_relocations": 54660
+      },
+      "ordinary_candidate": {
+        "loader_cycles": 902954,
+        "relocation_cycles": 656153.5,
+        "relative_relocations": 55281
+      },
+      "ordinary_relr": {
+        "loader_cycles": 961277.5,
+        "relocation_cycles": 652228,
+        "relative_relocations": 4
+      },
+      "ordinary_upstream": {
+        "loader_cycles": 1382810.5,
+        "relocation_cycles": 922754.5,
+        "relative_relocations": 55279
+      },
+      "sdk_candidate": {
+        "loader_cycles": 445963.5,
+        "relocation_cycles": 189188.5,
+        "relative_relocations": 12504
+      }
+    },
+    "loader_note": "LD_DEBUG=statistics calls are outside elapsed-time measurements. Cycles are loader/instrumentation diagnostics, not portable time units. Glibc reports non-packed relative relocations for RELR; the binary still contains packed relocations and must not be described as having only four total relocations."
   },
   "validation": {
     "release_mikasa_tools_tests": "23 passed, including dense prefix runs, CRLF/binary, long-record fallback, sparse boundary and adaptive pipeline",
@@ -148,6 +189,120 @@
     "grep-standalone-49662dc-repeat-contended.json": "09cd7b7aea3f3214e804a23abd9f40f6b2a1335075a18e9fb527466c07160a6f",
     "grep-startup-49662dc-first.json": "f197bfc1b9addfb4e0f04dc44aa78fd58d0d165229ba30ccac2c8ca82c4a2b90",
     "grep-startup-49662dc-relr-contended.json": "5dc33649122320bfd95f9cce4a2d21b2da2ac6181c109f0c42bbab43da9ee6f9",
-    "grep-startup-49662dc-repeat-contended.json": "279d0a1e69398ff66a217d71faf72fe57273291c82b235c681099a2587fb58dd"
+    "grep-startup-49662dc-repeat-contended.json": "279d0a1e69398ff66a217d71faf72fe57273291c82b235c681099a2587fb58dd",
+    "grep-paired-49662dc-upstream-ab-contended.json": "cf9759a7c8c94ac1cc3eb550d61cb380f5a3ba08a33d0048e872c14e5850c76d",
+    "grep-startup-49662dc-upstream-ab-contended.json": "ef9ddd993c24c0cdaf2b51607be53348984de4991ae222585807b73efc3da8a0",
+    "grep-startup-49662dc-loader-diagnostic.json": "ce667727ca117a0ffff05d0dbf7aa59e664d7c0ff2c13a1df1ac201a84783625"
+  },
+  "upstream_ab": {
+    "file": "grep-paired-49662dc-upstream-ab-contended.json",
+    "startup": "grep-startup-49662dc-upstream-ab-contended.json",
+    "runner_revision": "db5a2ca2e37b3c90eb910c21a0a0a79313bf0ea2",
+    "runner_source_sha256": "3d439697f4ba74e9c1c65e594e2ed92569d48b9ca6bb7bdbc7e6b4ecb7cabf5d",
+    "baseline_revision": "284d9b11e00f3a37ccd04f0acb32ec0a7bb05d3c",
+    "baseline_binary_sha256": "16f277920419403e8d8bb293dee51d2617b78376de003a0b5f3fdac818349d26",
+    "baseline_size_bytes": 47699784,
+    "baseline_build": "Same exact candidate exported source tree except src/main.rs and crates/mikasa-tools/src/text.rs replaced with 284d9b1 originals. Explicitly touched both files before locked release build to force recompilation of Mikasa tools, Astra and Mikasa. Baseline source SHA256s matched Git blobs. Build command cargo build --locked --offline --release --target x86_64-unknown-linux-gnu -p mikasa --bin mikasa.",
+    "baseline_source_sha256": {
+      "src/main.rs": "ba3362ccbe107eb0afc8644e7b711172ead2e9507b6cf896ef17b2bc0d06339c",
+      "crates/mikasa-tools/src/text.rs": "608af9888a57bae437c09f7e148782c0a0168757ae7beaa904d61ab38e81e7bf"
+    },
+    "roles": {
+      "candidate_ordinary": "mikasa",
+      "upstream_ordinary": "baseline_mikasa",
+      "candidate_sdk": "alternate_mikasa",
+      "external_rivals": [
+        "bgrep",
+        "ripgrep"
+      ]
+    },
+    "contention": "External Windows cargo and rustc processes observed before the paired run. Results are an interleaved diagnostic under contention, not an idle-machine regression proof.",
+    "improved_medians": 10,
+    "medians": [
+      {
+        "id": "small-mixed",
+        "candidate_median_ms": 5.179643,
+        "upstream_median_ms": 5.507897,
+        "delta_percent": -5.9596975034209905
+      },
+      {
+        "id": "small-sparse",
+        "candidate_median_ms": 4.8259635,
+        "upstream_median_ms": 4.87453,
+        "delta_percent": -0.9963319540550519
+      },
+      {
+        "id": "small-no-match",
+        "candidate_median_ms": 5.4940685,
+        "upstream_median_ms": 5.063305,
+        "delta_percent": 8.507555835565906
+      },
+      {
+        "id": "small-dense",
+        "candidate_median_ms": 7.041892499999999,
+        "upstream_median_ms": 7.365612499999999,
+        "delta_percent": -4.3950180653679505
+      },
+      {
+        "id": "large-mixed",
+        "candidate_median_ms": 16.607273,
+        "upstream_median_ms": 16.227233,
+        "delta_percent": 2.3419889268860627
+      },
+      {
+        "id": "large-no-match",
+        "candidate_median_ms": 12.235214,
+        "upstream_median_ms": 12.970074,
+        "delta_percent": -5.66581192983171
+      },
+      {
+        "id": "dense",
+        "candidate_median_ms": 9.563762,
+        "upstream_median_ms": 10.0760085,
+        "delta_percent": -5.083823619243666
+      },
+      {
+        "id": "sparse",
+        "candidate_median_ms": 6.113199,
+        "upstream_median_ms": 6.166599,
+        "delta_percent": -0.8659554480516696
+      },
+      {
+        "id": "no-match",
+        "candidate_median_ms": 5.9409335,
+        "upstream_median_ms": 6.108812,
+        "delta_percent": -2.7481366262376516
+      },
+      {
+        "id": "shift-to-dense",
+        "candidate_median_ms": 10.1338395,
+        "upstream_median_ms": 10.701941000000001,
+        "delta_percent": -5.308396859971487
+      },
+      {
+        "id": "shift-to-sparse",
+        "candidate_median_ms": 6.0775760000000005,
+        "upstream_median_ms": 6.060935499999999,
+        "delta_percent": 0.27455332596759696
+      },
+      {
+        "id": "variable-length",
+        "candidate_median_ms": 8.6702515,
+        "upstream_median_ms": 8.85152,
+        "delta_percent": -2.0478799121506963
+      },
+      {
+        "id": "stdin-mixed",
+        "candidate_median_ms": 10.287431,
+        "upstream_median_ms": 10.531998999999999,
+        "delta_percent": -2.3221422637810685
+      }
+    ],
+    "empty_file_medians_ms": {
+      "candidate": 3.3672245,
+      "upstream": 3.913211,
+      "sdk": 2.014293
+    },
+    "recommendation": "Do not claim a universal ordinary speedup or replace the newer independent grep implementation from main. The no-inline compiler entry change reduces the observed native stack reservation, but exact performance should be re-tested independently on current source."
   }
 }
