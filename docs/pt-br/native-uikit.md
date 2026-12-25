@@ -187,16 +187,16 @@ Use `VStack::fill(spacing, padding, alignment)` ou `HStack::fill(...)` com `app.
 ```mikasa
 import { Window, VStack, HStack, ZStack, Text, Rectangle, Button, FlexSpacer, StretchDivider, Align, Anchor, Color } from @uikit
 func main() {
-    app = Window::new("Âncoras", 640, 480)
+    app = Window::new("Anchors", 640, 480)
     app.layout(VStack::fill(12, 16, Align::stretch()))
     app.begin(HStack::new(8, 4, Align::center()))
     app.widget(Text::new("Mikasa", 24, Color::white()))
     app.widget(FlexSpacer::new(12))
-    app.widget(Button::new("Salvar", 110, 40))
+    app.widget(Button::new("Save", 110, 40))
     app.end()
     app.widget(StretchDivider::new(1, Color::gray()))
     app.begin(ZStack::sized(600, 240, Align::center(), 0))
-    app.widget(Text::anchored("Canto superior esquerdo", 16, Color::white(), Anchor::topLeft(8)))
+    app.widget(Text::anchored("Top left", 16, Color::white(), Anchor::topLeft(8)))
     app.widget(Rectangle::anchoredRounded(120, 60, Color::rgb(68,136,247), 12, Anchor::bottomRight(8)))
     app.end()
     if app.show() == 0 { app.wait(60000) }
@@ -226,16 +226,16 @@ Um `eventId` positivo e único habilita clique do botão ou mudança de slider i
 ```mikasa
 import { Window, Checkbox, RadioButton, ProgressBar, ButtonEvent } from @uikit
 func main() {
-    app = Window::new("Preferências", 480, 380)
+    app = Window::new("Preferences", 480, 380)
     app.beginGrid(2, 10, 40)
-    app.widget(Checkbox::new("Notificações", true))
+    app.widget(Checkbox::new("Notifications", true))
     app.widget(RadioButton::new("Local", 1, true))
     app.end()
     app.widget(ProgressBar::new(64, 100, 400, 12))
-    app.widget(ButtonEvent::new("Salvar", 400, 44, 42))
+    app.widget(ButtonEvent::new("Save", 400, 44, 42))
     if app.show() == 0 {
         event = app.pollEvent(30000)
-        if event == 42 { println("Salvo") }
+        if event == 42 { println("Saved") }
     }
     app.close()
 }
