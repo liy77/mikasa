@@ -900,17 +900,24 @@ mod tests {
     /// NIST SP 800-38A F.2.5 first block, then PKCS#7 round trip in place.
     #[test]
     fn aes_cbc_vector_and_in_place_decrypt() {
-        let key = unhex(b"603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4").unwrap();
+        let key =
+            unhex(b"603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4").unwrap();
         let iv = unhex(b"000102030405060708090a0b0c0d0e0f").unwrap();
         let plain = unhex(b"6bc1bee22e409f96e93d7e117393172a").unwrap();
         let sealed = aes_cbc(true, &key, &iv, &plain).unwrap();
         assert_eq!(sealed.len(), 32);
-        assert_eq!(sealed[..16], unhex(b"f58c4c04d6e5f1ba779eabfb5f7bfbd6").unwrap()[..]);
+        assert_eq!(
+            sealed[..16],
+            unhex(b"f58c4c04d6e5f1ba779eabfb5f7bfbd6").unwrap()[..]
+        );
         let mut bank = vec![0u8; 512];
         bank[..32].copy_from_slice(&key);
         bank[32..48].copy_from_slice(&iv);
         bank[64..96].copy_from_slice(&sealed);
-        let words: Vec<u8> = [0i64, 32, 32, 16, 64, 32].iter().flat_map(|w| w.to_le_bytes()).collect();
+        let words: Vec<u8> = [0i64, 32, 32, 16, 64, 32]
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
         bank[200..248].copy_from_slice(&words);
         assert_eq!(invoke(524, [200, 48, 64, 32], &mut bank).unwrap(), 16);
         assert_eq!(bank[64..80], plain[..]);
