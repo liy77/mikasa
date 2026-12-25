@@ -69,6 +69,22 @@ try {
   assert.ok(m.left>=0&&m.right<=m.width&&m.docWidth<=m.width,label+' no horizontal page overflow');
   assert.ok(m.bottom<=m.headerBottom+1,label+' field within sticky header');
  };
+ const compactControls=async(mobile)=>{
+  const sizes=await js(`(()=>{
+   const field=document.querySelector('.guide-search input'), toggle=document.querySelector('.theme-toggle'), key=document.querySelector('.guide-search kbd');
+   const bounds=e=>{const r=e.getBoundingClientRect();return {h:r.height,w:r.width,y:r.top+r.height/2,radius:parseFloat(getComputedStyle(e).borderTopLeftRadius)}};
+   return {field:bounds(field),toggle:bounds(toggle),key:bounds(key),keyVisible:getComputedStyle(key).display!=='none',theme:toggle.getAttribute('aria-label')};
+  })()`);
+  assert.ok(sizes.field.h>=34&&sizes.field.h<=(mobile?42:38),'compact but usable search');
+  assert.ok(sizes.toggle.h>=34&&sizes.toggle.h<=42,'compact but usable theme');
+  assert.ok(sizes.field.radius>=sizes.field.h/2&&sizes.toggle.radius>=sizes.toggle.h/2,'pill-shaped search and theme');
+  assert.ok(sizes.theme,'theme has an accessible label');
+  if(!mobile){
+   assert.ok(Math.abs(sizes.field.y-sizes.toggle.y)<=1,'desktop controls vertically aligned');
+   assert.ok(sizes.keyVisible&&Math.abs(sizes.key.y-sizes.field.y)<=1,'shortcut badge centered');
+  }else assert.ok(!sizes.keyVisible,'mobile omits desktop keyboard badge');
+  console.log('Compact controls:',mobile?'mobile':'desktop',JSON.stringify(sizes));
+ };
  const scrollList=()=>js('(()=>{const b=document.querySelector(".guide-body"),a=[...document.querySelectorAll(".docs-guide-list a")];const link=a[Math.min(70,a.length-6)];b.scrollTop+=link.getBoundingClientRect().top-b.getBoundingClientRect().top-110;return {top:b.scrollTop,path:link.href}})()');
  const currentList=()=>js('document.querySelector(".guide-body").scrollTop');
  const clickLink=href=>js('([...document.querySelectorAll(".docs-guide-list a")].find(a=>a.href==='+JSON.stringify(href)+')).click()');
@@ -81,6 +97,19 @@ try {
  // Desktop: field is visible at both ends of the article; scrolling the
  // category column, navigating, reloading and clearing search keep its place.
  await metrics(1440,900,false);await navigate(base+'pt-br/library-index/');
+ await compactControls(false);
+ const initialTheme=await js('document.querySelector(".theme-toggle").getAttribute("aria-label")');
+ await js('document.querySelector(".theme-toggle").click()');
+ await eventually(()=>js('document.querySelector(".theme-toggle").getAttribute("aria-label")!=='+JSON.stringify(initialTheme)),'theme cycles');
+ await compactControls(false);
+ const next=await js('document.querySelector(".theme-toggle").getAttribute("aria-label")');
+ await js('document.querySelector(".theme-toggle").click()');
+ await eventually(()=>js('document.querySelector(".theme-toggle").getAttribute("aria-label")!=='+JSON.stringify(next)),'theme cycles again');
+ await compactControls(false);
+ if(process.env.MIKASA_GUIDE_QA_SCREENSHOT){
+  const image=await call('Page.captureScreenshot',{format:'png'});
+  await fs.writeFile(process.env.MIKASA_GUIDE_QA_SCREENSHOT,Buffer.from(image.data,'base64'));
+ }
  await visible('desktop top');await js('window.scrollTo(0,document.documentElement.scrollHeight)');
  await visible('desktop bottom');
  let position=await scrollList();assert.ok(position.top>1000,'desktop reaches deep library section');
@@ -98,6 +127,7 @@ try {
  // Mobile: search never disappears into the disclosure, even deep in an
  // article. The disclosure closes on navigation, then resumes its list.
  await metrics(390,844,true);await navigate(base+'pt-br/library-index/');
+ await compactControls(true);
  assert.ok(await js('!document.querySelector(".guide-disclosure").open'));
  await visible('mobile closed');await js('window.scrollTo(0,document.documentElement.scrollHeight)');
  await visible('mobile bottom');await js('window.scrollTo(0,0);document.querySelector(".guide-summary").click()');
@@ -118,6 +148,7 @@ try {
 
  // Narrow phone / short viewport: open panel stays within the usable screen.
  await metrics(320,568,true);await navigate(base+'pt-br/library-index/');await visible('320 collapsed');
+ await compactControls(true);
  await slash();await eventually(()=>js('document.querySelector(".guide-body").getBoundingClientRect().bottom<=innerHeight+1'),'320 open panel fits');
  await visible('320 expanded');console.log('Guide browser regression passed: desktop 1440, mobile 390/320, reload, locale, search, scrolling, navigation.');
 } finally {
