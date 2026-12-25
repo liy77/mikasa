@@ -1,0 +1,29 @@
+#[needs()]
+func int add(a: int, b: int) { return a + b }
+
+#[needs()]
+func int divide(a: int, b: int) { return a / b }
+
+#[needs()]
+func uint64 unsigned_identity(n: uint64) { return n }
+
+#[needs()]
+func int32 small(n: int32) { return n }
+
+#[needs()]
+func f64 scale(n: f64) { return n * 2.0 }
+
+#[needs()]
+func f32 single(n: f32) { return n }
+
+#[needs()]
+func bool invert(flag: bool) { return !flag }
+
+#[needs()]
+func string echo(text: string) { return text }
+
+#[needs()]
+func string greet(name: string) { return "Hello ${name}" }
+
+#[needs()]
+func void noop() {}

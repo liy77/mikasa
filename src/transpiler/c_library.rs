@@ -29,14 +29,15 @@ pub(crate) struct Artifacts {
 }
 
 #[derive(Clone, Copy)]
-enum AbiType {
+pub(super) enum AbiType {
     Value(&'static str, &'static str),
     Bool,
+    String,
     Void,
 }
 
 impl AbiType {
-    fn parse(ty: &str, result: bool) -> Option<Self> {
+    fn parse(ty: &str, result: bool, node: bool) -> Option<Self> {
         use AbiType::*;
         Some(match convert_type(ty).as_str() {
             "i8" => Value("i8", "int8_t"),
@@ -50,15 +51,17 @@ impl AbiType {
             "f32" => Value("f32", "float"),
             "f64" => Value("f64", "double"),
             "bool" => Bool,
+            "String" if node => String,
             "()" if result => Void,
             _ => return None,
         })
     }
 
-    fn rust(self) -> &'static str {
+    pub(super) fn rust(self) -> &'static str {
         match self {
             Self::Value(rust, _) => rust,
             Self::Bool => "bool",
+            Self::String => "String",
             Self::Void => "()",
         }
     }
@@ -66,6 +69,7 @@ impl AbiType {
     fn wire(self) -> &'static str {
         match self {
             Self::Bool => "u8",
+            Self::String => unreachable!("Node-API string is not a C ABI type"),
             other => other.rust(),
         }
     }
@@ -75,17 +79,18 @@ impl AbiType {
             Self::Value(_, c) => c,
             Self::Bool => "uint8_t",
             Self::Void => "void",
+            Self::String => unreachable!("Node-API string is not a C ABI type"),
         }
     }
 }
 
-struct Export<'a> {
-    name: &'a str,
-    args: Vec<AbiType>,
-    result: AbiType,
+pub(super) struct Export<'a> {
+    pub(super) name: &'a str,
+    pub(super) args: Vec<AbiType>,
+    pub(super) result: AbiType,
 }
 
-fn portable_name(name: &str) -> bool {
+pub(super) fn portable_name(name: &str) -> bool {
     name.len() <= 80
         && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
@@ -93,8 +98,9 @@ fn portable_name(name: &str) -> bool {
         && !name.ends_with('_')
 }
 
-fn signature<'a>(name: &'a str, header: &[&str]) -> Result<Export<'a>, String> {
-    let invalid = || format!("expected a fixed scalar signature for C export `{name}`");
+fn signature<'a>(name: &'a str, header: &[&str], node: bool) -> Result<Export<'a>, String> {
+    let kind = if node { "Node-API" } else { "C" };
+    let invalid = || format!("expected a fixed scalar signature for {kind} export `{name}`");
     let open = header.iter().position(|&t| t == "(").ok_or_else(invalid)?;
     let close = header.iter().position(|&t| t == ")").ok_or_else(invalid)?;
     if close <= open {
@@ -108,8 +114,8 @@ fn signature<'a>(name: &'a str, header: &[&str]) -> Result<Export<'a>, String> {
         (["func", function], ["-", ">", ty]) if *function == name => ty,
         _ => return Err(invalid()),
     };
-    let result = AbiType::parse(result, true)
-        .ok_or_else(|| format!("unsupported C return type `{result}` in `{name}`"))?;
+    let result = AbiType::parse(result, true, node)
+        .ok_or_else(|| format!("unsupported {kind} return type `{result}` in `{name}`"))?;
     let args = header[open + 1..close]
         .strip_suffix(&[","])
         .unwrap_or(&header[open + 1..close]);
@@ -118,8 +124,8 @@ fn signature<'a>(name: &'a str, header: &[&str]) -> Result<Export<'a>, String> {
     } else {
         args.split(|&t| t == ",")
             .map(|param| match param {
-                [_, ":", ty] => AbiType::parse(ty, false)
-                    .ok_or_else(|| format!("unsupported C parameter type `{ty}` in `{name}`")),
+                [_, ":", ty] => AbiType::parse(ty, false, node)
+                    .ok_or_else(|| format!("unsupported {kind} parameter type `{ty}` in `{name}`")),
                 _ => Err(invalid()),
             })
             .collect::<Result<_, _>>()?
@@ -127,7 +133,12 @@ fn signature<'a>(name: &'a str, header: &[&str]) -> Result<Export<'a>, String> {
     Ok(Export { name, args, result })
 }
 
-fn prepare<'a>(source: &str, names: &[&'a str]) -> Result<(String, Vec<Export<'a>>), String> {
+pub(super) fn prepare<'a>(
+    source: &str,
+    names: &[&'a str],
+    node: bool,
+) -> Result<(String, Vec<Export<'a>>), String> {
+    let kind = if node { "Node-API" } else { "C" };
     let enabled = filter_source(source, ConfigTarget::host("rust")).map_err(|e| e.to_string())?;
     let expansion = mikasa_syntax::macros::expand_source(&enabled).map_err(|e| e.to_string())?;
     let enabled =
@@ -142,24 +153,26 @@ fn prepare<'a>(source: &str, names: &[&'a str]) -> Result<(String, Vec<Export<'a
         .iter()
         .any(|token| token.kind == TokenKind::Attribute)
     {
-        return Err("C libraries only allow #[config(...)] and #[needs(...)] attributes".into());
+        return Err(format!(
+            "{kind} libraries only allow #[config(...)] and #[needs(...)] attributes"
+        ));
     }
     let program = parse_for_check(&source);
     if let Some(e) = program.errors.first() {
-        return Err(format!("C library source is not valid: {}", e.message));
+        return Err(format!("{kind} library source is not valid: {}", e.message));
     }
     let mut functions: HashMap<&str, Span> = HashMap::new();
     for item in &program.items {
         match item {
             Item::Function { name, span, is_unsafe: false, .. } => {
-                if name.starts_with("__mika_c_") {
-                    return Err(format!("function name `{name}` uses the reserved C wrapper prefix"));
+                if name.starts_with("__mika_c_") || (node && name.starts_with("__mika_node_")) {
+                    return Err(format!("function name `{name}` uses the reserved {kind} wrapper prefix"));
                 }
                 if functions.insert(name, *span).is_some() {
                     return Err(format!("duplicate function `{name}`"));
                 }
             }
-            _ => return Err("C libraries currently accept one source with only safe top-level functions; imports and other items are not supported".into()),
+            _ => return Err(format!("{kind} libraries currently accept one source with only safe top-level functions; imports and other items are not supported")),
         }
     }
     let contracts_by_name: HashSet<_> = contracts
@@ -184,17 +197,17 @@ fn prepare<'a>(source: &str, names: &[&'a str]) -> Result<(String, Vec<Export<'a
         .iter()
         .map(|&name| {
             if !portable_name(name) || name == "main" {
-                return Err(format!("invalid C export name `{name}`"));
+                return Err(format!("invalid {kind} export name `{name}`"));
             }
             if !selected.insert(name) {
-                return Err(format!("duplicate C export `{name}`"));
+                return Err(format!("duplicate {kind} export `{name}`"));
             }
             let span = functions
                 .get(name)
-                .ok_or_else(|| format!("no top-level function `{name}` for C export"))?;
+                .ok_or_else(|| format!("no top-level function `{name}` for {kind} export"))?;
             if !contracts_by_name.contains(name) {
                 return Err(format!(
-                    "C export `{name}` requires an explicit #[needs(...)] contract"
+                    "{kind} export `{name}` requires an explicit #[needs(...)] contract"
                 ));
             }
             let start =
@@ -206,14 +219,14 @@ fn prepare<'a>(source: &str, names: &[&'a str]) -> Result<(String, Vec<Export<'a
                 })
                 .map(|(token, _)| token.value.as_str())
                 .collect();
-            signature(name, &header)
+            signature(name, &header, node)
         })
         .collect::<Result<Vec<_>, _>>()?;
     check_program(&program, &contracts).map_err(|e| e.to_string())?;
     let mut parser = Parser::new(tokens);
     let implementation = parser.parse_unformatted();
     if !parser.get_required_dependencies().is_empty() || !parser.std_lib_crates().is_empty() {
-        return Err("C libraries currently cannot depend on Cargo packages or separately compiled Mikasa modules".into());
+        return Err(format!("{kind} libraries currently cannot depend on Cargo packages or separately compiled Mikasa modules"));
     }
     Ok((implementation, exports))
 }
@@ -357,7 +370,7 @@ pub(crate) fn build(
     let source =
         fs::read_to_string(input).map_err(|e| format!("cannot read {}: {e}", input.display()))?;
     let (implementation, exports) =
-        prepare(&source, exports).map_err(|e| format!("{}: {e}", input.display()))?;
+        prepare(&source, exports, false).map_err(|e| format!("{}: {e}", input.display()))?;
     let (implementation, header) = generate(&name, &implementation, &exports);
     let fallback = default_output.join("c").join(&name);
     let output = output.unwrap_or(&fallback);

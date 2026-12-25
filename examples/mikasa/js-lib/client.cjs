@@ -1,0 +1,35 @@
+// Run in the directory containing math.node; same addon for each runtime.
+const assert = require('node:assert/strict');
+const addon = require('./math.node');
+assert.equal(addon.add(20,22), 42);
+assert.equal(addon.add(9007199254740991n, 1n), 9007199254740992n);
+assert.equal(addon.add(-9223372036854775808n, 0), -9223372036854775808n);
+assert.equal(addon.unsigned_identity(18446744073709551615n), 18446744073709551615n);
+assert.equal(addon.small(-2147483648), -2147483648);
+assert.equal(addon.small(42n), 42);
+assert.equal(addon.scale(21.0), 42.0);
+assert.equal(addon.single(0.5), 0.5);
+assert.equal(addon.invert(true), false);
+assert.equal(addon.echo('ação 🕊\0x'), 'ação 🕊\0x');
+assert.equal(addon.greet('Mikasa'), 'Hello Mikasa');
+assert.equal(addon.noop(), undefined);
+assert.throws(()=>addon.add(),TypeError);
+assert.throws(()=>addon.add(1,2,3),TypeError);
+assert.throws(()=>addon.add("1",2),TypeError);
+assert.throws(()=>addon.add(1.25,2),RangeError);
+assert.throws(()=>addon.add(9007199254740992,0),RangeError);
+assert.throws(()=>addon.add(9223372036854775808n,0),RangeError);
+assert.throws(()=>addon.unsigned_identity(-1n),RangeError);
+assert.throws(()=>addon.small(2147483648),RangeError);
+assert.throws(()=>addon.single(1e100),RangeError);
+assert.throws(()=>addon.scale(Infinity),RangeError);
+assert.throws(()=>addon.scale(Number.MAX_VALUE),RangeError);
+assert.throws(()=>addon.invert(1),TypeError);
+assert.throws(()=>addon.echo(123),TypeError);
+assert.throws(()=>addon.echo('\ud800'),TypeError);
+assert.throws(()=>addon.echo('x'.repeat((1<<20)+1)),RangeError);
+assert.throws(()=>addon.divide(1,0),/Mikasa function failed/);
+assert.throws(()=>addon.add(9223372036854775807n,1),/Mikasa function failed/);
+// Host survives the checked arithmetic exceptions and subsequent calls work.
+assert.equal(addon.add(40,2),42);
+console.log('Node-API addon: 30 checks passed');

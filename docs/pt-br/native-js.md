@@ -284,6 +284,97 @@ binária dentro do guest Astra. Os valores atravessam a fronteira IPC/JSON
 verificada. O addon é código de máquina confiável executado com os privilégios
 do subprocesso.
 
+## Exporte funções Mikasa para JavaScript (addon Node-API real)
+
+O caminho inverso é um addon nativo: escreva a função em Mikasa e carregue
+o mesmo módulo no JavaScript ou TypeScript, pelo Node, Bun ou um runtime Deno
+compatível. Salve como `math.mika`:
+
+```mikasa
+#[needs()]
+func int add(a: int, b: int) {
+    return a + b
+}
+
+#[needs()]
+func string greet(name: string) {
+    return "Hello ${name}"
+}
+```
+
+Gere uma biblioteca compartilhada `.node` real com a CLI:
+
+```sh
+mikasa js-lib math.mika --export add,greet
+```
+
+A saída contém `dist/js/math/math.node`, `math.mjs` (interface ES)
+e `math.d.mts` (tipos TypeScript). `--name` escolhe o nome do addon e
+`-o DIR` o diretório de saída. O comando não baixa SDK Node, pacotes npm,
+node-gyp ou runtime JavaScript: requer toolchain Rust e linker locais.
+
+CommonJS (salve `app.cjs` junto de math.mika):
+
+```javascript
+const { add, greet } = require("./dist/js/math/math.node");
+console.log(add(20, 22)); // 42
+console.log(greet("Mikasa")); // Hello Mikasa
+```
+
+ES modules e TypeScript (salve como `app.ts`):
+
+```typescript
+import { add, greet } from "./dist/js/math/math.mjs";
+
+const result: number | bigint = add(20, 22);
+console.log(result); // 42
+console.log(greet("Mikasa"));
+```
+
+```sh
+node app.cjs
+node app.ts
+bun app.ts
+deno run --allow-read --allow-ffi --no-prompt app.ts
+```
+
+Node 22.18+ executa diretamente o TypeScript com tipos apagáveis desse
+exemplo; versões anteriores podem usar CommonJS ou o ES module em JavaScript.
+O carregador nativo do Deno requer permissão explícita de FFI e leitura;
+use arquivos confiáveis e restrinja as permissões no aplicativo real.
+
+O arquivo gerado implementa **a ABI real de registro Node-API v6**. Os
+callbacks invocam o código de máquina compilado de Mikasa **no próprio
+processo do runtime JavaScript**, sem IPC, subprocesso JS, chamada à CLI,
+interpretador ou reimplementação da sua função em JavaScript. Para esta
+exportação, o Mikasa utiliza seu transpiler Rust verificado e o alvo
+nativo de biblioteca compartilhada do rustc, não o backend AOT direto
+Astra que produz executáveis PE/ELF independentes. O mesmo módulo é
+carregado pela implementação Node-API do runtime.
+
+| Parâmetro/resultado Mikasa | Representação JavaScript |
+| --- | --- |
+| Inteiros com sinal ou sem sinal de 8, 16, 32 e 64 bits, incluindo int/uint | Number inteiro exato e seguro ou BigInt sem perda, verificado conforme a largura declarada. Resultado de 64 bits fora da faixa segura de Number vira BigInt. |
+| f32 / f64 | Number finito; f32 arredonda para precisão simples. |
+| bool | Apenas Boolean. |
+| string / String | String UTF-8 própria, copiada de/para JS. |
+| void | Sem resultado, undefined no JS. |
+
+As funções exigem contratos explícitos `#[needs(...)]`, arquivo único com
+funções seguras no nível superior e nomes de exportação explícitos. Imports,
+interfaces genéricas, referências, ponteiros
+arbitrários, callbacks assíncronos e coleções não são aceitos nesta ABI inicial.
+Cada chamada valida quantidade e tipo dos argumentos; números fora de intervalo
+lançam RangeError e tipos incorretos lançam TypeError. Overflow inteiro e
+outros panics Rust verificados são capturados e lançados como Error de
+JavaScript, sem atravessar a ABI C e sem abortar por esse panic. O hook Rust
+ainda pode registrar um diagnóstico em stderr. Uma biblioteca pode exportar
+até 128 funções com no máximo 32 argumentos cada. Falhas
+fatais de recursos ou código nativo arbitrário ainda podem terminar o processo:
+não é uma sandbox. Entradas string precisam ser UTF-16 bem formado e possuem
+limite de 1 Mi de unidades UTF-16; saídas até 4 MiB UTF-8. Não há ponteiros
+nativos ou handles JS compartilhados com as funções do usuário.
+
 ## Programas avulsos e I/O binário
 
 | Método do runtime | Comportamento |

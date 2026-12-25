@@ -21,6 +21,7 @@ Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]
 - [`mikasa fix`](#mikasa-fix)
 - [`mikasa inspect`](#mikasa-inspect)
 - [`mikasa doctor`](#mikasa-doctor)
+- [`mikasa js-lib`](#mikasa-js-lib)
 - [`mikasa c-lib`](#mikasa-c-lib)
 - [`mikasa init`](#mikasa-init)
 - [`mikasa install`](#mikasa-install)
@@ -86,6 +87,7 @@ Commands:
   fix               Explain a checked Astra borrow conflict without editing source
   inspect           Summarize one Mikasa source file without executing or resolving imports
   doctor            Check the project, Cargo and rustc without changing files
+  js-lib            Build a real native Node-API addon from Mikasa functions [aliases: napi]
   c-lib             Build a host C static library and header from Mikasa functions
   init              Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
   install           Install dependencies into properties.kson / properties.lock (crates.io over HTTPS). No cargo required; optional cargo fetch when available.
@@ -338,6 +340,25 @@ Usage: mikasa doctor
 
 Options:
   -h, --help  Print help
+```
+
+## mikasa js-lib
+
+Build a real native Node-API addon from Mikasa functions
+
+```text
+Build a real native Node-API addon from Mikasa functions
+
+Usage: mikasa js-lib [OPTIONS] --export <NAME[,NAME...]> [FILE]
+
+Arguments:
+  [FILE]
+
+Options:
+      --export <NAME[,NAME...]>  Export top-level functions with explicit #[needs(...)] contracts
+      --name <ADDON>             Addon name (default: file stem)
+  -o, --output <DIR>             Output directory (default: dist/js/<addon>)
+  -h, --help                     Print help
 ```
 
 ## mikasa c-lib

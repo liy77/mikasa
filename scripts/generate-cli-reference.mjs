@@ -41,6 +41,7 @@ const ptDescriptions = {
 'fix':'Explica um conflito de empréstimo sem editar o arquivo.',
 'inspect':'Resume um arquivo local sem executá-lo nem resolver imports.',
 'doctor':'Verifica o projeto, Cargo e rustc sem alterar arquivos.',
+'js-lib':'Gera addon nativo Node-API (.node), módulo ES e declarações TypeScript a partir de funções Mikasa.',
 'c-lib':'Gera biblioteca estática e cabeçalho para uso por C no sistema anfitrião.',
 'init':'Cria um projeto Mikasa sem depender de Cargo.',
 'install':'Instala dependências e registra suas versões no projeto.',

@@ -227,6 +227,17 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .default_value("text").help("Output format")))
         .subcommand(ClapCommand::new("doctor")
             .about("Check the project, Cargo and rustc without changing files"))
+        .subcommand(ClapCommand::new("js-lib").visible_alias("napi")
+            .about("Build a real native Node-API addon from Mikasa functions")
+            .arg(Arg::new("input").value_name("FILE").index(1))
+            .arg(Arg::new("exports").long("export").required(true)
+                .value_name("NAME[,NAME...]").value_delimiter(',')
+                .action(clap::ArgAction::Append)
+                .help("Export top-level functions with explicit #[needs(...)] contracts"))
+            .arg(Arg::new("name").long("name").value_name("ADDON")
+                .help("Addon name (default: file stem)"))
+            .arg(Arg::new("output").short('o').long("output").value_name("DIR")
+                .help("Output directory (default: dist/js/<addon>)")))
         .subcommand(ClapCommand::new("c-lib")
             .about("Build a host C static library and header from Mikasa functions")
             .arg(Arg::new("input").value_name("FILE").index(1))
@@ -1212,6 +1223,22 @@ async fn compiler_main(matches: clap::ArgMatches) {
             let selected = args.get_one::<String>("function").map(String::as_str);
             let format = ReportFormat::selected(args);
             std::process::exit(mikasa_inspect::run(input, selected, format));
+        }
+        Some(("js-lib", args)) => {
+            let explicit = args.get_one::<String>("input").map(path::Path::new);
+            let project = project(explicit);
+            let input = project.input(explicit, "main.mika");
+            let output = args.get_one::<String>("output").map(path::Path::new);
+            let explicit_output = output.map(|path| project.invocation_path(path));
+            let exports: Vec<_> = args.get_many::<String>("exports").unwrap().map(String::as_str).collect();
+            let artifacts = transpiler::node_library::build(
+                &input, args.get_one::<String>("name").map(String::as_str), &exports,
+                explicit_output.as_deref(), &project.output(None),
+            ).unwrap_or_else(|error| fail(error));
+            println!("Node-API addon: {}", artifacts.addon.display());
+            println!("ES module: {}", artifacts.module.display());
+            println!("TypeScript declarations: {}", artifacts.types.display());
+            return;
         }
         Some(("c-lib", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
