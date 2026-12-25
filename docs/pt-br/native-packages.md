@@ -67,7 +67,7 @@ depende da operação.
 
 ## Baixar bibliotecas Cargo
 
-`@cargo/` é o seletor do instalador, não uma exigência para os imports de arquivos Rust locais. A sintaxe de importação por caminho é descrita na [ponte Cargo](astra-cargo-bridge.md). A ligação nomeada abaixo é um perfil de adaptador nativo explícito.
+`@cargo/` é o seletor do instalador. No código do aplicativo, importe o arquivo Rust ou a crate local pelo caminho original, sem `@cargo/`.
 
 O instalador `@cargo/` baixa a crate e a árvore de dependências verificadas para o cache global do Cargo. Não compila nem copia o código-fonte para o projeto.
 
@@ -85,32 +85,35 @@ Em Linux x86-64, uma instalação real da crate `itoa@1.0.17` pelo registro crat
 
 Use `mikasa cargo remove @cargo/libm` (ou `mikasa remove @cargo/libm`) para tirar a dependência do projeto sem limpar o cache compartilhado. Isso não desinstala um adaptador nativo registrado separadamente.
 
-## Chamar uma biblioteca Rust pelo AOT
+## Imports naturais de Rust no AOT
 
-O download **não** muda a ABI Rust, e não inventa funções exportadas. Para usar uma crate no AOT de serviços, compile uma pequena biblioteca `cdylib` Rust confiável que declare suas funções `extern "C"` e descreva a ABI em `exports.json`. O Astra compila o aplicativo em Mikasa diretamente para PE ou ELF; apenas o adaptador depende de Cargo. Interfaces com escalares homogêneos i32, i64, f32 e f64, de 0 a 3 argumentos, são suportadas. Tipos Rust arbitrários, referências, structs e generics precisam de um adaptador explícito; AOT independente não carrega essas bibliotecas.
-
-O [exemplo completo com libm 0.2.16](../../examples/native/cargo-libm/) já inclui o adaptador, contrato JSON e `Cargo.lock`. Na pasta do exemplo, depois de revisar os arquivos e baixar a dependência, use:
-
-```sh
-mikasa init
-mikasa install @cargo/libm@0.2.16
-mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust
-mikasa run --backend native --services main.mika
-```
+Um arquivo `.rs` avulso ou uma crate local não precisa de um prefixo especial no código Mikasa. Escreva funções Rust públicas normais, por exemplo `pub fn twice(value: i64) -> i64 { value * 2 }`. O Mikasa gera o adaptador ABI necessário automaticamente a partir das assinaturas suportadas; o programa `.mika` não é transpilado para Rust.
 
 ```mikasa
-import { sqrt_libm, pow_libm } from @cargo/libm
+import { twice } from "./helper.rs"
+import { square_root } from "./math-crate"
 func main() {
-    println(sqrt_libm(1764.0)==42.0)
-    println(pow_libm(2.0,6.0)==64.0)
+    println(twice(21))
+    println(square_root(1764.0)==42.0)
 }
 ```
 
-`--trust` autoriza a compilação do adaptador e de suas dependências, não é um mecanismo de sandbox. A importação apenas resolve o módulo instalado para o SO e arquitetura correspondentes; não executa Cargo. O cache de build e as bibliotecas compiladas ficam compartilhados em `CARGO_HOME/mikasa-native-adapters`; o projeto conserva um pequeno módulo de importação. A biblioteca escolhida pelo adaptador tem nome baseado em SHA-256, conferido antes da primeira carga. Código nativo continua tão privilegiado quanto o processo anfitrião.
+O [exemplo completo](../../examples/native/rust-imports/) contém o arquivo `helper.rs` e a crate interna `math-crate`, que usa `libm` de verdade. Após revisar o código, prepare os adaptadores uma vez:
 
-No exemplo real de `libm`, o executável AOT ELF x86-64 gerado tinha **7,25 KiB** (7.422 bytes) e o adaptador Rust compartilhado **407,10 KiB** (416.872 bytes). O broker Astra também é necessário; esses tamanhos não representam o SDK inteiro. O caminho Windows precisa de um adaptador compilado para Windows e ainda não foi executado neste teste.
+```sh
+mikasa install @cargo/libm@0.2.16
+mikasa rust bind ./helper.rs --trust
+mikasa rust bind ./math-crate --trust
+mikasa run --backend native --services main.mika
+```
 
-Para atualizar ou remover o vínculo, use `mikasa cargo unbind @cargo/libm`; o comando apaga somente o wrapper gerado do alvo atual, sem apagar a biblioteca compartilhada nem o cache. Depois, `bind` pode ser executado novamente com o novo adaptador revisado.
+O resultado esperado é `42` e `true`. Em Linux x86-64, o exemplo foi executado exatamente assim: o ELF do aplicativo tem **7,31 KiB** (7.485 bytes); cada adaptador tem aproximadamente **403,7 KiB** (413.360 e 413.352 bytes). O broker Astra também é necessário. A instalação usa `@cargo/` somente para downloads. O `rust bind` prepara o adaptador nativo verificado, sem exigir JSON de ABI ou wrapper manual. O aplicativo permanece código de máquina Mikasa no AOT hospedado; o compilador não executa Cargo ao encontrar o import. Alterou o Rust ou Cargo.lock? Prepare novamente com `rust bind`.
+
+A API automática cobre funções públicas seguras com 0 a 3 argumentos homogêneos e retorno `i32`, `i64`, `f32` ou `f64`. Crates locais e dependências de caminho devem ficar em subdiretórios dedicados do projeto, com lock Cargo existente. Um `.rs` independente deve ser autocontido. Tipos complexos Rust, genéricos, referências e métodos não são convertidos automaticamente. O AOT independente não carrega bibliotecas dinâmicas; essa integração exige os serviços Astra. O código nativo e os scripts de build são confiáveis, não isolados por sandbox; `--trust` é uma autorização explícita.
+
+### Adaptadores personalizados
+
+Para interfaces C-ABI declaradas manualmente, a rota opcional `mikasa cargo bind @cargo/NOME --manifest adapter/Cargo.toml --exports exports.json --trust` continua disponível. Veja o [exemplo avançado com libm](../../examples/native/cargo-libm/), com ELF de 7,25 KiB (7.422 bytes) e adaptador de 407,10 KiB (416.872 bytes), além do broker Astra. Essa rota não é necessária para os imports naturais suportados acima. `mikasa cargo unbind @cargo/NOME` remove apenas o wrapper do alvo, sem limpar cache. Os adaptadores são reutilizados no cache global e verificados por SHA-256 antes de carregar.
 
 ## Espaço em disco e reprodução
 

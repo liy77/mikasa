@@ -66,7 +66,7 @@ this source package profile yet. Native coverage remains operation-specific.
 
 ## Fetch Cargo libraries
 
-`@cargo/` selects the installer; it is not required for ordinary Rust file imports. Path-based imports are described in the [Cargo bridge guide](astra-cargo-bridge.md). The named binding below is an explicit native adapter profile.
+`@cargo/` selects the installer. The application imports its Rust file or local crate by the original path, without any `@cargo/` prefix in source.
 
 The `@cargo/` installer fetches a crate and its verified dependency graph into Cargo's global cache. It neither compiles the crate nor duplicates its source in the project.
 
@@ -84,32 +84,35 @@ On Linux x86-64, a real crates.io fetch of `itoa@1.0.17` took 8.34 s cold (inclu
 
 Use `mikasa cargo remove @cargo/libm` (or `mikasa remove @cargo/libm`) to remove the project's dependency without clearing the global cache. This does not uninstall a separately registered native adapter.
 
-## Call a Rust library from native AOT
+## Natural Rust imports in AOT
 
-Fetching **does not** change the Rust ABI or invent exported functions. For service-backed native AOT, compile a small trusted Rust `cdylib` declaring `extern "C"` functions and describe their ABI in `exports.json`. Astra emits direct PE or ELF machine code for your Mikasa application; only the adapter needs Cargo. Homogeneous scalar i32, i64, f32 and f64 signatures with 0–3 arguments are supported. Arbitrary Rust types, references, structs and generics require an explicit adapter; freestanding AOT cannot load these libraries.
-
-The [complete libm 0.2.16 example](../../examples/native/cargo-libm/) includes the adapter, JSON contract and `Cargo.lock`. In the example directory, after reviewing the files and fetching the dependency, use:
-
-```sh
-mikasa init
-mikasa install @cargo/libm@0.2.16
-mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust
-mikasa run --backend native --services main.mika
-```
+A standalone `.rs` file or a local crate needs no special prefix in Mikasa source. Write normal public Rust functions, such as `pub fn twice(value: i64) -> i64 { value * 2 }`. Mikasa automatically generates the necessary ABI adapter for supported signatures; it does not transpile the `.mika` application into Rust.
 
 ```mikasa
-import { sqrt_libm, pow_libm } from @cargo/libm
+import { twice } from "./helper.rs"
+import { square_root } from "./math-crate"
 func main() {
-    println(sqrt_libm(1764.0)==42.0)
-    println(pow_libm(2.0,6.0)==64.0)
+    println(twice(21))
+    println(square_root(1764.0)==42.0)
 }
 ```
 
-`--trust` authorizes compilation of the adapter and its dependencies; it is not a sandbox. Import only resolves the module installed for the matching OS and architecture; it does not invoke Cargo. The build cache and compiled libraries are shared in `CARGO_HOME/mikasa-native-adapters`; the project keeps a tiny import module. The adapter library's filename contains its SHA-256 digest, checked before first load. Native code still has the host process's privileges.
+The [complete example](../../examples/native/rust-imports/) includes `helper.rs` and the internal `math-crate`, using real `libm`. After reviewing the code, prepare the adapters once:
 
-The real `libm` example emitted an x86-64 ELF guest of **7.25 KiB** (7,422 bytes) and a shared Rust adapter of **407.10 KiB** (416,872 bytes). The Astra broker is also required; these are not total SDK sizes. Windows needs its own native adapter and was not executed in this test.
+```sh
+mikasa install @cargo/libm@0.2.16
+mikasa rust bind ./helper.rs --trust
+mikasa rust bind ./math-crate --trust
+mikasa run --backend native --services main.mika
+```
 
-Use `mikasa cargo unbind @cargo/libm` to remove or update the binding: it removes only the generated wrapper for the current target, never the shared library or cache. Then run `bind` again for a reviewed replacement.
+Expected output is `42` and `true`. On Linux x86-64 the example passed exactly this workflow: the app ELF is **7.31 KiB** (7,485 bytes); the two adapters are approximately **403.7 KiB** each (413,360 and 413,352 bytes). The Astra broker is also required. The installer uses `@cargo/` for downloads only. `rust bind` prepares the verified native adapter, without ABI JSON or a handwritten wrapper. The application remains Mikasa machine code on hosted AOT; imports do not invoke Cargo. When Rust source or Cargo.lock changes, run `rust bind` again.
+
+Automatic adaptation covers safe public functions with 0–3 homogeneous arguments and return values of `i32`, `i64`, `f32` or `f64`. Local crates and path dependencies must reside in dedicated project subdirectories with an existing Cargo lock. A standalone `.rs` file must be self-contained. Complex Rust types, generics, references and methods are not automatically adapted. Freestanding AOT cannot load dynamic libraries; this integration requires Astra services. Native code and build scripts are trusted, not sandboxed; `--trust` is explicit authorization.
+
+### Custom adapters
+
+For manually declared C-ABI interfaces, the optional `mikasa cargo bind @cargo/NAME --manifest adapter/Cargo.toml --exports exports.json --trust` route remains available. See the [advanced libm example](../../examples/native/cargo-libm/), with a 7.25 KiB ELF (7,422 bytes) and 407.10 KiB adapter (416,872 bytes), plus the Astra broker. This route is not required for the supported natural imports above. `mikasa cargo unbind @cargo/NAME` removes only the target wrapper without clearing the cache. Adapters are reused in the global cache and verified by SHA-256 before loading.
 
 ## Storage and reproducibility
 

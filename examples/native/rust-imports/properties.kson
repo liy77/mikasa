@@ -1,0 +1,4 @@
+name = "native_rust_imports"
+version = "0.1.0"
+edition = 2021
+$dependencies

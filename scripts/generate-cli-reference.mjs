@@ -50,6 +50,8 @@ const ptDescriptions = {
 'package install':'Restaura as revisões registradas em mikasa-packages.lock.',
 'package list':'Lista os pacotes-fonte e suas revisões travadas.',
 'package remove':'Remove um pacote do projeto sem apagar o cache compartilhado.',
+'rust':'Prepara fontes Rust locais para imports naturais no Native AOT.',
+'rust bind':'Compila um arquivo Rust ou crate local confiável em um adaptador nativo com cache.',
 'cargo':'Baixa crates Cargo e prepara adaptadores nativos explícitos.',
 'cargo fetch':'Baixa ou restaura crates travadas sem compilar nem executar scripts de build.',
 'cargo bind':'Compila um adaptador Rust confiável e travado para ABI C, sem transpilação do aplicativo.',

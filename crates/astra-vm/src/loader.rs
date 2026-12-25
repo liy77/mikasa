@@ -2446,6 +2446,53 @@ pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
 
 /// Appends `items` to `out`, resolving local imports. Returns
 /// `Some(NeedsCforge)` if it encounters a `.rs`.
+// Checked native Rust imports resolve an already prepared ordinary Mikasa
+// wrapper. No automatic Rust compilation, Wasm bridge or backend fallback.
+fn merge_prepared_rust(
+    input: &Path,
+    kind: &ImportKind,
+    out: &mut Vec<Item>,
+    visited: &mut Visited<'_>,
+    rs_imports: &mut Option<&mut Vec<RsImport>>,
+) -> Result<(), String> {
+    if visited.source_trace.is_some() || visited.owned_files.is_some() {
+        return Err("native Rust adapters cannot be captured by frozen source artifacts".into());
+    }
+    let ImportKind::Items(names) = kind else {
+        return Err("native Rust imports require explicit named scalar functions".into());
+    };
+    if names.is_empty() {
+        return Err("native Rust imports require named functions".into());
+    }
+    let entry = visited
+        .entry_path
+        .canonicalize()
+        .map_err(|e| format!("Rust import entry: {e}"))?;
+    let parent = entry.parent().ok_or("Rust import entry has no parent")?;
+    let project = parent
+        .ancestors()
+        .find(|p| p.join("properties.kson").is_file())
+        .unwrap_or(parent);
+    let wrapper = crate::native_rust_import::lookup(project, input, visited.target)?;
+    let canonical = visited
+        .canonical(&wrapper)
+        .ok_or("Rust adapter wrapper unavailable")?;
+    let (outcome, _) = collect_file(&wrapper, out, visited, rs_imports.as_deref_mut(), true)?;
+    if outcome.is_some() {
+        return Err("native Rust adapter must contain Mikasa wrappers".into());
+    }
+    let exports = visited
+        .local_exports
+        .get(&canonical)
+        .ok_or("native Rust adapter has no verified exports")?;
+    for name in names {
+        if !exports.is_exported(name, false) {
+            return Err(format!("native Rust adapter does not export {name:?}; only supported safe public scalar Rust functions are prepared"));
+        }
+    }
+    Ok(())
+}
+
 fn collect(
     items: Vec<Item>,
     base: &Path,
@@ -2923,6 +2970,10 @@ fn collect(
             } else {
                 None
             } {
+                if visited.target.backend == "native" {
+                    merge_prepared_rust(&manifest, kind, out, visited, &mut rs_imports)?;
+                    continue;
+                }
                 if visited.source_trace.is_some() {
                     return Err(
                         "Rust and WebAssembly imports are not supported by the native backend"
@@ -2978,6 +3029,10 @@ fn collect(
             };
             if let Some(rs) = &rs_candidate {
                 if visited.is_file(rs) {
+                    if visited.target.backend == "native" {
+                        merge_prepared_rust(rs, kind, out, visited, &mut rs_imports)?;
+                        continue;
+                    }
                     if visited.source_trace.is_some() {
                         return Err(
                             "Rust and WebAssembly imports are not supported by the native backend"

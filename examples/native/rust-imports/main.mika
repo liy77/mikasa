@@ -1,0 +1,7 @@
+import { twice } from "./helper.rs"
+import { square_root } from "./math-crate"
+
+func main() {
+    println(twice(21))
+    println(square_root(1764.0)==42.0)
+}

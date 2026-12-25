@@ -282,6 +282,14 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("offline").long("offline").action(clap::ArgAction::SetTrue)
                 .help("For @cargo packages, use only the existing global Cargo cache"))
         )
+        .subcommand(ClapCommand::new("rust")
+            .about("Prepare local Rust sources for ordinary imports in Native AOT")
+            .subcommand_required(true)
+            .subcommand(ClapCommand::new("bind")
+                .about("Compile a trusted .rs file or local Cargo library into a cached native scalar adapter")
+                .arg(Arg::new("path").value_name("RS_FILE|CRATE_DIR|CARGO_TOML").required(true).index(1))
+                .arg(Arg::new("trust").long("trust").action(clap::ArgAction::SetTrue)
+                    .help("Authorize compilation and any build scripts for the reviewed local Rust source"))))
         .subcommand(ClapCommand::new("cargo")
             .about("Fetch Rust registry crates and manage explicit native adapters")
             .subcommand_required(true)
@@ -1436,6 +1444,21 @@ async fn compiler_main(matches: clap::ArgMatches) {
                 _ if offline => fail("--offline requires an explicit @cargo/NAME package; use mikasa cargo fetch --offline to restore the Cargo lock"),
                 Some(package) => transpiler::packages::install(package).await,
                 None => transpiler::packages::install_all().await,
+            }
+            return;
+        }
+        Some(("rust", args)) => {
+            if let Some(("bind", bind)) = args.subcommand() {
+                let cwd = std::env::current_dir().unwrap_or_else(|error| fail(error));
+                let project = cwd
+                    .ancestors()
+                    .find(|p| p.join("properties.kson").is_file())
+                    .unwrap_or(&cwd);
+                let input = std::path::Path::new(bind.get_one::<String>("path").unwrap());
+                let wrapper =
+                    cargo_native_adapter::bind_rust(project, input, bind.get_flag("trust"))
+                        .unwrap_or_else(|error| fail(error));
+                println!("Prepared native Rust import: {}", wrapper.display());
             }
             return;
         }

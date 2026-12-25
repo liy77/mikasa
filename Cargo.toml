@@ -39,6 +39,7 @@ toml = "1.1.2"
 quick-xml = "0.40.1"
 walkdir = "2.5.0"
 sha2 = "0.10"
+syn = { version = "2", features = ["full", "visit"] }
 lson = { path = "lson-src" }
 
 # Opt-in distribution build for the host tools, not the programs Astra emits.

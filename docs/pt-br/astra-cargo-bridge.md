@@ -2,7 +2,7 @@
 
 [English](../en/astra-cargo-bridge.md)
 
-**Native AOT:** para baixar crates e conectar adaptadores ABI nativos sem o backend Rust de aplicativos, veja [Pacotes para AOT nativo](native-packages.md). Este guia descreve a ponte Wasm separada.
+**Native AOT:** para baixar crates e importar arquivos `.rs` e crates locais naturalmente sem o backend Rust de aplicativos, veja [Pacotes para AOT nativo](native-packages.md). Este guia descreve a ponte Wasm separada.
 
 Use um caminho de diretório explícito, relativo ao arquivo Mikasa em que o
 import aparece. Um módulo simples, `from helper`, e um arquivo Rust explícito,

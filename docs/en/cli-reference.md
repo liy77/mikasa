@@ -31,6 +31,8 @@ Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]
 - [`mikasa package remove`](#mikasa-package-remove)
 - [`mikasa init`](#mikasa-init)
 - [`mikasa install`](#mikasa-install)
+- [`mikasa rust`](#mikasa-rust)
+- [`mikasa rust bind`](#mikasa-rust-bind)
 - [`mikasa cargo`](#mikasa-cargo)
 - [`mikasa cargo fetch`](#mikasa-cargo-fetch)
 - [`mikasa cargo remove`](#mikasa-cargo-remove)
@@ -104,6 +106,7 @@ Commands:
   package           Manage pinned Mikasa source packages (shared cache)
   init              Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
   install           Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
+  rust              Prepare local Rust sources for ordinary imports in Native AOT
   cargo             Fetch Rust registry crates and manage explicit native adapters
   remove            Remove a dependency from properties.kson and properties.lock [aliases: uninstall]
   list              List dependencies declared in properties.kson [aliases: ls]
@@ -521,6 +524,40 @@ Arguments:
 Options:
       --offline  For @cargo packages, use only the existing global Cargo cache
   -h, --help     Print help
+```
+
+## mikasa rust
+
+Prepare local Rust sources for ordinary imports in Native AOT
+
+```text
+Prepare local Rust sources for ordinary imports in Native AOT
+
+Usage: mikasa rust <COMMAND>
+
+Commands:
+  bind  Compile a trusted .rs file or local Cargo library into a cached native scalar adapter
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+## mikasa rust bind
+
+Compile a trusted .rs file or local Cargo library into a cached native scalar adapter
+
+```text
+Compile a trusted .rs file or local Cargo library into a cached native scalar adapter
+
+Usage: mikasa rust bind [OPTIONS] <RS_FILE|CRATE_DIR|CARGO_TOML>
+
+Arguments:
+  <RS_FILE|CRATE_DIR|CARGO_TOML>
+
+Options:
+      --trust  Authorize compilation and any build scripts for the reviewed local Rust source
+  -h, --help   Print help
 ```
 
 ## mikasa cargo
