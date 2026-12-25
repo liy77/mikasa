@@ -43,3 +43,27 @@ License: Creative Commons Attribution-ShareAlike 2.0 https://creativecommons.org
 Adaptation: keep the original black vector path, omit white background, add viewBox, render as a monochrome mask. This adaptation is also CC BY-SA 2.0. No endorsement implied.
 
 Ripgrep: no dedicated logo is published in the upstream repository. The monochrome rg wordmark represents its documented executable name, not an official artwork. https://github.com/BurntSushi/ripgrep
+
+Node.js JS hexagonal icon (official white version, rendered as a monochrome CSS mask).
+Copyright Node.js Website WG contributors. All rights reserved.
+Source: https://github.com/nodejs/nodejs.org/blob/635b9ca16bd8664323e41dfff8388e55aacf8596/apps/site/public/static/logos/jsIconWhite.svg
+Brand guidance: https://nodejs.org/en/about/branding
+Trademark policy: https://trademark-policy.openjsf.org/
+Site repository license: MIT. The icon geometry is unmodified.
+
+Bun official steamed-bun mascot (monochrome adaptation).
+Copyright Bun / Oven contributors.
+Source: https://github.com/oven-sh/bun/blob/f4d77acea0cafb126149762d7b155707ac7d99ec/docs/logo/logo.svg
+Repository license: MIT (https://github.com/oven-sh/bun/blob/f4d77acea0cafb126149762d7b155707ac7d99ec/LICENSE.md).
+Original outline, folds, facial features and mouth vector paths are retained;
+the colored body, blush and shading are omitted and iris highlights are cutouts.
+
+Deno official documentation dinosaur mark (monochrome adaptation).
+Copyright (c) 2018-2024 the Deno authors.
+Source: https://github.com/denoland/docs/blob/d80c71ec75a60ca180fc68c06b266274c4680d08/static/img/logo.svg
+Repository license: MIT. The dinosaur path is unchanged; the white background
+circle is omitted so the mark follows the site's foreground color.
+
+The MIT permission notice above also applies to Node.js, Bun and Deno
+repository artwork. The marks identify their respective runtimes only and
+do not imply endorsement, sponsorship or affiliation.

@@ -76,15 +76,45 @@ function inline(s,locale){
   return out+esc(s.slice(idx));
 }
 
+// The canonical Markdown remains readable on GitHub: the HTML comments
+// delimit three ordinary headings and fenced examples. Only this fixed
+// directive is accepted; arbitrary author HTML is still escaped.
+const jsRuntimes = [{id:'node',label:'Node.js'},{id:'bun',label:'Bun'},{id:'deno',label:'Deno'}];
+function renderJsRuntimeTabs(lines,locale) {
+  const bodies=new Map();
+  let active=null,fenced=false;
+  for(const line of lines){
+    if(!fenced && line.startsWith('### ')){
+      const runtime=jsRuntimes.find(item=>item.label===line.slice(4));
+      if(!runtime||bodies.has(runtime.id))throw Error('Invalid or repeated @js runtime heading: '+line);
+      active=runtime.id;bodies.set(active,[]);continue;
+    }
+    if(!active){if(line.trim())throw Error('Content before @js runtime heading');continue;}
+    if(line.startsWith('```'))fenced=!fenced;
+    bodies.get(active).push(line);
+  }
+  if(fenced||[...bodies.keys()].join(',')!=='node,bun,deno')throw Error('Expected complete Node.js, Bun and Deno runtime examples');
+  const label=locale==='pt-br'?'Escolha o runtime JavaScript':'Choose a JavaScript runtime';
+  const tabs=jsRuntimes.map(({id,label},i)=>'<button type="button" role="tab" id="js-runtime-tab-'+id+'" aria-controls="js-runtime-panel-'+id+'" aria-selected="'+(i===0)+'" tabindex="'+(i===0?'0':'-1')+'" data-runtime-tab="'+id+'"><span class="runtime-mark runtime-'+id+'" aria-hidden="true"></span>'+esc(label)+'</button>').join('');
+  const panels=jsRuntimes.map(({id,label})=>'<section class="runtime-panel" id="js-runtime-panel-'+id+'" data-runtime-panel="'+id+'"><h3 class="runtime-heading">'+esc(label)+'</h3>'+markdown(bodies.get(id).join('\n'),locale)+'</section>').join('');
+  return '<div class="runtime-examples" data-js-runtime-tabs><div class="runtime-tablist" role="tablist" aria-label="'+esc(label)+'" hidden>'+tabs+'</div>'+panels+'</div>';
+}
+
 export function markdown(text,locale){
   const lines=text.replaceAll('\r','').split('\n'), out=[],ids=new Set();
   const fmt=s=>inline(s,locale);
   for(let i=0;i<lines.length;){
     let l=lines[i++]; if(!l.trim())continue;
+    if(l==='<!-- js-runtime-tabs:start -->'){
+      const block=[];
+      while(i<lines.length && lines[i]!=='<!-- js-runtime-tabs:end -->')block.push(lines[i++]);
+      if(i===lines.length)throw Error('Unclosed @js runtime tabs');
+      i++;out.push(renderJsRuntimeTabs(block,locale));continue;
+    }
     const fence=/^```([\w-]*)\s*$/.exec(l);
     if(fence){const code=[];while(i<lines.length&&lines[i]!=='```')code.push(lines[i++]);
       if(i===lines.length)throw Error('Unclosed reference code fence');i++;
-      const lang=({mika:'mikasa',mikasa:'mikasa',bash:'shell',sh:'shell',shell:'shell',rust:'rust',toml:'toml',json:'json'})[fence[1]]||'text';
+      const lang=({mika:'mikasa',mikasa:'mikasa',bash:'shell',sh:'shell',shell:'shell',rust:'rust',toml:'toml',json:'json',js:'javascript',javascript:'javascript',ts:'typescript',typescript:'typescript'})[fence[1]]||'text';
       out.push('<pre><code data-lang="'+lang+'">'+esc(code.join('\n'))+'</code></pre>');continue;}
     const h=/^(#{1,6}) (.+)$/.exec(l); if(h){
       const stem=h[2].toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/\s+/g,'-') || 'section';

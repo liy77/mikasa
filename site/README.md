@@ -47,7 +47,7 @@ Run `node site/preview.mjs site/dist` to serve the output behind the
 The build checks internal assets, links, and anchors and adds the sitemap
 and `.nojekyll` file.
 Documentation snippets use `<pre><code data-lang="…">`; choose `mikasa`,
-`rust`, `shell`, `toml`, `json`, or `text`. The build adds syntax color
+`rust`, `javascript`, `typescript`, `shell`, `toml`, `json`, or `text`. The build adds syntax color
 without changing the source copied from each example. Without JavaScript,
 the site still follows the system theme.
 

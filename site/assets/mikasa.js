@@ -361,3 +361,41 @@ function setupGuideSearch() {
   scroll.restore();
 }
 setupGuideSearch();
+
+// Runtime examples: show every example if scripts are unavailable, otherwise
+// provide a single keyboard-navigable, automatically activated ARIA tablist.
+for (const container of document.querySelectorAll("[data-js-runtime-tabs]")) {
+  const list = container.querySelector(".runtime-tablist");
+  const tabs = [...container.querySelectorAll("[data-runtime-tab]")];
+  const panels = tabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
+  if (tabs.length !== 3 || !list || panels.some(panel => !panel)) continue;
+  const activate = (index, focus = false) => {
+    tabs.forEach((tab, i) => {
+      const selected = index === i;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      panels[i].hidden = !selected;
+      panels[i].setAttribute("role", "tabpanel");
+      panels[i].setAttribute("aria-labelledby", tab.id);
+      panels[i].tabIndex = selected ? 0 : -1;
+    });
+    if (focus) tabs[index].focus();
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activate(index));
+    tab.addEventListener("keydown", event => {
+      const next = ({
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        ArrowRight: (index + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      })[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      activate(next, true);
+    });
+  });
+  activate(0);
+  container.dataset.enhanced = "";
+  list.hidden = false;
+}

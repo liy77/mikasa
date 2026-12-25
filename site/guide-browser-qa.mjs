@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
+import {verifyJsRuntimeTabs} from './js-runtime-tabs-browser-check.mjs';
 
 if (!process.argv[2]) throw Error('Usage: node site/guide-browser-qa.mjs BUILT_SITE');
 const root=path.resolve(process.argv[2]);
@@ -249,6 +250,7 @@ try {
  await js('document.querySelector("[data-image-picker-button]").click()');assert.ok(await js('(()=>{const r=document.querySelector("[data-image-picker-list]").getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth+1})()'),'mobile illustrated menu fits viewport');
  await js('document.querySelector("[data-method=blur]").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');assert.ok(await js('document.querySelector("[data-image-picker-list]").hidden'),'Escape closes illustrated combobox');
  await metrics(320,700,true);await visible('image playground narrow mobile');
+ await verifyJsRuntimeTabs({base,metrics,navigate,key,js,call,eventually,sleep});
  console.log('Guide, compiler benchmarks and native image playground passed: desktop 1440, mobile 390/320, themes, scrolling, motion, real pixel transforms.');
 } finally {
  socket?.close();server.close();browser.kill();

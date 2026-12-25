@@ -279,3 +279,20 @@ test('Mikasa named lifetimes are not unterminated character literals', () => {
   assert.ok(tokens.some(([kind,value]) => kind === 'keyword' && value === 'return'));
   assert.ok(tokens.some(([kind,value]) => kind === 'string' && value === "'x'"));
 });
+
+test('JavaScript and TypeScript snippets preserve source and color runtime syntax and templates', () => {
+  const js = 'const $total = 20 + 22; // example\nconsole.log(`Node.js ${process.versions.node} ${$total}`);';
+  const tokens = tokensOf(js, 'javascript');
+  for (const expected of [
+    ['keyword','const'], ['variable','$total'], ['number','20'], ['comment','// example'],
+    ['function','log'], ['string','`Node.js '], ['operator','${'], ['variable','process'],
+    ['property','versions'], ['property','node'], ['operator','}'],
+  ]) assert.ok(tokens.some(x => x[0]===expected[0]&&x[1]===expected[1]), JSON.stringify(expected));
+  const ts = 'export function add(a: number, b: number): number { return a + b; }\nconst version: string = `Bun ${Bun.version}`;';
+  const typed = tokensOf(ts,'typescript');
+  for(const expected of [['keyword','export'],['keyword','function'],['function','add'],['type','number'],['type','string'],['type','Bun'],['property','version']])
+    assert.ok(typed.some(x=>x[0]===expected[0]&&x[1]===expected[1]), JSON.stringify(expected));
+  const nested = '`literal $value \${escaped} ${fn({a: `inner ${other}`})}`';
+  assert.equal(textContent(highlight(nested,'js')),nested);
+  assert.equal(textContent(highlight('const unsafe = "<script>&";', 'ts')),'const unsafe = "<script>&";');
+});

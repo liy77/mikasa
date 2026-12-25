@@ -24,7 +24,7 @@ const typeName = /^[A-Z][A-Za-z0-9_]*$/;
 const shellKeywords = words('if then elif else fi for in do done while until case esac function export set unset local return exit');
 const shellTools = words('astra mikasa cargo git rustup gh');
 const shellSubcommands = words('run build check test watch vm fmt init cache install clone add fetch pull push status tag target auth');
-const languages = words('mikasa rust shell toml json text');
+const languages = words('mikasa rust shell toml json text javascript typescript');
 const identifier = /[\p{ID_Start}_][\p{ID_Continue}]*/uy;
 const number = /(?:0x[\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+\-]?\d[\d_]*)?)(?:[iu](?:8|16|32|64|128|size)|f(?:32|64))?/y;
 const lifetime = /'[a-zA-Z_][\w]*/y;
@@ -249,8 +249,68 @@ function highlightSource(source, language, emit) {
   }
 }
 
+// JavaScript/TypeScript snippets have their own keyword and template grammar.
+// Do not reuse the Mikasa lexer: bare $name is literal JS template text.
+const jsKeywords = words('as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield');
+const tsKeywords = words('abstract accessor asserts declare enum implements infer interface is keyof module namespace override private protected public readonly satisfies type unique using');
+const jsTypes = words('Array BigInt Boolean Buffer Date Error Map Number Object Promise RegExp Set String Symbol Uint8Array Bun Deno');
+const tsTypes = words('any bigint boolean never number object string symbol undefined unknown void');
+const jsConstants = words('true false null undefined NaN Infinity');
+const jsIdentifier = /[$\p{ID_Start}_][$\p{ID_Continue}]*/uy;
+const jsNumber = /(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?[\d_]+)?|\.[\d_]+(?:[eE][+-]?[\d_]+)?)(?:n)?/y;
+const jsOperator = /(?:===|!==|>>>|<<|>>|\*\*|\?\?=|\?\?|\?\.|=>|\+\+|--|&&|\|\||[-+*/%!=<>&|^]=|[+\-*/%=!<>&|^~?:])/y;
+function highlightJs(source, ts, emit) {
+  const contexts = [];
+  for (let i=0;i<source.length;) {
+    const c=source[i], context=contexts.at(-1);
+    let token;
+    if(context?.kind==='template') {
+      let j=i;
+      for(;j<source.length;j++) {
+        if(source[j]==='\\') {j++;continue;}
+        if(source[j]==='`') {
+          contexts.pop(); i=emit('string',j+1); break;
+        }
+        if(source.startsWith('${',j)) {
+          emit('string',j); contexts.push({kind:'expression',braces:1});
+          i=emit('operator',j+2); break;
+        }
+      }
+      if(j>=source.length){contexts.pop();i=emit('string',source.length);}
+      continue;
+    }
+    if(context?.kind==='expression'&&c==='{') {context.braces++;i=emit('',i+1);continue;}
+    if(context?.kind==='expression'&&c==='}') {
+      if(--context.braces===0){contexts.pop();i=emit('operator',i+1);}
+      else i=emit('',i+1);
+      continue;
+    }
+    if(source.startsWith('//',i)) i=emit('comment',lineEnd(source,i));
+    else if(source.startsWith('/*',i)) i=emit('comment',blockCommentEnd(source,i,false));
+    else if(c==='"'||c==="'") i=emit('string',quotedEnd(source,i,c));
+    else if(c==='`') {contexts.push({kind:'template'});i=emit('string',i+1);}
+    else if((token=at(jsNumber,source,i))) i=emit('number',i+token[0].length);
+    else if((token=at(jsIdentifier,source,i))) {
+      const value=token[0],end=i+value.length;
+      // Member identifiers and object keys are properties, even if they have
+      // the same spelling as a keyword (e.g. module.default).
+      const member=source[i-1]==='.';
+      const kind=member?(at(call,source,end)?'function':'property')
+        :jsConstants.has(value)?'constant'
+        :jsKeywords.has(value)||(ts&&tsKeywords.has(value))?'keyword'
+        :jsTypes.has(value)||(ts&&(tsTypes.has(value)||typeName.test(value)))?'type'
+        :at(call,source,end)?'function'
+        :at(colon,source,end)?'property':'variable';
+      i=emit(kind,end);
+    }
+    else if((token=at(jsOperator,source,i))) i=emit('operator',i+token[0].length);
+    else i=emit('',i+1);
+  }
+}
+
 export function highlight(source, language) {
-  if (!languages.has(language)) throw new Error(`Unknown code language "${language}". Use mikasa, rust, shell, toml, json or text.`);
+  language = ({js:"javascript",ts:"typescript"})[language] || language;
+  if (!languages.has(language)) throw new Error(`Unknown code language "${language}". Use mikasa, rust, javascript, typescript, shell, toml, json or text.`);
   if (language === 'text') return escapeHtml(source);
   const result = [];
   let from = 0;
@@ -271,6 +331,7 @@ export function highlight(source, language) {
     return end;
   }
   if (language === 'shell') highlightShell(source, emit);
+  else if (language === 'javascript' || language === 'typescript') highlightJs(source, language === 'typescript', emit);
   else highlightSource(source, language, emit);
   flush();
   return result.join('');

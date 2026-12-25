@@ -11,25 +11,116 @@ uma ABI de ponteiros compartilhados.
 
 ## Escolha o runtime
 
+<!-- js-runtime-tabs:start -->
+### Node.js
+
+Salve como `node-example.cjs`:
+
+```javascript
+const total = 20 + 22;
+console.log(`Node.js ${process.versions.node}`);
+console.log(total);
+```
+
+No mesmo diretório, salve como `main.mika`:
+
 ```mikasa
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("node") // or "bun", "deno"
+    js = JavaScript::withExecutable("node")
     if !js.valid() {
         println(js.status())
         return
     }
-    println(js.runtimeName())
-    println(js.executablePath())
-    result = js.eval("process.stdout.write('hello')", 5000)
+    result = js.runFile("node-example.cjs", "", 5000)
     if result.valid() && result.status() == 0 {
         println(result.stdoutText())
+    } else {
+        println(result.status())
+        println(result.stderrText())
     }
     result.close()
     js.close()
 }
 ```
+
+A primeira linha mostra a versão real de Node.js, seguida de `42`.
+
+### Bun
+
+Salve como `bun-example.ts`:
+
+```typescript
+const total: number = 20 + 22;
+console.log(`Bun ${Bun.version}`);
+console.log(total);
+```
+
+No mesmo diretório, salve como `main.mika`:
+
+```mikasa
+import { JavaScript } from @js
+
+func main() {
+    js = JavaScript::withExecutable("bun")
+    if !js.valid() {
+        println(js.status())
+        return
+    }
+    result = js.runFile("bun-example.ts", "", 5000)
+    if result.valid() && result.status() == 0 {
+        println(result.stdoutText())
+    } else {
+        println(result.status())
+        println(result.stderrText())
+    }
+    result.close()
+    js.close()
+}
+```
+
+A primeira linha mostra a versão real de Bun, seguida de `42`.
+
+### Deno
+
+Salve como `deno-example.ts`:
+
+```typescript
+const total: number = 20 + 22;
+console.log(`Deno ${Deno.version.deno}`);
+console.log(total);
+```
+
+No mesmo diretório, salve como `main.mika`:
+
+```mikasa
+import { JavaScript } from @js
+
+func main() {
+    js = JavaScript::withExecutable("deno")
+    if !js.valid() {
+        println(js.status())
+        return
+    }
+    result = js.runFile("deno-example.ts", "", 5000)
+    if result.valid() && result.status() == 0 {
+        println(result.stdoutText())
+    } else {
+        println(result.status())
+        println(result.stderrText())
+    }
+    result.close()
+    js.close()
+}
+```
+
+A primeira linha mostra a versão real de Deno, seguida de `42`.
+
+<!-- js-runtime-tabs:end -->
+
+Use `runtimeName()` e `executablePath()` para consultar a engine e o executável resolvido.
+
 
 Os três nomes são procurados nas entradas absolutas do PATH: sem shell, aliases
 de terminal, busca automática no diretório atual, instalação ou download de
