@@ -1,0 +1,22 @@
+namespace bench
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let links: Vec<i64> = []
+    for i in 0i64..65_536i64 {
+        links.push(i)
+    }
+    let seed: i64 = 12_345
+    let i: i64 = 65_535
+    while i > 0 {
+        seed = (seed * 48_271) % 2_147_483_647
+        let j = seed % i
+        links.swap(i.to_u64(), j.to_u64())
+        i -= 1
+    }
+    let cursor: i64 = 0
+    let total: i64 = 0
+    for _ in 0..4_000_000u64 {
+        cursor = links[cursor.to_u64()]
+        total += cursor
+    }
+    std.sys.Stdio.write_out("${total + cursor}\n")?
+}

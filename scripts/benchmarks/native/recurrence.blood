@@ -1,0 +1,8 @@
+namespace bench
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let x: i64 = 17
+    for _ in 0..12_000_000u64 {
+        x = (x * 1_664_525 + 1_013_904_223) % 2_147_483_647
+    }
+    std.sys.Stdio.write_out("$x\n")?
+}

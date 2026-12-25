@@ -1,0 +1,10 @@
+namespace bench
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let x: i64 = -17
+    let acc: i64 = 0
+    for i in 0i64..12_000_000i64 {
+        x = (i - x * 73) % 1_000_003
+        acc += x % 256
+    }
+    std.sys.Stdio.write_out("$acc\n")?
+}
