@@ -21,6 +21,7 @@ export const guides=[
   {key:'native-streams', file:'astra-native-streams.md', en:'Native I/O and sockets', pt:'I/O nativo e sockets', after:'stdlib-reference'},
   {key:'derives', file:'derives.md', en:'Derives', pt:'Derives', after:'stdlib-reference'},
   {key:'debugging-library', file:'debugging-library.md', en:'Debug diagnostics', pt:'Diagnósticos de debug', after:'stdlib-reference'},
+  {key:'types', file:'types.md', en:'Types and inference', pt:'Tipos e inferência', after:'generics'},
   {key:'generics', file:'mikasa-generics.md', en:'Generics', pt:'Funções genéricas'},
   {key:'collections', file:'astra-collections.md', en:'Collections', pt:'Coleções'},
   {key:'ownership', file:'astra-ownership.md', en:'Ownership', pt:'Ownership'},

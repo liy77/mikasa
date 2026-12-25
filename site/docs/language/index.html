@@ -140,7 +140,7 @@ fn main() {
       </div>
       <p>Mikasa puts the return type before the name, lets a new binding start with a bare assignment, and interpolates the call inside the string. Rust writes <code>fn</code>, <code>-&gt; i32</code>, <code>let</code>, and a <code>println!</code> macro.</p>
       <p>Use <code>if</code>, <code>while</code>, <code>loop</code>, <code>for</code>, <code>break</code> and <code>continue</code> for control flow. The broader language includes patterns, structs, classes, and optional chaining; check the <a href="../backends/">backend limits</a> before using those features in a native build. Swift-style forms such as <code>@propertyWrapper</code>, <code>@resultBuilder</code>, <code>\Type.field</code>, <code>actor</code>, and <code>codable</code> are described in the <a href="../advanced/#attributes">advanced guide</a>.</p>
-      <h2 id="bindings">Bindings and types</h2>
+      <p><a href="../types/">Complete type, auto and inference guide</a>.</p><h2 id="bindings">Bindings and types</h2>
       <p>Keep the <code>sum_to</code> function above and replace the body of <code>main</code> with these lines. The compiler infers an integer for <code>limit</code> from the literal. A colon lets you write the type explicitly; <code>mut</code> allows later reassignment.</p>
       <pre><code data-lang="mikasa">limit = 5
 mut result: int = 0
