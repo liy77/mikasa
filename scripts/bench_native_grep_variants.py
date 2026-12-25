@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Matched supplemental grep comparisons across output densities and sizes.
+
+Uses real CLI binaries, ordered warmups/randomized rounds, independently
+constructed expected bytes, and accepts exit 1 only for a no-match input.
+The primary four-workload CLI receipt is produced by bench_native_cli.py.
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+from bench_native_cli import digest, environment, finite_p95
+
+CASES = {
+    'small-mixed': (40_000, 'mixed'),
+    'large-mixed': (1_200_000, 'mixed'),
+    'dense': (400_000, 'dense'),
+    'sparse': (400_000, 'sparse'),
+    'no-match': (400_000, 'none'),
+    'shift-to-dense': (400_000, 'shift-dense'),
+    'shift-to-sparse': (400_000, 'shift-sparse'),
+    'variable-length': (250_000, 'varied'),
+}
+
+
+def create_fixture(path, expected, count, kind, seed):
+    rng = random.Random(seed)
+    matches = 0
+    with path.open('wb') as source, expected.open('wb') as result:
+        for i in range(count):
+            hit = {
+                'mixed': i % 4 == 0,
+                'dense': True,
+                'sparse': i == count // 2,
+                'none': False,
+                'shift-dense': i >= count // 50,
+                'shift-sparse': i < count // 50,
+                'varied': i % 7 == 0,
+            }[kind]
+            level = 'WARN' if hit else 'INFO'
+            tail = ('x' * rng.randint(0, 210)) if kind == 'varied' else 'source=unit-07 subsystem=ingest operation=decode'
+            record = f'{level} event-{i+1:08d} {tail}\n'.encode()
+            source.write(record)
+            if hit:
+                result.write(record)
+                matches += 1
+    return matches
+
+
+def invoke(executable, argv, env, stdout, status):
+    start = time.perf_counter_ns()
+    process = subprocess.run([executable, *argv], env=env, stdin=subprocess.DEVNULL,
+                             stdout=stdout, stderr=subprocess.PIPE, timeout=120, check=False)
+    elapsed = (time.perf_counter_ns() - start) / 1e6
+    if process.returncode != status:
+        raise RuntimeError(f'{executable}: expected status {status}, got {process.returncode}: {process.stderr[:500]!r}')
+    return elapsed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ['mikasa', 'baseline-mikasa', 'ripgrep', 'bgrep', 'revision', 'baseline-revision']:
+        parser.add_argument('--'+name, required=True)
+    parser.add_argument('--workspace', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--samples', type=int, default=20)
+    parser.add_argument('--warmup', type=int, default=3)
+    parser.add_argument('--seed', type=int, default=20261224)
+    args = parser.parse_args()
+    if args.samples < 1 or args.warmup < 0:
+        parser.error('samples must be positive, warmup nonnegative')
+    tools = {}
+    env = dict(os.environ)
+    env.pop('RIPGREP_CONFIG_PATH', None)
+    env.update(LC_ALL='C', NO_COLOR='1', CLICOLOR='0', TERM='dumb')
+    for name in ('mikasa', 'baseline_mikasa', 'ripgrep', 'bgrep'):
+        resolved = shutil.which(getattr(args, name))
+        if not resolved:
+            parser.error(f'missing {name} executable')
+        path = str(Path(resolved).resolve())
+        version = subprocess.run([path, '--version'], env=env, capture_output=True, check=True).stdout.decode(errors='replace').splitlines()[0]
+        tools[name] = (path, version, digest(Path(path)))
+    report = {'schema_version': 1, 'recorded_at': datetime.now(timezone.utc).isoformat(),
+              'mikasa_revision': args.revision, 'baseline_mikasa_revision': args.baseline_revision,
+              'methodology': {'samples': args.samples, 'warmup': args.warmup, 'seed': args.seed,
+                              'description': 'Fresh processes, warm local files, seeded randomized interleaving, stdout to null. Exact independent expected output and exit status verified before and after timing.'},
+              'tools': {name: {'version': version, 'binary_sha256': sha} for name, (_, version, sha) in tools.items()}, 'workloads': []}
+    rng = random.Random(args.seed)
+    with tempfile.TemporaryDirectory(prefix='mikasa-grep-variants-', dir=args.workspace) as tmp:
+        cwd = Path(tmp)
+        report['environment'] = environment(cwd)
+        for label, (count, kind) in CASES.items():
+            path, expected, actual = (cwd / x for x in ('input.log', 'expected.log', 'actual.log'))
+            matched = create_fixture(path, expected, count, kind, args.seed)
+            expected_size, expected_sha = expected.stat().st_size, digest(expected)
+            status = 0 if matched else 1
+            argv = {name: (['grep'] if name.startswith(('mikasa', 'baseline')) else []) + ['-F', 'WARN', str(path)] for name in tools}
+            samples = {name: [] for name in tools}
+            def verify(name):
+                with actual.open('wb') as out:
+                    invoke(tools[name][0], argv[name], env, out, status)
+                if actual.stat().st_size != expected_size or digest(actual) != expected_sha:
+                    raise RuntimeError(f'{label}/{name}: output mismatch')
+            for name in tools:
+                verify(name)
+            for round_index in range(args.warmup + args.samples):
+                order = list(tools)
+                rng.shuffle(order)
+                for name in order:
+                    ms = invoke(tools[name][0], argv[name], env, subprocess.DEVNULL, status)
+                    if round_index >= args.warmup:
+                        samples[name].append(ms)
+            for name in tools:
+                verify(name)
+            result = {'id': label, 'rows': count, 'matches': matched, 'input_bytes': path.stat().st_size,
+                      'input_sha256': digest(path), 'output_bytes': expected_size, 'output_sha256': expected_sha,
+                      'exit_status': status, 'results': {name: {'median_ms': statistics.median(v), 'p95_ms': finite_p95(v), 'samples_ms': v} for name, v in samples.items()}}
+            report['workloads'].append(result)
+            args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+            print(label, {name: round(values['median_ms'], 3) for name, values in result['results'].items()}, flush=True)
+
+
+if __name__ == '__main__':
+    main()
