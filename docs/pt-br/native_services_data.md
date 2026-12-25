@@ -114,7 +114,7 @@ As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(
 | 512 `aes_gcm_open` | chave (16 ou 32), nonce (12), aad, selado | Retorna -3 e não altera a saída quando a etiqueta não autentica. |
 | 513 `hkdf_sha256` | salt, ikm, info | Extract-and-expand da RFC 5869; preenche todo o intervalo de saída (1..8160 bytes). |
 | 514 `xeddsa_sign` | chave privada (32), mensagem | XEdDSA sobre uma chave privada Curve25519 (Montgomery), com 64 bytes aleatórios novos por assinatura. |
-| 515 `xeddsa_verify` | chave pública (32), mensagem, assinatura (64) | Retorna 1 ou 0; chaves ou assinaturas malformadas retornam 0. |
+| 515 `xeddsa_verify` | chave pública (32), mensagem, assinatura (64) | Retorna 1 ou 0; chaves ou assinaturas malformadas retornam 0. Como na libsignal, o bit mais alto do último byte da assinatura carrega o bit de sinal Edwards da chave, então assinaturas de clientes Signal e WhatsApp são verificadas. |
 | 517/518 `aes_ige_encrypt`/`aes_ige_decrypt` | key (32), iv (32), data | AES-256 em modo IGE, como no MTProto do Telegram. `data` precisa ter blocos inteiros de 16 bytes; nenhum padding é adicionado. |
 | 519 `mod_pow` | base, exponent, modulus | Inteiros sem sinal big-endian; o módulo precisa ser ímpar (RSA, Diffie-Hellman) e ter até 1024 bytes. O resultado é preenchido à esquerda até o tamanho do módulo. |
 | 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | De 1 a 10.000.000 iterações; preenche todo o intervalo de saída (1..1024 bytes). |

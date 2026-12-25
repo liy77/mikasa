@@ -114,7 +114,7 @@ Ops 510–515 and 517–519, 521–522 take a descriptor of little-endian i64 `(
 | 512 `aes_gcm_open` | key (16 or 32), nonce (12), aad, sealed | Returns -3 and leaves the output unchanged when the tag does not authenticate. |
 | 513 `hkdf_sha256` | salt, ikm, info | RFC 5869 extract-and-expand; fills the whole output range (1..8160 bytes). |
 | 514 `xeddsa_sign` | private key (32), message | XEdDSA over a Curve25519 (Montgomery) private key, with 64 fresh random bytes per signature. |
-| 515 `xeddsa_verify` | public key (32), message, signature (64) | Returns 1 or 0; malformed keys or signatures return 0. |
+| 515 `xeddsa_verify` | public key (32), message, signature (64) | Returns 1 or 0; malformed keys or signatures return 0. Like libsignal, the top bit of the last signature byte carries the Edwards sign bit of the key, so signatures from Signal and WhatsApp clients verify. |
 | 517/518 `aes_ige_encrypt`/`aes_ige_decrypt` | key (32), iv (32), data | AES-256 in IGE mode as used by Telegram MTProto. `data` must be whole 16-byte blocks; no padding is added. |
 | 519 `mod_pow` | base, exponent, modulus | Unsigned big-endian integers; the modulus must be odd (RSA, Diffie-Hellman) and at most 1024 bytes. The result is left-padded to the modulus length. |
 | 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | 1 to 10,000,000 iterations; fills the whole output range (1..1024 bytes). |

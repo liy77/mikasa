@@ -405,17 +405,20 @@ fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
     use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
     use curve25519_dalek::montgomery::MontgomeryPoint;
     use curve25519_dalek::scalar::Scalar;
-    let (Ok(u), Ok(r_bytes), Ok(s_bytes)) = (
+    let (Ok(u), Ok(r_bytes), Ok(mut s_bytes)) = (
         <[u8; 32]>::try_from(public),
         <[u8; 32]>::try_from(sig.get(..32).unwrap_or_default()),
         <[u8; 32]>::try_from(sig.get(32..).unwrap_or_default()),
     ) else {
         return false;
     };
-    if s_bytes[31] & 0xe0 != 0 {
+    // libsignal signers keep the Edwards sign bit of the key in the top bit of s.
+    let sign = s_bytes[31] >> 7;
+    s_bytes[31] &= 0x7f;
+    if s_bytes[31] & 0x60 != 0 {
         return false;
     }
-    let Some(point) = MontgomeryPoint(u).to_edwards(0) else {
+    let Some(point) = MontgomeryPoint(u).to_edwards(sign) else {
         return false;
     };
     let Some(r_point) = CompressedEdwardsY(r_bytes).decompress() else {
@@ -780,6 +783,41 @@ mod tests {
         assert_eq!(invoke(515, [1600, n, 0, 0], &mut bank).unwrap(), 1);
         bank[1341] = b'X';
         assert_eq!(invoke(515, [1600, n, 0, 0], &mut bank).unwrap(), 0);
+    }
+
+    /// libsignal (WhatsApp phones) does not negate the key; it stores the Edwards
+    /// sign bit in the top bit of s. Both sign-bit cases must verify.
+    #[test]
+    fn xeddsa_verifies_libsignal_sign_bit() {
+        use curve25519_dalek::edwards::EdwardsPoint;
+        use curve25519_dalek::montgomery::MontgomeryPoint;
+        use curve25519_dalek::scalar::Scalar;
+        let mut seen = [false; 2];
+        for seed in 1u8..=40 {
+            let key = clamp_mont([seed; 32]);
+            let a = Scalar::from_bytes_mod_order(key);
+            let ed = EdwardsPoint::mul_base(&a).compress().to_bytes();
+            let sign_bit = ed[31] & 0x80;
+            let public = MontgomeryPoint::mul_base(&a).to_bytes();
+            let msg = b"account";
+            let mut h1 = Sha512::new();
+            h1.update([seed; 64]);
+            h1.update(msg);
+            let r = Scalar::from_bytes_mod_order_wide(&h1.finalize().into());
+            let cap_r = EdwardsPoint::mul_base(&r).compress().to_bytes();
+            let mut h = Sha512::new();
+            h.update(cap_r);
+            h.update(ed);
+            h.update(msg);
+            let s = r + Scalar::from_bytes_mod_order_wide(&h.finalize().into()) * a;
+            let mut sig = cap_r.to_vec();
+            sig.extend_from_slice(&s.to_bytes());
+            sig[63] = (sig[63] & 0x7f) | sign_bit;
+            assert!(xeddsa_verify(&public, msg, &sig), "seed {seed}");
+            assert!(!xeddsa_verify(&public, b"other", &sig));
+            seen[usize::from(sign_bit >> 7)] = true;
+        }
+        assert_eq!(seen, [true, true]);
     }
 
     #[test]
