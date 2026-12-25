@@ -3634,6 +3634,52 @@ impl NamedSignalBridge {
     }
 }
 
+/// App-owned click-through native desktop backdrop overlay, Windows only.
+/// No raw HWNDs or captured pixels are exposed to the caller.
+#[derive(Clone, Copy)]
+pub struct DesktopGlass {
+    handle: i64,
+}
+impl DesktopGlass {
+    pub fn available() -> bool {
+        with_ui(|ui| ui.glass_available()) == 1
+    }
+    pub fn new(x: i64, y: i64, width: i64, height: i64) -> Self {
+        Self {
+            handle: with_ui(|ui| ui.glass_create(x, y, width, height)),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.status() >= 0
+    }
+    pub fn status(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else {
+            with_ui(|ui| ui.glass_status(self.handle))
+        }
+    }
+    pub fn radius(&self, radius: i64) -> i64 {
+        with_ui(|ui| ui.glass_radius(self.handle, radius))
+    }
+    pub fn show(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else {
+            with_ui(|ui| ui.glass_show(self.handle))
+        }
+    }
+    pub fn wait(&self, timeout: i64) -> i64 {
+        with_ui(|ui| ui.glass_wait(self.handle, timeout))
+    }
+    pub fn close(&self) -> i64 {
+        with_ui(|ui| ui.glass_close(self.handle))
+    }
+}
+pub fn desktop_glass(x: i64, y: i64, width: i64, height: i64) -> DesktopGlass {
+    DesktopGlass::new(x, y, width, height)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3810,50 +3856,4 @@ mod tests {
         assert_eq!(u.close(id), 0);
         assert_eq!(u.status(id), HANDLE);
     }
-}
-
-/// App-owned click-through native desktop backdrop overlay, Windows only.
-/// No raw HWNDs or captured pixels are exposed to the caller.
-#[derive(Clone, Copy)]
-pub struct DesktopGlass {
-    handle: i64,
-}
-impl DesktopGlass {
-    pub fn available() -> bool {
-        with_ui(|ui| ui.glass_available()) == 1
-    }
-    pub fn new(x: i64, y: i64, width: i64, height: i64) -> Self {
-        Self {
-            handle: with_ui(|ui| ui.glass_create(x, y, width, height)),
-        }
-    }
-    pub fn valid(&self) -> bool {
-        self.status() >= 0
-    }
-    pub fn status(&self) -> i64 {
-        if self.handle < 0 {
-            self.handle
-        } else {
-            with_ui(|ui| ui.glass_status(self.handle))
-        }
-    }
-    pub fn radius(&self, radius: i64) -> i64 {
-        with_ui(|ui| ui.glass_radius(self.handle, radius))
-    }
-    pub fn show(&self) -> i64 {
-        if self.handle < 0 {
-            self.handle
-        } else {
-            with_ui(|ui| ui.glass_show(self.handle))
-        }
-    }
-    pub fn wait(&self, timeout: i64) -> i64 {
-        with_ui(|ui| ui.glass_wait(self.handle, timeout))
-    }
-    pub fn close(&self) -> i64 {
-        with_ui(|ui| ui.glass_close(self.handle))
-    }
-}
-pub fn desktop_glass(x: i64, y: i64, width: i64, height: i64) -> DesktopGlass {
-    DesktopGlass::new(x, y, width, height)
 }

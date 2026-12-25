@@ -467,7 +467,7 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
                     || description == "Checked Astra Buffer class")
                     && allowed.is_none_or(|names| names.contains(&name.as_str()))
                 {
-                    let methods = managed_class_methods(code, span);
+                    let methods = managed_class_methods(code, span, &name);
                     // Data-only classes (e.g. Layout) are real exported types.
                     lib.classes.insert(
                         name.clone(),
@@ -513,7 +513,11 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
 /// which should be guessed from the first parameter. Parse each header as
 /// an ordinary function after stripping its static marker; this also covers
 /// primitive return keywords that the legacy class outline does not lift.
-fn managed_class_methods(code: &str, class: Span) -> BTreeMap<String, ManagedMethod> {
+fn managed_class_methods(
+    code: &str,
+    class: Span,
+    class_name: &str,
+) -> BTreeMap<String, ManagedMethod> {
     use crate::tokenizer::{kind::TokenKind, tokenizer::Tokenizer};
     let mut depth = 0usize;
     let mut result = BTreeMap::new();
@@ -575,11 +579,31 @@ fn managed_class_methods(code: &str, class: Span) -> BTreeMap<String, ManagedMet
                         }) = ast::parse(&fake).nodes.into_iter().next()
                         {
                             if name == name_token.0 {
+                                // A class-syntax constructor lowers to Class::new;
+                                // it is not an instance method named after the class.
+                                let constructor = !is_static
+                                    && name == class_name
+                                    && signature
+                                        .strip_prefix(class_name)
+                                        .is_some_and(|tail| tail.trim_start().starts_with('('));
+                                let (name, signature, return_type, is_static) = if constructor {
+                                    (
+                                        "new".to_owned(),
+                                        format!(
+                                            "static {class_name} new{}",
+                                            &signature[class_name.len()..]
+                                        ),
+                                        Some(class_name.to_owned()),
+                                        true,
+                                    )
+                                } else {
+                                    (name, header.to_owned(), return_type, is_static)
+                                };
                                 result.insert(
                                     name.clone(),
                                     ManagedMethod {
                                         name,
-                                        signature: header.to_owned(),
+                                        signature,
                                         params,
                                         return_type,
                                         is_static,
@@ -873,6 +897,24 @@ mod tests {
     }
 
     #[test]
+    fn class_syntax_constructor_is_static_new_in_builtin_metadata() {
+        let glass = &get("@uikit").unwrap().classes["DesktopGlass"].methods;
+        assert!(!glass.contains_key("DesktopGlass"));
+        let create = &glass["new"];
+        assert!(create.is_static);
+        assert_eq!(create.return_type.as_deref(), Some("DesktopGlass"));
+        assert_eq!(
+            create
+                .params
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["x", "y", "width", "height"]
+        );
+        assert!(create.signature.contains("new("));
+    }
+
+    #[test]
     fn every_reserved_alias_has_metadata_and_service_exports_match_loader() {
         use std::collections::BTreeSet;
         for alias in builtin_imports::reserved_names() {
@@ -901,6 +943,7 @@ mod tests {
                                     crate::program::ClassMember::Method { name, .. } => {
                                         Some(name.as_str())
                                     }
+                                    crate::program::ClassMember::Constructor { .. } => Some("new"),
                                     _ => None,
                                 })
                                 .collect();
