@@ -214,6 +214,7 @@ try {
  await metrics(1440,900,false);await navigate(base+'benchmarks/');await dashboard();
  await metrics(390,844,true);await dashboard();
  assert.ok(await js('(()=>{const s=document.querySelector("[data-frontend-sdk-benchmark]");return s&&s.querySelectorAll("tbody tr").length===24&&s.textContent.includes("opt-in")&&s.textContent.includes("beats Blood in 9")&&!!document.querySelector(".docs-toc a[href=\\\"#frontend-sdk-benchmarks\\\"]")})()'),'installed SDK results, including delegation costs, are separate from standalone baseline');
+ assert.ok(await js('(()=>{const t=document.querySelector("[data-frontend-sdk-benchmark] table");return !!t&&["mikasa","blood","jq","gnu"].every(name=>{const mark=t.querySelector(".mark-"+name);return mark&&getComputedStyle(mark).maskImage!=="none"})&&!!t.querySelector(".mark-rg")})()'),'SDK primary table uses the same monochrome tool marks as the dashboard');
  console.log('Complete benchmark dashboard: EN/PT-BR, all library cards, 13 grep cases, 18 experiment rows, historical groups, full receipt archive, responsive.');
 
  // Each measured utility uses the same verified receipt, with only its own workloads.
