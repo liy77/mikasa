@@ -33,6 +33,23 @@ func int ws_open_ca(url: &str, timeout_ms: int, ca: Buffer) {
     return result
 }
 
+// headers holds `Name: value` lines (Origin, User-Agent...). Handshake headers are refused.
+func int ws_open_headers(url: &str, timeout_ms: int, headers: &str) {
+    urlbuf = Buffer::from(url)
+    urlbuf_n = __mika_buffer_size(urlbuf)
+    urlbuf_at = __mika_buffer_base(urlbuf,urlbuf_n)
+    hbuf = Buffer::from(headers)
+    hbuf_n = __mika_buffer_size(hbuf)
+    hbuf_at = __mika_buffer_base(hbuf,hbuf_n)
+    d = __mika_buffer_words([hbuf_at,hbuf_n])
+    d_at = __mika_buffer_base(d,16)
+    result = native_service(779,urlbuf_at,urlbuf_n,timeout_ms,d_at)
+    _released_d = native_service(753,d.handle,0,0,0)
+    _released_hbuf = native_service(753,hbuf.handle,0,0,0)
+    _released_urlbuf = native_service(753,urlbuf.handle,0,0,0)
+    return result
+}
+
 func int ws_listen_secure(address: &str, chain: Buffer, private_key: Buffer) {
     addr = Buffer::from(address)
     addr_n = __mika_buffer_size(addr)
@@ -249,6 +266,10 @@ class WebSocket {
 
     static WebSocket connectCA(url: &str, timeout_ms: int, ca: Buffer) {
         return WebSocket { handle: ws_open_ca(url,timeout_ms,ca) }
+    }
+
+    static WebSocket connectWith(url: &str, timeout_ms: int, headers: &str) {
+        return WebSocket { handle: ws_open_headers(url,timeout_ms,headers) }
     }
 
     int status() {

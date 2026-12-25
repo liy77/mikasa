@@ -13,6 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{
+    client::IntoClientRequest,
+    http::{HeaderName, HeaderValue},
     handshake::{
         server::{Request, Response},
         HandshakeError, HandshakeRole,
@@ -37,6 +39,7 @@ const MAX_HANDLES: usize = 64;
 const MAX_MESSAGE: usize = (1 << 20) - 16;
 const MAX_URL: usize = 4096;
 const MAX_CERT: usize = 65536;
+const MAX_HEADERS: usize = 8192;
 const MAX_MS: i64 = 86_400_000;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -445,6 +448,19 @@ fn server_config(chain: &[u8], private: &[u8]) -> Result<Arc<ServerConfig>, i64>
         .map(Arc::new)
         .map_err(|_| TLS)
 }
+/// `Name: value` lines become request headers; the handshake keys stay tungstenite's.
+fn add_headers(request: &mut tungstenite::handshake::client::Request, lines: &str) -> Result<(), i64> {
+    for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let (name, value) = line.split_once(':').ok_or(INVALID)?;
+        let name = HeaderName::from_bytes(name.trim().as_bytes()).map_err(|_| INVALID)?;
+        if name.as_str().starts_with("sec-websocket-") || name == "host" || name == "upgrade" || name == "connection" {
+            return Err(INVALID);
+        }
+        let value = HeaderValue::from_str(value.trim()).map_err(|_| INVALID)?;
+        request.headers_mut().insert(name, value);
+    }
+    Ok(())
+}
 fn client_transport(
     url: &url::Url,
     custom: Option<&[u8]>,
@@ -524,7 +540,7 @@ impl WsState {
             };
         }
         let result = match op {
-            760 => {
+            760 | 779 => {
                 let r = range(bank, a, b)?;
                 let url = v!(text(bank, r, MAX_URL));
                 let url = v!(url::Url::parse(url).map_err(|_| INVALID));
@@ -536,18 +552,27 @@ impl WsState {
                 {
                     return Ok(INVALID);
                 }
-                let custom = if d == -1 {
+                let custom = if op == 779 || d == -1 {
                     None
                 } else {
                     Some(&bank[descriptor(bank, d)?])
                 };
+                let mut request = v!(url.as_str().into_client_request().map_err(|_| INVALID));
+                if op == 779 {
+                    let r = descriptor(bank, d)?;
+                    if r.len() > MAX_HEADERS {
+                        return Ok(INVALID);
+                    }
+                    let lines = v!(std::str::from_utf8(&bank[r]).map_err(|_| INVALID));
+                    v!(add_headers(&mut request, lines));
+                }
                 let deadline = end(v!(time(c)));
                 if !self.can_insert() {
                     return Ok(LIMIT);
                 }
                 let transport = v!(client_transport(&url, custom, deadline));
                 match tungstenite::client::client_with_config(
-                    url.as_str(),
+                    request,
                     transport,
                     Some(config()),
                 ) {
@@ -862,6 +887,29 @@ mod tests {
     #[test]
     fn actual_verified_wss_frames_and_timeout() {
         exchange(true);
+    }
+    #[test]
+    fn connect_with_headers() {
+        let mut server = H::new();
+        let (listener, address) = server.listen(false);
+        let worker = thread::spawn(move || {
+            let h = server.op(763, [listener, 5000, 0, 0]);
+            assert!(h > 0, "accept {h}");
+            assert_eq!(server.op(778, [h, 0, 128, 0]), 5);
+            assert_eq!(&server.bank[..5], b"/chat");
+        });
+        let mut client = H::new();
+        let n = client.data(0, format!("ws://{address}/chat").as_bytes());
+        let hn = client.data(4000, b"Origin: https://example.test\nUser-Agent: mikasa\n");
+        client.descriptor(8192, 4000, hn);
+        let h = client.op(779, [0, n, 5000, 8192]);
+        assert!(h > 0, "connect {h}");
+        worker.join().unwrap();
+        for bad in [&b"no colon"[..], b"Sec-WebSocket-Key: x", b"Host: other"] {
+            let hn = client.data(4000, bad);
+            client.descriptor(8192, 4000, hn);
+            assert_eq!(client.op(779, [0, n, 200, 8192]), INVALID);
+        }
     }
     #[test]
     fn rejects_untrusted_tls_and_invalid_ranges() {

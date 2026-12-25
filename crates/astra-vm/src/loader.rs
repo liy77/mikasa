@@ -726,6 +726,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "ws_open",
                 "ws_listen_on",
                 "ws_open_ca",
+                "ws_open_headers",
                 "ws_listen_secure",
                 "ws_send_text_value",
                 "ws_send_buffer",

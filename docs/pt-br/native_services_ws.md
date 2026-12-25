@@ -67,7 +67,7 @@ import { WebSocketServer, WebSocket, WsMessage } from @ws
 import { Buffer } from @buffer
 ```
 
-Comece por `WebSocketServer::listen` (ou `listenSecure` para WSS). Teste `valid()` antes de aceitar. `accept(timeout_ms)` devolve um `WebSocket` independente, inclusive quando outros servidores coexistem. Para iniciar um cliente, use `WebSocket::connect(url, timeout_ms)` ou `connectCA` para confiar numa CA DER adicional.
+Comece por `WebSocketServer::listen` (ou `listenSecure` para WSS). Teste `valid()` antes de aceitar. `accept(timeout_ms)` devolve um `WebSocket` independente, inclusive quando outros servidores coexistem. Para iniciar um cliente, use `WebSocket::connect(url, timeout_ms)` ou `connectCA` para confiar numa CA DER adicional. Use `connectWith(url, timeout_ms, headers)` quando o servidor exige cabeçalhos como `Origin`.
 
 ### Servidor de exemplo
 
@@ -176,6 +176,7 @@ Os dois endereços são distintos e fechar o primeiro não afeta o segundo. As c
 | --- | --- |
 | `WebSocket::connect(url: &str, timeout_ms: int) -> WebSocket` | Conecta WS/WSS com raízes públicas. |
 | `WebSocket::connectCA(url: &str, timeout_ms: int, ca: Buffer) -> WebSocket` | Conecta WSS acrescentando CA DER. |
+| `WebSocket::connectWith(url: &str, timeout_ms: int, headers: &str) -> WebSocket` | Conecta com cabeçalhos extras na requisição, um `Nome: valor` por linha (por exemplo `Origin`). Cabeçalhos do handshake (`Host`, `Upgrade`, `Connection`, `Sec-WebSocket-*`) são recusados com -3. |
 | `connection.valid() -> bool` | Verdadeiro com handle existente aberto/encerrando; falso quando inutilizável. |
 | `connection.status() -> int` | 0 aberto, 1 encerrando, 2 inutilizável, falha negativa. |
 | `connection.send(text: &str) -> int` | Quantidade de bytes UTF-8 enviados. |
@@ -220,6 +221,7 @@ Cada execução possui um banco verificado de 1.048.576 bytes. Offsets, comprime
 | --- | ---: | --- |
 | `func int ws_connect(url: int, length: int, timeout_ms: int)` | 760 | Handle conectado positivo; raízes públicas para WSS. |
 | `func int ws_connect_ca(url: int, length: int, timeout_ms: int, ca_descriptor: int)` | 760 | Handle WSS conectado positivo; acrescenta uma CA DER explícita. |
+| (op 779) `url, length, timeout_ms, headers_descriptor` | 779 | Handle conectado positivo; o descritor aponta para linhas UTF-8 `Nome: valor` acrescentadas à requisição do handshake. |
 | `func int ws_listen(address: int, length: int)` | 761 | Handle positivo de listener WS. |
 | `func int ws_listen_tls(address: int, length: int, chain_descriptor: int, key_descriptor: int)` | 762 | Handle positivo de listener WSS. |
 | `func int ws_accept(listener: int, timeout_ms: int)` | 763 | Handle positivo de conexão com handshake concluído. |
@@ -287,6 +289,7 @@ As funções a seguir recebem strings ou objetos Buffer gerenciados. Os dados s�
 - `int ws_open(url: &str, timeout_ms: int)`
 - `int ws_listen_on(address: &str)`
 - `int ws_open_ca(url: &str, timeout_ms: int, ca: Buffer)`
+- `int ws_open_headers(url: &str, timeout_ms: int, headers: &str)`
 - `int ws_listen_secure(address: &str, chain: Buffer, private_key: Buffer)`
 - `int ws_send_text_value(handle: int, value: &str)`
 - `int ws_send_buffer(handle: int, data: Buffer)`
