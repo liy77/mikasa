@@ -109,7 +109,7 @@ fn real_native_mocida_dashboard_parity_when_renderer_configured() {
         fs::create_dir(&dir).unwrap();
         fs::write(
             dir.join("main.mika"),
-            include_str!("../examples/native/uikit_dashboard.mika"),
+            include_str!("fixtures/uikit_dashboard_benchmark.mika"),
         )
         .unwrap();
         fs::write(
@@ -208,5 +208,23 @@ fn typed_layout_builds_on_each_backend() {
         "uikit-typed-layout",
         include_str!("../examples/native/uikit_typed_layout.mika"),
         17,
+    );
+}
+
+#[test]
+fn typed_anchor_layout_builds_on_each_backend() {
+    check_typed_source(
+        "uikit-typed-anchor",
+        include_str!("../examples/native/uikit_layout_state.mika"),
+        22,
+    );
+}
+
+#[test]
+fn advanced_json_layout_validation_is_preserved() {
+    check_typed_source(
+        "uikit-json-validation",
+        include_str!("fixtures/uikit_layout_json_validation.mika"),
+        28,
     );
 }

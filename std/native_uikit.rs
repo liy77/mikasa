@@ -915,8 +915,16 @@ impl Drop for WorkDir {
 #[derive(Clone, Debug, PartialEq)]
 enum SignalMessage {
     Ready,
-    Reply { seq: i64, status: i64, value: i32 },
-    StringReply { seq: i64, status: i64, value: String },
+    Reply {
+        seq: i64,
+        status: i64,
+        value: i32,
+    },
+    StringReply {
+        seq: i64,
+        status: i64,
+        value: String,
+    },
 }
 fn encode_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -1793,19 +1801,32 @@ impl UiState {
                 let Some(alignment) = chosen else {
                     return INVALID;
                 };
-                if !(0..=256).contains(&a)
-                    || !(0..=256).contains(&b)
+                if !(0..=256).contains(&b)
                     || (layout == 2
-                        && (!(1..=16384).contains(&d) || a != 0 || c == 0 || c == 2 || c == 3))
-                    || (layout != 2 && (c > 3 || d != 0))
+                        && (!(1..=16384).contains(&d)
+                            || !(0..=16384).contains(&a)
+                            || c == 0
+                            || c == 2
+                            || c == 3))
+                    || (layout != 2
+                        && (!(0..=256).contains(&a)
+                            || c > 3
+                            || !(d == 0 || (d == -1 && kind >= 19))))
                 {
                     return INVALID;
                 }
-                let props = if layout == 2 {
+                let mut props = if layout == 2 {
                     json!({"height":d,"padding":b,"alignment":alignment})
                 } else {
                     json!({"spacing":a,"padding":b,"alignment":alignment})
                 };
+                if layout == 2 && a > 0 {
+                    props["width"] = json!(a);
+                }
+                if layout != 2 && d == -1 {
+                    props["width"] = json!("Window.width");
+                    props["height"] = json!("Window.height");
+                }
                 return if kind >= 19 {
                     self.root_layout(id, name, &props.to_string())
                 } else {
@@ -1822,6 +1843,35 @@ impl UiState {
                 json!({"width":a,"height":b,"background":c,"radius":d}),
                 false,
             ),
+            30 => {
+                let Some((anchor, margin)) = decode_anchor(c) else {
+                    return INVALID;
+                };
+                (
+                    "Text",
+                    json!({"size":a,"color":b,"anchor":anchor,"margin":margin}),
+                    false,
+                )
+            }
+            31 => {
+                if d < 0 || d / 4096 > 256 {
+                    return INVALID;
+                }
+                let Some((anchor, margin)) = decode_anchor(d % 4096) else {
+                    return INVALID;
+                };
+                (
+                    "Rectangle",
+                    json!({"width":a,"height":b,"background":c,"radius":d/4096,"anchor":anchor,"margin":margin}),
+                    false,
+                )
+            }
+            32 if (1..=256).contains(&a) && (0..=1).contains(&b) => (
+                "RadioButton",
+                json!({"group":format!("typed_group_{a}"),"selected":b==1}),
+                false,
+            ),
+            33 => ("Text", json!({"size":a,"color":b,"weight":"bold"}), false),
             24 => return self.declare_string_signal(id, a, label),
             _ => return INVALID,
         };
@@ -1842,7 +1892,7 @@ impl UiState {
         if !tree.editable() || tree.depth != 0 {
             return STATE;
         }
-        if tree.count > 254 || tree.signal_ids.len() >= 256 {
+        if tree.count > 254 || tree.signal_ids.len() + tree.string_signal_ids.len() >= 256 {
             return LIMIT;
         }
         if !(1..=256).contains(&id)
@@ -1852,6 +1902,7 @@ impl UiState {
             || i32::try_from(max).is_err()
             || (slider && (min < -32767 || max > 32767))
             || tree.signal_ids.contains_key(&id)
+            || tree.string_signal_ids.contains(&id)
         {
             return INVALID;
         }
@@ -1899,7 +1950,7 @@ impl UiState {
         let Some(tree) = self.windows.get_mut(&window) else {
             return HANDLE;
         };
-        if tree.renderer.is_some() {
+        if !tree.editable() || tree.depth != 0 {
             return STATE;
         }
         if tree.count > 254
@@ -1918,7 +1969,10 @@ impl UiState {
         if tree.root == "Stack(orientation: vertical, gap: 12, padding: 16)" {
             tree.root = "VStack(width: Window.width, height: Window.height, alignment: stretch, spacing: 12, padding: 16)".into();
         }
-        let escaped = serde_json::to_string(initial).unwrap_or_else(|_| "\"\"".into());
+        if initial.contains('\0') || initial.chars().any(|ch| ch.is_control() && ch as u32 > 127) {
+            return INVALID;
+        }
+        let escaped = quote(initial);
         let _ = writeln!(tree.declarations, " mut {name} = signal({escaped})");
         let _ = writeln!(tree.body, " Text(\"${{{name}}}\")");
         tree.count += 1;
@@ -2125,6 +2179,29 @@ impl UiState {
     }
 }
 
+fn decode_anchor(value: i64) -> Option<(&'static str, i64)> {
+    if value < 0 {
+        return None;
+    }
+    let names = [
+        "center",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "topLeft",
+        "topCenter",
+        "topRight",
+        "centerLeft",
+        "centerRight",
+        "bottomLeft",
+        "bottomCenter",
+        "bottomRight",
+    ];
+    names
+        .get((value / 257) as usize)
+        .map(|name| (*name, value % 257))
+}
 fn with_ui<T>(f: impl FnOnce(&mut UiState) -> T) -> T {
     // UI handles belong to the creating thread. A normal thread exit drops
     // the state and reaps its renderer(s) even if close was omitted.
@@ -2155,6 +2232,12 @@ impl Widget {
 pub struct Text;
 #[allow(non_snake_case)]
 impl Text {
+    pub fn anchored(label: impl AsRef<str>, size: i64, color: i64, anchor: Anchor) -> Widget {
+        Widget::component(2, 30, label, [size, color, anchor.code(), 0])
+    }
+    pub fn bold(label: impl AsRef<str>, size: i64, color: i64) -> Widget {
+        Widget::component(2, 33, label, [size, color, 0, 0])
+    }
     pub fn centered(
         label: impl AsRef<str>,
         size: i64,
@@ -2185,6 +2268,24 @@ impl Input {
 pub struct Rectangle;
 #[allow(non_snake_case)]
 impl Rectangle {
+    pub fn anchored(width: i64, height: i64, color: i64, anchor: Anchor) -> Widget {
+        Widget::component(2, 31, "", [width, height, color, anchor.code()])
+    }
+    pub fn anchoredRounded(
+        width: i64,
+        height: i64,
+        color: i64,
+        radius: i64,
+        anchor: Anchor,
+    ) -> Widget {
+        let code = anchor.code();
+        let packed = if code >= 0 && (0..=256).contains(&radius) {
+            radius * 4096 + code
+        } else {
+            -1
+        };
+        Widget::component(2, 31, "", [width, height, color, packed])
+    }
     pub fn rounded(width: i64, height: i64, color: i64, radius: i64) -> Widget {
         Widget::component(2, 23, "", [width, height, color, radius])
     }
@@ -2301,6 +2402,15 @@ pub struct Layout {
 }
 pub struct HStack;
 impl HStack {
+    pub fn fill(spacing: i64, padding: i64, alignment: i64) -> Layout {
+        Layout {
+            kind: 16,
+            spacing,
+            padding,
+            alignment,
+            height: -1,
+        }
+    }
     pub fn new(spacing: i64, padding: i64, alignment: i64) -> Layout {
         Layout {
             kind: 16,
@@ -2313,6 +2423,15 @@ impl HStack {
 }
 pub struct VStack;
 impl VStack {
+    pub fn fill(spacing: i64, padding: i64, alignment: i64) -> Layout {
+        Layout {
+            kind: 17,
+            spacing,
+            padding,
+            alignment,
+            height: -1,
+        }
+    }
     pub fn new(spacing: i64, padding: i64, alignment: i64) -> Layout {
         Layout {
             kind: 17,
@@ -2325,6 +2444,15 @@ impl VStack {
 }
 pub struct ZStack;
 impl ZStack {
+    pub fn sized(width: i64, height: i64, alignment: i64, padding: i64) -> Layout {
+        Layout {
+            kind: 18,
+            spacing: if width > 0 { width } else { -1 },
+            padding,
+            alignment,
+            height,
+        }
+    }
     pub fn new(height: i64, alignment: i64, padding: i64) -> Layout {
         Layout {
             kind: 18,
@@ -2415,6 +2543,106 @@ impl Color {
     }
     pub fn pink() -> i64 {
         Self::rgb(255, 105, 180)
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Anchor {
+    position: i64,
+    margin: i64,
+}
+#[allow(non_snake_case)]
+impl Anchor {
+    fn code(&self) -> i64 {
+        if !(0..=12).contains(&self.position) || !(0..=256).contains(&self.margin) {
+            -1
+        } else {
+            self.position * 257 + self.margin
+        }
+    }
+    pub fn center(margin: i64) -> Self {
+        Self {
+            position: 0,
+            margin,
+        }
+    }
+    pub fn top(margin: i64) -> Self {
+        Self {
+            position: 1,
+            margin,
+        }
+    }
+    pub fn bottom(margin: i64) -> Self {
+        Self {
+            position: 2,
+            margin,
+        }
+    }
+    pub fn left(margin: i64) -> Self {
+        Self {
+            position: 3,
+            margin,
+        }
+    }
+    pub fn right(margin: i64) -> Self {
+        Self {
+            position: 4,
+            margin,
+        }
+    }
+    pub fn topLeft(margin: i64) -> Self {
+        Self {
+            position: 5,
+            margin,
+        }
+    }
+    pub fn topCenter(margin: i64) -> Self {
+        Self {
+            position: 6,
+            margin,
+        }
+    }
+    pub fn topRight(margin: i64) -> Self {
+        Self {
+            position: 7,
+            margin,
+        }
+    }
+    pub fn centerLeft(margin: i64) -> Self {
+        Self {
+            position: 8,
+            margin,
+        }
+    }
+    pub fn centerRight(margin: i64) -> Self {
+        Self {
+            position: 9,
+            margin,
+        }
+    }
+    pub fn bottomLeft(margin: i64) -> Self {
+        Self {
+            position: 10,
+            margin,
+        }
+    }
+    pub fn bottomCenter(margin: i64) -> Self {
+        Self {
+            position: 11,
+            margin,
+        }
+    }
+    pub fn bottomRight(margin: i64) -> Self {
+        Self {
+            position: 12,
+            margin,
+        }
+    }
+}
+pub struct RadioButton;
+#[allow(non_snake_case)]
+impl RadioButton {
+    pub fn new(label: impl AsRef<str>, group: i64, selected: bool) -> Widget {
+        Widget::component(2, 32, label, [group, i64::from(selected), 0, 0])
     }
 }
 #[derive(Clone, Copy, Debug)]

@@ -691,6 +691,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "ZStack",
                 "Align",
                 "Color",
+                "Anchor",
+                "RadioButton",
             ],
         },
     ),

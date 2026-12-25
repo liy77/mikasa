@@ -65,6 +65,12 @@ func Widget __uikit_component(route: int, kind: int, label: &str, a: int, b: int
 }
 class Text {
     marker: int
+    static Widget anchored(label: &str, size: int, color: int, anchor: Anchor) {
+        return __uikit_component(2,30,label,size,color,__uikit_anchor_code(anchor),0)
+    }
+    static Widget bold(label: &str, size: int, color: int) {
+        return __uikit_component(2,33,label,size,color,0,0)
+    }
     static Widget centered(label: &str, size: int, color: int, width: int, height: int) {
         return __uikit_component(2,22,label,size,color,width,height)
     }
@@ -86,6 +92,15 @@ class Input {
 }
 class Rectangle {
     marker: int
+    static Widget anchored(width: int, height: int, color: int, anchor: Anchor) {
+        return __uikit_component(2,31,"",width,height,color,__uikit_anchor_code(anchor))
+    }
+    static Widget anchoredRounded(width: int, height: int, color: int, radius: int, anchor: Anchor) {
+        mut packed = -1
+        code = __uikit_anchor_code(anchor)
+        if code >= 0 && radius >= 0 && radius <= 256 { packed = radius*4096+code }
+        return __uikit_component(2,31,"",width,height,color,packed)
+    }
     static Widget rounded(width: int, height: int, color: int, radius: int) {
         return __uikit_component(2,23,"",width,height,color,radius)
     }
@@ -192,18 +207,29 @@ class Layout {
 }
 class HStack {
     marker: int
+    static Layout fill(spacing: int, padding: int, alignment: int) {
+        return Layout { kind: 16, spacing: spacing, padding: padding, alignment: alignment, height: -1 }
+    }
     static Layout new(spacing: int, padding: int, alignment: int) {
         return Layout { kind: 16, spacing: spacing, padding: padding, alignment: alignment, height: 0 }
     }
 }
 class VStack {
     marker: int
+    static Layout fill(spacing: int, padding: int, alignment: int) {
+        return Layout { kind: 17, spacing: spacing, padding: padding, alignment: alignment, height: -1 }
+    }
     static Layout new(spacing: int, padding: int, alignment: int) {
         return Layout { kind: 17, spacing: spacing, padding: padding, alignment: alignment, height: 0 }
     }
 }
 class ZStack {
     marker: int
+    static Layout sized(width: int, height: int, alignment: int, padding: int) {
+        mut size = width
+        if size <= 0 { size = -1 }
+        return Layout { kind: 18, spacing: size, padding: padding, alignment: alignment, height: height }
+    }
     static Layout new(height: int, alignment: int, padding: int) {
         return Layout { kind: 18, spacing: 0, padding: padding, alignment: alignment, height: height }
     }
@@ -240,6 +266,37 @@ class Color {
     static int purple() { return Color::rgb(128,0,128) }
     static int yellow() { return Color::rgb(255,255,0) }
     static int pink() { return Color::rgb(255,105,180) }
+}
+
+// Typed, checked placement relative to a parent edge/corner.
+class Anchor {
+    position: int
+    margin: int
+    static Anchor center(margin: int) { return Anchor { position: 0, margin: margin } }
+    static Anchor top(margin: int) { return Anchor { position: 1, margin: margin } }
+    static Anchor bottom(margin: int) { return Anchor { position: 2, margin: margin } }
+    static Anchor left(margin: int) { return Anchor { position: 3, margin: margin } }
+    static Anchor right(margin: int) { return Anchor { position: 4, margin: margin } }
+    static Anchor topLeft(margin: int) { return Anchor { position: 5, margin: margin } }
+    static Anchor topCenter(margin: int) { return Anchor { position: 6, margin: margin } }
+    static Anchor topRight(margin: int) { return Anchor { position: 7, margin: margin } }
+    static Anchor centerLeft(margin: int) { return Anchor { position: 8, margin: margin } }
+    static Anchor centerRight(margin: int) { return Anchor { position: 9, margin: margin } }
+    static Anchor bottomLeft(margin: int) { return Anchor { position: 10, margin: margin } }
+    static Anchor bottomCenter(margin: int) { return Anchor { position: 11, margin: margin } }
+    static Anchor bottomRight(margin: int) { return Anchor { position: 12, margin: margin } }
+}
+func int __uikit_anchor_code(anchor: Anchor) {
+    if anchor.position < 0 || anchor.position > 12 || anchor.margin < 0 || anchor.margin > 256 { return -1 }
+    return anchor.position*257+anchor.margin
+}
+class RadioButton {
+    marker: int
+    static Widget new(label: &str, group: int, selected: bool) {
+        mut value = 0
+        if selected { value = 1 }
+        return __uikit_component(2,32,label,group,value,0,0)
+    }
 }
 
 class Window {
@@ -301,7 +358,7 @@ class Window {
         if component.route == 1 && component.kind >= 1 && component.kind <= 11 {
             result = __uikit_widget(self.handle,component.kind,text,component.a,component.b,component.c)
         }
-        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23) {
+        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23 || component.kind == 30 || component.kind == 31 || component.kind == 32 || component.kind == 33) {
             result = __uikit_easy(self.handle,component.kind,text,component.a,component.b,component.c,component.d)
         }
         label.free()
@@ -393,7 +450,8 @@ class SignalBridge {
         return self.set_i32(v)
     }
     int get_string_into(out: Buffer) {
-        cap = out.len()
+        if !out.valid() { return -7 }
+        cap = __mika_buffer_size(out)
         if cap <= 0 { return -3 }
         return native_service(1237,self.windowHandle,self.signal,__mika_buffer_base(out,cap),cap)
     }

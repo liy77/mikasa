@@ -14,16 +14,16 @@ Crie interfaces por código Mikasa ou integre diretamente o host Mocida em proje
 ## Primeira janela
 
 ```mikasa
-import { Window } from @uikit
+import { Window, Text, Button, Counter, Toggle, Slider, Input, Color } from @uikit
 func main() {
     app = Window::new("Mikasa UIKit",580,440)
     println(app.valid())
-    app.text("Welcome",30,16777215)
-    app.button("Continue",160,42)
-    app.counter("Count",3)
-    app.toggle("Enabled",true)
-    app.slider(0,100,65)
-    app.input("Your name",220,42)
+    app.widget(Text::new("Welcome",30,Color::white()))
+    app.widget(Button::new("Continue",160,42))
+    app.widget(Counter::new("Count",3))
+    app.widget(Toggle::new("Enabled",true))
+    app.widget(Slider::new(0,100,65))
+    app.widget(Input::new("Your name",220,42))
     if app.show() == 0 {
         app.wait(60000)
     }
@@ -82,11 +82,11 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 Importe cada controle e passe seu construtor diretamente a `widget(component: Widget)`, sem nome textual do tipo de controle nem string JSON.
 
 ```mikasa
-import { Window, Text, Rectangle, ButtonEvent } from @uikit
+import { Window, Text, Rectangle, ButtonEvent, Color } from @uikit
 func main() {
     app = Window::new("Typed widgets", 480, 360)
-    app.widget(Text::new("Hello!", 24, 16777215))
-    app.widget(Rectangle::new(180, 80, 255))
+    app.widget(Text::new("Hello!", 24, Color::white()))
+    app.widget(Rectangle::new(180, 80, Color::blue()))
     app.widget(ButtonEvent::new("Save", 140, 40, 7))
     app.show()
     app.wait(30000)
@@ -109,6 +109,7 @@ func main() {
 | `Slider::new(minimum: int, maximum: int, value: int)` | `app.slider(...)` |
 | `Spacer::new(length: int)` | `app.spacer(...)` |
 | `Divider::new(color: int)` | `app.divider(...)` |
+| `RadioButton::new(label: &str, group: int, selected: bool)` | Seleção em grupo nativo, grupo 1–256. |
 | `Checkbox::new(label: &str, checked: bool)` | `app.checkbox(...)` |
 | `ProgressBar::new(value: int, maximum: int, width: int, height: int)` | `app.progress(...)` |
 | `Spinner::new(radius: int, color: int)` | `app.spinner(...)` |
@@ -138,7 +139,7 @@ func main() {
 
 - `Color::rgb(vermelho, verde, azul)` aceita canais de 0 a 255; canais inválidos produzem -1, rejeitado ao aplicar ao widget. Auxiliares: `white()`, `black()`, `gray()`, `red()`, `green()`, `blue()`, `cyan()`, `orange()`, `purple()`, `yellow()`, `pink()`.
 - `Align::start()`, `center()`, `end()`, `stretch()` para HStack/VStack. ZStack aceita `center()`, `topLeading()`, `top()`, `topTrailing()`, `leading()`, `trailing()`, `bottomLeading()`, `bottom()`, `bottomTrailing()`.
-- `Text::centered(label, size, color, width, height)` e `Rectangle::rounded(width, height, color, radius)` oferecem dimensões explícitas para camadas. Anchors individuais e outras propriedades avançadas continuam em `widgetJson`.
+- `Text::centered(label, size, color, width, height)` e `Rectangle::rounded(width, height, color, radius)` oferecem dimensões explícitas para camadas. Use `Text::anchored` e `Rectangle::anchored`/`anchoredRounded` para anchors individuais nativos. Propriedades avançadas fora desses construtores continuam em `widgetJson`.
 
 Os campos de Widget continuam acessíveis em baixo nível no Mikasa atual; crie descritores apenas pelos construtores indicados. O uso único é uma convenção de API aplicada aos descritores genuínos alocados, não uma fronteira de isolamento contra falsificação.
 
@@ -181,27 +182,29 @@ Os stacks do Mocida têm três conceitos independentes. `alignment` em HStack/VS
 - `margin` e padding em stacks suportam números e listas de 1–4 números (como CSS); marginX/Y, paddingX/Y e per-edge sobrescrevem o valor geral, conforme a API Mocida.
 - `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `aspectRatio`, `flexGrow`, `flexShrink`, `colSpan`/rowSpan são propriedades reais de restrição/flex/grid. Não há referência direta a outro widget C por ponteiro.
 
+Use `VStack::fill(spacing, padding, alignment)` ou `HStack::fill(...)` com `app.layout` para preencher a janela. `ZStack::sized(width, height, alignment, padding)` define dimensões explícitas. O construtor `Anchor::topLeft(margin)` (ou qualquer uma das 13 posições abaixo) aceita margem uniforme de 0 a 256. `Text::anchored(label,size,color,anchor)`, `Rectangle::anchored(width,height,color,anchor)` e `Rectangle::anchoredRounded(width,height,color,radius,anchor)` geram as propriedades nativas de ancoragem; o playground web simples não executa essas âncoras de folhas individuais.
+
 ```mikasa
-import { Window } from @uikit
+import { Window, VStack, HStack, ZStack, Text, Rectangle, Button, FlexSpacer, StretchDivider, Align, Anchor, Color } from @uikit
 func main() {
-    app = Window::new("Anchors", 640, 480)
-    app.rootLayout("VStack", "{\"width\":\"Window.width\",\"height\":\"Window.height\",\"alignment\":\"stretch\",\"spacing\":12,\"padding\":16}")
-    app.beginStackAligned(true, 8, 4, "center")
-    app.text("Mikasa", 24, 16777215)
-    app.flexSpacer(12)
-    app.button("Save", 110, 40)
-    app.endContainer()
-    app.stretchDivider(1, 8421504)
-    app.beginZStack("{\"width\":600,\"height\":240,\"alignment\":\"center\"}")
-    app.widgetJson("Text","Top left","{\"anchor\":\"topLeft\",\"margin\":8}")
-    app.widgetJson("Rectangle","","{\"width\":120,\"height\":60,\"anchor\":\"bottomRight\",\"marginRight\":8,\"marginBottom\":8,\"background\":4491511,\"radius\":12}")
-    app.endContainer()
+    app = Window::new("Âncoras", 640, 480)
+    app.layout(VStack::fill(12, 16, Align::stretch()))
+    app.begin(HStack::new(8, 4, Align::center()))
+    app.widget(Text::new("Mikasa", 24, Color::white()))
+    app.widget(FlexSpacer::new(12))
+    app.widget(Button::new("Salvar", 110, 40))
+    app.end()
+    app.widget(StretchDivider::new(1, Color::gray()))
+    app.begin(ZStack::sized(600, 240, Align::center(), 0))
+    app.widget(Text::anchored("Canto superior esquerdo", 16, Color::white(), Anchor::topLeft(8)))
+    app.widget(Rectangle::anchoredRounded(120, 60, Color::rgb(68,136,247), 12, Anchor::bottomRight(8)))
+    app.end()
     if app.show() == 0 { app.wait(60000) }
     app.close()
 }
 ```
 
-A mesma API de construção funciona por serviços hospedados (VM/AOT e Rust gerado). O suporte de desenho depende da versão do renderer e do backend selecionado; o modo desktop estrito tem uma preflight menor e pode rejeitar hierarquias/props avançadas. Não declare equivalência GTK/Win32/AppKit apenas porque o builder devolveu 0. O teste [uikit_layout_state.mika](../../examples/native/uikit_layout_state.mika) verifica construção/erros sem abrir janela.
+A mesma API de construção funciona por serviços hospedados (VM/AOT e Rust gerado). O suporte de desenho depende da versão do renderer e do backend selecionado; o modo desktop estrito tem uma preflight menor e pode rejeitar hierarquias/props avançadas. Não declare equivalência GTK/Win32/AppKit apenas porque o builder devolveu 0. O teste tipado [uikit_layout_state.mika](../../examples/native/uikit_layout_state.mika) verifica construção/erros sem abrir janela.
 
 
 ## Eventos e polling
@@ -218,27 +221,31 @@ A mesma API de construção funciona por serviços hospedados (VM/AOT e Rust ger
 
 Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `pollEvent(timeoutMs)` retorna o ID (0 sem evento); `eventValue()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `droppedEvents()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
 
-## Propriedades JSON
-
-Use `widget` para componentes folha e `beginContainer` para contêineres; sempre feche com `endContainer()`. JSON é dado validado, não código. Todas as propriedades abaixo são aceitas pelo construtor; suporte visual depende do renderer compatível.
+### Preferências tipadas
 
 ```mikasa
-import { Window } from @uikit
+import { Window, Checkbox, RadioButton, ProgressBar, ButtonEvent } from @uikit
 func main() {
-    app = Window::new("Preferences", 480, 380)
+    app = Window::new("Preferências", 480, 380)
     app.beginGrid(2, 10, 40)
-    app.checkbox("Notifications", true)
-    app.widgetJson("RadioButton", "Local", "{\"group\":\"scope\",\"selected\":true}")
-    app.endContainer()
-    app.progress(64, 100, 400, 12)
-    app.buttonEvent("Save", 400, 44, 42)
+    app.widget(Checkbox::new("Notificações", true))
+    app.widget(RadioButton::new("Local", 1, true))
+    app.end()
+    app.widget(ProgressBar::new(64, 100, 400, 12))
+    app.widget(ButtonEvent::new("Salvar", 400, 44, 42))
     if app.show() == 0 {
         event = app.pollEvent(30000)
-        if event == 42 { println("Saved") }
+        if event == 42 { println("Salvo") }
     }
     app.close()
 }
 ```
+
+## Propriedades JSON
+
+Use `widget` para componentes folha e `beginContainer` para contêineres; sempre feche com `endContainer()`. JSON é dado validado, não código. Todas as propriedades abaixo são aceitas pelo construtor; suporte visual depende do renderer compatível.
+
+
 
 Propriedades comuns a todos: `id`, `width`, `height`, `x`, `y`, `opacity`. Rectangle pode ser folha ou contêiner. TabBar, SegmentedControl e NavBar aceitam exclusivamente TabItem, Segment e NavItem respectivamente como filhos.
 
@@ -412,7 +419,7 @@ Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação
 
 A API ampliada abaixo expõe controles comuns. Animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa e leitura de texto continuam fora do escopo. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
 
-[Exemplo do dashboard](../../examples/native/uikit_dashboard.mika) · [Exemplo interativo de eventos](../../examples/native/uikit_events.mika).
+[Dashboard tipado](../../examples/native/uikit_dashboard.mika) · [Fixture histórica exata do benchmark](../../tests/fixtures/uikit_dashboard_benchmark.mika) · [Exemplo interativo de eventos](../../examples/native/uikit_events.mika).
 
 [Abra a captura real do dashboard ampliado](https://liy77.github.io/mikasa/assets/uikit-dashboard.png) (640 × 620, Windows Direct3D12).
 
