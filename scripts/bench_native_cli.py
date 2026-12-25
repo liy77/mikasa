@@ -218,7 +218,7 @@ def main():
             version = lines[0] if p.returncode == 0 and lines else "unavailable (--version not supported)"
         except (OSError, subprocess.TimeoutExpired):
             version = "unavailable (--version failed)"
-        tools[tool] = {"version": version, "binary_sha256": digest(Path(path))}
+        tools[tool] = {"version": version, "binary_sha256": digest(Path(path)), "binary_size_bytes": Path(path).stat().st_size}
     report = {"schema_version": 1, "recorded_at": datetime.now(timezone.utc).isoformat(),
               "mikasa_revision": args.revision or git_revision(),
               "methodology": {"rows": args.rows, "samples": args.samples, "warmup": args.warmup,

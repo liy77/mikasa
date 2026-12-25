@@ -102,6 +102,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mika-buffer-bench-") as temp:
         binaries = {"baseline": build(pathlib.Path(temp) / "before", old, harness),
                     "optimized": build(pathlib.Path(temp) / "after", new, harness)}
+        result["executables"] = {name: {"bytes": path.stat().st_size, "sha256": digest(path.read_bytes())} for name, path in binaries.items()}
         for case in ("dense", "fragmented"):
             results = {name: [] for name in binaries}
             expected = None

@@ -40,6 +40,11 @@ or [PT-BR guide](docs/pt-br/agent-workflow.md) for focused examples.
   trusted fixtures. Preserve unrelated working changes and local settings;
   publish only when explicitly requested.
 
+For benchmarks, follow [the reproduction guide](scripts/benchmarks/README.md).
+Always record the actual generated executable sizes and hashes alongside
+timings, disclose build flags, and preserve losses. Mark unavailable historical
+sizes explicitly; never substitute estimates or another executable’s size.
+
 From the repository root, use stable Rust and the pinned `lson-src`
 submodule for Rust builds. Run the checks relevant to your change:
 

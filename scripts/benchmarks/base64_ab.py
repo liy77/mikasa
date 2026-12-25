@@ -67,7 +67,7 @@ def main():
             "cpu":next((line.split(":",1)[1].strip() for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")),platform.processor()),
             "cpu_affinity":sorted(os.sched_getaffinity(0)),
             "reference_version":subprocess.check_output([str(tools["reference"]),"--version"],text=True).splitlines()[0],
-            "executables":{k:{"path":str(v),"sha256":hashlib.sha256(v.read_bytes()).hexdigest()} for k,v in tools.items()}}
+            "executables":{k:{"path":str(v),"sha256":hashlib.sha256(v.read_bytes()).hexdigest(),"bytes":v.stat().st_size} for k,v in tools.items()}}
     with tempfile.TemporaryDirectory(prefix="mikasa-base64-ab-") as tmp:
         root=pathlib.Path(tmp); raw=root/"input"; encoded=root/"encoded"
         data=random.Random(0x4d494b41).randbytes(16*1048576)

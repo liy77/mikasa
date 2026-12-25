@@ -103,7 +103,7 @@ def main():
               'mikasa_revision': args.revision, 'baseline_mikasa_revision': args.baseline_revision,
               'methodology': {'samples': args.samples, 'warmup': args.warmup, 'seed': args.seed,
                               'description': 'Fresh processes, warm local files, seeded randomized interleaving, stdout to null. Exact independent expected output and exit status verified before and after timing.'},
-              'tools': {name: {'version': version, 'binary_sha256': sha} for name, (_, version, sha) in tools.items()}, 'workloads': []}
+              'tools': {name: {'version': version, 'binary_sha256': sha, 'binary_size_bytes': Path(path).stat().st_size} for name, (path, version, sha) in tools.items()}, 'workloads': []}
     if args.sdk_manifest:
         report["methodology"]["sdk_frontend"] = verify_sdk_manifest(args.sdk_manifest, tools["mikasa"][0], args.revision)
     rng = random.Random(args.seed)

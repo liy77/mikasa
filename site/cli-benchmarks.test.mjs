@@ -185,3 +185,30 @@ test('standalone grep displays observed losses separately from the SDK',async()=
  assert.equal([...html.matchAll(/<th scope="row">/g)].length,13);
  assert.doesNotMatch(html,/Mikasa SDK/);
 });
+
+test('binary sizes follow measured identity, not version labels, and missing values stay explicit',async()=>{
+ const {attachKnownBinarySizes,renderCompilerSizePilot}=await import('./cli-benchmarks.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const data=structuredClone(receipt);
+ data.workloads[0].results[0].binary_sha256=h;
+ data.workloads[0].results[1].binary_sha256='e'.repeat(64);
+ attachKnownBinarySizes(data,new Map([[h,11279]]));
+ const html=renderCliBenchmarks(data,{pt:true});
+ assert.match(html,/Binário: 11\.279 bytes/);
+ assert.match(html,/Binário: não registrado/);
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
+ const pilot=await read('native-size-pilot-2026-12-25');
+ assert.match(renderCompilerSizePilot(pilot),/Binary: 935 bytes/);
+ const original=await read('native-four-2858a6b');
+ assert.match(renderCompilerReceipt(original),/Binary: not recorded/);
+ assert.doesNotMatch(renderCompilerReceipt(original),/Binary: 935 bytes/);
+ const libs=await read('library-recorded');
+ const base=renderRecordedLibraryBenchmark(libs,'lib-native-base64');
+ assert.match(base,/Binary: 11,279 bytes/);
+ assert.match(base,/Binary: 228,744 bytes/);
+ const fs=renderRecordedLibraryBenchmark(libs,'lib-fs');
+ assert.match(fs,/Binary: 12,483 bytes/);
+ const library=renderLibraryBenchmarkSection({key:'lib-fs'},receipt,null,libs);
+ assert.match(library,/Don’t trust\? Test yourself/);
+ assert.match(library,/github\.com\/liy77\/mikasa\/tree\/main\/scripts\/benchmarks/);
+});

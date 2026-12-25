@@ -252,7 +252,8 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 8.7,
-              "p95": 9.4154
+              "p95": 9.4154,
+              "binary_size_bytes": 11279
             },
             {
               "label": "GNU coreutils 9.7",
@@ -275,7 +276,8 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 15.3121,
-              "p95": 17.867
+              "p95": 17.867,
+              "binary_size_bytes": 11279
             },
             {
               "label": "GNU coreutils 9.7",
@@ -298,13 +300,15 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 9.5656,
-              "p95": 12.3473
+              "p95": 12.3473,
+              "binary_size_bytes": 11279
             },
             {
               "label": "Blood 0.0.22",
               "tool": "blood",
               "value": 30.6784,
-              "p95": 39.1092
+              "p95": 39.1092,
+              "binary_size_bytes": 228744
             }
           ]
         },
@@ -321,13 +325,15 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 15.9888,
-              "p95": 22.0614
+              "p95": 22.0614,
+              "binary_size_bytes": 11279
             },
             {
               "label": "Blood 0.0.22",
               "tool": "blood",
               "value": 32.1107,
-              "p95": 38.1504
+              "p95": 38.1504,
+              "binary_size_bytes": 228744
             }
           ]
         },
@@ -1165,25 +1171,29 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 2.00042,
-              "p95": 2.742504
+              "p95": 2.742504,
+              "binary_size_bytes": 12690
             },
             {
               "label": "Blood",
               "tool": "blood",
               "value": 1.409237,
-              "p95": 2.303475
+              "p95": 2.303475,
+              "binary_size_bytes": 241032
             },
             {
               "label": "Rust",
               "tool": "rust",
               "value": 1.5200360000000002,
-              "p95": 2.178005
+              "p95": 2.178005,
+              "binary_size_bytes": 4504568
             },
             {
               "label": "C",
               "tool": "c",
               "value": 1.3699370000000002,
-              "p95": 2.016975
+              "p95": 2.016975,
+              "binary_size_bytes": 16344
             }
           ]
         },
@@ -1200,25 +1210,29 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 22.6914615,
-              "p95": 60.957967
+              "p95": 60.957967,
+              "binary_size_bytes": 12483
             },
             {
               "label": "Blood",
               "tool": "blood",
               "value": 23.0479475,
-              "p95": 34.549861
+              "p95": 34.549861,
+              "binary_size_bytes": 220552
             },
             {
               "label": "Rust",
               "tool": "rust",
               "value": 22.926886500000002,
-              "p95": 31.344743
+              "p95": 31.344743,
+              "binary_size_bytes": 4503800
             },
             {
               "label": "C",
               "tool": "c",
               "value": 21.8689835,
-              "p95": 30.338705
+              "p95": 30.338705,
+              "binary_size_bytes": 16216
             }
           ]
         },
@@ -1235,25 +1249,29 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 22.075118000000003,
-              "p95": 26.642684
+              "p95": 26.642684,
+              "binary_size_bytes": 12483
             },
             {
               "label": "Blood",
               "tool": "blood",
               "value": 22.216076,
-              "p95": 29.658215
+              "p95": 29.658215,
+              "binary_size_bytes": 220552
             },
             {
               "label": "Rust",
               "tool": "rust",
               "value": 22.372303,
-              "p95": 27.203886
+              "p95": 27.203886,
+              "binary_size_bytes": 4503800
             },
             {
               "label": "C",
               "tool": "c",
               "value": 20.917074,
-              "p95": 25.78133
+              "p95": 25.78133,
+              "binary_size_bytes": 16216
             }
           ]
         },
@@ -1332,25 +1350,29 @@
               "label": "Mikasa",
               "tool": "mikasa",
               "value": 3.1132239999999998,
-              "p95": 4.552246
+              "p95": 4.552246,
+              "binary_size_bytes": 12690
             },
             {
               "label": "Blood",
               "tool": "blood",
               "value": 2.2862485,
-              "p95": 3.93195
+              "p95": 3.93195,
+              "binary_size_bytes": 241032
             },
             {
               "label": "Rust",
               "tool": "rust",
               "value": 2.6412635,
-              "p95": 4.497616
+              "p95": 4.497616,
+              "binary_size_bytes": 4504568
             },
             {
               "label": "C",
               "tool": "c",
               "value": 2.06478,
-              "p95": 3.679402
+              "p95": 3.679402,
+              "binary_size_bytes": 16344
             }
           ]
         }

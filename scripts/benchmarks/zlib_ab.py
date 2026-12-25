@@ -107,7 +107,7 @@ def main():
                            if line.startswith("model name")), platform.processor()),
               "cpu_affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
               "system_zlib": zlib.ZLIB_RUNTIME_VERSION,
-              "executables": {k: {"path": str(v), "sha256": digest(v)} for k, v in impls.items()},
+              "executables": {k: {"path": str(v), "sha256": digest(v), "bytes": v.stat().st_size} for k, v in impls.items()},
               "corpora": {}}
     for corpus, raw in corpora().items():
         encoded = {name: run(exe, "c", raw) for name, exe in impls.items()}
