@@ -117,7 +117,7 @@ func main() {
         .env("CARGO_NET_OFFLINE", "true")
         .env_remove("CFORGE_TARGET")
         .env_remove("CARGO_BUILD_TARGET")
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .output()
         .unwrap();
     assert!(emitted.status.success(), "{emitted:?}");
