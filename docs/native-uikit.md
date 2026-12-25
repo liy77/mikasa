@@ -69,6 +69,8 @@ The repository example [uikit_window.mika](../examples/native/uikit_window.mika)
 mikasa run --services examples/native/uikit_window.mika
 ```
 
+Validation on 24 December 2026, Windows x86-64 Direct3D12: VM, hosted AOT PE and generated Rust each ran the same example with 15 successful checks and produced byte-identical PNGs (14,207 bytes; SHA-256 `8033417c721eda04752436c8d84ec048acf28c7eee51c71c57801bffc4ea4c70`). This is rendering correctness evidence, not a performance result or a test of other renderers.
+
 The screenshot route includes renderer startup, GPU initialization, eight frames, PNG encoding and host cleanup; this is not a pure widget throughput benchmark. No speedup over Rust or Blood is asserted without matched measurements.
 
 This initial programmatic surface does not expose all Mocida widgets, arbitrary animation/scene APIs, live reconfiguration after show(), callback closures into Mikasa, or data readback from the renderer. For these features use the existing MocidaUI renderer/host API. The counter, switch and slider interact within the native widget tree; they do not simulate callback results in Mikasa.

@@ -69,6 +69,8 @@ O exemplo [uikit_window.mika](../../examples/native/uikit_window.mika) gera um P
 mikasa run --services examples/native/uikit_window.mika
 ```
 
+Validação de 24/12/2026, Windows x86-64 com Direct3D12: a VM, o AOT PE hospedado e o Rust gerado executaram o mesmo exemplo com 15 verificações verdadeiras; os três PNGs foram idênticos byte a byte (14.207 bytes; SHA-256 `8033417c721eda04752436c8d84ec048acf28c7eee51c71c57801bffc4ea4c70`). Não é um teste de desempenho nem de outros renderers.
+
 Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação PNG e encerramento do host; não mede apenas criação de widgets. Nenhum ganho sobre Rust ou Blood é alegado sem medição comparável.
 
 Esta primeira API programática ainda não expõe todos os widgets, animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa ou leitura dos valores do renderer. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
