@@ -80,11 +80,15 @@ test('adaptive grep disclosure is linked to actual receipt metadata',()=>{
  assert.doesNotMatch(renderCliBenchmarks(receipt),/ordered adaptive pipeline/);
 });
 
-test('grep confirmation and all eight supplemental cases are independently shown, even when Blood wins',async()=>{
+test('grep confirmation and every supplemental case are independently shown, even when Blood wins',async()=>{
  const {readFile}=await import('node:fs/promises');const load=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name,import.meta.url),'utf8'));
- const primary=await load('cli-tools.json'),confirmation=await load('grep-adaptive-confirmation.json'),variants=await load('grep-adaptive-variants.json');
+ const primary=await load('cli-tools.json');const hybrid=!!primary.methodology.mikasa_grep_parallelism?.sequential_block_bytes;
+ const confirmation=await load(hybrid?'grep-confirmation.json':'grep-adaptive-confirmation.json'),variants=await load(hybrid?'grep-variants.json':'grep-adaptive-variants.json');
  const verified=validateGrepVerification(primary,confirmation,variants);const html=renderGrepVerification(verified,true);
- assert.match(html,/8,83 ms/);assert.match(html,/8,94 ms/);assert.match(html,/9,99 ms/);assert.match(html,/9,78 ms/);assert.match(html,/40 amostras/);assert.match(html,/Sem correspondências/);assert.match(html,/Esparso → denso/);assert.match(html,/alternou entre rodadas/);
+ for(const row of [verified.first,verified.second])for(const tool of ['mikasa','bgrep','ripgrep','baseline_mikasa'])assert.ok(html.includes(row.results[tool].median_ms.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ms'));
+ assert.match(html,/40 amostras/);assert.match(html,/Sem correspondências/);assert.match(html,/Esparso → denso/);assert.ok(html.includes(variants.workloads.length+' variações'));assert.match(html,/class="bench-fastest"/);
+ if(hybrid){assert.match(html,/Arquivo pequeno · esparso/);assert.match(html,/Entrada padrão \(stdin\)/);assert.equal(variants.workloads.length,13);}
+ const incomplete=structuredClone(variants);incomplete.workloads.pop();assert.throws(()=>validateGrepVerification(primary,confirmation,incomplete),/Incomplete/);
  const invalid=structuredClone(variants);invalid.workloads[0].results.mikasa.median_ms=1;assert.throws(()=>validateGrepVerification(primary,confirmation,invalid),/aggregates/);
  const bad=structuredClone(confirmation);bad.workloads[0].results[0].binary_sha256='e'.repeat(64);assert.throws(()=>validateGrepVerification(primary,bad,variants),/identity mismatch/);
 });

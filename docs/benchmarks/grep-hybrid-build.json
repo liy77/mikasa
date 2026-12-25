@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "source_baseline": "004f4720073e1a31db81c17fc5931ab50ea486b8",
+  "source_candidate": "59c4c60ad41eeff96523ba2d636571a3cd0a3f6a",
+  "source_submodule_lson": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3",
+  "source_baseline_archive_sha256": "3cda628c3a8e81581a69ad3d3b12ec22965a54ffb275c11a408bb6fbc3e2a32a",
+  "source_lson_archive_sha256": "fb8c003c5df573103540c46c95aca2b9349b0e399e9002093b3a34fe80bb5edd",
+  "candidate_changed_sources": {
+    "crates/astra-vm/src/cli_tools/text.rs": "062058b3bdeb555a562db81f18d637868790ec94f56e8c3482f01a361d2b07a0",
+    "crates/astra-vm/src/cli_tools.rs": "142857ab365919e71dd509f7f6238fe761de1ec13ffd0bee0f3d8bbdc9b510c5",
+    "src/main.rs": "17ff41af6c75bd7b093d1b864db2a69706c47b8da2c2b658a539dca1794f1b18"
+  },
+  "build_command": "cargo build --locked --release --bin mikasa -j 6",
+  "build_flags": "default release, default features; RUSTFLAGS and CARGO_PROFILE_RELEASE_LTO unset. Both builds used the same isolated Linux source path and target. Exact Git export plus pinned submodule; candidate differs only in the three tracked source files above. --version reports unknown Git revision because exported source lacks Git metadata.",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "binary_sha256": {
+    "baseline": "821f213fbc0503d3452b1d5d2fae8b08f2ef24386f81e6ef2803ba1e2308f1cb",
+    "candidate": "ccf11ae2e7b1bd8c04a7b0b36a9e0c3003eb884412acee493d235f866b4c034e"
+  },
+  "receipts": {
+    "cli-tools.json": "2d0274381dc9b2fc1bd29854abb2c71f53c2a9df3c10aa5150dad1e3b42b59fd",
+    "grep-confirmation.json": "63979b75ad73e566c518577872d198a07b0092bf8cbbb7c5da428fd6d2598e6d",
+    "grep-variants.json": "4d87755e4272a7cdf7f4e0c70e2bdeb7b4734f0a8eb7acdd416a1bf598483559"
+  },
+  "benchmark_harness_revision": "18f17bfa30a7d231701fc914073d3314767d4d0e",
+  "supplemental_harness_revision": "8bfecb863bec7a5c024cf915dc7753848008e02f",
+  "interpretation": "Exact checked output/status across all 4 primary and 13 supplemental workloads. Candidate wins standard grep against Blood in 20- and 40-sample receipts; baseline comparison varies narrowly in confirmation. Small/sparse/no-match remain slower than Blood; candidate improves baseline on all 13 supplemental medians. JSON projection primary median is slower than baseline despite unchanged engine; retain result and repeat independently before attributing cause."
+}
