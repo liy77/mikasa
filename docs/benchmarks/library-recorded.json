@@ -2,6 +2,29 @@
   "schema_version": 1,
   "scope": "Published historical summaries transcribed from repository documentation, not raw timing receipts. Never use for claims beyond each stated workload.",
   "libraries": {
+    "lib-kv": {
+      "source": "docs/en/mikasa-kv.md",
+      "note": {
+        "en": "Historical Linux overlay-storage comparison: 256 values of 256 bytes, seven samples after warmup. Separate put calls commit 256 times; put_many commits once. Not a general database throughput test.",
+        "pt": "Comparação histórica em armazenamento overlay Linux: 256 valores de 256 bytes, sete amostras após aquecimento. Operações put separadas fazem 256 commits; put_many faz um. Não mede vazão geral de banco de dados."
+      },
+      "cards": [{"id":"kv-commits","title":{"en":"256 values, separate vs batched commits","pt":"256 valores, commits separados ou em lote"},"unit":"ms","better":"lower","results":[{"label":"Mikasa · put","tool":"mikasa","value":244.92,"range":[229.25,323.11]},{"label":"Mikasa · put_many","tool":"mikasa","value":1.32,"range":[1.05,3.02]}]}]
+    },
+    "lib-zlib": {
+      "source": "docs/en/astra-native-zlib.md",
+      "note": {
+        "en": "Historical freestanding native Linux x86-64 zlib versus system C zlib at Z_BEST_SPEED. 21 alternating runs per cell, pinned to one core, including startup and I/O; cross-validated streams. Compressed size is separate from speed.",
+        "pt": "Medição histórica do zlib nativo autônomo Linux x86-64 contra zlib C do sistema em Z_BEST_SPEED. 21 rodadas alternadas por célula, um núcleo, com inicialização e E/S; streams validados de forma cruzada. Tamanho comprimido é separado da velocidade."
+      },
+      "cards": [
+        {"id":"freestanding-repeat-compress","title":{"en":"Repetitions · compress (288,000 bytes)","pt":"Repetições · compressão (288.000 bytes)"},"unit":"ms","better":"lower","results":[{"label":"Mikasa","tool":"mikasa","value":1.707,"p95":2.267,"output_bytes":3112},{"label":"C zlib","tool":"c","value":1.730,"p95":2.285,"output_bytes":1603}]},
+        {"id":"freestanding-repeat-decompress","title":{"en":"Repetitions · decompress","pt":"Repetições · descompressão"},"unit":"ms","better":"lower","results":[{"label":"Mikasa","tool":"mikasa","value":1.225,"p95":1.687},{"label":"C zlib","tool":"c","value":1.477,"p95":2.088}]},
+        {"id":"freestanding-json-compress","title":{"en":"JSON Lines · compress (170,470 bytes)","pt":"JSON Lines · compressão (170.470 bytes)"},"unit":"ms","better":"lower","results":[{"label":"Mikasa","tool":"mikasa","value":2.594,"p95":2.769,"output_bytes":33466},{"label":"C zlib","tool":"c","value":1.802,"p95":2.204,"output_bytes":22604}]},
+        {"id":"freestanding-json-decompress","title":{"en":"JSON Lines · decompress","pt":"JSON Lines · descompressão"},"unit":"ms","better":"lower","results":[{"label":"Mikasa","tool":"mikasa","value":2.452,"p95":2.782},{"label":"C zlib","tool":"c","value":1.516,"p95":1.866}]},
+        {"id":"freestanding-random-compress","title":{"en":"Pseudorandom · compress (320,000 bytes)","pt":"Pseudoaleatório · compressão (320.000 bytes)"},"unit":"ms","better":"lower","results":[{"label":"Mikasa","tool":"mikasa","value":15.377,"p95":16.794,"output_bytes":320031},{"label":"C zlib","tool":"c","value":7.897,"p95":8.273,"output_bytes":320106}]},
+        {"id":"freestanding-random-decompress","title":{"en":"Pseudorandom · decompress","pt":"Pseudoaleatório · descompressão"},"unit":"ms","better":"lower","results":[{"label":"Mikasa","tool":"mikasa","value":1.365,"p95":2.207},{"label":"C zlib","tool":"c","value":1.745,"p95":2.186}]}
+      ]
+    },
     "lib-native-base64": {
       "source": "docs/en/mikasa-native-base64.md",
       "note": {

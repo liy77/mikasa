@@ -199,6 +199,21 @@ try {
  await js('document.querySelector(".cli-bench-card").scrollIntoView({block:"center"})');await sleep(250);
  assert.ok(await js('!document.querySelector(".cli-bench-card").hasAttribute("data-animated")&&getComputedStyle(document.querySelector(".cli-bench-track i")).animationName==="none"'),'reduced motion leaves chart static');
  await metrics(390,844,true);await visible('benchmark mobile');
+ const benchDir=new URL('../docs/benchmarks/',import.meta.url);
+ const libraryData=JSON.parse(await fs.readFile(new URL('library-recorded.json',benchDir),'utf8'));
+ const historyData=JSON.parse(await fs.readFile(new URL('toolchain-recorded.json',benchDir),'utf8'));
+ const variantsData=JSON.parse(await fs.readFile(new URL('grep-variants.json',benchDir),'utf8'));
+ const receiptNames=(await fs.readdir(benchDir,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name).sort();
+ const dashboard=async()=>{
+  const d=await js('(()=>{const q=s=>[...document.querySelectorAll(s)],ids=q("[id]").map(x=>x.id);return {libraries:q("[data-benchmark-dashboard-libraries] [data-recorded-benchmark]").map(x=>x.dataset.recordedBenchmark).sort(),libCards:q("[data-benchmark-dashboard-libraries] [data-benchmark-workload]").length,history:q("[data-toolchain-group] tbody tr").length,variants:q("[data-grep-verification] table")[1]?.tBodies[0].rows.length,experiments:q("[data-benchmark-dashboard-experiments] tbody tr").length,archive:q("[data-benchmark-receipt]").map(x=>x.dataset.benchmarkReceipt).sort(),anchors:["cli-tools","grep-verification","buffer-kernel","library-benchmarks","profile-experiments","historical-toolchain","benchmark-archive"].every(id=>document.getElementById(id)&&document.querySelector(".docs-toc a[href=\\\"#"+id+"\\\"]")),unique:ids.length===new Set(ids).size,fit:document.documentElement.scrollWidth<=innerWidth+1}})()');
+  assert.deepEqual(d.libraries,Object.keys(libraryData.libraries).sort());assert.equal(d.libCards,Object.values(libraryData.libraries).reduce((n,l)=>n+l.cards.length,0));
+  assert.equal(d.history,historyData.groups.reduce((n,g)=>n+g.rows.length,0));assert.equal(d.variants,variantsData.workloads.length);assert.equal(d.experiments,18);
+  assert.deepEqual(d.archive,receiptNames);assert.ok(d.anchors&&d.unique&&d.fit,'dashboard anchors, unique IDs and viewport fit');
+ };
+ await dashboard();await metrics(320,568,true);await dashboard();
+ await metrics(1440,900,false);await navigate(base+'benchmarks/');await dashboard();
+ await metrics(390,844,true);await dashboard();
+ console.log('Complete benchmark dashboard: EN/PT-BR, all library cards, 13 grep cases, 18 experiment rows, historical groups, full receipt archive, responsive.');
 
  // Each measured utility uses the same verified receipt, with only its own workloads.
  await metrics(1440,900,false);await navigate(base+'pt-br/lib-jq/');

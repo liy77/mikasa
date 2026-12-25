@@ -1,4 +1,4 @@
-import {readFile, writeFile} from 'node:fs/promises';
+import {readFile, writeFile, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {allLibraries} from './library-guides.mjs';
@@ -177,25 +177,25 @@ export function renderCompilerHome(receipt) {
 
 const recordedLabel=(value,pt)=>typeof value==='string'?value:(pt?value?.pt:value?.en);
 const recordedValue=(value,unit,pt)=>Number(value).toLocaleString(pt?'pt-BR':'en-US',{minimumFractionDigits:unit==='bytes'?0:unit==='ms'&&value<1?3:2,maximumFractionDigits:unit==='bytes'?0:unit==='ms'&&value<1?3:2});
-export function renderRecordedLibraryBenchmark(data,key,pt=false){
+export function renderRecordedLibraryBenchmark(data,key,pt=false,{heading=null,anchor='library-benchmark',sourceFile='library-recorded.json',guideLink=null}={}){
  if(data?.schema_version!==1||!data.libraries||!data.libraries[key])throw Error('Missing documented library measurement '+key);
  const lib=data.libraries[key];
  if(!/^docs\/en\/[a-z0-9_-]+\.md$/i.test(lib.source)||!Array.isArray(lib.cards)||!lib.cards.length)throw Error('Invalid documented source '+key);
  const cards=lib.cards.map(card=>{
-  if(!card.id||!['ms','MiB/s','bytes'].includes(card.unit)||!['lower','higher','none'].includes(card.better)||!Array.isArray(card.results)||!card.results.length||card.results.some(r=>!r.label||!Number.isFinite(r.value)||r.value<=0))throw Error('Invalid library benchmark card '+key);
+  if(!card.id||!['ms','ns','µs','MiB/s','bytes'].includes(card.unit)||!['lower','higher','none'].includes(card.better)||!Array.isArray(card.results)||!card.results.length||card.results.some(r=>!r.label||!Number.isFinite(r.value)||r.value<=0))throw Error('Invalid library benchmark card '+key);
   const values=card.results.map(r=>r.value),scale=Math.max(...values),compare=card.better!=='none'&&values.length>1;
   const best=compare?(card.better==='higher'?Math.max(...values):Math.min(...values)):null;
   const outputs=card.results.map(r=>r.output_bytes),sizeBest=outputs.every(v=>Number.isSafeInteger(v)&&v>0)?Math.min(...outputs):null;
   const reason=card.better==='higher'?(pt?'Maior vazão':'Higher throughput'):card.unit==='bytes'?(pt?'Menor saída':'Smaller output'):(pt?'Menor mediana':'Lowest median');
   const rows=card.results.map(r=>{
    const won=best!==null&&r.value===best;const outputWon=sizeBest!==null&&r.output_bytes===sizeBest;
-   let tail=r.range?(pt?'Intervalo ':'Range ')+recordedValue(r.range[0],card.unit,pt)+'–'+recordedValue(r.range[1],card.unit,pt)+' '+card.unit:r.samples?(pt?'Amostras: ':'Samples: ')+r.samples:'';
-   if(sizeBest!==null)tail=(pt?'Saída: ':'Output: ')+recordedValue(r.output_bytes,'bytes',pt)+' bytes'+(outputWon?' · '+(pt?'menor saída':'smallest output'):'');
+   let tail=r.range?(pt?'Intervalo ':'Range ')+recordedValue(r.range[0],card.unit,pt)+'-'+recordedValue(r.range[1],card.unit,pt)+' '+card.unit:r.p95?(pt?'p95 ':'p95 ')+recordedValue(r.p95,card.unit,pt)+' '+card.unit:r.samples?(pt?'Amostras: ':'Samples: ')+r.samples:'';
+   if(sizeBest!==null)tail=(tail?tail+' · ':'')+(pt?'Saída: ':'Output: ')+recordedValue(r.output_bytes,'bytes',pt)+' bytes'+(outputWon?' · '+(pt?'menor saída':'smallest output'):'');
    return '<li class="cli-bench-row'+(won?' is-winner':'')+'"><span class="cli-bench-label">'+benchmarkMark(r.tool)+'<span class="bench-tool-name">'+esc(r.label)+'</span>'+(won?'<small class="cli-bench-winner">'+reason+'</small>':'')+'</span><strong>'+recordedValue(r.value,card.unit,pt)+' '+esc(card.unit)+'</strong>'+(compare?'<span class="cli-bench-track" aria-hidden="true"><i style="width:'+(100*r.value/scale).toFixed(3)+'%"></i></span>':'')+(tail?'<span class="cli-bench-tail'+(outputWon?' is-output-winner':'')+'">'+esc(tail)+'</span>':'')+'</li>';
   }).join('');
   return '<figure class="cli-bench-card" data-benchmark-motion data-benchmark-workload="'+esc(card.id)+'"><figcaption>'+esc(recordedLabel(card.title,pt))+'</figcaption><p>'+(!compare?(pt?'Mediana observada; sem rival medido.':'Observed median; no measured rival.'):card.better==='higher'?(pt?'Maior é melhor':'Higher is better'):(pt?'Menor é melhor':'Lower is better'))+'</p><ul>'+rows+'</ul></figure>';
  }).join('');
- return '<div class="cli-bench-content"><h2 id="library-benchmark">'+(pt?'Benchmark da biblioteca':'Library benchmark')+'</h2><p>'+esc(recordedLabel(lib.note,pt))+'</p><div class="cli-bench-grid'+(lib.cards.length===1?' cli-bench-single':'')+'">'+cards+'</div><p class="cli-bench-note">'+(pt?'Resumo de medições documentadas anteriormente; não é uma nova execução.':'Summary of previously documented measurements; not a new run.')+' <a href="https://github.com/liy77/mikasa/blob/main/'+esc(lib.source)+'">'+(pt?'Fonte e metodologia':'Source and methodology')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/library-recorded.json">'+(pt?'Dados estruturados':'Structured data')+'</a>.</p></div>';
+ return '<div class="cli-bench-content" data-recorded-benchmark="'+esc(key)+'"><h2 id="'+esc(anchor)+'">'+esc(heading??(pt?'Benchmark da biblioteca':'Library benchmark'))+'</h2><p>'+esc(recordedLabel(lib.note,pt))+'</p><div class="cli-bench-grid'+(lib.cards.length===1?' cli-bench-single':'')+'">'+cards+'</div><p class="cli-bench-note">'+(pt?'Resumo de medições documentadas anteriormente; não é uma nova execução.':'Summary of previously documented measurements; not a new run.')+' <a href="https://github.com/liy77/mikasa/blob/main/'+esc(lib.source)+'">'+(pt?'Fonte e metodologia':'Source and methodology')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/'+esc(sourceFile)+'">'+(pt?'Dados estruturados':'Structured data')+'</a>'+(guideLink?' · <a href="'+esc(guideLink)+'">'+(pt?'Guia da biblioteca':'Library guide')+'</a>':'')+'.</p></div>';
 }
 
 const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=0.000001;
@@ -263,6 +263,69 @@ async function loadGrepVerification(source,primary){
 }
 
 const cliLibraryRoutes={'lib-jq':{name:'@jq',ids:['json-project','json-select']},'lib-grep':{name:'@grep',ids:['literal-search']},'lib-awk':{name:'@awk',ids:['awk-fields']}};
+
+// The general dashboard uses the very same library cards as the individual
+// guides and keeps older, non-comparable measurements explicitly separated.
+export function renderAllLibraryBenchmarks(recorded,pt=false){
+ if(!recorded)return '';
+ const entries=Object.keys(recorded.libraries).map(key=>{
+  const guide=allLibraries.find(g=>g.key===key);if(!guide)throw Error('Missing benchmark guide '+key);
+  const title=pt?guide.pt:guide.en;
+  return {key,title,html:renderRecordedLibraryBenchmark(recorded,key,pt,{heading:title,anchor:'benchmark-'+key,guideLink:'/mikasa/docs/'+(pt?'pt-br/':'')+guide.key+'/#library-benchmark'})};
+ });
+ return '<section id="library-benchmarks" class="cli-bench-content" data-benchmark-dashboard-libraries><h2>'+ (pt?'Benchmarks das bibliotecas':'Library benchmarks')+'</h2><p>'+(pt?'Medições publicadas por API, com contexto e unidade próprios. Escolha a biblioteca para ver o código e a metodologia.':'Published API measurements with their own context and units. Open a library for code and methodology.')+'</p><ul class="benchmark-index">'+entries.map(e=>'<li><a href="#benchmark-'+esc(e.key)+'">'+esc(e.title)+'</a></li>').join('')+'</ul>'+entries.map(e=>e.html).join('')+'</section>';
+}
+
+function historicalCell(value,unit,pt){
+ const range=Array.isArray(value)?value:[value,value];
+ if(range.length!==2||range.some(n=>!Number.isFinite(n)||n<=0)||range[0]>range[1])throw Error('Invalid historical benchmark range');
+ const fmtv=n=>unit==='ms'?duration(n,pt):recordedValue(n,unit,pt)+' '+unit;
+ return {range,text:range[0]===range[1]?fmtv(range[0]):fmtv(range[0])+' – '+fmtv(range[1])};
+}
+export function renderHistoricalToolchain(data,pt=false){
+ if(!data)return '';
+ if(data.schema_version!==1||!Array.isArray(data.groups))throw Error('Invalid toolchain benchmark data');
+ const seen=new Set();
+ return '<section id="historical-toolchain" class="cli-bench-content" data-benchmark-dashboard-toolchain><h2>'+(pt?'Histórico de desempenho interno':'Historical implementation performance')+'</h2><p>'+(pt?'Comparações antes/depois documentadas em rodadas anteriores. Não são benchmarks competitivos nem novas medições.':'Documented before/after results from earlier rounds. These are not competitor rankings or new measurements.')+'</p>'+data.groups.map(g=>{
+  if(!g.id||seen.has(g.id)||!/^docs\/en\/[a-z0-9_-]+\.md$/i.test(g.source)||!Array.isArray(g.rows)||!g.rows.length)throw Error('Invalid historical benchmark group');seen.add(g.id);
+  const label=recordedLabel(g.title,pt);
+  return '<details class="cli-bench-method" data-toolchain-group="'+esc(g.id)+'" open><summary>'+esc(label)+'</summary><p>'+esc(recordedLabel(g.note,pt))+'</p><div class="table-scroll" role="region" tabindex="0" aria-label="'+esc(label)+'"><table class="results"><caption>'+esc(label)+'</caption><thead><tr><th scope="col">'+(pt?'Carga':'Workload')+'</th><th scope="col">'+(pt?'Antes':'Before')+'</th><th scope="col">'+(pt?'Depois':'After')+'</th></tr></thead><tbody>'+g.rows.map(row=>{
+   if(!['ms','ns','µs','bytes'].includes(row.unit))throw Error('Invalid historical benchmark unit');
+   const before=historicalCell(row.before,row.unit,pt),after=historicalCell(row.after,row.unit,pt);
+   const cell=(value,winner,i)=>'<td'+(winner?' class="bench-fastest"':'')+'>'+esc(value.text)+(row.p95?'<small>p95 '+esc(historicalCell(row.p95[i],row.unit,pt).text)+'</small>':'')+'</td>';
+   return '<tr><th scope="row">'+esc(recordedLabel(row.title,pt))+'</th>'+cell(before,before.range[1]<after.range[0],0)+cell(after,after.range[1]<before.range[0],1)+'</tr>';
+  }).join('')+'</tbody></table></div><p class="cli-bench-note"><a href="https://github.com/liy77/mikasa/blob/main/'+esc(g.source)+'">'+(pt?'Fonte e reprodução':'Source and reproduction')+'</a>.</p></details>';
+ }).join('')+'<p class="cli-bench-note"><a href="'+grepVerificationSource+'toolchain-recorded.json">'+(pt?'Dados estruturados':'Structured data')+'</a>.</p></section>';
+}
+
+export function renderBenchmarkArchive(files,pt=false){
+ if(!files.length)return '';
+ const names=files.filter(name=>/^[a-zA-Z0-9_-]+\.(?:json|txt|md)$/.test(name)).sort();
+ const groups=[{label:pt?'CLI e experimentos de grep/JSON':'CLI and grep/JSON experiments',match:n=>/^(cli-tools|grep-)/.test(n)}, {label:pt?'Compiladores, AOT e JIT':'Compilers, AOT and JIT',match:n=>/^(native-|jit-)/.test(n)}, {label:pt?'Bibliotecas e ferramentas internas':'Libraries and internal tools',match:()=>true}];
+ const remaining=new Set(names);
+ return '<section id="benchmark-archive" class="cli-bench-content" data-benchmark-dashboard-archive><h2>'+(pt?'Arquivo de medições e reprodução':'Measurement archive and reproduction')+'</h2><p>'+(pt?'Todas as medições versionadas, inclusive resultados antigos, derrotas, rodadas e experimentos rejeitados. Cada arquivo conserva seus próprios dados e metodologia.':'All versioned measurements, including old results, losses, repeats and rejected experiments. Each file preserves its own data and methodology.')+'</p>'+groups.map(g=>{const list=[...remaining].filter(g.match);list.forEach(n=>remaining.delete(n));return list.length?'<details class="cli-bench-method"><summary>'+esc(g.label)+' ('+list.length+')</summary><ul class="benchmark-archive-list">'+list.map(n=>'<li><a data-benchmark-receipt="'+esc(n)+'" href="'+grepVerificationSource+esc(n)+'">'+esc(n)+'</a></li>').join('')+'</ul></details>':'';}).join('')+'</section>';
+}
+
+export function renderProfileExperiments(experiments,pt=false){
+ if(!experiments)return '';
+ const {primary,variants,jsonRepeat,build}=experiments;
+ const standard=validateReceipt(primary),repeat=validateReceipt(jsonRepeat);
+ const values=(w,receipt)=>{const a=w.baseline_mikasa,b=w.results.find(r=>r.tool==='mikasa');if(!a||a.output_sha256!==w.expected_output_sha256||a.status!=='ok')throw Error('Missing experimental baseline');return [checkedTiming(a,receipt.methodology.samples),checkedTiming(b,receipt.methodology.samples)];};
+ const rows=standard.workloads.map(w=>({name:pt?labelsPt[w.id]:w.name,values:values(w,standard)}));
+ for(const w of variants.workloads){rows.push({name:variantTitles[w.id]?.[pt?1:0]??w.id,values:[checkedTiming(w.results.baseline_mikasa,variants.methodology.samples),checkedTiming(w.results.mikasa,variants.methodology.samples)]});}
+ const make=(rows,caption,before,after)=>'<div class="table-scroll" role="region" tabindex="0" aria-label="'+esc(caption)+'"><table class="results"><caption>'+esc(caption)+'</caption><thead><tr><th scope="col">'+(pt?'Carga':'Workload')+'</th><th scope="col">'+esc(before)+'</th><th scope="col">'+esc(after)+'</th></tr></thead><tbody>'+rows.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th>'+row.values.map((v,i)=>'<td'+(v.median_ms<row.values[1-i].median_ms?' class="bench-fastest"':'')+'>'+duration(v.median_ms,pt)+'<small>p95 '+duration(v.p95_ms,pt)+'</small></td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ const jsonRows=repeat.workloads.map(w=>({name:pt?labelsPt[w.id]:w.name,values:values(w,repeat)}));
+ return '<section id="profile-experiments" class="cli-bench-content" data-benchmark-dashboard-experiments><h2>'+(pt?'Retestes e experimentos':'Repeats and experiments')+'</h2><p>'+(pt?'A projeção JSON foi repetida de forma independente. O Thin LTO foi medido, mas não adotado como padrão: os ganhos foram pequenos e inconsistentes, e o binário aumentou.':'JSON projection was independently repeated. Thin LTO was measured but not adopted as the default: gains were small and inconsistent, and the binary grew.')+'</p>'+make(jsonRows,pt?'Reteste de projeção JSON · 40 amostras':'JSON projection repeat · 40 samples',pt?'Base anterior':'Previous baseline',pt?'Release híbrido':'Hybrid release')+'<details class="cli-bench-method"><summary>'+(pt?'Thin LTO experimental (4 + 13 cenários)':'Experimental Thin LTO (4 + 13 workloads)')+'</summary>'+make(rows,pt?'Mesma revisão, dois perfis release':'Same revision, two release profiles',pt?'Release padrão':'Default release','Thin LTO')+'<p class="cli-bench-note">'+(pt?'Tamanho do executável: ':'Executable size: ')+recordedValue(build.binary_size_bytes.default_hybrid,'bytes',pt)+' → '+recordedValue(build.binary_size_bytes.thin_lto_experiment,'bytes',pt)+' bytes.</p></details><p class="cli-bench-note"><a href="'+grepVerificationSource+'grep-hybrid-experiments.md">'+(pt?'Metodologia e decisão':'Methodology and decision')+'</a> · <a href="'+grepVerificationSource+'grep-hybrid-lto-build.json">'+(pt?'Hashes e amostras':'Hashes and samples')+'</a>.</p></section>';
+}
+
+async function loadProfileExperiments(dir){
+ let build;try{build=JSON.parse(await readFile(join(dir,'grep-hybrid-lto-build.json'),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
+ const verified=async name=>{const bytes=await readFile(join(dir,name));if(createHash('sha256').update(bytes).digest('hex')!==build.receipts?.[name])throw Error('Experimental receipt hash mismatch '+name);return JSON.parse(bytes.toString('utf8'));};
+ const primary=await verified('grep-hybrid-lto-experiment.json'),variants=await verified('grep-hybrid-lto-variants.json'),jsonRepeat=await verified('grep-hybrid-json-confirmation.json');
+ const ids=new Set(variants.workloads.map(w=>w.id));
+ if(ids.size!==13||variants.workloads.length!==13||![...originalVariantIds,...additionalVariantIds].every(id=>ids.has(id))||variants.tools?.mikasa?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||variants.tools?.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid||primary.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid)||jsonRepeat.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.default_hybrid||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.before))throw Error('Experimental binary identity or fixture mismatch');
+ return {build,primary,variants,jsonRepeat};
+}
 export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null){
  const route=cliLibraryRoutes[guide.key];let inner,state='measured';
  if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);}
@@ -300,12 +363,18 @@ export async function renderCliBenchmarkPages(source,stage){
  let compiler;
  try{compiler=validateCompilerReceipt(JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-four-2858a6b.json'),'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}
  const verification=await loadGrepVerification(source,data);
+ const dir=join(source,'..','docs','benchmarks');
+ const optional=async name=>{try{return JSON.parse(await readFile(join(dir,name),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
+ const recorded=await optional('library-recorded.json'),historical=await optional('toolchain-recorded.json'),experiments=await loadProfileExperiments(dir);
+ const archive=(await readdir(dir,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name);
  const pages=[['index.html',false,true],['docs/benchmarks/index.html',false,false],['docs/pt-br/benchmarks/index.html',true,false]];
  for(const [name,pt,home] of pages){
   const p=join(stage,name);let html=await readFile(p,'utf8');
   const marker=home?/<div\b[^>]*id="cli-bench-mount"[^>]*>\s*<\/div>/:/<div id="cli-tools"><!-- Native CLI benchmark receipt --><\/div>/;
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
-  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+(verification?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':'')+(buffer?renderBufferBenchmark(buffer,pt):''));
+  const grepSection=verification?(home?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':renderGrepVerification(verification,pt)):'';
+  const allSections=home?'':renderAllLibraryBenchmarks(recorded,pt)+renderProfileExperiments(experiments,pt)+renderHistoricalToolchain(historical,pt)+renderBenchmarkArchive(archive,pt);
+  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+grepSection+(buffer?renderBufferBenchmark(buffer,pt):''));
   // The article outline/navigation must link to the actual results.
   if(home&&compiler){
    html=html.replace(/<figure class="benchmark-figure"[\s\S]*?<\/figure>/,renderCompilerHome(compiler));
@@ -318,7 +387,12 @@ export async function renderCliBenchmarkPages(source,stage){
     html=html.replace(checked,renderCompilerReceipt(compiler,pt));
    }
    html=decorateNativeBenchmarks(html,pt);
-   html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1<a href="#cli-tools">'+(pt?'Ferramentas CLI':'CLI tools')+'</a> ');
+   if(allSections){if(!/<h2 id="reproduce">/.test(html))throw Error('Missing benchmark history mount '+name);html=html.replace(/<h2 id="reproduce">/,allSections+'<h2 id="reproduce">');}
+   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
+   const headings=entries=>entries.map(([id,label])=>'<a href="#'+id+'">'+esc(label)+'</a> ').join('');
+   const top=toc.filter(([id])=>['cli-tools','grep-verification','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
+   html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1'+headings(top));
+   html=html.replace(/(<nav class="docs-toc"[^>]*>[\s\S]*?)(<a href="#reproduce">)/,'$1'+headings(extra)+'$2');
    if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
   }
   await writeFile(p,html);

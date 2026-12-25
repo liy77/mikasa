@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "scope": "Historical results transcribed from repository documentation, not new measurements. Values and reported ranges are preserved.",
+  "groups": [
+    {
+      "id": "compiler-internals",
+      "title": {"en":"Compiler, parser and imports","pt":"Compilador, parser e imports"},
+      "source": "docs/en/performance-mikasa.md",
+      "note": {"en":"Linux release builds; the measured phases and fixture sizes differ. The single-import test had no measured gain. Cold package samples varied substantially.","pt":"Builds Linux release; fases e tamanhos das cargas diferem. Um único import não teve ganho medido. Amostras de pacote frio apresentaram variação substancial."},
+      "rows": [
+        {"title":{"en":"One bundled import (approx.)","pt":"Um import embutido (aprox.)"},"unit":"ms","before":2.6,"after":2.6},
+        {"title":{"en":"500 identical imports","pt":"500 imports idênticos"},"unit":"ms","before":287,"after":6.9},
+        {"title":{"en":"Native build + ELF write, ~1,800 functions","pt":"Build nativo + ELF, ~1.800 funções"},"unit":"ms","before":49.6,"after":22},
+        {"title":{"en":"Native build, ~824 KB, many locals","pt":"Build nativo, ~824 KB, muitos locais"},"unit":"ms","before":456,"after":214},
+        {"title":{"en":"Codegen with prebuilt AST","pt":"Codegen com AST pronta"},"unit":"ms","before":1.10,"after":0.67},
+        {"title":{"en":"Isolated program parser, ~128 KB","pt":"Parser isolado, ~128 KB"},"unit":"ms","before":29.08,"after":10.71},
+        {"title":{"en":"Lexer, long line","pt":"Lexer, linha longa"},"unit":"ms","before":25.31,"after":4},
+        {"title":{"en":"Transpiler check, 1,800 functions","pt":"Check do transpiler, 1.800 funções"},"unit":"ms","before":645,"after":159},
+        {"title":{"en":"Transpiler run, dependencies built","pt":"Run do transpiler, dependências compiladas"},"unit":"ms","before":42.8,"after":25.9},
+        {"title":{"en":"Cold package, variable samples","pt":"Pacote frio, amostras variáveis"},"unit":"ms","before":334,"after":314}
+      ]
+    },
+    {
+      "id": "lsp-wasm",
+      "title": {"en":"LSP and Wasm runtime bridge","pt":"LSP e ponte de runtime Wasm"},
+      "source": "docs/en/performance-mikasa.md",
+      "note": {"en":"Real stdio requests; Wasm boundary excludes Cargo builds and re-instantiation. Burst diagnostics publish the latest version, not all 51 intermediate versions.","pt":"Requisições stdio reais; ponte Wasm exclui builds Cargo e reinstanciação. Diagnósticos em rajada publicam a versão mais recente, não todas as 51 versões intermediárias."},
+      "rows": [
+        {"title":{"en":"Single-edit diagnostics, 900 functions","pt":"Diagnóstico de uma edição, 900 funções"},"unit":"ms","before":21.59,"after":9.07},
+        {"title":{"en":"Semantic tokens, warm cache","pt":"Tokens semânticos, cache aquecido"},"unit":"ms","before":18.69,"after":1.34},
+        {"title":{"en":"Burst of 51 edits, final diagnostics","pt":"Rajada de 51 edições, diagnóstico final"},"unit":"ms","before":1342,"after":26.7},
+        {"title":{"en":"Hover warm, 2,400 functions","pt":"Hover aquecido, 2.400 funções"},"unit":"ms","before":0.662,"after":0.090},
+        {"title":{"en":"Hover first request, 2,400 functions","pt":"Primeira consulta hover, 2.400 funções"},"unit":"ms","before":1.034,"after":0.348},
+        {"title":{"en":"Hover warm, 900 functions (approx.)","pt":"Hover aquecido, 900 funções (aprox.)"},"unit":"ms","before":0.338,"after":0.125},
+        {"title":{"en":"Repeated Wasm scalar call (approx.)","pt":"Chamada escalar Wasm repetida (aprox.)"},"unit":"ns","before":160,"after":82},
+        {"title":{"en":"Wasm 64-integer vector round trip (approx.)","pt":"Ida e volta Wasm de vetor de 64 inteiros (aprox.)"},"unit":"µs","before":1.60,"after":0.84}
+      ]
+    },
+    {
+      "id": "vm-internals",
+      "title": {"en":"VM calls and collection formatting","pt":"Chamadas da VM e formatação de coleções"},
+      "source": "docs/en/performance-mikasa.md",
+      "note": {"en":"Linux EPYC 9V74. Calls: unoptimized dev, 20,000 calls/sample, 21 warmed samples; formatting: release before/after/after/before, 21 warmed samples per run, range of medians.","pt":"Linux EPYC 9V74. Chamadas: perfil dev sem otimização, 20.000 chamadas/amostra, 21 amostras aquecidas; formatação: release antes/depois/depois/antes, 21 amostras por rodada, intervalo de medianas."},
+      "rows": [
+        {"title":{"en":"Calls: one statement","pt":"Chamadas: uma instrução"},"unit":"ms","before":99.86,"after":85.23,"p95":[117.14,115.86]},
+        {"title":{"en":"Calls: 24 statements","pt":"Chamadas: 24 instruções"},"unit":"ms","before":710.13,"after":579.66,"p95":[801.42,630.93]},
+        {"title":{"en":"128 formats of 4,096 integers","pt":"128 formatações de 4.096 inteiros"},"unit":"ms","before":[27.30,27.71],"after":[10.31,10.33]},
+        {"title":{"en":"128 formats of shared enum collections","pt":"128 formatações de coleções enum compartilhadas"},"unit":"ms","before":[28.65,28.75],"after":[10.49,10.70]}
+      ]
+    },
+    {
+      "id":"sdk-size",
+      "title":{"en":"Host SDK size and CLI smoke","pt":"Tamanho do SDK e teste rápido da CLI"},
+      "source":"docs/en/compact-sdk.md",
+      "note":{"en":"Historical Linux x86-64 rustc 1.100.1, source 5aa9e3b; sizes are bytes on disk, not emitted program size. 31 warm CLI runs for the single 624-byte native program. ThinLTO experiment did not become the selected profile.","pt":"Linux x86-64 histórico, rustc 1.100.1, código 5aa9e3b; tamanhos são bytes em disco, não do programa emitido. 31 rodadas aquecidas da CLI para o único programa nativo de 624 bytes. O experimento ThinLTO não foi selecionado."},
+      "rows":[
+        {"title":{"en":"Mikasa release → compact-sdk","pt":"Mikasa release → compact-sdk"},"unit":"bytes","before":24571856,"after":19310448},
+        {"title":{"en":"Astra release → compact-sdk","pt":"Astra release → compact-sdk"},"unit":"bytes","before":20681176,"after":16000200},
+        {"title":{"en":"Mikasa ThinLTO + strip → compact-sdk","pt":"Mikasa ThinLTO + strip → compact-sdk"},"unit":"bytes","before":19511664,"after":19310448},
+        {"title":{"en":"Astra ThinLTO + strip → compact-sdk","pt":"Astra ThinLTO + strip → compact-sdk"},"unit":"bytes","before":16152984,"after":16000200},
+        {"title":{"en":"Compile + write sample, release → compact-sdk","pt":"Compilar + gravar exemplo, release → compact-sdk"},"unit":"ms","before":2,"after":1.97}
+      ]
+    }
+  ]
+}

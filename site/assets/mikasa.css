@@ -1280,6 +1280,17 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .cli-bench-content {min-inline-size:0; width:100%}
 .cli-bench-content>h2 {font:650 clamp(1.5rem,2.25vw,2rem)/1.15 var(--display);letter-spacing:-.035em;margin:0 0 .75rem}
 .cli-bench-content>p {color:var(--muted);line-height:1.55}
+[data-benchmark-dashboard-libraries], [data-benchmark-dashboard-toolchain], [data-benchmark-dashboard-experiments], [data-benchmark-dashboard-archive] {margin-block:2.5rem}
+[data-benchmark-dashboard-libraries] > .cli-bench-content {margin-block:2rem;padding-block-start:1.25rem;border-block-start:1px solid var(--line)}
+.prose .benchmark-index {display:flex;flex-wrap:wrap;gap:.45rem;list-style:none;padding:0;margin:1rem 0 1.6rem}
+.prose .benchmark-index li{margin:0}
+.benchmark-index a {display:inline-block;max-inline-size:100%;padding:.45rem .7rem;border:1px solid var(--line);border-radius:.7rem;background:var(--surface);text-decoration:none;overflow-wrap:anywhere}
+.benchmark-index a:focus-visible,.benchmark-index a:hover{border-color:var(--accent);text-decoration:underline}
+[data-benchmark-dashboard-toolchain] .cli-bench-method,[data-benchmark-dashboard-experiments] .cli-bench-method,[data-benchmark-dashboard-archive] .cli-bench-method{margin-block:1rem}
+[data-benchmark-dashboard-toolchain] summary,[data-benchmark-dashboard-experiments] summary,[data-benchmark-dashboard-archive] summary{cursor:pointer;font-weight:650;padding:.5rem .25rem}
+.prose .benchmark-archive-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem 1rem;list-style:none;padding:0;margin-block:0.5rem 1rem}
+.benchmark-archive-list a{overflow-wrap:anywhere;word-break:break-word}
+@media(max-width:600px){.prose .benchmark-archive-list{grid-template-columns:1fr}.benchmark-index a{padding:.4rem .65rem}}
 .cli-bench-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-block:1.5rem}
 .cli-bench-card {min-inline-size:0;margin:0;padding:clamp(.9rem,2.6vw,1.5rem);border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .cli-bench-card figcaption {font-weight:650;margin-bottom:.2rem;color:var(--ink)}

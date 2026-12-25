@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
@@ -91,4 +91,21 @@ test('grep confirmation and every supplemental case are independently shown, eve
  const incomplete=structuredClone(variants);incomplete.workloads.pop();assert.throws(()=>validateGrepVerification(primary,confirmation,incomplete),/Incomplete/);
  const invalid=structuredClone(variants);invalid.workloads[0].results.mikasa.median_ms=1;assert.throws(()=>validateGrepVerification(primary,confirmation,invalid),/aggregates/);
  const bad=structuredClone(confirmation);bad.workloads[0].results[0].binary_sha256='e'.repeat(64);assert.throws(()=>validateGrepVerification(primary,bad,variants),/identity mismatch/);
+});
+
+test('the general benchmark dashboard includes every published library, historical group and receipt',async()=>{
+ const {readFile,readdir}=await import('node:fs/promises');const dir=new URL('../docs/benchmarks/',import.meta.url);const load=async n=>JSON.parse(await readFile(new URL(n,dir),'utf8'));
+ const recorded=await load('library-recorded.json'),historical=await load('toolchain-recorded.json');
+ const archiveFiles=(await readdir(dir,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name);
+ const experiments={primary:await load('grep-hybrid-lto-experiment.json'),variants:await load('grep-hybrid-lto-variants.json'),jsonRepeat:await load('grep-hybrid-json-confirmation.json'),build:await load('grep-hybrid-lto-build.json')};
+ for(const pt of [false,true]){
+  const libs=renderAllLibraryBenchmarks(recorded,pt),history=renderHistoricalToolchain(historical,pt),archive=renderBenchmarkArchive(archiveFiles,pt),profile=renderProfileExperiments(experiments,pt);
+  assert.equal([...libs.matchAll(/data-recorded-benchmark=/g)].length,Object.keys(recorded.libraries).length);
+  for(const [key,lib] of Object.entries(recorded.libraries)){assert.ok(libs.includes('id="benchmark-'+key+'"'));for(const card of lib.cards)assert.ok(libs.includes('data-benchmark-workload="'+card.id+'"'));}
+  assert.equal([...history.matchAll(/data-toolchain-group=/g)].length,historical.groups.length);
+  assert.equal([...history.matchAll(/<th scope="row">/g)].length,historical.groups.reduce((n,g)=>n+g.rows.length,0));
+  assert.equal([...archive.matchAll(/data-benchmark-receipt=/g)].length,archiveFiles.length);
+  assert.equal([...profile.matchAll(/<th scope="row">/g)].length,18);
+  assert.ok(profile.includes(pt?'não adotado':'not adopted'));
+ }
 });
