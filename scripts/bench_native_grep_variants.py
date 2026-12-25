@@ -6,6 +6,7 @@ constructed expected bytes, and accepts exit 1 only for a no-match input.
 The primary four-workload CLI receipt is produced by bench_native_cli.py.
 """
 import argparse
+import contextlib
 from datetime import datetime, timezone
 import json
 import os
@@ -21,13 +22,18 @@ from bench_native_cli import digest, environment, finite_p95
 
 CASES = {
     'small-mixed': (40_000, 'mixed'),
+    'small-sparse': (40_000, 'sparse'),
+    'small-no-match': (40_000, 'none'),
+    'small-dense': (40_000, 'dense'),
     'large-mixed': (1_200_000, 'mixed'),
+    'large-no-match': (1_200_000, 'none'),
     'dense': (400_000, 'dense'),
     'sparse': (400_000, 'sparse'),
     'no-match': (400_000, 'none'),
     'shift-to-dense': (400_000, 'shift-dense'),
     'shift-to-sparse': (400_000, 'shift-sparse'),
     'variable-length': (250_000, 'varied'),
+    'stdin-mixed': (400_000, 'mixed'),
 }
 
 
@@ -55,11 +61,14 @@ def create_fixture(path, expected, count, kind, seed):
     return matches
 
 
-def invoke(executable, argv, env, stdout, status):
-    start = time.perf_counter_ns()
-    process = subprocess.run([executable, *argv], env=env, stdin=subprocess.DEVNULL,
-                             stdout=stdout, stderr=subprocess.PIPE, timeout=120, check=False)
-    elapsed = (time.perf_counter_ns() - start) / 1e6
+def invoke(executable, argv, env, stdout, status, stdin_path=None):
+    # Opening a redirected stdin is outside the timed process, like shell
+    # redirection. For regular-file arguments the tool opens its own file.
+    with stdin_path.open('rb') if stdin_path else contextlib.nullcontext(subprocess.DEVNULL) as source:
+        start = time.perf_counter_ns()
+        process = subprocess.run([executable, *argv], env=env, stdin=source,
+                                 stdout=stdout, stderr=subprocess.PIPE, timeout=120, check=False)
+        elapsed = (time.perf_counter_ns() - start) / 1e6
     if process.returncode != status:
         raise RuntimeError(f'{executable}: expected status {status}, got {process.returncode}: {process.stderr[:500]!r}')
     return elapsed
@@ -103,11 +112,12 @@ def main():
             matched = create_fixture(path, expected, count, kind, args.seed)
             expected_size, expected_sha = expected.stat().st_size, digest(expected)
             status = 0 if matched else 1
-            argv = {name: (['grep'] if name.startswith(('mikasa', 'baseline')) else []) + ['-F', 'WARN', str(path)] for name in tools}
+            stdin_path = path if label.startswith('stdin-') else None
+            argv = {name: (['grep'] if name.startswith(('mikasa', 'baseline')) else []) + ['-F', 'WARN', '-' if stdin_path else str(path)] for name in tools}
             samples = {name: [] for name in tools}
             def verify(name):
                 with actual.open('wb') as out:
-                    invoke(tools[name][0], argv[name], env, out, status)
+                    invoke(tools[name][0], argv[name], env, out, status, stdin_path)
                 if actual.stat().st_size != expected_size or digest(actual) != expected_sha:
                     raise RuntimeError(f'{label}/{name}: output mismatch')
             for name in tools:
@@ -116,14 +126,14 @@ def main():
                 order = list(tools)
                 rng.shuffle(order)
                 for name in order:
-                    ms = invoke(tools[name][0], argv[name], env, subprocess.DEVNULL, status)
+                    ms = invoke(tools[name][0], argv[name], env, subprocess.DEVNULL, status, stdin_path)
                     if round_index >= args.warmup:
                         samples[name].append(ms)
             for name in tools:
                 verify(name)
             result = {'id': label, 'rows': count, 'matches': matched, 'input_bytes': path.stat().st_size,
                       'input_sha256': digest(path), 'output_bytes': expected_size, 'output_sha256': expected_sha,
-                      'exit_status': status, 'results': {name: {'median_ms': statistics.median(v), 'p95_ms': finite_p95(v), 'samples_ms': v} for name, v in samples.items()}}
+                      'exit_status': status, 'input_mode': 'stdin' if stdin_path else 'file', 'results': {name: {'median_ms': statistics.median(v), 'p95_ms': finite_p95(v), 'samples_ms': v} for name, v in samples.items()}}
             report['workloads'].append(result)
             args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
             print(label, {name: round(values['median_ms'], 3) for name, values in result['results'].items()}, flush=True)
