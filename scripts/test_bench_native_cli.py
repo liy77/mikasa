@@ -29,6 +29,27 @@ class BenchmarkHarness(unittest.TestCase):
         self.assertEqual(19, bench.finite_p95(list(range(1, 21))))
         self.assertEqual(2, bench.finite_p95([2, 1]))
 
+    def test_sdk_manifest_checks_both_executables_and_revision(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            front = bin_dir / "mikasa"
+            core = bin_dir / "mikasa-core-test"
+            front.write_bytes(b"front")
+            core.write_bytes(b"core")
+            manifest = {"revision": "test-revision", "target": "test-target", "core": core.name,
+                        "core_sha256": bench.digest(core), "files": {front.name: bench.digest(front)}}
+            path = root / "sdk.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            result = bench.verify_sdk_manifest(path, front, "test-revision")
+            self.assertEqual(result["core_sha256"], bench.digest(core))
+            with self.assertRaisesRegex(ValueError, "revision"):
+                bench.verify_sdk_manifest(path, front, "other")
+            core.write_bytes(b"wrong")
+            with self.assertRaisesRegex(ValueError, "hash"):
+                bench.verify_sdk_manifest(path, front, "test-revision")
     def test_wrong_output_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             payload = b"yes\n"

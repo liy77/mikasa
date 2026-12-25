@@ -124,6 +124,27 @@ def git_revision():
         return "unknown"
 
 
+def verify_sdk_manifest(manifest_path, executable, expected_revision):
+    """Verify actual installed package identity, not a standalone benchmark binary."""
+    manifest_path = manifest_path.resolve()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    candidate = Path(executable).resolve()
+    bin_dir = manifest_path.parent / "bin"
+    if candidate.parent != bin_dir.resolve() or candidate.name not in ("mikasa", "mikasa.exe"):
+        raise ValueError("candidate is not the SDK's installed bin/mikasa frontend")
+    if manifest.get("revision") != expected_revision:
+        raise ValueError("SDK revision differs from benchmark source revision")
+    core_name = manifest["core"]
+    if Path(core_name).name != core_name or not core_name.startswith("mikasa-core-"):
+        raise ValueError("invalid SDK core filename")
+    core = bin_dir / core_name
+    if digest(candidate) != manifest["files"][candidate.name] or digest(core) != manifest["core_sha256"]:
+        raise ValueError("SDK executable hash differs from package manifest")
+    return {"manifest_sha256": digest(manifest_path), "target": manifest["target"],
+            "revision": manifest["revision"], "frontend_sha256": digest(candidate),
+            "core_name": core_name, "core_sha256": digest(core),
+            "profile": "complete opt-in paired frontend SDK; core delegated for compiler commands"}
+
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
     for tool, default in TOOL_BINARIES.items():
@@ -132,6 +153,8 @@ def options():
     parser.add_argument("--baseline-revision", help="source commit of the prior binary (required with --baseline-mikasa)")
     parser.add_argument("--mikasa-grep-adaptive", action="store_true", help="record online worker-width adaptation in candidate metadata")
     parser.add_argument("--mikasa-grep-hybrid", action="store_true", help="record sequential-block/dense-worker transitions and direct literal dispatch in candidate metadata")
+    parser.add_argument("--mikasa-grep-redirected-stdin", action="store_true", help="record adaptive redirected regular-file stdin and sequential pipe streaming")
+    parser.add_argument("--sdk-manifest", type=Path, help="verify that candidate is a complete packaged frontend SDK")
     parser.add_argument("--mikasa-label", default="Mikasa", help="label for a historical binary (e.g. Astra baseline)")
     parser.add_argument("--revision", default=None, help="source commit of measured Mikasa binary (default: current repository HEAD)")
     parser.add_argument("--rows", type=int, default=400000)
@@ -153,6 +176,8 @@ def options():
         parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
     if bool(args.baseline_mikasa) != bool(args.baseline_revision):
         parser.error("--baseline-mikasa and --baseline-revision must be supplied together")
+    if args.mikasa_grep_redirected_stdin and not args.mikasa_grep_hybrid:
+        parser.error("--mikasa-grep-redirected-stdin requires --mikasa-grep-hybrid")
     if args.mikasa_grep_hybrid and not args.mikasa_grep_adaptive:
         parser.error("--mikasa-grep-hybrid requires --mikasa-grep-adaptive")
     if args.mikasa_grep_adaptive and args.mikasa_grep_available_parallelism is None:
@@ -201,6 +226,8 @@ def main():
     if args.baseline_mikasa:
         report["baseline_mikasa_revision"] = args.baseline_revision
         report["methodology"]["baseline_comparison"] = "Baseline binary uses the same fixture and is randomized within every warmup/measurement round alongside the candidate and rivals."
+    if args.sdk_manifest:
+        report["methodology"]["sdk_frontend"] = verify_sdk_manifest(args.sdk_manifest, tool_paths["mikasa"], report["mikasa_revision"])
     if args.mikasa_jq_available_parallelism is not None:
         report["methodology"]["mikasa_jq_parallelism"] = {
             "mode": "default ordered parallel projection of large raw regular files",
@@ -243,6 +270,10 @@ def main():
                     parallel_leave_streak=4, parallel_session_cap=2,
                     direct_simple_literal_dispatch=True)
         grep["sequential_routes"].append("low-output regular-file sections")
+    if args.mikasa_grep_redirected_stdin:
+        grep = report["methodology"]["mikasa_grep_parallelism"]
+        grep["sequential_routes"] = ["stdin pipes/terminals" if route == "stdin" else route for route in grep["sequential_routes"]]
+        grep.update(redirected_regular_stdin_adaptive=True, stdin_descriptor_metadata_only=True)
     if args.mikasa_awk_available_parallelism is not None:
         workers = min(4, args.mikasa_awk_available_parallelism - 1)
         report["methodology"]["mikasa_awk_parallelism"] = {
