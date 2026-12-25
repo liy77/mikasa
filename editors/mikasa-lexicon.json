@@ -16,6 +16,7 @@
     { "name": "break", "detail": "break", "doc": "Exit loop." },
     { "name": "continue", "detail": "continue", "doc": "Skip iteration." },
     { "name": "return", "detail": "return value", "doc": "Return from function." },
+    { "name": "phantom", "detail": "struct Name<T> { phantom T; value: int }", "doc": "Type-only marker parameter; distinguishes nominal record types without a stored marker field. Native supports concrete scalar-payload phantom records and explicit tags." },
     { "name": "struct", "detail": "struct Name { field: Type }", "doc": "Defines a structure." },
     { "name": "class", "detail": "class Name { ... }", "doc": "Defines a class with methods." },
     { "name": "extends", "detail": "class Child extends Parent", "doc": "Inherit a single concrete class's fields and methods; cannot extend a final class." },
@@ -66,7 +67,7 @@
     { "name": "in", "detail": "for x in iter", "doc": "Separates the loop variable from its iterator." },
     { "name": "true", "detail": "true", "doc": "Boolean literal." },
     { "name": "false", "detail": "false", "doc": "Boolean literal." },
-    { "name": "auto", "detail": "auto name = value", "doc": "Infer the type from the value, as in C++. Also accepted as a function return type: `func auto name(...)`." },
+    { "name": "auto", "detail": "auto name = value", "doc": "Infer a binding type from its initializer, not a dynamically retyped value. `func auto name(...)` infers the return type. Prefer concrete or explicitly generic parameter types in portable APIs." },
     { "name": "test", "detail": "test \"name\" { ... }", "doc": "Declares a named test. `astra test` and `mikasa test` run these blocks. A property test adds a seed: `test \"name\" (seed: int) { ... }`." },
     { "name": "assert", "detail": "assert condition", "doc": "Fails the current test when the condition is false. `assert condition, \"message\"` adds a message." }
   ],

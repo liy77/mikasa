@@ -27,6 +27,20 @@ func main() {
 
 The [auto example](../../examples/mikasa/auto_bindings.mika) prints 14 through the portable result-inference form. Run with `mikasa run` on a supported native host or choose `--backend vm` / `--backend rust` explicitly.
 
+### When to use `auto`
+
+`auto` asks the compiler to infer a concrete type at the binding or return
+site. It does not introduce a new runtime type and does not allocate a
+wrapper. For example, `auto visits = 42` infers `int`, while
+`auto active = true` infers `bool`. Use `mut visits = 42` for an
+inferred mutable counter; changing it to a boolean is rejected by checked
+Astra and Rust. The ordinary VM retains its general dynamic execution
+rules, so use `mikasa check --backend native` (or owned VM) when you need
+static guarantees. Specify `items: Vec<int> = []` instead of assuming
+an empty collection reveals its element type. Return inference works for
+supported expressions; explicit return annotations keep a public API
+stable and avoid ambiguity.
+
 ## Scalar values
 
 | Mikasa spelling | Meaning | Rust spelling |
@@ -93,6 +107,76 @@ func main() {
 ```
 
 A `struct` creates a named type; an `enum` defines alternative variants. Classes group fields and methods and support documented inheritance/interface forms. Their internal representation is not automatically a C or Rust ABI. For layout at a native boundary, consult [C interop](native-c-ffi.md).
+
+## Phantom types: compile-time identity without a marker field
+
+A phantom parameter makes two values different types even if their stored
+fields are identical. This is useful for domain identifiers (a user ID is not
+an order ID), units, and type-state APIs. It is not a runtime string tag,
+address, or dynamically allocated object.
+
+```mika
+struct UserKind {}
+struct OrderKind {}
+
+struct Identifier<Tag> {
+    phantom Tag
+    value: int
+}
+
+func int read_user(id: Identifier<UserKind>) {
+    return id.value
+}
+
+func main() {
+    auto user = Identifier::<UserKind> { value: 42 }
+    auto order = Identifier::<OrderKind> { value: 42 }
+    println(read_user(user))
+    // read_user(order)  // error: different marker identity
+}
+```
+
+`auto user` retains `Identifier<UserKind>`; inference does not erase
+the marker. `Identifier<OrderKind>` is a different nominal type, not an
+alias for an integer and not implicitly convertible. Conversion between
+units should be a deliberately named function that validates or transforms
+the underlying data.
+
+In generated Rust, `phantom Tag` is real `std::marker::PhantomData<Tag>`,
+which is zero-sized and affects Rust's type checking. In checked Astra, each
+concrete marker combination specializes to a nominal record with exactly its
+real fields: the marker consumes **no native storage or argument lane**.
+The checked native compiler and checked VM reject incompatible markers
+before execution; Rust rejects the call at compile time. Ordinary VM keeps
+the nominal record name and checks annotated bindings, record fields, direct assignments,
+casts, and function boundaries at runtime; it is not the full static checker.
+
+The portable Astra subset currently supports:
+
+- `struct Name<T> { phantom T; value: int }` and multiple declared tags
+  (`phantom T, U`), one to eight actual scalar `int`, `bool`, or `string` fields.
+- Explicit constructor arguments `Name::<Tag> { ... }` and direct annotation
+  `Name<Tag>`; every generic parameter must be marked exactly once.
+- Concrete tags declared as structs/enums, including empty structs used
+  solely for marking types; primitive tags `int`/`i64`, `bool`, `string`,
+  and `void`. Empty tag structs are type-only in Astra.
+- Up to four parameters and 256 distinct concrete phantom record types
+  per program. Ordinary scalar ADT limits still apply.
+
+The full Rust generic/variance/auto-trait/lifetime model, general generic
+records and classes, all-marker records with no real fields, containers or
+references of phantom records, and reflection/FFI ABI guarantees are
+outside this portable subset. A bare constructor must not guess a tag;
+provide the explicit arguments. The marker does not itself validate units
+or values (use a constructor/check for that).
+
+Run the same [typed IDs and units example](../../examples/mikasa/phantom_native.mika) via:
+
+```sh
+mikasa run examples/mikasa/phantom_native.mika
+mikasa run --backend vm examples/mikasa/phantom_native.mika
+mikasa run --backend rust examples/mikasa/phantom_native.mika
+```
 
 ## Choose the right type
 

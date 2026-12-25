@@ -905,6 +905,26 @@ impl Interpreter {
         span: Span,
         checked_owned: bool,
     ) -> Result<Value, RuntimeError> {
+        // Nominal markers must survive the ordinary dynamic VM's function
+        // and method entry, including calls through a bound receiver.
+        for (name, ty) in def.params.iter().zip(&def.param_types) {
+            if let Some(ty) = ty {
+                if phantom_type(ty).is_some() {
+                    let value = scope.borrow().get(name).unwrap_or(Value::Unit);
+                    if !type_matches(ty, &value) {
+                        return Err(RuntimeError::new(
+                            format!(
+                                "{} argument {name} requires {}, got {}",
+                                def.name,
+                                type_label(ty),
+                                value.type_name()
+                            ),
+                            span,
+                        ));
+                    }
+                }
+            }
+        }
         for (arg, name) in &def.invariant_params {
             let value = scope.borrow().get(arg).unwrap_or(Value::Unit);
             self.check_invariant_value(name, &value, span)
@@ -1320,6 +1340,9 @@ impl Interpreter {
                 match &place.kind {
                     ExprKind::Ident(name) => {
                         let cur = env.borrow().get(name).unwrap_or(Value::Unit);
+                        if matches!(op, AssignOp::Plain) {
+                            check_phantom_assignment(&cur, &rhs, expr.span)?;
+                        }
                         let nv = compound(self, cur, expr.span)?;
                         if !env.borrow_mut().set(name, nv.clone()) {
                             // first assignment to a free name → define it
@@ -1344,7 +1367,23 @@ impl Interpreter {
                                 };
                             }
                             let cur = fields.borrow().get(field).cloned().unwrap_or(Value::Unit);
+                            if matches!(op, AssignOp::Plain) {
+                                check_phantom_assignment(&cur, &rhs, expr.span)?;
+                            }
                             let nv = compound(self, cur, expr.span)?;
+                            if crate::generics::phantom::is_instance(&name) {
+                                let ty = self
+                                    .contract_struct_fields
+                                    .get(&name)
+                                    .and_then(|fields| fields.as_ref())
+                                    .and_then(|fields| fields.get(field));
+                                if !ty.is_some_and(|ty| type_matches(ty, &nv)) {
+                                    return Err(RuntimeError::new(
+                                        "invalid phantom record field assignment",
+                                        target.span,
+                                    ));
+                                }
+                            }
                             fields.borrow_mut().insert(field.clone(), nv);
                             Ok(Value::Unit)
                         } else {
@@ -1423,6 +1462,12 @@ impl Interpreter {
                 fields,
                 spread,
             } => {
+                if name.contains("::<") {
+                    return Err(RuntimeError::new(
+                        "unresolved generic record literal: Astra requires a declared phantom record",
+                        expr.span,
+                    ));
+                }
                 let mut map = HashMap::new();
                 if self.invariant_types.contains_key(name) {
                     if spread.is_some() {
@@ -1444,12 +1489,36 @@ impl Interpreter {
                 for (fname, fexpr) in fields {
                     map.insert(fname.clone(), self.eval_expr(fexpr, env)?);
                 }
+                if crate::generics::phantom::is_instance(name) {
+                    let valid = self
+                        .contract_struct_fields
+                        .get(name)
+                        .and_then(|fields| fields.as_ref())
+                        .is_some_and(|decl| {
+                            decl.len() == map.len()
+                                && decl.iter().all(|(field, ty)| {
+                                    map.get(field).is_some_and(|value| type_matches(ty, value))
+                                })
+                        });
+                    if !valid || spread.is_some() {
+                        return Err(RuntimeError::new(
+                            "invalid phantom record fields",
+                            expr.span,
+                        ));
+                    }
+                }
                 self.invariant_construct(name, map, expr.span)
             }
             // `as` cast: in the interpreter we treat it as identity (no static
             // type checking), except for obvious numeric conversions.
             ExprKind::Cast { expr: inner, ty } => {
                 let v = self.eval_expr(inner, env)?;
+                if phantom_type(ty).is_some() && !type_matches(ty, &v) {
+                    return Err(RuntimeError::new(
+                        "cannot cast between phantom marker identities",
+                        expr.span,
+                    ));
+                }
                 Ok(cast_value(v, ty))
             }
             ExprKind::Match { scrutinee, arms } => {
@@ -2525,10 +2594,24 @@ impl Interpreter {
                 {
                     return Err(RuntimeError::new("expected a void expression", stmt.span()));
                 }
+                if let Some(ty) = ty {
+                    if phantom_type(ty).is_some() && !type_matches(ty, &v) {
+                        return Err(RuntimeError::new(
+                            format!("expected {}, got {}", type_label(ty), v.type_name()),
+                            stmt.span(),
+                        ));
+                    }
+                }
                 // Explicit `mut` always declares a local; library temporaries
                 // must not overwrite a caller's global with the same name.
                 // A bare `i = i + 1` still updates the existing outer binding.
-                if !*mutable && env.borrow().get(name).is_some() {
+                let previous = if *mutable {
+                    None
+                } else {
+                    env.borrow().get(name)
+                };
+                if let Some(previous) = previous {
+                    check_phantom_assignment(&previous, &v, stmt.span())?;
                     env.borrow_mut().set(name, v);
                 } else {
                     env.borrow_mut().define(name.clone(), v);
@@ -3370,7 +3453,37 @@ fn type_matches(ty: &mikasa_syntax::expr::Type, v: &Value) -> bool {
     }
 }
 
+fn phantom_type(ty: &mikasa_syntax::expr::Type) -> Option<&str> {
+    match ty {
+        mikasa_syntax::expr::Type::Named(name, args)
+            if args.is_empty() && crate::generics::phantom::is_instance(name) =>
+        {
+            Some(name)
+        }
+        _ => None,
+    }
+}
+
+fn check_phantom_assignment(
+    previous: &Value,
+    next: &Value,
+    span: mikasa_syntax::ast::Span,
+) -> Result<(), RuntimeError> {
+    if let Value::Struct { name, .. } = previous {
+        if crate::generics::phantom::is_instance(name) && !named_type_matches(name, next) {
+            return Err(RuntimeError::new(
+                format!("cannot assign {} to {name}", next.type_name()),
+                span,
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn named_type_matches(name: &str, v: &Value) -> bool {
+    if crate::generics::phantom::is_instance(name) {
+        return matches!(v, Value::Struct { name: actual, .. } if actual == name);
+    }
     // Use the base name without generic args: `Result<i32, E>` → `Result`.
     let name = name.split('<').next().unwrap_or(name).trim();
     match name {

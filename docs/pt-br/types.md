@@ -27,6 +27,21 @@ func main() {
 
 O [exemplo de auto](../../examples/mikasa/auto_bindings.mika) imprime 14 na forma portátil de inferência do retorno. Rode `mikasa run` em um host nativo suportado ou escolha `--backend vm` / `--backend rust` explicitamente.
 
+### Quando usar `auto`
+
+`auto` pede que o compilador infira um tipo concreto na declaração ou no
+retorno. Não introduz um novo tipo de runtime nem aloca um objeto auxiliar.
+Por exemplo, `auto visitas = 42` infere `int`, enquanto
+`auto ativo = true` infere `bool`. Use `mut visitas = 42` para um
+contador mutável de tipo inferido; mudar para booleano é rejeitado no
+Astra verificado e no Rust. A VM comum mantém suas regras gerais de
+execução dinâmica; use `mikasa check --backend native` (ou a VM com
+ownership) quando precisar das garantias estáticas. Especifique
+`items: Vec<int> = []` em vez de presumir que uma coleção vazia revela
+seu tipo de elemento. A inferência do retorno funciona nas expressões
+suportadas; anotações explícitas tornam uma API pública mais estável e
+evitam ambiguidades.
+
 ## Valores escalares
 
 | Sintaxe Mikasa | Significado | Sintaxe Rust |
@@ -93,6 +108,78 @@ func main() {
 ```
 
 Um `struct` cria um tipo nomeado; um `enum` define variantes alternativas. Classes agrupam campos e métodos e aceitam as formas documentadas de herança/interfaces. A representação interna não é automaticamente uma ABI C ou Rust. Para layouts em fronteiras externas, consulte [integração C](native-c-ffi.md).
+
+## Tipos phantom: identidade em compilação sem armazenar o marcador
+
+Um parâmetro phantom permite distinguir dois tipos mesmo quando os campos
+armazenados são idênticos. Isso é útil para identificadores de domínio (o ID
+de um usuário não é o ID de um pedido), unidades de medida e estados de uma
+API. Não é uma string, ponteiro ou objeto alocado em runtime.
+
+```mika
+struct UserKind {}
+struct OrderKind {}
+
+struct Identifier<Tag> {
+    phantom Tag
+    value: int
+}
+
+func int read_user(id: Identifier<UserKind>) {
+    return id.value
+}
+
+func main() {
+    auto user = Identifier::<UserKind> { value: 42 }
+    auto order = Identifier::<OrderKind> { value: 42 }
+    println(read_user(user))
+    // read_user(order)  // erro: identidade do marcador diferente
+}
+```
+
+`auto user` conserva `Identifier<UserKind>`: a inferência não apaga o
+marcador. `Identifier<OrderKind>` é outro tipo nominal, não um alias para
+um inteiro e não se converte implicitamente. Uma conversão de unidades deve
+ser uma função explícita que valide ou transforme o valor interno.
+
+No Rust gerado, `phantom Tag` é um `std::marker::PhantomData<Tag>` de
+tamanho zero e participa da verificação de tipos do Rust. No Astra verificado,
+cada combinação concreta de marcadores gera um registro nominal com
+exatamente seus campos reais: o marcador ocupa **zero espaço ou posição
+de argumento no nativo**. O compilador nativo e a VM verificada rejeitam
+marcadores incompatíveis antes da execução; Rust rejeita a chamada em
+compilação. A VM comum conserva o nome nominal e verifica os marcadores em
+runtime nas declarações anotadas, campos de registros, atribuições diretas, conversões e
+fronteiras de funções; não é o verificador estático completo.
+
+O subconjunto portátil do Astra suporta:
+
+- `struct Name<T> { phantom T; value: int }` e múltiplos marcadores
+  (`phantom T, U`), com um a oito campos escalares reais `int`, `bool`
+  ou `string`.
+- Argumentos explícitos no literal `Name::<Tag> { ... }` e a anotação direta
+  `Name<Tag>`; todo parâmetro genérico deve ser marcado exatamente uma vez.
+- Marcadores concretos declarados como structs/enums, incluindo structs
+  vazias usadas exclusivamente como marcadores; tipos primitivos
+  `int`/`i64`, `bool`, `string` e `void`. As structs vazias são
+  apenas tipos no Astra.
+- Até quatro parâmetros e 256 tipos phantom concretos por programa.
+  Continuam válidos os limites dos registros escalares.
+
+O modelo completo de genéricos, variância, auto-traits e lifetimes do Rust,
+registros/classes genéricos gerais, registros sem campos reais, containers
+ou referências de registros phantom e garantias de ABI para FFI/reflexão
+estão fora desse subconjunto portátil. O literal não adivinha o marcador:
+use argumentos explícitos. O marcador não valida o valor ou a unidade por
+si só (use um construtor ou função de validação para isso).
+
+Execute o mesmo [exemplo de IDs e unidades tipados](../../examples/mikasa/phantom_native.mika):
+
+```sh
+mikasa run examples/mikasa/phantom_native.mika
+mikasa run --backend vm examples/mikasa/phantom_native.mika
+mikasa run --backend rust examples/mikasa/phantom_native.mika
+```
 
 ## Qual tipo usar?
 

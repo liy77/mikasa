@@ -226,6 +226,7 @@ fn infer_expr(
         E::Literal(Literal::Str(_)) => Some(Type::Str),
         E::Literal(Literal::Float(_)) => Some(Type::Float),
         E::Cast { ty, .. } => Some(ty.clone()),
+        E::StructLit { name, .. } => Some(Type::Named(name.replace("::<", "<"), Vec::new())),
         E::Ident(name) => env.get(name).cloned(),
         E::Unary {
             op: UnOp::Neg,

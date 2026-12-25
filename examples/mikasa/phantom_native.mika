@@ -1,0 +1,34 @@
+struct UserKind {}
+struct OrderKind {}
+struct Meters {}
+struct Seconds {}
+
+struct Identifier<Tag> {
+    phantom Tag
+    value: int
+}
+
+struct Quantity<Unit> {
+    phantom Unit
+    amount: int
+}
+
+func int read_user(id: Identifier<UserKind>) {
+    return id.value
+}
+
+func int total_distance(left: Quantity<Meters>, right: Quantity<Meters>) {
+    return left.amount + right.amount
+}
+
+func main() {
+    auto user = Identifier::<UserKind> { value: 42 }
+    order = Identifier::<OrderKind> { value: 9 }
+    first = Quantity::<Meters> { amount: 3 }
+    second = Quantity::<Meters> { amount: 4 }
+    elapsed = Quantity::<Seconds> { amount: 2 }
+    println(read_user(user))
+    println(order.value)
+    println(total_distance(first, second))
+    println(elapsed.amount)
+}

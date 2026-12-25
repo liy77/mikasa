@@ -1149,6 +1149,34 @@ impl ItemParser {
             }
             let f_start = self.cur_span();
             let name = self.bump().unwrap().value;
+            // A phantom parameter is an AST marker, not a runtime field.
+            // Use a reserved non-source identifier to preserve the existing
+            // serialized Field shape while preventing fabricated markers.
+            if name == "phantom" && self.peek_val() != Some(":") {
+                loop {
+                    let marker = self.expect_ident("phantom type parameter");
+                    if marker.is_empty() {
+                        break;
+                    }
+                    fields.push(Field {
+                        name: format!("@phantom {marker}"),
+                        ty: None,
+                        span: Span::merge(f_start, self.prev_end_span()),
+                    });
+                    if !self.eat(",") {
+                        break;
+                    }
+                    // A comma can delimit the final marker from a named
+                    // field on the same line.
+                    if self.toks.get(self.pos + 1).is_some_and(|t| t.value == ":")
+                        || self.peek_kind() == Some(TokenKind::Newline)
+                        || self.peek_val() == Some("}")
+                    {
+                        break;
+                    }
+                }
+                continue;
+            }
             let ty = if self.eat(":") {
                 Some(self.parse_type_until(&[",", ";", "}"]))
             } else {

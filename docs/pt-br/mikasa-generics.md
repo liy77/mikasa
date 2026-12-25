@@ -34,8 +34,7 @@ não usada não gera máquina. Blocos inseguros são rejeitados mesmo em uma
 declaração não usada. A análise `#[needs]` rejeita chamadas genéricas que
 ainda não consegue verificar. Não há inferência de tipos genéricos,
 traits, limites genéricos ou parâmetros const e de lifetime nesse
-subconjunto. Estruturas genéricas não passaram a ser suportadas pelo
-backend nativo aqui.
+subconjunto. Estruturas genéricas gerais permanecem fora do backend nativo; a exceção são os [registros phantom](types.md#tipos-phantom-identidade-em-compilação-sem-armazenar-o-marcador) com marcadores exclusivamente de tipo.
 
 Experimente com [generics.mika](../../examples/mikasa/generics.mika):
 
@@ -80,5 +79,5 @@ para um exemplo com as quatro combinações, inclusive `relay::<Table<T>>`
 dentro de outra função genérica.
 
 Veja o exemplo executável [generic_aliases.mika](../../examples/mikasa/generic_aliases.mika).
-Inferência geral, traits e structs genéricas continuam fora do subconjunto
+Inferência geral, traits e structs genéricas arbitrárias continuam fora do subconjunto
 compartilhado; um alias transparente não é um novo tipo nominal.

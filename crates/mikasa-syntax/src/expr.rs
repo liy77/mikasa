@@ -1210,6 +1210,11 @@ impl<'a> Parser<'a> {
             if self.peek_val() == Some("(") {
                 return self.parse_call(lhs, Some(buf));
             }
+            if !self.no_struct && self.peek_val() == Some("{") {
+                if let ExprKind::Ident(name) = &lhs.kind {
+                    return self.parse_struct_lit(format!("{name}::{buf}"), start);
+                }
+            }
             // `name::<T>` with no call — keep as a path-ish node carrying it.
             let end = self.span_at(self.pos.saturating_sub(1));
             return Expr::new(

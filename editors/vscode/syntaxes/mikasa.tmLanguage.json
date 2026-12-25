@@ -88,7 +88,7 @@
         {
           "comment": "Visibility / memory / safety / linkage / async modifiers.",
           "name": "storage.modifier.mikasa",
-          "match": "\\b(pub|public|unsafe|extern|async|await|static|const|dyn|where|mut|ref|move|own|auto)\\b"
+          "match": "\\b(pub|public|unsafe|extern|async|await|static|const|dyn|where|mut|ref|move|own|auto|phantom)\\b"
         },
         {
           "name": "keyword.declaration.mikasa",

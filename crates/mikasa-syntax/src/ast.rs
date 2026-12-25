@@ -712,6 +712,22 @@ impl Builder {
                 return true;
             }
         };
+        // Generic record parameters are not fields; skip the balanced
+        // declaration list so symbols and completion still see its payload.
+        if self.tokens.get(self.cursor).is_some_and(|t| t.value == "<") {
+            let mut depth = 0;
+            while let Some(token) = self.tokens.get(self.cursor) {
+                match token.value.as_str() {
+                    "<" => depth += 1,
+                    ">" => depth -= 1,
+                    _ => {}
+                }
+                self.cursor += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
         let mut fields = Vec::new();
         let body = self.consume_braced_span();
         if let Some(body_span) = body {
@@ -1205,10 +1221,57 @@ impl Builder {
         let mut current_name: Option<(String, Span)> = None;
         let mut current_type = String::new();
         let mut after_colon = false;
-        for t in &self.tokens {
+        let mut phantom = false;
+        let mut saw_phantom = false;
+        for (index, t) in self.tokens.iter().enumerate() {
             let s = span_of(t);
             if s.start <= body_span.start || s.end > body_span.end {
                 continue;
+            }
+            if saw_phantom
+                && self.line_breaks.binary_search(&index).is_ok()
+                && !current_type.is_empty()
+            {
+                if let Some((name, span)) = current_name.take() {
+                    fields.push(Param {
+                        name,
+                        type_name: Some(current_type.trim().to_string()),
+                        span,
+                    });
+                }
+                current_type.clear();
+                after_colon = false;
+            }
+            if phantom {
+                if matches!(t.value.as_str(), ";" | "}") {
+                    phantom = false;
+                    continue;
+                }
+                if self.line_breaks.binary_search(&index).is_ok()
+                    || self
+                        .tokens
+                        .get(index + 1)
+                        .is_some_and(|next| next.value == ":")
+                {
+                    phantom = false;
+                } else {
+                    continue;
+                }
+            }
+            if t.value == "phantom"
+                && !after_colon
+                && current_name.is_none()
+                && self
+                    .tokens
+                    .get(index + 1)
+                    .is_some_and(|next| next.value != ":")
+            {
+                phantom = true;
+                saw_phantom = true;
+                continue;
+            }
+            if t.value == "}" && s.end == body_span.end {
+                break;
             }
             match t.value.as_str() {
                 "," | ";" => {
@@ -1603,6 +1666,19 @@ mod tests {
                 .any(|e| e.kind == SyntaxErrorKind::UnbalancedBrace),
             "errors: {:?}",
             p.errors
+        );
+    }
+
+    #[test]
+    fn phantom_record_outline_has_only_real_fields() {
+        let p = parse("struct Id<Tag> {\n phantom Tag\n value: int\n flag: bool\n }");
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let AstNode::Struct { fields, .. } = &p.nodes[0] else {
+            panic!()
+        };
+        assert_eq!(
+            fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["value", "flag"]
         );
     }
 

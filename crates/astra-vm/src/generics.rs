@@ -2,6 +2,7 @@
 //! No type erasure, host-language fallback or implicit trait dispatch.
 #![forbid(unsafe_code)]
 
+pub(crate) mod phantom;
 mod types;
 
 use crate::{native::StreamOp, native_ir::vector::pair::Row};
@@ -171,6 +172,7 @@ struct Key {
 struct State {
     templates: Vec<Template>,
     aliases: types::Aliases,
+    phantom: phantom::Records,
     names: HashMap<String, usize>,
     pending: Vec<(Key, String)>,
     seen: HashMap<Key, String>,
@@ -180,10 +182,12 @@ struct State {
 /// programs pay no cloning or specialization work.
 pub(crate) fn expand(program: &mut Program) -> Check<()> {
     crate::lifetimes::validate_and_lower(program)?;
-    if !program
-        .items
-        .iter()
-        .any(|item| matches!(item, Item::GenericFunction { .. } | Item::TypeAlias { .. }))
+    let phantom = phantom::Records::new(&program.items)?;
+    if !phantom.enabled()
+        && !program
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::GenericFunction { .. } | Item::TypeAlias { .. }))
     {
         // Generic methods are not silently dropped by the interpreter.
         if program.items.iter().any(nested_generic) {
@@ -219,6 +223,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
     let mut state = State {
         templates: Vec::new(),
         aliases: HashMap::new(),
+        phantom,
         names: HashMap::new(),
         pending: Vec::new(),
         seen: HashMap::new(),
@@ -269,7 +274,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
             Item::TypeAlias {
                 name,
                 type_params: raw,
-                value,
+                mut value,
                 span,
             } => {
                 if Ground::parse(&name).is_some()
@@ -297,6 +302,9 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
                     .map(|raw| type_params(raw, span))
                     .transpose()?
                     .unwrap_or_default();
+                // Resolve concrete phantom identities before ordinary alias
+                // resolution canonicalizes scalar widths inside generic lists.
+                state.phantom.ty(&mut value, span)?;
                 state.aliases.insert(
                     name,
                     types::Alias {
@@ -306,6 +314,8 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
                     },
                 );
             }
+            Item::Struct { ref name, .. }
+                if state.phantom.declares(name) || state.phantom.empty_tag(name) => {}
             _ if nested_generic(&item) => {
                 return Err(
                     "generic methods and nested type aliases are not supported by Astra".into(),
@@ -413,6 +423,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
             span,
         });
     }
+    items.extend(state.phantom.finish());
     program.items = items;
     Ok(())
 }
@@ -610,7 +621,7 @@ impl Walk<'_> {
         }
     }
 
-    fn params(&self, params: &mut [Param]) -> Check<()> {
+    fn params(&mut self, params: &mut [Param]) -> Check<()> {
         for p in params {
             self.binding(&p.name, p.span)?;
             if let Some(ty) = &mut p.ty {
@@ -810,7 +821,16 @@ impl Walk<'_> {
                 }
                 self.expr(body)?;
             }
-            ExprKind::StructLit { fields, spread, .. } => {
+            ExprKind::StructLit {
+                name,
+                fields,
+                spread,
+            } => {
+                if !self.validate_only {
+                    self.state
+                        .phantom
+                        .literal(name, fields, spread.is_some(), e.span)?;
+                }
                 for (_, value) in fields {
                     self.expr(value)?;
                 }
@@ -829,9 +849,13 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn substitute(&self, ty: &mut Type, span: Span) -> Check<()> {
+    fn substitute(&mut self, ty: &mut Type, span: Span) -> Check<()> {
+        if !self.validate_only {
+            self.state.phantom.ty(ty, span)?;
+        }
         if !(self.validate_only || (self.types.is_empty() && self.state.aliases.is_empty())) {
             *ty = types::resolve(ty, &self.state.aliases, self.types, span)?;
+            self.state.phantom.ty(ty, span)?;
         }
         Ok(())
     }

@@ -16,7 +16,7 @@ In Astra, a static call must list its types in `::<...>`. The compiler creates a
 
 The shared subset uses `int`/`i64`, `bool`, `string`, and `void`. In the Rust transpiler, `string` maps to `String`; use `&str` to pass a string literal without allocation in the example above. In Astra, text values are immutable in the scalar subset.
 
-Astra supports up to four type parameters per function and 256 combinations per program. AOT and JIT check types and `Pure<T>`/`IO<T>` effects per specialization; an unused generic declaration generates no machine code. Unsafe blocks are rejected even in unused declarations. The `#[needs]` analysis rejects generic calls it cannot verify. This subset does not support generic inference, traits, bounds, const parameters, or lifetime parameters. This feature does not add generic structs to the native backend.
+Astra supports up to four type parameters per function and 256 combinations per program. AOT and JIT check types and `Pure<T>`/`IO<T>` effects per specialization; an unused generic declaration generates no machine code. Unsafe blocks are rejected even in unused declarations. The `#[needs]` analysis rejects generic calls it cannot verify. This subset does not support generic inference, traits, bounds, const parameters, or lifetime parameters. General generic structs remain unsupported; the separate [phantom-record subset](types.md#phantom-types-compile-time-identity-without-a-marker-field) uses concrete type-only tags.
 
 Try [generics.mika](../examples/mikasa/generics.mika):
 
@@ -44,4 +44,4 @@ A generic call can use `Vec<int>`, `Vec<bool>`, `Vec<Vec<int>>`, `Vec<Vec<bool>>
 
 See [generic_pair_vectors.mika](../examples/mikasa/generic_pair_vectors.mika) for the four combinations, including `relay::<Table<T>>` inside another generic function.
 
-See the runnable [generic_aliases.mika](../examples/mikasa/generic_aliases.mika) example. General inference, traits, and generic structs remain outside the shared subset; a transparent alias is not a new nominal type.
+See the runnable [generic_aliases.mika](../examples/mikasa/generic_aliases.mika) example. General inference, traits and arbitrary generic structs remain outside the shared subset; [phantom records](types.md#phantom-types-compile-time-identity-without-a-marker-field) are a special nominal subset. A transparent alias is not a new nominal type.
