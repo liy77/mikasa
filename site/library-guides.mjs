@@ -74,7 +74,7 @@ export const legacyLibraryGuides=[
  legacy('slice','slice — Borrowed comparisons','slice — Comparação por empréstimo','numeric',demo('import { starts_with_ints } from @slice\nfunc main() {\n    values = [1,2,3]\n    prefix = [1,2]\n    println(starts_with_ints(&values,&prefix))\n}',n)),
  legacy('derives','derives — Generated methods','derives — Métodos gerados','language',example('examples/native/derive_records.mika',{manual:'derives.md'})),
  legacy('mika','mika / cstd — Console and processes','mika / cstd — Console e processos','system',{example:'examples/mikasa/cstd.mika',related:['native-io','native-system']}),
- legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',example('examples/mikasa/fs.mika',{manual:'portable-files.md',related:['native-io']})),
+ legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',example('examples/mikasa/fs.mika',{manual:'portable-files.md',related:['native-fs-classes','native-io']})),
  legacy('time','time — Clocks and durations','time — Relógios e durações','system',example('examples/native/time.mika',{manual:'native-time.md',related:['native-system']})),
  legacy('net','net — Host networking','net — Rede legada','network',example('examples/mikasa/net.mika',{related:['tcp','udp','tls','quic','mqtt','native-net']})),
  legacy('http','http — Legacy HTTP','http — HTTP legado','network',example('examples/mikasa/http.mika',{related:['native-http']})),
