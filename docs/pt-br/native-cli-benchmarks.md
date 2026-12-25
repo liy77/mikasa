@@ -47,21 +47,26 @@ python3 -B -m unittest test_bench_native_cli -v
 
 O perfil selecionado para Linux x86-64 com **runtime C vinculado
 estaticamente (CRT estática)** executa o grep real do Mikasa sem iniciar o
-compilador associado. O executável medido tem **3,96 MiB** (4.148.240 bytes),
+compilador associado. O executável medido tem **3,96 MiB** (4.148.432 bytes),
 menor que Blood bgrep (**4,25 MiB**) e ripgrep (**5,19 MiB**). O núcleo do
 compilador tem 47.975.376 bytes e não foi cronometrado. O tamanho não
 representa a instalação do SDK inteiro nem um programa independente gerado
 pelo AOT do Mikasa.
 
-Duas rodadas de 30 amostras intercaladas em uma área de testes Linux tmpfs conferiram a saída e o status
-exatos nas 13 cargas. O Mikasa teve a menor mediana em **11/13** na primeira
-rodada e **12/13** na repetição. Na segunda rodada, o arquivo grande misto
-passou de 21,665 ms no frontend de referência para 16,556 ms (Blood
-20,472 ms; ripgrep 35,328 ms). Registros variáveis levaram 8,356 ms (Blood
-10,057 ms; ripgrep 11,383 ms). A perda restante na repetição foi no arquivo
-grande sem correspondências: Mikasa 10,176 ms, Blood 10,170 ms, ripgrep
-15,804 ms. Blood foi 0,006 ms mais rápido; mantemos essa perda medida.
-A variação de agendamento na nuvem impede declarar vitória universal.
+Duas rodadas de 30 amostras intercaladas em uma área de testes Linux tmpfs
+conferiram a saída e o status exatos das 13 cargas. O Mikasa teve a menor
+mediana em **13/13 nas duas rodadas**, contra Blood e ripgrep. São resultados
+dessas cargas e configurações, não de todo uso possível do grep ou de todos
+os valores p95.
+
+O arquivo grande sem correspondências era o gargalo restante. Nas novas
+rodadas em tmpfs, levou 6,162 e 6,214 ms contra 6,471 e 7,148 ms do frontend
+de referência medido nas mesmas condições, 8,178 e 8,310 ms do Blood e
+15,362 e 14,824 ms do ripgrep. Os ganhos pareados medianos sobre a referência
+foram 0,633 e 0,648 ms (21 de 30 rodadas pareadas mais rápidas em cada).
+O experimento focado de 30 amostras mediu 6,180 contra 7,606 ms, ganho
+pareado de 1,362 ms (23/30). Experimentos rejeitados continuam registrados.
+A variação de agendamento na nuvem e do filesystem limita generalizações.
 
 No Unix, arquivos regulares médios ou grandes com densidade moderada de
 saída observada podem usar leituras posicionais de intervalos de registros
@@ -70,14 +75,15 @@ registros longos, metadados alterados, erros de leitura ou alocação e limites
 fazem o algoritmo recuar para a leitura em fluxo antes de publicar a saída
 acumulada. Ordem, CRLF, bytes arbitrários e registros finais sem quebra de
 linha são preservados. Arquivos pequenos evitam consultar a capacidade de
-threads; a busca esparsa em arquivos grandes começa mais cedo e usa blocos
-maiores. São estratégias gerais de leitura, não condições baseadas nos
+threads; a busca esparsa em arquivos grandes começa mais cedo, usa blocos
+reutilizáveis de 256 KiB e a thread principal processa a primeira faixa com
+até sete outros workers, preservando a ordem. São estratégias gerais de leitura, não condições baseadas nos
 nomes dos testes. A CRT estática reduz o custo de inicialização, com um
 executável maior que o frontend dinâmico.
 
-[Primeira rodada](../benchmarks/grep-compact-static-scout-first-2026-12-25.json) ·
-[Repetição](../benchmarks/grep-compact-static-scout-repeat-2026-12-25.json) ·
-[Build, hashes e todos os experimentos](../benchmarks/grep-compact-optimization-round2-provenance-2026-12-25.json).
+[Primeira rodada](../benchmarks/grep-compact-local-scout-first-2026-12-25.json) ·
+[Repetição](../benchmarks/grep-compact-local-scout-repeat-2026-12-25.json) ·
+[Build, hashes e todos os experimentos](../benchmarks/grep-compact-optimization-round3-provenance-2026-12-25.json).
 
 ### Não confia? Teste você mesmo
 
@@ -100,6 +106,16 @@ exatos dos concorrentes. Execute o
 com `--samples 30 --warmup 3` e um novo arquivo de saída. Veja
 [todos os scripts de benchmark](https://github.com/liy77/mikasa/tree/main/scripts/benchmarks).
 Uma nova máquina produz novas medições, não substituições dos dados brutos.
+
+### CRT estática: somente referência histórica
+
+O frontend com CRT estática anterior mediu 4.148.240 bytes, venceu 11/13 e
+12/13 medianas e perdeu por 0,006 ms no arquivo grande sem correspondências
+na repetição. Os dados continuam disponíveis:
+[primeira rodada](../benchmarks/grep-compact-static-scout-first-2026-12-25.json),
+[repetição](../benchmarks/grep-compact-static-scout-repeat-2026-12-25.json) e
+[procedência](../benchmarks/grep-compact-optimization-round2-provenance-2026-12-25.json).
+São referência histórica, não o perfil selecionado atual.
 
 ### Frontends dinâmicos: somente referência histórica
 

@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "profile": "linux-static-crt",
+  "optimization_round": 3,
+  "base_revision": "5d79c82+adaptive-static-scout",
+  "source_base_revision": "5d79c82aca4716dc5ba7b66215923a86f1918b10+coalesced+adaptive-static-scout",
+  "scope": "Derived Linux x86-64 host-tool frontend, static CRT; grep directly executes frontend without starting sibling compiler core. Not a freestanding AOT executable or complete SDK. Warm tmpfs data, all 13 selected cases correct.",
+  "build": "CARGO_PROFILE_COMPACT_SDK_LTO=thin RUSTFLAGS=\"-C target-feature=+crt-static\" cargo build --locked --offline --profile compact-sdk -p mikasa-frontend --target x86_64-unknown-linux-gnu -j4; compact-sdk inherits release, strips symbols.",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22), LLVM 23.1.8, x86_64-unknown-linux-gnu",
+  "change": "Large sparse positional reads use 256 KiB reusable buffers instead of 1 MiB; caller scans first stripe while up to seven peer threads scan disjoint stripes, keeping the maximum eight concurrent workers. Original exact matcher, overlap, mutation check, result ordering and fallback unchanged.",
+  "candidate_binary": {
+    "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+    "binary_sha256": "1eb792bfcb3c0e1964de36c8fb3512d2ba66d4ed457cff3cd569b84e660f7cc6",
+    "binary_size_bytes": 4148432
+  },
+  "baseline_binary": {
+    "sha256": "4d5a679d75b776a006f8f42d58d5e5630375f2375028d465bbd77c971691c4e1",
+    "size_bytes": 4148240
+  },
+  "competitors": {
+    "bgrep": {
+      "version": "bgrep 0.1.9",
+      "binary_sha256": "6136bd55dc6ff473388241ff0c4adbd2a6dc852f89e6a38fc9e0ce95c330359c",
+      "binary_size_bytes": 4451248
+    },
+    "ripgrep": {
+      "version": "ripgrep 15.1.0 (rev af60c2de9d)",
+      "binary_sha256": "ebeaf56f8a25e102e9419933423738b3a2a613a444fd749d695e15eba53f71f2",
+      "binary_size_bytes": 5445512
+    }
+  },
+  "sibling_core": {
+    "core_sha256": "0c1c38697aa1a9d10ad694817f030da21ce3632b0937012e07cff506b3b5184f",
+    "core_size_bytes": 47975376,
+    "scope": "only directly executed grep frontend measured; compiler core is a separate sibling for other commands"
+  },
+  "compiled_source_sha256": {
+    "crates/mikasa-tools/src/grep_sparse.rs": "386ff21f765dd504c615ddb6f3849df0132a238f087b27b3602ced7a8e153bc5",
+    "crates/mikasa-tools/src/text.rs": "68cf9b656d4cc34fa1b6721aaf416f15546b27256322e2e6ad2bbc34ea4b9e17"
+  },
+  "final_source_after_format_and_tests_sha256": {
+    "crates/mikasa-tools/src/grep_sparse.rs": "6c5c4c91814616feebffe063f579ddd970bb8677d2151c7db01fb9b1caaaccab"
+  },
+  "patch_sha256": "171c0223949f745d5f586aa0c3c1457b0f7b0f910ba72ac39e66f1e9b4be86b0",
+  "runner_sha256": "a213999be2d79b922e31b2409bbcf81684837f86e848c3542d1d69462dc39364",
+  "receipts": {
+    "grep-compact-scout-probe-focused-2026-12-25.json": "3d337b8d70437cb97e5ef01c5095dc95b7f360504c30fbe5a084ea87d9c19576",
+    "grep-compact-scout-workers-focused-2026-12-25.json": "0a1590769d69da36bb2930ba8d508cdbcb8c79ec824c299d8219416a5b0cf5c2",
+    "grep-compact-scout-three-focused-2026-12-25.json": "b396a02379bf29c140cf5ffd43fbeecdd08c1b46d52ec04125f22ebd72799ea1",
+    "grep-compact-scout-eight-focused-2026-12-25.json": "42f54e8916b9538e4ae772b2bb6c8bef0e8421cdce8e9bfa931fe3b3f826ba9e",
+    "grep-compact-local-scout-first-2026-12-25.json": "684daa61d9ab000f95bfad0ccff0769efdfc57808fe2926672ce2bcbc7f27094",
+    "grep-compact-local-scout-repeat-2026-12-25.json": "7cfea32ef6e5451887e7a402af63b212adf9c45c69414fa710bb65153b4f8a51"
+  },
+  "selected": [
+    "grep-compact-local-scout-first-2026-12-25.json",
+    "grep-compact-local-scout-repeat-2026-12-25.json"
+  ],
+  "results": {
+    "grep-compact-scout-probe-focused-2026-12-25.json": {
+      "workloads": 6,
+      "wins_vs_both": 6,
+      "large_no_match_paired_median_gain_ms": -1.1671969999999994,
+      "large_no_match_paired_wins": 8,
+      "large_no_match_candidate_median_ms": 8.7256415,
+      "large_no_match_baseline_median_ms": 7.624589,
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "0eebd7f296cbc5d7a56a20267c6e07528f674e9be34492533d43f08e9d0414c4",
+        "binary_size_bytes": 4149360
+      }
+    },
+    "grep-compact-scout-workers-focused-2026-12-25.json": {
+      "workloads": 6,
+      "wins_vs_both": 5,
+      "large_no_match_paired_median_gain_ms": 0.9075205,
+      "large_no_match_paired_wins": 20,
+      "large_no_match_candidate_median_ms": 11.127964500000001,
+      "large_no_match_baseline_median_ms": 11.38702,
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "89f4534b2b57feba31b8fc3e71c3d537495a6e8949be6bb1b95ad3df17fe0b4c",
+        "binary_size_bytes": 4148432
+      }
+    },
+    "grep-compact-scout-three-focused-2026-12-25.json": {
+      "workloads": 6,
+      "wins_vs_both": 5,
+      "large_no_match_paired_median_gain_ms": -2.1461765,
+      "large_no_match_paired_wins": 2,
+      "large_no_match_candidate_median_ms": 9.946447,
+      "large_no_match_baseline_median_ms": 7.7203855,
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "85493fa455df7b7f6db1ad88b8d005a64ce8e8ac45b8548375f80de8f54cf9ec",
+        "binary_size_bytes": 4148368
+      }
+    },
+    "grep-compact-scout-eight-focused-2026-12-25.json": {
+      "workloads": 6,
+      "wins_vs_both": 6,
+      "large_no_match_paired_median_gain_ms": 1.3621969999999997,
+      "large_no_match_paired_wins": 23,
+      "large_no_match_candidate_median_ms": 6.1804974999999995,
+      "large_no_match_baseline_median_ms": 7.6061654999999995,
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "1eb792bfcb3c0e1964de36c8fb3512d2ba66d4ed457cff3cd569b84e660f7cc6",
+        "binary_size_bytes": 4148432
+      }
+    },
+    "grep-compact-local-scout-first-2026-12-25.json": {
+      "workloads": 13,
+      "wins_vs_both": 13,
+      "large_no_match_paired_median_gain_ms": 0.6328895000000001,
+      "large_no_match_paired_wins": 21,
+      "large_no_match_candidate_median_ms": 6.161541,
+      "large_no_match_baseline_median_ms": 6.4706155,
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "1eb792bfcb3c0e1964de36c8fb3512d2ba66d4ed457cff3cd569b84e660f7cc6",
+        "binary_size_bytes": 4148432
+      }
+    },
+    "grep-compact-local-scout-repeat-2026-12-25.json": {
+      "workloads": 13,
+      "wins_vs_both": 13,
+      "large_no_match_paired_median_gain_ms": 0.648228,
+      "large_no_match_paired_wins": 21,
+      "large_no_match_candidate_median_ms": 6.214092,
+      "large_no_match_baseline_median_ms": 7.1481205,
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "1eb792bfcb3c0e1964de36c8fb3512d2ba66d4ed457cff3cd569b84e660f7cc6",
+        "binary_size_bytes": 4148432
+      }
+    }
+  },
+  "focused_methodology": "Same existing variation harness restricted to six workload IDs: large-mixed, large-no-match, sparse, no-match, shift-to-sparse, variable-length; candidate/baseline/rivals seeded interleaved 30 samples, 3 warmups, verify exact bytes and status, tmpfs. Full selected receipts contain unmodified 13-case runner.",
+  "focused_source_experiments": {
+    "probe": {
+      "description": "necessary first-byte SIMD prefilter; rejected, slowed large no-match",
+      "sha256": "2f1672e22c58d6860cc76d28ca1969c19d6f69118faaa2c11f7f1c18b777a9ca"
+    },
+    "workers": {
+      "description": "six workers, 256 KiB buffers, caller stripe; limited improvement, not selected",
+      "sha256": "474eb781eb851b86b8e7c9c0b0d35e3c6e22b7e3f39169c3c0ef996c68b60ec3"
+    },
+    "three": {
+      "description": "three workers, 512 KiB buffers, caller stripe; rejected, slower large no-match",
+      "sha256": "dac53e79d04c82251e92ce4d164f0680a143c872782ab2e08ad772535fcd5131"
+    },
+    "eight": {
+      "description": "selected eight workers, 256 KiB buffers, caller stripe; focused confirmation then two full runs",
+      "sha256": "386ff21f765dd504c615ddb6f3849df0132a238f087b27b3602ced7a8e153bc5"
+    }
+  },
+  "methodology_note": "All selected median wins are for these 13 workloads and two measured rounds, not universal performance or p95 wins. Shared-host scheduling is not controlled. Matched baseline remeasured in each round on same tmpfs and with identical rival hashes. Old overlayfs and WSL2 results are separate profiles. Rejected experiments retained."
+}

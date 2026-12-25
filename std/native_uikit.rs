@@ -1915,6 +1915,154 @@ fn with_ui<T>(f: impl FnOnce(&mut UiState) -> T) -> T {
     thread_local! { static SHARED: std::cell::RefCell<UiState> = std::cell::RefCell::new(UiState::default()); }
     SHARED.with(|state| f(&mut state.borrow_mut()))
 }
+// A one-shot typed descriptor; cloning never duplicates ownership.
+#[derive(Clone)]
+pub struct Widget(std::rc::Rc<std::cell::RefCell<Option<(i64, i64, String, [i64; 4])>>>);
+impl Widget {
+    fn component(route: i64, kind: i64, label: impl AsRef<str>, a: [i64; 4]) -> Self {
+        let label = label.as_ref();
+        Self(std::rc::Rc::new(std::cell::RefCell::new(
+            (label.len() <= 4096).then(|| (route, kind, label.to_owned(), a)),
+        )))
+    }
+    pub fn valid(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+    pub fn close(&self) -> i64 {
+        if self.0.borrow_mut().take().is_some() {
+            0
+        } else {
+            -7
+        }
+    }
+}
+pub struct Text;
+#[allow(non_snake_case)]
+impl Text {
+    pub fn new(label: impl AsRef<str>, size: i64, color: i64) -> Widget {
+        Widget::component(1, 1, label, [size, color, 0, 0])
+    }
+}
+pub struct Button;
+#[allow(non_snake_case)]
+impl Button {
+    pub fn new(label: impl AsRef<str>, width: i64, height: i64) -> Widget {
+        Widget::component(1, 2, label, [width, height, 0, 0])
+    }
+}
+pub struct Input;
+#[allow(non_snake_case)]
+impl Input {
+    pub fn new(label: impl AsRef<str>, width: i64, height: i64) -> Widget {
+        Widget::component(1, 3, label, [width, height, 0, 0])
+    }
+}
+pub struct Rectangle;
+#[allow(non_snake_case)]
+impl Rectangle {
+    pub fn new(width: i64, height: i64, color: i64) -> Widget {
+        Widget::component(1, 4, "", [width, height, color, 0])
+    }
+}
+pub struct TextArea;
+#[allow(non_snake_case)]
+impl TextArea {
+    pub fn new(label: impl AsRef<str>, width: i64, height: i64) -> Widget {
+        Widget::component(1, 5, label, [width, height, 0, 0])
+    }
+}
+pub struct Image;
+#[allow(non_snake_case)]
+impl Image {
+    pub fn new(path: impl AsRef<str>, width: i64, height: i64) -> Widget {
+        Widget::component(1, 6, path, [width, height, 0, 0])
+    }
+}
+pub struct Counter;
+#[allow(non_snake_case)]
+impl Counter {
+    pub fn new(label: impl AsRef<str>, initial: i64) -> Widget {
+        Widget::component(1, 7, label, [initial, 0, 0, 0])
+    }
+}
+pub struct Toggle;
+#[allow(non_snake_case)]
+impl Toggle {
+    pub fn new(label: impl AsRef<str>, checked: bool) -> Widget {
+        Widget::component(1, 8, label, [i64::from(checked), 0, 0, 0])
+    }
+}
+pub struct Slider;
+#[allow(non_snake_case)]
+impl Slider {
+    pub fn new(minimum: i64, maximum: i64, value: i64) -> Widget {
+        Widget::component(1, 9, "", [minimum, maximum, value, 0])
+    }
+}
+pub struct Spacer;
+#[allow(non_snake_case)]
+impl Spacer {
+    pub fn new(length: i64) -> Widget {
+        Widget::component(1, 10, "", [length, 0, 0, 0])
+    }
+}
+pub struct Divider;
+#[allow(non_snake_case)]
+impl Divider {
+    pub fn new(color: i64) -> Widget {
+        Widget::component(1, 11, "", [color, 0, 0, 0])
+    }
+}
+pub struct Checkbox;
+#[allow(non_snake_case)]
+impl Checkbox {
+    pub fn new(label: impl AsRef<str>, checked: bool) -> Widget {
+        Widget::component(2, 1, label, [i64::from(checked), 0, 0, 0])
+    }
+}
+pub struct ProgressBar;
+#[allow(non_snake_case)]
+impl ProgressBar {
+    pub fn new(value: i64, maximum: i64, width: i64, height: i64) -> Widget {
+        Widget::component(2, 2, "", [value, maximum, width, height])
+    }
+}
+pub struct Spinner;
+#[allow(non_snake_case)]
+impl Spinner {
+    pub fn new(radius: i64, color: i64) -> Widget {
+        Widget::component(2, 3, "", [radius, color, 0, 0])
+    }
+}
+pub struct ButtonEvent;
+#[allow(non_snake_case)]
+impl ButtonEvent {
+    pub fn new(label: impl AsRef<str>, width: i64, height: i64, eventId: i64) -> Widget {
+        Widget::component(2, 4, label, [width, height, eventId, 0])
+    }
+}
+pub struct SliderEvent;
+#[allow(non_snake_case)]
+impl SliderEvent {
+    pub fn new(minimum: i64, maximum: i64, value: i64, eventId: i64) -> Widget {
+        Widget::component(2, 5, "", [minimum, maximum, value, eventId])
+    }
+}
+pub struct FlexSpacer;
+#[allow(non_snake_case)]
+impl FlexSpacer {
+    pub fn new(minLength: i64) -> Widget {
+        Widget::component(2, 11, "", [minLength, 0, 0, 0])
+    }
+}
+pub struct StretchDivider;
+#[allow(non_snake_case)]
+impl StretchDivider {
+    pub fn new(thickness: i64, color: i64) -> Widget {
+        Widget::component(2, 12, "", [thickness, color, 0, 0])
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
     pub handle: i64,
@@ -2023,7 +2171,17 @@ impl Window {
     pub fn tab(&self, label: impl AsRef<str>) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 10, label.as_ref(), [0, 0, 0, 0]))
     }
-    pub fn widget(
+    pub fn widget(&self, component: Widget) -> i64 {
+        let Some((route, kind, label, args)) = component.0.borrow_mut().take() else {
+            return -7;
+        };
+        if route == 1 {
+            with_ui(|ui| ui.widget(self.handle, kind, &label, args[0], args[1], args[2]))
+        } else {
+            with_ui(|ui| ui.convenience(self.handle, kind, &label, args))
+        }
+    }
+    pub fn widgetJson(
         &self,
         kind: impl AsRef<str>,
         label: impl AsRef<str>,

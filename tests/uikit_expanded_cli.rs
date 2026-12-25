@@ -38,15 +38,15 @@ func main() {
     println(app.sliderEvent(0,10,5,99)==-3)
     println(app.sliderEvent(0,10,5,100)==0)
     println(app.beginGrid(2,8,32)==0)
-    println(app.widget("Text","item","{\"id\":\"item\"}")==0)
-    println(app.widget("Text","duplicate","{\"id\":\"item\"}")==-3)
-    println(app.widget("Button","x","{\"onClick\":\"arbitrary\"}")==-3)
+    println(app.widgetJson("Text","item","{\"id\":\"item\"}")==0)
+    println(app.widgetJson("Text","duplicate","{\"id\":\"item\"}")==-3)
+    println(app.widgetJson("Button","x","{\"onClick\":\"arbitrary\"}")==-3)
     println(app.endContainer()==0)
     println(app.beginTabs(300,45,0,101)==0)
     println(app.tab("one")==0)
     println(app.tab("two")==0)
     println(app.endContainer()==0)
-    println(app.widget("TabItem","outside","{}")==-7)
+    println(app.widgetJson("TabItem","outside","{}")==-7)
     println(app.pollEvent(0)==-7)
     println(app.close()==0)
     return
@@ -150,5 +150,51 @@ fn real_native_mocida_dashboard_parity_when_renderer_configured() {
         } else {
             rendered = Some(bytes);
         }
+    }
+}
+
+#[test]
+fn typed_components_build_on_each_backend() {
+    let root = scratch("uikit-typed");
+    fs::write(
+        root.0.join("main.mika"),
+        include_str!("../examples/native/uikit_typed.mika"),
+    )
+    .unwrap();
+    fs::write(
+        root.0.join("properties.kson"),
+        "name='mikasa_typed_uikit_fixture'\nversion='0.1.0'\nedition=2021\n",
+    )
+    .unwrap();
+    for mode in [
+        vec!["run", "--backend", "vm"],
+        vec!["run", "--backend", "vm", "--owned"],
+        vec!["run", "--services"],
+        vec!["build", "--backend", "rust"],
+    ] {
+        let mut out = command(&root.0)
+            .args(&mode)
+            .arg("main.mika")
+            .output()
+            .unwrap();
+        if mode.as_slice() == ["run", "--services"] && !hosted_native::supported() {
+            hosted_native::assert_unavailable(&out);
+            continue;
+        }
+        if mode[0] == "build" && out.status.success() {
+            out = Command::new("cargo")
+                .current_dir(root.0.join("dist/rust"))
+                .args(["run", "--offline", "--quiet"])
+                .env_remove("CARGO_BUILD_TARGET")
+                .env("CARGO_TARGET_DIR", root.0.join("cargo-target"))
+                .output()
+                .unwrap();
+        }
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+            "true\n".repeat(22),
+            "{mode:?}"
+        );
     }
 }

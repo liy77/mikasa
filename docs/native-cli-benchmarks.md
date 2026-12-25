@@ -81,19 +81,25 @@ python3 -B -m unittest test_bench_native_cli -v
 
 The selected Linux x86-64 **static C runtime (static CRT)** frontend runs the
 real Mikasa grep engine without launching the sibling compiler. Its stripped
-executable size is **3.96 MiB** (4,148,240 bytes), smaller than Blood bgrep
+executable size is **3.96 MiB** (4,148,432 bytes), smaller than Blood bgrep
 (**4.25 MiB**) and ripgrep (**5.19 MiB**). The separate compiler core is
 47,975,376 bytes and was not measured. This is not the installed SDK size
 or a freestanding Mikasa-generated AOT program.
 
-Two 30-sample interleaved runs on a Linux tmpfs benchmark workspace verified the exact output and exit status
-for all 13 workloads. Mikasa had the lowest median in **11/13** in the first
-round and **12/13** in the repeat. Large mixed files improved from 21.665 ms
-for the prior frontend to 16.556 ms in the repeat (Blood 20.472 ms; ripgrep
-35.328 ms). Variable records took 8.356 ms (Blood 10.057 ms; ripgrep 11.383 ms).
-The remaining repeat loss was large no-match: Mikasa 10.176 ms, Blood
-10.170 ms, ripgrep 15.804 ms. Blood was faster by 0.006 ms; the measured
-loss is retained. Shared-host scheduling varies; no universal win is claimed.
+Two 30-sample interleaved runs on a Linux tmpfs benchmark workspace verified
+the exact output and exit status of all 13 workloads. Mikasa had the lowest
+median in **13/13 in both rounds** against Blood and ripgrep. This is a
+measurement of these 13 inputs and configurations, not all possible grep
+workloads or all p95 values.
+
+The large no-match workload was the remaining bottleneck. On the same new
+tmpfs runs, it measured 6.162 and 6.214 ms, versus the matched reference
+frontend's 6.471 and 7.148 ms, Blood's 8.178 and 8.310 ms, and ripgrep's
+15.362 and 14.824 ms. The paired median gains over the reference were 0.633
+and 0.648 ms (21 of 30 paired rounds faster in each run). The focused
+30-sample experiment measured 6.180 vs 7.606 ms, a paired gain of 1.362 ms
+(23/30). Unsuccessful approaches are retained. Shared-host scheduling and
+filesystem differences limit generalization.
 
 On Unix, medium-to-large regular files with moderate observed output density
 can use disjoint record-aligned positional reads across up to eight workers.
@@ -101,14 +107,16 @@ Each worker stages at most 8 MiB of output; overlong records, changed file
 metadata, read/allocation errors, or limits decline before any staged output
 is published and fall back to the streaming scanner. Output order, CRLF,
 arbitrary bytes and unterminated final records remain unchanged. Small scans
-avoid thread-capacity discovery, and the large sparse scout starts earlier
-with larger read buffers. These are general scan strategies, not rules based
+avoid thread-capacity discovery, and the large sparse scout starts earlier. It now uses 256 KiB cache-local read buffers
+and the caller scans the first stripe alongside up to seven peer workers,
+avoiding an extra thread while preserving ordered results. These are general
+scan strategies, not rules based
 on benchmark input names. The static CRT profile separately reduces startup
 cost at the expense of a larger executable than the dynamic frontend.
 
-[First round](benchmarks/grep-compact-static-scout-first-2026-12-25.json) ·
-[Repeat](benchmarks/grep-compact-static-scout-repeat-2026-12-25.json) ·
-[Build, hashes, all experiments](benchmarks/grep-compact-optimization-round2-provenance-2026-12-25.json).
+[First round](benchmarks/grep-compact-local-scout-first-2026-12-25.json) ·
+[Repeat](benchmarks/grep-compact-local-scout-repeat-2026-12-25.json) ·
+[Build, hashes, all experiments](benchmarks/grep-compact-optimization-round3-provenance-2026-12-25.json).
 
 ### Don't trust? Test yourself
 
@@ -131,6 +139,16 @@ with `--samples 30 --warmup 3` and a fresh output filename. See
 [all benchmark scripts](https://github.com/liy77/mikasa/tree/main/scripts/benchmarks).
 New hosts produce new measurements, not replacements for the recorded raw
 samples.
+
+### Historical static CRT (reference only)
+
+The earlier static CRT frontend measured 4,148,240 bytes, won 11/13 and
+12/13 comparisons, and lost the repeat large no-match workload by 0.006 ms.
+Both raw rounds remain available:
+[first](benchmarks/grep-compact-static-scout-first-2026-12-25.json),
+[repeat](benchmarks/grep-compact-static-scout-repeat-2026-12-25.json) and
+[provenance](benchmarks/grep-compact-optimization-round2-provenance-2026-12-25.json).
+They are reference data, not the selected current profile.
 
 ### Historical / reference-only dynamic frontends
 

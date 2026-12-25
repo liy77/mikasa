@@ -75,6 +75,46 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | `spacer(length: int) -> int` | Transparent spacer, 0–256 px. |
 | `divider(color: int) -> int` | Fixed 240-pixel divider, RGB. |
 
+## Typed components
+
+Import individual controls and pass their constructors directly to `widget(component: Widget)`. No label for a control type or JSON string is required.
+
+```mikasa
+import { Window, Text, Rectangle, ButtonEvent } from @uikit
+func main() {
+    app = Window::new("Typed widgets", 480, 360)
+    app.widget(Text::new("Hello!", 24, 16777215))
+    app.widget(Rectangle::new(180, 80, 255))
+    app.widget(ButtonEvent::new("Save", 140, 40, 7))
+    app.show()
+    app.wait(30000)
+    app.close()
+}
+```
+
+`Widget` is a one-shot managed descriptor: `widget()` consumes it, even when the renderer rejects the arguments. Call `close()` if a descriptor is discarded instead. The previous three-argument API is now named `widgetJson(kind, label, propertiesJson)`; update existing call sites. Advanced layout/style props, custom containers and native-only controls still use the explicitly named escape hatch. Existing direct methods such as `app.text()` remain unchanged.
+
+| Constructor | Equivalent |
+| --- | --- |
+| `Text::new(label: &str, size: int, color: int)` | `app.text(...)` |
+| `Button::new(label: &str, width: int, height: int)` | `app.button(...)` |
+| `Input::new(label: &str, width: int, height: int)` | `app.input(...)` |
+| `Rectangle::new(width: int, height: int, color: int)` | `app.rectangle(...)` |
+| `TextArea::new(label: &str, width: int, height: int)` | `app.textArea(...)` |
+| `Image::new(path: &str, width: int, height: int)` | `app.image(...)` |
+| `Counter::new(label: &str, initial: int)` | `app.counter(...)` |
+| `Toggle::new(label: &str, checked: bool)` | `app.toggle(...)` |
+| `Slider::new(minimum: int, maximum: int, value: int)` | `app.slider(...)` |
+| `Spacer::new(length: int)` | `app.spacer(...)` |
+| `Divider::new(color: int)` | `app.divider(...)` |
+| `Checkbox::new(label: &str, checked: bool)` | `app.checkbox(...)` |
+| `ProgressBar::new(value: int, maximum: int, width: int, height: int)` | `app.progress(...)` |
+| `Spinner::new(radius: int, color: int)` | `app.spinner(...)` |
+| `ButtonEvent::new(label: &str, width: int, height: int, eventId: int)` | `app.buttonEvent(...)` |
+| `SliderEvent::new(minimum: int, maximum: int, value: int, eventId: int)` | `app.sliderEvent(...)` |
+| `FlexSpacer::new(length: int)` | `app.flexSpacer(...)` |
+| `StretchDivider::new(color: int)` | `app.stretchDivider(...)` |
+
 ## Layout and composition
 
 | Signature | Description |
@@ -93,7 +133,7 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | `beginList(width: int, height: int, itemHeight: int) -> int` | ListView container. |
 | `beginTabs(width: int, height: int, selected: int, eventId: int) -> int` | TabBar, initial index 0–63; event ID required. |
 | `tab(label: &str) -> int` | Add a TabItem to a TabBar. |
-| `widget(kind: &str, label: &str, propertiesJson: &str) -> int` | Validated leaf control (see property tables). |
+| `widgetJson(kind: &str, label: &str, propertiesJson: &str) -> int` | Validated leaf control (see property tables). |
 | `beginContainer(kind: &str, propertiesJson: &str) -> int` | Validated container (see property tables). |
 | `endContainer() -> int` | Close the current container (same as endStack). |
 
@@ -123,8 +163,8 @@ func main() {
     app.endContainer()
     app.stretchDivider(1, 8421504)
     app.beginZStack("{\"width\":600,\"height\":240,\"alignment\":\"center\"}")
-    app.widget("Text","Top left","{\"anchor\":\"topLeft\",\"margin\":8}")
-    app.widget("Rectangle","","{\"width\":120,\"height\":60,\"anchor\":\"bottomRight\",\"marginRight\":8,\"marginBottom\":8,\"background\":4491511,\"radius\":12}")
+    app.widgetJson("Text","Top left","{\"anchor\":\"topLeft\",\"margin\":8}")
+    app.widgetJson("Rectangle","","{\"width\":120,\"height\":60,\"anchor\":\"bottomRight\",\"marginRight\":8,\"marginBottom\":8,\"background\":4491511,\"radius\":12}")
     app.endContainer()
     if app.show() == 0 { app.wait(60000) }
     app.close()
@@ -150,7 +190,7 @@ A positive, unique `eventId` enables a button click or integer slider/tab/segmen
 
 ## JSON properties
 
-Use `widget` for leaves and `beginContainer` for containers, always closing with `endContainer()`. JSON is validated data, not source code. Every property listed below is accepted by the builder; visual support depends on the compatible renderer.
+Use `widgetJson` for advanced leaves and `beginContainer` for containers, always closing with `endContainer()`. JSON is validated data, not source code. Every property listed below is accepted by the builder; visual support depends on the compatible renderer.
 
 ```mikasa
 import { Window } from @uikit
@@ -158,7 +198,7 @@ func main() {
     app = Window::new("Preferences", 480, 380)
     app.beginGrid(2, 10, 40)
     app.checkbox("Notifications", true)
-    app.widget("RadioButton", "Local", "{\"group\":\"scope\",\"selected\":true}")
+    app.widgetJson("RadioButton", "Local", "{\"group\":\"scope\",\"selected\":true}")
     app.endContainer()
     app.progress(64, 100, 400, 12)
     app.buttonEvent("Save", 400, 44, 42)

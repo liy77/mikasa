@@ -341,33 +341,38 @@ test('recovered executable sizes match the historical competitors by exact hash'
  assert.throws(()=>verifiedExecutableSizes(bad),/Invalid executable size record/);
 });
 
-test('compact grep shows selected static CRT, both measured rounds and all current binary sizes',async()=>{
+test('compact grep shows selected static CRT, both complete winning rounds, and all binary sizes',async()=>{
  const {validateCompactGrep,renderCompactGrep}=await import('./cli-benchmarks.mjs');
  const {readFile}=await import('node:fs/promises');
  const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name,import.meta.url),'utf8'));
- const provenance=await read('grep-compact-optimization-round2-provenance-2026-12-25.json');
+ const provenance=await read('grep-compact-optimization-round3-provenance-2026-12-25.json');
  const rounds=await Promise.all(provenance.selected.map(read));
  const validated=validateCompactGrep(provenance,rounds);
  const html=renderCompactGrep(validated,true);
- assert.match(html,/11\/13 na primeira rodada e 12\/13 na segunda/);
+ assert.match(html,/13\/13 na primeira rodada e 13\/13 na segunda/);
  assert.match(html,/CRT estática/);
  assert.match(html,/Linux x86-64 \(tmpfs\)/);
- assert.match(html,/0,006 ms menor/);
- assert.match(html,/perda medida, não uma vitória/);
+ assert.match(html,/6,16 ms e 6,21 ms/);
+ assert.match(html,/não uma garantia geral/);
  assert.equal((html.match(/<th scope="row">/g)||[]).length,26);
  for(const size of ['3,96 MiB','4,25 MiB','5,19 MiB'])assert.ok(html.includes('Binário: '+size),size);
- assert.doesNotMatch(html,/Mikasa anterior|not recorded|não registrado|3,05 MiB/);
+ assert.doesNotMatch(html,/Mikasa anterior|not recorded|não registrado|3,05 MiB|0,006 ms/);
  assert.match(html,/Não é o SDK inteiro/);
  const altered=structuredClone(rounds);
  altered[1].tools.bgrep.binary_size_bytes++;
  assert.throws(()=>validateCompactGrep(provenance,altered),/rival identity mismatch/);
+ const priorProvenance=await read('grep-compact-optimization-round2-provenance-2026-12-25.json');
+ const prior=validateCompactGrep(priorProvenance,await Promise.all(priorProvenance.selected.map(read)));
  const oldProvenance=await read('grep-compact-provenance-2026-12-25.json');
- const oldRounds=await Promise.all(oldProvenance.selected.map(read));
- const historical=validateCompactGrep(oldProvenance,oldRounds);
- const withHistory=renderCompactGrep({...validated,history:historical},true);
+ const historical=validateCompactGrep(oldProvenance,await Promise.all(oldProvenance.selected.map(read)));
+ const withHistory=renderCompactGrep({...validated,history:[prior,historical]},true);
+ assert.match(withHistory,/<details class="cli-bench-method"><summary>CRT estática: somente referência histórica<\/summary>/);
  assert.match(withHistory,/<details class="cli-bench-method"><summary>Frontend dinâmico: somente referência histórica<\/summary>/);
+ assert.match(withHistory,/id="compact-grep-legacy-static"/);
  assert.match(withHistory,/id="compact-grep-legacy"/);
  assert.equal((withHistory.match(/id="compact-grep"/g)||[]).length,1);
+ assert.match(withHistory,/11\/13 na primeira rodada e 12\/13 na segunda/);
+ assert.match(withHistory,/0,006 ms menor/);
  assert.match(withHistory,/6\/13 na primeira rodada e 8\/13 na segunda/);
  assert.match(withHistory,/Linux x86-64 \(overlayfs\)/);
  assert.match(withHistory,/Binário: 3,05 MiB/);

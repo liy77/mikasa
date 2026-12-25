@@ -55,8 +55,8 @@ test('counter, button event, slider event and text input mutate actual WASM sign
   assert.equal(r.event(input,0,'Ana').nodes[input].text,'Ana');
 });
 test('editing code changes WASM geometry and text, not a JS mock',async()=>{
-  const a=await runtime(program('app.widget("Rectangle","", "{\\"width\\":120,\\"height\\":48,\\"background\\":\\"#112233\\"}")\napp.text("Before", 20, 16777215)'));
-  const b=await runtime(program('app.widget("Rectangle","", "{\\"width\\":240,\\"height\\":64,\\"background\\":\\"#112233\\"}")\napp.text("After", 24, 16777215)'));
+  const a=await runtime(program('app.widgetJson("Rectangle","", "{\\"width\\":120,\\"height\\":48,\\"background\\":\\"#112233\\"}")\napp.text("Before", 20, 16777215)'));
+  const b=await runtime(program('app.widgetJson("Rectangle","", "{\\"width\\":240,\\"height\\":64,\\"background\\":\\"#112233\\"}")\napp.text("After", 24, 16777215)'));
   assert.equal(a.model.nodes.find(n=>n.kind===70&&n.h===48).w,120);
   assert.equal(b.model.nodes.find(n=>n.kind===70&&n.h===64).w,240);
   assert.ok(b.model.nodes.some(n=>n.text==='After'&&n.size===24));
@@ -71,7 +71,7 @@ test('supported control/layout methods also mount the real web form',async()=>{
     'app.beginContainer("VStack","{\\"alignment\\":\\"stretch\\",\\"spacing\\":4}")',
     'app.spacer(8)',
     'app.divider(4210752)',
-    'app.widget("Spinner","","{\\"radius\\":12}")',
+    'app.widgetJson("Spinner","","{\\"radius\\":12}")',
     'app.endContainer()',
     'app.rectangle(100,40,16711680)'
   ].join('\n');
@@ -80,11 +80,11 @@ test('supported control/layout methods also mount the real web form',async()=>{
 });
 test('only literals, named approved controls and restricted JSON can reach WASM',async()=>{
   const reject=[
-    'app.widget("WebView","","{\\"url\\":\\"https://example.com\\"}")',
-    'app.widget("Image","file.png","{}")',
-    'app.widget("Text","secret","{\\"onClick\\":\\"command()\\"}")',
-    'app.widget("Text","x","{\\"anchor\\":\\"bottomRight\\\"}")',
-    'app.widget("Text","x","{\\"__proto__\\":{}}")',
+    'app.widgetJson("WebView","","{\\"url\\":\\"https://example.com\\"}")',
+    'app.widgetJson("Image","file.png","{}")',
+    'app.widgetJson("Text","secret","{\\"onClick\\":\\"command()\\"}")',
+    'app.widgetJson("Text","x","{\\"anchor\\":\\"bottomRight\\\"}")',
+    'app.widgetJson("Text","x","{\\"__proto__\\":{}}")',
     'app.text("${network()}",16,16777215)',
     'app.background(System::env("HOME"))',
     'app.text("ok", 10 + 2, 16777215)',
@@ -177,4 +177,13 @@ test('worker client enforces the startup deadline and terminates stale work',asy
   replacement.destroy();
   await canceled;
   assert.equal(workers[1].terminated,true);
+});
+test('typed constructors require explicit imports and use actual bounded WASM',async()=>{
+  const typed='import { Window, Rectangle, Text } from @uikit\nfunc main(){ app=Window::new("Typed",480,360) app.widget(Rectangle::new(160,60,255)) app.widget(Text::new("Hello",24,16777215)) app.show() }';
+  const r=await runtime(typed);
+  assert.ok(r.model.nodes.some(n=>n.kind===70&&n.w===160&&n.h===60));
+  assert.ok(r.model.nodes.some(n=>n.kind===1&&n.text==='Hello'));
+  assert.throws(()=>compileUIKit(typed.replace(', Rectangle','')),UIKitSyntaxError);
+  assert.throws(()=>compileUIKit(typed.replace('Rectangle::new','Rectangle::arbitrary')),UIKitSyntaxError);
+  assert.throws(()=>compileUIKit(typed.replace('Rectangle::new(160','Rectangle::new(run()')),UIKitSyntaxError);
 });

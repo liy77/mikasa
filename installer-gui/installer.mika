@@ -23,7 +23,7 @@ func int show_confirmation(source: string, destination: string) {
 
 func int show_confirmation_window(app: Window, source: string, destination: string) {
     if app.background(1973790) != 0 ||
-        app.widget("Text","MIKASA","{\"size\":36,\"weight\":\"bold\",\"color\":\"#f8fafc\"}") != 0 {
+        app.widgetJson("Text","MIKASA","{\"size\":36,\"weight\":\"bold\",\"color\":\"#f8fafc\"}") != 0 {
         app.close()
         return -1
     }

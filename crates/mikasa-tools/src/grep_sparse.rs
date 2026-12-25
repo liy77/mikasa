@@ -11,7 +11,7 @@ use std::{
 };
 
 const READ_BLOCK: usize = 128 * 1024;
-const LARGE_READ_BLOCK: usize = 1024 * 1024;
+const LARGE_READ_BLOCK: usize = 256 * 1024;
 const LARGE_FILE: u64 = 64 * 1024 * 1024;
 const CANDIDATES: usize = 128;
 const MAX_RECORD: u64 = 1024 * 1024;
@@ -168,7 +168,7 @@ pub(super) fn scout(
     let results = std::thread::scope(|scope| {
         let mut jobs = Vec::with_capacity(cores);
         let abort = &abort;
-        for worker in 0..cores {
+        for worker in 1..cores {
             let at = start + (remaining as u128 * worker as u128 / cores as u128) as u64;
             let stop = start + (remaining as u128 * (worker + 1) as u128 / cores as u128) as u64;
             let job = std::thread::Builder::new().spawn_scoped(scope, move || {
@@ -182,7 +182,19 @@ pub(super) fn scout(
                 }
             }
         }
+        // The caller searches the first stripe instead of idling while
+        // another thread does the same work. This avoids one stack and
+        // worker startup; ordered stripe results are unchanged.
+        let stop = start + (remaining as u128 / cores as u128) as u64;
+        let first = match stripe(file, start, stop, end, read_block, finder, abort) {
+            Some(hits) => hits,
+            None => {
+                abort.store(true, Ordering::Relaxed);
+                return None;
+            }
+        };
         let mut results = Vec::with_capacity(cores);
+        results.push(first);
         for job in jobs {
             results.push(job.join().ok()??);
         }
@@ -437,6 +449,35 @@ mod tests {
         assert!(parallel_regular(&file, &finder, &mut out).is_none());
         assert!(out.into_inner().unwrap().is_empty());
         assert_eq!(file.stream_position().unwrap(), 0);
+    }
+
+    #[test]
+    fn large_no_match_scout_preserves_cursor_and_emits_nothing() {
+        if std::thread::available_parallelism().map_or(1, usize::from) < 3 {
+            return;
+        }
+        let path =
+            std::env::temp_dir().join(format!("mikasa-scout-no-match-{}", std::process::id()));
+        struct Remove(std::path::PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _remove = Remove(path.clone());
+        // Sparse all-zero regular file: exercise the large-file positional
+        // path without having to allocate file-sized test data.
+        File::create(&path)
+            .unwrap()
+            .set_len(LARGE_FILE + 4097)
+            .unwrap();
+        let mut file = File::open(&path).unwrap();
+        file.seek(SeekFrom::Start(17)).unwrap();
+        let mut output = BufWriter::new(Vec::new());
+        let finder = memmem::Finder::new("not present");
+        assert!(!scout(&file, 17, &finder, &mut output).unwrap().unwrap());
+        assert_eq!(file.stream_position().unwrap(), 17);
+        assert!(output.into_inner().unwrap().is_empty());
     }
 
     #[test]
