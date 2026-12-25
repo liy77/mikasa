@@ -625,7 +625,10 @@ mod ai_core_tests {
     }
     #[test]
     fn http_redirect_does_not_forward_bearer_credentials() {
-        use std::{io::Write, net::TcpListener};
+        use std::{
+            io::{ErrorKind, Write},
+            net::{Shutdown, TcpListener},
+        };
         let source = TcpListener::bind("127.0.0.1:0").unwrap();
         let target = TcpListener::bind("127.0.0.1:0").unwrap();
         target.set_nonblocking(true).unwrap();
@@ -638,10 +641,14 @@ mod ai_core_tests {
                 .unwrap();
             let mut request = BufReader::new(connection.try_clone().unwrap());
             let mut saw_bearer = false;
+            let mut content_length = None;
             let mut line = String::new();
+            request.read_line(&mut line).unwrap();
+            assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
             loop {
                 line.clear();
-                if request.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
                     break;
                 }
                 if line
@@ -650,9 +657,28 @@ mod ai_core_tests {
                 {
                     saw_bearer = true;
                 }
+                if let Some((_, value)) = line
+                    .split_once(':')
+                    .filter(|(name, _)| name.eq_ignore_ascii_case("Content-Length"))
+                {
+                    assert!(content_length.is_none());
+                    content_length = Some(value.trim().parse::<usize>().unwrap());
+                }
             }
             assert!(saw_bearer);
-            write!(connection,"HTTP/1.1 302 Found\r\nLocation: http://{redirected}/credential\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}} ").unwrap();
+            // Consume the POST using the same buffered reader: closing a TCP
+            // socket with unread data can reset an otherwise valid response.
+            let length = content_length.expect("POST must have Content-Length");
+            assert!((1..=AI_BODY).contains(&length));
+            let mut body = vec![0; length];
+            request.read_exact(&mut body).unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["messages"][0]["content"], "hello");
+            let response = format!("HTTP/1.1 302 Found\r\nLocation: http://{redirected}/credential\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+            connection.write_all(response.as_bytes()).unwrap();
+            connection.shutdown(Shutdown::Write).unwrap();
+            // Wait for the client's close, bounded by the read timeout above.
+            let _ = request.read(&mut [0u8; 1]);
         });
         let mut registry = AiRegistry::default();
         let client = registry
@@ -662,8 +688,24 @@ mod ai_core_tests {
         registry.number(client, 0, 2000).unwrap();
         let result = registry.request(client, 0, "hello").unwrap();
         host.join().unwrap();
-        assert_eq!(registry.meta(result, 0), Ok(302));
+        assert_eq!(
+            target
+                .accept()
+                .expect_err("client followed redirect")
+                .kind(),
+            ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            registry.meta(result, 0),
+            Ok(302),
+            "{}",
+            registry.field(result, 6).unwrap()
+        );
         assert_eq!(registry.meta(result, 1), Ok(0));
-        assert!(target.accept().is_err());
+        assert_eq!(registry.field(result, 1).unwrap(), "{}");
+        assert_eq!(
+            registry.field(result, 6).unwrap(),
+            "AI: provider returned HTTP 302"
+        );
     }
 }
