@@ -260,7 +260,7 @@ try {
  assert.ok(await js('(()=>{const w=document.querySelector("[data-library-benchmark=lib-grep] .is-winner i"),probe=document.createElement("span");probe.style.background="var(--accent)";document.body.append(probe);const same=getComputedStyle(w).backgroundColor===getComputedStyle(probe).backgroundColor;probe.remove();return same})()'),'winning bar uses red theme accent');
  if(process.env.MIKASA_LIBRARY_BENCH_QA_SCREENSHOT){await js('document.querySelector("[data-library-benchmark=lib-grep]").scrollIntoView({block:"center"})');await sleep(800);const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_LIBRARY_BENCH_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));}
  await navigate(base+'pt-br/lib-awk/');assert.ok(await js('getComputedStyle(document.querySelector("[data-library-benchmark=lib-awk] .mark-gnu")).maskImage.includes("gnu-mark.svg")'),'GNU Awk uses GNU head mark');
- await navigate(base+'pt-br/zlib-fast/');assert.equal(await js('document.querySelectorAll("[data-library-benchmark=zlib-fast] [data-benchmark-workload]").length'),4);assert.ok(await js('document.querySelector("[data-library-benchmark=zlib-fast] .is-output-winner")!==null'),'compression size is a distinct metric');
+ await navigate(base+'pt-br/zlib-fast/');assert.equal(await js('document.querySelectorAll("[data-library-benchmark=zlib-fast] [data-benchmark-workload]").length'),libraryData.libraries["zlib-fast"].cards.length);assert.ok(await js('document.querySelector("[data-library-benchmark=zlib-fast] .is-output-winner")!==null'),'compression size is a distinct metric');
  await metrics(390,844,true);await visible('library benchmark mobile');
 
  // The actual Image playground must invoke its native WASM, not a CSS filter.
