@@ -5850,7 +5850,14 @@ impl Parser {
             "sync" => Some(("", SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "native_schema" => Some(("", include_str!("../../../../std/native_schema.rs"))),
-            "native_effect" => Some(("", include_str!("../../../../std/native_effect.rs"))),
+            "native_effect" => Some((
+                "",
+                concat!(
+                    include_str!("../../../../std/native_effect.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_effect_host.rs")
+                ),
+            )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
             "native_ai" => Some((
                 "",
@@ -6095,6 +6102,13 @@ impl Parser {
         for name in self.result.used_std_modules() {
             if let Some((crs, native)) = Self::std_module_sources(&name) {
                 targets.push((name, crs, native));
+            }
+        }
+        if targets.iter().any(|(name, _, _)| name == "native_effect")
+            && !targets.iter().any(|(name, _, _)| name == "native_tasks")
+        {
+            if let Some((crs, native)) = Self::std_module_sources("native_tasks") {
+                targets.push(("native_tasks".to_string(), crs, native));
             }
         }
         let mut aliases = String::new();

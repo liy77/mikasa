@@ -1,0 +1,13 @@
+import { Effect, EffectList } from @effect
+func main() {
+    list = EffectList::create()
+    for i in 0..64 { _push = list.push(Effect::succeedPlan(i)) }
+    println(list.count() == 64)
+    println(list.push(Effect::succeedPlan(999)) == -11)
+    out = Effect::all(list)
+    println(out.ok() && out.count == 64 && out.valueAt(0).value == 0 && out.valueAt(63).value == 63)
+    _c = out.close()
+    println(out.close() == -2)
+    _l = list.close()
+    println(list.close() == -2)
+}

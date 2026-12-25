@@ -1,33 +1,273 @@
+// Explicit outcomes plus bounded deferred integer and task operations.
 class EffectResult {
     status: int
     value: int
     cleanupStatus: int
-    bool ok() { return self.status == 0 && self.cleanupStatus == 0 }
+    defect: int
+    bool ok() { return self.status == 0 && self.cleanupStatus == 0 && self.defect == 0 }
+    bool isDefect() { return self.defect != 0 }
+    bool isFailure() { return self.status != 0 && self.defect == 0 }
     EffectResult andThen(next: EffectResult) {
         if !self.ok() { return self }
         return next
     }
+    EffectResult flatMap(next: EffectResult) { return self.andThen(next) }
+    EffectResult tap(next: EffectResult) {
+        if !self.ok() { return self }
+        if !next.ok() { return next }
+        return self
+    }
     EffectResult recover(fallback: EffectResult) {
-        if self.ok() || self.cleanupStatus != 0 { return self }
+        if !self.isFailure() || self.cleanupStatus != 0 { return self }
         return fallback
+    }
+    EffectResult catchAll(fallback: EffectResult) { return self.recover(fallback) }
+    EffectResult orElse(fallback: EffectResult) { return self.recover(fallback) }
+    EffectResult map(op: int,operand: int) { if !self.ok() { return self } if op < 0 || op > 3 { return Effect::die(-3) } return __effect_compute(op,self.value,operand) }
+    EffectResult asValue(value: int) {
+        if !self.ok() { return self }
+        return Effect::succeed(value)
+    }
+    EffectResult mapAdd(delta: int) {
+        if !self.ok() { return self }
+        return __effect_compute(0,self.value,delta)
+    }
+    EffectResult mapMultiply(factor: int) {
+        if !self.ok() { return self }
+        return __effect_compute(2,self.value,factor)
     }
     EffectResult withCleanup(status: int) {
         if self.cleanupStatus != 0 { return self }
-        return EffectResult { status: self.status, value: self.value, cleanupStatus: status }
+        return EffectResult { status: self.status, value: self.value, cleanupStatus: status, defect: self.defect }
     }
+}
+func bool __effect_mul_overflows(a: int,b: int) {
+    if a == 0 || b == 0 { return false }
+    if a > 0 {
+        if b > 0 && a > 9223372036854775807 / b { return true }
+        if b < 0 && b < (-9223372036854775807 - 1) / a { return true }
+    } else {
+        if b > 0 && a < (-9223372036854775807 - 1) / b { return true }
+        if b < 0 && a < 9223372036854775807 / b { return true }
+    }
+    return false
+}
+func EffectResult __effect_compute(op: int,a: int,b: int) {
+    if op == 0 {
+        if b > 0 && a > 9223372036854775807 - b { return Effect::fail(-1) }
+        if b < 0 && a < (-9223372036854775807 - 1) - b { return Effect::fail(-1) }
+        return Effect::succeed(a+b)
+    }
+    if op == 1 {
+        if b > 0 && a < (-9223372036854775807 - 1) + b { return Effect::fail(-1) }
+        if b < 0 && a > 9223372036854775807 + b { return Effect::fail(-1) }
+        return Effect::succeed(a-b)
+    }
+    if op == 2 {
+        if __effect_mul_overflows(a,b) { return Effect::fail(-1) }
+        return Effect::succeed(a*b)
+    }
+    if op == 3 {
+        if b == 0 { return Effect::fail(-2) }
+        if a == (-9223372036854775807 - 1) && b == -1 { return Effect::fail(-1) }
+        return Effect::succeed(a/b)
+    }
+    if op == 4 {
+        if a > b { return Effect::fail(-3) }
+        if a <= 9223372036854765808 && b > a+9999 { return Effect::fail(-11) }
+        mut total = 0
+        mut cur = a
+        while true {
+            if cur > 0 && total > 9223372036854775807-cur { return Effect::fail(-1) }
+            if cur < 0 && total < (-9223372036854775807 - 1)-cur { return Effect::fail(-1) }
+            total += cur
+            if cur == b { return Effect::succeed(total) }
+            cur += 1
+        }
+    }
+    return Effect::die(-3)
+}
+func EffectResult __effect_task_result(status: int,value: int) {
+    if status == 1 { return Effect::succeed(value) }
+    if status == 0 { return Effect::fail(-8) }
+    if status == 2 { return Effect::fail(-10) }
+    if status == 3 { return Effect::fail(value) }
+    return Effect::fail(status)
+}
+class EffectPlan {
+    operation: int
+    a: int
+    b: int
+    c: int
+    EffectResult runPure() {
+        if self.operation >= 0 && self.operation <= 4 { return __effect_compute(self.operation,self.a,self.b) }
+        if self.operation == 20 { return Effect::succeed(self.a) }
+        if self.operation == 21 { return Effect::fail(self.a) }
+        if self.operation == 22 { return Effect::die(self.a) }
+        return Effect::die(-7)
+    }
+    EffectResult run() { return self.timeout(60000) }
+    EffectResult timeout(ms: int) {
+        if ms < 0 || ms > 60000 { return Effect::fail(-3) }
+        if self.operation == 10 {
+            if self.a < 0 || self.a > 60000 { return Effect::fail(-3) }
+            task = Task::sleep(self.a,0)
+            if task.handle <= 0 { return Effect::fail(task.handle) }
+            result = task.wait(ms)
+            if result.status == 0 { _cancel = task.cancel() }
+            mut code = task.close()
+            if code == 1 { code = 0 }
+            return __effect_task_result(result.status,result.value).withCleanup(code)
+        }
+        if self.operation == 11 || self.operation == 12 {
+            if self.b < 0 || self.b > 60000 { return Effect::fail(-3) }
+            mut limit = ms
+            if self.b < limit { limit = self.b }
+            task = Task { handle: self.a }
+            result = task.wait(limit)
+            if self.operation == 11 && result.status == 3 { return Effect::die(result.value) }
+            return __effect_task_result(result.status,result.value)
+        }
+        start = native_service(1147,0,0,0,0)
+        result = self.runPure()
+        elapsed = native_service(1147,0,0,0,0)-start
+        if result.ok() && elapsed > ms { return Effect::fail(-8) }
+        return result
+    }
+    EffectResult retry(policy: RetryPolicy) {
+        if !policy.valid() { return Effect::fail(-3) }
+        for attempt in 1..65 {
+            result = self.run()
+            if !policy.shouldRetry(attempt,result) { return result }
+            delay = Effect::sleep(policy.delayMs(attempt)).run()
+            if !delay.ok() { return delay }
+        }
+        return Effect::die(-3)
+    }
+    EffectResult ensuring(cleanup: EffectPlan) {
+        result = self.run()
+        done = cleanup.run()
+        if done.cleanupStatus != 0 { return result.withCleanup(done.cleanupStatus) }
+        return result.withCleanup(done.status)
+    }
+}
+class EffectPair {
+    status: int
+    defect: int
+    cleanupStatus: int
+    first: int
+    second: int
+    count: int
+    bool ok() { return self.status == 0 && self.defect == 0 && self.cleanupStatus == 0 }
+}
+func EffectPair __effect_pair(first: EffectResult,second: EffectResult) {
+    if !first.ok() { return EffectPair { status: first.status, defect: first.defect, cleanupStatus: first.cleanupStatus, first: 0, second: 0, count: 0 } }
+    if !second.ok() { return EffectPair { status: second.status, defect: second.defect, cleanupStatus: second.cleanupStatus, first: first.value, second: 0, count: 1 } }
+    return EffectPair { status: 0, defect: 0, cleanupStatus: 0, first: first.value, second: second.value, count: 2 }
+}
+class EffectList {
+    handle: int
+    static EffectList create() {
+        b = Buffer::alloc(2056)
+        if !b.valid() { return EffectList { handle: -9 } }
+        b.writeInt64LE(0,0)
+        return EffectList { handle: b.handle }
+    }
+    bool valid() {
+        b = Buffer { handle: self.handle }
+        if !b.valid() { return false }
+        return b.length() == 2056
+    }
+    int count() {
+        if !self.valid() { return -2 }
+        b = Buffer { handle: self.handle }
+        n = b.readInt64LE(0)
+        if n < 0 || n > 64 { return -3 }
+        return n
+    }
+    int push(plan: EffectPlan) {
+        n = self.count()
+        if n < 0 { return n }
+        if n >= 64 { return -11 }
+        b = Buffer { handle: self.handle }
+        at = 8+n*32
+        b.writeInt64LE(at,plan.operation)
+        b.writeInt64LE(at+8,plan.a)
+        b.writeInt64LE(at+16,plan.b)
+        b.writeInt64LE(at+24,plan.c)
+        b.writeInt64LE(0,n+1)
+        return 0
+    }
+    EffectPlan at(index: int) {
+        n = self.count()
+        if index < 0 || index >= n { return Effect::diePlan(-3) }
+        b = Buffer { handle: self.handle }
+        at = 8+index*32
+        return EffectPlan { operation: b.readInt64LE(at), a: b.readInt64LE(at+8), b: b.readInt64LE(at+16), c: b.readInt64LE(at+24) }
+    }
+    int close() { if !self.valid() { return -2 } return native_service(753,self.handle,0,0,0) }
+}
+class EffectBatch {
+    status: int
+    defect: int
+    cleanupStatus: int
+    count: int
+    handle: int
+    bool ok() { return self.status == 0 && self.defect == 0 && self.cleanupStatus == 0 }
+    EffectResult valueAt(index: int) {
+        if index < 0 || index >= self.count { return Effect::fail(-3) }
+        b = Buffer { handle: self.handle }
+        if !b.valid() { return Effect::fail(-2) }
+        if b.length() != 512 || index >= 64 { return Effect::fail(-3) }
+        return Effect::succeed(b.readInt64LE(index*8))
+    }
+    int close() { b = Buffer { handle: self.handle } if !b.valid() { return -2 } if b.length() != 512 { return -3 } return native_service(753,self.handle,0,0,0) }
 }
 class Effect {
     marker: int
-    static EffectResult succeed(value: int) {
-        return EffectResult { status: 0, value: value, cleanupStatus: 0 }
-    }
+    static EffectResult succeed(value: int) { return EffectResult { status: 0, value: value, cleanupStatus: 0, defect: 0 } }
     static EffectResult fail(status: int) {
-        if status == 0 { return EffectResult { status: -1, value: 0, cleanupStatus: 0 } }
-        return EffectResult { status: status, value: 0, cleanupStatus: 0 }
+        if status == 0 { return EffectResult { status: -1, value: 0, cleanupStatus: 0, defect: 0 } }
+        return EffectResult { status: status, value: 0, cleanupStatus: 0, defect: 0 }
     }
-    static EffectResult fromStatus(status: int, value: int) {
+    static EffectResult die(code: int) {
+        if code == 0 { return EffectResult { status: -1, value: 0, cleanupStatus: 0, defect: -1 } }
+        return EffectResult { status: code, value: 0, cleanupStatus: 0, defect: code }
+    }
+    static EffectResult fromStatus(status: int,value: int) {
         if status != 0 { return Effect::fail(status) }
         return Effect::succeed(value)
+    }
+    static EffectPlan sync(op: int,a: int,b: int) { if op < 0 || op > 4 { return Effect::diePlan(-3) } return EffectPlan { operation: op, a: a, b: b, c: 0 } }
+    static EffectPlan succeedPlan(value: int) { return EffectPlan { operation: 20, a: value, b: 0, c: 0 } }
+    static EffectPlan failPlan(code: int) { return EffectPlan { operation: 21, a: code, b: 0, c: 0 } }
+    static EffectPlan diePlan(code: int) { return EffectPlan { operation: 22, a: code, b: 0, c: 0 } }
+    static EffectPlan trySync(op: int,a: int,b: int) { return Effect::sync(op,a,b) }
+    static EffectPlan sleep(ms: int) { return EffectPlan { operation: 10, a: ms, b: 0, c: 0 } }
+    static EffectPlan promise(task: Task,timeout_ms: int) { return EffectPlan { operation: 11, a: task.handle, b: timeout_ms, c: 0 } }
+    static EffectPlan tryPromise(task: Task,timeout_ms: int) { return EffectPlan { operation: 12, a: task.handle, b: timeout_ms, c: 0 } }
+    static EffectPair allPure(first: EffectPlan,second: EffectPlan) {
+        a = first.runPure()
+        if !a.ok() { return __effect_pair(a,Effect::succeed(0)) }
+        return __effect_pair(a,second.runPure())
+    }
+    static EffectPair all2(first: EffectPlan,second: EffectPlan) {
+        a = first.run()
+        if !a.ok() { return __effect_pair(a,Effect::succeed(0)) }
+        return __effect_pair(a,second.run())
+    }
+    static EffectBatch all(list: EffectList) {
+        n = list.count()
+        if n < 0 { return EffectBatch { status: n, defect: 0, cleanupStatus: 0, count: 0, handle: n } }
+        output = Buffer::alloc(512)
+        if !output.valid() { return EffectBatch { status: -9, defect: 0, cleanupStatus: 0, count: 0, handle: -9 } }
+        for i in 0..n {
+            plan = list.at(i)
+            result = plan.run()
+            if !result.ok() { return EffectBatch { status: result.status, defect: result.defect, cleanupStatus: result.cleanupStatus, count: i, handle: output.handle } }
+            output.writeInt64LE(i*8,result.value)
+        }
+        return EffectBatch { status: 0, defect: 0, cleanupStatus: 0, count: n, handle: output.handle }
     }
 }
 class RetryPolicy {
@@ -42,7 +282,7 @@ class RetryPolicy {
     }
     bool valid() { return self.attempts > 0 }
     bool shouldRetry(attempt: int, result: EffectResult) {
-        return self.valid() && attempt >= 1 && attempt < self.attempts && !result.ok() && result.cleanupStatus == 0
+        return self.valid() && attempt >= 1 && attempt < self.attempts && result.isFailure() && result.cleanupStatus == 0
     }
     int delayMs(attempt: int) {
         if !self.valid() || attempt < 1 || attempt >= self.attempts { return -1 }

@@ -2,149 +2,102 @@
 
 [Português (Brasil)](../pt-br/native-effect.md)
 
-The built-in `@effect` library makes integer-valued outcomes, recovery, cleanup results, retry policies and monotonic deadlines explicit. It takes inspiration from the [Effect learning path](https://effect.website/docs/v4/onboarding): errors and recovery should be visible in the program. This is Mikasa's small synchronous result-and-policy API, not the TypeScript Effect runtime or a port of its generic lazy `Effect<A,E,R>` type.
+Inspired by [Effect v4: Creating Effects](https://effect.website/docs/v4/getting-started/creating-effects), Mikasa models integer results, recoverable failures and defects separately, and provides deferred checked operations, real task waits, sleep, ordered collections, retry policies, cleanup and deadlines. Native effects run on Astra's existing task workers; generated Rust effects use the same Tokio registry as `@async`. It is not a port of TypeScript's generic `Effect<A,E,R>` or arbitrary callback runtime.
 
-## 1. Create an outcome
-
-An `EffectResult` contains three integers: `status`, `value` and `cleanupStatus`. Both status fields must be zero for `ok()` to return true. A failure code is explicit data, not an exception; `Effect::fail(0)` normalizes the code to -1 so requesting failure never creates success.
+## Succeed, fail, die and recover
 
 ```mikasa
 import { Effect } from @effect
 
 func main() {
     success = Effect::succeed(42)
-    failure = Effect::fail(7)
-    from_status = Effect::fromStatus(0, 25)
-    println(success.ok())
-    println(failure.status)
-    println(from_status.value)
-}
-```
-
-Output: `true`, `7`, `25`. A failed outcome has value zero. The status convention here is specific to Effect: convert the result of another API according to that API's own status contract before wrapping it.
-
-## 2. Compose, fail and recover
-
-Use `andThen(next)` to combine two already obtained outcomes: if the first is successful, the second becomes the result; otherwise the first failure survives. Use `recover(fallback)` to replace a failed operation with a fallback, but not to discard a cleanup failure. A successful first outcome remains unchanged by recover.
-
-```mikasa
-import { Effect } from @effect
-
-func main() {
     failed = Effect::fail(7)
-    fallback = Effect::succeed(42)
-    chained = failed.andThen(fallback)
-    recovered = failed.recover(fallback)
-    println(chained.status)
-    println(recovered.ok())
-    println(recovered.value)
+    defect = Effect::die(9)
+    println(success.ok())
+    println(failed.catchAll(success).value)
+    println(defect.catchAll(success).isDefect())
 }
 ```
 
-Output: `7`, `true`, `42`. The arguments are evaluated before calling either method. Unlike a lazy Effect pipeline, `andThen` does not prevent a side effect in an argument from running. If an operation must only run after success, use an ordinary `if first.ok()` branch and execute the next operation inside it. The interactive **Outcomes** lab above runs these same constructors and methods in WebAssembly.
+`EffectResult` fields are `status`, `value`, `cleanupStatus` and `defect`. `ok()` requires all three status/defect fields to be zero. `fail` creates an expected error; `die` creates an explicit defect, not a panic or process crash. Both normalize zero to -1. `catchAll`, `recover` and `orElse` handle expected operation failures only, never a defect or a failed cleanup. `isFailure()` and `isDefect()` distinguish them.
 
-## 3. Keep cleanup failures visible
-
-Call a resource's own close or release method yourself, then record that status using `withCleanup(status)`. This preserves the original operation status and the first nonzero cleanup status. A cleanup failure makes `ok()` false even if the operation succeeded; `recover` does not erase it.
+## Sync: defer checked integer work
 
 ```mikasa
 import { Effect } from @effect
 
 func main() {
-    operation = Effect::succeed(42)
-    cleanup = operation.withCleanup(-5)
-    again = cleanup.withCleanup(-6)
-    attempted = again.recover(Effect::succeed(99))
-    println(attempted.status)
-    println(attempted.cleanupStatus)
-    println(attempted.ok())
+    plan = Effect::sync(0,40,2)
+    println(plan.runPure().value)
+    divide = Effect::trySync(3,10,0)
+    println(divide.run().status)
+    println(Effect::succeed(6).mapAdd(4).mapMultiply(3).value)
 }
 ```
 
-Output: `0`, `-5`, `false`. The negative values demonstrate reporting a cleanup status, not actually closing a file or connection. The laboratory's **Cleanup** tab lets you inspect the same behavior; change the first cleanup to zero to see the next nonzero status preserved. This API does not install automatic finalizers, scope unwinding or an exception handler.
+`sync(op,a,b)` and `trySync(op,a,b)` construct an `EffectPlan` without starting work. Operations: `0` checked addition, `1` subtraction, `2` multiplication, `3` division, `4` inclusive sum (at most 10,000 terms). Overflow returns failure -1, divide-by-zero -2, invalid range -3, sum limit -11, unknown selector defect -3. `runPure()` executes only pure plans; `run()` also supports host plans. `succeedPlan(value)`, `failPlan(code)` and `diePlan(code)` are deferred constants. `trySync` is an explicitly checked alias, not an exception-catching arbitrary callback. Mikasa's current native ABI does not support general first-class effect closures. `map(op,operand)` supports selectors 0–3 on an already successful value; `mapAdd`, `mapMultiply` and `asValue` are convenient alternatives. `flatMap(next)`, `andThen(next)` and `tap(next)` compose already evaluated results (not lazy callback chains); `tap` retains the first value if the second succeeds. Use a branch or deferred list for lazy sequencing.
 
-## 4. Decide whether to retry
+## Promise, tryPromise and sleep
 
-`RetryPolicy::exponential(attempts, initial_ms, max_ms)` builds a bounded policy. Attempts include the initial call and are numbered from 1. The delay before retrying doubles after each failed attempt, capped at the supplied maximum. A policy must contain 1–64 attempts, nonnegative delays and `0 <= initial_ms <= max_ms <= 60000`. Invalid policy parameters produce an invalid object, not silently adjusted bounds.
+```mikasa
+import { Effect, Deadline } from @effect
+import { Promise } from @async
+
+func main() {
+    timer = Effect::sleep(25)
+    deadline = Deadline::after(20)
+    println(timer.run().ok() && deadline.expired())
+    pending = Promise::pending()
+    waiting = Effect::promise(pending.task(),1000)
+    println(waiting.timeout(5).status)
+    _resolve = pending.resolve(42)
+    println(waiting.run().value)
+    _close = pending.close()
+}
+```
+
+The timer starts a real task only when run, then waits, cancels on timeout and closes its owned task. `promise(task,timeout_ms)` waits an existing task or `p.task()` when the plan is run. A rejected task becomes a defect; `tryPromise(task,timeout_ms)` converts a rejection into an expected failure, allowing `catchAll`. Neither starts nor cancels/closes the caller's existing task; the caller owns it. Eagerly started tasks may already be running before construction of the plan. Pending/timeout is failure -8, cancellation -10, rejected code is preserved and negative host errors are propagated. Timeouts are 0–60000 ms. On a pure plan, timeout checks elapsed monotonic time only after the bounded operation (no preemption). `runPure()` rejects host work with defect -7. Native host operations do not run in the browser lab; it runs the actual pure implementation in WASM.
+
+## All: a real bounded ordered collection
+
+```mikasa
+import { Effect, EffectList } from @effect
+
+func main() {
+    plans = EffectList::create()
+    _a = plans.push(Effect::sync(0,1,2))
+    _b = plans.push(Effect::succeedPlan(4))
+    _c = plans.push(Effect::failPlan(9))
+    _d = plans.push(Effect::sleep(1000))
+    batch = Effect::all(plans)
+    println(batch.count)
+    println(batch.valueAt(0).value)
+    println(batch.status)
+    _closed = batch.close()
+    _freed = plans.close()
+}
+```
+
+`EffectList` can hold 0–64 plans. `push` appends a plan, returning 0 or an error. `all(list)` runs sequentially in insertion order and stops before starting the next plan on any failure, defect or cleanup failure. Its independent `EffectBatch` records `status`, `defect`, `cleanupStatus`, `count` (successful prefix length), `ok()`, and checked `valueAt(index)` returning an `EffectResult` for zero-based indexing. The input list remains usable and both list and batch have explicit `close()`. `all2(first,second)` runs two plans without list allocation and returns an `EffectPair` with `first`, `second`, `count` and status fields. `allPure(first,second)` does the same using `runPure()` and works in WASM. No automatic parallel execution or cancellation of already running caller-owned tasks.
+
+## Retry, timeout and ensuring
 
 ```mikasa
 import { Effect, RetryPolicy } from @effect
 
 func main() {
-    failed = Effect::fail(7)
-    policy = RetryPolicy::exponential(4, 100, 250)
-    for attempt in 1..5 {
-        println(policy.shouldRetry(attempt, failed))
-        println(policy.delayMs(attempt))
-    }
+    policy = RetryPolicy::exponential(3,10,25)
+    tried = Effect::failPlan(-5).retry(policy)
+    println(tried.status)
+    timed = Effect::sleep(100).timeout(10)
+    println(timed.status)
+    ensured = Effect::succeedPlan(7).ensuring(Effect::failPlan(-6))
+    println(ensured.cleanupStatus)
 }
 ```
 
-The policy delays are 100, 200, 250 and -1 ms. Retry decisions are true for attempts 1–3, false at attempt 4. A successful operation or an outcome with a cleanup error is never eligible for retry. `delayMs` only calculates a delay; it doesn't wait or launch another attempt. The caller chooses which errors are transient, performs the operation anew and waits between attempts if appropriate. Repeating a non-idempotent write can duplicate effects. The **Retry policy** lab evaluates every row using the compiled policy, without making network requests or executing retries.
+`RetryPolicy::exponential(attempts,initial_ms,max_ms)` accepts 1–64 attempts, 0–60000 ms bounded delays. `shouldRetry(attempt,result)` excludes success, defects, cleanup errors and the last attempt; `delayMs(attempt)` doubles with a cap. `plan.retry(policy)` re-runs the plan and actually sleeps between attempts; retries of a promise wait the same task again, not recreate an external request. `plan.ensuring(cleanupPlan)` runs cleanup after normal returned success/failure/defect, preserving the primary result and recording cleanup status; it is not exception unwinding or automatic RAII. `withCleanup(status)` preserves the first nonzero explicit cleanup status. `Deadline::after(ms)` is a monotonic deadline with `remainingMs()`, `expired()` and `valid()`; deadlines by themselves do not cancel work.
 
-## 5. Give operations a time budget
+## Backends and bounds
 
-`Deadline::after(ms)` uses the real monotonic clock, not wall-clock calendar time. It accepts 0–60000 ms; `remainingMs()` returns a nonnegative duration, or -1 for invalid input. `expired()` is true only for a valid deadline whose remaining time is zero. A deadline of zero is immediately expired.
-
-```mikasa
-import { Deadline } from @effect
-
-func main() {
-    now = Deadline::after(0)
-    invalid = Deadline::after(-1)
-    println(now.expired())
-    println(invalid.valid())
-    println(invalid.remainingMs())
-}
-```
-
-Output: `true`, `false`, `-1`. The **Deadline** lab uses the browser's actual monotonic performance clock through the same deadline arithmetic as native Mikasa. It is not a simulated cancellation timer.
-
-Pass a remaining budget to an operation that supports a timeout. The `@async` task API, for example, has a timed wait and explicit cancellation. A deadline alone does not stop a task, interrupt arbitrary code or start a scheduler.
-
-```mikasa
-import { Effect, Deadline } from @effect
-import { Task } from @async
-
-func main() {
-    task = Task::sleep(10, 42)
-    budget = Deadline::after(500)
-    completed = task.wait(budget.remainingMs())
-    if completed.status != 1 {
-        _cancelled = task.cancel()
-    }
-    closed = task.close()
-    mut cleanup = closed
-    if closed == 1 { cleanup = 0 }
-    if completed.status == 1 {
-        reported = Effect::succeed(completed.value).withCleanup(cleanup)
-        println(reported.ok())
-    } else {
-        reported = Effect::fail(completed.status).withCleanup(cleanup)
-        println(reported.ok())
-    }
-}
-```
-
-This example explicitly closes the task and cancels an unfinished operation. On a system that finishes the task within the budget it reports true. Task status 1 is fulfilled and Task.close() returns 1 on success, so the close code is normalized to Effect's zero-success convention. For the complete task contract and actual concurrency, see [Async / await, tasks and promises](native_services_tasks.md).
-
-## API reference
-
-| Type | Constructor or method | Meaning |
-| --- | --- | --- |
-| `Effect` | `succeed(value)` | Construct successful integer value |
-| `Effect` | `fail(status)` | Construct failure; normalize zero to -1 |
-| `Effect` | `fromStatus(status,value)` | Status zero becomes success, otherwise failure |
-| `EffectResult` | `ok()` | Both status fields equal zero |
-| `EffectResult` | `andThen(next)` | Return next if current succeeds, otherwise current |
-| `EffectResult` | `recover(fallback)` | Recover operation failure, but never a cleanup failure |
-| `EffectResult` | `withCleanup(status)` | Preserve first nonzero explicit cleanup status |
-| `RetryPolicy` | `exponential(attempts,initial_ms,max_ms)` | Construct bounded backoff policy |
-| `RetryPolicy` | `valid()` | Parameters within supported bounds |
-| `RetryPolicy` | `shouldRetry(attempt,result)` | Failed non-final attempt without cleanup failure |
-| `RetryPolicy` | `delayMs(attempt)` | Calculated delay or -1 |
-| `Deadline` | `after(ms)` | Construct a monotonic deadline |
-| `Deadline` | `valid()` / `expired()` | Validity and expiry checks |
-| `Deadline` | `remainingMs()` | Remaining budget or -1 |
-
-Astra VM, checked VM, service-backed native and the generated Rust backend share the same outcome and policy semantics. The monotonic clock uses a host service in Astra; the Rust backend uses its native monotonic clock. Run native code using `mikasa run --services main.mika`. The interactive lab executes the same Rust implementation compiled to WebAssembly, with the browser providing the monotonic clock. It generates readable Mikasa examples but does not execute arbitrary text as a general language compiler. This initial API does not provide a generic effect type, dependency injection, lazy pipelines, automatic resource finalizers, structured concurrency or arbitrary coroutine callbacks. The official [Effect documentation](https://effect.website/docs/) explains those more expansive concepts independently.
+Managed outcome/plan APIs work in Astra VM, owned VM, optional JIT, service-backed native PE/ELF and Rust. Pure lab operations use the same compiled Rust core in WebAssembly; browser controls are not a general Mikasa compiler. Run the full 40-check example `examples/native/effect_advanced.mika` using `mikasa run --services main.mika`, `mikasa run --backend vm main.mika`, or `mikasa build --backend rust main.mika`. Host-side collections use bounded managed resources; release them and any caller-owned tasks. For real worker concurrency see [Async / await, tasks and promises](native_services_tasks.md). There are no generic dependency environments, arbitrary lazy callbacks, automatic fiber interruption or TypeScript runtime compatibility claims.

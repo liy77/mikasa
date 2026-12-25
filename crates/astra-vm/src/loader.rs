@@ -1053,7 +1053,16 @@ const SERVICE_MODULES: &[SourceModule] = &[
         name: "native_effect",
         label: "bundled std/native_effect.mika",
         source: include_str!("../../../std/native_effect.mika"),
-        exports: &["Effect", "EffectResult", "RetryPolicy", "Deadline"],
+        exports: &[
+            "Effect",
+            "EffectResult",
+            "RetryPolicy",
+            "Deadline",
+            "EffectPlan",
+            "EffectPair",
+            "EffectList",
+            "EffectBatch",
+        ],
     },
     SourceModule {
         name: "native_ai",
@@ -2444,6 +2453,24 @@ fn collect(
             }) {
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
+                }
+                if library.name == "native_effect" {
+                    merge_buffer_object(out, visited)?;
+                    let tasks = &EASY_SERVICES
+                        .iter()
+                        .find(|(name, _)| *name == "native_tasks")
+                        .unwrap()
+                        .1;
+                    merge_source_library(
+                        tasks,
+                        &ImportKind::Items(vec![
+                            "Task".into(),
+                            "TaskResult".into(),
+                            "Promise".into(),
+                        ]),
+                        out,
+                        visited,
+                    )?;
                 }
                 if library.name == "native_js" {
                     merge_buffer_object(out, visited)?;

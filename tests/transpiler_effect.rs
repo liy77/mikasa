@@ -1,0 +1,81 @@
+use std::{fs, path::PathBuf, process::Command};
+struct Fixture(PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+#[test]
+fn effect_plans_and_tasks_share_real_rust_runtime() {
+    let dir = std::env::temp_dir().join(format!("mikasa-effect-rust-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let f = Fixture(dir);
+    fs::write(
+        f.0.join("properties.kson"),
+        "name = 'mikasa_effect_rust'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/effect_advanced.mika"),
+    )
+    .unwrap();
+    let cli = env!("CARGO_BIN_EXE_mikasa");
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .args(["check", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let rust = f.0.join("dist/rust");
+    let manifest =
+        fs::read_to_string(rust.join("__mikasa__/std/native_effect/Cargo.toml")).unwrap();
+    assert!(manifest.contains("mikasa_native_tasks") && manifest.contains("../native_tasks"));
+    let out = Command::new("cargo")
+        .current_dir(&rust)
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n".repeat(40)
+    );
+    fs::write(
+        f.0.join("main.mika"),
+        "import { Effect } from @effect\nfunc main() { println(Effect::sleep(1).run().ok()) }\n",
+    )
+    .unwrap();
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = Command::new("cargo")
+        .current_dir(&rust)
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n"
+    );
+}

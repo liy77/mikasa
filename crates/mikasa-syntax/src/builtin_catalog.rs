@@ -82,7 +82,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_schema" {
         "Bounded JSON schema validation, defaults, constraints and JSON Pointer error paths. Shared Astra hosted and Rust implementation."
     } else if canonical == "native_effect" {
-        "Explicit synchronous outcomes, retry policies and monotonic deadlines. No implicit callback execution or task cancellation."
+        "Explicit outcomes with defect handling, deferred checked integer/real task and sleep operations, ordered bounded collections, retry/cleanup, monotonic deadlines. Host plans use Astra tasks or Tokio; no arbitrary lazy closures."
     } else if canonical == "native_container" {
         "ContainerEngine executes an explicitly selected Docker/Podman CLI and returns captured process results. VM, owned VM, JIT, service-backed AOT and Rust; the external container engine remains required."
     } else if canonical == "native_c" {
@@ -998,6 +998,49 @@ mod tests {
         assert!(schema.missing_export("Schmea").unwrap().contains("Schema"));
         let effect = get("@effect").unwrap();
         assert!(effect.classes["Effect"].methods["succeed"].is_static);
+        for method in [
+            "die",
+            "sync",
+            "trySync",
+            "sleep",
+            "promise",
+            "tryPromise",
+            "all",
+            "all2",
+            "allPure",
+            "failPlan",
+            "succeedPlan",
+            "diePlan",
+        ] {
+            assert!(
+                effect.classes["Effect"].methods[method].is_static,
+                "Effect::{method}"
+            );
+        }
+        for method in [
+            "map",
+            "mapAdd",
+            "mapMultiply",
+            "flatMap",
+            "tap",
+            "catchAll",
+            "orElse",
+            "isDefect",
+            "isFailure",
+        ] {
+            assert!(
+                !effect.classes["EffectResult"].methods[method].is_static,
+                "EffectResult::{method}"
+            );
+        }
+        for method in ["run", "runPure", "timeout", "retry", "ensuring"] {
+            assert!(
+                !effect.classes["EffectPlan"].methods[method].is_static,
+                "EffectPlan::{method}"
+            );
+        }
+        assert!(effect.classes["EffectList"].methods["create"].is_static);
+        assert!(!effect.classes["EffectBatch"].methods["valueAt"].is_static);
         assert!(!effect.classes["RetryPolicy"].methods["delayMs"].is_static);
         assert!(effect.classes["Deadline"].methods["after"].is_static);
     }
