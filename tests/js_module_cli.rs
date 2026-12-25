@@ -189,19 +189,22 @@ fn real_runtime_module_protocol_across_backends() {
     if !typescript {
         eprintln!("skip TypeScript check: no installed runtime supports TypeScript by default");
     }
-    let dir = Scratch::new();
-    fs::write(dir.0.join("counter file.cjs"), MODULE).unwrap();
-    fs::write(dir.0.join("calc file.ts"), TS).unwrap();
-    fs::write(
-        dir.0.join("properties.kson"),
-        "name='mikasa_js_module'\nversion='0.1.0'\nedition=2021\n",
-    )
-    .unwrap();
+    // Cargo targets must remain outside the input project. A repeated Rust
+    // emission would otherwise discover generated .rs files from dependencies.
+    let generated_target = Scratch::new();
     for runtime in ["node", "bun", "deno"] {
         if !installed(runtime) {
             eprintln!("skip: {runtime} is not installed");
             continue;
         }
+        let dir = Scratch::new();
+        fs::write(dir.0.join("counter file.cjs"), MODULE).unwrap();
+        fs::write(dir.0.join("calc file.ts"), TS).unwrap();
+        fs::write(
+            dir.0.join("properties.kson"),
+            "name='mikasa_js_module'\nversion='0.1.0'\nedition=2021\n",
+        )
+        .unwrap();
         let base = if typescript {
             SOURCE.to_owned()
         } else {
@@ -233,7 +236,7 @@ fn real_runtime_module_protocol_across_backends() {
                 .current_dir(dir.0.join("dist/rust"))
                 .env_remove("CARGO_BUILD_TARGET")
                 .env("CARGO_NET_OFFLINE", "true")
-                .env("CARGO_TARGET_DIR", dir.0.join("rust-target"))
+                .env("CARGO_TARGET_DIR", &generated_target.0)
                 .output()
                 .unwrap(),
         );
