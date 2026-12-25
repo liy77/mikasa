@@ -8,7 +8,7 @@ Use the same Rust-style builder on ordinary Mikasa, the checked VM, optional JIT
 import { Command, Child } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child = cmd.output(5000)
+    child: Child = cmd.output(5000)
     if child.valid() && child.status() == 0 {
         println(child.stdout())
     }
@@ -29,7 +29,7 @@ func main() {
     cmd.env("GIT_OPTIONAL_LOCKS","0")
     cmd.currentDir(".")
     cmd.stdin("")
-    result = cmd.output(5000)
+    result: Child = cmd.output(5000)
     println(result.status())
     if result.valid() { result.close() }
     cmd.close()
@@ -45,7 +45,7 @@ Every arg is one literal argument, even if it contains spaces or shell metachara
 import { Command, Child } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child = cmd.spawn(5000)
+    child: Child = cmd.spawn(5000)
     if child.valid() {
         println(child.pid())
         status = child.wait(100)

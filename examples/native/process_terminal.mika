@@ -8,7 +8,7 @@ func main() {
         command.close()
         return
     }
-    child = command.output(5000)
+    child: Child = command.output(5000)
     if child.valid() && child.status() == 0 {
         out.styled(child.stdout(),46,-1,1)
     } else {

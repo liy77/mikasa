@@ -192,7 +192,7 @@ fn main() -> std::io::Result<()> {
     `import { Command, Child } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child = cmd.output(5000)
+    child: Child = cmd.output(5000)
     if child.valid() && child.status() == 0 {
         println(child.stdout())
     }

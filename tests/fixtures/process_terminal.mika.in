@@ -3,7 +3,7 @@ import { Terminal } from @terminal
 func main() {
     cmd = Command::new(PROGRAM).arg("echo").arg("a b;|").env("MIKA_PROCESS_TEST","ready").currentDir(CWD).stdinBytes([0,1,255])
     println(cmd.valid())
-    child = cmd.output(5000)
+    child: Child = cmd.output(5000)
     println(child.valid() && child.done() && child.status() == 7)
     println(child.stdout() == "ARG=a b;|\nENV=ready\nDIR=work\nIN=0001ff")
     println(child.stderr() == "diagnostic")
