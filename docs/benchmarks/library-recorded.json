@@ -1154,10 +1154,108 @@
     "lib-fs": {
       "source": "docs/en/portable-files.md",
       "note": {
-        "en": "Direct native AOT read_text_bounded, 101 reads of one warm-cache 4 KiB regular ASCII file on WSL2 Ryzen 7 5700G. Thirty interleaved samples and three warmups; compilation excluded, process startup and output capture included. Full output checked every run. C validates ASCII only; see methodology for API differences. Not the broker-backed Fs class. A second 30-sample run is shown separately because timings varied. The separate synced-write test uses 10 atomic replacements of 54 bytes on ext4: 30 and 40 samples; APIs differ on errors, modes and durability. The Linux ext4 filesystem runs inside WSL2; do not generalize the result to other storage.",
-        "pt": "AOT nativo direto read_text_bounded, 101 leituras de arquivo ASCII regular de 4 KiB em cache no WSL2 Ryzen 7 5700G. Trinta amostras intercaladas e três aquecimentos; sem compilação, com inicialização e captura de saída. Saída completa conferida em cada execução. C valida apenas ASCII; veja diferenças das APIs na metodologia. Não representa a classe Fs com serviço hospedado. Uma segunda rodada de 30 amostras aparece separadamente porque os tempos variaram. O teste separado de escrita sincronizada faz 10 substituições atômicas de 54 bytes em ext4: 30 e 40 amostras; as APIs diferem em erros, permissões e durabilidade. O ext4 Linux roda no WSL2; não generalize o resultado para outros armazenamentos."
+        "en": "Current read tests: same 101 opens, bounded reads and closes of a 4 KiB regular ASCII file, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 interleaved samples after three warmups per round. All output checked byte for byte. SSE2 validates ASCII blocks without skipping UTF-8 checks; the previous implementation is measured in both rounds. A blocking child wait with SIGALRM deadline removes Python timeout-polling overhead equally for every competitor. Old WSL2 reads and four cloud polling controls are retained as history; do not mix hosts or wait methods. C validates ASCII only; this is not the broker-backed Fs class. Synced writes below remain separate WSL2 ext4 measurements, 10 atomic replacements of 54 bytes (30 and 40 samples); APIs differ on errors, modes and durability.",
+        "pt": "Leitura atual: as mesmas 101 aberturas, leituras limitadas e fechamentos de arquivo ASCII regular de 4 KiB, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 amostras intercaladas após três aquecimentos por rodada. Saída conferida byte a byte. SSE2 valida blocos ASCII sem pular a validação UTF-8; a implementação anterior foi medida nas duas rodadas. A espera bloqueante com prazo via SIGALRM elimina a espera artificial do Python igualmente para todos. As leituras WSL2 antigas e quatro rodadas de controle com polling estão preservadas; não misture máquinas ou métodos de espera. C valida apenas ASCII; não representa a classe Fs com serviço hospedado. As escritas sincronizadas abaixo continuam sendo medições separadas no ext4 do WSL2: 10 substituições atômicas de 54 bytes (30 e 40 amostras); APIs diferem em erros, permissões e durabilidade."
       },
       "cards": [
+        {
+          "id": "fs-read-blocking-first",
+          "title": {
+            "en": "Bounded read · 101 operations (Linux)",
+            "pt": "Leitura limitada · 101 operações (Linux)"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 0.857315,
+              "p95": 1.147867,
+              "binary_size_bytes": 12769
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 0.9809209999999999,
+              "p95": 1.46883,
+              "binary_size_bytes": 152624
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 1.0397545,
+              "p95": 1.40278,
+              "binary_size_bytes": 4619088
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 0.9848064999999999,
+              "p95": 1.188067,
+              "binary_size_bytes": 16336
+            },
+            {
+              "label": {
+                "en": "Mikasa · baseline",
+                "pt": "Mikasa · anterior"
+              },
+              "tool": "mikasa",
+              "value": 0.869273,
+              "p95": 1.230541,
+              "binary_size_bytes": 12690
+            }
+          ]
+        },
+        {
+          "id": "fs-read-blocking-repeat",
+          "title": {
+            "en": "Bounded read · repeat (Linux)",
+            "pt": "Leitura limitada · repetição (Linux)"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 0.8738345000000001,
+              "p95": 1.113134,
+              "binary_size_bytes": 12769
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 1.0135494999999999,
+              "p95": 1.292435,
+              "binary_size_bytes": 152624
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 1.068748,
+              "p95": 1.264692,
+              "binary_size_bytes": 4619088
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 1.0364740000000001,
+              "p95": 1.269981,
+              "binary_size_bytes": 16336
+            },
+            {
+              "label": {
+                "en": "Mikasa · baseline",
+                "pt": "Mikasa · anterior"
+              },
+              "tool": "mikasa",
+              "value": 0.9030935,
+              "p95": 1.114177,
+              "binary_size_bytes": 12690
+            }
+          ]
+        },
         {
           "id": "fs-read-bounded",
           "title": {
@@ -1195,7 +1293,8 @@
               "p95": 2.016975,
               "binary_size_bytes": 16344
             }
-          ]
+          ],
+          "historical": true
         },
         {
           "id": "fs-write-synced",
@@ -1335,7 +1434,8 @@
               "tool": "c",
               "value": 16344
             }
-          ]
+          ],
+          "historical": true
         },
         {
           "id": "fs-read-confirmation",
@@ -1374,7 +1474,8 @@
               "p95": 3.679402,
               "binary_size_bytes": 16344
             }
-          ]
+          ],
+          "historical": true
         }
       ]
     }

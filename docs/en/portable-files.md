@@ -203,6 +203,22 @@ AOT and JIT are not supported by this spelling adapter.
 
 The @fs module also provides File for the shared native I/O service. Use File::openRead(path), File::open(path, flags), and readInto(Buffer), writeFrom(Buffer), seek, sync and close without raw offsets. This is the same File class as @io, not a change in the legacy @fs function return types. See the [File class API, error codes and two-instance example](native_services_io.md).
 
+### Bounded read (2026-12-25)
+
+Two independent 60-sample rounds on Linux x86-64, AMD EPYC 9V74, CPU 2, use the unchanged 101-read 4 KiB ASCII fixture and verify every output byte. Median / p95 in milliseconds:
+
+| Program | First | Repeat | Executable |
+|---|---:|---:|---:|
+| Mikasa (SSE2) | 0.8573 / 1.1479 | 0.8738 / 1.1131 | 12.47 KiB |
+| Mikasa (baseline) | 0.8693 / 1.2305 | 0.9031 / 1.1142 | 12.39 KiB |
+| Blood | 0.9809 / 1.4688 | 1.0135 / 1.2924 | 149.05 KiB |
+| Rust | 1.0398 / 1.4028 | 1.0687 / 1.2647 | 4.41 MiB |
+| C | 0.9848 / 1.1881 | 1.0365 / 1.2700 | 15.95 KiB |
+
+Mikasa had the lowest median in both rounds. The native runtime checks 64 ASCII bytes at a time with SSE2 and falls back to the existing UTF-8 validator for non-ASCII and the short tail. Fresh opens, byte limits and validation remain; no file content is cached. Python's timed child wait introduced a roughly 1 ms polling delay in some runs. The updated harness uses a blocking wait with an independent signal deadline for **all** competitors. The older polling runs and WSL2 receipts are retained; results from different hosts or wait methods must not be combined. C checks ASCII only, not general UTF-8; this is not a universal filesystem performance claim.
+
+[First receipt](../benchmarks/fs-read-blocking-first-2026-12-25.json) · [Repeat](../benchmarks/fs-read-blocking-repeat-2026-12-25.json) · [Polling controls](../benchmarks/fs-read-polling-controls-2026-12-25.json) · [Previous WSL2 measurements](../benchmarks/fs-read-confirmation-2026-12-25.json) · [Reproduce](../../scripts/benchmarks/fs/README.md).
+
 ### Synced atomic replacement (2026-12-25)
 
 On WSL2 Ryzen 7 5700G, CPU 2, ext4, each process replaced the same 54-byte file ten times via exclusive temporary file, write, file `fsync`, close and rename. The parent directory was not synced. Process startup is included; compilation and output checking are excluded. Output bytes were verified after every run. Three warmups preceded 30 samples; an independent repeat used 40 samples. Median / p95 in milliseconds:

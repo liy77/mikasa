@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import random
 import shutil
+import signal
 import statistics
 import subprocess
 import tempfile
@@ -22,8 +23,30 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def run(args, cwd, env=None):
-    result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=120)
+def run(args, cwd, env=None, timeout=120):
+    # This Linux-only runner uses a blocking pipe drain and waitpid. Python's
+    # communicate(timeout=...) can switch the final child reap to a sleep/
+    # polling loop, quantizing sub-millisecond process times by ~1 ms.
+    # Enforce the same wall deadline with SIGALRM, without polling the child.
+    def expired(_signum, _frame):
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as child:
+            signal.setitimer(signal.ITIMER_REAL, timeout)
+            try:
+                stdout, stderr = child.communicate()
+            except BaseException:
+                child.kill()
+                child.communicate()
+                raise
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+            result = subprocess.CompletedProcess(args, child.returncode, stdout, stderr)
+    finally:
+        signal.signal(signal.SIGALRM, previous)
     if result.returncode:
         raise RuntimeError(f"{args}: {result.returncode}: {result.stderr.decode(errors='replace')}")
     return result
@@ -100,6 +123,7 @@ def main():
         receipt = {
             "description": "101 open/read/close operations on one warm-cache 4096-byte ASCII regular file; whole final output verified each run. Wall time includes process startup and stdout capture; compilation excluded. C accepts ASCII only, not general UTF-8.",
             "platform": platform.platform(),
+            "process_wait": "blocking pipe drain and waitpid; SIGALRM enforces 120-second subprocess deadline without polling",
             "cpu": next((x.partition(':')[2].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name')), 'unknown'),
             "cpu_affinity": sorted(os.sched_getaffinity(0)),
             "warmup": args.warmup, "samples": args.samples,

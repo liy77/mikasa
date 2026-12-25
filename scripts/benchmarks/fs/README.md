@@ -48,3 +48,31 @@ matching successful operations with a fixed temporary filename. File modes,
 collision handling, retries, cleanup on failure and durability guarantees
 are not identical. This is not a general comparison of their filesystem APIs
 or a test of crash consistency; directory syncing is excluded.
+
+### Timing correction and SSE2 repeat (2026-12-25)
+
+The read runner now uses a blocking process wait with a 120-second SIGALRM
+deadline rather than Python's timed polling loop. The former wait sometimes
+added about 1 ms at child exit, materially changing sub-millisecond results.
+The same process startup, fixture, output validation, warmups and sampling
+rules apply equally to every compiler, and no timing samples are discarded.
+
+The native candidate scans 64 ASCII bytes at a time with SSE2, with the
+existing bounded scalar validator for mixed and malformed UTF-8. It keeps
+each open, size limit, read and close. Use the original baseline executable
+for a matched comparison and run two independent rounds:
+
+```sh
+taskset -c 2 python3 scripts/benchmarks/fs/runner.py \
+  --astra /path/to/current/astra --blood /path/to/blood \
+  --baseline /path/to/previous/read-executable --samples 60 --out fs-read.json
+# Verify the wait and deadline mechanism independently:
+python3 -B scripts/benchmarks/fs/test_runner.py
+```
+
+[First run](../../../docs/benchmarks/fs-read-blocking-first-2026-12-25.json),
+[repeat](../../../docs/benchmarks/fs-read-blocking-repeat-2026-12-25.json),
+[all four older polling controls](../../../docs/benchmarks/fs-read-polling-controls-2026-12-25.json).
+Do not mix the historical WSL2 numbers with the newer Linux cloud host or
+combine polling and blocking-wait results. Executable sizes in the raw
+reports are exact bytes; the site formats them as KiB/MiB when appropriate.

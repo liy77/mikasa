@@ -206,7 +206,7 @@ fn bounded_read_rejects_invalid_utf8_across_ascii_blocks() {
     let project = Project::with(READ);
     let source = r#"import { read_text_bounded } from fs
 func main() {
-    match read_text_bounded("fixture/z.txt", 64) {
+    match read_text_bounded("fixture/z.txt", 256) {
         Ok(_) => { println("ok") },
         Err(code) => { println(code) },
     }
@@ -215,7 +215,7 @@ func main() {
     let first = run_native(&project, source, "utf8.exe");
     assert!(first.status.success());
     let image = project.0.join("utf8.exe");
-    for prefix in 0..=32 {
+    for prefix in (0..=32).chain(47..=49).chain(62..=66).chain(126..=130) {
         for suffix in [
             &b"\xc2\x80"[..],
             &b"\xe0\xa0\x80"[..],

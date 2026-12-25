@@ -225,3 +225,33 @@ test('file size units scale automatically and localize decimals',async()=>{
  assert.equal(formatBytes(1073741824),'1.00 GiB');
  assert.equal(formatBytes(1048575),'1.00 MiB');
 });
+
+test('current FS read results match both complete receipts and retain earlier measurements',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
+ const data=await read('library-recorded');
+ const cards=data.libraries['lib-fs'].cards;
+ for(const phase of ['first','repeat']){
+  const raw=await read('fs-read-blocking-'+phase+'-2026-12-25');
+  const card=cards.find(c=>c.id==='fs-read-blocking-'+phase);
+  assert.equal(raw.samples,60);
+  assert.match(raw.process_wait,/blocking pipe drain/);
+  assert.equal(card.historical,undefined);
+  for(const [index,result] of card.results.entries()){
+   const tool=index===4?'baseline':result.tool;
+   assert.equal(result.value,raw.timings[tool].median_ms);
+   assert.equal(result.p95,raw.timings[tool].p95_ms);
+   assert.equal(result.binary_size_bytes,raw.executables[tool].size);
+  }
+  assert.ok(card.results.slice(1).every(r=>card.results[0].value<r.value));
+ }
+ const controls=await read('fs-read-polling-controls-2026-12-25');
+ assert.equal(controls.rounds.length,4);
+ assert.ok(cards.find(c=>c.id==='fs-read-confirmation').historical);
+ const html=renderRecordedLibraryBenchmark(data,'lib-fs',true);
+ const [current,history]=html.split('<details class="cli-bench-method" data-benchmark-history>');
+ assert.match(current,/Leitura limitada · repetição \(Linux\)/);
+ assert.match(current,/Mikasa · anterior/);
+ assert.match(current,/Binário: 12,47 KiB/);
+ assert.match(history,/3,11 ms/);
+});

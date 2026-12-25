@@ -145,6 +145,22 @@ Para comparar com a VM, execute-a a partir do diretório do arquivo. O adaptador
 
 O módulo @fs também disponibiliza File para os serviços nativos de I/O compartilhados. Use File::openRead(path), File::open(path, flags), os métodos readInto(Buffer), writeFrom(Buffer), seek, sync e close sem offsets brutos. Essa é a mesma classe de @io, não uma mudança nos retornos das funções legadas de @fs. Consulte a [API da classe File, códigos de erro e exemplo de duas instâncias](native_services_io.md).
 
+### Leitura limitada (2026-12-25)
+
+Duas rodadas independentes de 60 amostras no Linux x86-64, AMD EPYC 9V74, CPU 2, usam o mesmo arquivo ASCII de 4 KiB lido 101 vezes e conferem cada byte da saída. Mediana / p95 em milissegundos:
+
+| Programa | Principal | Repetição | Executável |
+|---|---:|---:|---:|
+| Mikasa (SSE2) | 0,8573 / 1,1479 | 0,8738 / 1,1131 | 12,47 KiB |
+| Mikasa (anterior) | 0,8693 / 1,2305 | 0,9031 / 1,1142 | 12,39 KiB |
+| Blood | 0,9809 / 1,4688 | 1,0135 / 1,2924 | 149,05 KiB |
+| Rust | 1,0398 / 1,4028 | 1,0687 / 1,2647 | 4,41 MiB |
+| C | 0,9848 / 1,1881 | 1,0365 / 1,2700 | 15,95 KiB |
+
+O Mikasa teve a menor mediana nas duas rodadas. O runtime nativo verifica 64 bytes ASCII por vez com SSE2 e usa o validador UTF-8 existente para os demais caracteres e o trecho final. A abertura a cada leitura, os limites e a validação foram preservados; não há cache do conteúdo do arquivo. A espera de subprocessos com timeout do Python adicionava aproximadamente 1 ms por consulta periódica em algumas execuções. O script atualizado usa espera bloqueante com prazo imposto por sinal para **todos** os concorrentes. As medições com espera antiga e as do WSL2 estão preservadas; não misture máquinas ou métodos de espera. C valida apenas ASCII, não UTF-8 geral: o resultado não implica superioridade em qualquer operação de arquivos.
+
+[Dados principais](../benchmarks/fs-read-blocking-first-2026-12-25.json) · [Repetição](../benchmarks/fs-read-blocking-repeat-2026-12-25.json) · [Controles de espera antiga](../benchmarks/fs-read-polling-controls-2026-12-25.json) · [Medições anteriores no WSL2](../benchmarks/fs-read-confirmation-2026-12-25.json) · [Reprodução](../../scripts/benchmarks/fs/README.md).
+
 ### Substituição atômica com sincronização (2026-12-25)
 
 No WSL2 Ryzen 7 5700G, CPU 2, ext4, cada processo substituiu dez vezes o mesmo arquivo de 54 bytes, criando arquivo temporário exclusivo e fazendo escrita, `fsync` do arquivo, fechamento e renomeação. O diretório pai não foi sincronizado. A inicialização do processo está incluída; compilação e verificação estão fora da medição. Os bytes foram conferidos após cada execução. Foram três aquecimentos e 30 amostras; uma repetição independente usou 40. Mediana / p95 em milissegundos:

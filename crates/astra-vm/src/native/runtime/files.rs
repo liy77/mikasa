@@ -274,14 +274,35 @@ impl Files {
         c.emit(&[0x48, 0x8b, 0x34, 0x24, 0x48, 0x81, 0xc6]);
         c.emit(&READ.to_le_bytes());
         c.emit(&[0x48, 0x8b, 0x4c, 0x24, 0x18, 0x31, 0xd2]);
-        // Eight ASCII bytes at a time, with a bounded scalar fallback for
-        // non-ASCII sequences and the final short block.
+        // SSE2 is baseline on both supported x86-64 targets. Examine 64
+        // bytes per iteration, without touching the unread tail. If any
+        // high bit is set, use the existing bounded word/scalar validator.
+        // XMM0 and XMM1 are volatile on both ABIs.
+        c.emit(&[0x45, 0x31, 0xdb]); // r11 = end of rejected vector block
         c.emit(&[0x49, 0xb9]); // mov r9, 0x8080808080808080
         c.emit(&0x8080_8080_8080_8080u64.to_le_bytes());
         c.bind(next);
         c.emit(&[0x48, 0x39, 0xca]);
         c.branch(Cond::AboveEqual, done);
+        let word = c.label();
+        let rejected = c.label();
         let scalar = c.label();
+        c.emit(&[0x4c, 0x39, 0xda]); // cmp rdx, r11
+        c.branch(Cond::Below, word);
+        c.emit(&[0x48, 0x89, 0xc8, 0x48, 0x29, 0xd0, 0x48, 0x83, 0xf8, 0x40]);
+        c.branch(Cond::Below, word);
+        c.emit(&[0xf3, 0x0f, 0x6f, 0x04, 0x16]); // movdqu xmm0, [rsi+rdx]
+        for offset in [16, 32, 48] {
+            c.emit(&[0xf3, 0x0f, 0x6f, 0x4c, 0x16, offset]); // movdqu xmm1, [...]
+            c.emit(&[0x66, 0x0f, 0xeb, 0xc1]); // por xmm0, xmm1
+        }
+        c.emit(&[0x66, 0x0f, 0xd7, 0xc0, 0x85, 0xc0]); // pmovmskb eax,xmm0; test eax,eax
+        c.branch(Cond::NotEqual, rejected);
+        c.emit(&[0x48, 0x83, 0xc2, 0x40]);
+        c.jump(next);
+        c.bind(rejected);
+        c.emit(&[0x4c, 0x8d, 0x5a, 0x40]); // lea r11, [rdx+64]
+        c.bind(word);
         c.emit(&[0x48, 0x89, 0xc8, 0x48, 0x29, 0xd0, 0x48, 0x83, 0xf8, 0x08]);
         c.branch(Cond::Below, scalar);
         c.emit(&[0x48, 0x8b, 0x04, 0x16, 0x4c, 0x85, 0xc8]); // test [rsi+rdx], r9
