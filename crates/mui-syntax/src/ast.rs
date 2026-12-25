@@ -421,6 +421,18 @@ fn parse_handler_action(raw: &str) -> Option<HandlerAction> {
         return Some(act);
     }
 
+    // `name = "two words"` — the literal may hold spaces, so it is read whole
+    // before the right side is looked at token by token.
+    if toks.len() >= 3 && is_ident(toks[0]) && toks[1] == "=" {
+        let rhs = s.split_once('=').map_or("", |(_, r)| r.trim());
+        if let Some(value) = whole_string_literal(rhs) {
+            return Some(HandlerAction::SetStr {
+                name: toks[0].to_string(),
+                value,
+            });
+        }
+    }
+
     // `name = ...`
     if toks.len() >= 3 && is_ident(toks[0]) && toks[1] == "=" {
         let rhs = &toks[2..];
@@ -494,6 +506,24 @@ fn parse_handler_action(raw: &str) -> Option<HandlerAction> {
         }
     }
     None
+}
+
+/// The value of `rhs` when all of it is one string literal.
+fn whole_string_literal(rhs: &str) -> Option<String> {
+    let inner = rhs.strip_prefix('"')?.strip_suffix('"')?;
+    let mut escaped = false;
+    for c in inner.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return None,
+            _ => {}
+        }
+    }
+    if escaped {
+        return None;
+    }
+    string_literal(rhs)
 }
 
 /// Recognise `name.push("x")` / `name.clear()` (token text may be spaced, e.g.
@@ -660,5 +690,22 @@ mod handler_action_tests {
                 name: "items".into()
             })
         );
+    }
+}
+
+#[cfg(test)]
+mod string_action_tests {
+    use super::*;
+
+    #[test]
+    fn a_literal_with_spaces_sets_the_string() {
+        assert_eq!(
+            parse_handler_action("editName = \"OpenAI  Compatible\""),
+            Some(HandlerAction::SetStr {
+                name: "editName".into(),
+                value: "OpenAI  Compatible".into()
+            })
+        );
+        assert_eq!(parse_handler_action("a = \"x\" + \"y\""), None);
     }
 }
