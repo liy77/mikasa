@@ -527,7 +527,7 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
             }
             if i > 0
                 && tokens[i - 1].kind == TokenKind::Attribute
-                && !attr_name(tokens[i - 1].text).is_some_and(|(name, _)| name == "config")
+                && attr_name(tokens[i - 1].text).is_none_or(|(name, _)| name != "config")
             {
                 return Err(error(
                     tokens[i - 1].range.clone(),
