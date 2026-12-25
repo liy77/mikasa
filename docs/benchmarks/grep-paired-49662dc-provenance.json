@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "candidate_revision": "49662dc8af40e611a2c3778b15d7a6606348ab94",
+  "base_revision": "284d9b11e00f3a37ccd04f0acb32ec0a7bb05d3c",
+  "scope": "Actual ordinary full Mikasa release and complete archived/extracted SDK from the same source revision; separately timed full ordinary RELR experiment. Raw paired receipts compare shared fixtures/process conditions. Candidate and SDK are different execution profiles, not rival products. No universal performance claim.",
+  "source_sha256": {
+    "src/main.rs": "f6e06ef2ccb5c917317d0820383a5edf34bd93f0997c8553a3a80b816b717329",
+    "crates/mikasa-tools/src/text.rs": "4ebceda0b042d3d5de4deace78c915db9ad29a3a8a82d86074c5a685b8d9acde",
+    "crates/mikasa-tools/src/grep_sparse.rs": "4f2f2483f6534d0aa83e17b189e7f953a4680733b005273421d87e5abdffc9b8",
+    "Cargo.toml": "74a883fd8625d4a27e0145db75318d342435bc1cc5848de83d470f9fab73eff0",
+    "Cargo.lock": "2d00709d72d4013b9ca800b324b805679909cc143848a3cec550f797069a0ce8"
+  },
+  "base_source_sha256": {
+    "src/main.rs": "ba3362ccbe107eb0afc8644e7b711172ead2e9507b6cf896ef17b2bc0d06339c",
+    "crates/mikasa-tools/src/text.rs": "608af9888a57bae437c09f7e148782c0a0168757ae7beaa904d61ab38e81e7bf",
+    "crates/mikasa-tools/src/grep_sparse.rs": "4f2f2483f6534d0aa83e17b189e7f953a4680733b005273421d87e5abdffc9b8",
+    "Cargo.toml": "74a883fd8625d4a27e0145db75318d342435bc1cc5848de83d470f9fab73eff0",
+    "Cargo.lock": "2d00709d72d4013b9ca800b324b805679909cc143848a3cec550f797069a0ce8"
+  },
+  "source_archive_sha256": "f87635bb643804f7cdbba83ba1ab24b22f537daf79b6a87bc7e671af89a676a1",
+  "pinned_lson_submodule": {
+    "revision": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3",
+    "archive_sha256": "fb8c003c5df573103540c46c95aca2b9349b0e399e9002093b3a34fe80bb5edd"
+  },
+  "build": {
+    "host": "WSL2 Ubuntu Linux x86_64, glibc 2.43, Ryzen 7 5700G",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25), LLVM 23.1.5",
+    "source_export": "git archive exact candidate and pinned lson submodule, no Git metadata inside exported tree (version prints commit unknown); full SHA recorded here.",
+    "command": "python3 scripts/build-frontend-sdk.py --target-dir <local cache> --target x86_64-unknown-linux-gnu --out <sdk> --revision 49662dc --archive <sdk.tar.gz> -j 2",
+    "profile": "ordinary cargo build --locked --release --target x86_64-unknown-linux-gnu; default release flags, no RUSTFLAGS overrides; SDK uses same core copied in full package and separate frontend",
+    "sdk_manifest": "grep-paired-49662dc-sdk-manifest.json",
+    "sdk_manifest_revision_prefix": "49662dc",
+    "sdk_archive_sha256": "91b250b390f48a3549d304e76e9317df708959fb0088f50963cf5110e2cb3a0b",
+    "sdk_core_identical_to_ordinary": true,
+    "ordinary": {
+      "binary_sha256": "1c6317583628d81f17929e5668cef6e01c7c0b1c485c2181f3a294781c22fc7e",
+      "size_bytes": 47700648,
+      "relative_relocations": 55277,
+      "rela_bytes": 1331856,
+      "pie": true,
+      "bind_now": true,
+      "gnu_relro": true,
+      "glibc_max_symbol": "GLIBC_2.39"
+    },
+    "sdk_frontend": {
+      "binary_sha256": "cb43b35ba9ce45335974220ae392d45e2eb3ba41cb85148768bc559ddec3d1e5",
+      "size_bytes": 4299600
+    },
+    "relr_experiment": {
+      "command": "cargo rustc --locked --offline --release --target x86_64-unknown-linux-gnu -p mikasa --bin mikasa -- -C link-arg=-Wl,-z,pack-relative-relocs",
+      "binary_sha256": "6b99197250138dba20ef55a13ce64d6a2b07a6e8afe4773c6959cb8a3337198d",
+      "size_bytes": 46390040,
+      "rela_bytes": 5208,
+      "relr_bytes": 16192,
+      "glibc_max_symbol": "GLIBC_2.39",
+      "extra_abi_requirement": "GLIBC_ABI_DT_RELR (glibc >= 2.36)",
+      "pie": true,
+      "bind_now": true,
+      "gnu_relro": true,
+      "adopted": false
+    }
+  },
+  "entry_analysis": {
+    "original_ordinary_6c_main_stack_reserve_bytes": 9800,
+    "candidate_main_stack_reserve_bytes": 80,
+    "original_ordinary_6c_main_text_bytes": 6645,
+    "candidate_main_text_bytes": 420,
+    "diagnostic": "Disassembly of actual ELF native Rust entry function; does not quantify total loader/process time. Empty regular input benchmark is an entry proxy, including metadata, file open/check/close and shutdown, not a direct internal scan timer."
+  },
+  "validation": {
+    "release_mikasa_tools_tests": "23 passed, including dense prefix runs, CRLF/binary, long-record fallback, sparse boundary and adaptive pipeline",
+    "benchmark_harness_tests": "4 passed",
+    "compiler_smoke": "ordinary, RELR, and extracted SDK all --version, check and run; each produced identical actual native ELF and PE files; ELF executed successfully, PE emission only (not Windows execution).",
+    "native_elf_sha256": "19b9571d749437bbcac60dde9813e5b981c723010c9963f59084ffc186093b35",
+    "native_pe_sha256": "3dade6a49bcbbbdf0845fdb795af85d8bab1d54d0f80b90f18b4e175f69fe"
+  },
+  "selected": "grep-paired-49662dc-first.json",
+  "runs": [
+    {
+      "file": "grep-paired-49662dc-first.json",
+      "startup": "grep-startup-49662dc-first.json",
+      "scope": "standalone and complete SDK, same-source pinned core",
+      "contention": "No external cargo/rustc observed at start; not continuously sampled.",
+      "selected": true,
+      "runner_revision": "3159155c7a95917790baa5c011a992f19d82b134",
+      "runner_source_sha256": "609ac6baa97a9e8c1b2cb1c14d339118683f03a7535b1d0f57cd9cd54f7c4c76",
+      "roles": {
+        "standalone": "mikasa",
+        "sdk": "baseline_mikasa",
+        "relr": null,
+        "external_rivals": [
+          "bgrep",
+          "ripgrep"
+        ]
+      }
+    },
+    {
+      "file": "grep-paired-49662dc-repeat-contended.json",
+      "startup": "grep-startup-49662dc-repeat-contended.json",
+      "scope": "same two profiles, separate repeat",
+      "contention": "External Windows cargo/rustc started during timing; process contention observed. Not an idle repeat.",
+      "selected": false,
+      "runner_revision": "3159155c7a95917790baa5c011a992f19d82b134",
+      "runner_source_sha256": "609ac6baa97a9e8c1b2cb1c14d339118683f03a7535b1d0f57cd9cd54f7c4c76",
+      "roles": {
+        "standalone": "mikasa",
+        "sdk": "baseline_mikasa",
+        "relr": null,
+        "external_rivals": [
+          "bgrep",
+          "ripgrep"
+        ]
+      }
+    },
+    {
+      "file": "grep-paired-49662dc-relr-contended.json",
+      "startup": "grep-startup-49662dc-relr-contended.json",
+      "scope": "same default ordinary and SDK plus full single-ELF RELR link experiment",
+      "contention": "External Windows cargo/rustc observed during timing; not an idle measurement.",
+      "selected": false,
+      "runner_revision": "0a029ca2ae86fd8389d5885cd4e988091a6c5750",
+      "runner_source_sha256": "2339a3d48320a73955ed0c093d110e954a4242a857772334cf0fdbcb901793cf",
+      "roles": {
+        "standalone": "mikasa",
+        "sdk": "baseline_mikasa",
+        "relr": "alternate_mikasa",
+        "external_rivals": [
+          "bgrep",
+          "ripgrep"
+        ]
+      }
+    }
+  ],
+  "profile_views": [
+    "grep-standalone-49662dc-first.json",
+    "grep-sdk-49662dc-first.json",
+    "grep-standalone-49662dc-repeat-contended.json",
+    "grep-sdk-49662dc-repeat-contended.json"
+  ],
+  "receipts": {
+    "grep-paired-49662dc-first.json": "5f3588149af91919cc61d041c05b71ad2e1b066e747cff356c2231ab6a77d08d",
+    "grep-paired-49662dc-relr-contended.json": "a6bda3024606d0f2da9958e6f4654bd44786e26e9032c370816d12c3ab22ffb4",
+    "grep-paired-49662dc-repeat-contended.json": "f5a053d1164d1b89d2760012f67b776365e7f6ffc447f104548cf7531a18d86a",
+    "grep-paired-49662dc-sdk-manifest.json": "4a1229dceb6ffc155089850ed65be0fec0c3f64e4f1e62c32d9cf5461e2dd106",
+    "grep-sdk-49662dc-first.json": "24f514d5f3985fb02efc9b41dbb068a4e9fa0ed62c3705d7838223a5a5a01d73",
+    "grep-sdk-49662dc-repeat-contended.json": "0aaadaeed9dcd446d428acf2d3318018fd8799a5e66827623e2c3c951e3a4187",
+    "grep-standalone-49662dc-first.json": "8927db4596251e531beafd7a80f98a5b8cd92799c26f2440ed969d5583a6fbd8",
+    "grep-standalone-49662dc-repeat-contended.json": "09cd7b7aea3f3214e804a23abd9f40f6b2a1335075a18e9fb527466c07160a6f",
+    "grep-startup-49662dc-first.json": "f197bfc1b9addfb4e0f04dc44aa78fd58d0d165229ba30ccac2c8ca82c4a2b90",
+    "grep-startup-49662dc-relr-contended.json": "5dc33649122320bfd95f9cce4a2d21b2da2ac6181c109f0c42bbab43da9ee6f9",
+    "grep-startup-49662dc-repeat-contended.json": "279d0a1e69398ff66a217d71faf72fe57273291c82b235c681099a2587fb58dd"
+  }
+}
