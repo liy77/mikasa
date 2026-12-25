@@ -1,7 +1,7 @@
 //! Astra (formerly Alloy): tree-walking interpreter for Mikasa.
 
 pub mod bytecode;
-pub mod cli_tools;
+pub use mikasa_tools as cli_tools;
 mod cpu_platform;
 mod debug_location;
 #[path = "../../../std/native_c_runtime.rs"]

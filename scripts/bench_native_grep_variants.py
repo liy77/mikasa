@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import time
 
-from bench_native_cli import digest, environment, finite_p95
+from bench_native_cli import digest, environment, finite_p95, verify_sdk_manifest
 
 CASES = {
     'small-mixed': (40_000, 'mixed'),
@@ -78,6 +78,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['mikasa', 'baseline-mikasa', 'ripgrep', 'bgrep', 'revision', 'baseline-revision']:
         parser.add_argument('--'+name, required=True)
+    parser.add_argument('--sdk-manifest', type=Path, help='verify complete installed frontend SDK')
     parser.add_argument('--workspace', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--samples', type=int, default=20)
@@ -103,6 +104,8 @@ def main():
               'methodology': {'samples': args.samples, 'warmup': args.warmup, 'seed': args.seed,
                               'description': 'Fresh processes, warm local files, seeded randomized interleaving, stdout to null. Exact independent expected output and exit status verified before and after timing.'},
               'tools': {name: {'version': version, 'binary_sha256': sha} for name, (_, version, sha) in tools.items()}, 'workloads': []}
+    if args.sdk_manifest:
+        report["methodology"]["sdk_frontend"] = verify_sdk_manifest(args.sdk_manifest, tools["mikasa"][0], args.revision)
     rng = random.Random(args.seed)
     with tempfile.TemporaryDirectory(prefix='mikasa-grep-variants-', dir=args.workspace) as tmp:
         cwd = Path(tmp)

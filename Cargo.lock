@@ -183,6 +183,7 @@ dependencies = [
  "lson",
  "memchr",
  "mikasa-syntax",
+ "mikasa-tools",
  "miniz_oxide",
  "pollster",
  "quick-xml",
@@ -2099,6 +2100,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikasa-frontend"
+version = "0.1.0"
+dependencies = [
+ "mikasa-tools",
+]
+
+[[package]]
 name = "mikasa-lsp"
 version = "0.0.1-pre-alpha"
 dependencies = [
@@ -2125,6 +2133,17 @@ dependencies = [
  "once_cell",
  "regex",
  "serde",
+]
+
+[[package]]
+name = "mikasa-tools"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "memchr",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
