@@ -1392,7 +1392,7 @@ impl Parser {
             parameters.extend(self.tokens[eq..=close].iter().map(|t| t.value.as_str()));
             eq = close + 1;
         }
-        if !self.select(eq).is_some_and(|t| t.value == "=") {
+        if self.select(eq).is_none_or(|t| t.value != "=") {
             return Consumed::consume(0);
         }
         let mut raw = String::new();
