@@ -23,7 +23,9 @@ python3 scripts/bench_native_cli.py \
     --output docs/benchmarks/cli-tools.json
 ```
 
-No teste principal pareado de 28,8 MB, o grep adaptativo reduziu a mediana de 9,681 para 8,825 ms (Blood bgrep: 8,938 ms). A [confirmação independente de 40 amostras](../benchmarks/grep-adaptive-confirmation.json) deu 9,988 ms contra 10,901 ms da versão anterior e 9,776 ms do Blood; essa pequena diferença entre concorrentes oscila entre as rodadas, portanto não demonstra vitória universal. Os [testes adicionais de tamanho e densidade](../benchmarks/grep-adaptive-variants.json) registram ganhos e perdas; a [procedência dos builds](../benchmarks/grep-adaptive-build.json) identifica os dois executáveis.
+A versão híbrida é medida no [resultado pareado atual](../benchmarks/cli-tools.json), na [confirmação independente](../benchmarks/grep-confirmation.json) e em [13 cargas adicionais](../benchmarks/grep-variants.json): arquivos pequenos mistos, esparsos, densos ou sem correspondências, arquivos grandes, transições de densidade, registros de tamanho variável e entrada padrão redirecionada. Todos os executáveis precisam produzir os mesmos bytes e status de saída; sem correspondências, o status é 1. A [procedência dos builds](../benchmarks/grep-hybrid-build.json) identifica os binários exatos; a [tabela de grep](https://liy77.github.io/mikasa/docs/pt-br/lib-grep/#grep-verification) exibe cada vitória e perda.
+
+Historicamente, no [teste pareado do grep adaptativo](../benchmarks/cli-tools-0c9fb6b.json) de 28,8 MB, a mediana caiu de 9,681 para 8,825 ms (Blood bgrep: 8,938 ms). A [confirmação independente de 40 amostras](../benchmarks/grep-adaptive-confirmation.json) deu 9,988 ms contra 10,901 ms da versão anterior e 9,776 ms do Blood; a pequena diferença entre concorrentes oscilou entre as rodadas. Os [testes adicionais históricos](../benchmarks/grep-adaptive-variants.json) e a [procedência histórica](../benchmarks/grep-adaptive-build.json) preservam os resultados.
 
 ```sh
 cd scripts

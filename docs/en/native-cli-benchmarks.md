@@ -48,7 +48,9 @@ The Blood x86-64 Linux archives were verified against the checksums in the offic
 
 The official Blood project and compiler sources are [anomalyco/blood](https://github.com/anomalyco/blood). These are its actual distributed CLI utilities, not reimplementations of Blood in another language. The receipt also records SHA-256 of every executable used.
 
-The matched adaptive grep release reduced median latency from 9.681 to 8.825 ms in the main 28.8 MB fixture (Blood bgrep: 8.938 ms). The independent 40-sample [confirmation](../benchmarks/grep-adaptive-confirmation.json) gave 9.988 vs 10.901 ms baseline and 9.776 ms Blood; this narrow competitor lead changes between runs, so it is not a stable universal win. The [supplemental density and size results](../benchmarks/grep-adaptive-variants.json) retain victories and losses; [build provenance](../benchmarks/grep-adaptive-build.json) identifies both binaries.
+The hybrid release is measured in the [current matched receipt](../benchmarks/cli-tools.json), [independent repeat](../benchmarks/grep-confirmation.json) and [thirteen supplemental workloads](../benchmarks/grep-variants.json): small mixed, sparse, dense and no-match files, large files, changing densities, variable records and redirected stdin. All executables must produce identical output and exit status; no-match returns status 1. The [build provenance](../benchmarks/grep-hybrid-build.json) identifies the exact native binaries, while the [live grep tables](https://liy77.github.io/mikasa/docs/lib-grep/#grep-verification) display every measured result.
+
+Historically, the [matched adaptive grep release](../benchmarks/cli-tools-0c9fb6b.json) reduced median latency from 9.681 to 8.825 ms in the main 28.8 MB fixture (Blood bgrep: 8.938 ms). The independent 40-sample [confirmation](../benchmarks/grep-adaptive-confirmation.json) gave 9.988 vs 10.901 ms baseline and 9.776 ms Blood; this narrow competitor lead changed between runs. The [historical supplemental results](../benchmarks/grep-adaptive-variants.json) and [historical build provenance](../benchmarks/grep-adaptive-build.json) retain all outcomes.
 
 ## Interpret the charts
 
