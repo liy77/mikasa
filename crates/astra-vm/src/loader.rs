@@ -247,16 +247,22 @@ impl<'target> Visited<'target> {
             }
             let mut seen = HashSet::new();
             for item in &program.items {
-                if let Item::Function { name, .. } = item {
-                    if (library.exports.contains(&name.as_str())
-                        || library.private_helpers.contains(&name.as_str()))
-                        && !seen.insert(name.as_str())
-                    {
-                        return Err(format!(
-                            "{} function {name:?} collides with a project declaration",
-                            library.name
-                        ));
-                    }
+                let name = match item {
+                    Item::Function { name, .. }
+                    | Item::Class { name, .. }
+                    | Item::Struct { name, .. }
+                    | Item::Enum { name, .. }
+                    | Item::TypeAlias { name, .. } => name,
+                    _ => continue,
+                };
+                if (library.exports.contains(&name.as_str())
+                    || library.private_helpers.contains(&name.as_str()))
+                    && !seen.insert(name.as_str())
+                {
+                    return Err(format!(
+                        "{} export {name:?} collides with a project declaration",
+                        library.name
+                    ));
                 }
             }
         }
@@ -679,6 +685,12 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "SliderEvent",
                 "FlexSpacer",
                 "StretchDivider",
+                "Layout",
+                "HStack",
+                "VStack",
+                "ZStack",
+                "Align",
+                "Color",
             ],
         },
     ),

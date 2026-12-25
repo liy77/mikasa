@@ -1,0 +1,22 @@
+import { Window, Text, Rectangle, HStack, VStack, ZStack, Align, Color, Layout } from @uikit
+func main() {
+    app = Window::new("Typed layout",480,360)
+    println(app.layout(VStack::new(12,16,Align::stretch()))==0)
+    println(app.widget(Text::new("Layers",28,Color::white()))==0)
+    println(app.begin(ZStack::new(180,Align::bottomTrailing(),12))==0)
+    println(app.widget(Rectangle::rounded(160,80,Color::rgb(37,99,235),16))==0)
+    println(app.widget(Text::centered("Layer",18,Color::white(),112,38))==0)
+    println(app.end()==0)
+    row=HStack::new(8,4,Align::center())
+    println(app.begin(row)==0)
+    println(app.widget(Rectangle::new(40,40,Color::red()))==0)
+    println(app.end()==0)
+    println(app.begin(row)==0)
+    println(app.widget(Rectangle::new(40,40,Color::green()))==0)
+    println(app.end()==0)
+    println(app.begin(ZStack::new(0,Align::center(),1))==-3)
+    println(app.begin(HStack::new(8,4,Align::bottomTrailing()))==-3)
+    println(app.widget(Rectangle::rounded(160,80,Color::rgb(256,0,0),16))==-3)
+    println(app.layout(VStack::new(8,4,Align::stretch()))==-7)
+    println(app.close()==0)
+}

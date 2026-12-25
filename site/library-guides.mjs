@@ -75,6 +75,11 @@ export const nativeLibraryGuides=[
 ];
 const n='examples/mikasa/native-collections-bits.mika';
 const p='examples/mikasa/portable-math.mika';
+// Keep beginner snippets small. The comprehensive witness is linked, not
+// embedded on every individual module page.
+const quickPortable=(body, example='examples/mikasa/portable-std.mika')=>({
+ demo:body,example,manual:'portable-std.md',manualLinkOnly:true,quickstartFirst:true,conformanceExample:true
+});
 export const legacyLibraryGuides=[
  legacy('dbg','dbg — Debug values','dbg — Depuração','language',{manual:'debugging-library.md',demo:'func main() {\n    println(dbg(42))\n}'}),
  legacy('atomic','atomic — Atomics','atomic — Atômicos','language',example('examples/native/atomic_bank.mika',{manual:'concurrency.md',manualSection:'atomic'})),
@@ -83,23 +88,30 @@ export const legacyLibraryGuides=[
  legacy('num','num — Checked arithmetic','num — Aritmética verificada','numeric',demo('import { saturating_add } from @num\nfunc main() {\n    println(saturating_add(9223372036854775807,1))\n}',p)),
  legacy('bits','bits — Bit operations','bits — Operações de bits','numeric',demo('import { count_ones, is_power_of_two } from @bits\nfunc main() {\n    println(count_ones(7))\n    println(is_power_of_two(8))\n}',n)),
  legacy('collections','collections — Vector algorithms','collections — Algoritmos de vetores','numeric',demo('import { sort_unstable_ints } from @collections\nfunc main() {\n    values = sort_unstable_ints([3,1,2])\n    println(values[0])\n}',n)),
- legacy('generic_collections','generic_collections — Maps, sets, queues','generic_collections — Mapas, conjuntos, filas','numeric',example('examples/native/generic_collections.mika',{manual:'native-collections.md'})),
+ legacy('generic_collections','generic_collections — Maps, sets, queues','generic_collections — Mapas, conjuntos, filas','numeric',{demo:"import { hashset_int_new, hashset_int_insert, hashset_int_contains } from @generic_collections\nfunc main() {\n    mut seen = hashset_int_new()\n    seen = hashset_int_insert(seen,7)\n    println(hashset_int_contains(&seen,7))\n}",example:'examples/native/generic_collections.mika',manual:'native-collections.md',manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
  legacy('iter','iter — Vector queries','iter — Consultas de vetores','numeric',demo('import { count } from @iter\nfunc main() {\n    values = [1,2,1]\n    println(count(&values,1))\n}',n)),
  legacy('convert','convert — Range conversions','convert — Conversões de faixa','numeric',demo('import { bool_to_int } from @convert\nfunc main() {\n    println(bool_to_int(true))\n}',p)),
- legacy('array','array — Fixed-length values','array — Valores de comprimento fixo','numeric',example('examples/mikasa/portable-std.mika',{manual:'portable-std.md'})),
- legacy('vec','vec — Checked vector operations','vec — Operações verificadas em vetores','numeric',example('examples/mikasa/portable-std.mika',{manual:'portable-std.md'})),
- legacy('option','option — Typed optional helpers','option — Opcionais tipados','language',example('examples/mikasa/portable-std.mika',{manual:'portable-std.md'})),
- legacy('result','result — Typed result helpers','result — Resultados tipados','language',example('examples/mikasa/portable-std.mika',{manual:'portable-std.md'})),
- legacy('default','default — Explicit value defaults','default — Valores padrão explícitos','language',example('examples/mikasa/portable-std.mika',{manual:'portable-std.md'})),
- legacy('ops','ops — Checked arithmetic operators','ops — Operadores aritméticos verificados','numeric',example('examples/mikasa/portable-std.mika',{manual:'portable-std.md'})),
- legacy('fmt','fmt — Portable byte formatting','fmt — Formatação portátil em bytes','language',example('examples/mikasa/portable-scalar.mika',{manual:'portable-std.md'})),
- legacy('primitive','primitive — Scalar primitive helpers','primitive — Operações escalares primitivas','numeric',example('examples/mikasa/portable-scalar.mika',{manual:'portable-std.md'})),
- legacy('error','error — Explicit error codes','error — Códigos de erro explícitos','language',example('examples/mikasa/portable-scalar.mika',{manual:'portable-std.md'})),
- legacy('panic','panic — Checked fatal assertions','panic — Asserções fatais verificadas','language',example('examples/mikasa/portable-scalar.mika',{manual:'portable-std.md'})),
+ legacy('array','array — Fixed-length values','array — Valores de comprimento fixo','numeric',quickPortable("import { Array } from @array\nfunc main() {\n    values = Array::repeat(7,3)\n    println(values[2])\n}")),
+ legacy('vec','vec — Checked vector operations','vec — Operações verificadas em vetores','numeric',quickPortable("import { IntVec } from @vec\nfunc main() {\n    values: Vec<int> = [1,2,3]\n    println(IntVec::getOr(&values,1,0))\n    println(IntVec::getOr(&values,9,0))\n}")),
+ legacy('option','option — Typed optional helpers','option — Opcionais tipados','language',quickPortable("import { option_nonzero_int } from @option\nfunc main() {\n    match option_nonzero_int(5) {\n        Some(v) => println(v),\n        None => println(0),\n    }\n}")),
+ legacy('result','result — Typed result helpers','result — Resultados tipados','language',quickPortable("import { result_require_range } from @result\nfunc main() {\n    match result_require_range(5,0,10,42) {\n        Ok(v) => println(v),\n        Err(e) => println(e),\n    }\n}")),
+ legacy('default','default — Explicit value defaults','default — Valores padrão explícitos','language',quickPortable("import { default_int, default_bool } from @default\nfunc main() {\n    println(default_int())\n    println(default_bool())\n}")),
+ legacy('ops','ops — Checked arithmetic operators','ops — Operadores aritméticos verificados','numeric',quickPortable("import { ops_floor_div } from @ops\nfunc main() {\n    match ops_floor_div(-7,3) {\n        Ok(v) => println(v),\n        Err(e) => println(e),\n    }\n}")),
+ legacy('fmt','fmt — Portable byte formatting','fmt — Formatação portátil em bytes','language',quickPortable("import { fmt_int_bytes } from @fmt\nfunc main() {\n    bytes = fmt_int_bytes(42)\n    println(bytes[0])\n    println(bytes[1])\n}", 'examples/mikasa/portable-scalar.mika')),
+ legacy('primitive','primitive — Scalar primitive helpers','primitive — Operações escalares primitivas','numeric',quickPortable("import { int_max, int_signum } from @primitive\nfunc main() {\n    println(int_max())\n    println(int_signum(-7))\n}", 'examples/mikasa/portable-scalar.mika')),
+ legacy('error','error — Explicit error codes','error — Códigos de erro explícitos','language',quickPortable("import { error_from_status } from @error\nfunc main() {\n    match error_from_status(0,42) {\n        Ok(v) => println(v),\n        Err(e) => println(e),\n    }\n}", 'examples/mikasa/portable-scalar.mika')),
+ legacy('panic','panic — Checked fatal assertions','panic — Asserções fatais verificadas','language',quickPortable("import { panic_assert } from @panic\nfunc main() {\n    panic_assert(2 + 2 == 4)\n    println(true)\n}", 'examples/mikasa/portable-scalar.mika')),
+ legacy("mem","mem — Logical memory layouts","mem — Layouts lógicos de memória","numeric",{demo:"import { align_up } from @mem\nfunc main() {\n    match align_up(13,8) {\n        Ok(n) => println(n),\n        Err(e) => println(e),\n    }\n}",example:"examples/mikasa/native-memory.mika",manual:"native-memory.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
+ legacy("alloc","alloc — Bounded byte allocation","alloc — Alocação limitada de bytes","numeric",{demo:"import { alloc_zeroed_bytes } from @alloc\nfunc main() {\n    match alloc_zeroed_bytes(4) {\n        Ok(bytes) => println(bytes[0]),\n        Err(e) => println(e),\n    }\n}",example:"examples/mikasa/native-memory.mika",manual:"native-memory.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
+ legacy("ptr","ptr — Checked byte offsets","ptr — Offsets verificados de bytes","numeric",{demo:"import { read_byte } from @ptr\nfunc main() {\n    bytes: Vec<int> = [65,66]\n    match read_byte(&bytes,0) {\n        Ok(value) => println(value),\n        Err(e) => println(e),\n    }\n}",example:"examples/mikasa/native-memory.mika",manual:"native-memory.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
+ legacy("ascii","ascii — ASCII classification","ascii — Classificação ASCII","data",{demo:"import { is_ascii_digit } from @ascii\nfunc main() {\n    println(is_ascii_digit(53))\n}",example:"examples/mikasa/portable-text.mika",manual:"portable-text.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
+ legacy("char","char — Unicode scalar helpers","char — Escalares Unicode","data",{demo:"import { is_scalar } from @char\nfunc main() {\n    println(is_scalar(233))\n}",example:"examples/mikasa/portable-text.mika",manual:"portable-text.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
+ legacy("str","str — UTF-8 text queries (@string alias)","str — Consultas UTF-8 (alias @string)","data",{demo:"import { char_count } from @str\nfunc main() {\n    match char_count(\"café\") {\n        Ok(n) => println(n),\n        Err(e) => println(e),\n    }\n}",example:"examples/mikasa/portable-text.mika",manual:"portable-text.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
+ legacy("hash","hash — Portable checksums","hash — Somas de verificação portáteis","data",{demo:"import { adler32 } from @hash\nfunc main() {\n    match adler32(\"abc\") {\n        Ok(n) => println(n),\n        Err(e) => println(e),\n    }\n}",example:"examples/mikasa/portable-text.mika",manual:"portable-text.md",manualLinkOnly:true,quickstartFirst:true,conformanceExample:true}),
  legacy('slice','slice — Borrowed comparisons','slice — Comparação por empréstimo','numeric',demo('import { starts_with_ints } from @slice\nfunc main() {\n    values = [1,2,3]\n    prefix = [1,2]\n    println(starts_with_ints(&values,&prefix))\n}',n)),
  legacy('derives','derives — Generated methods','derives — Métodos gerados','language',example('examples/native/derive_records.mika',{manual:'derives.md'})),
  legacy('mika','mika / cstd — Console and processes','mika / cstd — Console e processos','system',{example:'examples/mikasa/cstd.mika',related:['native-io','native-system']}),
- legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',example('examples/mikasa/fs.mika',{manual:'portable-files.md',related:['native-fs-classes','native-io']})),
+ legacy('fs','fs — Files and paths','fs — Arquivos e caminhos','system',{demo:"import { exists } from @fs\nfunc main() {\n    println(exists(\"README.md\"))\n}",example:'examples/mikasa/fs.mika',manual:'portable-files.md',manualLinkOnly:true,quickstartFirst:true,conformanceExample:true,related:['native-fs-classes','native-io']}),
  legacy('time','time — Clocks and durations','time — Relógios e durações','system',example('examples/native/time.mika',{manual:'native-time.md',related:['native-system']})),
  legacy('net','net — Host networking','net — Rede legada','network',example('examples/mikasa/net.mika',{related:['tcp','udp','tls','quic','mqtt','native-net']})),
  legacy('http','http — Legacy HTTP','http — HTTP legado','network',example('examples/mikasa/http.mika',{related:['native-http']})),
@@ -182,18 +194,21 @@ export function legacyMarkdown(guide,locale,sections,manualText='',exampleText='
  const pt=locale==='pt-br'; const section=sections.get(guide.section);
  if(!section)throw Error('Missing library API section: '+guide.section);
  const lines=['# '+guide[pt?'pt':'en'],'',
-  pt?'[Todas as bibliotecas](library-index.md) · [Referência geral](stdlib-reference.md)':'[All libraries](library-index.md) · [General reference](stdlib-reference.md)','',
-  '## '+(pt?'API e compatibilidade':'API and compatibility'),'',section,''];
- if(guide.demo){lines.push('## '+(pt?'Exemplo':'Example'),'',pt?'Salve como main.mika e execute com astra run main.mika. AOT/JIT exigem o suporte indicado acima.':'Save as main.mika and use astra run main.mika. AOT/JIT require the support described above.','','```mika',guide.demo,'```','')}
+  pt?'[Todas as bibliotecas](library-index.md) · [Referência geral](stdlib-reference.md)':'[All libraries](library-index.md) · [General reference](stdlib-reference.md)',''];
+ const addDemo=()=>lines.push('## '+(pt?'Exemplo':'Example'),'',pt?'Salve como main.mika e execute com astra run main.mika. Confira a compatibilidade e os limites na API.':'Save as main.mika and use astra run main.mika. See the API for supported backends and limits.','','```mika',guide.demo,'```','');
+ if(guide.demo&&guide.quickstartFirst)addDemo();
+ lines.push('## '+(pt?'API e compatibilidade':'API and compatibility'),'',section,'');
+ if(guide.demo&&!guide.quickstartFirst)addDemo();
  if(exampleText&&!guide.demo){lines.push('## '+(pt?'Exemplo completo':'Complete example'),'',
    pt?'O código abaixo vem diretamente do exemplo versionado no repositório. Confira os backends e requisitos acima.':'The code below comes directly from the versioned repository example. Check the supported backends and requirements above.','','```mika',exampleText.replaceAll('\r','').trimEnd(),'```','')}
  if(guide.example){lines.push('## '+(pt?'Exemplo no repositório':'Repository example'),'',
-  '['+(pt?'Abrir código-fonte completo':'Open full example source')+']('+repositoryLink(guide.example)+'). '+(pt?'Use a rota de execução indicada no guia ou no código; exemplos de rede podem exigir um serviço de teste local.':'Use the execution route indicated in the guide or source; network examples may require a local test service.'),'')}
+  '['+(guide.conformanceExample?(pt?'Abrir testes completos':'Open full conformance example'):(pt?'Abrir código-fonte completo':'Open full example source'))+']('+repositoryLink(guide.example)+'). '+(pt?'Use a rota de execução indicada no guia ou no código; exemplos de rede podem exigir um serviço de teste local.':'Use the execution route indicated in the guide or source; network examples may require a local test service.'),'')}
  if(manualText){
    // Related manuals contain the tested examples and precise backend boundaries.
    // Preserve their headings below the API overview and never invent signatures.
    const body=manualText.replaceAll('\r','').replace(/^# [^\n]+\n/,'').replace(/^\s*\[(?:English|Português \(Brasil\))\]\(\.\.\/(?:en|pt-br)\/[^)]+\)\s*/,'').trim();
-   lines.push('## '+(pt?'Guia detalhado':'Detailed guide'),'','['+(pt?'Abrir guia original':'Open original guide')+']('+guide.manual+')','',body,'');
+   lines.push('## '+(pt?'Guia detalhado':'Detailed guide'),'','['+(pt?'Abrir guia original':'Open original guide')+']('+guide.manual+')','');
+   if(!guide.manualLinkOnly)lines.push(body,'');
  }
  if(guide.related?.length){
   lines.push('## '+(pt?'Bibliotecas relacionadas':'Related libraries'),'');

@@ -41,6 +41,9 @@ function lex(source){
   out.push({type:'end',value:'<end>',line,column});return out;
 }
 const componentMethods=Object.freeze({Text:'text',Button:'button',Input:'input',Rectangle:'rectangle',TextArea:'textArea',Image:'image',Counter:'counter',Toggle:'toggle',Slider:'slider',Spacer:'spacer',Divider:'divider',Checkbox:'checkbox',ProgressBar:'progress',Spinner:'spinner',ButtonEvent:'buttonEvent',SliderEvent:'sliderEvent',FlexSpacer:'flexSpacer',StretchDivider:'stretchDivider'});
+const alignmentNames=['start','center','end','stretch','topLeading','top','topTrailing','leading','trailing','bottomLeading','bottom','bottomTrailing'];
+const colorNames={black:0,white:16777215,red:16711680,green:65280,blue:255,gray:8421504,cyan:65535,orange:16753920,purple:8388736,yellow:16776960,pink:16738740};
+const layoutTypes=['HStack','VStack','ZStack'];
 class Parser{
   constructor(text){this.tokens=lex(text);this.i=0}
   get t(){return this.tokens[this.i]}
@@ -48,10 +51,20 @@ class Parser{
   take(value){const type=/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)?'id':'punct';if(this.t.type===type&&this.t.value===value){this.i++;return true}return false}
   expect(value){if(!this.take(value))this.error('expected',value)}
   identifier(){const t=this.t;if(t.type!=='id')this.error('expected','identifier');this.i++;return t.value}
-  literal(){const t=this.t;if(t.type==='str'||t.type==='num'){this.i++;return t.value}if(t.type==='id'&&['true','false'].includes(t.value)){this.i++;return t.value==='true'}this.error('literalOnly')}
+  literal(){const t=this.t;if(t.type==='str'||t.type==='num'){this.i++;return t.value}if(t.type==='id'&&['true','false'].includes(t.value)){this.i++;return t.value==='true'}
+    if(!this.helper&&t.type==='id'&&['Color','Align'].includes(t.value)&&this.imports?.has(t.value)){
+      this.i++;this.expect('::');const method=this.identifier();this.helper=true;const args=this.args();this.helper=false;
+      if(t.value==='Align'&&alignmentNames.includes(method)&&args.length===0)return alignmentNames.indexOf(method);
+      if(t.value==='Color'){
+        if(own(colorNames,method)&&args.length===0)return colorNames[method];
+        if(method==='rgb'&&args.length===3&&args.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=255))return args[0]*65536+args[1]*256+args[2];
+      }
+      this.error('badValue',t.value+'::'+method,t);
+    }
+    this.error('literalOnly')}
   args(){const args=[];this.expect('(');if(!this.take(')')){do{args.push(this.literal());if(args.length>6)this.error('argumentCount')}while(this.take(','));this.expect(')')}return args}
   parse(){
-    this.expect('import');this.expect('{');const imports=new Set();do{const name=this.identifier();if(imports.has(name)||!(name==='Window'||name==='Widget'||own(componentMethods,name)))this.error('unsupportedWidget',name);imports.add(name)}while(this.take(','));this.expect('}');if(!imports.has('Window'))this.error('expected','Window import');this.expect('from');this.expect('@');this.expect('uikit');this.take(';');
+    this.expect('import');this.expect('{');const imports=new Set();do{const name=this.identifier();if(imports.has(name)||!(name==='Window'||name==='Widget'||name==='Layout'||name==='Color'||name==='Align'||layoutTypes.includes(name)||own(componentMethods,name)))this.error('unsupportedWidget',name);imports.add(name)}while(this.take(','));this.expect('}');if(!imports.has('Window'))this.error('expected','Window import');this.imports=imports;this.expect('from');this.expect('@');this.expect('uikit');this.take(';');
     this.expect('func');this.expect('main');this.expect('(');this.expect(')');this.expect('{');this.take('mut');
     const receiver=this.identifier();this.expect('=');this.expect('Window');this.expect('::');this.expect('new');
     const window=this.args();this.take(';');const calls=[];
@@ -60,7 +73,13 @@ class Parser{
       if(this.identifier()!==receiver)this.error('receiverOnly',receiver,at);
       this.expect('.');let name=this.identifier(),args;
       if(name==='widget'){
-        this.expect('(');const type=this.identifier();if(!imports.has(type)||!own(componentMethods,type))this.error('unsupportedWidget',type);this.expect('::');this.expect('new');args=this.args();this.expect(')');name=componentMethods[type];
+        this.expect('(');const type=this.identifier();if(!imports.has(type)||!own(componentMethods,type))this.error('unsupportedWidget',type);this.expect('::');const method=this.identifier();args=this.args();this.expect(')');
+        if(method==='new')name=componentMethods[type];
+        else if(type==='Text'&&method==='centered')name='centeredText';
+        else if(type==='Rectangle'&&method==='rounded')name='roundedRectangle';
+        else this.error('unsupportedMethod',type+'::'+method);
+      }else if(name==='layout'||name==='begin'){
+        this.expect('(');const type=this.identifier();if(!imports.has(type)||!layoutTypes.includes(type))this.error('unsupportedWidget',type);this.expect('::');this.expect('new');args=this.args();this.expect(')');args=[type,...args];name=name==='layout'?'typedRoot':'typedContainer';
       }else args=this.args();
       this.take(';');calls.push({name,args,at});
       if(calls.length>MAX_ENTRIES*2)this.error('entryLimit');
@@ -196,6 +215,18 @@ export function compileUIKit(input){
     if(ended&&!['wait','close'].includes(call.name))fail('afterShow');
     switch(call.name){
       case 'background':countArgs(a,1,fail);background=color(a[0],fail);break;
+      case 'typedRoot':case 'typedContainer':{
+        countArgs(a,4,fail);let [kind,x,y,z]=a;
+        const alignment=alignmentNames[kind==='ZStack'?y:z];
+        if(!alignment||(kind==='ZStack'?[0,2,3].includes(y):z>3))fail('badValue','alignment');
+        const p=kind==='ZStack'?{height:x,alignment,padding:z}:{spacing:x,padding:y,alignment};
+        if(call.name==='typedRoot'){
+          if(entryCount!==0||stack.length!==1)fail('rootFirst');
+          if(kind!=='VStack')fail('unsupportedRoot',kind);
+          root.props=layoutProps(kind,p,true,fail);
+        }else appendGroup(kind,layoutProps(kind,p,false,fail),fail);
+        break;
+      }
       case 'rootLayout':
         countArgs(a,2,fail);if(entryCount!==0||stack.length!==1)fail('rootFirst');
         if(!['Stack','VStack'].includes(a[0]))fail('unsupportedRoot',String(a[0]));
@@ -213,12 +244,16 @@ export function compileUIKit(input){
         const p={spacing:a[1],padding:a[2],alignment:a[3]??(kind==='VStack'?'stretch':'center')};
         appendGroup(kind,layoutProps(kind,p,false,fail),fail);break;
       }
-      case 'endContainer':case 'endStack':{
+      case 'end':case 'endContainer':case 'endStack':{
         countArgs(a,0,fail);if(stack.length===1)fail('unbalanced');
         const done=stack.pop();if(!done.body.length)fail('emptyGroup');
         stack.at(-1).body.push(group(done.kind,done.props,done.body));break;
       }
       case 'widgetJson':countArgs(a,3,fail);widget(a[0],a[1],a[2],fail);break;
+      case 'centeredText':
+        countArgs(a,5,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail),width:int(a[3],1,width-32,fail,'width'),height:int(a[4],1,height-16,fail,'height'),align:'center'},fail);break;
+      case 'roundedRectangle':
+        countArgs(a,4,fail);appendLeaf('Rectangle',undefined,{width:int(a[0],1,width-32,fail,'width'),height:int(a[1],1,height-16,fail,'height'),background:color(a[2],fail),radius:int(a[3],0,128,fail,'radius')},fail);break;
       case 'text':
         countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail)},fail);break;
       case 'button':countArgs(a,3,fail);button(a[0],a[1],a[2],undefined,fail);break;
@@ -277,12 +312,12 @@ export function compileUIKit(input){
 export function examples(locale='en'){
   const pt=locale==='pt';
   return [
-    {id:'form',name:pt?'Formulário':'Form',code:`import { Window, Text, Button, Input, Rectangle, Checkbox, SliderEvent, Counter, ButtonEvent, ProgressBar } from @uikit
+    {id:'form',name:pt?'Formulário':'Form',code:`import { Window, Text, Input, Checkbox, SliderEvent, ProgressBar, ButtonEvent, Color } from @uikit
 func main() {
     app = Window::new("${pt?'Painel':'Dashboard'}", 480, 440)
-    app.background(1973803)
-    app.widget(Text::new("${pt?'Preferências':'Preferences'}", 28, 16777215))
-    app.widget(Text::new("${pt?'Edite o código e teste os controles.':'Edit the code and try the controls.'}", 14, 11581888))
+    app.background(Color::rgb(30,31,43))
+    app.widget(Text::new("${pt?'Preferências':'Preferences'}", 28, Color::white()))
+    app.widget(Text::new("${pt?'Edite o código e teste os controles.':'Edit the code and try the controls.'}", 14, Color::rgb(176,185,192)))
     app.widget(Input::new("${pt?'Seu nome':'Your name'}", 260, 40))
     app.widget(Checkbox::new("${pt?'Notificações':'Notifications'}", true))
     app.widget(SliderEvent::new(0, 100, 65, 42))
@@ -292,30 +327,30 @@ func main() {
     app.wait(60000)
     app.close()
 }`},
-    {id:'counter',name:pt?'Contador e layout':'Counter and layout',code:`import { Window, Text, Button, Input, Rectangle, Checkbox, SliderEvent, Counter, ButtonEvent, ProgressBar } from @uikit
+    {id:'counter',name:pt?'Contador e layout':'Counter and layout',code:`import { Window, Text, Counter, Button, ButtonEvent, VStack, HStack, Align, Color, FlexSpacer, StretchDivider } from @uikit
 func main() {
     app = Window::new("${pt?'Contador':'Counter'}", 480, 320)
-    app.rootLayout("VStack", "{\\"alignment\\":\\"stretch\\",\\"spacing\\":12,\\"padding\\":16}")
-    app.widget(Text::new("${pt?'Contador reativo':'Reactive counter'}", 28, 16777215))
+    app.layout(VStack::new(12, 16, Align::stretch()))
+    app.widget(Text::new("${pt?'Contador reativo':'Reactive counter'}", 28, Color::white()))
     app.widget(Counter::new("${pt?'Total':'Total'}", 3))
-    app.stretchDivider(1, 8421504)
-    app.beginStackAligned(true, 8, 4, "center")
+    app.widget(StretchDivider::new(1, Color::gray()))
+    app.begin(HStack::new(8, 4, Align::center()))
     app.widget(Button::new("${pt?'Voltar':'Back'}", 100, 40))
-    app.flexSpacer(12)
+    app.widget(FlexSpacer::new(12))
     app.widget(ButtonEvent::new("OK", 100, 40, 1))
-    app.endContainer()
+    app.end()
     app.show()
     app.wait(60000)
     app.close()
 }`},
-    {id:'anchor',name:pt?'Camadas e alinhamento':'Layers and alignment',code:`import { Window, Text, Button, Input, Rectangle, Checkbox, SliderEvent, Counter, ButtonEvent, ProgressBar } from @uikit
+    {id:'anchor',name:pt?'Camadas e alinhamento':'Layers and alignment',code:`import { Window, Text, Rectangle, ZStack, Align, Color } from @uikit
 func main() {
     app = Window::new("${pt?'Camadas':'Layers'}", 480, 340)
-    app.widget(Text::new("ZStack", 28, 16777215))
-    app.beginZStack("{\\"height\\":180,\\"alignment\\":\\"bottomTrailing\\",\\"padding\\":12}")
-    app.widgetJson("Rectangle", "", "{\\"width\\":160,\\"height\\":80,\\"background\\":\\"#2563eb\\",\\"radius\\":16}")
-    app.widgetJson("Text", "${pt?'Camada':'Layer'}", "{\\"width\\":112,\\"height\\":38,\\"align\\":\\"center\\",\\"color\\":\\"#ffffff\\",\\"size\\":18}")
-    app.endContainer()
+    app.widget(Text::new("ZStack", 28, Color::white()))
+    app.begin(ZStack::new(180, Align::bottomTrailing(), 12))
+    app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
+    app.widget(Text::centered("${pt?'Camada':'Layer'}", 18, Color::white(), 112, 38))
+    app.end()
     app.show()
     app.wait(60000)
     app.close()

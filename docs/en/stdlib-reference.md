@@ -44,6 +44,13 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 - [iter](#iter)
 - [convert](#convert)
 - [slice](#slice)
+- [mem](#mem)
+- [alloc](#alloc)
+- [ptr](#ptr)
+- [ascii](#ascii)
+- [char](#char)
+- [str](#str)
+- [hash](#hash)
 - [array](#array)
 - [vec](#vec)
 - [option](#option)
@@ -648,6 +655,8 @@ File import. Use portable_json_locate for a bounded JSON Pointer query. Internal
 
 Fixed-length checked operations over portable vectors, not Rust const-generic arrays. Bool repeat requires length 0–65,536.
 
+Short class constructors: Array::repeat(value, length) and Array::repeatBool(value, length) return vectors directly and require length 0–65,536. Invalid length fails the checked execution; use array_repeat_int if you need a recoverable Result.
+
 - [`func Result<Vec<int>,int> array_repeat_int(value: int, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L4)
 - [`func Result<Vec<int>,int> array_copy_exact_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L12)
 - [`func Result<Vec<int>,int> array_swap_ints(values: Vec<int>, a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L20)
@@ -657,6 +666,8 @@ Fixed-length checked operations over portable vectors, not Rust const-generic ar
 ## vec
 
 Checked owned vector transformations and borrowed bool/int queries. Output cap 65,536 elements.
+
+Use IntVec::getOr(&values,index,fallback), firstOr, lastOr for explicit fallback reads. BoolVec::getOr, any, all, countTrue cover boolean queries. These are checked, read-only methods; fallback is deliberately chosen by the caller.
 
 - [`func Result<int,int> vec_get_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L3)
 - [`func Result<bool,int> vec_get_bool(values: &Vec<bool>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L7)
@@ -744,6 +755,84 @@ Checked fatal precondition termination, not Rust unwind/catch.
 
 - [`func void panic_assert(condition: bool) requires { condition }`](https://github.com/liy77/mikasa/blob/main/std/panic.mika#L2)
 - [`func void panic_now() requires { false }`](https://github.com/liy77/mikasa/blob/main/std/panic.mika#L5)
+
+## mem
+
+Checked logical offset/alignment arithmetic; not an address or ABI size guarantee.
+
+- [`func bool is_aligned_offset(offset: int, alignment: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L12)
+- [`func Result<int,int> padding_needed_for(offset: int, alignment: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L18)
+- [`func Result<int,int> align_up(offset: int, alignment: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L26)
+- [`func Result<int,int> array_layout_size(element_size: int, alignment: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L38)
+- [`func bool checked_range(length: int, offset: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L53)
+
+## alloc
+
+Owned byte vectors; no raw allocator handles. Limits and status in the memory guide.
+
+- [`func int alloc_byte_limit()`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L3)
+- [`func Result<Vec<int>,int> alloc_filled_bytes(size: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L5)
+- [`func Result<Vec<int>,int> alloc_zeroed_bytes(size: int)`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L17)
+- [`func Result<Vec<int>,int> resize_bytes(data: &Vec<int>, size: int)`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L30)
+
+## ptr
+
+Bounded byte-vector offsets and checked reads/writes returning copies, not raw pointers.
+
+- [`func Result<int,int> read_byte(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L17)
+- [`func Result<int,int> read_i64_le(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L23)
+- [`func Result<Vec<int>,int> write_byte(data: &Vec<int>, offset: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L36)
+- [`func Result<Vec<int>,int> write_i64_le(data: &Vec<int>, offset: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L50)
+- [`func Result<Vec<int>,int> copy_within_bytes(data: &Vec<int>, source: int, target: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L71)
+- [`func Result<Vec<int>,int> zero_range_bytes(data: &Vec<int>, offset: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L85)
+
+## ascii
+
+Integer ASCII classification and case conversion.
+
+- [`func bool is_ascii(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L2)
+- [`func bool is_ascii_digit(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L3)
+- [`func bool is_ascii_uppercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L4)
+- [`func bool is_ascii_lowercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L5)
+- [`func bool is_ascii_alphabetic(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L6)
+- [`func bool is_ascii_alphanumeric(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L9)
+- [`func bool is_ascii_hexdigit(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L12)
+- [`func bool is_ascii_whitespace(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L15)
+- [`func bool is_ascii_control(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L18)
+- [`func bool is_ascii_graphic(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L21)
+- [`func bool is_ascii_punctuation(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L22)
+- [`func int to_ascii_uppercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L27)
+- [`func int to_ascii_lowercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L31)
+
+## char
+
+Unicode scalar validation, UTF-8/UTF-16 lengths and radix digit conversion.
+
+- [`func bool is_scalar(value: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L2)
+- [`func Result<int,int> len_utf8(value: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L5)
+- [`func Result<int,int> len_utf16(value: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L12)
+- [`func Result<int,int> to_digit(value: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L18)
+- [`func Result<int,int> from_digit(digit: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L27)
+
+## str
+
+Bounded UTF-8 byte/scalar operations and decimal parsing. @string is an alias of @str, not a mutable Rust String.
+
+- [`func Result<int,int> byte_count(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L3)
+- [`func Result<int,int> char_count(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L8)
+- [`func Result<bool,int> is_ascii_text(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L18)
+- [`func Result<bool,int> starts_with(text: &str, prefix: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L26)
+- [`func Result<bool,int> ends_with(text: &str, suffix: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L36)
+- [`func Result<int,int> find_byte(text: &str, byte: int)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L47)
+- [`func Result<int,int> compare_bytes(left: &str, right: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L56)
+- [`func Result<int,int> parse_int(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L74)
+
+## hash
+
+Bounded Adler-32 and DJB2 checksums, not cryptographic hashes.
+
+- [`func Result<int,int> adler32(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/hash.mika#L3)
+- [`func Result<int,int> djb2_32(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/hash.mika#L14)
 
 ## Scope and validation
 

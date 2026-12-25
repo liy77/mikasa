@@ -265,19 +265,22 @@ pub const LIBRARIES: &[Library] = &[
         label: "bundled std/array.mika",
         source: include_str!("../../../std/array.mika"),
         exports: &[
+            "Array",
             "array_repeat_int",
             "array_copy_exact_ints",
             "array_swap_ints",
             "array_replace_int",
             "array_repeat_bool",
         ],
-        private_helpers: &[],
+        private_helpers: &["array_repeat_owned", "MikaArrayInts", "MikaArrayBools"],
     },
     Library {
         name: "vec",
         label: "bundled std/vec.mika",
         source: include_str!("../../../std/vec.mika"),
         exports: &[
+            "IntVec",
+            "BoolVec",
             "vec_get_int",
             "vec_get_bool",
             "vec_concat_ints",

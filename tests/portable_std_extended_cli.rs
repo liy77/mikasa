@@ -243,3 +243,63 @@ fn portable_scalar_helpers_and_fatal_assertion() {
         "1\n"
     );
 }
+
+#[test]
+fn ergonomic_array_and_vec_classes_match_on_vm_owned_rust_and_native() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("main.mika"),
+        include_str!("../examples/mikasa/portable-ergonomic.mika"),
+    )
+    .unwrap();
+    let expected = "true\n".repeat(14);
+    assert_eq!(stdout(p.run(&["vm", "run", "main.mika"])), expected);
+    assert_eq!(
+        stdout(p.run(&["vm", "run", "--owned", "main.mika"])),
+        expected
+    );
+    stdout(p.run(&["build", "--backend", "rust", "main.mika"]));
+    let out = Command::new("cargo")
+        .current_dir(p.0.join("dist/rust"))
+        .env("CARGO_TARGET_DIR", p.0.join("target"))
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["run", "--offline", "--quiet"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(out), expected);
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "windows", target_os = "linux")
+    ))]
+    {
+        let target = if cfg!(windows) {
+            "windows-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        let exe = if cfg!(windows) {
+            "ergonomic.exe"
+        } else {
+            "ergonomic"
+        };
+        stdout(p.run(&[
+            "vm",
+            "build",
+            "main.mika",
+            "--native",
+            "--target",
+            target,
+            "-o",
+            exe,
+        ]));
+        assert_eq!(
+            stdout(Command::new(p.0.join(exe)).output().unwrap()),
+            expected
+        );
+    }
+    // The checked convenience must fail, never quietly return an empty array.
+    fs::write(p.0.join("main.mika"), "import { Array } from @array\nfunc main() { values = Array::repeat(1,-1)\n println(values.len()) }").unwrap();
+    let out = p.run(&["vm", "run", "--owned", "main.mika"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+}

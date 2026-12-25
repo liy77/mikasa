@@ -65,6 +65,9 @@ func Widget __uikit_component(route: int, kind: int, label: &str, a: int, b: int
 }
 class Text {
     marker: int
+    static Widget centered(label: &str, size: int, color: int, width: int, height: int) {
+        return __uikit_component(2,22,label,size,color,width,height)
+    }
     static Widget new(label: &str, size: int, color: int) {
         return __uikit_component(1,1,label,size,color,0,0)
     }
@@ -83,6 +86,9 @@ class Input {
 }
 class Rectangle {
     marker: int
+    static Widget rounded(width: int, height: int, color: int, radius: int) {
+        return __uikit_component(2,23,"",width,height,color,radius)
+    }
     static Widget new(width: int, height: int, color: int) {
         return __uikit_component(1,4,"",width,height,color,0)
     }
@@ -176,6 +182,66 @@ class StretchDivider {
     }
 }
 
+// Typed layout values have no allocations and are reusable.
+class Layout {
+    kind: int
+    spacing: int
+    padding: int
+    alignment: int
+    height: int
+}
+class HStack {
+    marker: int
+    static Layout new(spacing: int, padding: int, alignment: int) {
+        return Layout { kind: 16, spacing: spacing, padding: padding, alignment: alignment, height: 0 }
+    }
+}
+class VStack {
+    marker: int
+    static Layout new(spacing: int, padding: int, alignment: int) {
+        return Layout { kind: 17, spacing: spacing, padding: padding, alignment: alignment, height: 0 }
+    }
+}
+class ZStack {
+    marker: int
+    static Layout new(height: int, alignment: int, padding: int) {
+        return Layout { kind: 18, spacing: 0, padding: padding, alignment: alignment, height: height }
+    }
+}
+class Align {
+    marker: int
+    static int start() { return 0 }
+    static int center() { return 1 }
+    static int end() { return 2 }
+    static int stretch() { return 3 }
+    static int topLeading() { return 4 }
+    static int top() { return 5 }
+    static int topTrailing() { return 6 }
+    static int leading() { return 7 }
+    static int trailing() { return 8 }
+    static int bottomLeading() { return 9 }
+    static int bottom() { return 10 }
+    static int bottomTrailing() { return 11 }
+}
+class Color {
+    marker: int
+    static int rgb(r: int, g: int, b: int) {
+        if r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 { return -1 }
+        return r*65536+g*256+b
+    }
+    static int black() { return Color::rgb(0,0,0) }
+    static int white() { return Color::rgb(255,255,255) }
+    static int red() { return Color::rgb(255,0,0) }
+    static int green() { return Color::rgb(0,255,0) }
+    static int blue() { return Color::rgb(0,0,255) }
+    static int gray() { return Color::rgb(128,128,128) }
+    static int cyan() { return Color::rgb(0,255,255) }
+    static int orange() { return Color::rgb(255,165,0) }
+    static int purple() { return Color::rgb(128,0,128) }
+    static int yellow() { return Color::rgb(255,255,0) }
+    static int pink() { return Color::rgb(255,105,180) }
+}
+
 class Window {
     handle: int
     static Window new(title: &str, width: int, height: int) {
@@ -235,12 +301,21 @@ class Window {
         if component.route == 1 && component.kind >= 1 && component.kind <= 11 {
             result = __uikit_widget(self.handle,component.kind,text,component.a,component.b,component.c)
         }
-        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 11 || component.kind == 12) {
+        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23) {
             result = __uikit_easy(self.handle,component.kind,text,component.a,component.b,component.c,component.d)
         }
         label.free()
         return result
     }
+    int begin(layout: Layout) {
+        if layout.kind < 16 || layout.kind > 18 { return -3 }
+        return __uikit_easy(self.handle,layout.kind,"",layout.spacing,layout.padding,layout.alignment,layout.height)
+    }
+    int layout(layout: Layout) {
+        if layout.kind < 16 || layout.kind > 18 { return -3 }
+        return __uikit_easy(self.handle,layout.kind+3,"",layout.spacing,layout.padding,layout.alignment,layout.height)
+    }
+    int end() { return native_service(833,self.handle,0,0,0) }
     int widgetJson(kind: &str, label: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,label,propertiesJson,0) }
     int rootLayout(kind: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,"",propertiesJson,2) }
     int beginHStack(propertiesJson: &str) { return __uikit_element(self.handle,"HStack","",propertiesJson,1) }

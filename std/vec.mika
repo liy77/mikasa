@@ -93,3 +93,31 @@ func bool vec_all_true(values: &Vec<bool>) {
     }
     return true
 }
+
+// Explicit fallback reads are checked before indexing. The fallback is not a
+// sentinel: callers choose it deliberately. No input vector is modified.
+class IntVec {
+    reserved: int
+    static int getOr(values: &Vec<int>, index: int, fallback: int) {
+        if index < 0 || (index as usize) >= values.len() { return fallback }
+        return values[index as usize]
+    }
+    static int firstOr(values: &Vec<int>, fallback: int) {
+        if values.is_empty() { return fallback }
+        return values[0]
+    }
+    static int lastOr(values: &Vec<int>, fallback: int) {
+        if values.is_empty() { return fallback }
+        return values[values.len()-1]
+    }
+}
+class BoolVec {
+    reserved: int
+    static bool getOr(values: &Vec<bool>, index: int, fallback: bool) {
+        if index < 0 || (index as usize) >= values.len() { return fallback }
+        return values[index as usize]
+    }
+    static bool any(values: &Vec<bool>) { return vec_any_true(values) }
+    static bool all(values: &Vec<bool>) { return vec_all_true(values) }
+    static int countTrue(values: &Vec<bool>) { return vec_count_true(values) }
+}

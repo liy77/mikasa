@@ -153,14 +153,9 @@ fn real_native_mocida_dashboard_parity_when_renderer_configured() {
     }
 }
 
-#[test]
-fn typed_components_build_on_each_backend() {
-    let root = scratch("uikit-typed");
-    fs::write(
-        root.0.join("main.mika"),
-        include_str!("../examples/native/uikit_typed.mika"),
-    )
-    .unwrap();
+fn check_typed_source(name: &str, source: &str, expected: usize) {
+    let root = scratch(name);
+    fs::write(root.0.join("main.mika"), source).unwrap();
     fs::write(
         root.0.join("properties.kson"),
         "name='mikasa_typed_uikit_fixture'\nversion='0.1.0'\nedition=2021\n",
@@ -193,8 +188,25 @@ fn typed_components_build_on_each_backend() {
         assert!(out.status.success(), "{mode:?}: {out:?}");
         assert_eq!(
             String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
-            "true\n".repeat(22),
+            "true\n".repeat(expected),
             "{mode:?}"
         );
     }
+}
+
+#[test]
+fn typed_components_build_on_each_backend() {
+    check_typed_source(
+        "uikit-typed",
+        include_str!("../examples/native/uikit_typed.mika"),
+        22,
+    );
+}
+#[test]
+fn typed_layout_builds_on_each_backend() {
+    check_typed_source(
+        "uikit-typed-layout",
+        include_str!("../examples/native/uikit_typed_layout.mika"),
+        17,
+    );
 }

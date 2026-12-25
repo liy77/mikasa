@@ -45,3 +45,22 @@ func Vec<bool> array_repeat_bool(value: bool, length: int) requires { length >= 
     }
     return out
 }
+
+// Ergonomic checked constructors. Invalid length is a fatal contract failure,
+// unlike array_repeat_int which returns an explicit Result.
+func Vec<int> array_repeat_owned(value: int, length: int) requires { length >= 0 && length <= 65536 } {
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < length {
+        out.push(value)
+        i += 1
+    }
+    return out
+}
+type MikaArrayInts = Vec<int>
+type MikaArrayBools = Vec<bool>
+class Array {
+    reserved: int
+    static MikaArrayInts repeat(value: int, length: int) { return array_repeat_owned(value,length) }
+    static MikaArrayBools repeatBool(value: bool, length: int) { return array_repeat_bool(value,length) }
+}

@@ -115,10 +115,38 @@ func main() {
 | `FlexSpacer::new(length: int)` | `app.flexSpacer(...)` |
 | `StretchDivider::new(color: int)` | `app.stretchDivider(...)` |
 
+## Layouts e cores tipados
+
+Stacks e camadas simples não precisam de JSON. `HStack::new(spacing, padding, alignment)`, `VStack::new(spacing, padding, alignment)` e `ZStack::new(height, alignment, padding)` retornam um `Layout` reutilizável. Defina a raiz com `app.layout(layout)` antes dos widgets; aninhe com `app.begin(layout)` e feche com `app.end()`. O playground mantém a raiz vertical stretch.
+
+```mikasa
+import { Window, Text, Rectangle, ZStack, Align, Color } from @uikit
+func main() {
+    app = Window::new("Layers", 480, 340)
+    app.widget(Text::new("ZStack", 28, Color::white()))
+    app.begin(ZStack::new(180, Align::bottomTrailing(), 12))
+    app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
+    app.widget(Text::centered("Layer", 18, Color::white(), 112, 38))
+    app.end()
+    app.show()
+    app.wait(30000)
+    app.close()
+}
+```
+
+- `Color::rgb(vermelho, verde, azul)` aceita canais de 0 a 255; canais inválidos produzem -1, rejeitado ao aplicar ao widget. Auxiliares: `white()`, `black()`, `gray()`, `red()`, `green()`, `blue()`, `cyan()`, `orange()`, `purple()`, `yellow()`, `pink()`.
+- `Align::start()`, `center()`, `end()`, `stretch()` para HStack/VStack. ZStack aceita `center()`, `topLeading()`, `top()`, `topTrailing()`, `leading()`, `trailing()`, `bottomLeading()`, `bottom()`, `bottomTrailing()`.
+- `Text::centered(label, size, color, width, height)` e `Rectangle::rounded(width, height, color, radius)` oferecem dimensões explícitas para camadas. Anchors individuais e outras propriedades avançadas continuam em `widgetJson`.
+
+Os campos de Widget continuam acessíveis em baixo nível no Mikasa atual; crie descritores apenas pelos construtores indicados. O uso único é uma convenção de API aplicada aos descritores genuínos alocados, não uma fronteira de isolamento contra falsificação.
+
 ## Layout e composição
 
 | Assinatura | Descrição |
 | --- | --- |
+| `begin(layout: Layout) -> int` | Abre um layout tipado. |
+| `layout(layout: Layout) -> int` | Configura a raiz tipada antes dos controles. |
+| `end() -> int` | Fecha o layout atual. |
 | `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal se true, senão vertical; gap/padding 0–256. |
 | `rootLayout(kind: &str, propertiesJson: &str) -> int` | Configura a raiz antes de adicionar controles; Stack, HStack, VStack, ZStack. |
 | `beginHStack(propertiesJson: &str) -> int` | Abre HStack real; use alignment/spacing/padding. |

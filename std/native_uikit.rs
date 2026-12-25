@@ -1677,6 +1677,60 @@ impl UiState {
                     false,
                 )
             }
+            16..=21 => {
+                let layout = (kind - 16) % 3;
+                let name = ["HStack", "VStack", "ZStack"][layout as usize];
+                let alignment = [
+                    "start",
+                    "center",
+                    "end",
+                    "stretch",
+                    "topLeading",
+                    "top",
+                    "topTrailing",
+                    "leading",
+                    "trailing",
+                    "bottomLeading",
+                    "bottom",
+                    "bottomTrailing",
+                ];
+                let chosen = if c >= 0 {
+                    alignment.get(c as usize)
+                } else {
+                    None
+                };
+                let Some(alignment) = chosen else {
+                    return INVALID;
+                };
+                if !(0..=256).contains(&a)
+                    || !(0..=256).contains(&b)
+                    || (layout == 2
+                        && (!(1..=16384).contains(&d) || a != 0 || c == 0 || c == 2 || c == 3))
+                    || (layout != 2 && (c > 3 || d != 0))
+                {
+                    return INVALID;
+                }
+                let props = if layout == 2 {
+                    json!({"height":d,"padding":b,"alignment":alignment})
+                } else {
+                    json!({"spacing":a,"padding":b,"alignment":alignment})
+                };
+                return if kind >= 19 {
+                    self.root_layout(id, name, &props.to_string())
+                } else {
+                    self.element(id, name, "", &props.to_string(), true)
+                };
+            }
+            22 => (
+                "Text",
+                json!({"size":a,"color":b,"width":c,"height":d,"align":"center"}),
+                false,
+            ),
+            23 => (
+                "Rectangle",
+                json!({"width":a,"height":b,"background":c,"radius":d}),
+                false,
+            ),
             _ => return INVALID,
         };
         self.element(id, kind, label, &props.to_string(), container)
@@ -1939,6 +1993,15 @@ impl Widget {
 pub struct Text;
 #[allow(non_snake_case)]
 impl Text {
+    pub fn centered(
+        label: impl AsRef<str>,
+        size: i64,
+        color: i64,
+        width: i64,
+        height: i64,
+    ) -> Widget {
+        Widget::component(2, 22, label, [size, color, width, height])
+    }
     pub fn new(label: impl AsRef<str>, size: i64, color: i64) -> Widget {
         Widget::component(1, 1, label, [size, color, 0, 0])
     }
@@ -1960,6 +2023,9 @@ impl Input {
 pub struct Rectangle;
 #[allow(non_snake_case)]
 impl Rectangle {
+    pub fn rounded(width: i64, height: i64, color: i64, radius: i64) -> Widget {
+        Widget::component(2, 23, "", [width, height, color, radius])
+    }
     pub fn new(width: i64, height: i64, color: i64) -> Widget {
         Widget::component(1, 4, "", [width, height, color, 0])
     }
@@ -2063,6 +2129,132 @@ impl StretchDivider {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Layout {
+    kind: i64,
+    spacing: i64,
+    padding: i64,
+    alignment: i64,
+    height: i64,
+}
+pub struct HStack;
+impl HStack {
+    pub fn new(spacing: i64, padding: i64, alignment: i64) -> Layout {
+        Layout {
+            kind: 16,
+            spacing,
+            padding,
+            alignment,
+            height: 0,
+        }
+    }
+}
+pub struct VStack;
+impl VStack {
+    pub fn new(spacing: i64, padding: i64, alignment: i64) -> Layout {
+        Layout {
+            kind: 17,
+            spacing,
+            padding,
+            alignment,
+            height: 0,
+        }
+    }
+}
+pub struct ZStack;
+impl ZStack {
+    pub fn new(height: i64, alignment: i64, padding: i64) -> Layout {
+        Layout {
+            kind: 18,
+            spacing: 0,
+            padding,
+            alignment,
+            height,
+        }
+    }
+}
+pub struct Align;
+#[allow(non_snake_case)]
+impl Align {
+    pub fn start() -> i64 {
+        0
+    }
+    pub fn center() -> i64 {
+        1
+    }
+    pub fn end() -> i64 {
+        2
+    }
+    pub fn stretch() -> i64 {
+        3
+    }
+    pub fn topLeading() -> i64 {
+        4
+    }
+    pub fn top() -> i64 {
+        5
+    }
+    pub fn topTrailing() -> i64 {
+        6
+    }
+    pub fn leading() -> i64 {
+        7
+    }
+    pub fn trailing() -> i64 {
+        8
+    }
+    pub fn bottomLeading() -> i64 {
+        9
+    }
+    pub fn bottom() -> i64 {
+        10
+    }
+    pub fn bottomTrailing() -> i64 {
+        11
+    }
+}
+pub struct Color;
+impl Color {
+    pub fn rgb(r: i64, g: i64, b: i64) -> i64 {
+        if [r, g, b].iter().any(|x| !(0..=255).contains(x)) {
+            return -1;
+        }
+        r * 65536 + g * 256 + b
+    }
+    pub fn black() -> i64 {
+        Self::rgb(0, 0, 0)
+    }
+    pub fn white() -> i64 {
+        Self::rgb(255, 255, 255)
+    }
+    pub fn red() -> i64 {
+        Self::rgb(255, 0, 0)
+    }
+    pub fn green() -> i64 {
+        Self::rgb(0, 255, 0)
+    }
+    pub fn blue() -> i64 {
+        Self::rgb(0, 0, 255)
+    }
+    pub fn gray() -> i64 {
+        Self::rgb(128, 128, 128)
+    }
+    pub fn cyan() -> i64 {
+        Self::rgb(0, 255, 255)
+    }
+    pub fn orange() -> i64 {
+        Self::rgb(255, 165, 0)
+    }
+    pub fn purple() -> i64 {
+        Self::rgb(128, 0, 128)
+    }
+    pub fn yellow() -> i64 {
+        Self::rgb(255, 255, 0)
+    }
+    pub fn pink() -> i64 {
+        Self::rgb(255, 105, 180)
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
     pub handle: i64,
@@ -2180,6 +2372,39 @@ impl Window {
         } else {
             with_ui(|ui| ui.convenience(self.handle, kind, &label, args))
         }
+    }
+    pub fn begin(&self, layout: Layout) -> i64 {
+        with_ui(|ui| {
+            ui.convenience(
+                self.handle,
+                layout.kind,
+                "",
+                [
+                    layout.spacing,
+                    layout.padding,
+                    layout.alignment,
+                    layout.height,
+                ],
+            )
+        })
+    }
+    pub fn layout(&self, layout: Layout) -> i64 {
+        with_ui(|ui| {
+            ui.convenience(
+                self.handle,
+                layout.kind + 3,
+                "",
+                [
+                    layout.spacing,
+                    layout.padding,
+                    layout.alignment,
+                    layout.height,
+                ],
+            )
+        })
+    }
+    pub fn end(&self) -> i64 {
+        with_ui(|ui| ui.end(self.handle))
     }
     pub fn widgetJson(
         &self,

@@ -115,10 +115,38 @@ func main() {
 | `FlexSpacer::new(length: int)` | `app.flexSpacer(...)` |
 | `StretchDivider::new(color: int)` | `app.stretchDivider(...)` |
 
+## Typed layouts and colors
+
+No property JSON is needed for simple stacks and layers. `HStack::new(spacing, padding, alignment)`, `VStack::new(spacing, padding, alignment)`, and `ZStack::new(height, alignment, padding)` return a reusable `Layout`. Set the root with `app.layout(layout)` before adding widgets; nest with `app.begin(layout)` and close with `app.end()`. The browser playground keeps a vertical stretch root.
+
+```mikasa
+import { Window, Text, Rectangle, ZStack, Align, Color } from @uikit
+func main() {
+    app = Window::new("Layers", 480, 340)
+    app.widget(Text::new("ZStack", 28, Color::white()))
+    app.begin(ZStack::new(180, Align::bottomTrailing(), 12))
+    app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
+    app.widget(Text::centered("Layer", 18, Color::white(), 112, 38))
+    app.end()
+    app.show()
+    app.wait(30000)
+    app.close()
+}
+```
+
+- `Color::rgb(red, green, blue)` accepts channels from 0 to 255; invalid channels produce -1 and are rejected when applied to a widget. Named helpers: `white()`, `black()`, `gray()`, `red()`, `green()`, `blue()`, `cyan()`, `orange()`, `purple()`, `yellow()`, `pink()`.
+- `Align::start()`, `center()`, `end()`, `stretch()` for HStack/VStack. ZStack supports `center()`, `topLeading()`, `top()`, `topTrailing()`, `leading()`, `trailing()`, `bottomLeading()`, `bottom()`, `bottomTrailing()`.
+- `Text::centered(label, size, color, width, height)` and `Rectangle::rounded(width, height, color, radius)` provide explicit sizing for layers. Individual leaf anchors and other advanced renderer props still require `widgetJson`.
+
+Widget fields remain low-level accessible in current Mikasa; construct descriptors only using these factories. One-shot ownership is an API convention enforced on genuine allocated descriptors, not an isolation or anti-forgery boundary.
+
 ## Layout and composition
 
 | Signature | Description |
 | --- | --- |
+| `begin(layout: Layout) -> int` | Opens a typed layout. |
+| `layout(layout: Layout) -> int` | Sets the typed root before controls. |
+| `end() -> int` | Closes the current layout. |
 | `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal if true, otherwise vertical; gap/padding 0–256. |
 | `rootLayout(kind: &str, propertiesJson: &str) -> int` | Configure root before adding entries; Stack, HStack, VStack, ZStack. |
 | `beginHStack(propertiesJson: &str) -> int` | Open a real HStack; use alignment/spacing/padding. |

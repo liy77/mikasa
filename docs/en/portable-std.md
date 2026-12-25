@@ -10,6 +10,26 @@ and generated Rust. Precise mode instead imports the actual `std::array`,
 Rust modules; the ordinary helpers are not blanket implementations of
 Rust's const generics, arbitrary traits, allocation or iterator APIs.
 
+## Quick start — read without boilerplate
+
+```mika
+import { Array } from @array
+import { IntVec } from @vec
+func main() {
+    values = Array::repeat(7,3)
+    println(IntVec::getOr(&values,2,0))
+}
+```
+
+This prints 7. Array::repeat and Array::repeatBool enforce length
+0–65,536 before allocation; invalid length terminates the checked execution.
+Use array_repeat_int for recoverable errors. IntVec::getOr,
+firstOr and lastOr use explicit caller defaults on missing values.
+BoolVec::getOr, any, all, countTrue cover boolean vectors.
+The classes are ordinary Mikasa source, usable via VM, owned VM,
+generated Rust and standalone native AOT. They do not alter Precise Rust's
+standard library.
+
 ## @array — fixed-length operations
 
 The portable representation is a `Vec<int>` or `Vec<bool>` with an

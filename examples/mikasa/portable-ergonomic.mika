@@ -1,0 +1,21 @@
+import { Array } from @array
+import { IntVec, BoolVec } from @vec
+func main() {
+    values = Array::repeat(7,3)
+    flags = Array::repeatBool(true,3)
+    println(values.len() == 3)
+    println(IntVec::getOr(&values,2,0) == 7)
+    println(IntVec::getOr(&values,9,0) == 0)
+    println(IntVec::getOr(&values,-1,42) == 42)
+    println(IntVec::firstOr(&values,0) == 7)
+    println(IntVec::lastOr(&values,0) == 7)
+    empty: Vec<int> = []
+    println(IntVec::firstOr(&empty,9) == 9)
+    println(IntVec::lastOr(&empty,9) == 9)
+    println(BoolVec::getOr(&flags,2,false))
+    println(!BoolVec::getOr(&flags,3,false))
+    println(BoolVec::getOr(&flags,-1,true))
+    println(BoolVec::all(&flags))
+    println(BoolVec::any(&flags))
+    println(BoolVec::countTrue(&flags) == 3)
+}

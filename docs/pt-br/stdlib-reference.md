@@ -44,6 +44,13 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 - [iter](#iter)
 - [convert](#convert)
 - [slice](#slice)
+- [mem](#mem)
+- [alloc](#alloc)
+- [ptr](#ptr)
+- [ascii](#ascii)
+- [char](#char)
+- [str](#str)
+- [hash](#hash)
 - [array](#array)
 - [vec](#vec)
 - [option](#option)
@@ -650,6 +657,8 @@ Importação por arquivo. Use portable_json_locate para consultas limitadas por 
 
 Operações verificadas de comprimento fixo em vetores portáteis, não arrays Rust const-generic. Repetição bool exige comprimento 0–65.536.
 
+Construtores curtos: Array::repeat(value, length) e Array::repeatBool(value, length) retornam vetores diretamente e exigem comprimento 0–65.536. Entrada inválida encerra a execução verificada; use array_repeat_int para Result recuperável.
+
 - [`func Result<Vec<int>,int> array_repeat_int(value: int, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L4)
 - [`func Result<Vec<int>,int> array_copy_exact_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L12)
 - [`func Result<Vec<int>,int> array_swap_ints(values: Vec<int>, a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L20)
@@ -659,6 +668,8 @@ Operações verificadas de comprimento fixo em vetores portáteis, não arrays R
 ## vec
 
 Transformações de vetores verificados e consultas bool/int por empréstimo. Limite de saída de 65.536 elementos.
+
+Use IntVec::getOr(&values,index,fallback), firstOr, lastOr para leituras com valor alternativo explícito. BoolVec::getOr, any, all, countTrue consultam bool. São métodos somente leitura e verificados; o valor alternativo é escolhido pelo chamador.
 
 - [`func Result<int,int> vec_get_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L3)
 - [`func Result<bool,int> vec_get_bool(values: &Vec<bool>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L7)
@@ -746,6 +757,84 @@ Encerramento fatal por precondição verificada, não unwind/catch Rust.
 
 - [`func void panic_assert(condition: bool) requires { condition }`](https://github.com/liy77/mikasa/blob/main/std/panic.mika#L2)
 - [`func void panic_now() requires { false }`](https://github.com/liy77/mikasa/blob/main/std/panic.mika#L5)
+
+## mem
+
+Aritmética verificada de offset/alinhamento lógico; não garante endereço nem tamanho ABI.
+
+- [`func bool is_aligned_offset(offset: int, alignment: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L12)
+- [`func Result<int,int> padding_needed_for(offset: int, alignment: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L18)
+- [`func Result<int,int> align_up(offset: int, alignment: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L26)
+- [`func Result<int,int> array_layout_size(element_size: int, alignment: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L38)
+- [`func bool checked_range(length: int, offset: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/mem.mika#L53)
+
+## alloc
+
+Vetores de bytes próprios; sem handles brutos de alocador. Limites e status no guia de memória.
+
+- [`func int alloc_byte_limit()`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L3)
+- [`func Result<Vec<int>,int> alloc_filled_bytes(size: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L5)
+- [`func Result<Vec<int>,int> alloc_zeroed_bytes(size: int)`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L17)
+- [`func Result<Vec<int>,int> resize_bytes(data: &Vec<int>, size: int)`](https://github.com/liy77/mikasa/blob/main/std/alloc.mika#L30)
+
+## ptr
+
+Offsets limitados em vetor de bytes e leituras/escritas verificadas, não ponteiros brutos.
+
+- [`func Result<int,int> read_byte(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L17)
+- [`func Result<int,int> read_i64_le(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L23)
+- [`func Result<Vec<int>,int> write_byte(data: &Vec<int>, offset: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L36)
+- [`func Result<Vec<int>,int> write_i64_le(data: &Vec<int>, offset: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L50)
+- [`func Result<Vec<int>,int> copy_within_bytes(data: &Vec<int>, source: int, target: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L71)
+- [`func Result<Vec<int>,int> zero_range_bytes(data: &Vec<int>, offset: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/ptr.mika#L85)
+
+## ascii
+
+Classificação e conversão de caixa ASCII em inteiros.
+
+- [`func bool is_ascii(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L2)
+- [`func bool is_ascii_digit(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L3)
+- [`func bool is_ascii_uppercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L4)
+- [`func bool is_ascii_lowercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L5)
+- [`func bool is_ascii_alphabetic(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L6)
+- [`func bool is_ascii_alphanumeric(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L9)
+- [`func bool is_ascii_hexdigit(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L12)
+- [`func bool is_ascii_whitespace(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L15)
+- [`func bool is_ascii_control(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L18)
+- [`func bool is_ascii_graphic(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L21)
+- [`func bool is_ascii_punctuation(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L22)
+- [`func int to_ascii_uppercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L27)
+- [`func int to_ascii_lowercase(value: int)`](https://github.com/liy77/mikasa/blob/main/std/ascii.mika#L31)
+
+## char
+
+Validação de escalar Unicode, comprimento UTF-8/UTF-16 e conversão de dígitos.
+
+- [`func bool is_scalar(value: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L2)
+- [`func Result<int,int> len_utf8(value: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L5)
+- [`func Result<int,int> len_utf16(value: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L12)
+- [`func Result<int,int> to_digit(value: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L18)
+- [`func Result<int,int> from_digit(digit: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L27)
+
+## str
+
+Operações UTF-8 limitadas de bytes/escalares e leitura decimal. @string é alias de @str, não String mutável Rust.
+
+- [`func Result<int,int> byte_count(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L3)
+- [`func Result<int,int> char_count(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L8)
+- [`func Result<bool,int> is_ascii_text(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L18)
+- [`func Result<bool,int> starts_with(text: &str, prefix: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L26)
+- [`func Result<bool,int> ends_with(text: &str, suffix: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L36)
+- [`func Result<int,int> find_byte(text: &str, byte: int)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L47)
+- [`func Result<int,int> compare_bytes(left: &str, right: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L56)
+- [`func Result<int,int> parse_int(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L74)
+
+## hash
+
+Adler-32 e DJB2 limitados, não hashes criptográficos.
+
+- [`func Result<int,int> adler32(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/hash.mika#L3)
+- [`func Result<int,int> djb2_32(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/hash.mika#L14)
 
 ## Escopo e validação
 

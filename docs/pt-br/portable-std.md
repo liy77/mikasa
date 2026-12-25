@@ -9,6 +9,25 @@ referem-se aos módulos originais `std::array`, `std::vec`, `std::option`,
 `std::result`, `std::default`, `std::ops` do Rust. A API ordinária não
 promete genéricos constantes, traits, iteradores ou alocação arbitrários.
 
+## Início rápido — leitura com menos código
+
+```mika
+import { Array } from @array
+import { IntVec } from @vec
+func main() {
+    values = Array::repeat(7,3)
+    println(IntVec::getOr(&values,2,0))
+}
+```
+
+Imprime 7. Array::repeat e Array::repeatBool verificam comprimento
+0–65.536 antes da alocação. Comprimento inválido encerra a execução
+verificada; use array_repeat_int para erros recuperáveis.
+IntVec::getOr, firstOr, lastOr usam valores alternativos explícitos
+em ausência. BoolVec::getOr, any, all, countTrue consultam vetores
+bool. São classes escritas em Mikasa, compatíveis com VM, VM owned, Rust
+gerado e AOT independente. Não alteram a biblioteca padrão Rust no Precise.
+
 ## @array — forma de comprimento fixo
 
 A representação portátil é `Vec<int>` ou `Vec<bool>` de comprimento
