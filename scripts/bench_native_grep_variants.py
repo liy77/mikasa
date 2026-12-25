@@ -86,7 +86,8 @@ def main():
         if not resolved:
             parser.error(f'missing {name} executable')
         path = str(Path(resolved).resolve())
-        version = subprocess.run([path, '--version'], env=env, capture_output=True, check=True).stdout.decode(errors='replace').splitlines()[0]
+        info = subprocess.run([path, '--version'], env=env, capture_output=True, check=True)
+        version = (info.stdout + info.stderr).decode(errors='replace').strip().splitlines()[0]
         tools[name] = (path, version, digest(Path(path)))
     report = {'schema_version': 1, 'recorded_at': datetime.now(timezone.utc).isoformat(),
               'mikasa_revision': args.revision, 'baseline_mikasa_revision': args.baseline_revision,
