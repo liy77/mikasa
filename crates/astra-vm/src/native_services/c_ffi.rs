@@ -27,12 +27,23 @@ impl CState {
         bank: &mut [u8],
     ) -> Result<i64, String> {
         match op {
-            1040 => self.registry.open_trusted(text(bank, a, b, 4096)?),
+            1040 => match (c, d) {
+                (0, 0) => self.registry.open_trusted(text(bank, a, b, 4096)?),
+                (1, 0) => self.registry.open_linked(text(bank, a, b, 4096)?),
+                _ => Err("C: invalid library open mode".into()),
+            },
             1041 => {
                 self.registry.close_library(a)?;
                 Ok(0)
             }
-            1042 => self.registry.bind(a, text(bank, b, c, 255)?, d),
+            1042 => {
+                let symbol = text(bank, b, c, 255)?;
+                if (16..32).contains(&d) {
+                    self.registry.bind_linked(a, symbol, d - 16)
+                } else {
+                    self.registry.bind(a, symbol, d)
+                }
+            }
             1043 => {
                 self.registry.close_function(a)?;
                 Ok(0)

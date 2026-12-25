@@ -1,0 +1,31 @@
+// Change the path to a trusted shared library compiled from c_ffi_fixture.c.
+// Exact scalar C widths/arity are explicit; i32/i64 are exposed as Mikasa int.
+#[link(path = "/absolute/path/to/libmikasa_c_fixture.so", kind = "dylib")]
+extern "C" {
+    #[link_name = "mika_i32_2"]
+    func i32 add(a: i32, b: i32);
+    #[link_name = "mika_i64_3"]
+    func i64 add64(a: i64, b: i64, c: i64);
+    #[link_name = "mika_f32_2"]
+    func f32 add_f32(a: f32, b: f32);
+    #[link_name = "mika_f64_2"]
+    fn add_f64(a: f64, b: f64) -> f64;
+    #[link_name = "mika_state_step"]
+    func i32 bump(value: i32);
+    #[link_name = "mika_state_step"]
+    func i32 bump_again(value: i32);
+}
+
+func f32 lane32(x: f32) { return x }
+
+func main() {
+    println(add(20,22) == 42)
+    println(add64(9,13,20) == 42)
+    println(add_f32(lane32(1.5),lane32(2.5)) == lane32(4.0))
+    println(add_f64(3.5,4.5) == 8.0)
+    println(bump(10) == 10)
+    println(bump_again(32) == 42)
+    mut value = 0
+    for _i in 0..40 { value = bump(1) }
+    println(value == 82)
+}

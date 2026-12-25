@@ -56,3 +56,29 @@ mikasa run --backend rust examples/native/c_ffi.mika
 ```
 
 A rota AOT com serviços executa código de máquina PE/ELF real, com um host que possui a biblioteca C. Escolha a ABI e caminho **do host**: se o host Windows intermediar um ELF no WSL, a biblioteca carregada continua sendo uma DLL Windows. O AOT independente não usa esse serviço. O interpretador, a VM com ownership, o JIT opcional e o Rust gerado compartilham o contrato do registro escalar. O módulo Rust gerado usa libloading 0.8.9; a execução comum do Astra não chama Cargo. Nunca execute código C desconhecido, em qualquer backend; o prazo do guest não é suficiente para parar código C arbitrário.
+
+## Declarações de vínculo (#[link] dinâmico)
+
+Para chamar várias vezes funções C, declare-as uma vez, sem abrir e vincular objetos manualmente. O mesmo fonte é convertido em chamadas ao registro C compartilhado pelos backends:
+
+```mikasa
+#[link(path = "/caminho/absoluto/libmikasa_c_fixture.so", kind = "dylib")]
+extern "C" {
+    #[link_name = "mika_i32_2"]
+    func i32 add(a: i32, b: i32);
+    func i32 mika_state_step(value: i32);
+}
+
+func main() {
+    println(add(20,22))
+    println(mika_state_step(1))
+    println(mika_state_step(1))
+}
+```
+
+Com o exemplo C confiável, as três saídas são 42, 1 e 2. O runtime carrega a biblioteca na primeira chamada, mantém o símbolo tipado em cache e preserva a referência da biblioteca até o fim do registro. Assim variáveis globais C persistem entre as chamadas. `#[link_name = "export"]` é opcional; sem ele, o nome Mikasa é o nome exato da função C exportada. As declarações especificam i32, i64, f32 ou f64 e aridade de 0 a 3 parâmetros do mesmo tipo. As funções Mikasa geradas disponibilizam inteiros C das duas larguras como int (CI32 continua checando o intervalo) e preservam f32/f64. Cada função termina com ponto e vírgula, não com corpo Mikasa. Você também pode usar a grafia Rust `fn add(a: i32,b: i32) -> i32;` ou escrever `unsafe extern "C"` explicitamente.
+
+`path` é obrigatório: informe o caminho absoluto da biblioteca confiável; `kind = "dylib"` é opcional. Nomes para busca do linker, vínculos estáticos, outras ABIs, funções variádicas, ponteiros, tipos misturados e atributos desconhecidos são recusados. O atributo implementa **carregamento dinâmico**, não a diretiva Rust de vinculação estática em compilação. Astra AOT independente não chama linker externo; no nativo com serviços, a biblioteca C real é chamada pelo host.
+Em hosts nativos suportados, use `mikasa run --services ARQUIVO.mika`; escolha `--backend vm` ou `--backend rust` para os outros caminhos. O [exemplo completo de vínculo](../../examples/native/c_link.mika) verifica os quatro tipos e várias chamadas que preservam estado C. Para gerenciar o registro diretamente, `CLibrary::openLinked(path)` e `bindLinkedI32/I64/F32/F64(symbol,arity)` expõem os mesmos handles dinâmicos em cache. Fechar um desses handles o invalida; chamadas posteriores reabrem/revinculam se necessário. Para controlar a vida útil de cada objeto independentemente, utilize `openTrusted` e `bindI32/I64/F32/F64` comuns.
+
+Os tipos declarados são uma promessa sobre a **ABI C real**. Os símbolos não permitem verificar essa promessa. Nunca carregue bibliotecas não confiáveis nem teste assinaturas por tentativa e erro.

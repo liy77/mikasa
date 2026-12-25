@@ -63,3 +63,10 @@ pub extern "C" fn mika_f64_2(a: f64, b: f64) -> f64 {
 pub extern "C" fn mika_f64_3(a: f64, b: f64, c: f64) -> f64 {
     a + b + c
 }
+
+#[no_mangle]
+pub extern "C" fn mika_state_step(value: i32) -> i32 {
+    use std::sync::atomic::{AtomicI32, Ordering};
+    static STATE: AtomicI32 = AtomicI32::new(0);
+    STATE.fetch_add(value, Ordering::Relaxed) + value
+}

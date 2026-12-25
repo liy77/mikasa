@@ -56,3 +56,29 @@ mikasa run --backend rust examples/native/c_ffi.mika
 ```
 
 The native AOT service route runs real checked PE/ELF machine code with a host companion that owns the C library. Use the **host** path and ABI: when a Windows host brokers an ELF guest with WSL, the loaded library is still a Windows DLL. Freestanding AOT cannot load the service. The interpreter, checked ownership mode, optional JIT, and generated Rust share the scalar registry contract. The generated Rust module links libloading 0.8.9; ordinary Astra execution does not invoke Cargo. Never use untrusted C code, regardless of backend, and do not assume a guest deadline stops arbitrary native library code.
+
+## Link declarations (dynamic #[link])
+
+For repeatedly called C exports, declare functions once instead of opening and binding objects manually. The same source is lowered to the shared C registry on each backend:
+
+```mikasa
+#[link(path = "/absolute/path/to/libmikasa_c_fixture.so", kind = "dylib")]
+extern "C" {
+    #[link_name = "mika_i32_2"]
+    func i32 add(a: i32, b: i32);
+    func i32 mika_state_step(value: i32);
+}
+
+func main() {
+    println(add(20,22))
+    println(mika_state_step(1))
+    println(mika_state_step(1))
+}
+```
+
+The three outputs from the trusted fixture are 42, 1 and 2. The runtime opens the library on the first call, caches the typed symbol and keeps its reference alive until the registry ends. C globals therefore survive repeated calls. `#[link_name = "export"]` is optional; without it the Mikasa function name is the exact C export name. The foreign declarations specify i32, i64, f32 or f64 and 0–3 arguments of the same type. The generated callable Mikasa wrappers expose both integer widths as int (CI32 still checks narrowing) and preserve f32/f64. Declarations must end in semicolons and have no Mikasa body. Rust-style `fn add(a: i32,b: i32) -> i32;` and explicit `unsafe extern "C"` are equivalent accepted spellings.
+
+`path` is required: use an absolute filesystem path to the trusted shared library; `kind = "dylib"` is optional. A linker search name, static linkage, other ABIs, variadic functions, pointers, mixed scalar lanes and unknown attributes are rejected. This attribute is **dynamic loading**, not Rust's link-time static-library directive. Astra freestanding AOT does not invoke a system linker; broker-backed native execution uses the actual C library instead.
+On supported native hosts use `mikasa run --services FILE.mika`, and use `--backend vm` or `--backend rust` explicitly for the other routes. The complete [link fixture](../../examples/native/c_link.mika) checks all four lanes and repeated stateful calls with the same library. In code that manages the registry explicitly, `CLibrary::openLinked(path)` and `bindLinkedI32/I64/F32/F64(symbol,arity)` expose the same cached dynamic handles. Closing one of those handles invalidates it and subsequent linked calls will reopen/rebind as needed. Use ordinary `openTrusted` and `bindI32/I64/F32/F64` for independent explicit lifetime management.
+
+The declaration's types are a promise about the **actual C ABI**. Symbols alone cannot verify that promise. Never load or link untrusted libraries, and do not try alternate signatures to discover a function's parameters.

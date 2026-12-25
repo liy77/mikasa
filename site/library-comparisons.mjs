@@ -230,16 +230,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     'Mocida SDK / mocida-rs workspace (native renderer)', 'examples/native/uikit_window.mika')],
 
   ['native-c-ffi',pair(
-    'Call a trusted C export', 'Chame um símbolo C confiável',
-    `import { CLibrary } from @c
+    'Dynamically link a trusted C export', 'Vínculo dinâmico com um símbolo C confiável',
+    `#[link(path = "/absolute/path/to/libmikasa_c_fixture.so")]
+extern "C" {
+    #[link_name = "mika_i32_2"]
+    func i32 add(a: i32,b: i32);
+}
 
 func main() {
-    lib = CLibrary::openTrusted(
-        "/absolute/path/to/libmikasa_c_fixture.so")
-    add = lib.bindI32("mika_i32_2",2)
-    println(add.call2(20,22))
-    add.close()
-    lib.close()
+    println(add(20,22))
 }`,
     `use libloading::{Library, Symbol};
 
@@ -253,9 +252,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", unsafe { add(20,22) });
     Ok(())
 }`,
-    'Both load the same trusted local C library and call its known signed 32-bit two-argument export. Neither can infer or validate C signatures from symbol names. Mikasa keeps a checked handle and wraps the native function pointer internally; Rust exposes the unsafe FFI boundary. The complete fixture contains all sixteen supported homogeneous scalar signatures.',
-    'Ambos carregam a mesma biblioteca C local confiável e chamam sua função inteira de 32 bits com dois argumentos, cuja ABI é conhecida. Nenhum infere ou valida assinaturas C por nomes de símbolos. Mikasa mantém um handle verificado e encapsula o ponteiro nativo; Rust expõe a fronteira FFI unsafe. O teste completo usa as dezesseis assinaturas escalares homogêneas suportadas.',
-    'libloading 0.8.9', 'examples/native/c_ffi.mika')],
+    'Both dynamically load the same trusted local C library and call its known signed 32-bit two-argument export. Neither can infer or validate C signatures from symbol names. Mikasa lazily caches its typed binding; Rust exposes the unsafe FFI boundary. The linked fixture also tests persistent C state. This does not compare static link-time directives.',
+    'Ambos carregam dinamicamente a mesma biblioteca C local confiável e chamam uma função inteira de 32 bits com dois argumentos, cuja ABI é conhecida. Nenhum infere ou valida assinaturas C por nomes de símbolos. Mikasa mantém o vínculo tipado em cache; Rust expõe a fronteira FFI unsafe. O teste de vínculo também verifica o estado C persistente. Não é uma comparação com vínculo estático em compilação.',
+    'libloading 0.8.9', 'examples/native/c_link.mika')],
   ['native-buffer',pair(
     'Signed little-endian bytes', 'Bytes little-endian com sinal',
     `import { Buffer } from @buffer

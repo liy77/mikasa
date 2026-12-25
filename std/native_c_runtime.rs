@@ -127,6 +127,8 @@ pub(crate) struct CRegistry {
     next: i64,
     libraries: BTreeMap<i64, Library>,
     functions: BTreeMap<i64, CBinding>,
+    linked_paths: BTreeMap<String, i64>,
+    linked_functions: BTreeMap<(i64, String), (i64, i64)>,
 }
 
 impl CRegistry {
@@ -164,6 +166,17 @@ impl CRegistry {
         Ok(id)
     }
 
+    // Dynamic declarations retain a library reference for the registry's
+    // lifetime, allowing C globals to survive repeated calls.
+    pub(crate) fn open_linked(&mut self, path: &str) -> Result<i64, String> {
+        if let Some(&id) = self.linked_paths.get(path) {
+            return Ok(id);
+        }
+        let id = self.open_trusted(path)?;
+        self.linked_paths.insert(path.to_owned(), id);
+        Ok(id)
+    }
+
     pub(crate) fn bind(
         &mut self,
         library: i64,
@@ -197,6 +210,24 @@ impl CRegistry {
         Ok(id)
     }
 
+    pub(crate) fn bind_linked(
+        &mut self,
+        library: i64,
+        symbol: &str,
+        signature: i64,
+    ) -> Result<i64, String> {
+        let key = (library, symbol.to_owned());
+        if let Some(&(prior, function)) = self.linked_functions.get(&key) {
+            if prior != signature {
+                return Err("C: conflicting declarations for a linked symbol".into());
+            }
+            return Ok(function);
+        }
+        let function = self.bind(library, symbol, signature)?;
+        self.linked_functions.insert(key, (signature, function));
+        Ok(function)
+    }
+
     pub(crate) fn call(
         &self,
         function: i64,
@@ -220,6 +251,8 @@ impl CRegistry {
         // Forget the pointers before unloading the library.
         self.functions
             .retain(|_, binding| binding.library != library);
+        self.linked_functions.retain(|(id, _), _| *id != library);
+        self.linked_paths.retain(|_, id| *id != library);
         self.libraries.remove(&library);
         Ok(())
     }
@@ -228,6 +261,7 @@ impl CRegistry {
         self.functions
             .remove(&function)
             .ok_or_else(|| "C: invalid or closed function handle".to_owned())?;
+        self.linked_functions.retain(|_, (_, id)| *id != function);
         Ok(())
     }
 }

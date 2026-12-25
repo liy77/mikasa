@@ -32,35 +32,39 @@ fn portable_scalar_c_fixture_runs_through_generated_rust() {
     assert!(compiled.status.success(), "{compiled:?}");
     let path = library.to_str().unwrap().replace('\\', "/");
     fs::write(
-        f.0.join("main.mika"),
-        include_str!("../examples/native/c_ffi.mika")
-            .replace("/absolute/path/to/libmikasa_c_fixture.so", &path),
-    )
-    .unwrap();
-    fs::write(
         f.0.join("properties.kson"),
         "name = 'mikasa_c_rust'\nversion = '0.1.0'\nedition = 2021\n",
     )
     .unwrap();
-    let emitted = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .current_dir(&f.0)
-        .args(["build", "--backend", "rust", "main.mika"])
-        .env_remove("CFORGE_TARGET")
-        .env_remove("CARGO_BUILD_TARGET")
-        .env("CARGO_NET_OFFLINE", "true")
-        .output()
+    for (source, expected) in [
+        (include_str!("../examples/native/c_ffi.mika"), 16),
+        (include_str!("../examples/native/c_link.mika"), 7),
+    ] {
+        fs::write(
+            f.0.join("main.mika"),
+            source.replace("/absolute/path/to/libmikasa_c_fixture.so", &path),
+        )
         .unwrap();
-    assert!(emitted.status.success(), "{emitted:?}");
-    let out = Command::new("cargo")
-        .current_dir(f.0.join("dist/rust"))
-        .args(["run", "--offline", "--quiet"])
-        .env_remove("CARGO_BUILD_TARGET")
-        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-        "true\n".repeat(16)
-    );
+        let emitted = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+            .current_dir(&f.0)
+            .args(["build", "--backend", "rust", "main.mika"])
+            .env_remove("CFORGE_TARGET")
+            .env_remove("CARGO_BUILD_TARGET")
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert!(emitted.status.success(), "{emitted:?}");
+        let out = Command::new("cargo")
+            .current_dir(f.0.join("dist/rust"))
+            .args(["run", "--offline", "--quiet"])
+            .env_remove("CARGO_BUILD_TARGET")
+            .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(expected)
+        );
+    }
 }

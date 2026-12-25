@@ -357,7 +357,20 @@ pub fn parse_for_check(source: &str) -> Program {
             }
         }
     };
-    let source = inheritance.source.as_ref();
+    let links = match crate::link::lower_source(&inheritance.source) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![crate::program::ProgramError {
+                    span: expansion.original_span(inheritance.original_span(error.span)),
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
+    let source = links.source.as_ref();
     let tokens = source_tokens(source)
         .map(|(mut t, r)| {
             if let Some(info) = &mut t.location_data {
@@ -368,7 +381,8 @@ pub fn parse_for_check(source: &str) -> Program {
         .collect();
     let mut program = parse_effect_tokens(source, tokens);
     for error in &mut program.errors {
-        error.span = expansion.original_span(inheritance.original_span(error.span));
+        error.span =
+            expansion.original_span(inheritance.original_span(links.original_span(error.span)));
     }
     program
 }

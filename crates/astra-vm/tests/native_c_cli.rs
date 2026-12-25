@@ -31,6 +31,8 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
     let path = library.to_str().unwrap().replace('\\', "/");
     let good = include_str!("../../../examples/native/c_ffi.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+    let linked = include_str!("../../../examples/native/c_link.mika")
+        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     #[allow(unused_mut)]
     let mut modes = vec![
         vec!["run"],
@@ -53,6 +55,36 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
             "true\n".repeat(16)
         );
+        fs::write(&main, &linked).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&f.0)
+            .args(&mode)
+            .arg(&main)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(7)
+        );
+        // These declarations are rejected before calling foreign code.
+        for block in [
+            format!("#[link(path={path:?})] extern \"C\" {{func i32 broken(x:i64);}}"),
+            format!("#[link(path={path:?},kind=\"static\")] extern \"C\" {{func i32 broken();}}"),
+            format!("#[link(path={path:?})] extern \"C\" {{#[unknown] func i32 broken();}}"),
+        ] {
+            fs::write(&main, format!("{block}\nfunc main(){{println(1)}}\n")).unwrap();
+            let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+                .current_dir(&f.0)
+                .args(&mode)
+                .arg(&main)
+                .output()
+                .unwrap();
+            assert!(
+                !out.status.success(),
+                "{mode:?}: invalid link declaration succeeded: {block}"
+            );
+        }
         // All these failures use a correct declared ABI or an invalid binding;
         // intentionally calling a symbol with a falsely declared C signature
         // would itself violate the trusted C API contract and is never tested.

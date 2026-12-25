@@ -204,7 +204,20 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
                     }
                 }
             };
-            let text = inheritance.source.as_ref();
+            let links = match crate::link::lower_source(&inheritance.source) {
+                Ok(lowered) => lowered,
+                Err(error) => {
+                    return Program {
+                        items: vec![],
+                        errors: vec![ProgramError {
+                            span: expansion.original_span(inheritance.original_span(error.span)),
+                            message: error.message,
+                        }],
+                        source: source.to_owned(),
+                    }
+                }
+            };
+            let text = links.source.as_ref();
             let mut program = parse_tokens(
                 text,
                 Tokenizer::new(text.to_owned()).into_tokens(),
@@ -212,7 +225,8 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
                 native_async,
             );
             for error in &mut program.errors {
-                error.span = expansion.original_span(inheritance.original_span(error.span));
+                error.span = expansion
+                    .original_span(inheritance.original_span(links.original_span(error.span)));
             }
             program
         }
@@ -255,7 +269,20 @@ pub fn parse_diagnostics(source: &str) -> Program {
             }
         }
     };
-    let expanded = inheritance.source.as_ref();
+    let links = match crate::link::lower_source(&inheritance.source) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![ProgramError {
+                    span: expansion.original_span(inheritance.original_span(error.span)),
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
+    let expanded = links.source.as_ref();
     let tokens = Tokenizer::source_tokens(expanded)
         .map(|(mut token, range)| {
             if let Some(info) = &mut token.location_data {
@@ -272,7 +299,8 @@ pub fn parse_diagnostics(source: &str) -> Program {
         .errors
         .retain(|error| error.message != "async declarations require a backend-specific lowering");
     for error in &mut program.errors {
-        error.span = expansion.original_span(inheritance.original_span(error.span));
+        error.span =
+            expansion.original_span(inheritance.original_span(links.original_span(error.span)));
     }
     program
 }

@@ -179,6 +179,90 @@ pub fn parse(source: &str) -> ParsedFile {
 /// Build the declaration AST from a complete, unfiltered lexer stream for
 /// this exact source. Recompute absolute spans just as [`parse`] does.
 pub fn parse_tokenized(source: &str, mut tokens: Vec<Token>) -> ParsedFile {
+    match crate::link::lower_source(source) {
+        Err(error) => {
+            return ParsedFile {
+                nodes: Vec::new(),
+                errors: vec![SyntaxError {
+                    span: error.span,
+                    message: error.message,
+                    kind: SyntaxErrorKind::UnexpectedToken,
+                }],
+            }
+        }
+        Ok(links) if matches!(&links.source, std::borrow::Cow::Owned(_)) => {
+            let mut tokens = Tokenizer::new(links.source.to_string()).into_tokens();
+            fix_spans(&mut tokens, &links.source);
+            let mut result = Builder::new(tokens, links.source.len()).build();
+            let map = |span: &mut Span| *span = links.original_span(*span);
+            for error in &mut result.errors {
+                map(&mut error.span);
+            }
+            for node in &mut result.nodes {
+                match node {
+                    AstNode::Use { span, .. } | AstNode::Let { span, .. } => map(span),
+                    AstNode::Function {
+                        span, body, params, ..
+                    } => {
+                        // A foreign declaration has no source body: the
+                        // generated registry wrapper is an implementation detail.
+                        if links.generated(*span) {
+                            *body = None;
+                        }
+                        map(span);
+                        if let Some(body) = body {
+                            map(body);
+                        }
+                        for p in params {
+                            map(&mut p.span);
+                        }
+                    }
+                    AstNode::Struct { span, fields, .. } => {
+                        map(span);
+                        for field in fields {
+                            map(&mut field.span);
+                        }
+                    }
+                    AstNode::Class {
+                        span,
+                        body,
+                        members,
+                        ..
+                    } => {
+                        map(span);
+                        if let Some(body) = body {
+                            map(body);
+                        }
+                        for member in members {
+                            match member {
+                                ClassMember::Field { span, .. } => map(span),
+                                ClassMember::Method {
+                                    span, body, params, ..
+                                }
+                                | ClassMember::Constructor { span, body, params } => {
+                                    map(span);
+                                    if let Some(body) = body {
+                                        map(body);
+                                    }
+                                    for p in params {
+                                        map(&mut p.span);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    AstNode::Impl { span, body, .. } => {
+                        map(span);
+                        if let Some(body) = body {
+                            map(body);
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+        Ok(_) => {}
+    }
     fix_spans(&mut tokens, source);
     Builder::new(tokens, source.len()).build()
 }

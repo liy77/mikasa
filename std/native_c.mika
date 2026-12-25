@@ -8,10 +8,10 @@ func int __mika_c_text(value: &str) {
     return id
 }
 
-func int __mika_c_open(path: &str) {
+func int __mika_c_open(path: &str, mode: int) {
     text = __mika_c_text(path)
     at = native_service(752,text,0,path.byte_len(),0)
-    result = native_service(1040,at,path.byte_len(),0,0)
+    result = native_service(1040,at,path.byte_len(),mode,0)
     _freed = native_service(753,text,0,0,0)
     return result
 }
@@ -31,7 +31,11 @@ func int __mika_c_bind(library: int, symbol: &str, kind: int, arity: int) {
 class CLibrary {
     handle: int
     static CLibrary openTrusted(path: &str) {
-        return CLibrary { handle: __mika_c_open(path) }
+        return CLibrary { handle: __mika_c_open(path,0) }
+    }
+    // The #[link] lowering uses persistent, cached bindings.
+    static CLibrary openLinked(path: &str) {
+        return CLibrary { handle: __mika_c_open(path,1) }
     }
     CI32 bindI32(symbol: &str, arity: int) {
         return CI32 { handle: __mika_c_bind(self.handle,symbol,0,arity) }
@@ -44,6 +48,18 @@ class CLibrary {
     }
     CF64 bindF64(symbol: &str, arity: int) {
         return CF64 { handle: __mika_c_bind(self.handle,symbol,3,arity) }
+    }
+    CI32 bindLinkedI32(symbol: &str, arity: int) {
+        return CI32 { handle: __mika_c_bind(self.handle,symbol,4,arity) }
+    }
+    CI64 bindLinkedI64(symbol: &str, arity: int) {
+        return CI64 { handle: __mika_c_bind(self.handle,symbol,5,arity) }
+    }
+    CF32 bindLinkedF32(symbol: &str, arity: int) {
+        return CF32 { handle: __mika_c_bind(self.handle,symbol,6,arity) }
+    }
+    CF64 bindLinkedF64(symbol: &str, arity: int) {
+        return CF64 { handle: __mika_c_bind(self.handle,symbol,7,arity) }
     }
     void close() {
         _status = native_service(1041,self.handle,0,0,0)

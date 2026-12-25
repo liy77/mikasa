@@ -24,3 +24,5 @@ EXPORT double mika_f64_0(void) { return 42.0; }
 EXPORT double mika_f64_1(double a) { return a; }
 EXPORT double mika_f64_2(double a,double b) { return a + b; }
 EXPORT double mika_f64_3(double a,double b,double c) { return a + b + c; }
+// A stateful C export proves that declarative dynamic links retain the library.
+EXPORT int mika_state_step(int value) { static int state = 0; state += value; return state; }

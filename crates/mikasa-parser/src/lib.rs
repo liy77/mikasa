@@ -45,6 +45,10 @@ pub fn transpile_source_with_paths(
     source_path: Option<PathBuf>,
     project_root: Option<PathBuf>,
 ) -> String {
+    let src = match mikasa_syntax::link::lower_source(src) {
+        Ok(lowered) => lowered.source,
+        Err(error) => return format!("compile_error!({:?});", error.to_string()),
+    };
     let mut tokenizer = Tokenizer::new(src.to_string());
     let tokens = tokenizer.tokenize();
     Parser::new(tokens)

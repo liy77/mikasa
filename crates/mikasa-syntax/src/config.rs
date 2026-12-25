@@ -300,7 +300,7 @@ pub(crate) fn item_end(
         }
         "type" | "const" | "static" => statement_end(tokens, head + 1, &guard),
         "func" | "fn" | "struct" | "class" | "enum" | "trait" | "impl" | "view" | "app" | "App"
-        | "macro" => {
+        | "macro" | "extern" => {
             let mut i = head + 1;
             while let Some(t) = tokens.get(i) {
                 if attribute(t).is_some() || closer(t).is_some() || t.0.kind == TokenKind::Semicolon
@@ -349,6 +349,7 @@ fn is_new_item(head: &str) -> bool {
             | "use"
             | "func"
             | "macro"
+            | "extern"
             | "fn"
             | "struct"
             | "class"

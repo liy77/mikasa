@@ -327,6 +327,15 @@ pub(crate) fn source_text<'a>(
         Cow::Owned(out) => Cow::Owned(out),
         Cow::Borrowed(_) => selected,
     };
+    // Lower after textual imports so a linked project gets one implicit
+    // @c import and duplicate declarations are checked across included files.
+    let expanded = match mikasa_syntax::link::lower_source(&expanded)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .source
+    {
+        Cow::Borrowed(_) => expanded,
+        Cow::Owned(text) => Cow::Owned(text),
+    };
     if !expanded.contains('#') || !expanded.contains("needs") {
         return Ok(expanded);
     }

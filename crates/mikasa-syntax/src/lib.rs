@@ -33,6 +33,7 @@ pub mod file_import;
 pub mod inheritance;
 pub mod invariants;
 pub mod lexicon;
+pub mod link;
 pub mod macros;
 pub mod portable_data;
 pub mod portable_std;

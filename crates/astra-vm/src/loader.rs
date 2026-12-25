@@ -224,6 +224,30 @@ impl<'target> Visited<'target> {
                 }
             }
         }
+        if self.bundled_sources.contains(&"native_c") {
+            // The VM merges file imports into a flat namespace. Do not allow
+            // a local declaration to replace a linked function or private C
+            // dispatch helper after the source-level declaration checks.
+            let mut counts = HashMap::<&str, usize>::new();
+            let mut protected =
+                HashSet::<&str>::from(["__mika_c_open", "__mika_c_bind", "__mika_c_text"]);
+            for item in &program.items {
+                if let Item::Function { name, body, .. } = item {
+                    *counts.entry(name.as_str()).or_default() += 1;
+                    if matches!(body.stmts.first(), Some(mikasa_syntax::expr::Stmt::Let { name, .. }) if name == "__mika_link_lib")
+                    {
+                        protected.insert(name.as_str());
+                    }
+                }
+            }
+            for name in protected {
+                if counts.get(name).copied() != Some(1) {
+                    return Err(format!(
+                        "C linked function or helper {name:?} collides with a project declaration"
+                    ));
+                }
+            }
+        }
         if self.bundled_sources.contains(&BUFFER_OBJECT.name) {
             let count = program.items.iter().filter(|item| matches!(item, Item::Class { name, .. } | Item::Struct { name, .. } if name == "Buffer")).count();
             let decoders = program.items.iter().filter(|item| matches!(item, Item::Function { name, .. } if name == "__mika_buffer_decode")).count();
