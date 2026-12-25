@@ -111,28 +111,25 @@ fn lower(item: &mut Item, top_level: bool) -> Check<()> {
             value,
             span,
             ..
-        } => {
-            if type_params.as_ref().is_some_and(|p| p.contains('\'')) || value.has_named_lifetime()
-            {
-                return Err(error(
-                    *span,
-                    "named lifetimes in type aliases are not supported",
-                ));
-            }
+        } if type_params.as_ref().is_some_and(|p| p.contains('\''))
+            || value.has_named_lifetime() =>
+        {
+            return Err(error(
+                *span,
+                "named lifetimes in type aliases are not supported",
+            ));
         }
         Item::Struct {
             fields,
             generics,
             span,
             ..
-        } => {
-            if generics.as_ref().is_some_and(|p| p.contains('\''))
-                || fields
-                    .iter()
-                    .any(|f| f.ty.as_ref().is_some_and(Type::has_named_lifetime))
-            {
-                return Err(error(*span, "named lifetimes in fields are not supported"));
-            }
+        } if generics.as_ref().is_some_and(|p| p.contains('\''))
+            || fields
+                .iter()
+                .any(|f| f.ty.as_ref().is_some_and(Type::has_named_lifetime)) =>
+        {
+            return Err(error(*span, "named lifetimes in fields are not supported"));
         }
         Item::Class { members, span, .. } => {
             let named = members.iter().any(|member| match member {

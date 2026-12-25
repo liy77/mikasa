@@ -286,7 +286,7 @@ pub fn compare_exchange(
         .and_then(|()| valid_value(value))
         .map_err(|e| e.to_string())?;
     operate(path, true, |path, mut rows| {
-        if !rows.get(key).is_some_and(|old| old == expected) {
+        if rows.get(key).is_none_or(|old| old != expected) {
             return Ok(false);
         }
         if expected != value {

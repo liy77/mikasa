@@ -1252,7 +1252,7 @@ impl Pass<'_> {
                 .clone()
                 .ok_or_else(|| error(span, "guard let variant has no payload"))?;
             self.bind_payload(id, &ty, &slots, payload, span, &mut stmts)?;
-            if !named(Some(&ty), self.defs).is_some() {
+            if named(Some(&ty), self.defs).is_none() {
                 self.env.insert(id.clone(), None);
             }
         } else if !elems.is_empty() {

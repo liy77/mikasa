@@ -362,17 +362,16 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
             }
             Item::Struct {
                 name, fields, span, ..
-            } if !specs.contains_key(name) => {
-                if fields
+            } if !specs.contains_key(name)
+                && fields
                     .iter()
                     .filter_map(|f| f.ty.as_ref())
-                    .any(|ty| resource_type(ty, &specs))
-                {
-                    return Err(error(
-                        *span,
-                        "checked resources cannot be nested in other types",
-                    ));
-                }
+                    .any(|ty| resource_type(ty, &specs)) =>
+            {
+                return Err(error(
+                    *span,
+                    "checked resources cannot be nested in other types",
+                ));
             }
             Item::Impl {
                 trait_name,

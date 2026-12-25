@@ -62,6 +62,9 @@ pub struct Du {
 // A directory walk already has file types from readdir/FindFirstFile on
 // common filesystems. Only the explicit root needs a fresh metadata call;
 // DU asks for full file metadata lazily. FD never stats every child.
+// Windows DirEntry contains a large inline find-data record. Keep it inline
+// to avoid an extra allocation for every visited path.
+#[cfg_attr(windows, allow(clippy::large_enum_variant))]
 enum MetadataSource {
     Root(Metadata),
     Entry(DirEntry),
