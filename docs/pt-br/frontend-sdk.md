@@ -52,7 +52,7 @@ padrão foi 6,918 ms contra 8,126 ms do Mikasa convencional, 12,856 ms do
 ripgrep e 9,427 ms do Blood. O frontend melhorou os 13 cenários adicionais
 frente à versão convencional, venceu ambos os concorrentes em oito e o Blood
 em nove. Arquivos grandes sem correspondências, buscas esparsas e transição
-para buscas esparsas ainda favorecem Blood; arquivo pequeno sem correspondências
+para buscas esparsas favoreceram Blood nessa rodada; arquivo pequeno sem correspondências
 ficou levemente atrás de ripgrep. O encaminhamento ao compilador acrescentou
 cerca de 0,9–1,3 ms de latência, motivo pelo qual o pacote é opcional. Os
 resultados identificam explicitamente a distribuição medida.
@@ -63,7 +63,7 @@ frontend, ferramentas e encaminhamento foram validados com compilador
 compatível compilado separadamente, incluindo PE nativo e Node-API. O benchmark
 do pacote completo e os resultados de desempenho apresentados são Linux-only.
 
-## Grep: busca posicional esparsa
+## Histórico do grep: busca posicional esparsa
 
 A atualização usa leituras posicionais com uma busca antecipada limitada. A
 versão escolhida só admite a busca após 1 MiB de comportamento esparso,
@@ -86,4 +86,19 @@ Não é uma garantia universal de velocidade. Consulte os dados individuais:
 - [Confirmação independente](../benchmarks/grep-scout-confirm-v2-concurrent.json)
 - [Quatro cargas CLI](../benchmarks/grep-scout-primary-v2-concurrent.json)
 - [Delegação](../benchmarks/grep-scout-delegation-v2-concurrent.json)
-- [Procedência e hashes](../benchmarks/grep-scout-build.json)
+- [Procedência e hashes históricos](../benchmarks/grep-scout-v2-build.json)
+
+
+## SDK completo atual
+
+Um SDK completo recompilado na revisão `6c1281f` ficou à frente de Blood e
+ripgrep nas medianas das 13 cargas de grep tanto na [primeira rodada de 40
+amostras](../benchmarks/grep-sdk-6c-main.json) quanto na [repetição separada](../benchmarks/grep-sdk-6c-repeat.json).
+O p95 venceu Blood em 11/13 e 13/13 casos, respectivamente. As quatro [cargas
+CLI principais](../benchmarks/grep-sdk-6c-primary.json) também lideraram por
+mediana em uma rodada de 20 amostras. O executável convencional da mesma
+revisão venceu Blood em 4/13 medianas na sua [rodada de grep](../benchmarks/grep-standalone-6c.json).
+Os tempos incluem inicialização e descrevem esta máquina e estas cargas.
+O [manifesto e os hashes](../benchmarks/grep-scout-build.json) e a [delegação
+ao compilador](../benchmarks/grep-sdk-6c-delegation.json) preservam a
+identidade do pacote e todas as amostras.

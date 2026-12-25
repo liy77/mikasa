@@ -27,6 +27,17 @@ A versão híbrida é medida no [resultado pareado atual](../benchmarks/cli-tool
 
 Historicamente, no [teste pareado do grep adaptativo](../benchmarks/cli-tools-0c9fb6b.json) de 28,8 MB, a mediana caiu de 9,681 para 8,825 ms (Blood bgrep: 8,938 ms). A [confirmação independente de 40 amostras](../benchmarks/grep-adaptive-confirmation.json) deu 9,988 ms contra 10,901 ms da versão anterior e 9,776 ms do Blood; a pequena diferença entre concorrentes oscilou entre as rodadas. Os [testes adicionais históricos](../benchmarks/grep-adaptive-variants.json) e a [procedência histórica](../benchmarks/grep-adaptive-build.json) preservam os resultados.
 
+## Grep atual no SDK e no executável convencional
+
+Na máquina WSL2 Ryzen 7 5700G registrada, o SDK completo da revisão `6c1281f`
+ficou à frente de Blood e ripgrep na mediana das 13 cargas, tanto na
+[primeira rodada de 40 amostras](../benchmarks/grep-sdk-6c-main.json) quanto
+na [repetição separada](../benchmarks/grep-sdk-6c-repeat.json). O p95 venceu
+Blood em 11/13 e 13/13 casos, respectivamente. O compilador convencional da
+mesma revisão venceu Blood em 4/13 medianas na sua [rodada de 40 amostras](../benchmarks/grep-standalone-6c.json).
+Os tempos incluem inicialização. São perfis diferentes e resultados destas
+cargas e desta máquina, sem garantia de liderança universal.
+
 ```sh
 cd scripts
 python3 -B -m unittest test_bench_native_cli -v

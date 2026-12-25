@@ -52,6 +52,17 @@ The hybrid release is measured in the [current matched receipt](../benchmarks/cl
 
 Historically, the [matched adaptive grep release](../benchmarks/cli-tools-0c9fb6b.json) reduced median latency from 9.681 to 8.825 ms in the main 28.8 MB fixture (Blood bgrep: 8.938 ms). The independent 40-sample [confirmation](../benchmarks/grep-adaptive-confirmation.json) gave 9.988 vs 10.901 ms baseline and 9.776 ms Blood; this narrow competitor lead changed between runs. The [historical supplemental results](../benchmarks/grep-adaptive-variants.json) and [historical build provenance](../benchmarks/grep-adaptive-build.json) retain all outcomes.
 
+## Current SDK and standalone grep
+
+On the recorded Ryzen 7 5700G WSL2 host, a complete SDK built at revision
+`6c1281f` led Blood and ripgrep on the median in all 13 grep workloads in
+both [40-sample rounds](../benchmarks/grep-sdk-6c-main.json) and the
+[separate repeat](../benchmarks/grep-sdk-6c-repeat.json). Its p95 beat Blood
+in 11/13 and 13/13 cases respectively. The matching full standalone compiler
+led Blood in 4/13 medians in its own [40-sample run](../benchmarks/grep-standalone-6c.json).
+Startup is included; the two execution profiles must not be conflated. These
+results describe the tested inputs and machine, not universal rankings.
+
 ## Interpret the charts
 
 Lower elapsed time is better for the exact operation measured. jq, bjq, ripgrep, bgrep, GNU awk and bawk support features outside the Mikasa CLI subset; these are not included in the tests. A win or loss on one deterministic input cannot prove a universal language or tool speed ranking.

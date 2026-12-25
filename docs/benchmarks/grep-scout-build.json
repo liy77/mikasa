@@ -1,25 +1,41 @@
 {
   "schema_version": 1,
-  "selected": "grep-scout-formal-v2-concurrent.json",
-  "baseline_sha256": "c2fd946dff6feef90ab0ce587168123cf687ea021671a45d5da572fb72c9788b",
-  "core_sha256": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
-  "primary": "grep-scout-primary-v2-concurrent.json",
-  "primary_note": {"en":"This new four-workload round overlapped an external compilation; retain the raw samples and tail latency, rather than treating the result as an isolated speed guarantee.","pt":"Esta nova rodada de quatro cargas coincidiu com uma compilação externa; mantenha as amostras brutas e a latência de cauda, sem tratar o resultado como garantia isolada de velocidade."},
-  "delegation": "grep-scout-delegation-v2-concurrent.json",
+  "selected": "grep-sdk-6c-main.json",
+  "baseline_sha256": "4939332373f9dd2e528259234808255250a48f6ad661b7a17aa1110385addfdb",
+  "baseline_revision": "0dffda75ee3a10bc51bac808ad43bfb967442b3d",
+  "core_sha256": "84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d",
+  "complete_sdk": true,
+  "primary": "grep-sdk-6c-primary.json",
+  "primary_note": {
+    "en": "Four CLI workloads, 20 samples and three warmups, using the same rebuilt SDK.",
+    "pt": "Quatro cargas CLI, 20 amostras e três aquecimentos, usando o mesmo SDK recompilado."
+  },
+  "delegation": "grep-sdk-6c-delegation.json",
   "runs": [
-    {"file":"grep-scout-formal-v2-concurrent.json","manifest":"grep-scout-sdk-v2.json","note":{"en":"Selected sustained-sparse admission implementation. 20 randomized samples, with an external build restarting during the run. All 13 medians lead both rivals; p95 above Blood in two cases.","pt":"Implementação escolhida com admissão esparsa sustentada. 20 amostras aleatórias, com compilação externa reiniciada durante a rodada. As 13 medianas lideram ambos os rivais; p95 acima do Blood em dois casos."}},
-    {"file":"grep-scout-confirm-v2-concurrent.json","manifest":"grep-scout-sdk-v2.json","independent":true,"note":{"en":"Independent 40-sample full rerun with another external build restarting during timing. Blood leads large no-match; the SDK leads the other 12 against Blood and all 13 against ripgrep. This is not a stable universal win.","pt":"Confirmação independente completa de 40 amostras, com outra compilação externa reiniciada durante a medição. Blood lidera arquivo grande sem correspondências; SDK lidera as outras 12 contra Blood e todas as 13 contra ripgrep. Não é uma vitória universal estável."}},
-    {"file":"grep-scout-formal-v1.json","manifest":"grep-scout-sdk-v1.json","note":{"en":"Earlier scout implementation, 20 samples with tracked compiler jobs clear at the start. All 13 medians beat both rivals; the sparse-to-dense transition regressed against the earlier SDK, so this implementation was superseded.","pt":"Implementação scout anterior, 20 amostras iniciadas sem compilações monitoradas. Todas as 13 medianas vencem ambos os rivais; a transição esparsa para densa regrediu frente ao SDK anterior, por isso a implementação foi substituída."}}
+    {
+      "file": "grep-sdk-6c-main.json",
+      "manifest": "grep-sdk-6c-manifest.json",
+      "note": {
+        "en": "First 40-sample run: 13/13 median wins against both rivals; p95 leads Blood in 11/13.",
+        "pt": "Primeira rodada de 40 amostras: 13/13 medianas à frente dos dois rivais; p95 à frente do Blood em 11/13."
+      }
+    },
+    {
+      "file": "grep-sdk-6c-repeat.json",
+      "manifest": "grep-sdk-6c-manifest.json",
+      "independent": true,
+      "note": {
+        "en": "Separate 40-sample repeat: 13/13 median and p95 wins against both rivals. Performance varies across machines and runs.",
+        "pt": "Repetição separada de 40 amostras: 13/13 medianas e p95 à frente dos dois rivais. O desempenho varia entre máquinas e rodadas."
+      }
+    }
   ],
   "receipts": {
-    "grep-scout-formal-v1.json": "9775622458a43aae9f9d6da0eb023ff9fed3402dff78192bdb8376e811a2b12b",
-    "grep-scout-primary-v2-concurrent.json": "c822a63dc94cd2bf6357e363055c923c51f941b5c9f2402a14fcc11a375cebc2",
-    "grep-scout-exploratory-v1-concurrent.json": "3d363f0054d07408ee4fb23088a9d42c4eb991e05b638ceaa87b6f103ba7a46f",
-    "grep-scout-sdk-v1.json": "551e830d7fbc820ba4658845ea85be2ae10de7542c22ecd32f61d2d8bf3d5660",
-    "grep-scout-formal-v2-concurrent.json": "9280268e49a661f87380045d11b88ff159202dc19027eb49bc4d7bd3f3f1f3b7",
-    "grep-scout-confirm-v2-concurrent.json": "2b81ca2131897580d939301e28f34dade226bd348860f6941bfc10e48559aa50",
-    "grep-scout-delegation-v2-concurrent.json": "e7604c548903e3fc81f073ecad77d533c8270a598dd8fec51afed53deff21435",
-    "grep-scout-sdk-v2.json": "0a72db25c9d1b081355b752e3ee36d67d64c42cd38359345532e10dd897b9702"
+    "grep-sdk-6c-main.json": "acc176b016b235d128e82e3b8c02541d441581766825c14c32ee4d9727714062",
+    "grep-sdk-6c-repeat.json": "24e0934270de9c4bf3763d69d29f7b1f1c688f2f37d24e5add273d16e421d03c",
+    "grep-sdk-6c-manifest.json": "41b9932f969ca47c27c6b1da19de7475dc09f2865479b5a094214aa33d82ee5d",
+    "grep-sdk-6c-primary.json": "6aa467eb18b1e44bc55142646a2b53b309c568c0ddd550875abb16e4677c1435",
+    "grep-sdk-6c-delegation.json": "01b51a08954d5bc9947f750938813b8afa6e66a0abeff26f94113afdb0227a07"
   },
-  "provenance": "grep-scout-provenance.json"
+  "provenance": "grep-scout-v2-build.json"
 }

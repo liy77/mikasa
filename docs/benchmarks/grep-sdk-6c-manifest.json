@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "revision": "6c1281fc0953601e56da6c85b666a2bec2c89569",
+  "target": "x86_64-unknown-linux-gnu",
+  "core": "mikasa-core-84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d",
+  "core_sha256": "84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d",
+  "files": {
+    "astra": "836ec2030944114ab583b404f33e01fd76fd6e983e5133d8f37f40bba00aca69",
+    "cforge": "0e82edacc47635419c2bcdc64234cbe1987f38135554fef6cf4737656cbbb8ed",
+    "mikasa": "0e82edacc47635419c2bcdc64234cbe1987f38135554fef6cf4737656cbbb8ed",
+    "mikasa-core-84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d": "84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d"
+  }
+}

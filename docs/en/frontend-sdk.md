@@ -56,7 +56,7 @@ grep median was 6.918 ms (the standalone baseline was 8.126 ms, ripgrep
 12.856 ms, Blood bgrep 9.427 ms). The frontend improved on the standalone
 baseline in all 13 supplemental tests, beat both external rivals in eight,
 and beat Blood in nine. Large no-match, sparse, no-match and shift-to-sparse
-remain slower than Blood on this host; small no-match was slightly slower
+were slower than Blood in that run; small no-match was slightly slower
 than ripgrep. The compiler delegation measurements show roughly 0.9–1.3 ms
 additional startup latency, which is why the paired package remains opt-in.
 The frontend and compiler cannot be compared as if they were the same
@@ -68,7 +68,7 @@ validated the frontend/tools and delegation using a separately built compatible
 core, including native PE and Node-API output; the actual complete candidate
 SDK receipt and all performance claims above are Linux-only.
 
-## Grep: positional sparse scout
+## Historical grep: positional sparse scout
 
 The update uses bounded lookahead with positional reads. The selected version
 admits scouting only after 1 MiB of sustained sparse output, reducing the
@@ -90,4 +90,19 @@ This is not a universal speed guarantee. See the individual receipts:
 - [Independent confirmation](../benchmarks/grep-scout-confirm-v2-concurrent.json)
 - [Four CLI workloads](../benchmarks/grep-scout-primary-v2-concurrent.json)
 - [Delegation](../benchmarks/grep-scout-delegation-v2-concurrent.json)
-- [Provenance and hashes](../benchmarks/grep-scout-build.json)
+- [Historical provenance and hashes](../benchmarks/grep-scout-v2-build.json)
+
+
+## Current complete SDK
+
+A complete SDK rebuilt at revision `6c1281f` led Blood and ripgrep on all
+13 median grep workloads in both [40-sample rounds](../benchmarks/grep-sdk-6c-main.json)
+and the [separate repeat](../benchmarks/grep-sdk-6c-repeat.json). Its p95
+led Blood in 11/13 and 13/13 cases respectively. All four [primary CLI
+workloads](../benchmarks/grep-sdk-6c-primary.json) also led by median in a
+20-sample run. The current full standalone executable led Blood in 4/13
+medians in its [separate grep run](../benchmarks/grep-standalone-6c.json).
+These measurements include startup and describe this host and workload only.
+[SDK manifest and receipt hashes](../benchmarks/grep-scout-build.json) and
+[compiler delegation](../benchmarks/grep-sdk-6c-delegation.json) preserve
+the package identity and all samples.

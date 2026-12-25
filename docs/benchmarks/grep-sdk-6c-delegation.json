@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-25T05:37:12.469592+00:00",
+  "mikasa_revision": "6c1281fc0953601e56da6c85b666a2bec2c89569",
+  "baseline_mikasa_revision": "6c1281fc0953601e56da6c85b666a2bec2c89569",
+  "methodology": {
+    "samples": 10,
+    "warmup": 2,
+    "seed": 20261225,
+    "description": "Actual SDK frontend and standalone compiler, fresh processes, randomized paired rounds. Program outputs verified; emitted native executables verified outside timed build."
+  },
+  "sdk": {
+    "manifest_sha256": "41b9932f969ca47c27c6b1da19de7475dc09f2865479b5a094214aa33d82ee5d",
+    "target": "x86_64-unknown-linux-gnu",
+    "revision": "6c1281fc0953601e56da6c85b666a2bec2c89569",
+    "frontend_sha256": "0e82edacc47635419c2bcdc64234cbe1987f38135554fef6cf4737656cbbb8ed",
+    "core_name": "mikasa-core-84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d",
+    "core_sha256": "84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d",
+    "profile": "complete opt-in paired frontend SDK; core delegated for compiler commands"
+  },
+  "binary_sha256": {
+    "sdk": "0e82edacc47635419c2bcdc64234cbe1987f38135554fef6cf4737656cbbb8ed",
+    "baseline": "84b907b2fbd171795fd7fc01bec815244fe70acc11265e7b6e60b3048ac3ca5d"
+  },
+  "workloads": [
+    {
+      "id": "version",
+      "results": {
+        "sdk": {
+          "median_ms": 7.1867775,
+          "p95_ms": 8.325696,
+          "samples_ms": [
+            6.845313,
+            7.5365,
+            6.956034,
+            8.065226,
+            8.325696,
+            8.103115,
+            7.138414,
+            7.235141,
+            7.031465,
+            7.063792
+          ]
+        },
+        "baseline": {
+          "median_ms": 5.860657,
+          "p95_ms": 7.167437,
+          "samples_ms": [
+            5.738638,
+            5.684807,
+            6.218177,
+            6.671564,
+            7.167437,
+            5.982676,
+            5.543029,
+            5.706807,
+            5.711397,
+            6.541896
+          ]
+        }
+      }
+    },
+    {
+      "id": "help",
+      "results": {
+        "sdk": {
+          "median_ms": 5.0531880000000005,
+          "p95_ms": 6.259165,
+          "samples_ms": [
+            5.996716,
+            5.277108,
+            4.846414,
+            5.084478,
+            4.822939,
+            5.156138,
+            5.021898,
+            6.259165,
+            4.994067,
+            4.527119
+          ]
+        },
+        "baseline": {
+          "median_ms": 3.782426,
+          "p95_ms": 4.120901,
+          "samples_ms": [
+            3.908986,
+            3.856271,
+            3.427847,
+            3.757701,
+            3.549481,
+            3.629072,
+            3.734391,
+            4.120901,
+            3.808292,
+            3.807151
+          ]
+        }
+      }
+    },
+    {
+      "id": "check",
+      "results": {
+        "sdk": {
+          "median_ms": 8.397852,
+          "p95_ms": 9.365238,
+          "samples_ms": [
+            8.38457,
+            8.42364,
+            8.411134,
+            7.112695,
+            7.646362,
+            7.148412,
+            7.994671,
+            8.585929,
+            9.365238,
+            8.536939
+          ]
+        },
+        "baseline": {
+          "median_ms": 6.812034499999999,
+          "p95_ms": 9.051379,
+          "samples_ms": [
+            9.051379,
+            6.36379,
+            6.803114,
+            6.465813,
+            6.944084,
+            6.362255,
+            6.820955,
+            7.535933,
+            8.331853,
+            6.513235
+          ]
+        }
+      }
+    },
+    {
+      "id": "run-vm",
+      "results": {
+        "sdk": {
+          "median_ms": 8.7324135,
+          "p95_ms": 14.312666,
+          "samples_ms": [
+            8.329968,
+            8.885089,
+            9.203819,
+            9.021617,
+            9.623099,
+            14.312666,
+            8.391301,
+            7.811343,
+            8.579738,
+            7.939992
+          ]
+        },
+        "baseline": {
+          "median_ms": 8.222461,
+          "p95_ms": 15.46627,
+          "samples_ms": [
+            6.656334,
+            7.771452,
+            15.46627,
+            7.080448,
+            8.67347,
+            10.561775,
+            9.852315,
+            7.090702,
+            8.863151,
+            6.391305
+          ]
+        }
+      }
+    },
+    {
+      "id": "run-native",
+      "results": {
+        "sdk": {
+          "median_ms": 8.8839345,
+          "p95_ms": 11.684174,
+          "samples_ms": [
+            10.365876,
+            11.684174,
+            9.503746,
+            8.494421,
+            8.370333,
+            8.6112,
+            8.30316,
+            9.156669,
+            9.311902,
+            7.966174
+          ]
+        },
+        "baseline": {
+          "median_ms": 7.729426999999999,
+          "p95_ms": 9.209428,
+          "samples_ms": [
+            7.104952,
+            7.795132,
+            9.209428,
+            8.30248,
+            6.920911,
+            7.962561,
+            7.992001,
+            7.663722,
+            6.89591,
+            7.043221
+          ]
+        }
+      }
+    },
+    {
+      "id": "build-native",
+      "results": {
+        "sdk": {
+          "median_ms": 8.154886,
+          "p95_ms": 10.270077,
+          "samples_ms": [
+            7.711598,
+            10.270077,
+            8.896827,
+            7.626192,
+            7.744092,
+            8.980499,
+            8.049263,
+            8.160611,
+            8.30657,
+            8.149161
+          ]
+        },
+        "baseline": {
+          "median_ms": 7.516840999999999,
+          "p95_ms": 8.328771,
+          "samples_ms": [
+            7.531832,
+            7.372312,
+            8.164331,
+            6.725291,
+            8.039621,
+            7.50185,
+            7.631385,
+            7.339743,
+            8.328771,
+            6.864904
+          ]
+        }
+      }
+    }
+  ],
+  "environment": {
+    "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+    "logical_cpus": 16,
+    "ram_bytes": 12427808768,
+    "filesystem": "tmpfs",
+    "locale": "C"
+  }
+}

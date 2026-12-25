@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments,renderSdkBenchmark,renderSdkScoutBenchmark} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments,renderSdkBenchmark,renderSdkScoutBenchmark,renderStandaloneGrep} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
@@ -120,20 +120,20 @@ test('the SDK is a separate opt-in measurement including compiler costs and all 
  for(const pt of [true,false]){const html=renderSdkBenchmark(sdk,pt);assert.equal([...html.matchAll(/<th scope="row">/g)].length,24);assert.match(html,/Mikasa SDK/);assert.ok(html.includes(pt?'opcional':'opt-in'));assert.ok(html.includes(pt?'supera Blood em 9':'beats Blood in 9'));for(const mark of ['mikasa','blood','jq','rg','gnu'])assert.ok(html.includes('benchmark-mark mark-'+mark),'missing '+mark);assert.equal([...renderSdkBenchmark(sdk,pt,true).matchAll(/<th scope="row">/g)].length,14);}
 });
 
-test('sparse scout shows every run and the independent residual loss honestly',async()=>{
+test('sparse scout shows both complete SDK runs and ranks only external rivals',async()=>{
  const {readFile}=await import('node:fs/promises');const dir=new URL('../docs/benchmarks/',import.meta.url);const load=async n=>JSON.parse(await readFile(new URL(n,dir),'utf8'));
  const build=await load('grep-scout-build.json'),runs=await Promise.all(build.runs.map(async r=>({...r,data:await load(r.file)})));
  const scout={build,runs,primary:await load(build.primary),delegation:await load(build.delegation)};
  for(const pt of [false,true]){
   const html=renderSdkScoutBenchmark(scout,pt);
-  assert.equal([...html.matchAll(/<th scope="row">/g)].length,49);
-  assert.equal([...renderSdkScoutBenchmark(scout,pt,true).matchAll(/<th scope="row">/g)].length,39);
+  assert.equal([...html.matchAll(/<th scope="row">/g)].length,36);
+  assert.equal([...renderSdkScoutBenchmark(scout,pt,true).matchAll(/<th scope="row">/g)].length,26);
   assert.ok(html.includes(pt?'13/13 contra ambos os rivais':'13/13 against both rivals'));
-  assert.ok(html.includes(pt?'12/13 medianas contra ambos':'12/13 medians vs both'));
-  assert.match(html,/data-scout-repeat="grep-scout-confirm-v2-concurrent.json" open/);
+  assert.ok(html.includes(pt?'13/13 medianas contra ambos':'13/13 medians vs both'));
+  assert.match(html,/data-scout-repeat="grep-sdk-6c-repeat.json" open/);
   assert.doesNotMatch(html,/<th[^>]*>[^<]*(?:Previous SDK|SDK anterior)/);
   const grepTables=[...html.matchAll(/<table class="results grep-verification-table">([\s\S]*?)<\/table>/g)];
-  assert.equal(grepTables.length,3);
+  assert.equal(grepTables.length,2);
   for(let n=0;n<runs.length;n++){
    const rows=[...grepTables[n][1].matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)];assert.equal(rows.length,13);
    for(let r=0;r<rows.length;r++){const cells=[...rows[r][0].matchAll(/<td([^>]*)>/g)];assert.equal(cells.length,3);
@@ -143,4 +143,13 @@ test('sparse scout shows every run and the independent residual loss honestly',a
   }
   for(const mark of ['mikasa','blood','jq','rg','gnu'])assert.ok(html.includes('mark-'+mark),'missing '+mark);
  }
+});
+
+test('standalone grep displays observed losses separately from the SDK',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const data=JSON.parse(await readFile(new URL('../docs/benchmarks/grep-standalone-6c.json',import.meta.url),'utf8'));
+ const html=renderStandaloneGrep(data,true);
+ assert.match(html,/Mikasa lidera Blood em 4\/13/);
+ assert.equal([...html.matchAll(/<th scope="row">/g)].length,13);
+ assert.doesNotMatch(html,/Mikasa SDK/);
 });
