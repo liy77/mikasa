@@ -68,6 +68,14 @@ pub fn run_with_args(output: &path::Path, args: &[String]) -> i32 {
     if !args.is_empty() {
         run_cmd.arg("--").args(args);
     }
+    // Cargo launches the generated binary inside dist/rust. Preserve the
+    // invocation/project cwd for host-service libraries that resolve relative
+    // user paths without changing Cargo's own working-directory semantics.
+    if let Ok(root) = std::env::current_dir() {
+        if root.is_absolute() && root.is_dir() {
+            run_cmd.env("MIKASA_RUN_ROOT", root);
+        }
+    }
     run_cmd.current_dir(&build_dir);
     run_cmd.stdin(std::process::Stdio::inherit());
     run_cmd.stdout(std::process::Stdio::inherit());

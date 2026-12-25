@@ -118,7 +118,7 @@ Local CommonJS, ESM, JSON and TypeScript module behavior follows the chosen
 runtime. Bun and Deno implement TypeScript directly; Node requires a version
 and erasable type syntax supported by its native type-stripping loader (modern Node 22+). Use Bun or Deno for TypeScript transformations beyond Node type stripping. The Mikasa require waits for module startup, including top-level await in ESM; it is not a synchronous Node require ABI. ESM is loaded via import when the runtime cannot require it, without repeating application exceptions.
 Module paths can contain spaces; relative paths are resolved against the
-launcher working directory. The host does not implicitly install dependencies:
+launcher working directory, including the original project cwd when Mikasa invokes generated Rust through Cargo. The host does not implicitly install dependencies:
 Bun automatic installation is disabled and Deno uses cached-only/no-remote
 module loading. Use a trusted local dependency tree.
 

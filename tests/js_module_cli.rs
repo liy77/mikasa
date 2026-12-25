@@ -303,3 +303,48 @@ func main() {
             .unwrap(),
     );
 }
+
+#[test]
+fn relative_module_path_and_child_cwd_are_the_same_through_rust_launcher() {
+    if !["node", "bun", "deno"].into_iter().any(installed) {
+        eprintln!("skip: no JavaScript runtime installed");
+        return;
+    }
+    let dir = Scratch::new();
+    let target = Scratch::new();
+    fs::write(
+        dir.0.join("properties.kson"),
+        "name='js_relative_root'\nversion='0.1.0'\nedition=2021\n",
+    )
+    .unwrap();
+    fs::write(dir.0.join("relative-data.txt"), "42").unwrap();
+    fs::write(dir.0.join("arquivo.js"), "module.exports={value(){return Number(require('node:fs').readFileSync('relative-data.txt','utf8'))}};").unwrap();
+    fs::write(
+        dir.0.join("main.mika"),
+        r#"
+import { require } from @js
+func main() {
+    module = require("arquivo.js")
+    result = module.callInt("value","[]",5000)
+    println(result.asInt().unwrap())
+    result.close()
+    module.close()
+    return
+}
+"#,
+    )
+    .unwrap();
+    assert_eq!(ok(mikasa(&dir.0, &["run", "--backend", "vm"])), "42\n");
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    assert_eq!(ok(mikasa(&dir.0, &["run", "--services"])), "42\n");
+    let out = ok(Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(&dir.0)
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_NET_OFFLINE", "true")
+        .env("CARGO_TARGET_DIR", &target.0)
+        .args(["run", "--backend", "rust"])
+        .output()
+        .unwrap());
+    assert!(out.ends_with("42\n"), "{out}");
+}

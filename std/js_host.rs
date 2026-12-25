@@ -1,6 +1,8 @@
 // Shared JS runtime resolver and persistent module protocol host.
 mod __mikasa_js_host {
-    use super::__mikasa_host_process::{capture_with_env, resolve_executable, CapturedProcess};
+    use super::__mikasa_host_process::{
+        capture_spec, resolve_executable, CapturedProcess, ProcessSpec,
+    };
     use serde_json::{json, Value};
     use std::{
         collections::BTreeMap,
@@ -126,8 +128,21 @@ process.exit(0);
         kind: Kind,
         path: String,
     }
+    fn launch_root() -> Option<PathBuf> {
+        // Mikasa's Rust launcher supplies its validated project cwd. A program
+        // executed directly (e.g. cargo run) uses its actual cwd instead.
+        std::env::var_os("MIKASA_RUN_ROOT")
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute() && root.is_dir())
+    }
     fn absolute_file(p: &Path) -> Result<PathBuf, i64> {
-        let p = std::path::absolute(p).map_err(|_| INVALID)?;
+        let p = if p.is_absolute() {
+            p.to_owned()
+        } else if let Some(root) = launch_root() {
+            root.join(p)
+        } else {
+            std::path::absolute(p).map_err(|_| INVALID)?
+        };
         if !p.is_file() {
             return Err(NOT_FOUND);
         }
@@ -334,10 +349,14 @@ process.exit(0);
                     .arg(&script);
                 }
             }
-            cmd.arg(path)
-                .arg(runtime.kind.name())
-                .env("DENO_NO_UPDATE_CHECK", "1")
-                .stdin(Stdio::piped())
+            cmd.arg(path).arg(runtime.kind.name());
+            if let Some(root) = launch_root() {
+                cmd.current_dir(root);
+            }
+            if runtime.kind == Kind::Deno {
+                cmd.env("DENO_NO_UPDATE_CHECK", "1");
+            }
+            cmd.stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             let mut child = cmd
@@ -624,12 +643,18 @@ process.exit(0);
                 Ok(a) => a,
                 Err(c) => return c,
             };
-            match capture_with_env(
-                &argv,
-                timeout,
-                Some(input),
-                &[("DENO_NO_UPDATE_CHECK", "1")],
-            ) {
+            let mut env = BTreeMap::new();
+            if r.kind == Kind::Deno {
+                env.insert("DENO_NO_UPDATE_CHECK".to_owned(), Some("1".to_owned()));
+            }
+            let spec = ProcessSpec {
+                argv,
+                cwd: launch_root().and_then(|root| root.into_os_string().into_string().ok()),
+                input: Some(input.to_vec()),
+                env,
+                ..ProcessSpec::default()
+            };
+            match capture_spec(&spec, timeout) {
                 Ok(r) => self.insert(Resource::Capture(r)),
                 Err(c) => c,
             }

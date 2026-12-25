@@ -116,7 +116,7 @@ func main() {
 Módulos CommonJS, ESM, JSON e TypeScript seguem o runtime selecionado. Bun e
 Deno implementam TypeScript diretamente; Node exige versão e sintaxe suportadas
 pelo type stripping nativo (Node 22+ moderno, sintaxe de tipos apagável). Use Bun ou Deno para transformações TypeScript além do type stripping do Node. O require do Mikasa aguarda a inicialização do módulo, incluindo top-level await em ESM; não é a ABI síncrona do require do Node. ESM usa import quando a engine não consegue usar require, sem repetir exceções da aplicação. Caminhos podem conter espaços;
-caminhos relativos são resolvidos a partir do diretório de trabalho do host.
+caminhos relativos são resolvidos a partir do diretório de trabalho do host, incluindo o diretório original do projeto quando Mikasa executa Rust gerado via Cargo.
 Não há instalação implícita de dependências: Bun usa instalação automática
 desabilitada, e Deno usa resolução cached-only/no-remote. Use dependências
 locais confiáveis.
