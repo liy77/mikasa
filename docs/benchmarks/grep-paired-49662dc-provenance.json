@@ -72,7 +72,7 @@
     "benchmark_harness_tests": "4 passed",
     "compiler_smoke": "ordinary, RELR, and extracted SDK all --version, check and run; each produced identical actual native ELF and PE files; ELF executed successfully, PE emission only (not Windows execution).",
     "native_elf_sha256": "19b9571d749437bbcac60dde9813e5b981c723010c9963f59084ffc186093b35",
-    "native_pe_sha256": "3dade6a49bcbbbdf0845fdb795af85d8bab1d54d0f80b90f18b4e175f69fe"
+    "native_pe_sha256": "3dade6a49bcbbbdf0845fdb795af85d8bab1d53b44d0f80b90f18b4e175f69fe"
   },
   "selected": "grep-paired-49662dc-first.json",
   "runs": [
