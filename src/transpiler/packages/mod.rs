@@ -1,5 +1,6 @@
 //! Dependency commands, registry resolution, and project properties.
 
+pub(crate) mod cargo_fetch;
 mod commands;
 pub(crate) mod kson;
 pub(crate) mod presentation;

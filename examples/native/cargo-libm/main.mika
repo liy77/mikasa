@@ -1,0 +1,5 @@
+import { sqrt_libm, pow_libm } from @cargo/libm
+func main() {
+ println(sqrt_libm(1764.0)==42.0)
+ println(pow_libm(2.0, 6.0)==64.0)
+}

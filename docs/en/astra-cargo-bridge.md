@@ -2,6 +2,8 @@
 
 [Português (Brasil)](../pt-br/astra-cargo-bridge.md)
 
+**Native AOT:** for registry downloads and native C-ABI adapters without the Rust application backend, see [Native AOT packages](native-packages.md). The rest of this guide documents the separate Wasm bridge.
+
 Use an explicit directory path relative to the Mikasa file containing the import. A plain module (from helper) and an explicit Rust file (from "./helper.rs") still use standalone file imports.
 
 ```mika

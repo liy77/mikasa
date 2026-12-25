@@ -23,8 +23,19 @@ Cada entrada inclui a ajuda literal do binário: `<VALOR>` é obrigatório, `[VA
 - [`mikasa doctor`](#mikasa-doctor)
 - [`mikasa js-lib`](#mikasa-js-lib)
 - [`mikasa c-lib`](#mikasa-c-lib)
+- [`mikasa port-rust`](#mikasa-port-rust)
+- [`mikasa package`](#mikasa-package)
+- [`mikasa package add`](#mikasa-package-add)
+- [`mikasa package install`](#mikasa-package-install)
+- [`mikasa package list`](#mikasa-package-list)
+- [`mikasa package remove`](#mikasa-package-remove)
 - [`mikasa init`](#mikasa-init)
 - [`mikasa install`](#mikasa-install)
+- [`mikasa cargo`](#mikasa-cargo)
+- [`mikasa cargo fetch`](#mikasa-cargo-fetch)
+- [`mikasa cargo remove`](#mikasa-cargo-remove)
+- [`mikasa cargo unbind`](#mikasa-cargo-unbind)
+- [`mikasa cargo bind`](#mikasa-cargo-bind)
 - [`mikasa remove`](#mikasa-remove)
 - [`mikasa list`](#mikasa-list)
 - [`mikasa cache`](#mikasa-cache)
@@ -89,8 +100,11 @@ Commands:
   doctor            Check the project, Cargo and rustc without changing files
   js-lib            Build a real native Node-API addon from Mikasa functions [aliases: napi]
   c-lib             Build a host C static library and header from Mikasa functions
+  port-rust         Port Rust sources to precise Mikasa, proving each port lossless by a round trip
+  package           Manage pinned Mikasa source packages (shared cache)
   init              Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
-  install           Install dependencies into properties.kson / properties.lock (crates.io over HTTPS). No cargo required; optional cargo fetch when available.
+  install           Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
+  cargo             Fetch Rust registry crates and manage explicit native adapters
   remove            Remove a dependency from properties.kson and properties.lock [aliases: uninstall]
   list              List dependencies declared in properties.kson [aliases: ls]
   cache             Inspect or clean Mikasa transpilation and registry caches
@@ -380,6 +394,105 @@ Options:
   -h, --help                     Print help
 ```
 
+## mikasa port-rust
+
+Converte fontes Rust para Mikasa Precise com verificação de ida e volta.
+
+```text
+Port Rust sources to precise Mikasa, proving each port lossless by a round trip
+
+Usage: mikasa port-rust [OPTIONS] <FILE|DIR>...
+
+Arguments:
+  <FILE|DIR>...
+
+Options:
+  -o, --output <DIR>  Write .mika files here, mirroring the inputs (default: next to each .rs)
+      --check         Only verify the round trip; write nothing
+  -h, --help          Print help
+```
+
+## mikasa package
+
+Gerencia fontes Mikasa com revisão fixa e cache compartilhado.
+
+```text
+Manage pinned Mikasa source packages (shared cache)
+
+Usage: mikasa package <COMMAND>
+
+Commands:
+  add      Register a pinned public GitHub source package
+  install  Restore packages from mikasa-packages.lock
+  list     List locked source packages
+  remove   Remove a project package pin; keep the shared cache
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+## mikasa package add
+
+Registra um pacote-fonte GitHub com commit imutável.
+
+```text
+Register a pinned public GitHub source package
+
+Usage: mikasa package add [OPTIONS] <NAME> <GITHUB_URL>
+
+Arguments:
+  <NAME>
+  <GITHUB_URL>
+
+Options:
+      --rev <COMMIT_SHA>  Full commit SHA (default: pin current HEAD once)
+      --entry <FILE>      [default: lib.mika]
+  -h, --help              Print help
+```
+
+## mikasa package install
+
+Restaura as revisões registradas em mikasa-packages.lock.
+
+```text
+Restore packages from mikasa-packages.lock
+
+Usage: mikasa package install
+
+Options:
+  -h, --help  Print help
+```
+
+## mikasa package list
+
+Lista os pacotes-fonte e suas revisões travadas.
+
+```text
+List locked source packages
+
+Usage: mikasa package list
+
+Options:
+  -h, --help  Print help
+```
+
+## mikasa package remove
+
+Remove um pacote do projeto sem apagar o cache compartilhado.
+
+```text
+Remove a project package pin; keep the shared cache
+
+Usage: mikasa package remove <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+  -h, --help  Print help
+```
+
 ## mikasa init
 
 Cria um projeto Mikasa sem depender de Cargo.
@@ -395,18 +508,107 @@ Options:
 
 ## mikasa install
 
-Instala dependências e registra suas versões no projeto.
+Instala dependências e registra suas versões; @cargo/NAME baixa para o cache compartilhado.
 
 ```text
-Install dependencies into properties.kson / properties.lock (crates.io over HTTPS). No cargo required; optional cargo fetch when available.
+Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
 
-Usage: mikasa install [NAME[@VERSION]]
+Usage: mikasa install [OPTIONS] [NAME[@VERSION]]
 
 Arguments:
-  [NAME[@VERSION]]  Crate to install, optionally pinned: name or name@version. Omit to install everything in properties.kson.
+  [NAME[@VERSION]]  Crate to register, or download via @cargo/NAME[@VERSION]. Omit to install everything in properties.kson.
+
+Options:
+      --offline  For @cargo packages, use only the existing global Cargo cache
+  -h, --help     Print help
+```
+
+## mikasa cargo
+
+Baixa crates Cargo e prepara adaptadores nativos explícitos.
+
+```text
+Fetch Rust registry crates and manage explicit native adapters
+
+Usage: mikasa cargo <COMMAND>
+
+Commands:
+  fetch   Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock
+  remove  Remove an @cargo dependency from the project graph offline; keep the shared cache
+  unbind  Remove this host's generated project adapter wrapper; keep the shared binary and cache
+  bind    Explicitly compile a trusted locked Rust cdylib with declared C ABI exports (not a download)
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help  Print help
+```
+
+## mikasa cargo fetch
+
+Baixa ou restaura crates travadas sem compilar nem executar scripts de build.
+
+```text
+Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock
+
+Usage: mikasa cargo fetch [OPTIONS] [@cargo/NAME[@VERSION]]
+
+Arguments:
+  [@cargo/NAME[@VERSION]]
+
+Options:
+      --offline
+  -h, --help     Print help
+```
+
+## mikasa cargo remove
+
+Remove uma crate do grafo gerenciado sem apagar o cache global.
+
+```text
+Remove an @cargo dependency from the project graph offline; keep the shared cache
+
+Usage: mikasa cargo remove <@cargo/NAME>
+
+Arguments:
+  <@cargo/NAME>
+
+Options:
+  -h, --help  Print help
+```
+
+## mikasa cargo unbind
+
+Remove apenas o módulo gerado do adaptador para o alvo atual, preservando o cache.
+
+```text
+Remove this host's generated project adapter wrapper; keep the shared binary and cache
+
+Usage: mikasa cargo unbind <@cargo/NAME>
+
+Arguments:
+  <@cargo/NAME>
+
+Options:
+  -h, --help  Print help
+```
+
+## mikasa cargo bind
+
+Compila um adaptador Rust confiável e travado para ABI C, sem transpilação do aplicativo.
+
+```text
+Explicitly compile a trusted locked Rust cdylib with declared C ABI exports (not a download)
+
+Usage: mikasa cargo bind [OPTIONS] --manifest <CARGO_TOML> --exports <ABI_JSON> <@cargo/NAME>
+
+Arguments:
+  <@cargo/NAME>
+
+Options:
+      --manifest <CARGO_TOML>
+      --exports <ABI_JSON>
+      --trust                  Authorize compilation and execution of the selected Rust crate's build scripts
+  -h, --help                   Print help
 ```
 
 ## mikasa remove

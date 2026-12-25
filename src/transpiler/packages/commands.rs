@@ -69,7 +69,7 @@ pub fn init() {
     ensure_gitignore();
 
     println!(
-        "\n🎉 Project {} ready. Try {} (VM) or {} (Rust when Cargo is available).",
+        "\n🎉 Project {} ready. Try {} (VM) or {} (Native AOT; Rust is available with --backend rust).",
         project_name.bold(),
         "astra run".cyan(),
         "mikasa run".cyan()
@@ -220,7 +220,7 @@ pub async fn install(spec: &str) {
     }
 }
 
-fn install_spec(spec: &str) -> Result<(&str, &str), &'static str> {
+pub(super) fn install_spec(spec: &str) -> Result<(&str, &str), &'static str> {
     let (name, request) = spec.split_once('@').unwrap_or((spec, "latest"));
     if name.is_empty()
         || !name
@@ -378,7 +378,7 @@ pub async fn install_all() {
     cargo_fetch_locked().await;
 }
 
-fn is_concrete_version(version: &str) -> bool {
+pub(super) fn is_concrete_version(version: &str) -> bool {
     let mut core = version
         .split(['-', '+'])
         .next()
@@ -474,7 +474,7 @@ fn read_kson_section(text: &str, section: &str) -> Vec<(String, String)> {
 }
 
 /// Dependencies declared under `$dependencies` in properties.kson.
-fn read_dependencies() -> std::io::Result<Vec<(String, String)>> {
+pub(super) fn read_dependencies() -> std::io::Result<Vec<(String, String)>> {
     let text = fs::read_to_string(PROPERTIES_FILE)?;
     Ok(read_kson_section(&text, "$dependencies"))
 }
@@ -500,6 +500,58 @@ fn write_lock(pairs: &[(String, String)]) -> std::io::Result<()> {
         out.push_str(&format!("    {} = \"{}\"\n", name, version));
     }
     fs::write(LOCK_FILE, out)
+}
+
+/// Keep the existing project dependency table and direct lock in sync with
+/// exact pins verified by the explicit Cargo fetch operation.
+pub(super) fn record_fetched(
+    resolved: &std::collections::BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    let declared: HashMap<_, _> = read_dependencies()?.into_iter().collect();
+    let mut locked = read_lock();
+    let previous = locked.clone();
+    for (name, version) in resolved {
+        if declared.get(name) != Some(version) {
+            upsert_dependency(name, version)?;
+        }
+        locked.insert(name.clone(), version.clone());
+    }
+    if previous != locked || !Path::new(LOCK_FILE).is_file() {
+        write_lock(&locked.into_iter().collect::<Vec<_>>())?;
+    }
+    Ok(())
+}
+
+/// Forget an explicit Cargo dependency without deleting any registry cache.
+pub(super) fn forget_fetched(name: &str) -> std::io::Result<()> {
+    let text = fs::read_to_string(PROPERTIES_FILE)?;
+    let mut lines = Vec::new();
+    let mut in_dependencies = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let indented = line.starts_with(char::is_whitespace);
+        if !indented && !trimmed.is_empty() && !trimmed.starts_with('#') {
+            in_dependencies = trimmed.trim_end() == "$dependencies";
+        }
+        if in_dependencies
+            && indented
+            && trimmed
+                .split_once('=')
+                .is_some_and(|(key, _)| key.trim() == name)
+        {
+            continue;
+        }
+        lines.push(line.to_owned());
+    }
+    let next = join_lines(&lines, &text);
+    if next != text {
+        fs::write(PROPERTIES_FILE, next)?;
+    }
+    let mut locked = read_lock();
+    if locked.remove(name).is_some() {
+        write_lock(&locked.into_iter().collect::<Vec<_>>())?;
+    }
+    Ok(())
 }
 
 /// Insert or update `name = "version"` inside the `$dependencies` section of

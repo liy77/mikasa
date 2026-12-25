@@ -28,6 +28,11 @@ impl CLibrary {
             handle: c_require(c_registry().open_linked(path)),
         }
     }
+    pub fn openVerifiedLinked(path: &str) -> Self {
+        Self {
+            handle: c_require(c_registry().open_verified_linked(path)),
+        }
+    }
     pub fn bindI32(&self, symbol: &str, arity: i64) -> CI32 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CI32 {

@@ -128,6 +128,7 @@ pub(crate) struct CRegistry {
     libraries: BTreeMap<i64, Library>,
     functions: BTreeMap<i64, CBinding>,
     linked_paths: BTreeMap<String, i64>,
+    verified_paths: BTreeMap<String, i64>,
     linked_functions: BTreeMap<(i64, String), (i64, i64)>,
 }
 
@@ -174,6 +175,52 @@ impl CRegistry {
         }
         let id = self.open_trusted(path)?;
         self.linked_paths.insert(path.to_owned(), id);
+        Ok(id)
+    }
+
+    // Cargo adapters are trusted native libraries, but the content-addressed
+    // filename must still match the actual bytes before the first load.
+    // Cache verified handles separately so an ordinary openLinked call cannot
+    // bypass this check. Not a sandbox against concurrent native file mutation.
+    pub(crate) fn open_verified_linked(&mut self, path: &str) -> Result<i64, String> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        if let Some(&id) = self.verified_paths.get(path) {
+            return Ok(id);
+        }
+        let file = Path::new(path);
+        if !file.is_absolute() {
+            return Err("C: adapter requires an absolute path".into());
+        }
+        let digest = file
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix(&format!("{}adapter-", std::env::consts::DLL_PREFIX)))
+            .and_then(|s| s.strip_suffix(std::env::consts::DLL_SUFFIX))
+            .filter(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+            .ok_or("C: invalid Cargo adapter digest filename")?;
+        let file = file
+            .canonicalize()
+            .map_err(|e| format!("C: adapter path unavailable: {e}"))?;
+        let meta = std::fs::metadata(&file).map_err(|e| format!("C: adapter metadata: {e}"))?;
+        if !meta.is_file() || meta.len() > 256 * 1024 * 1024 {
+            return Err("C: adapter must be a bounded regular file".into());
+        }
+        let mut reader = std::fs::File::open(&file)
+            .map_err(|e| format!("C: adapter read: {e}"))?
+            .take(256 * 1024 * 1024 + 1);
+        let mut hash = Sha256::new();
+        let count =
+            std::io::copy(&mut reader, &mut hash).map_err(|e| format!("C: adapter hash: {e}"))?;
+        if count > 256 * 1024 * 1024 || format!("{:x}", hash.finalize()) != digest {
+            return Err("C: Cargo adapter digest mismatch".into());
+        }
+        let id = self.open_trusted(file.to_str().ok_or("C: adapter path is not UTF-8")?)?;
+        self.verified_paths.insert(path.to_owned(), id);
         Ok(id)
     }
 
@@ -253,6 +300,7 @@ impl CRegistry {
             .retain(|_, binding| binding.library != library);
         self.linked_functions.retain(|(id, _), _| *id != library);
         self.linked_paths.retain(|_, id| *id != library);
+        self.verified_paths.retain(|_, id| *id != library);
         self.libraries.remove(&library);
         Ok(())
     }

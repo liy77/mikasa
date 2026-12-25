@@ -35,6 +35,11 @@ toolchain. Os comandos de inspeção não instalam dependências.
 
 O padrão de código-fonte é AOT nativo. Escolha a VM ou Rust explicitamente; Rust exige Cargo.
 
+
+## Dependências
+
+Use o [gerenciador de pacotes para AOT nativo](native-packages.md) para instalar fontes Mikasa do GitHub, baixar crates Cargo com cache compartilhado e conectar adaptadores nativos confiáveis.
+
 ## Exemplo de mikasa.toml
 
 ```toml

@@ -19,6 +19,8 @@
 
 Mikasa is designed for concise native programs, automation and systems-oriented development. Its primary compiler, **Astra AOT**, emits Linux ELF and Windows PE machine code directly, with no generated Rust, Cargo subprocess, external linker or embedded VM in supported standalone programs. For richer OS operations, request [hosted AOT services](./docs/en/native-services.md) explicitly: they run native code with a companion runtime. The VM, optional JIT and Rust/Cargo interoperability are additional routes, not the default.
 
+Use the [native package manager](./docs/en/native-packages.md) to install pinned Mikasa source from GitHub, fetch Cargo crates into a shared cache, and call reviewed native ABI adapters from Astra AOT without using the Rust app backend.
+
 The toolchain is under active development. A supported program can run on multiple backends, but their language and library coverage is not identical. Unsupported native code reports an error rather than silently switching to Rust or the VM.
 
 ## Install

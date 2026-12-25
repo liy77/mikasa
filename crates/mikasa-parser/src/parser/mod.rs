@@ -6089,7 +6089,7 @@ impl Parser {
             "native_ai" => &["ureq@2", "serde_json@1", "url@2"],
             "native_pdf" => &["lopdf@!=0.38.0", "image@!=0.25.10+jpeg+png"],
             "native_uikit" => &["serde_json@1"],
-            "native_c" => &["libloading@=0.8.9"],
+            "native_c" => &["libloading@=0.8.9", "sha2@0.10"],
             "native_terminal" => &[
                 "anstream@1",
                 "terminal_size@=0.4.4",

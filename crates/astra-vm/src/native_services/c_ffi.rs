@@ -30,6 +30,7 @@ impl CState {
             1040 => match (c, d) {
                 (0, 0) => self.registry.open_trusted(text(bank, a, b, 4096)?),
                 (1, 0) => self.registry.open_linked(text(bank, a, b, 4096)?),
+                (2, 0) => self.registry.open_verified_linked(text(bank, a, b, 4096)?),
                 _ => Err("C: invalid library open mode".into()),
             },
             1041 => {

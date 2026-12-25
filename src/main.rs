@@ -17,6 +17,7 @@
     clippy::while_let_loop
 )]
 
+mod cargo_native_adapter;
 mod cli_project;
 mod mikasa_guarded_rust;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -256,17 +257,51 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Write .mika files here, mirroring the inputs (default: next to each .rs)"))
             .arg(Arg::new("check").long("check").action(clap::ArgAction::SetTrue)
                 .help("Only verify the round trip; write nothing")))
+        .subcommand(ClapCommand::new("package")
+            .about("Manage pinned Mikasa source packages (shared cache)")
+            .subcommand_required(true)
+            .subcommand(ClapCommand::new("add")
+                .about("Register a pinned public GitHub source package")
+                .arg(Arg::new("name").value_name("NAME").required(true))
+                .arg(Arg::new("url").value_name("GITHUB_URL").required(true))
+                .arg(Arg::new("rev").long("rev").value_name("COMMIT_SHA").help("Full commit SHA (default: pin current HEAD once)"))
+                .arg(Arg::new("entry").long("entry").value_name("FILE").default_value("lib.mika")))
+            .subcommand(ClapCommand::new("install").about("Restore packages from mikasa-packages.lock"))
+            .subcommand(ClapCommand::new("list").about("List locked source packages"))
+            .subcommand(ClapCommand::new("remove").about("Remove a project package pin; keep the shared cache").arg(Arg::new("name").value_name("NAME").required(true))))
         .subcommand(ClapCommand::new("init")
             .about("Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed")
         )
         .subcommand(ClapCommand::new("install")
-            .about("Install dependencies into properties.kson / properties.lock (crates.io over HTTPS). No cargo required; optional cargo fetch when available.")
+            .about("Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.")
             .arg(Arg::new("package")
-                .help("Crate to install, optionally pinned: name or name@version. Omit to install everything in properties.kson.")
+                .help("Crate to register, or download via @cargo/NAME[@VERSION]. Omit to install everything in properties.kson.")
                 .value_name("NAME[@VERSION]")
                 .required(false)
                 .index(1))
+            .arg(Arg::new("offline").long("offline").action(clap::ArgAction::SetTrue)
+                .help("For @cargo packages, use only the existing global Cargo cache"))
         )
+        .subcommand(ClapCommand::new("cargo")
+            .about("Fetch Rust registry crates and manage explicit native adapters")
+            .subcommand_required(true)
+            .subcommand(ClapCommand::new("fetch")
+                .about("Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock")
+                .arg(Arg::new("package").value_name("@cargo/NAME[@VERSION]").index(1))
+                .arg(Arg::new("offline").long("offline").action(clap::ArgAction::SetTrue)))
+            .subcommand(ClapCommand::new("remove")
+                .about("Remove an @cargo dependency from the project graph offline; keep the shared cache")
+                .arg(Arg::new("name").required(true).value_name("@cargo/NAME").index(1)))
+            .subcommand(ClapCommand::new("unbind")
+                .about("Remove this host's generated project adapter wrapper; keep the shared binary and cache")
+                .arg(Arg::new("name").required(true).value_name("@cargo/NAME").index(1)))
+            .subcommand(ClapCommand::new("bind")
+                .about("Explicitly compile a trusted locked Rust cdylib with declared C ABI exports (not a download)")
+                .arg(Arg::new("name").required(true).value_name("@cargo/NAME").index(1))
+                .arg(Arg::new("manifest").long("manifest").required(true).value_name("CARGO_TOML"))
+                .arg(Arg::new("exports").long("exports").required(true).value_name("ABI_JSON"))
+                .arg(Arg::new("trust").long("trust").action(clap::ArgAction::SetTrue)
+                    .help("Authorize compilation and execution of the selected Rust crate's build scripts"))))
         .subcommand(ClapCommand::new("remove")
             .visible_alias("uninstall")
             .about("Remove a dependency from properties.kson and properties.lock")
@@ -1353,20 +1388,112 @@ async fn compiler_main(matches: clap::ArgMatches) {
             println!("Linker flags: {}", artifacts.flags.display());
             return;
         }
+        Some(("package", args)) => {
+            use astra_vm::source_packages as packages;
+            let cwd = env::current_dir().unwrap_or_else(|e| fail(e));
+            match args.subcommand() {
+                Some(("add", a)) => {
+                    let name = a.get_one::<String>("name").unwrap();
+                    packages::add(
+                        &cwd,
+                        name,
+                        a.get_one::<String>("url").unwrap(),
+                        a.get_one::<String>("rev").map(String::as_str),
+                        a.get_one::<String>("entry").unwrap(),
+                    )
+                    .unwrap_or_else(|e| fail(e));
+                    println!("Pinned Mikasa source package {name}");
+                }
+                Some(("install", _)) => println!(
+                    "Restored {} Mikasa source packages",
+                    packages::install(&cwd).unwrap_or_else(|e| fail(e))
+                ),
+                Some(("list", _)) => {
+                    for (name, p) in packages::list(&cwd).unwrap_or_else(|e| fail(e)) {
+                        println!("{name} {} {} {}", p.url, p.revision, p.entry);
+                    }
+                }
+                Some(("remove", a)) => {
+                    packages::remove(&cwd, a.get_one::<String>("name").unwrap())
+                        .unwrap_or_else(|e| fail(e));
+                    println!("Removed package lock entry (shared cache retained)");
+                }
+                _ => unreachable!("package subcommand required"),
+            }
+            return;
+        }
         Some(("init", _)) => {
             transpiler::packages::init();
             return;
         }
         Some(("install", args)) => {
-            match args.get_one::<String>("package") {
+            let package = args.get_one::<String>("package");
+            let offline = args.get_flag("offline");
+            match package {
+                Some(package) if package.starts_with("@cargo/") => {
+                    transpiler::packages::cargo_fetch::fetch(Some(package),offline).unwrap_or_else(|error|fail(error));
+                }
+                _ if offline => fail("--offline requires an explicit @cargo/NAME package; use mikasa cargo fetch --offline to restore the Cargo lock"),
                 Some(package) => transpiler::packages::install(package).await,
                 None => transpiler::packages::install_all().await,
             }
             return;
         }
+        Some(("cargo", args)) => {
+            match args.subcommand() {
+                Some(("fetch", fetch)) => {
+                    transpiler::packages::cargo_fetch::fetch(
+                        fetch.get_one::<String>("package").map(String::as_str),
+                        fetch.get_flag("offline"),
+                    )
+                    .unwrap_or_else(|error| fail(error));
+                }
+                Some(("remove", remove)) => {
+                    transpiler::packages::cargo_fetch::remove(
+                        remove.get_one::<String>("name").unwrap(),
+                    )
+                    .unwrap_or_else(|error| fail(error));
+                }
+                Some(("unbind", unbind)) => {
+                    let name = unbind.get_one::<String>("name").unwrap();
+                    let alias = mikasa_syntax::builtin_imports::cargo_adapter_alias(name)
+                        .unwrap_or_else(|| fail("Expected @cargo/NAME"));
+                    let project = std::env::current_dir().unwrap_or_else(|error| fail(error));
+                    cargo_native_adapter::unbind(&project, alias)
+                        .unwrap_or_else(|error| fail(error));
+                    println!(
+                        "Removed native Cargo adapter wrapper for {name}; shared cache retained."
+                    );
+                }
+                Some(("bind", bind)) => {
+                    let name = bind.get_one::<String>("name").unwrap();
+                    let alias = name.strip_prefix("@cargo/").unwrap_or(name);
+                    let project = std::env::current_dir().unwrap_or_else(|error| fail(error));
+                    let manifest =
+                        std::path::Path::new(bind.get_one::<String>("manifest").unwrap());
+                    let exports = std::path::Path::new(bind.get_one::<String>("exports").unwrap());
+                    let wrapper = cargo_native_adapter::bind(
+                        &project,
+                        alias,
+                        manifest,
+                        exports,
+                        bind.get_flag("trust"),
+                    )
+                    .unwrap_or_else(|error| fail(error));
+                    println!("Native Cargo adapter: {}", wrapper.display());
+                }
+                _ => {}
+            }
+            return;
+        }
         Some(("remove", args)) => {
             if let Some(pkg) = args.get_one::<String>("package") {
-                transpiler::packages::remove(pkg);
+                if pkg.starts_with("@cargo/") {
+                    transpiler::packages::cargo_fetch::remove(pkg)
+                        .unwrap_or_else(|error| fail(error));
+                } else {
+                    transpiler::packages::remove(pkg);
+                }
             }
             return;
         }

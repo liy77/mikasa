@@ -720,7 +720,7 @@ impl ItemParser {
             }
         }
         let span = Span::merge(start, self.prev_end_span());
-        if path.starts_with('@') {
+        if path.starts_with('@') && crate::builtin_imports::cargo_adapter_alias(&path).is_none() {
             if let Some(module) = crate::builtin_imports::resolve(&path) {
                 // Explicit built-in utilities must bypass the legacy sibling
                 // fallback. The loader clears this marker when merging them;

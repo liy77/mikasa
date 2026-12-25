@@ -1,0 +1,1 @@
+[{"name":"sqrt_libm","symbol":"mika_sqrt","lane":"f64","arity":1},{"name":"pow_libm","symbol":"mika_pow","lane":"f64","arity":2}]

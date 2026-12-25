@@ -25,6 +25,7 @@ O AOT nativo é o caminho principal: código de máquina ELF/PE direto em hosts 
 - [Arquitetura do repositório](architecture.md)
 - [Mikasa × Rust × C: rodada de 17/12/2026](astra-benchmark-2026-12-17.md)
 - [Astra: otimizações de resto assinado e JIT](astra-benchmark-speed-follow.md)
+- [Pacotes para AOT nativo](native-packages.md)
 - [Bibliotecas Cargo no Mikasa e no Astra](astra-cargo-bridge.md)
 - [Vetores tipados do Astra](astra-collections.md)
 - [Configuração condicional no Mikasa](astra-config.md)

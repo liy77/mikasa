@@ -4,6 +4,7 @@
 
 AOT native is the primary path: direct ELF/PE machine code on supported x86-64 hosts. Start with [installation](INSTALL.md), [building and running native programs](https://liy77.github.io/mikasa/docs/backends/#run-and-build), and [AOT standard library coverage](aot-stdlib-coverage.md). VM, JIT and Rust interoperability are optional routes.
 
+- [Native AOT packages](native-packages.md)
 - [Individual library catalogue](https://liy77.github.io/mikasa/docs/library-index/)
 - [Shared native services](native-services.md)
 - [Native standard library expansion](native-library-expansion.md)

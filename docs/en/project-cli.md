@@ -31,6 +31,11 @@ Use mikasa config to see which file was found and its defaults. Use mikasa docto
 
 Native AOT is the ordinary source default. Choose the VM or Rust explicitly; Rust requires Cargo.
 
+
+## Dependencies
+
+Use the [Native AOT package manager](native-packages.md) to install Mikasa source from GitHub, fetch registry crates into a shared cache, and connect trusted native adapters.
+
 ## Example mikasa.toml
 
 ```toml

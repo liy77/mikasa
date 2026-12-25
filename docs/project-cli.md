@@ -32,6 +32,10 @@ For named imports from the bundled `text_data` module in direct AOT, use `astra 
 
 Native AOT is the ordinary source default. Choose the VM or Rust explicitly; Rust requires Cargo.
 
+## Dependencies
+
+Use the [Native AOT package manager](native-packages.md) for pinned GitHub packages, shared Cargo downloads and trusted native adapters.
+
 ## Example mikasa.toml
 
 ```toml

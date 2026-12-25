@@ -88,6 +88,19 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("http_guarded", "http_guarded"),
 ];
 
+/// Native Cargo adapters are explicitly installed project modules, not built-ins.
+/// Only ASCII package aliases are accepted; never interpret path components.
+pub fn cargo_adapter_alias(name: &str) -> Option<&str> {
+    let alias = name.strip_prefix("@cargo/")?;
+    (!alias.is_empty()
+        && alias.len() <= 64
+        && alias.as_bytes()[0].is_ascii_alphabetic()
+        && alias
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    .then_some(alias)
+}
+
 /// Resolve a reserved @name to its stable module identity.
 pub fn resolve(name: &str) -> Option<&str> {
     let name = name.strip_prefix('@')?;

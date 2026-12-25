@@ -44,6 +44,7 @@ export const guides=[
   {key:'jit', file:'astra-jit.md', en:'JIT', pt:'JIT'},
   {key:'c-interop', file:'mikasa-c-interop.md', en:'C and C++', pt:'C e C++'},
   {key:'project', file:'project-cli.md', en:'Project commands', pt:'Comandos de projeto'},
+  {key:'native-packages', file:'native-packages.md', en:'Native AOT packages', pt:'Pacotes para AOT nativo', after:'project'},
   {key:'proofs', file:'mikasa-proof.md', en:'Proofs', pt:'Provas'},
   {key:'architecture', file:'architecture.md', en:'Architecture', pt:'Arquitetura'},
   {key:'checked', file:'checked-programs.md', en:'Checked programs', pt:'Programas verificados'},

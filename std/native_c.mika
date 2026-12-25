@@ -37,6 +37,10 @@ class CLibrary {
     static CLibrary openLinked(path: &str) {
         return CLibrary { handle: __mika_c_open(path,1) }
     }
+    // Content-addressed Cargo adapter: verify SHA-256 once before loading.
+    static CLibrary openVerifiedLinked(path: &str) {
+        return CLibrary { handle: __mika_c_open(path,2) }
+    }
     CI32 bindI32(symbol: &str, arity: int) {
         return CI32 { handle: __mika_c_bind(self.handle,symbol,0,arity) }
     }

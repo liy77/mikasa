@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 
 struct Visited<'target> {
     root: Option<&'target Path>,
+    package_root: Option<PathBuf>,
     files: HashSet<PathBuf>,
     generic_exports: HashMap<PathBuf, Vec<String>>,
     local_exports: HashMap<PathBuf, ModuleVisibility>,
@@ -65,6 +66,7 @@ impl<'target> Visited<'target> {
     fn new(root: &'target Path, target: ConfigTarget<'target>) -> Self {
         Self {
             root: Some(root),
+            package_root: None,
             files: HashSet::new(),
             generic_exports: HashMap::new(),
             local_exports: HashMap::new(),
@@ -2481,12 +2483,59 @@ fn collect(
                     module,
                     |path| visited.is_file(path),
                 )?;
+                if let Some(root) = &visited.package_root {
+                    if path.extension().and_then(|x| x.to_str()) != Some("mika")
+                        || !path.canonicalize().is_ok_and(|p| p.starts_with(root))
+                    {
+                        return Err(
+                            "package file imports must stay within the pinned source tree".into(),
+                        );
+                    }
+                }
                 if let (Some(rs), _) =
                     collect_file(&path, out, visited, rs_imports.as_deref_mut(), false)?
                 {
                     return Ok(Some(rs));
                 }
                 // Don't keep the `import("…")` item — contents are already merged.
+                continue;
+            }
+
+            // Explicit pinned source package imports never invoke Git or Cargo.
+            if let Some(name) = module.strip_prefix("pkg:") {
+                if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                    return Err("external packages in an owned artifact or native source lock require a project-local copy".into());
+                }
+                let ImportKind::Items(names) = kind else {
+                    return Err("package imports require explicit named public exports".into());
+                };
+                if names.is_empty() {
+                    return Err("package imports require at least one name".into());
+                }
+                if visited.package_root.is_some() {
+                    return Err("transitive pkg: imports are not yet supported".into());
+                }
+                let (path, root) = crate::source_packages::resolve(&visited.entry_path, name)?;
+                visited.package_root = Some(root);
+                let result = collect_file(&path, out, visited, rs_imports.as_deref_mut(), true);
+                visited.package_root = None;
+                let (outcome, _) = result?;
+                if let Some(outcome) = outcome {
+                    return Ok(Some(outcome));
+                }
+                let canonical = visited.canonical(&path).unwrap_or_else(|| path.clone());
+                let exports = visited
+                    .local_exports
+                    .get(&canonical)
+                    .ok_or("missing verified package exports")?;
+                for name in names {
+                    if !exports.is_exported(name, false) {
+                        return Err(format!(
+                            "package {} does not publicly export {name:?}",
+                            path.display()
+                        ));
+                    }
+                }
                 continue;
             }
 
@@ -2503,6 +2552,67 @@ fn collect(
                         continue;
                     }
                 }
+            }
+
+            // Explicitly installed native Cargo adapters are ordinary checked
+            // Mikasa wrapper modules. Resolution never runs Cargo or downloads
+            // code; only the user-authorized install command builds a cdylib.
+            if let Some(alias) = mikasa_syntax::builtin_imports::cargo_adapter_alias(module) {
+                if visited.source_trace.is_some() || visited.owned_files.is_some() {
+                    return Err("Cargo native adapters are external native dependencies; frozen source artifacts do not capture their binaries".into());
+                }
+                let ImportKind::Items(names) = kind else {
+                    return Err(format!("{module} requires explicit named scalar imports"));
+                };
+                if names.is_empty() {
+                    return Err(format!("{module} requires explicit named scalar imports"));
+                }
+                let entry = visited
+                    .entry_path
+                    .canonicalize()
+                    .map_err(|e| format!("Cargo adapter entry: {e}"))?;
+                let entry_root = entry.parent().ok_or("Cargo adapter entry has no parent")?;
+                // Project root follows the actual entry manifest; for a
+                // standalone file, only its containing directory is searched.
+                let root = entry_root
+                    .ancestors()
+                    .find(|p| p.join("properties.kson").is_file())
+                    .unwrap_or(entry_root);
+                let adapter = root.join(".mikasa").join("cargo").join(alias).join(format!(
+                    "adapter-{}-{}.mika",
+                    visited.target.os, visited.target.arch
+                ));
+                if !visited.is_file(&adapter) {
+                    return Err(format!(
+                        "{module}: native adapter for {}-{} not installed; explicitly build a trusted Cargo C-ABI adapter first",
+                        visited.target.os, visited.target.arch
+                    ));
+                }
+                let canonical = visited
+                    .canonical(&adapter)
+                    .ok_or("Cargo adapter cannot be resolved")?;
+                if !canonical.starts_with(root) {
+                    return Err(format!(
+                        "{module}: native adapter must stay inside the project"
+                    ));
+                }
+                let (outcome, _) =
+                    collect_file(&adapter, out, visited, rs_imports.as_deref_mut(), true)?;
+                if outcome.is_some() {
+                    return Err(format!(
+                        "{module}: Cargo native adapters must contain only Mikasa wrappers"
+                    ));
+                }
+                let exports = visited
+                    .local_exports
+                    .get(&canonical)
+                    .ok_or("Cargo adapter has no verified exports")?;
+                for name in names {
+                    if !exports.is_exported(name, false) {
+                        return Err(format!("{module}: adapter does not export {name:?}"));
+                    }
+                }
+                continue;
             }
 
             // A reserved bare name has the same identity in VM, AOT, and JIT.
@@ -2808,7 +2918,11 @@ fn collect(
             }
             // An explicit crate directory wins over a same-stem standalone
             // file. A bare module or `./foo.rs` never selects a Cargo package.
-            if let Some(manifest) = cargo_manifest(base, module, visited) {
+            if let Some(manifest) = if visited.package_root.is_none() {
+                cargo_manifest(base, module, visited)
+            } else {
+                None
+            } {
                 if visited.source_trace.is_some() {
                     return Err(
                         "Rust and WebAssembly imports are not supported by the native backend"
@@ -2857,7 +2971,11 @@ fn collect(
                 continue;
             }
             // `import ... from "./foo.rs"` / `from foo` with sibling `foo.rs`.
-            let rs_candidate = sibling(base, module, "rs");
+            let rs_candidate = if visited.package_root.is_none() {
+                sibling(base, module, "rs")
+            } else {
+                None
+            };
             if let Some(rs) = &rs_candidate {
                 if visited.is_file(rs) {
                     if visited.source_trace.is_some() {
@@ -2908,6 +3026,15 @@ fn collect(
                 .iter()
                 .find_map(|ext| sibling(base, module, ext).filter(|path| visited.is_file(path)));
             if let Some(crs) = crs_candidate {
+                if let Some(root) = &visited.package_root {
+                    if crs.extension().and_then(|x| x.to_str()) != Some("mika")
+                        || !crs.canonicalize().is_ok_and(|p| p.starts_with(root))
+                    {
+                        return Err(
+                            "package module imports must stay within the pinned source tree".into(),
+                        );
+                    }
+                }
                 let (outcome, generic_exports) =
                     collect_file(&crs, out, visited, rs_imports.as_deref_mut(), true)?;
                 if let Some(rs) = outcome {
