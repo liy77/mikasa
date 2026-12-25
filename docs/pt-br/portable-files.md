@@ -152,7 +152,6 @@ Duas rodadas independentes de 60 amostras no Linux x86-64, AMD EPYC 9V74, CPU 2,
 | Programa | Principal | Repetição | Executável |
 |---|---:|---:|---:|
 | Mikasa (SSE2) | 0,8573 / 1,1479 | 0,8738 / 1,1131 | 12,47 KiB |
-| Mikasa (anterior) | 0,8693 / 1,2305 | 0,9031 / 1,1142 | 12,39 KiB |
 | Blood | 0,9809 / 1,4688 | 1,0135 / 1,2924 | 149,05 KiB |
 | Rust | 1,0398 / 1,4028 | 1,0687 / 1,2647 | 4,41 MiB |
 | C | 0,9848 / 1,1881 | 1,0365 / 1,2700 | 15,95 KiB |
@@ -168,7 +167,6 @@ As mesmas dez substituições de 54 bytes foram medidas duas vezes no Linux x86-
 | Programa | Principal | Repetição | Executável |
 |---|---:|---:|---:|
 | Mikasa (O_SYNC) | 4,4275 / 5,1455 | 4,3373 / 6,6920 | 12,34 KiB |
-| Mikasa (anterior) | 4,4562 / 5,3387 | 4,4424 / 6,6342 | 12,27 KiB |
 | Blood | 4,8694 / 6,5471 | 4,8126 / 6,5080 | 131,48 KiB |
 | Rust | 4,8748 / 6,1937 | 5,0728 / 6,7441 | 4,40 MiB |
 | C | 4,7931 / 5,8466 | 4,6459 / 7,9856 | 15,82 KiB |

@@ -44,6 +44,10 @@ For benchmarks, follow [the reproduction guide](scripts/benchmarks/README.md).
 Always record the actual generated executable sizes and hashes alongside
 timings, disclose build flags, and preserve losses. Mark unavailable historical
 sizes explicitly; never substitute estimates or another executable’s size.
+Rank only the measured Mikasa release and its comparable rivals in public
+benchmark charts. Keep previous Mikasa revisions in methodological references
+and raw receipts, never as competing series; mark such library results
+`reference_only: true`. Distinct supported APIs and codecs may be compared.
 
 From the repository root, use stable Rust and the pinned `lson-src`
 submodule for Rust builds. Run the checks relevant to your change:

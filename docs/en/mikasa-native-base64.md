@@ -47,10 +47,10 @@ A combined check accepts four sextets at once for the common case; groups with p
 
 The earlier GNU comparison remains historical. The new decoder processes two common quartets together and retains canonical validation for other cases. WSL2 x86-64, Ryzen 7 5700G, CPU 2, deterministic 16 MiB file, 11 samples and three warmups including I/O and startup. The reference is **uutils coreutils 0.8.0**, not GNU. Median / p95 in ms.
 
-| Operation | Baseline | Current | uutils coreutils |
-|---|---:|---:|---:|
-| encode | 47.635 / 67.041 | 45.626 / 60.696 | 13.841 / 16.345 |
-| decode | 75.803 / 87.554 | 54.981 / 70.124 | 82.576 / 105.888 |
+| Operation | Mikasa | uutils coreutils |
+|---|---:|---:|
+| encode | 45.626 / 60.696 | 13.841 / 16.345 |
+| decode | 54.981 / 70.124 | 82.576 / 105.888 |
 
 Median decoding time fell 27.5% versus the previous version. Encoding still trails the reference; no new GNU comparison was made in this run. Binary outputs and invalid-input rejections were checked. [base64-native-ab-2026-12-25.json](../benchmarks/base64-native-ab-2026-12-25.json).
 
@@ -59,10 +59,10 @@ Median decoding time fell 27.5% versus the previous version. Encoding still trai
 On the same WSL2 CPU, a separate paired run used GNU coreutils 9.7 with all
 executables on Linux storage, three warmups and 30 samples. Median times in ms:
 
-| Operation | Previous Mikasa | Current Mikasa | GNU |
-|---|---:|---:|---:|
-| encode | 46.122 | 38.503 | 13.195 |
-| decode | 55.076 | 52.469 | 29.069 |
+| Operation | Mikasa | GNU |
+|---|---:|---:|
+| encode | 38.503 | 13.195 |
+| decode | 52.469 | 29.069 |
 
 The compiler now inlines checked byte writes in loops. GNU remains faster in
 both cases. The [receipt](../benchmarks/base64-gnu-inline-2026-12-25.json)
@@ -72,10 +72,10 @@ records raw samples, hashes, and validation details.
 
 The native encoder and decoder now use checked pair tables for large blocks; strict scalar validation remains for padding and invalid input. On the same WSL2 Ryzen 7 5700G, CPU 2, with 16 MiB input and executables on Linux storage, the paired run used three warmups and 30 samples. Median / p95 in milliseconds, including process startup and I/O:
 
-| Operation | Previous Mikasa | Checked-pair Mikasa | GNU coreutils 9.7 |
-|---|---:|---:|---:|
-| encode | 38.8857 / 45.6016 | 8.7000 / 9.4154 | 13.3775 / 14.3506 |
-| decode | 51.9577 / 57.2551 | 15.3121 / 17.8670 | 28.6330 / 37.2683 |
+| Operation | Checked-pair Mikasa | GNU coreutils 9.7 |
+|---|---:|---:|
+| encode | 8.7000 / 9.4154 | 13.3775 / 14.3506 |
+| decode | 15.3121 / 17.8670 | 28.6330 / 37.2683 |
 
 A separate 40-sample repeat preserves the ordering. Output was checked byte-for-byte, and invalid inputs were tested against the previous executable. These measurements do not guarantee a win for all input sizes or machines: the small-file pilot shows a modest regression versus the previous Mikasa in some sizes. [Raw results](../benchmarks/base64-pairs-2026-12-25.json), [repeat](../benchmarks/base64-pairs-confirmation-2026-12-25.json), [small files](../benchmarks/base64-pairs-small-2026-12-25.json). Reproduce with `scripts/benchmarks/base64_ab.py`.
 

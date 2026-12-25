@@ -226,9 +226,9 @@ try {
  const variantsData=JSON.parse(await fs.readFile(new URL('grep-variants.json',benchDir),'utf8'));
  const receiptNames=(await fs.readdir(benchDir,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name).sort();
  const dashboard=async()=>{
-  const d=await js('(()=>{const q=s=>[...document.querySelectorAll(s)],ids=q("[id]").map(x=>x.id);return {libraries:q("[data-benchmark-dashboard-libraries] [data-recorded-benchmark]").map(x=>x.dataset.recordedBenchmark).sort(),libCards:q("[data-benchmark-dashboard-libraries] [data-benchmark-workload]").length,history:q("[data-toolchain-group] tbody tr").length,variants:q("[data-grep-verification] table")[1]?.tBodies[0].rows.length,experiments:q("[data-benchmark-dashboard-experiments] tbody tr").length,archive:q("[data-benchmark-receipt]").map(x=>x.dataset.benchmarkReceipt).sort(),anchors:["cli-tools","grep-verification","buffer-kernel","library-benchmarks","profile-experiments","historical-toolchain","benchmark-archive"].every(id=>document.getElementById(id)&&document.querySelector(".docs-toc a[href=\\\"#"+id+"\\\"]")),unique:ids.length===new Set(ids).size,fit:document.documentElement.scrollWidth<=innerWidth+1}})()');
+  const d=await js('(()=>{const q=s=>[...document.querySelectorAll(s)],ids=q("[id]").map(x=>x.id);return {libraries:q("[data-benchmark-dashboard-libraries] [data-recorded-benchmark]").map(x=>x.dataset.recordedBenchmark).sort(),libCards:q("[data-benchmark-dashboard-libraries] [data-benchmark-workload]").length,history:q("[data-toolchain-group]").length,variants:q("[data-grep-verification] table")[1]?.tBodies[0].rows.length,experiments:q("[data-benchmark-dashboard-experiments] tbody tr").length,archive:q("[data-benchmark-receipt]").map(x=>x.dataset.benchmarkReceipt).sort(),anchors:["cli-tools","grep-verification","buffer-kernel","library-benchmarks","profile-experiments","historical-toolchain","benchmark-archive"].every(id=>document.getElementById(id)&&document.querySelector(".docs-toc a[href=\\\"#"+id+"\\\"]")),unique:ids.length===new Set(ids).size,fit:document.documentElement.scrollWidth<=innerWidth+1}})()');
   assert.deepEqual(d.libraries,Object.keys(libraryData.libraries).sort());assert.equal(d.libCards,Object.values(libraryData.libraries).reduce((n,l)=>n+l.cards.length,0));
-  assert.equal(d.history,historyData.groups.reduce((n,g)=>n+g.rows.length,0));assert.equal(d.variants,variantsData.workloads.length);assert.equal(d.experiments,18);
+  assert.equal(d.history,historyData.groups.length);assert.equal(d.variants,variantsData.workloads.length);assert.equal(d.experiments,0);
   assert.deepEqual(d.archive,receiptNames);assert.ok(d.anchors&&d.unique&&d.fit,'dashboard anchors, unique IDs and viewport fit');
  };
  await dashboard();await metrics(320,568,true);await dashboard();
@@ -237,7 +237,7 @@ try {
  assert.ok(await js('(()=>{const s=document.querySelector("[data-frontend-sdk-scout]");return s&&s.querySelectorAll("tbody tr").length===49&&s.textContent.includes("13/13 against both rivals")&&s.textContent.includes("12/13 medians vs both")&&!!document.querySelector("[data-frontend-sdk-initial-benchmark]")&&!!document.querySelector(".docs-toc a[href=\\\"#frontend-sdk-benchmarks\\\"]")})()'),'installed SDK results, including delegation costs, are separate from standalone baseline');
  assert.ok(await js('(()=>{const s=document.querySelector("[data-frontend-sdk-scout]");const tables=[...s.querySelectorAll(".grep-verification-table")];return tables.length===3&&tables.every(t=>t.tHead.rows[0].cells.length===4&&[...t.tBodies[0].rows].every(r=>r.cells.length===4))&&[...tables[0].tBodies[0].rows].every(r=>r.cells[1].classList.contains("bench-fastest")&&!r.cells[2].classList.contains("bench-fastest")&&!r.cells[3].classList.contains("bench-fastest"))})()'),'only the three actual competitors are ranked; all selected medians highlight Mikasa');
  assert.ok(await js('(()=>{const t=document.querySelector("[data-frontend-sdk-scout] table:has(.mark-jq)");return !!t&&["mikasa","blood","jq","gnu"].every(name=>{const mark=t.querySelector(".mark-"+name);return mark&&getComputedStyle(mark).maskImage!=="none"})&&!!t.querySelector(".mark-rg")})()'),'SDK primary table uses the same monochrome tool marks as the dashboard');
- console.log('Complete benchmark dashboard: EN/PT-BR, all library cards, 13 grep cases, 18 experiment rows, historical groups, full receipt archive, responsive.');
+ console.log('Complete benchmark dashboard: EN/PT-BR, all library cards, 13 grep cases, experiment references, historical groups, full receipt archive, responsive.');
 
  // Each measured utility uses the same verified receipt, with only its own workloads.
  await metrics(1440,900,false);await navigate(base+'pt-br/lib-jq/');
@@ -252,7 +252,7 @@ try {
  const repeat=JSON.parse(await fs.readFile(new URL('../docs/benchmarks/'+(hybrid?'grep-confirmation.json':'grep-adaptive-confirmation.json'),import.meta.url),'utf8'));
  const variants=JSON.parse(await fs.readFile(new URL('../docs/benchmarks/'+(hybrid?'grep-variants.json':'grep-adaptive-variants.json'),import.meta.url),'utf8'));
  const standardResults=r=>{const w=r.workloads.find(x=>x.id==='literal-search');return Object.fromEntries([...w.results,w.baseline_mikasa].map(x=>[x.tool,x]));};
- const toolOrder=['mikasa','bgrep','ripgrep','baseline_mikasa'];
+ const toolOrder=['mikasa','bgrep','ripgrep'];
  const winnerMask=results=>{const times=toolOrder.map(tool=>results[tool].median_ms),min=Math.min(...times);return times.map(t=>t===min);};
  const expectedMasks=[[standardResults(cliReceipt),standardResults(repeat)].map(winnerMask),variants.workloads.map(w=>winnerMask(w.results))];
  const actualMasks=await js('(()=>{const v=document.querySelector("[data-grep-verification]");return [...v.querySelectorAll(".grep-verification-table")].map(t=>[...t.tBodies[0].rows].map(r=>[...r.querySelectorAll("td")].map(c=>c.classList.contains("bench-fastest"))))})()');

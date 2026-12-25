@@ -65,6 +65,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 3.1673,
               "p95": 4.4253,
@@ -96,6 +97,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 2.4278,
               "p95": 3.3458
@@ -126,6 +128,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 3.5755,
               "p95": 4.8,
@@ -157,6 +160,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 3.2876,
               "p95": 3.8283
@@ -187,6 +191,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 15.4567,
               "p95": 25.0147,
@@ -218,6 +223,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 2.1475,
               "p95": 2.9152
@@ -440,6 +446,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 47.6349,
               "p95": 67.0406
@@ -470,6 +477,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 75.8032,
               "p95": 87.5544
@@ -669,6 +677,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 1260.72,
               "output_bytes": 1680
@@ -692,6 +701,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 496.92,
               "output_bytes": 1599
@@ -715,6 +725,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 54.66,
               "output_bytes": 1599
@@ -737,6 +748,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 2547.12
             }
@@ -759,6 +771,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 645.77,
               "output_bytes": 56005
@@ -782,6 +795,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 27.86,
               "output_bytes": 44920
@@ -805,6 +819,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 6.38,
               "output_bytes": 42301
@@ -827,6 +842,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 1271.95
             }
@@ -849,6 +865,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 141.63,
               "output_bytes": 524339
@@ -872,6 +889,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 101.19,
               "output_bytes": 524339
@@ -895,6 +913,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 46.91,
               "output_bytes": 524339
@@ -917,6 +936,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 19762.85
             }
@@ -939,6 +959,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 643.97,
               "output_bytes": 102893
@@ -962,6 +983,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 225.3,
               "output_bytes": 101920
@@ -985,6 +1007,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 25.86,
               "output_bytes": 101893
@@ -1007,6 +1030,7 @@
             },
             {
               "label": "Mikasa · e36c9e2",
+              "reference_only": true,
               "tool": "mikasa",
               "value": 1336.27
             }
@@ -1154,8 +1178,8 @@
     "lib-fs": {
       "source": "docs/en/portable-files.md",
       "note": {
-        "en": "Current read tests: same 101 opens, bounded reads and closes of a 4 KiB regular ASCII file, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 interleaved samples after three warmups per round. All output checked byte for byte. SSE2 validates ASCII blocks without skipping UTF-8 checks; the previous implementation is measured in both rounds. A blocking child wait with SIGALRM deadline removes Python timeout-polling overhead equally for every competitor. Old WSL2 reads and four cloud polling controls are retained as history; do not mix hosts or wait methods. C validates ASCII only; this is not the broker-backed Fs class. Current synced write tests use the same 10 atomic replacements of 54 bytes on the Linux cloud overlay filesystem, two independent 60-sample rounds. Mikasa uses full file-integrity O_SYNC for nonempty small writes; baseline and rivals issue fsync. All verify final bytes; no parent-directory sync. Earlier WSL2 ext4 write measurements are preserved in history. Do not generalize across filesystems; APIs differ on errors, modes and durability.",
-        "pt": "Leitura atual: as mesmas 101 aberturas, leituras limitadas e fechamentos de arquivo ASCII regular de 4 KiB, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 amostras intercaladas após três aquecimentos por rodada. Saída conferida byte a byte. SSE2 valida blocos ASCII sem pular a validação UTF-8; a implementação anterior foi medida nas duas rodadas. A espera bloqueante com prazo via SIGALRM elimina a espera artificial do Python igualmente para todos. As leituras WSL2 antigas e quatro rodadas de controle com polling estão preservadas; não misture máquinas ou métodos de espera. C valida apenas ASCII; não representa a classe Fs com serviço hospedado. A escrita sincronizada atual usa as mesmas 10 substituições atômicas de 54 bytes no sistema de arquivos overlay Linux da nuvem, em duas rodadas de 60 amostras. Mikasa usa O_SYNC de integridade integral para escritas pequenas não vazias; a versão anterior e os concorrentes usam fsync. Todos conferem os bytes finais, sem sincronização do diretório pai. As medições anteriores no ext4 do WSL2 estão preservadas no histórico. Não generalize entre sistemas de arquivos; APIs diferem em erros, permissões e durabilidade."
+        "en": "Current read tests: same 101 opens, bounded reads and closes of a 4 KiB regular ASCII file, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 interleaved samples after three warmups per round. All output checked byte for byte. SSE2 validates ASCII blocks without skipping UTF-8 checks. A blocking child wait with SIGALRM deadline removes Python timeout-polling overhead equally for every competitor. Old WSL2 reads and four cloud polling controls are retained as history; do not mix hosts or wait methods. C validates ASCII only; this is not the broker-backed Fs class. Current synced write tests use the same 10 atomic replacements of 54 bytes on the Linux cloud overlay filesystem, two independent 60-sample rounds. Mikasa uses full file-integrity O_SYNC for nonempty small writes; rivals issue fsync. All verify final bytes; no parent-directory sync. Earlier WSL2 ext4 write measurements are preserved in history. Do not generalize across filesystems; APIs differ on errors, modes and durability.",
+        "pt": "Leitura atual: as mesmas 101 aberturas, leituras limitadas e fechamentos de arquivo ASCII regular de 4 KiB, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 amostras intercaladas após três aquecimentos por rodada. Saída conferida byte a byte. SSE2 valida blocos ASCII sem pular a validação UTF-8. A espera bloqueante com prazo via SIGALRM elimina a espera artificial do Python igualmente para todos. As leituras WSL2 antigas e quatro rodadas de controle com polling estão preservadas; não misture máquinas ou métodos de espera. C valida apenas ASCII; não representa a classe Fs com serviço hospedado. A escrita sincronizada atual usa as mesmas 10 substituições atômicas de 54 bytes no sistema de arquivos overlay Linux da nuvem, em duas rodadas de 60 amostras. Mikasa usa O_SYNC de integridade integral para escritas pequenas não vazias; os concorrentes usam fsync. Todos conferem os bytes finais, sem sincronização do diretório pai. As medições anteriores no ext4 do WSL2 estão preservadas no histórico. Não generalize entre sistemas de arquivos; APIs diferem em erros, permissões e durabilidade."
       },
       "cards": [
         {
@@ -1200,6 +1224,7 @@
                 "en": "Mikasa · baseline",
                 "pt": "Mikasa · anterior"
               },
+              "reference_only": true,
               "tool": "mikasa",
               "value": 0.869273,
               "p95": 1.230541,
@@ -1249,6 +1274,7 @@
                 "en": "Mikasa · baseline",
                 "pt": "Mikasa · anterior"
               },
+              "reference_only": true,
               "tool": "mikasa",
               "value": 0.9030935,
               "p95": 1.114177,
@@ -1298,6 +1324,7 @@
                 "en": "Mikasa · baseline",
                 "pt": "Mikasa · anterior"
               },
+              "reference_only": true,
               "tool": "mikasa",
               "value": 4.4562365,
               "p95": 5.338651,
@@ -1347,6 +1374,7 @@
                 "en": "Mikasa · baseline",
                 "pt": "Mikasa · anterior"
               },
+              "reference_only": true,
               "tool": "mikasa",
               "value": 4.442366,
               "p95": 6.634222,

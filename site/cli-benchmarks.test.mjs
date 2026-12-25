@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments,renderSdkBenchmark,renderSdkScoutBenchmark,renderStandaloneGrep} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments,renderSdkBenchmark,renderSdkScoutBenchmark,renderStandaloneGrep,renderBufferBenchmark} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
@@ -121,7 +121,9 @@ test('grep confirmation and every supplemental case are independently shown, eve
  const primary=await load('cli-tools.json');const hybrid=!!primary.methodology.mikasa_grep_parallelism?.sequential_block_bytes;
  const confirmation=await load(hybrid?'grep-confirmation.json':'grep-adaptive-confirmation.json'),variants=await load(hybrid?'grep-variants.json':'grep-adaptive-variants.json');
  const verified=validateGrepVerification(primary,confirmation,variants);const html=renderGrepVerification(verified,true);
- for(const row of [verified.first,verified.second])for(const tool of ['mikasa','bgrep','ripgrep','baseline_mikasa'])assert.ok(html.includes(row.results[tool].median_ms.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ms'));
+ for(const row of [verified.first,verified.second])for(const tool of ['mikasa','bgrep','ripgrep'])assert.ok(html.includes(row.results[tool].median_ms.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ms'));
+ assert.doesNotMatch(html,/Base Mikasa|Mikasa baseline/);
+ for(const table of html.matchAll(/<table class="results grep-verification-table">([\s\S]*?)<\/table>/g))for(const row of table[1].matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g))assert.equal([...row[0].matchAll(/<td(?:\s[^>]*)?>/g)].length,3);
  assert.match(html,/40 amostras/);assert.match(html,/Sem correspondências/);assert.match(html,/Esparso → denso/);assert.ok(html.includes(variants.workloads.length+' variações'));assert.match(html,/class="bench-fastest"/);
  if(hybrid){assert.match(html,/Arquivo pequeno · esparso/);assert.match(html,/Entrada padrão \(stdin\)/);assert.equal(variants.workloads.length,13);}
  const incomplete=structuredClone(variants);incomplete.workloads.pop();assert.throws(()=>validateGrepVerification(primary,confirmation,incomplete),/Incomplete/);
@@ -139,9 +141,11 @@ test('the general benchmark dashboard includes every published library, historic
   assert.equal([...libs.matchAll(/data-recorded-benchmark=/g)].length,Object.keys(recorded.libraries).length);
   for(const [key,lib] of Object.entries(recorded.libraries)){assert.ok(libs.includes('id="benchmark-'+key+'"'));for(const card of lib.cards)assert.ok(libs.includes('data-benchmark-workload="'+card.id+'"'));}
   assert.equal([...history.matchAll(/data-toolchain-group=/g)].length,historical.groups.length);
-  assert.equal([...history.matchAll(/<th scope="row">/g)].length,historical.groups.reduce((n,g)=>n+g.rows.length,0));
+  assert.doesNotMatch(history,/<table/);
+  for(const group of historical.groups)assert.ok(history.includes(group.source));
   assert.equal([...archive.matchAll(/data-benchmark-receipt=/g)].length,archiveFiles.length);
-  assert.equal([...profile.matchAll(/<th scope="row">/g)].length,18);
+  assert.doesNotMatch(profile,/<table/);
+  assert.match(profile,/grep-hybrid-lto-build.json/);
   assert.ok(profile.includes(pt?'não adotado':'not adopted'));
  }
 });
@@ -149,7 +153,7 @@ test('the general benchmark dashboard includes every published library, historic
 test('the SDK is a separate opt-in measurement including compiler costs and all competitor wins',async()=>{
  const {readFile}=await import('node:fs/promises');const dir=new URL('../docs/benchmarks/',import.meta.url);const load=async n=>JSON.parse(await readFile(new URL(n,dir),'utf8'));
  const sdk={primary:await load('cli-tools-frontend-sdk.json'),variants:await load('grep-frontend-sdk-variants.json'),delegation:await load('frontend-sdk-delegation.json'),build:await load('frontend-sdk-build.json')};
- for(const pt of [true,false]){const html=renderSdkBenchmark(sdk,pt);assert.equal([...html.matchAll(/<th scope="row">/g)].length,24);assert.match(html,/Mikasa SDK/);assert.ok(html.includes(pt?'opcional':'opt-in'));assert.ok(html.includes(pt?'supera Blood em 9':'beats Blood in 9'));for(const mark of ['mikasa','blood','jq','rg','gnu'])assert.ok(html.includes('benchmark-mark mark-'+mark),'missing '+mark);assert.equal([...renderSdkBenchmark(sdk,pt,true).matchAll(/<th scope="row">/g)].length,14);}
+ for(const pt of [true,false]){const html=renderSdkBenchmark(sdk,pt);assert.equal([...html.matchAll(/<th scope="row">/g)].length,24);assert.match(html,/Mikasa SDK/);assert.ok(html.includes(pt?'opcional':'opt-in'));assert.ok(html.includes(pt?'Supera Blood em 9':'beats Blood in 9'));for(const mark of ['mikasa','blood','jq','rg','gnu'])assert.ok(html.includes('benchmark-mark mark-'+mark),'missing '+mark);assert.equal([...renderSdkBenchmark(sdk,pt,true).matchAll(/<th scope="row">/g)].length,14);}
 });
 
 test('sparse scout shows both complete SDK runs and ranks only external rivals',async()=>{
@@ -251,7 +255,7 @@ test('current FS read results match both complete receipts and retain earlier me
  const html=renderRecordedLibraryBenchmark(data,'lib-fs',true);
  const [current,history]=html.split('<details class="cli-bench-method" data-benchmark-history>');
  assert.match(current,/Leitura limitada · repetição \(Linux\)/);
- assert.match(current,/Mikasa · anterior/);
+ assert.doesNotMatch(current,/Mikasa · anterior|Mikasa · baseline/);
  assert.match(current,/Binário: 12,47 KiB/);
  assert.match(history,/3,11 ms/);
 });
@@ -284,4 +288,30 @@ test('latest atomic replacement cards use verified overlay receipts, preserving 
  assert.match(current,/Substituição sincronizada · repetição \(Linux overlay\)/);
  assert.match(current,/Binário: 12,34 KiB/);
  assert.match(history,/22,075 ms|22,08 ms/);
+});
+
+test('previous revisions remain raw reference data, never ranked against Mikasa',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const load=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
+ const data=await load('library-recorded');
+ const previous=data.libraries['lib-fs'].cards.find(c=>c.id==='fs-read-blocking-first').results.find(r=>r.reference_only);
+ assert.equal(previous.label.pt,'Mikasa · anterior');
+ for(const pt of [false,true]){
+  for(const [key,lib] of Object.entries(data.libraries)){
+   const html=renderRecordedLibraryBenchmark(data,key,pt);
+   assert.doesNotMatch(html,/<span class="bench-tool-name">Mikasa · (?:anterior|baseline|e36c9e2)<\/span>/);
+   for(const card of lib.cards){
+    const figure=html.match(new RegExp('data-benchmark-workload="'+card.id+'"[\\s\\S]*?<\\/figure>'))?.[0];
+    assert.ok(figure,card.id);
+    assert.equal([...figure.matchAll(/<li class="cli-bench-row/g)].length,card.results.filter(r=>!r.reference_only).length);
+   }
+  }
+  const sample={schema_version:1,libraries:{x:{source:'docs/en/sample.md',note:'test',cards:[{id:'rank',title:'Test',unit:'ms',better:'lower',results:[{tool:'mikasa',label:'Mikasa',value:2},{tool:'c',label:'C',value:3},{tool:'mikasa',label:'Mikasa old',value:1,reference_only:true}]}]}}};
+  const html=renderRecordedLibraryBenchmark(sample,'x',pt);
+  assert.match(html,/class="cli-bench-row is-winner"[\s\S]*?mark-mikasa/);
+  assert.doesNotMatch(html,/Mikasa old/);
+  const buffer=renderBufferBenchmark(await load('native-buffer-allocator'),pt);
+  assert.equal([...buffer.matchAll(/<li class="cli-bench-row/g)].length,2);
+  assert.doesNotMatch(buffer,/class="cli-bench-winner"/);
+ }
 });
