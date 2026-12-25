@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use clap::Args;
-use memchr::{memchr, memchr_iter, memmem, memrchr};
+use memchr::{memchr, memchr2, memchr_iter, memmem, memrchr};
 use regex::bytes::{Regex, RegexBuilder};
 use std::{
     fs::{self, File},
@@ -69,28 +69,78 @@ fn each_record(
     input: &mut dyn BufRead,
     mut visit: impl FnMut(&[u8], usize) -> io::Result<bool>,
 ) -> io::Result<()> {
+    each_record_impl::<false>(input, |bytes, _, number| visit(bytes, number))
+}
+
+fn each_text_record(
+    input: &mut dyn BufRead,
+    mut visit: impl FnMut(&str, usize) -> io::Result<bool>,
+) -> io::Result<()> {
+    each_record_impl::<true>(input, |_, text, number| {
+        visit(text.expect("text mode validates records"), number)
+    })
+}
+
+fn utf8_error(error: std::str::Utf8Error) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error)
+}
+
+fn each_record_impl<const TEXT: bool>(
+    input: &mut dyn BufRead,
+    mut visit: impl FnMut(&[u8], Option<&str>, usize) -> io::Result<bool>,
+) -> io::Result<()> {
     let mut pending = Vec::new();
     let mut number = 0;
     loop {
         let bytes = input.fill_buf()?;
         if bytes.is_empty() {
             if !pending.is_empty() {
-                visit(&pending, number + 1)?;
+                let text = if TEXT {
+                    Some(std::str::from_utf8(&pending).map_err(utf8_error)?)
+                } else {
+                    None
+                };
+                visit(&pending, text, number + 1)?;
             }
             return Ok(());
         }
         let consumed = bytes.len();
+        // Validate a complete read block at once for text tools. Newlines
+        // and CRLF are ASCII and cannot bisect a codepoint, so every borrowed
+        // complete record can then be sliced safely as str. If the block
+        // contains malformed UTF-8 or ends inside a character, validate its
+        // complete rows individually to preserve partial-output/error semantics.
+        let text_block = if TEXT {
+            std::str::from_utf8(bytes).ok()
+        } else {
+            None
+        };
         let mut start = 0;
         for end in memchr_iter(b'\n', bytes) {
             number += 1;
             if pending.is_empty() {
                 let record = &bytes[start..end];
-                if !visit(record.strip_suffix(b"\r").unwrap_or(record), number)? {
+                let record = record.strip_suffix(b"\r").unwrap_or(record);
+                let text = if TEXT {
+                    Some(match text_block {
+                        Some(block) => &block[start..start + record.len()],
+                        None => std::str::from_utf8(record).map_err(utf8_error)?,
+                    })
+                } else {
+                    None
+                };
+                if !visit(record, text, number)? {
                     return Ok(());
                 }
             } else {
                 pending.extend_from_slice(&bytes[start..end]);
-                if !visit(pending.strip_suffix(b"\r").unwrap_or(&pending), number)? {
+                let record = pending.strip_suffix(b"\r").unwrap_or(&pending);
+                let text = if TEXT {
+                    Some(std::str::from_utf8(record).map_err(utf8_error)?)
+                } else {
+                    None
+                };
+                if !visit(record, text, number)? {
                     return Ok(());
                 }
                 pending.clear();
@@ -101,7 +151,6 @@ fn each_record(
         input.consume(consumed);
     }
 }
-
 // For literal, non-inverted searches where no line number is needed, scan an
 // entire read block using SIMD-enabled memmem. Only inspect line boundaries
 // for actual hits and the one pending cross-block record; skip unmatched
@@ -213,7 +262,7 @@ fn walk(
 // line. regex's engine still supplies SIMD-accelerated search for complex
 // patterns and Unicode-insensitive fixed strings.
 enum Match<'a> {
-    Literal(memmem::Finder<'a>),
+    Literal(Box<memmem::Finder<'a>>),
     Regex(Regex),
 }
 
@@ -228,9 +277,9 @@ impl Match<'_> {
 
 fn pattern(options: &Grep) -> Result<Match<'_>, regex::Error> {
     if (options.fixed_strings || !options.regex) && !options.ignore_case {
-        return Ok(Match::Literal(memmem::Finder::new(
+        return Ok(Match::Literal(Box::new(memmem::Finder::new(
             options.pattern.as_bytes(),
-        )));
+        ))));
     }
     let expression = if options.regex {
         options.pattern.clone()
@@ -384,6 +433,50 @@ fn fields<'a>(record: &'a str, separator: &'a str) -> impl Iterator<Item = &'a s
         }))
 }
 
+// A single selected field need not build both split iterators, scan the
+// remainder of a row, or allocate offsets. ASCII delimiters cannot split a
+// UTF-8 codepoint; the caller still validates the *entire* original record.
+fn single_field<'a>(record: &'a str, separator: &str, num: usize) -> &'a [u8] {
+    debug_assert!(num > 0);
+    let bytes = record.as_bytes();
+    if separator == " " {
+        // Preserve awk's space separator: collapse only spaces and tabs.
+        let mut cursor = 0;
+        let mut field = 1;
+        loop {
+            while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
+                cursor += 1;
+            }
+            if cursor == bytes.len() {
+                return b"";
+            }
+            let end =
+                memchr2(b' ', b'\t', &bytes[cursor..]).map_or(bytes.len(), |pos| cursor + pos);
+            if field == num {
+                return &bytes[cursor..end];
+            }
+            cursor = end;
+            field += 1;
+        }
+    }
+    if let &[delimiter] = separator.as_bytes() {
+        let mut positions = memchr_iter(delimiter, bytes);
+        let mut start = 0;
+        for _ in 1..num {
+            let Some(end) = positions.next() else {
+                return b"";
+            };
+            start = end + 1;
+        }
+        let end = positions.next().unwrap_or(bytes.len());
+        return &bytes[start..end];
+    }
+    record
+        .split(separator)
+        .nth(num - 1)
+        .unwrap_or_default()
+        .as_bytes()
+}
 fn write_record(
     out: &mut impl Write,
     record: &str,
@@ -394,8 +487,7 @@ fn write_record(
     if let [Projection::Field(0)] = projections {
         out.write_all(record.as_bytes())?;
     } else if let [Projection::Field(field)] = projections {
-        let field = fields(record, separator).nth(field - 1).unwrap_or_default();
-        out.write_all(field.as_bytes())?;
+        out.write_all(single_field(record, separator, *field))?;
     } else {
         let fields: Vec<_> = fields(record, separator).collect();
         for (i, part) in projections.iter().enumerate() {
@@ -437,10 +529,8 @@ impl Awk {
         let mut number = 0;
         for path in default_stdin(self.files) {
             let result = open_records(&path, &stdin, |reader| {
-                each_record(reader, |record, _| {
+                each_text_record(reader, |text, _| {
                     number += 1;
-                    let text = std::str::from_utf8(record)
-                        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
                     write_record(&mut out, text, number, &self.separator, &projections)?;
                     Ok(true)
                 })
@@ -504,6 +594,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn batched_utf8_validation_preserves_prior_rows_and_split_codepoints() {
+        let input = "a,é\r\nb,🌾\nc,中";
+        for capacity in 1..=input.len() + 2 {
+            let mut reader = BufReader::with_capacity(capacity, input.as_bytes());
+            let mut records = Vec::new();
+            each_text_record(&mut reader, |record, _| {
+                records.push(record.to_owned());
+                Ok(true)
+            })
+            .unwrap();
+            assert_eq!(records, ["a,é", "b,🌾", "c,中"], "{capacity}");
+        }
+        let input = b"valid\r\nokay\ninvalid\xff\nthird";
+        for capacity in 1..=input.len() + 2 {
+            let mut reader = BufReader::with_capacity(capacity, input.as_slice());
+            let mut records = Vec::new();
+            let error = each_text_record(&mut reader, |record, _| {
+                records.push(record.to_owned());
+                Ok(true)
+            })
+            .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(records, ["valid", "okay"], "{capacity}");
+        }
+    }
+    #[test]
+    fn fast_field_selection_matches_full_utf8_split() {
+        for record in [
+            "",
+            "a,b,c",
+            ",,last,",
+            "a|b||c",
+            "a\t   b ",
+            "  ",
+            "é,🌕,ç",
+            "é💡b💡c",
+            "xy",
+            "a\rb",
+        ] {
+            for separator in [" ", ",", "|", "💡", "xy", "\r", "\t"] {
+                for index in [1, 2, 3, 4, 7, usize::MAX] {
+                    assert_eq!(
+                        single_field(record, separator, index),
+                        fields(record, separator)
+                            .nth(index - 1)
+                            .unwrap_or_default()
+                            .as_bytes(),
+                        "record={record:?}, separator={separator:?}, index={index}"
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn awk_record_fields() {
         let mut out = Vec::new();
