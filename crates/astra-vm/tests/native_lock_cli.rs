@@ -315,7 +315,7 @@ fn standalone_projects_and_flag_restrictions_need_no_config_or_cargo() {
         &["lock", "app/main.mika", "--target", LINUX, "-o", "new.lock"],
     ));
     assert!(
-        message.contains("Rust and WebAssembly imports"),
+        message.contains("native Rust adapters cannot be captured by frozen source artifacts"),
         "{message}"
     );
     assert!(!project.exists("new.lock"));

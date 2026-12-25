@@ -115,7 +115,8 @@ pub fn fingerprint(paths: &[PathBuf]) -> Result<String, String> {
 pub(crate) fn lookup(
     project: &Path,
     input: &Path,
-    target: mikasa_syntax::config::ConfigTarget<'_>,
+    os: &str,
+    arch: &str,
 ) -> Result<PathBuf, String> {
     let input = input
         .canonicalize()
@@ -128,8 +129,8 @@ pub(crate) fn lookup(
     }
     let alias = alias(&input)?;
     let dir = project.join(".mikasa").join("cargo").join(alias);
-    let receipt = dir.join(format!("rust-input-{}-{}.json", target.os, target.arch));
-    let wrapper = dir.join(format!("adapter-{}-{}.mika", target.os, target.arch));
+    let receipt = dir.join(format!("rust-input-{os}-{arch}.json"));
+    let wrapper = dir.join(format!("adapter-{os}-{arch}.mika"));
     for p in [&receipt, &wrapper] {
         if !p
             .canonicalize()

@@ -230,7 +230,12 @@ func main() { println("no cargo") }
         .output()
         .unwrap();
     assert!(!native.status.success());
-    assert!(String::from_utf8_lossy(&native.stderr).contains("Rust and WebAssembly imports"));
+    let diagnostic = String::from_utf8_lossy(&native.stderr);
+    assert!(
+        diagnostic.contains("Rust native adapter not prepared"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("mikasa rust bind"), "{diagnostic}");
 }
 
 #[cfg(unix)]

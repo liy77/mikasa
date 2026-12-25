@@ -85,7 +85,12 @@ fn rejects_rust_import_instead_of_transpiling() {
     );
     let result = dir.astra("build", &input, &[]);
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("Rust and WebAssembly imports"));
+    let diagnostic = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        diagnostic.contains("Rust native adapter not prepared"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("mikasa rust bind"), "{diagnostic}");
     assert!(!input.with_extension("native").exists());
 }
 

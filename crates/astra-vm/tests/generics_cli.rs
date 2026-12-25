@@ -210,8 +210,11 @@ fn a_same_named_foreign_or_unresolved_import_is_never_removed() {
         assert!(native.stdout.is_empty(), "{module}: {native:?}");
         let err = String::from_utf8_lossy(&native.stderr);
         assert!(
-            err.contains("imports are not supported")
-                || err.contains("conflicts with generic function"),
+            if module == "foreign" {
+                err.contains("Rust native adapter not prepared") && err.contains("mikasa rust bind")
+            } else {
+                err.contains("conflicts with generic function")
+            },
             "{module}: {native:?}"
         );
 

@@ -20,10 +20,37 @@ pub(crate) struct WatchFiles {
     reads: HashMap<PathBuf, Vec<u8>>,
     probes: HashMap<PathBuf, bool>,
     canonical: HashMap<PathBuf, Option<PathBuf>>,
+    rust_adapters: Vec<WatchedRustAdapter>,
     unstable: bool,
 }
 
+struct WatchedRustAdapter {
+    project: PathBuf,
+    input: PathBuf,
+    os: String,
+    arch: String,
+    wrapper: PathBuf,
+}
+
 impl WatchFiles {
+    pub(crate) fn observe_rust_adapter(
+        &mut self,
+        project: &Path,
+        input: &Path,
+        target: mikasa_syntax::config::ConfigTarget<'_>,
+        wrapper: &Path,
+    ) {
+        // The wrapper alone cannot witness changes to Rust sources or their
+        // lockfiles. Revalidate the bounded receipt without executing Cargo.
+        self.rust_adapters.push(WatchedRustAdapter {
+            project: project.to_owned(),
+            input: input.to_owned(),
+            os: target.os.to_owned(),
+            arch: target.arch.to_owned(),
+            wrapper: wrapper.to_owned(),
+        });
+    }
+
     pub(crate) fn observe_read(&mut self, path: &Path, bytes: &[u8]) {
         if let Some(old) = self.reads.insert(path.to_owned(), bytes.to_vec()) {
             self.unstable |= old != bytes;
@@ -48,6 +75,15 @@ impl WatchFiles {
 
     fn current(&self) -> bool {
         !self.unstable
+            && self.rust_adapters.iter().all(|adapter| {
+                crate::native_rust_import::lookup(
+                    &adapter.project,
+                    &adapter.input,
+                    &adapter.os,
+                    &adapter.arch,
+                )
+                .is_ok_and(|wrapper| wrapper == adapter.wrapper)
+            })
             && self.probes.iter().all(|(p, &old)| p.is_file() == old)
             && self
                 .canonical
@@ -307,14 +343,127 @@ func main() { println(outer()) }
         std::fs::remove_file(preferred).unwrap();
         success(&mut session);
         let foreign = dir.write("helper.rs", "pub fn helper() -> i64 { 2 }");
-        assert!(session
-            .poll()
-            .unwrap()
-            .0
-            .unwrap_err()
-            .contains("Rust and WebAssembly"));
+        let error = session.poll().unwrap().0.unwrap_err();
+        assert!(
+            error.contains("Rust native adapter not prepared"),
+            "{error}"
+        );
+        assert!(error.contains("mikasa rust bind"), "{error}");
         std::fs::remove_file(foreign).unwrap();
         success(&mut session);
+    }
+
+    #[test]
+    fn watch_invalidates_prepared_rust_when_source_or_receipt_changes() {
+        use crate::native_rust_import::{alias, fingerprint, Receipt};
+
+        let dir = Fixture::new();
+        let project = dir.0.canonicalize().unwrap();
+        let root = dir.write(
+            "app.mika",
+            "import { helper } from \"./helper.rs\"\nfunc main() { println(helper()) }",
+        );
+        let source = dir
+            .write("helper.rs", "pub fn helper() -> i64 { 2 }")
+            .canonicalize()
+            .unwrap();
+        let adapter = project.join(".mikasa/cargo").join(alias(&source).unwrap());
+        std::fs::create_dir_all(&adapter).unwrap();
+        let receipt = adapter.join("rust-input-linux-x86_64.json");
+        // A synthetic pre-prepared wrapper tests the watcher's observation of
+        // the receipt, not execution of a Rust adapter. No compiler runs here.
+        let wrapper = adapter.join("adapter-linux-x86_64.mika");
+        std::fs::write(&wrapper, "pub func int helper() { return 2 }").unwrap();
+        let prepare = || {
+            let paths = vec![source.clone()];
+            let prepared = Receipt {
+                input: source.clone(),
+                sha256: fingerprint(&paths).unwrap(),
+                paths,
+            };
+            std::fs::write(&receipt, serde_json::to_vec(&prepared).unwrap()).unwrap();
+        };
+        prepare();
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        success(&mut session);
+        assert!(session.poll().is_none());
+        // Same-length edit to Rust input; the generated wrapper is untouched.
+        std::fs::write(&source, "pub fn helper() -> i64 { 3 }").unwrap();
+        let error = session.poll().unwrap().0.unwrap_err();
+        assert!(error.contains("stale"), "{error}");
+        prepare();
+        success(&mut session);
+        assert!(session.poll().is_none());
+        std::fs::remove_file(&receipt).unwrap();
+        let error = session.poll().unwrap().0.unwrap_err();
+        assert!(error.contains("not prepared"), "{error}");
+        prepare();
+        success(&mut session);
+        assert!(session.poll().is_none());
+    }
+
+    #[test]
+    fn watch_invalidates_prepared_crate_on_dependency_or_lock_edit() {
+        use crate::native_rust_import::{alias, fingerprint, Receipt};
+
+        let dir = Fixture::new();
+        let project = dir.0.canonicalize().unwrap();
+        let root = dir.write(
+            "app.mika",
+            "import { helper } from \"./local-crate\"\nfunc main() { println(helper()) }",
+        );
+        let crate_dir = project.join("local-crate");
+        let dependency = project.join("core");
+        std::fs::create_dir_all(crate_dir.join("src")).unwrap();
+        std::fs::create_dir_all(dependency.join("src")).unwrap();
+        let input = dir.write(
+            "local-crate/Cargo.toml",
+            "[package]\nname='local-crate'\nversion='0.1.0'\n",
+        );
+        dir.write(
+            "local-crate/src/lib.rs",
+            "pub fn helper() -> i64 { core::helper() }",
+        );
+        let lock = dir.write("local-crate/Cargo.lock", "version = 4\n");
+        let dep = dir.write("core/src/lib.rs", "pub fn helper() -> i64 { 2 }");
+        let input = input.canonicalize().unwrap();
+        let adapter = project.join(".mikasa/cargo").join(alias(&input).unwrap());
+        std::fs::create_dir_all(&adapter).unwrap();
+        let receipt = adapter.join("rust-input-linux-x86_64.json");
+        std::fs::write(
+            adapter.join("adapter-linux-x86_64.mika"),
+            "pub func int helper() { return 2 }",
+        )
+        .unwrap();
+        let prepare = || {
+            let paths = vec![
+                crate_dir.clone(),
+                dependency.clone(),
+                lock.canonicalize().unwrap(),
+            ];
+            let prepared = Receipt {
+                input: input.clone(),
+                sha256: fingerprint(&paths).unwrap(),
+                paths,
+            };
+            std::fs::write(&receipt, serde_json::to_vec(&prepared).unwrap()).unwrap();
+        };
+        prepare();
+        let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
+        success(&mut session);
+        assert!(session.poll().is_none());
+        std::fs::write(&dep, "pub fn helper() -> i64 { 3 }").unwrap();
+        let error = session.poll().unwrap().0.unwrap_err();
+        assert!(error.contains("stale"), "{error}");
+        prepare();
+        success(&mut session);
+        assert!(session.poll().is_none());
+        std::fs::write(&lock, "version = 4\n# a changed lockfile\n").unwrap();
+        let error = session.poll().unwrap().0.unwrap_err();
+        assert!(error.contains("stale"), "{error}");
+        prepare();
+        success(&mut session);
+        assert!(session.poll().is_none());
     }
 
     #[test]

@@ -2473,7 +2473,11 @@ fn merge_prepared_rust(
         .ancestors()
         .find(|p| p.join("properties.kson").is_file())
         .unwrap_or(parent);
-    let wrapper = crate::native_rust_import::lookup(project, input, visited.target)?;
+    let wrapper =
+        crate::native_rust_import::lookup(project, input, visited.target.os, visited.target.arch)?;
+    if let Some(watch) = &mut visited.watched {
+        watch.observe_rust_adapter(project, input, visited.target, &wrapper);
+    }
     let canonical = visited
         .canonical(&wrapper)
         .ok_or("Rust adapter wrapper unavailable")?;
