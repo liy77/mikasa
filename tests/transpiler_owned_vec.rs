@@ -24,7 +24,7 @@ fn owned_vector_example_builds_and_executes_as_real_rust() {
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .current_dir(&project.0)
         .env_remove("CARGO_BUILD_TARGET")
         .env_remove("CFORGE_TARGET")
@@ -75,7 +75,7 @@ fn owned_vector_example_builds_and_executes_as_real_rust() {
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .current_dir(&project.0)
         .env_remove("CARGO_BUILD_TARGET")
         .env_remove("CFORGE_TARGET")
@@ -108,7 +108,7 @@ fn owned_vector_calls_generate_moves_not_clones() {
     let transpile = |source: &str| -> String {
         fs::write(project.0.join("main.mika"), source).unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-            .args(["build", "main.mika"])
+            .args(["build", "--backend", "rust", "main.mika"])
             .current_dir(&project.0)
             .env_remove("CARGO_BUILD_TARGET")
             .env_remove("CFORGE_TARGET")

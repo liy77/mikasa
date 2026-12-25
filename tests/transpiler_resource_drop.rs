@@ -73,7 +73,12 @@ fn rust_parity(source: &str) {
             .output()
             .unwrap(),
     );
-    success(tool().args(["build", "main.mika"]).output().unwrap());
+    success(
+        tool()
+            .args(["build", "--backend", "rust", "main.mika"])
+            .output()
+            .unwrap(),
+    );
     let target = dir.0.join("cargo-target");
     success(
         Command::new("cargo")

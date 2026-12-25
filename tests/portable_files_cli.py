@@ -63,7 +63,7 @@ def main():
 
         for label, exe, command in [
             ("vm", args.astra, ("run", "main.mika")),
-            ("transpiled", args.mikasa, ("run", "main.mika")),
+            ("transpiled", args.mikasa, ("run", "--backend", "rust", "main.mika")),
         ]:
             cwd = base / label
             cwd.mkdir()

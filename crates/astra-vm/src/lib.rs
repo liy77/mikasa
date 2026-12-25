@@ -1,6 +1,7 @@
 //! Astra (formerly Alloy): tree-walking interpreter for Mikasa.
 
 pub mod bytecode;
+pub mod cli_tools;
 mod cpu_platform;
 mod debug_location;
 /// File extensions shared with the rest of the toolchain.

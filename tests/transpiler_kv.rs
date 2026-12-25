@@ -87,7 +87,10 @@ func main() {
         .args(["vm", "run", "seed.mika"])
         .output()
         .unwrap());
-    ok(mikasa().args(["build", "main.mika"]).output().unwrap());
+    ok(mikasa()
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap());
     let target = f.0.join("cargo-target");
     ok(Command::new("cargo")
         .args(["build", "--offline", "--quiet"])

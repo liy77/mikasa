@@ -56,7 +56,7 @@ def main():
             'name = "combined_contract_probe"\nversion = "0.1.0"\nedition = 2021\n',
             encoding="utf-8",
         )
-        rust = run(mikasa, folder, "--release", "run", src.name)
+        rust = run(mikasa, folder, "--release", "run", "--backend", "rust", src.name)
         successful(rust)
         assert "running via Astra" not in rust.stdout + rust.stderr, rust.stdout
         assert [line for line in rust.stdout.splitlines() if line in EXPECTED] == EXPECTED, rust.stdout

@@ -35,12 +35,12 @@ def test(mikasa, astra):
         plain = root / "plain.mika"
         plain.write_text('func main() { println("plain") }\n', encoding="utf-8")
         plain_dist = root / "plain-output"
-        ok(run(mikasa, "build", plain, "-o", plain_dist))
+        ok(run(mikasa, "build", "--backend", "rust", plain, "-o", plain_dist))
         plain_manifest = (plain_dist / "rust/Cargo.toml").read_text(encoding="utf-8")
         assert "aws-lc-rs" not in plain_manifest and "mikasa_pqc" not in plain_manifest
         assert not (plain_dist / "rust/__mikasa__/std/pqc").exists()
         dist = root / "pqc-output"
-        out = ok(run(mikasa, "run", path, "-o", dist))
+        out = ok(run(mikasa, "run", "--backend", "rust", path, "-o", dist))
         assert sum(line == COMPLETE for line in out.stdout.splitlines()) == 1, out.stdout
         manifest = dist / "rust/__mikasa__/std/pqc/Cargo.toml"
         text = manifest.read_text(encoding="utf-8")

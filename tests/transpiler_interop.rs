@@ -115,7 +115,7 @@ import { answer } from "./inactive";
 func main() { println(answer(2)); }
 "#,
     );
-    success(f.mikasa(&["build", "main.mika"]));
+    success(f.mikasa(&["build", "--backend", "rust", "main.mika"]));
     let manifest = fs::read_to_string(f.0.join("dist/rust/Cargo.toml")).unwrap();
     assert!(
         manifest.contains("test-bridge-package = { path"),
@@ -139,7 +139,7 @@ import { answer2 } from "./right";
 func main() { println(answer(0)); }
 "#,
     );
-    let out = f.mikasa(&["build", "main.mika"]);
+    let out = f.mikasa(&["build", "--backend", "rust", "main.mika"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("two local paths"));
 }
@@ -165,7 +165,7 @@ func inactive() { println(1); }
 func main() { relay(); }
 "#,
     );
-    success(f.mikasa(&["build", "main.mika"]));
+    success(f.mikasa(&["build", "--backend", "rust", "main.mika"]));
     assert_eq!(success(f.cargo_run("dist/rust")).trim(), "42");
 
     f.put(
@@ -176,7 +176,7 @@ import("relay.mika");
 func main() { relay(); }
 "#,
     );
-    let out = f.mikasa(&["build", "main.mika"]);
+    let out = f.mikasa(&["build", "--backend", "rust", "main.mika"]);
     assert!(!out.status.success());
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(error.contains("io"), "{error}");
@@ -195,7 +195,7 @@ func int innocent() { return answer(2); }
 func main() { println(innocent()); }
 "#,
     );
-    let out = f.mikasa(&["build", "main.mika"]);
+    let out = f.mikasa(&["build", "--backend", "rust", "main.mika"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("answer"));
 }
@@ -211,7 +211,7 @@ import { answer } from "../bridge";
 func main() { println(answer(2)); }
 "#,
     );
-    success(f.mikasa(&["build", "."]));
+    success(f.mikasa(&["build", "--backend", "rust", "."]));
     let expected = if cfg!(windows) { "44" } else { "42" };
     assert_eq!(success(f.cargo_run("dist/rust")).trim(), expected);
 
@@ -250,7 +250,7 @@ func main() { println(answer()); println(comptime(!false && (1 < 2))); }
 "#,
     );
     success(f.mikasa(&["check", "main.mika"]));
-    success(f.mikasa(&["build", "main.mika"]));
+    success(f.mikasa(&["build", "--backend", "rust", "main.mika"]));
     let expected = "42\ntrue";
     assert_eq!(
         success(f.cargo_run("dist/rust"))
@@ -291,7 +291,7 @@ fn bad_comptime_in_an_active_import_is_rejected_before_codegen() {
     f.put("leaf.mika", "func int bad() { return comptime(1 / 0); }\n");
     for args in [
         &["check", "main.mika"][..],
-        &["build", "main.mika"],
+        &["build", "--backend", "rust", "main.mika"],
         &["vm", "run", "main.mika"],
     ] {
         let out = f.mikasa(args);

@@ -21,7 +21,7 @@ fn run_rust_case(tag: &str, source: &str, expected_types: &[&str], expected: &st
     .unwrap();
     fs::write(project.0.join("main.mika"), source).unwrap();
     let emit = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .current_dir(&project.0)
         .env_remove("CARGO_BUILD_TARGET")
         .env_remove("CFORGE_TARGET")

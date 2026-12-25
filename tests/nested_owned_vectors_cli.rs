@@ -26,7 +26,7 @@ impl Project {
 
     fn mikasa(&self, command: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_mikasa"))
-            .args([command, "main.mika"])
+            .args([command, "--backend", "rust", "main.mika"])
             .current_dir(&self.0)
             .env_remove("CARGO_BUILD_TARGET")
             .env_remove("CFORGE_TARGET")

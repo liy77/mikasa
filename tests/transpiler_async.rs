@@ -38,7 +38,7 @@ fn async_rust_uses_real_tokio_and_concurrently_polls_futures() {
         .env_remove("CFORGE_TARGET")
         .env_remove("CARGO_BUILD_TARGET")
         .env("CARGO_NET_OFFLINE", "true")
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .output()
         .unwrap();
     assert!(

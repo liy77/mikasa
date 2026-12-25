@@ -19,7 +19,7 @@ enum Selection {
 }
 
 #[derive(Args)]
-pub(super) struct Fd {
+pub struct Fd {
     /// Literal name substring (default: all names).
     #[arg(default_value = "")]
     pattern: String,
@@ -44,7 +44,7 @@ pub(super) struct Fd {
 }
 
 #[derive(Args)]
-pub(super) struct Du {
+pub struct Du {
     /// Files or directories to measure (default: current directory).
     #[arg(value_name = "PATH", default_value = ".")]
     paths: Vec<PathBuf>,
@@ -166,14 +166,14 @@ fn report(name: &str, result: io::Result<()>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("astra {name}: {e}");
+            eprintln!("{name}: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
 impl Fd {
-    pub(super) fn run(self) -> ExitCode {
+    pub fn run(self) -> ExitCode {
         let mut out = BufWriter::new(io::stdout().lock());
         report("fd", self.write(&mut out).and_then(|()| out.flush()))
     }
@@ -204,7 +204,7 @@ impl Fd {
 }
 
 impl Du {
-    pub(super) fn run(self) -> ExitCode {
+    pub fn run(self) -> ExitCode {
         let mut out = BufWriter::new(io::stdout().lock());
         report("du", self.write(&mut out).and_then(|()| out.flush()))
     }

@@ -101,7 +101,7 @@ func main() {
         .output()
         .unwrap();
     assert_eq!(stdout(artifact), expected);
-    stdout(f.mikasa(&["build", "main.mika"]));
+    stdout(f.mikasa(&["build", "--backend", "rust", "main.mika"]));
     let generated = Command::new("cargo")
         .args(["run", "--offline", "--quiet"])
         .env_remove("CARGO_BUILD_TARGET")

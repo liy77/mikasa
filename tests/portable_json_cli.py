@@ -40,7 +40,7 @@ def run_tests(mikasa, astra, jit_astra, check_wsl):
         (root / "portable_json.mika").write_bytes((repo / "std/portable_json.mika").read_bytes())
         assert run(astra, "run", path) == expected
         generated = root / "output-rust"
-        output = run(mikasa, "run", "--release", path, "-o", generated)
+        output = run(mikasa, "run", "--backend", "rust", "--release", path, "-o", generated)
         assert (generated / "rust/Cargo.toml").is_file(), output
         assert output.endswith(expected), output
 

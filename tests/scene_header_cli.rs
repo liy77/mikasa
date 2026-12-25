@@ -99,7 +99,10 @@ fn scene_header_produces_same_values_and_errors_on_each_backend() {
             EXPECTED
         );
     }
-    ok(project.run(&["build", "main.mika", "--debug"], false));
+    ok(project.run(
+        &["build", "--backend", "rust", "main.mika", "--debug"],
+        false,
+    ));
     assert_eq!(ok(generated_rust(&project.0)), EXPECTED);
     ok(project.run(
         &["vm", "build", "--owned", "main.mika", "-o", "scene.ast"],

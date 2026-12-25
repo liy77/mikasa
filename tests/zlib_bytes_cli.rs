@@ -100,7 +100,7 @@ func main() {
     );
     stdout(project.mikasa(&["vm", "build", "main.mika"]));
     assert_eq!(stdout(project.mikasa(&["vm", "run", "main.ast"])), expected);
-    stdout(project.mikasa(&["build", "main.mika"]));
+    stdout(project.mikasa(&["build", "--backend", "rust", "main.mika"]));
     let generated = project.0.join("dist/rust");
     let manifest =
         fs::read_to_string(generated.join("__mikasa__/std/zlib_bytes/Cargo.toml")).unwrap();
@@ -145,7 +145,10 @@ import { opaque } from zlib_bytes
 func checked() { opaque() }
 "#,
     );
-    for args in [&["vm", "run", "main.mika"][..], &["build", "main.mika"][..]] {
+    for args in [
+        &["vm", "run", "main.mika"][..],
+        &["build", "--backend", "rust", "main.mika"][..],
+    ] {
         let out = p.mikasa(args);
         assert!(!out.status.success());
         assert!(String::from_utf8_lossy(&out.stderr).contains("opaque imported call"));

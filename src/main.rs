@@ -54,7 +54,7 @@ pub use mikasa_syntax::tokenizer;
 // the crate root so `crate::parser::Parser` keeps resolving in the transpiler.
 pub use mikasa_parser::parser;
 
-use clap::{Arg, Command as ClapCommand};
+use clap::{Arg, Command as ClapCommand, Subcommand};
 use std::process::Command as ProcessCommand;
 use std::{env, fs, path};
 
@@ -63,9 +63,9 @@ pub use utils::*;
 use once_cell::sync::Lazy;
 
 static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
-    ClapCommand::new("mikasa")
-        .about("Mikasa language toolchain. Start with mikasa init, then mikasa run.")
-        .after_help("Project defaults: mikasa config init. Command options: mikasa help <command>. Legacy -c -i FILE still works.")
+    astra_vm::cli_tools::Tool::augment_subcommands(ClapCommand::new("mikasa")
+        .about("Mikasa native language toolchain. Start with mikasa init, then mikasa run.")
+        .after_help("Run/build default to native machine code. Use --backend vm or --backend rust explicitly. Tools: mikasa jq, awk, grep, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.")
         .arg(Arg::new("input").hide(true)
             .short('i')
             .long("input")
@@ -117,7 +117,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .action(clap::ArgAction::SetTrue)
             .help("Enable verbose output"))
         .subcommand(ClapCommand::new("run")
-            .about("Run a program (default: project entry or main.mika)")
+            .about("Run native machine code (default: project entry or main.mika)")
             .args([
                 Arg::new("input")
                     .help("Program to run")
@@ -127,10 +127,19 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 Arg::new("output")
                     .short('o')
                     .long("output")
-                    .help("Output directory for compiled files"),
+                    .help("Output directory for Rust builds (native runs use a temporary executable)"),
                 release_flag(),
                 debug_flag(),
-                target_flag("Rust target (builds without running)"),
+                target_flag("Native target (host by default); Rust target with --backend rust"),
+                backend_flag(),
+                Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue).help("Check local heap ownership with --backend vm"),
+                Arg::new("services").long("services").action(clap::ArgAction::SetTrue)
+                    .help("Grant host service access to checked native source (network, filesystem, processes)"),
+                Arg::new("wsl").long("wsl").requires("services").action(clap::ArgAction::SetTrue)
+                    .help("Run checked native services in Ubuntu WSL on Windows"),
+                Arg::new("timeout-seconds").long("timeout-seconds").requires("services")
+                    .value_parser(clap::value_parser!(u64).range(1..=3600))
+                    .help("Native service execution timeout (default: 120 seconds)"),
                 Arg::new("listen")
                     .long("listen")
                     .num_args(0..=1)
@@ -265,14 +274,16 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         // Accepts the same flags so `mikasa build app.mui --release --clean` works
         // exactly like `mikasa -c -i app.mui --release --clean`.
         .subcommand(ClapCommand::new("build")
-            .about("Build a file, directory, or configured project entry")
+            .about("Build a native executable (default: project entry or main.mika)")
             .arg(Arg::new("input")
                 .help("File (.mika/.mui, or a legacy .crs/.crm) or directory to compile")
                 .value_name("FILE")
                 .required(false)
                 .index(1))
             .arg(Arg::new("output").short('o').long("output")
-                .help("Output directory for compiled files"))
+                .help("Output executable path; directory for --backend rust"))
+            .arg(backend_flag())
+            .arg(Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue).help("Build checked source artifact with --backend vm"))
             .arg(release_flag())
             .arg(debug_flag())
             .arg(Arg::new("clean").long("clean")
@@ -282,7 +293,10 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("web").long("web")
                 .action(clap::ArgAction::SetTrue)
                 .help("Build browser package <name>_web/ for a MocidaUI file"))
-            .arg(target_flag("Cross-compile target (windows, mac, linux, web or a Rust triple)"))
+            .arg(target_flag("Native windows-x86_64/linux-x86_64; Rust target with --backend rust"))
+            .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
+            .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
+            .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
             .arg(Arg::new("verbose").short('V').long("verbose")
                 .action(clap::ArgAction::SetTrue).help("Enable verbose output"))
         )
@@ -307,7 +321,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         // the Astra tree-walking interpreter instead of transpiling to Rust. No
         // cargo/rustc needed.
         .subcommand(ClapCommand::new("vm")
-            .visible_alias("virtual")
+            .alias("virtual")
+            .hide(true)
             .about("Run a .mika through the Astra interpreter (no Rust build)")
             .subcommand_required(true)
             .subcommand(ClapCommand::new("run")
@@ -351,19 +366,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .help("On Windows, execute the Linux x86-64 image in WSL"))
                 .arg(Arg::new("timeout-seconds").long("timeout-seconds").value_name("SECONDS")
                     .value_parser(clap::value_parser!(u64).range(1..=3600)).default_value("120")))
-            .subcommand(ClapCommand::new("lock")
-                .about("Record exact project-local inputs for a direct native build")
-                .arg(Arg::new("input").value_name("FILE").index(1)
-                    .help("Source file (default: configured entry or main.mika)"))
-                .arg(Arg::new("target").long("target").value_name("TARGET")
-                    .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS))
-                    .help("Native target (default: configuration or host)"))
-                .arg(Arg::new("output").short('o').long("output").value_name("FILE")
-                    .value_parser(clap::value_parser!(std::path::PathBuf))
-                    .help("Lockfile path (default: astra.<target>.lock)"))
-                .arg(Arg::new("update").long("update").action(clap::ArgAction::SetTrue)
-                    .help("Update an existing lock for the same target")))
+            .subcommand(native_lock_command())
         )
+        .subcommand(native_lock_command())
         .subcommand(ClapCommand::new("update")
             .visible_alias("upgrade")
             .about("Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed)")
@@ -395,9 +400,51 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("no-miri").long("no-miri")
                 .action(clap::ArgAction::SetTrue)
                 .help("Heavy path without Miri: transpile + cargo check (type/borrow only)"))
-            .arg(target_flag("Evaluate source configuration for this Rust target"))
-        )
+            .arg(target_flag("Evaluate source configuration for this target"))
+            .arg(Arg::new("backend").long("backend").value_parser(["native", "rust", "vm"]).help("Check the selected backend, instead of fast source diagnostics"))
+        ))
 });
+
+fn native_lock_command() -> ClapCommand {
+    ClapCommand::new("lock")
+        .about("Record exact project-local inputs for a direct native build")
+        .arg(
+            Arg::new("input")
+                .value_name("FILE")
+                .index(1)
+                .help("Source file (default: configured entry or main.mika)"),
+        )
+        .arg(
+            Arg::new("target")
+                .long("target")
+                .value_name("TARGET")
+                .value_parser(clap::builder::PossibleValuesParser::new(
+                    astra_vm::native_cli::TARGETS,
+                ))
+                .help("Native target (default: configuration or host)"),
+        )
+        .arg(
+            Arg::new("output")
+                .short('o')
+                .long("output")
+                .value_name("FILE")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Lockfile path (default: astra.<target>.lock)"),
+        )
+        .arg(
+            Arg::new("update")
+                .long("update")
+                .action(clap::ArgAction::SetTrue)
+                .help("Update an existing lock for the same target"),
+        )
+}
+
+fn backend_flag() -> Arg {
+    Arg::new("backend")
+        .long("backend")
+        .value_parser(["native", "vm", "rust", "jit"])
+        .help("Execution backend (default: native)")
+}
 
 fn release_flag() -> Arg {
     Arg::new("release")
@@ -720,6 +767,77 @@ fn check_paths(
     (project, paths)
 }
 
+fn selected_native_target<'a>(
+    project: &'a cli_project::Project,
+    explicit: Option<&'a str>,
+) -> Option<&'a str> {
+    explicit.or_else(|| {
+        project
+            .config
+            .as_ref()
+            .and_then(|config| config.native_target.as_deref())
+    })
+}
+
+fn backend_output(
+    project: &cli_project::Project,
+    input: &path::Path,
+    output: Option<&path::Path>,
+    extension: &str,
+) -> path::PathBuf {
+    if let Some(output) = output {
+        project.invocation_path(output)
+    } else {
+        project
+            .output(None)
+            .join(input.file_name().unwrap_or_default())
+            .with_extension(extension)
+    }
+}
+
+fn run_owned(input: &path::Path, program_args: Vec<String>) -> i32 {
+    astra_vm::script_args::set(program_args);
+    let result = astra_vm::loader::resolve_owned_input(input).and_then(|source| {
+        astra_vm::interp::Interpreter::new()
+            .run_owned_program(&source.program)
+            .map_err(|error| error.message)
+    });
+    match result {
+        Ok(_) => 0,
+        Err(error) => {
+            eprintln!("mikasa vm: {error}");
+            1
+        }
+    }
+}
+
+fn native_lock_command_run(args: &clap::ArgMatches) -> i32 {
+    let explicit = args.get_one::<String>("input").map(path::Path::new);
+    let project = project(explicit);
+    let input = project.input(explicit, "main.mika");
+    let target = selected_native_target(
+        &project,
+        args.get_one::<String>("target").map(String::as_str),
+    );
+    let output = args
+        .get_one::<path::PathBuf>("output")
+        .map(|p| project.invocation_path(p));
+    let options = astra_vm::native_cli::SourceLockOptions {
+        root: project.root(),
+        path: output.as_deref(),
+    };
+    match astra_vm::native_cli::write_lock(&input, target, options, args.get_flag("update")) {
+        Ok(out) => {
+            println!("locked: {}", out.display());
+            0
+        }
+        Err(error) => {
+            eprintln!("mikasa lock: {error}");
+            1
+        }
+    }
+}
+
 fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     let (sub, args) = matches.subcommand().expect("clap requires a vm subcommand");
     let explicit = args.get_one::<String>("input").map(path::Path::new);
@@ -752,19 +870,7 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
     }
     if sub == "run" {
         if args.get_flag("owned") {
-            astra_vm::script_args::set(program_args(args));
-            let result = astra_vm::loader::resolve_owned_input(&input).and_then(|source| {
-                astra_vm::interp::Interpreter::new()
-                    .run_owned_program(&source.program)
-                    .map_err(|error| error.message)
-            });
-            return match result {
-                Ok(_) => 0,
-                Err(error) => {
-                    eprintln!("mikasa vm: {error}");
-                    1
-                }
-            };
+            return run_owned(&input, program_args(args));
         }
         return run_vm(sub, &input, None, program_args(args));
     }
@@ -778,25 +884,7 @@ fn run_vm_command(matches: &clap::ArgMatches) -> i32 {
         .get_one::<path::PathBuf>("output")
         .map(|out| project.invocation_path(out));
     if sub == "lock" {
-        let options = astra_vm::native_cli::SourceLockOptions {
-            root: project.root(),
-            path: explicit_output.as_deref(),
-        };
-        return match astra_vm::native_cli::write_lock(
-            &input,
-            target,
-            options,
-            args.get_flag("update"),
-        ) {
-            Ok(out) => {
-                println!("locked: {}", out.display());
-                0
-            }
-            Err(err) => {
-                eprintln!("mikasa vm lock: {err}");
-                1
-            }
-        };
+        return native_lock_command_run(args);
     }
     if args.get_flag("native") {
         let lockfile = args
@@ -979,8 +1067,7 @@ fn doctor() -> i32 {
     i32::from(result.is_err())
 }
 
-#[tokio::main]
-async fn main() {
+fn main() -> std::process::ExitCode {
     use std::io::IsTerminal;
     let streams_are_terminals = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
     colored::control::set_override(astra_vm::terminal::use_color(streams_are_terminals));
@@ -990,6 +1077,16 @@ async fn main() {
         clap::ColorChoice::Never
     };
     let matches = BASE_CMD.clone().color(color).get_matches();
+    // Host-native CLI utilities never start Tokio, invoke Cargo, or load a VM.
+    if let Some(tool) = astra_vm::cli_tools::Tool::selected(&matches) {
+        return tool.run();
+    }
+    compiler_main(matches);
+    std::process::ExitCode::SUCCESS
+}
+
+#[tokio::main]
+async fn compiler_main(matches: clap::ArgMatches) {
     if matches.get_flag("version") {
         println!("mikasa v{CFORGE_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
         println!("Mikasa v{MIKASA_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
@@ -1184,11 +1281,44 @@ async fn main() {
             ));
         }
         Some(("check", args)) => {
+            let backend = args.get_one::<String>("backend").map(String::as_str);
+            if matches!(backend, Some("native" | "vm")) {
+                if args.get_flag("miri") || args.get_flag("no-miri") {
+                    fail("--miri/--no-miri require the Rust backend");
+                }
+                let requested: Vec<&path::Path> = args
+                    .get_many::<String>("input")
+                    .into_iter()
+                    .flatten()
+                    .map(path::Path::new)
+                    .collect();
+                let explicit = match requested.as_slice() {
+                    [file] => Some(*file),
+                    [] => None,
+                    _ => fail("backend checking expects one source file"),
+                };
+                let project = project(explicit);
+                let input = project.input(explicit, "main.mika");
+                let result = if backend == Some("native") {
+                    astra_vm::native_cli::check(
+                        &input,
+                        selected_native_target(
+                            &project,
+                            args.get_one::<String>("target").map(String::as_str),
+                        ),
+                    )
+                } else {
+                    astra_vm::loader::check_owned_input(&input)
+                };
+                result.unwrap_or_else(|error| fail(error));
+                println!("checked: {}", input.display());
+                return;
+            }
             let (project, paths) = check_paths(&matches, args);
             let output = project.output(option(&matches, None, "output").map(path::Path::new));
             let build_dir = output.join("rust");
             project.enter_root().unwrap_or_else(|error| fail(error));
-            if !args.get_flag("miri") && !args.get_flag("no-miri") {
+            if backend != Some("rust") && !args.get_flag("miri") && !args.get_flag("no-miri") {
                 if let Some(path) = paths.iter().find(|path| !path::Path::new(path).exists()) {
                     fail(format!("check input does not exist: {path}"));
                 }
@@ -1207,7 +1337,7 @@ async fn main() {
             let deps = transpiler::source::compile(paths, None, Some(input_string(&output)));
             transpiler::build::generate_toml(deps, &output).await;
             std::process::exit(transpiler::diagnostics::check::run_miri_check_at(
-                args.get_flag("no-miri"),
+                (backend == Some("rust") && !args.get_flag("miri")) || args.get_flag("no-miri"),
                 &build_dir,
             ));
         }
@@ -1238,6 +1368,7 @@ async fn main() {
                 }
             }
         }
+        Some(("lock", args)) => std::process::exit(native_lock_command_run(args)),
         Some(("vm", args)) => std::process::exit(run_vm_command(args)),
         _ => {}
     }
@@ -1253,7 +1384,16 @@ async fn main() {
     let explicit_input = option(&matches, sub, "input").map(path::Path::new);
     let explicit_output = option(&matches, sub, "output").map(path::Path::new);
     let project = project(explicit_input);
-    let input = project.input(explicit_input, if run { "main.mika" } else { "." });
+    let requested_backend = sub
+        .and_then(|sub| sub.try_get_one::<String>("backend").ok().flatten())
+        .map(String::as_str);
+    let default_entry =
+        if (matches.subcommand_name().is_some() && requested_backend != Some("rust")) || run {
+            "main.mika"
+        } else {
+            "."
+        };
+    let input = project.input(explicit_input, default_entry);
     let package = compile && input.is_dir() && transpiler::source::is_mikasa_package(&input);
     let output = if package && explicit_output.is_none() && project.config.is_none() {
         input.join("dist")
@@ -1273,9 +1413,7 @@ async fn main() {
     let listen = sub.and_then(|m| m.try_get_one::<String>("listen").ok().flatten());
     let target = option(&matches, sub, "target").or_else(|| project.rust_target());
     let target_is_web = target.is_some_and(|t| matches!(t, "web" | "wasm-web" | "emscripten"));
-    let target_triple = target
-        .filter(|_| !target_is_web)
-        .map(transpiler::build::resolve_target);
+
     let is_artifact = input
         .extension()
         .and_then(|ext| ext.to_str())
@@ -1289,19 +1427,164 @@ async fn main() {
     }
     warn_deprecated_extension(&input);
 
-    if run && is_artifact {
-        std::process::exit(run_vm("run", &input, None, args));
+    let input_file = input_string(&input);
+    let ui = input.is_file() && transpiler::ui::is_mui_file_at(&input_file, &output.join("rust"));
+    // Old dedicated routes keep their exact semantics. A native target is never
+    // mistaken for a Rust target; an explicitly selected Rust target (including
+    // legacy project settings) remains a Rust build.
+    let native_target_name = |target: &str| {
+        matches!(
+            target,
+            "linux-x86_64" | "windows-x86_64" | "linux" | "windows"
+        )
+    };
+    let backend = requested_backend.unwrap_or_else(|| {
+        if run && is_artifact {
+            "vm"
+        } else if ui
+            || matches.subcommand_name().is_none()
+            || target.is_some_and(|target| !native_target_name(target))
+            || env::var_os("CFORGE_TARGET").is_some()
+        {
+            "rust"
+        } else {
+            "native"
+        }
+    });
+    if backend != "rust" {
+        if ui {
+            fail("MocidaUI requires its dedicated host; use mikasa run/build --backend rust");
+        }
+        let sub = sub.expect("backend option belongs to run/build");
+        if !input.is_file() {
+            fail("native and VM build/run expect one entry file; use --backend rust for Rust directory builds");
+        }
+        if listen.is_some() || flag(sub, "bundle") || flag(sub, "web") || flag(sub, "clean") {
+            fail("--listen, --bundle, --web and --clean are Rust/UI build options");
+        }
+        let explicit_target = option(&matches, Some(sub), "target");
+        let native_build_flags =
+            flag(sub, "locked") || sub.try_get_one::<u64>("max-bytes").ok().flatten().is_some();
+        if backend == "vm" {
+            if explicit_target.is_some() || flag(sub, "services") || native_build_flags {
+                fail("VM execution does not accept native targets or service flags");
+            }
+            if run {
+                if flag(sub, "owned") {
+                    std::process::exit(run_owned(&input, args));
+                }
+                std::process::exit(run_vm("run", &input, None, args));
+            }
+            let output = backend_output(&project, &input, explicit_output, "ast");
+            fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
+                .unwrap_or_else(|error| fail(error));
+            if flag(sub, "owned") {
+                let built = astra_vm::loader::build_owned_artifact(&input, Some(&output))
+                    .unwrap_or_else(|error| fail(error));
+                println!("compiled checked sources: {}", built.display());
+                return;
+            }
+            std::process::exit(run_vm("build", &input, Some(&output), Vec::new()));
+        }
+        if flag(sub, "owned") {
+            fail("--owned requires --backend vm");
+        }
+        if backend == "jit" {
+            if !run || explicit_target.is_some() || !args.is_empty() || flag(sub, "services") {
+                fail("JIT supports host run only, without native target or guest arguments");
+            }
+            #[cfg(feature = "jit")]
+            {
+                astra_vm::jit::run(&input, 1, 5_000_000_000, false)
+                    .unwrap_or_else(|error| fail(error));
+                return;
+            }
+            #[cfg(not(feature = "jit"))]
+            fail("JIT not enabled; build with --features jit");
+        }
+        let native_target = selected_native_target(&project, explicit_target);
+        if is_artifact {
+            fail("run native expects source, not VM bytecode; use --backend vm");
+        }
+        if run {
+            if explicit_output.is_some() {
+                fail("native run uses a temporary executable; use mikasa build -o EXECUTABLE");
+            }
+            if flag(sub, "services") {
+                if !args.is_empty() || explicit_target.is_some() {
+                    fail("native services do not currently accept program arguments or target; use --wsl explicitly");
+                }
+                let timeout = sub
+                    .get_one::<u64>("timeout-seconds")
+                    .copied()
+                    .unwrap_or(120);
+                let code =
+                    astra_vm::hosted_native_services::run(&input, sub.get_flag("wsl"), timeout)
+                        .unwrap_or_else(|error| fail(error));
+                std::process::exit(i32::from(code));
+            }
+            let cwd = project.root().unwrap_or(&project.cwd);
+            let code = astra_vm::native_cli::run_source(&input, native_target, None, cwd, &args)
+                .unwrap_or_else(|error| {
+                    fail(format!(
+                        "{error}; explicit alternatives: --backend vm or --backend rust"
+                    ))
+                });
+            std::process::exit(code);
+        }
+        let extension = match native_target {
+            Some("windows" | "windows-x86_64") => "exe",
+            Some("linux" | "linux-x86_64") => "native",
+            None if cfg!(windows) => "exe",
+            None => "native",
+            Some(other) => fail(format!("unsupported native target: {other}")),
+        };
+        let output = backend_output(&project, &input, explicit_output, extension);
+        let lockfile = sub
+            .get_one::<path::PathBuf>("lockfile")
+            .map(|file| project.invocation_path(file));
+        let lock = sub
+            .get_flag("locked")
+            .then_some(astra_vm::native_cli::SourceLockOptions {
+                root: project.root(),
+                path: lockfile.as_deref(),
+            });
+        let configured_dir = project.output(None);
+        let built = astra_vm::native_cli::build_with_size_limit(
+            &input,
+            explicit_output.map(|_| output.as_path()),
+            native_target,
+            Some(&configured_dir),
+            lock,
+            sub.get_one::<u64>("max-bytes").copied(),
+        )
+        .unwrap_or_else(|error| {
+            fail(format!(
+                "{error}; explicit alternatives: --backend vm or --backend rust"
+            ))
+        });
+        println!("compiled: {}", built.display());
+        return;
+    }
+    if sub.is_some_and(|sub| flag(sub, "owned")) {
+        fail("--owned requires --backend vm");
+    }
+    if sub.is_some_and(|sub| {
+        flag(sub, "services")
+            || flag(sub, "locked")
+            || sub.try_get_one::<u64>("max-bytes").ok().flatten().is_some()
+    }) {
+        fail("native service and native-lock options require --backend native");
     }
     let cargo_available = is_command_available("cargo");
     let targeted_build = target.is_some() || env::var_os("CFORGE_TARGET").is_some();
-    if run && !cargo_available {
-        if targeted_build || listen.is_some() {
-            fail("the requested target or UI server requires Cargo; use mikasa vm for interpreter-only mode");
-        }
-        eprintln!("Cargo not on PATH; running with the Astra VM.");
-        std::process::exit(run_vm("run", &input, None, args));
+    if !cargo_available && (targeted_build || listen.is_some()) {
+        fail("the requested Rust target or UI server requires Cargo");
     }
     require_rust(cargo_available);
+    let target_triple = target
+        .filter(|_| !target_is_web)
+        .map(transpiler::build::resolve_target);
     if run && !args.is_empty() && targeted_build {
         fail("target builds do not run the program; remove the Rust target to pass program arguments");
     }
@@ -1333,13 +1616,11 @@ async fn main() {
         env::set_var("CFORGE_TARGET", triple);
     }
 
-    let input_file = input_string(&input);
     let output_dir = Some(input_string(&output));
     let single = input.is_file();
     let input_dir = (!single).then(|| input_file.clone());
     let embed_bundle = matches.get_flag("bundle") || sub.is_some_and(|m| flag(m, "bundle"));
     let want_web = matches.get_flag("web") || sub.is_some_and(|m| flag(m, "web"));
-    let ui = single && transpiler::ui::is_mui_file_at(&input_file, &output.join("rust"));
 
     if compile && ui {
         let do_web = want_web || target_is_web;

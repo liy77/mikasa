@@ -44,7 +44,7 @@ impl Project {
         cmd.output().unwrap()
     }
     fn rust(&self) -> Output {
-        success(self.mikasa(&["build", "main.mika"]));
+        success(self.mikasa(&["build", "--backend", "rust", "main.mika"]));
         Command::new("cargo")
             .args(["run", "--offline", "--quiet"])
             .env_remove("CARGO_BUILD_TARGET")
@@ -156,7 +156,7 @@ fn repeat_preserves_effect_checks_in_the_count_and_body() {
                 "--target",
                 "linux-x86_64",
             ][..],
-            &["build", "main.mika"][..],
+            &["build", "--backend", "rust", "main.mika"][..],
         ] {
             let output = p.mikasa(args);
             let error = String::from_utf8_lossy(&output.stderr);

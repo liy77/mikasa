@@ -8,7 +8,7 @@ mod json;
 mod text_data;
 mod time;
 
-use crate::native::{self, Target};
+use crate::native::{self, NativeArtifact, Target};
 use crate::native_lock::{self, Manifest, SourceTrace};
 use mikasa_syntax::config::ConfigTarget;
 use std::ffi::OsStr;
@@ -43,8 +43,8 @@ impl SourceLockOptions<'_> {
 
 pub(crate) fn target(name: Option<&str>) -> Result<Target, String> {
     match name {
-        Some("linux-x86_64") => Ok(Target::LinuxX64),
-        Some("windows-x86_64") => Ok(Target::WindowsX64),
+        Some("linux-x86_64" | "linux") => Ok(Target::LinuxX64),
+        Some("windows-x86_64" | "windows") => Ok(Target::WindowsX64),
         Some(other) => Err(format!("unsupported native target: {other}")),
         None if cfg!(all(target_os = "linux", target_arch = "x86_64")) => Ok(Target::LinuxX64),
         None if cfg!(all(target_os = "windows", target_arch = "x86_64")) => Ok(Target::WindowsX64),
@@ -70,7 +70,7 @@ fn artifact(
     target: Target,
     trace: Option<SourceTrace>,
     require_service: bool,
-) -> Result<(Vec<u8>, Option<Manifest>), String> {
+) -> Result<(NativeArtifact, Option<Manifest>), String> {
     let config = config(file, target)?;
     let (mut resolved, manifest) = match trace {
         Some(trace) => {
@@ -110,7 +110,7 @@ fn verify(
     file: &Path,
     target: Target,
     lock: Option<SourceLockOptions<'_>>,
-) -> Result<Vec<u8>, String> {
+) -> Result<NativeArtifact, String> {
     let trace = lock
         .map(|lock| {
             let (root, path) = lock.location(file, target);
@@ -128,7 +128,8 @@ pub(crate) fn service_artifact(
     target: Target,
     max_bytes: u64,
 ) -> Result<Vec<u8>, String> {
-    let (bytes, _) = artifact(file, target, None, true)?;
+    let (artifact, _) = artifact(file, target, None, true)?;
+    let bytes = artifact.bytes;
     if bytes.len() as u64 > max_bytes {
         return Err("native service image exceeds size limit".into());
     }
@@ -188,7 +189,7 @@ pub fn build_with_size_limit(
     max_bytes: Option<u64>,
 ) -> Result<PathBuf, String> {
     let target = target(name)?;
-    let bytes = verify(file, target, lock)?;
+    let bytes = verify(file, target, lock)?.bytes;
     if let Some(limit) = max_bytes.filter(|limit| bytes.len() as u64 > *limit) {
         return Err(format!(
             "native executable is {} bytes and exceeds the {}-byte limit; no output written",
@@ -233,4 +234,92 @@ pub fn build_with_size_limit(
         return Err(format!("cannot write {}: {e}", out.display()));
     }
     Ok(out)
+}
+
+/// Run one checked host-native executable with inherited stdio. Temporary
+/// output is exclusive and private; no Cargo, VM or PATH-based executable is
+/// used. Services remain explicit host authority via the companion command.
+pub fn run_source(
+    file: &Path,
+    name: Option<&str>,
+    lock: Option<SourceLockOptions<'_>>,
+    working_dir: &Path,
+    args: &[String],
+) -> Result<i32, String> {
+    let host = target(None)?;
+    let selected = target(name)?;
+    if selected != host {
+        return Err("cannot run a cross-target executable; use mikasa build --target".into());
+    }
+    let artifact = verify(file, selected, lock)?;
+    if artifact.has_service {
+        return Err(
+            "this program requires the native service companion; use mikasa run --services FILE"
+                .into(),
+        );
+    }
+
+    struct Scratch {
+        dir: PathBuf,
+        image: PathBuf,
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.image);
+            let _ = std::fs::remove_dir(&self.dir);
+        }
+    }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let scratch = (0..64)
+        .find_map(|_| {
+            let dir = std::env::temp_dir().join(format!(
+                "mikasa-run-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            #[cfg(unix)]
+            let created = {
+                use std::os::unix::fs::DirBuilderExt;
+                std::fs::DirBuilder::new().mode(0o700).create(&dir)
+            };
+            #[cfg(not(unix))]
+            let created = std::fs::create_dir(&dir);
+            match created {
+                Ok(()) => {
+                    let filename = if selected == Target::WindowsX64 {
+                        "program.exe"
+                    } else {
+                        "program.native"
+                    };
+                    Some(Ok(Scratch {
+                        image: dir.join(filename),
+                        dir,
+                    }))
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(format!(
+                    "native run: cannot create temporary directory: {error}"
+                ))),
+            }
+        })
+        .transpose()?
+        .ok_or("native run: cannot allocate temporary directory")?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o700);
+    }
+    options
+        .open(&scratch.image)
+        .and_then(|mut file| file.write_all(&artifact.bytes))
+        .map_err(|error| format!("native run: cannot write executable: {error}"))?;
+    let status = std::process::Command::new(&scratch.image)
+        .current_dir(working_dir)
+        .args(args)
+        .status()
+        .map_err(|error| format!("native run: launch failed: {error}"))?;
+    Ok(status.code().unwrap_or(1))
 }

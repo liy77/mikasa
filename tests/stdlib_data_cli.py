@@ -40,7 +40,7 @@ def test(mikasa, astra):
         out = run(mikasa, "init")
         assert out.returncode == 0 and (root / "properties.kson").is_file(), out.stderr + out.stdout
         generated = root / "dist"
-        check_run(mikasa, "run", fixture, "-o", generated)
+        check_run(mikasa, "run", "--backend", "rust", fixture, "-o", generated)
         assert any(generated.glob("**/__mikasa__/std/csv_text/src/lib.rs")), "expected actual generated Rust stdlib"
         assert any(generated.glob("**/__mikasa__/std/json/src/lib.rs")), "expected actual generated Rust JSON stdlib"
         for module, fn, args in [("csv_text", "parse", '"a,b"'), ("json", "decode", '"null"')]:

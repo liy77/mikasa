@@ -63,7 +63,7 @@ fn mikasa_build_bundles_real_concurrency_crates_and_the_program_runs() {
         include_str!("../examples/mikasa/atomic-sync.mika"),
     )
     .unwrap();
-    ok(f.mikasa(&["build", "main.mika"]));
+    ok(f.mikasa(&["build", "--backend", "rust", "main.mika"]));
     let rust = f.0.join("dist/rust");
     for module in ["atomic", "sync"] {
         let manifest =

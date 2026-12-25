@@ -26,7 +26,7 @@ fn explicit_mikasa_type_arguments_transpile_and_execute() {
     )
     .unwrap();
     let emit = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .current_dir(&project.0)
         .env_remove("CARGO_BUILD_TARGET")
         .env_remove("CFORGE_TARGET")
@@ -68,7 +68,7 @@ fn aliases_are_real_module_items_and_lower_nested_types() {
     )
     .unwrap();
     let emit = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .current_dir(&project.0)
         .env_remove("CARGO_BUILD_TARGET")
         .env_remove("CFORGE_TARGET")

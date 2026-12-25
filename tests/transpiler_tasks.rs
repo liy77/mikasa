@@ -35,7 +35,7 @@ fn rust_task_and_promise_classes_run_real_tokio_jobs() {
         .env_remove("CFORGE_TARGET")
         .env_remove("CARGO_BUILD_TARGET")
         .env("CARGO_NET_OFFLINE", "true")
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .output()
         .unwrap();
     assert!(emitted.status.success(), "{emitted:?}");
@@ -81,7 +81,7 @@ fn portable_async_fixture_runs_unchanged_on_tokio() {
         .env_remove("CFORGE_TARGET")
         .env_remove("CARGO_BUILD_TARGET")
         .env("CARGO_NET_OFFLINE", "true")
-        .args(["build", "main.mika"])
+        .args(["build", "--backend", "rust", "main.mika"])
         .output()
         .unwrap();
     assert!(emitted.status.success(), "{emitted:?}");

@@ -53,7 +53,7 @@ fn routes(source: &str, expected: &str) {
     assert_eq!(stdout(project.run(&["vm", "run", "main.mika"])), expected);
     stdout(project.run(&["vm", "build", "main.mika"]));
     assert_eq!(stdout(project.run(&["vm", "run", "main.ast"])), expected);
-    stdout(project.run(&["build", "main.mika"]));
+    stdout(project.run(&["build", "--backend", "rust", "main.mika"]));
     let output = Command::new("cargo")
         .current_dir(project.0.join("dist/rust"))
         .env("CARGO_TARGET_DIR", project.0.join("rust-target"))

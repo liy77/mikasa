@@ -23,9 +23,6 @@ use clap::{
     builder::styling::{AnsiColor, Effects, Styles},
     Args, ColorChoice, CommandFactory, Parser, Subcommand,
 };
-mod astra_tools;
-#[path = "astra_commands/fs_tools.rs"]
-mod fs_tools;
 #[path = "astra_commands/property.rs"]
 mod property;
 
@@ -73,15 +70,8 @@ impl LockedBuild {
 enum Cmd {
     /// Exhaustively test a pure integer predicate using a real host-native executable.
     Property(property::Property),
-    /// Find regular files by literal name in a directory tree.
-    #[command(display_order = 9)]
-    Fd(fs_tools::Fd),
-    /// Measure the size of regular files in a directory tree.
-    #[command(display_order = 10)]
-    Du(fs_tools::Du),
-    /// Select values from JSON files or stdin without an external jq.
-    #[command(display_order = 11)]
-    Jq(astra_tools::Jq),
+    #[command(flatten)]
+    Tool(astra_vm::cli_tools::Tool),
     /// Run Mikasa source or a portable Astra artifact.
     ///
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
@@ -539,9 +529,7 @@ fn parse_cli() -> Cli {
 fn main() -> ExitCode {
     match parse_cli().cmd {
         Cmd::Property(args) => args.run(),
-        Cmd::Fd(args) => args.run(),
-        Cmd::Du(args) => args.run(),
-        Cmd::Jq(args) => args.run(),
+        Cmd::Tool(tool) => tool.run(),
         Cmd::NativeServices {
             file,
             wsl,

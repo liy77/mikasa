@@ -62,7 +62,7 @@ fn portable_math_matches_boundaries_in_vm_bytecode_and_rust() {
     assert_eq!(stdout(p.run(&["vm", "run", "main.mika"])), EXPECTED);
     stdout(p.run(&["vm", "build", "main.mika"]));
     assert_eq!(stdout(p.run(&["vm", "run", "main.ast"])), EXPECTED);
-    stdout(p.run(&["build", "main.mika"]));
+    stdout(p.run(&["build", "--backend", "rust", "main.mika"]));
     assert!(p
         .0
         .join("dist/rust/__mikasa__/std/num/src/lib.rs")

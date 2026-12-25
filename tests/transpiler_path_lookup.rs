@@ -138,7 +138,10 @@ func main() {
 
     // Build before restricting PATH, then run the actual compiled program
     // with the same environment as the VM on this host.
-    ok(f.mikasa().args(["build", "main.mika"]).output().unwrap());
+    ok(f.mikasa()
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap());
     let target = f.0.join("cargo-target");
     ok(Command::new("cargo")
         .args(["build", "--offline", "--quiet"])
@@ -167,7 +170,10 @@ fn both_entry_points_require_each_declared_which_capability() {
                 "import {{ which }} from mika\n#[needs({granted})]\nfunc string find() {{ return which(\"fixture\"); }}\n"
             ),
         );
-        for args in [&["vm", "run", "main.mika"][..], &["build", "main.mika"][..]] {
+        for args in [
+            &["vm", "run", "main.mika"][..],
+            &["build", "--backend", "rust", "main.mika"][..],
+        ] {
             let result = f.mikasa().args(args).output().unwrap();
             assert!(!result.status.success(), "unexpected success for {args:?}");
             let error = String::from_utf8_lossy(&result.stderr);

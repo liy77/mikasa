@@ -42,6 +42,12 @@ pub enum Target {
 
 type NativeResult<T> = Result<T, String>;
 
+pub(crate) struct NativeArtifact {
+    pub bytes: Vec<u8>,
+    /// Set by emitted instructions, never by searching untrusted source/image bytes.
+    pub has_service: bool,
+}
+
 /// Perform native checking and produce a complete executable in memory.
 /// Callers must resolve local imports and reject foreign modules before this.
 pub fn compile(program: &Program, target: Target) -> Result<Vec<u8>, String> {
@@ -50,13 +56,13 @@ pub fn compile(program: &Program, target: Target) -> Result<Vec<u8>, String> {
 
 /// Like [`compile`], but reuses the AST when the caller owns it.
 pub fn compile_owned(program: Program, target: Target) -> Result<Vec<u8>, String> {
-    compile_source(program, target, false, false)
+    compile_source(program, target, false, false).map(|artifact| artifact.bytes)
 }
 
 /// Only closed hosted frontends can enable inherited stdin/stdout on PE.
 /// The caller must have preflighted user AST before injecting its adapter.
 pub(crate) fn compile_hosted_stream(program: Program, target: Target) -> Result<Vec<u8>, String> {
-    compile_source(program, target, true, false)
+    compile_source(program, target, true, false).map(|artifact| artifact.bytes)
 }
 
 fn compile_source(
@@ -64,7 +70,7 @@ fn compile_source(
     target: Target,
     hosted_stream: bool,
     require_service: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<NativeArtifact, String> {
     if let Some(error) = program.errors.first() {
         return Err(format!(
             "syntax error at {}: {}",
@@ -80,7 +86,7 @@ fn compile_source(
 }
 
 pub(crate) fn compile_checked(program: &Program, target: Target) -> Result<Vec<u8>, String> {
-    compile_checked_requiring_service(program, target, false)
+    compile_checked_requiring_service(program, target, false).map(|artifact| artifact.bytes)
 }
 
 /// Companion launchers can require actual generated service instructions,
@@ -89,7 +95,7 @@ pub(crate) fn compile_owned_requiring_service(
     program: Program,
     target: Target,
     require_service: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<NativeArtifact, String> {
     compile_source(program, target, false, require_service)
 }
 
@@ -97,7 +103,7 @@ pub(crate) fn compile_checked_requiring_service(
     program: &Program,
     target: Target,
     require_service: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<NativeArtifact, String> {
     Compiler::new(Layout::new(program)?, target, false).build(target, require_service)
 }
 
@@ -200,7 +206,7 @@ impl<'ast> Compiler<'ast> {
         }
     }
 
-    fn build(mut self, target: Target, require_service: bool) -> NativeResult<Vec<u8>> {
+    fn build(mut self, target: Target, require_service: bool) -> NativeResult<NativeArtifact> {
         let start = self.code.label();
         let entry = self.code.label();
         self.rt.entry(&mut self.code, entry);
@@ -258,12 +264,14 @@ impl<'ast> Compiler<'ast> {
             threads,
             time: self.rt.time_imports(),
         };
-        match target {
+        let has_service = self.rt.has_service();
+        let bytes = match target {
             Target::LinuxX64 => image::elf(self.code, state),
             Target::WindowsX64 => {
                 image::pe(self.code, self.rt.imports, self.rt.stream_imports(), state)
             }
-        }
+        }?;
+        Ok(NativeArtifact { bytes, has_service })
     }
 
     fn function(

@@ -99,14 +99,22 @@ fn cold_and_warm_package_outputs_are_deterministic_and_child_edits_invalidate() 
             &format!("func int value{i}() {{ return {i}; }}\n"),
         );
     }
-    success(p.cli(&["build", "."]).output().unwrap());
+    success(
+        p.cli(&["build", "--backend", "rust", "."])
+            .output()
+            .unwrap(),
+    );
     let emitted: Vec<_> = paths.iter().map(|path| p.bytes(path)).collect();
     let cache = p.bytes("dist/.cforge_cache.json");
     let unchanged_time = fs::metadata(p.0.join(&paths[4]))
         .unwrap()
         .modified()
         .unwrap();
-    success(p.cli(&["build", "."]).output().unwrap());
+    success(
+        p.cli(&["build", "--backend", "rust", "."])
+            .output()
+            .unwrap(),
+    );
     assert_eq!(
         p.bytes("dist/.cforge_cache.json"),
         cache,
@@ -120,7 +128,11 @@ fn cold_and_warm_package_outputs_are_deterministic_and_child_edits_invalidate() 
         unchanged_time
     );
     p.write("parts/m3.mika", "func int value3() { return 317; }\n");
-    success(p.cli(&["build", "."]).output().unwrap());
+    success(
+        p.cli(&["build", "--backend", "rust", "."])
+            .output()
+            .unwrap(),
+    );
     for (i, path) in paths.iter().enumerate() {
         let content = p.bytes(path);
         if i == 3 {
@@ -138,7 +150,10 @@ fn ambiguous_flattened_destinations_fail_without_racing_writes() {
     p.write("src/lib.mika", "// package lib\n");
     p.write("src/a/same.mika", "func int first() { return 1; }\n");
     p.write("src/b/same.mika", "func int second() { return 2; }\n");
-    let out = p.cli(&["build", "."]).output().unwrap();
+    let out = p
+        .cli(&["build", "--backend", "rust", "."])
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("multiple sources map"));
 }
@@ -166,7 +181,7 @@ esac
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let log = p.0.join("cargo-log");
     let out = p
-        .cli(&["run", "main.mika"])
+        .cli(&["run", "--backend", "rust", "main.mika"])
         .env("PATH", std::env::join_paths(paths).unwrap())
         .env("MIKASA_TEST_CARGO_LOG", &log)
         .output()

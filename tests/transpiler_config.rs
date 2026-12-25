@@ -114,7 +114,10 @@ func string linux_name() { return "linux_impl"; }
 func string platform() { return "windows_impl"; }
 "#,
     );
-    p.build(&["build", "main.mika", "-o", "custom"], Some(LIN));
+    p.build(
+        &["build", "--backend", "rust", "main.mika", "-o", "custom"],
+        Some(LIN),
+    );
     let linux = p.read("custom/rust/src/main.rs");
     let manifest = p.read("custom/rust/Cargo.toml");
     assert!(linux.contains("linux_impl"), "{linux}");
@@ -131,7 +134,10 @@ func string platform() { return "windows_impl"; }
         .unwrap()
         .modified()
         .unwrap();
-    p.build(&["build", "main.mika", "-o", "custom"], Some(LIN));
+    p.build(
+        &["build", "--backend", "rust", "main.mika", "-o", "custom"],
+        Some(LIN),
+    );
     let after = fs::metadata(p.path().join("custom/rust/src/main.rs"))
         .unwrap()
         .modified()
@@ -141,7 +147,10 @@ func string platform() { return "windows_impl"; }
         "identical transpilation must not dirty Cargo inputs"
     );
 
-    p.build(&["build", "main.mika", "-o", "custom"], Some(WIN));
+    p.build(
+        &["build", "--backend", "rust", "main.mika", "-o", "custom"],
+        Some(WIN),
+    );
     let windows = p.read("custom/rust/src/main.rs");
     assert!(
         windows.contains("windows_impl") && !windows.contains("linux_impl"),
@@ -171,7 +180,7 @@ import("../provider/windows.mika");
         r#"func string selected() { return "windows"; }"#,
     );
 
-    p.build(&["build", "."], Some(LIN));
+    p.build(&["build", "--backend", "rust", "."], Some(LIN));
     let generated = "dist/rust/src/provider.rs";
     assert!(p.read(generated).contains("linux_first"));
 
@@ -179,10 +188,10 @@ import("../provider/windows.mika");
         "provider/linux.mika",
         r#"func string selected() { return "linux_second"; }"#,
     );
-    p.build(&["build", "."], Some(LIN));
+    p.build(&["build", "--backend", "rust", "."], Some(LIN));
     assert!(p.read(generated).contains("linux_second"));
 
-    p.build(&["build", "."], Some(WIN));
+    p.build(&["build", "--backend", "rust", "."], Some(WIN));
     let windows = p.read(generated);
     assert!(
         windows.contains("\"windows\"") && !windows.contains("linux_second"),
@@ -211,11 +220,17 @@ func string platform() { return "windows_pick"; }
 func main() { println(platform()); }
 "#,
     );
-    p.build(&["build", "main.mika", "-o", "custom"], None);
+    p.build(
+        &["build", "--backend", "rust", "main.mika", "-o", "custom"],
+        None,
+    );
     assert!(p.read("custom/rust/src/main.rs").contains("windows_pick"));
 
     // Cargo uses CARGO_BUILD_TARGET over build.target from file.
-    p.build(&["build", "main.mika", "-o", "custom"], Some(LIN));
+    p.build(
+        &["build", "--backend", "rust", "main.mika", "-o", "custom"],
+        Some(LIN),
+    );
     assert!(p.read("custom/rust/src/main.rs").contains("linux_pick"));
 }
 
@@ -251,7 +266,7 @@ fn annotated_files_fail_closed_for_ambiguous_targets_but_comments_are_not_gates(
     func main() { println("hello"); }
 "#,
     );
-    p.build(&["build", "main.mika"], None);
+    p.build(&["build", "--backend", "rust", "main.mika"], None);
     p.write(
         "main.mika",
         r#"
@@ -259,12 +274,12 @@ fn annotated_files_fail_closed_for_ambiguous_targets_but_comments_are_not_gates(
 func main() { println("hello"); }
 "#,
     );
-    let out = p.mikasa(&["build", "main.mika"], None);
+    let out = p.mikasa(&["build", "--backend", "rust", "main.mika"], None);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("requires one Cargo build.target"));
 
     p.write(".cargo/config.toml", "include = \"hidden.toml\"\n");
-    let out = p.mikasa(&["build", "main.mika"], None);
+    let out = p.mikasa(&["build", "--backend", "rust", "main.mika"], None);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("Cargo config include"));
 }
@@ -298,7 +313,7 @@ func int target_id() { return 13; }
         "dep/.cargo/config.toml",
         &format!("[build]\ntarget = \"{LIN}\"\n"),
     );
-    p.build(&["build", "main.mika"], None);
+    p.build(&["build", "--backend", "rust", "main.mika"], None);
     let generated = p.read("dep/dist/rust/src/lib.rs");
     assert!(
         generated.contains("17") && !generated.contains("13"),
@@ -314,7 +329,7 @@ func int target_id() { return 13; }
 import("broken_dependency.mika");
 "#,
     );
-    let out = p.mikasa(&["build", "main.mika"], None);
+    let out = p.mikasa(&["build", "--backend", "rust", "main.mika"], None);
     assert!(!out.status.success());
     let message = String::from_utf8_lossy(&out.stderr);
     assert!(message.contains("broken_dependency.mika"), "{message}");

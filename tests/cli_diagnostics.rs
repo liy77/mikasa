@@ -100,7 +100,7 @@ fn redirected_help_doctor_config_and_build_failure_are_plain() {
     assert!(plain.contains("cargo: not available") && plain.contains("Astra VM: built in"));
 
     fs::write(f.0.join("main.mika"), "func main() {}\n").unwrap();
-    let missing = f.run(&["build"]);
+    let missing = f.run(&["build", "--backend", "rust"]);
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
     assert!(String::from_utf8_lossy(&missing.stderr).starts_with("mikasa: Cargo is required"));

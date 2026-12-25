@@ -122,7 +122,7 @@ fn help_doctor_and_config_init_do_not_require_or_install_tools() {
         "{view}"
     );
 
-    let err = failure(f.command(".", false, &["build"]));
+    let err = failure(f.command(".", false, &["build", "--backend", "rust"]));
     assert!(err.contains("Cargo is required"), "{err}");
 }
 
@@ -136,7 +136,11 @@ fn args_reach_vm_without_cargo_with_default_entry_and_explicit_file() {
     f.put("src/file.mika", ARGS);
     f.put("nested/other.mika", ARGS);
     assert_eq!(
-        stdout(f.command("nested", false, &["run", "--", "--first", "two words"])),
+        stdout(f.command(
+            "nested",
+            false,
+            &["run", "--backend", "vm", "--", "--first", "two words"]
+        )),
         "--first\ntwo words\n"
     );
     assert_eq!(
@@ -163,8 +167,15 @@ fn missing_cargo_never_executes_targeted_rust_source_with_the_vm() {
     let f = Fixture::new();
     f.put("main.mika", "func main() { println(117171); }");
     let normal = f.command(".", false, &["run"]);
-    assert!(String::from_utf8_lossy(&normal.stderr).contains("running with the Astra VM"));
-    assert_eq!(stdout(normal), "117171\n");
+    assert!(!String::from_utf8_lossy(&normal.stderr).contains("running with the Astra VM"));
+    if cfg!(all(
+        target_arch = "x86_64",
+        any(windows, target_os = "linux")
+    )) {
+        assert_eq!(stdout(normal), "117171\n");
+    } else {
+        assert!(failure(normal).contains("no native backend"));
+    }
 
     let refuse = |result: Output| {
         assert!(!result.status.success(), "unexpected execution: {result:?}");
@@ -203,19 +214,31 @@ fn cargo_run_uses_project_defaults_and_explicit_paths_win() {
         "nested/alternative.mika",
         r#"func main() { println("explicit"); }"#,
     );
-    let build = f.command("nested", true, &["build"]);
+    let build = f.command("nested", true, &["build", "--backend", "rust"]);
     stdout(build);
     assert!(f.0.join("custom output/rust/src/main.rs").is_file());
 
     let run = stdout(f.command(
         "nested",
         true,
-        &["run", "--debug", "--", "--one", "two words"],
+        &[
+            "run",
+            "--backend",
+            "rust",
+            "--debug",
+            "--",
+            "--one",
+            "two words",
+        ],
     ));
     assert!(run.ends_with("--one\ntwo words\n"), "{run}");
     assert!(f.0.join("cargo-target/debug").is_dir());
     assert!(!f.0.join("cargo-target/release").exists());
-    let release = stdout(f.command("nested", true, &["run", "--", "release", "selected"]));
+    let release = stdout(f.command(
+        "nested",
+        true,
+        &["run", "--backend", "rust", "--", "release", "selected"],
+    ));
     assert!(release.ends_with("release\nselected\n"), "{release}");
     assert!(f.0.join("cargo-target/release").is_dir());
 
@@ -355,10 +378,21 @@ fn build_directory_packages_respect_explicit_and_configured_output() {
     f.put("mikasa.toml", "[build]\noutput_dir='configured out'\n");
     f.put("src/lib.mika", "func int answer() { return 42; }");
     f.put("nested/keep", "keep");
-    stdout(f.command("nested", true, &["build"]));
+    stdout(f.command("nested", true, &["build", "--backend", "rust"]));
     assert!(f.0.join("configured out/rust/Cargo.toml").is_file());
     assert!(!f.0.join("dist").exists());
-    stdout(f.command("nested", true, &["build", "..", "--output", "explicit out"]));
+    stdout(f.command(
+        "nested",
+        true,
+        &[
+            "build",
+            "--backend",
+            "rust",
+            "..",
+            "--output",
+            "explicit out",
+        ],
+    ));
     assert!(f.0.join("nested/explicit out/rust/Cargo.toml").is_file());
 }
 
@@ -373,7 +407,7 @@ fn clean_rejects_configured_ancestors_and_unowned_directories() {
             "mikasa.toml",
             &format!("[project]\nentry='main.mika'\n[build]\noutput_dir='{dir}'\n"),
         );
-        let error = failure(f.command(".", true, &["build", "--clean"]));
+        let error = failure(f.command(".", true, &["build", "--backend", "rust", "--clean"]));
         assert!(error.contains("refusing to clean"), "{error}");
         assert!(f.get("main.mika").contains("println"));
         assert_eq!(f.get("unrelated/note.txt"), "do not delete");
@@ -382,9 +416,9 @@ fn clean_rejects_configured_ancestors_and_unowned_directories() {
         "mikasa.toml",
         "[project]\nentry='main.mika'\n[build]\noutput_dir='generated'\n",
     );
-    stdout(f.command(".", true, &["build"]));
+    stdout(f.command(".", true, &["build", "--backend", "rust"]));
     assert!(f.0.join("generated/.mikasa-build-output").is_file());
-    let output = stdout(f.command(".", true, &["build", "--clean"]));
+    let output = stdout(f.command(".", true, &["build", "--backend", "rust", "--clean"]));
     assert!(output.contains("Cleaned output directory"), "{output}");
     assert!(f.0.join("generated/rust/src/main.rs").is_file());
     assert_eq!(f.get("unrelated/note.txt"), "do not delete");
@@ -402,7 +436,7 @@ fn clean_never_follows_configured_output_symlinks() {
         "mikasa.toml",
         "[project]\nentry='main.mika'\n[build]\noutput_dir='linked-output'\n",
     );
-    let error = failure(f.command(".", true, &["build", "--clean"]));
+    let error = failure(f.command(".", true, &["build", "--backend", "rust", "--clean"]));
     assert!(error.contains("refusing to clean a symlink"), "{error}");
     assert_eq!(f.get("unrelated/note.txt"), "safe");
 }

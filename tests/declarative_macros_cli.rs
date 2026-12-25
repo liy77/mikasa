@@ -40,7 +40,7 @@ fn macros_expand_through_mikasa_and_generated_rust_executes() {
         .current_dir(&p.0)
         .env_remove("CFORGE_TARGET")
         .env_remove("CARGO_BUILD_TARGET")
-        .args(["build", "main.mika", "-o", "dist"])
+        .args(["build", "--backend", "rust", "main.mika", "-o", "dist"])
         .output()
         .unwrap();
     assert!(
