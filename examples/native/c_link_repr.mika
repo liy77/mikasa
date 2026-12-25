@@ -13,4 +13,3 @@ func main() {
     bytes = h.reprBytes()
     println(bytes[0] == 1 && bytes[7] == 0 && bytes[8] == 42 && bytes[15] == 0)
 }
-
