@@ -101,3 +101,25 @@
 @keyframes effect-card-enter{from{opacity:.15;transform:translateY(7px);box-shadow:inset 0 0 0 1px var(--result-flash,transparent)}to{opacity:1;transform:translateY(0);box-shadow:inset 0 0 0 1px transparent}}
 @keyframes effect-table-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.effect-result-enter,.effect-result-step{animation:none!important;transform:none!important;opacity:1!important}}
+
+/* Grouped method picker: compact headings, clear iconography, scroll bounded
+   on small screens, and native examples distinctly labeled from WASM. */
+.effect-picker-list{max-block-size:min(19rem,50vh);scroll-padding-block:.3rem}
+.effect-picker-group+.effect-picker-group{border-top:1px solid var(--line);margin-block-start:.3rem;padding-block-start:.25rem}
+.effect-picker-group-title{font:700 .66rem/1.35 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:.5rem .5rem .2rem}
+.effect-picker-option[data-active]{box-shadow:inset 0 0 0 1px var(--line)}
+.effect-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+.effect-native-example{display:grid;gap:.55rem;font:.8rem/1.55 var(--sans);min-inline-size:0}
+.effect-native-example p{margin:0!important;color:var(--muted)}
+.effect-native-example strong{font:700 .8rem var(--sans);color:var(--ink)}
+.effect-native-example code{display:block;white-space:normal;overflow-wrap:anywhere;padding:.55rem .6rem;border:1px solid var(--line);background:var(--paper);border-radius:7px;font:.76rem/1.4 var(--mono)}
+@media(max-width:420px){.effect-values{grid-template-columns:minmax(0,1fr)}}
+
+.effect-frame{overflow:visible}.effect-tabs{border-radius:17px 17px 0 0}
+
+/* Keep the animated result in view above long code snippets on every screen. */
+.effect-results{display:flex;flex-direction:column}
+.effect-output-header{order:0;border-top:0;padding-top:0}
+.effect-output{order:1}.effect-code-header{order:2;margin-top:1rem}.effect-code{order:3}
+.effect-fields label{align-content:end}
+.effect-engine-badge[data-engine=native]>span{background:#c58b42}

@@ -4,24 +4,59 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readOutcome,readRetry,readDeadline,exampleCode} from './assets/effect-playground.js';
+import {readOutcome,readPurePlan,readPurePair,readRetry,readDeadline,exampleCode} from './assets/effect-playground.js';
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
 const e=instance.exports;
+const result=(status,value,cleanupStatus=0,defect=0)=>({status,value,cleanupStatus,defect,ok:status===0&&cleanupStatus===0&&defect===0,isFailure:status!==0&&defect===0,isDefect:defect!==0});
 test('real effect WASM is self-contained; every outcome matches shared library semantics',()=>{
  assert.deepEqual(WebAssembly.Module.imports(module),[]);
  const status={mode:2,status:7,value:10,nextStatus:0,nextValue:42};
- assert.deepEqual(readOutcome(e,status),{status:0,value:42,cleanupStatus:0,ok:true});
- assert.deepEqual(readOutcome(e,{...status,mode:1}),{status:7,value:0,cleanupStatus:0,ok:false});
- assert.deepEqual(readOutcome(e,{...status,mode:1,status:0,nextStatus:9}),{status:9,value:0,cleanupStatus:0,ok:false});
- assert.deepEqual(readOutcome(e,{...status,status:0}),{status:0,value:10,cleanupStatus:0,ok:true});
- assert.deepEqual(readOutcome(e,{...status,mode:5,status:0}),{status:-1,value:0,cleanupStatus:0,ok:false});
+ assert.deepEqual(readOutcome(e,status),result(0,42,0));
+ assert.deepEqual(readOutcome(e,{...status,mode:1}),result(7,0,0));
+ assert.deepEqual(readOutcome(e,{...status,mode:1,status:0,nextStatus:9}),result(9,0,0));
+ assert.deepEqual(readOutcome(e,{...status,status:0}),result(0,10,0));
+ assert.deepEqual(readOutcome(e,{...status,mode:5,status:0}),result(-1,0,0));
  const cleaned={mode:3,status:0,value:42,cleanup:-5,cleanupAgain:-6,nextValue:99};
- assert.deepEqual(readOutcome(e,cleaned,true),{status:0,value:42,cleanupStatus:-5,ok:false});
- assert.deepEqual(readOutcome(e,{...cleaned,cleanup:0},true),{status:0,value:42,cleanupStatus:-6,ok:false});
- assert.deepEqual(readOutcome(e,{...cleaned,status:7,cleanup:0,cleanupAgain:0},true),{status:0,value:99,cleanupStatus:0,ok:true});
- assert.deepEqual(readOutcome(e,{...cleaned,mode:4,status:7,cleanup:0,cleanupAgain:0},true),{status:7,value:0,cleanupStatus:0,ok:false});
+ assert.deepEqual(readOutcome(e,cleaned,true),result(0,42,-5));
+ assert.deepEqual(readOutcome(e,{...cleaned,cleanup:0},true),result(0,42,-6));
+ assert.deepEqual(readOutcome(e,{...cleaned,status:7,cleanup:0,cleanupAgain:0},true),result(0,99,0));
+ assert.deepEqual(readOutcome(e,{...cleaned,mode:4,status:7,cleanup:0,cleanupAgain:0},true),result(7,0,0));
+});
+test('all expanded constructors, defects, compositions and checked transforms use shared WASM',()=>{
+ const input={status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0};
+ assert.deepEqual(readOutcome(e,{...input,mode:6}),result(0,10));
+ assert.deepEqual(readOutcome(e,{...input,mode:7}),result(7,0,0,7));
+ assert.deepEqual(readOutcome(e,{...input,mode:7,status:0}),result(-1,0,0,-1));
+ for(const mode of [2,10,28]){
+  assert.deepEqual(readOutcome(e,{...input,mode}),result(0,42));
+  assert.deepEqual(readOutcome(e,{...input,mode,sourceKind:1}),result(7,0,0,7));
+ }
+ assert.deepEqual(readOutcome(e,{...input,mode:8,status:0}),result(0,42));
+ assert.deepEqual(readOutcome(e,{...input,mode:9,status:0}),result(0,10));
+ assert.deepEqual(readOutcome(e,{...input,mode:9,status:0,nextStatus:3}),result(3,0));
+ assert.deepEqual(readOutcome(e,{...input,mode:11,status:0}),result(0,42));
+ assert.deepEqual(readOutcome(e,{...input,mode:12,status:0}),result(0,52));
+ assert.deepEqual(readOutcome(e,{...input,mode:13,status:0}),result(0,420));
+ assert.deepEqual(readOutcome(e,{...input,mode:27,status:0,mapOperation:3,nextValue:0}),result(-2,0));
+ assert.deepEqual(readOutcome(e,{...input,mode:27,status:0,mapOperation:1,nextValue:4}),result(0,6));
+ assert.deepEqual(readOutcome(e,{...input,mode:19}),result(7,0));
+ assert.deepEqual(readOutcome(e,{...input,mode:20,sourceKind:1}),result(7,0,0,7));
+ assert.deepEqual(readOutcome(e,{...input,mode:24}),result(0,10));
+ assert.deepEqual(readOutcome(e,{...input,mode:25}),result(7,0));
+ assert.deepEqual(readOutcome(e,{...input,mode:26}),result(7,0,0,7));
+ assert.equal(e.outcome(12,0n,9223372036854775807n,0n,1n,0n,0n,0n,0n,0),-1n);
+});
+test('real lazy scalar plan and ordered pure pair; failure stops plan execution',()=>{
+ const state={operation:0,left:21,right:2,operation2:2,left2:6,right2:7};
+ assert.deepEqual(readPurePlan(e,state),result(0,23));
+ assert.deepEqual(readPurePlan(e,{...state,mode:29,operation:3,right:0}),result(-2,0));
+ assert.deepEqual(readPurePlan(e,{...state,operation:99}),result(-3,0,0,-3));
+ assert.deepEqual(readPurePlan(e,{...state,operation:4,left:1,right:10001}),result(-11,0));
+ assert.deepEqual(readPurePair(e,state),{status:0,defect:0,cleanupStatus:0,first:23,second:42,count:2,ok:true});
+ assert.deepEqual(readPurePair(e,{...state,operation2:3,right2:0}),{status:-2,defect:0,cleanupStatus:0,first:23,second:0,count:1,ok:false});
+ assert.deepEqual(readPurePair(e,{...state,operation:3,right:0}),{status:-2,defect:0,cleanupStatus:0,first:0,second:0,count:0,ok:false});
 });
 test('actual bounded retry policy and no fake scheduling',()=>{
  const state={attempts:5,initial:100,maximum:250,status:7,cleanup:0};
@@ -31,6 +66,7 @@ test('actual bounded retry policy and no fake scheduling',()=>{
  assert.deepEqual(rows.rows.map(x=>x.retry),[true,true,true,true,false]);
  assert.ok(readRetry(e,{...state,status:0}).rows.every(x=>!x.retry));
  assert.ok(readRetry(e,{...state,cleanup:-5}).rows.every(x=>!x.retry));
+ assert.ok(readRetry(e,{...state,sourceKind:1}).rows.every(x=>!x.retry));
  for(const invalid of [{attempts:0},{attempts:65},{initial:-1},{maximum:99},{maximum:60001}]){
   const actual=readRetry(e,{...state,...invalid});
   assert.deepEqual(actual,{valid:false,rows:[{attempt:1,retry:false,delay:-1}]});
@@ -54,6 +90,12 @@ test('generated snippets use public API and reflect selected controls',()=>{
  assert.match(exampleCode('cleanup',{mode:3,status:0,value:42,cleanup:-5,cleanupAgain:-6,nextValue:99}),/closed\.withCleanup\(-6\)/);
  assert.match(exampleCode('retry',{attempts:4,initial:100,maximum:250,status:7,cleanup:0}),/RetryPolicy::exponential\(4, 100, 250\)/);
  assert.match(exampleCode('deadline',{duration:500}),/Deadline::after\(500\)/);
+ assert.match(exampleCode('outcome',{mode:7,status:9}),/Effect::die\(9\)/);
+ assert.match(exampleCode('outcome',{mode:14,operation:3,left:42,right:2}),/Effect::sync\(3, 42, 2\)/);
+ assert.match(exampleCode('outcome',{mode:16,duration:500}),/Effect::sleep\(500\)/);
+ assert.match(exampleCode('outcome',{mode:17,status:-7,value:0,timeout:20}),/promise.reject\(-7\)/);
+ assert.match(exampleCode('outcome',{mode:30,status:-7,value:0,timeout:20}),/Effect::tryPromise/);
+ assert.match(exampleCode('outcome',{mode:18,operation:0,left:1,right:2,operation2:2,left2:3,right2:4}),/Effect::all\(list\)/);
 });
 test('both locales expose the accessible lab and local assets',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'effect-lab-pages-'));

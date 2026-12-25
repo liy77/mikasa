@@ -34,7 +34,7 @@ export async function renderEffectPlayground(stage) {
     <div><p class="effect-kicker">${t('LEARN BY RUNNING','APRENDA EXECUTANDO')}</p><h2 id="effect-playground-title">${t('Effect lab','Laboratório Effect')}</h2></div>
     <div class="effect-header-tools"><button type="button" data-effect-sound aria-pressed="true" aria-label="${t('Sound feedback','Feedback sonoro')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><span>${t('Sound on','Som ligado')}</span></button><span class="effect-engine-badge"><span aria-hidden="true"></span> WebAssembly</span></div>
   </header>
-  <p class="effect-intro">${t('Explore actual @effect outcomes, policies and deadlines. Adjust a value, run the example, and inspect the result alongside the corresponding Mikasa code.','Explore resultados, políticas e prazos reais de @effect. Ajuste um valor, execute o exemplo e confira o resultado junto do código Mikasa correspondente.')}</p>
+  <p class="effect-intro">${t('Explore actual @effect outcomes, pure plans, policies and deadlines. Adjust a value, run the example, and inspect the result alongside the corresponding Mikasa code.','Explore resultados, planos puros, políticas e prazos reais de @effect. Ajuste um valor, execute o exemplo e confira o resultado junto do código Mikasa correspondente.')}</p>
   <div class="effect-frame">
     <div class="effect-tabs" role="tablist" aria-label="${t('Effect examples','Exemplos de Effect')}">
       ${tabs.map(([key,label],i)=>`<button type="button" role="tab" id="effect-tab-${key}" aria-controls="effect-panel" aria-selected="${i===0}" tabindex="${i===0?'0':'-1'}" data-effect-tab="${key}">${icon(key)}<span>${label}</span></button>`).join('')}
@@ -57,7 +57,7 @@ export async function renderEffectPlayground(stage) {
       </div>
     </div>
   </div>
-  <p class="bench-note">${t('Runs locally through the shared Effect implementation compiled to WebAssembly. The editor generates examples; it is not a general compiler, task scheduler or cancellation runtime.','Executa localmente com a implementação compartilhada de Effect compilada para WebAssembly. O editor gera exemplos; não é um compilador geral, escalonador de tarefas ou runtime de cancelamento.')}</p>
+  <p class="bench-note">${t('Pure examples run locally through the shared Effect implementation compiled to WebAssembly. Host-only examples provide complete native code and are explicitly labeled; the lab is not a general compiler.','Exemplos puros executam localmente com a implementação compartilhada de Effect compilada para WebAssembly. Exemplos do host fornecem código nativo completo e são identificados separadamente; o laboratório não é um compilador geral.')}</p>
   <noscript><p>${t('JavaScript is required for the interactive lab. The complete examples below remain readable.','O laboratório interativo exige JavaScript. Os exemplos completos abaixo continuam disponíveis.')}</p></noscript>
 </section>`;
     const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;

@@ -1,9 +1,9 @@
 /* Effect lab — UI for the exact std/native_effect.rs WebAssembly adapter.
    No network requests, user-code execution, synthetic task or retry runner. */
 const initial=Object.freeze({
-  outcome:{mode:2,status:7,value:10,nextStatus:0,nextValue:42},
+  outcome:{mode:2,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100},
   cleanup:{status:7,value:10,cleanup:-5,cleanupAgain:-6,nextValue:42,mode:3},
-  retry:{attempts:5,initial:100,maximum:250,status:7,cleanup:0},
+  retry:{attempts:5,initial:100,maximum:250,status:7,cleanup:0,sourceKind:0},
   deadline:{duration:1500},
 });
 const labels={
@@ -12,9 +12,55 @@ const labels={
   retry:{description:['Inspect a bounded exponential backoff policy for an already completed attempt. Every row is evaluated by the WASM engine.','Veja uma política de backoff exponencial limitada para uma tentativa já concluída. Cada linha é avaliada pelo motor WASM.'],note:['A retry decision is not another attempt. Your code must retry only safe operations, and handle sleeping or cancellation separately.','A decisão de repetir não executa outra tentativa. O código deve repetir apenas operações seguras e cuidar da espera ou do cancelamento separadamente.']},
   deadline:{description:['Start a real deadline using the browser monotonic clock. The remaining time is evaluated by the shared Effect deadline logic.','Inicie um prazo real com o relógio monotônico do navegador. O tempo restante é calculado pela lógica compartilhada de Deadline.'],note:['A deadline reports time remaining; it does not cancel work. The browser clock replaces the native monotonic clock only at this boundary.','Um prazo informa o tempo restante; não cancela trabalho. O relógio monotônico do navegador substitui o nativo apenas nessa fronteira.']},
 };
+const operationGroups={
+  create:['Create an outcome','Criar um resultado'],
+  compose:['Compose & recover','Composição e recuperação'],
+  transform:['Transform & inspect','Transformar e inspecionar'],
+  pure:['Pure execution · WASM','Execução pura · WASM'],
+  native:['Native runtime · examples','Runtime nativo · exemplos'],
+};
+const outcomeChoices=[
+  [0,'Effect::fromStatus','create'],[5,'Effect::fail','create'],[6,'Effect::succeed','create'],[7,'Effect::die','create'],
+  [1,'andThen','compose'],[2,'recover','compose'],[8,'flatMap','compose'],[9,'tap','compose'],[10,'catchAll','compose'],[28,'orElse','compose'],
+  [11,'asValue','transform'],[12,'mapAdd','transform'],[13,'mapMultiply','transform'],[27,'map','transform'],[19,'isFailure','transform'],[20,'isDefect','transform'],
+  [14,'Effect::sync','pure'],[29,'Effect::trySync','pure'],[24,'Effect::succeedPlan','pure'],[25,'Effect::failPlan','pure'],[26,'Effect::diePlan','pure'],[15,'Effect::allPure','pure'],
+  [16,'Effect::sleep','native'],[17,'Effect::promise','native'],[30,'Effect::tryPromise','native'],[18,'Effect::all','native'],[31,'Effect::all2','native'],[21,'plan.timeout','native'],[22,'plan.retry','native'],[23,'plan.ensuring','native'],
+];
+const operationNotes={
+  6:['Create a successful value without executing a delayed computation.','Crie um valor de sucesso sem executar uma computação adiada.'],
+  5:['Create an ordinary recoverable failure. A zero error code becomes −1.','Crie uma falha ordinária recuperável. Um código de erro zero torna-se −1.'],
+  7:['Create an unrecoverable defect. Recovery and retry do not consume this error.','Crie um defeito irrecuperável. Recuperação e retentativas não consomem esse erro.'],
+  2:['Recover only ordinary failures. Select Defect as the first outcome to see why recovery stops.','Recupere somente falhas ordinárias. Selecione Defeito no primeiro resultado para ver por que a recuperação para.'],
+  10:['Catch ordinary failures, without swallowing cleanup errors or defects.','Capture falhas ordinárias, sem ocultar erros de liberação ou defeitos.'],
+  28:['Use the fallback only for an ordinary failure.','Use a alternativa apenas para uma falha ordinária.'],
+  9:['Keep the original successful value if the next outcome also succeeds.','Mantenha o valor original de sucesso se o próximo resultado também tiver sucesso.'],
+  14:['Build a deferred, bounded integer calculation and run it through the shared WASM engine.','Crie um cálculo inteiro adiado e limitado e execute-o com o motor WASM compartilhado.'],
+  29:['Run a checked calculation; divide by zero to inspect a recoverable failure.','Execute um cálculo verificado; divida por zero para observar uma falha recuperável.'],
+  15:['Execute two pure plans in order. A failed first plan prevents running the second; count reports completed values.','Execute dois planos puros em ordem. Uma falha no primeiro impede o segundo; count indica os valores concluídos.'],
+  16:['The native runtime waits on a real host timer; copy this program and execute it locally.','O runtime nativo espera um relógio real do host; copie o programa e execute localmente.'],
+  17:['A native Promise rejection becomes a defect. Enter a negative reject code to explore this distinction locally.','Uma rejeição de Promise nativa torna-se um defeito. Digite um código de rejeição negativo para explorar essa diferença localmente.'],
+  30:['A native Promise rejection becomes an ordinary failure, unlike promise.','Uma rejeição de Promise nativa torna-se uma falha ordinária, diferente de promise.'],
+  18:['Collect an actual EffectList (up to 64 plans), run in order and close the list and batch handles.','Reúna um EffectList real (até 64 planos), execute em ordem e feche os handles da lista e do lote.'],
+  31:['Run a pair of native plans in order; the pure equivalent allPure runs here in WASM.','Execute um par de planos nativos em ordem; o equivalente puro allPure executa aqui em WASM.'],
+  21:['Apply a real native execution timeout. This is different from merely inspecting a deadline.','Aplique um limite real de execução nativa. É diferente de apenas inspecionar um prazo.'],
+  22:['Retry a native plan with the bounded policy. This example executes attempts rather than only listing delays.','Repita um plano nativo com a política limitada. Este exemplo executa tentativas em vez de apenas listar atrasos.'],
+  23:['Execute a cleanup plan after the original plan; its error remains separate.','Execute um plano de liberação após o plano original; seu erro permanece separado.'],
+};
+const nativeOnly=new Set(outcomeChoices.filter(choice=>choice[2]==='native').map(choice=>choice[0]));
+const binaryChoices=[[0,['Add (+)','Somar (+)']],[1,['Subtract (−)','Subtrair (−)']],[2,['Multiply (×)','Multiplicar (×)']],[3,['Divide (÷)','Dividir (÷)']],[4,['Inclusive sum (Σ)','Soma inclusiva (Σ)']]];
+const sourceChoices=[[0,['Status','Status']],[1,['Defect / die','Defeito / die']]];
 const inputs={
-  modeOutcome:{label:['Operation','Operação'],choices:[[0,'Effect::fromStatus'],[5,'Effect::fail'],[1,'andThen'],[2,'recover']]},
+  modeOutcome:{label:['Operation','Operação'],choices:outcomeChoices},
   modeCleanup:{label:['After cleanup','Após liberar'],choices:[[3,'recover'],[4,'withCleanup']]},
+  sourceKind:{label:['First outcome kind','Tipo do primeiro resultado'],options:sourceChoices},
+  mapOperation:{label:['Checked transform','Transformação verificada'],options:binaryChoices.slice(0,4)},
+  operation:{label:['First calculation','Primeiro cálculo'],options:binaryChoices},
+  operation2:{label:['Second calculation','Segundo cálculo'],options:binaryChoices},
+  left:{label:['First operand','Primeiro operando']},
+  right:{label:['Second operand','Segundo operando']},
+  left2:{label:['Third operand','Terceiro operando']},
+  right2:{label:['Fourth operand','Quarto operando']},
+  timeout:{label:['Timeout (ms)','Limite de tempo (ms)'],min:-1,max:60001},
   status:{label:['Operation status (0 = OK)','Status da operação (0 = OK)']},
   value:{label:['Success value','Valor de sucesso']},
   nextStatus:{label:['Next status (0 = OK)','Próximo status (0 = OK)']},
@@ -27,13 +73,32 @@ const inputs={
   duration:{label:['Duration (ms)','Duração (ms)'],min:-1,max:60001},
 };
 const fields={
-  outcome:['modeOutcome','status','value','nextStatus','nextValue'],
+  outcome:['modeOutcome','sourceKind','status','value','nextStatus','nextValue','mapOperation','operation','left','right','operation2','left2','right2','duration','timeout','cleanup','attempts','initial','maximum'],
   cleanup:['modeCleanup','status','value','cleanup','cleanupAgain','nextValue'],
-  retry:['attempts','initial','maximum','status','cleanup'],
+  retry:['attempts','initial','maximum','sourceKind','status','cleanup'],
   deadline:['duration'],
 };
 // Operation glyphs use the same 24px monochrome stroke language as the Image lab.
 const operationIcons={
+  6:"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12 3 3 5-6\"/>",
+  7:"<path d=\"M13 2 4 14h7l-1 8 10-13h-7z\"/>",
+  8:"<path d=\"M3 7h7v6h11m-4-4 4 4-4 4M3 7v8h4\"/>",
+  9:"<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 3v3m0 12v3M3 12h3m12 0h3\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>",
+  10:"<path d=\"m3 8 5 5 3-3m10-2-5 5-3-3M8 13v5h8v-5\"/>",
+  11:"<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M7 12h10m-4-4 4 4-4 4\"/>",
+  12:"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M7 12h10m-5-5v10\"/>",
+  13:"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 8 8 8m0-8-8 8\"/>",
+  14:"<path d=\"m13 3-8 10h6l-1 8 9-12h-6z\"/>",
+  15:"<rect x=\"3\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"14\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><path d=\"M6 11v5h12v-5m-6 5v5\"/>",
+  16:"<path d=\"M12 4a8 8 0 1 0 8 11A7 7 0 0 1 12 4Z\"/><path d=\"M17 4h4l-4 4h4\"/>",
+  17:"<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 7v5l3 2M5 4 3 6m16-2 2 2\"/>",
+  18:"<path d=\"M4 4h16v16H4zM7 8h10M7 12h10M7 16h10\"/>",
+  19:"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5m0 4h.01\"/>",
+  20:"<path d=\"m12 3 9 17H3zM12 9v4m0 3h.01\"/>",
+  21:"<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 7v5l3 2m3-9 2-2\"/>",
+  22:"<path d=\"M20 8a8 8 0 1 0 0 8M20 3v5h-5\"/>",
+  23:"<path d=\"m12 3-8 4v5c0 5 3 8 8 10 5-2 8-5 8-10V7zM8 12l3 3 5-6\"/>",
+
   0:'<rect x="4" y="5" width="16" height="14" rx="3"/><path d="m8 12 3 3 5-6"/>',
   5:'<circle cx="12" cy="12" r="9"/><path d="m8 8 8 8m0-8-8 8"/>',
   1:'<rect x="3" y="7" width="6" height="10" rx="2"/><path d="M9 12h11m-4-4 4 4-4 4"/>',
@@ -41,18 +106,30 @@ const operationIcons={
   3:'<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/><path d="m9 12 2 2 4-4"/>',
   4:'<path d="m12 3-8 4v5c0 5 3 8 8 10 5-2 8-5 8-10V7zM8 12l3 3 5-6"/>',
 };
+operationIcons[24]=operationIcons[6];operationIcons[25]=operationIcons[5];operationIcons[26]=operationIcons[7];operationIcons[27]=operationIcons[12];operationIcons[28]=operationIcons[10];operationIcons[29]=operationIcons[14];operationIcons[30]=operationIcons[17];operationIcons[31]=operationIcons[15];
 const glyph=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+path+'</svg>';
 const bi=n=>BigInt(n);
 const numeric=n=>Number(n);
 
+function decodeResult(get){
+  const result=[0,1,2,3,4,5,6].map(field=>numeric(get(field)));
+  return {status:result[0],value:result[1],cleanupStatus:result[2],ok:result[3]===1,defect:result[4],isFailure:result[5]===1,isDefect:result[6]===1};
+}
 export function readOutcome(engine,state,cleanup=false){
   const args=[state.mode,bi(state.status),bi(state.value),bi(cleanup?0:state.nextStatus),
-    bi(state.nextValue),bi(cleanup?state.cleanup:0),bi(cleanup?state.cleanupAgain:0)];
-  const result=[0,1,2,3].map(field=>numeric(engine.outcome(...args,field)));
-  return {status:result[0],value:result[1],cleanupStatus:result[2],ok:result[3]===1};
+    bi(state.nextValue),bi(cleanup?state.cleanup:0),bi(cleanup?state.cleanupAgain:0),bi(cleanup?0:state.sourceKind??0),bi(state.mapOperation??0)];
+  return decodeResult(field=>engine.outcome(...args,field));
+}
+export function readPurePlan(engine,state){
+  return decodeResult(field=>engine.plan(bi(state.operation),bi(state.left),bi(state.right),bi(state.mode===29?1:0),field));
+}
+export function readPurePair(engine,state){
+  const args=[state.operation,state.left,state.right,state.operation2,state.left2,state.right2].map(bi);
+  const [status,defect,cleanupStatus,first,second,count,ok]=[0,1,2,3,4,5,6].map(field=>numeric(engine.pair(...args,field)));
+  return {status,defect,cleanupStatus,first,second,count,ok:ok===1};
 }
 export function readRetry(engine,state){
-  const args=[state.attempts,state.initial,state.maximum,state.status,state.cleanup].map(bi);
+  const args=[state.attempts,state.initial,state.maximum,state.status,state.cleanup,state.sourceKind??0].map(bi);
   const valid=engine.retry(...args,1n,0)===1n;
   const rows=[];
   // Invalid policies still show one evaluated row, never an invented schedule.
@@ -70,16 +147,54 @@ export function readDeadline(engine,start,duration,now){
 export function exampleCode(tab,s){
   let imports="Effect", body=[];
   if(tab==='outcome'){
-    if(s.mode===5) body=[`result = Effect::fail(${s.status})`];
-    else if(s.mode===0) body=[`result = Effect::fromStatus(${s.status}, ${s.value})`];
-    else body=[`first = Effect::fromStatus(${s.status}, ${s.value})`,`next = Effect::fromStatus(${s.nextStatus}, ${s.nextValue})`,`result = first.${s.mode===1?'andThen':'recover'}(next)`];
-    body.push("println(result.ok())","println(result.status)","println(result.value)","println(result.cleanupStatus)");
+    const m=s.mode,first=s.sourceKind===1?'Effect::die('+s.status+')':'Effect::fromStatus('+s.status+', '+s.value+')';
+    const plan=(op,a,b)=>'Effect::sync('+op+', '+a+', '+b+')';
+    const outputs=['println(result.ok())','println(result.status)','println(result.value)','println(result.cleanupStatus)','println(result.defect)'];
+    if(m===0)body=['result = Effect::fromStatus('+s.status+', '+s.value+')'];
+    else if(m===5||m===7)body=['result = Effect::'+(m===5?'fail':'die')+'('+s.status+')'];
+    else if(m===6)body=['result = Effect::succeed('+s.value+')'];
+    else if([1,2,8,9,10,28].includes(m)){
+      const methods={1:'andThen',2:'recover',8:'flatMap',9:'tap',10:'catchAll',28:'orElse'};
+      body=['first = '+first,'next = Effect::fromStatus('+s.nextStatus+', '+s.nextValue+')','result = first.'+methods[m]+'(next)'];
+    }else if([11,12,13].includes(m)){
+      const methods={11:'asValue',12:'mapAdd',13:'mapMultiply'};
+      body=['first = '+first,'result = first.'+methods[m]+'('+s.nextValue+')'];
+    }else if(m===27){
+      body=['first = '+first,'result = first.map('+s.mapOperation+', '+s.nextValue+')'];
+    }else if(m===19||m===20){
+      body=['result = '+first,'println(result.'+(m===19?'isFailure':'isDefect')+'())'];
+    }else if(m===14||m===29){
+      body=['plan = '+(m===29?'Effect::trySync('+s.operation+', '+s.left+', '+s.right+')':plan(s.operation,s.left,s.right)),'result = plan.runPure()'];
+    }else if([24,25,26].includes(m)){
+      const modes={24:'succeedPlan',25:'failPlan',26:'diePlan'};
+      body=['plan = Effect::'+modes[m]+'('+(m===24?s.value:s.status)+')','result = plan.runPure()'];
+    }else if(m===15){
+      body=['first = '+plan(s.operation,s.left,s.right),'second = '+plan(s.operation2,s.left2,s.right2),'result = Effect::allPure(first, second)','println(result.ok())','println(result.count)','println(result.first)','println(result.second)','println(result.status)','println(result.defect)','println(result.cleanupStatus)'];
+    }else if(m===16){
+      body=['plan = Effect::sleep('+s.duration+')','result = plan.run()'];
+    }else if(m===17||m===30){
+      body=['promise = Promise::pending()',s.status<0?'println(promise.reject('+s.status+'))':'println(promise.resolve('+s.value+'))','plan = Effect::'+(m===30?'tryPromise':'promise')+'(promise.task(), '+s.timeout+')','result = plan.run()',...outputs,'println(promise.close())'];
+      return 'import { Effect } from @effect\nimport { Promise } from @async\n\nfunc main() {\n'+body.map(line=>'    '+line).join('\n')+'\n}';
+    }else if(m===31){
+      body=['first = '+plan(s.operation,s.left,s.right),'second = '+plan(s.operation2,s.left2,s.right2),'result = Effect::all2(first, second)','println(result.ok())','println(result.status)','println(result.defect)','println(result.cleanupStatus)','println(result.count)','println(result.first)','println(result.second)'];
+    }else if(m===18){
+      imports='Effect, EffectList';
+      body=['list = EffectList::create()','println(list.push('+plan(s.operation,s.left,s.right)+'))','println(list.push('+plan(s.operation2,s.left2,s.right2)+'))','result = Effect::all(list)','println(result.status)','println(result.defect)','println(result.cleanupStatus)','println(result.count)','if result.count > 0 {','    firstValue = result.valueAt(0)','    println(firstValue.value)','}','if result.count > 1 {','    secondValue = result.valueAt(1)','    println(secondValue.value)','}','println(result.close())','println(list.close())'];
+    }else if(m===21){
+      body=['plan = Effect::sleep('+s.duration+')','result = plan.timeout('+s.timeout+')'];
+    }else if(m===22){
+      imports='Effect, RetryPolicy';
+      body=['policy = RetryPolicy::exponential('+s.attempts+', '+s.initial+', '+s.maximum+')','plan = '+plan(s.operation,s.left,s.right),'result = plan.retry(policy)'];
+    }else if(m===23){
+      body=['plan = '+plan(s.operation,s.left,s.right),'cleanup = '+(s.cleanup===0?'Effect::succeedPlan(0)':'Effect::failPlan('+s.cleanup+')'),'result = plan.ensuring(cleanup)'];
+    }
+    if(m!==15&&m!==18&&m!==31)body.push(...outputs);
   }else if(tab==='cleanup'){
     body=[`first = Effect::fromStatus(${s.status}, ${s.value})`,`closed = first.withCleanup(${s.cleanup})`,`cleaned = closed.withCleanup(${s.cleanupAgain})`];
     body.push(s.mode===3?`result = cleaned.recover(Effect::succeed(${s.nextValue}))`:"result = cleaned","println(result.status)","println(result.cleanupStatus)","println(result.ok())");
   }else if(tab==='retry'){
     imports="Effect, RetryPolicy";
-    body=[`policy = RetryPolicy::exponential(${s.attempts}, ${s.initial}, ${s.maximum})`,`result = Effect::fromStatus(${s.status}, 0)`,`finished = result.withCleanup(${s.cleanup})`,"println(policy.valid())","if policy.valid() {",`    for attempt in 1..${Math.max(1,s.attempts+1)} {`,"        println(policy.shouldRetry(attempt, finished))","        println(policy.delayMs(attempt))","    }","} else {","    println(policy.shouldRetry(1, finished))","    println(policy.delayMs(1))","}"];
+    body=[`policy = RetryPolicy::exponential(${s.attempts}, ${s.initial}, ${s.maximum})`,`result = ${s.sourceKind===1?"Effect::die("+s.status+")":"Effect::fromStatus("+s.status+", 0)"}`,`finished = result.withCleanup(${s.cleanup})`,"println(policy.valid())","if policy.valid() {",`    for attempt in 1..${Math.max(1,s.attempts+1)} {`,"        println(policy.shouldRetry(attempt, finished))","        println(policy.delayMs(attempt))","    }","} else {","    println(policy.shouldRetry(1, finished))","    println(policy.delayMs(1))","}"];
   }else{
     imports="Deadline";
     body=[`deadline = Deadline::after(${s.duration})`,"println(deadline.valid())","println(deadline.remainingMs())","println(deadline.expired())"];
@@ -107,7 +222,7 @@ function versionedAsset(name){
   return url;
 }
 
-function mountOperationPicker(wrapper,native,caption,choices,onChange){
+function mountOperationPicker(wrapper,native,caption,choices,onChange,t){
   // Keep the native select as the single value source (also used by Run).
   const picker=create('div',{class:'effect-picker'});
   const button=create('button',{type:'button',role:'combobox','aria-haspopup':'listbox','aria-expanded':'false','aria-labelledby':caption.id+' '+caption.id+'-value','aria-controls':caption.id+'-list',class:'effect-picker-button'});
@@ -115,11 +230,19 @@ function mountOperationPicker(wrapper,native,caption,choices,onChange){
   const chevron=create('span',{class:'effect-picker-chevron','aria-hidden':'true'});
   chevron.innerHTML=glyph('<path d="m6 9 6 6 6-6"/>');button.append(displayed,chevron);
   const list=create('div',{role:'listbox',id:caption.id+'-list','aria-labelledby':caption.id,class:'effect-picker-list',hidden:''});
-  const items=choices.map(([id,title])=>{
+  const groups=new Map();
+  function container(group){
+    if(!group)return list;
+    if(groups.has(group))return groups.get(group);
+    const names=operationGroups[group],section=create('div',{role:'group','aria-label':t(...names),class:'effect-picker-group'});
+    section.append(create('div',{'aria-hidden':'true',class:'effect-picker-group-title'},t(...names)));
+    groups.set(group,section);list.append(section);return section;
+  }
+  const items=choices.map(([id,title,group])=>{
     const item=create('div',{role:'option',id:caption.id+'-option-'+id,'aria-selected':'false',class:'effect-picker-option','data-operation':String(id)});
     const name=create('span',{},title),tick=create('span',{class:'effect-picker-check','aria-hidden':'true'});
     tick.innerHTML=glyph('<path d="m5 12 4 4 10-10"/>');
-    item.innerHTML=glyph(operationIcons[id]);item.append(name,tick);list.append(item);return item;
+    item.innerHTML=glyph(operationIcons[id]);item.append(name,tick);container(group).append(item);return item;
   });
   picker.append(button,list);wrapper.append(picker);native.hidden=true;native.tabIndex=-1;
   let active=0,open=false,typing='',typedAt=0;
@@ -246,13 +369,51 @@ export async function mount(root){
     codeText=exampleCode(tab,states[tab]);
     if(highlight)code.innerHTML=highlight(codeText,'mikasa');else code.textContent=codeText;
   }
+  function updateOperationControls(){
+    const host=tab==='outcome'&&nativeOnly.has(states.outcome.mode);
+    const badge=find('.effect-engine-badge');badge.dataset.engine=host?'native':'wasm';badge.lastChild.textContent=host?' '+t('Native example','Exemplo nativo'):' WebAssembly';
+    run.disabled=!engine||host;
+    find('[data-effect-run] span').textContent=host?t('Run locally','Executar localmente'):tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
+    if(host){
+      description.textContent=t('This example requires the native Mikasa runtime. Copy the complete program and run it locally.','Este exemplo exige o runtime nativo do Mikasa. Copie o programa completo e execute localmente.');
+      note.textContent=t('Host tasks, timers and resource handles are not mocked by this WebAssembly lab.','Tarefas, relógios e handles do host não são simulados neste laboratório WebAssembly.');
+    }else if(tab==='outcome'){
+      description.textContent=t('Choose a constructor, composition, transformation or deferred pure plan. Every browser result comes from the shared Effect implementation.','Escolha um construtor, composição, transformação ou plano puro adiado. Cada resultado do navegador vem da implementação compartilhada de Effect.');
+      note.textContent=t('Outcome methods consume already evaluated values; runPure executes a bounded scalar plan. Host-only examples are labeled separately.','Métodos de resultado recebem valores já avaliados; runPure executa um plano escalar limitado. Exemplos exclusivos do host são identificados separadamente.');
+    }
+    if(tab==='outcome'&&operationNotes[states.outcome.mode])description.textContent=t(...operationNotes[states.outcome.mode]);
+  }
   function hideUnused(){
     if(tab==='outcome'){
       const mode=states.outcome.mode;
-      for(const wrapper of options.querySelectorAll('[data-field]')){
-        const key=wrapper.dataset.field;
-        wrapper.hidden=(mode===0||mode===5)&&['nextStatus','nextValue'].includes(key)||mode===5&&key==='value';
+      const visible=new Set(['modeOutcome']);
+      const add=(...names)=>names.forEach(name=>visible.add(name));
+      if([0,5,7,25,26].includes(mode))add('status');
+      if([0,6,24].includes(mode))add('value');
+      if([1,2,8,9,10,11,12,13,19,20,27,28].includes(mode)){
+        add('sourceKind','status');if(states.outcome.sourceKind===0)add('value');
       }
+      if([1,2,8,9,10,28].includes(mode))add('nextStatus','nextValue');
+      if([11,12,13,27].includes(mode))add('nextValue');
+      if(mode===27)add('mapOperation');
+      if([14,15,18,22,23,29,31].includes(mode))add('operation','left','right');
+      if([15,18,31].includes(mode))add('operation2','left2','right2');
+      if([16,21].includes(mode))add('duration');
+      if([17,21,30].includes(mode))add('timeout');
+      if([17,30].includes(mode))add('value','status');
+      if(mode===22)add('attempts','initial','maximum');
+      if(mode===23)add('cleanup');
+      for(const wrapper of options.querySelectorAll('[data-field]'))wrapper.hidden=!visible.has(wrapper.dataset.field);
+      const rename=(key,en,br)=>{const wrapper=options.querySelector('[data-field='+key+']');if(wrapper?.firstChild?.nodeType===3)wrapper.firstChild.textContent=t(en,br);};
+      if([5,25].includes(mode))rename('status','Failure code','Código de falha');
+      else if([17,30].includes(mode))rename('status','Reject code (<0 rejects)','Código de rejeição (<0 rejeita)');
+      else if([7,26].includes(mode)||states.outcome.sourceKind===1)rename('status','Defect code','Código do defeito');
+      else rename('status','Operation status (0 = OK)','Status da operação (0 = OK)');
+      if(mode===11)rename('nextValue','Replacement value','Valor de substituição');
+      else if([12,13,27].includes(mode))rename('nextValue','Operand','Operando');
+      else rename('nextValue','Next / fallback value','Próximo valor / recuperação');
+
+      updateOperationControls();
     } else if(tab==='cleanup'){
       const wrapper=options.querySelector('[data-field=nextValue]');
       if(wrapper)wrapper.hidden=states.cleanup.mode!==3;
@@ -269,6 +430,9 @@ export async function mount(root){
       if(spec.choices){
         control=create('select',{'data-effect-field':name});
         for(const [id,title] of spec.choices)control.append(create('option',{value:String(id)},title));
+      }else if(spec.options){
+        control=create('select',{'data-effect-field':name});
+        for(const [id,title] of spec.options)control.append(create('option',{value:String(id)},Array.isArray(title)?t(...title):title));
       }else{
         control=create('input',{type:'number',min:String(spec.min??-1000000),max:String(spec.max??1000000),step:'1','data-effect-field':name});
       }
@@ -281,15 +445,17 @@ export async function mount(root){
       };
       control.addEventListener('change',commit);
       label.append(control);options.append(label);
-      if(spec.choices)mountOperationPicker(label,control,caption,spec.choices,commit);
+      if(spec.choices)mountOperationPicker(label,control,caption,spec.choices,commit,t);
     }
-    hideUnused();
+    hideUnused();updateOperationControls();
   }
   function outcomePanel(result){
     const wrapper=create('div',{class:'effect-outcome'});
-    const badge=create('strong',{class:'effect-result-badge','data-ok':String(result.ok)},result.ok?t('Success','Sucesso'):t('Failure','Falha'));
+    const badge=create('strong',{class:'effect-result-badge','data-ok':String(result.ok)},result.ok?t('Success','Sucesso'):result.defect!==0?t('Defect','Defeito'):t('Failure','Falha'));
     const dl=create('dl',{class:'effect-values'});
-    for(const key of ['status','value','cleanupStatus']){
+    const keys=['status','value','cleanupStatus','defect'];if('count' in result)keys.splice(1,1,'first','second','count');
+    if(tab==='outcome'&&[19,20].includes(states.outcome.mode))keys.push(states.outcome.mode===19?'isFailure':'isDefect');
+    for(const key of keys){
       const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(stagger(entry,dl.children.length+1));
     }
     wrapper.append(stagger(badge,0),dl);return wrapper;
@@ -354,6 +520,10 @@ export async function mount(root){
   function evaluate(event=null,explicitRun=false){
     if(!engine)return;
     stop();refreshCode();
+    if(tab==='outcome'&&nativeOnly.has(states.outcome.mode)){
+      const panel=create('div',{class:'effect-native-example'});panel.append(create('strong',{},t('Native runtime required','Runtime nativo necessário')),create('p',{},t('Save the generated code as main.mika and run it with the native host services enabled. No browser output is fabricated.','Salve o código gerado como main.mika e execute com os serviços nativos habilitados. Nenhum resultado do navegador é inventado.')),create('code',{},'mikasa run --services main.mika'));
+      present(panel,'idle');setStatus('Host example','Exemplo nativo');if(event?.isTrusted)feedback('click',event);return;
+    }
     try{
       if(tab==='deadline'){
         start=Math.floor(performance.now());deadlineView=null;
@@ -365,7 +535,8 @@ export async function mount(root){
         setStatus(data.valid?'WASM · Policy valid':'WASM · Invalid policy',data.valid?'WASM · Política válida':'WASM · Política inválida',data.valid?'success':'failure');
         resultCue(data.valid?'success':'failure',event,explicitRun);
       }else{
-        const result=readOutcome(engine,states[tab],tab==='cleanup');
+        const mode=states[tab].mode;
+        const result=tab==='outcome'&&[14,29].includes(mode)?readPurePlan(engine,states.outcome):tab==='outcome'&&mode===15?readPurePair(engine,states.outcome):readOutcome(engine,states[tab],tab==='cleanup');
         present(outcomePanel(result),result.ok?'success':'failure');
         setStatus(result.ok?'WASM · Success':'WASM · Failure',result.ok?'WASM · Sucesso':'WASM · Falha',result.ok?'success':'failure');
         resultCue(result.ok?'success':'failure',event,explicitRun);
