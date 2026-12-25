@@ -7,7 +7,7 @@ use memchr::{memchr, memchr2, memchr_iter, memmem, memrchr};
 use regex::bytes::{Regex, RegexBuilder};
 use std::{
     fs::{self, File},
-    io::{self, BufRead, BufReader, BufWriter, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -210,6 +210,227 @@ fn each_literal_match(
     }
 }
 
+// Keep a small fixed number of buffers in flight for large files. A reader
+// advances one descriptor in ordinary stream order, persistent workers scan
+// borrowed complete records, and the caller writes completed chunks in order.
+// No mmap, unsafe, repeated thread creation, or file-sized allocations.
+const PIPE_MIN_FILE: u64 = 8 * 1024 * 1024;
+const PIPE_BLOCK: usize = 512 * 1024;
+const PIPE_WORKERS: usize = 4;
+
+struct GrepWork {
+    input: Vec<u8>,
+    length: usize,
+    output: Vec<u8>,
+}
+impl GrepWork {
+    fn new() -> Option<Self> {
+        let mut input = Vec::new();
+        let mut output = Vec::new();
+        input.try_reserve_exact(PIPE_BLOCK).ok()?;
+        output.try_reserve_exact(PIPE_BLOCK + 1).ok()?;
+        input.resize(PIPE_BLOCK, 0);
+        Some(Self {
+            input,
+            length: 0,
+            output,
+        })
+    }
+
+    fn scan(&mut self, finder: &memmem::Finder<'_>) {
+        self.output.clear();
+        let bytes = &self.input[..self.length];
+        let mut offset = 0;
+        while let Some(index) = finder.find(&bytes[offset..]) {
+            let hit = offset + index;
+            let begin = if hit == offset || bytes[hit - 1] == b'\n' {
+                hit
+            } else {
+                memrchr(b'\n', &bytes[offset..hit]).map_or(offset, |n| offset + n + 1)
+            };
+            if let Some(n) = memchr(b'\n', &bytes[hit..]) {
+                let end = hit + n;
+                let raw = &bytes[begin..=end];
+                if let Some(record) = raw.strip_suffix(b"\r\n") {
+                    self.output.extend_from_slice(record);
+                    self.output.push(b'\n');
+                } else {
+                    self.output.extend_from_slice(raw);
+                }
+                offset = end + 1;
+            } else {
+                // An unterminated input record receives LF, but an existing
+                // lone CR is retained just as in the ordinary scanner.
+                self.output.extend_from_slice(&bytes[begin..]);
+                self.output.push(b'\n');
+                break;
+            }
+        }
+    }
+}
+
+enum GrepNext {
+    Ready(GrepWork, bool),
+    End,
+    LongRecord(Vec<u8>),
+}
+
+fn read_grep_chunk(
+    file: &mut File,
+    pending: &mut Vec<u8>,
+    mut work: GrepWork,
+) -> io::Result<GrepNext> {
+    let mut count = pending.len();
+    work.input[..count].copy_from_slice(pending);
+    pending.clear();
+    while count < work.input.len() {
+        let read = match file.read(&mut work.input[count..]) {
+            Ok(n) => n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
+        if read == 0 {
+            if count == 0 {
+                return Ok(GrepNext::End);
+            }
+            work.length = count;
+            return Ok(GrepNext::Ready(work, true));
+        }
+        count += read;
+        if let Some(last) = memrchr(b'\n', &work.input[..count]) {
+            work.length = last + 1;
+            pending.extend_from_slice(&work.input[work.length..count]);
+            return Ok(GrepNext::Ready(work, false));
+        }
+    }
+    // Do not grow the pipeline's working buffers to handle an arbitrary
+    // length record. Rejoin this exact unread prefix with the file and
+    // continue with the original scanner after queued output is drained.
+    work.input.truncate(count);
+    Ok(GrepNext::LongRecord(work.input))
+}
+
+enum GrepStop {
+    End,
+    LongRecord(Vec<u8>),
+    Error(io::Error),
+}
+
+type GrepChannel = (
+    std::sync::mpsc::SyncSender<GrepWork>,
+    std::sync::mpsc::Receiver<GrepWork>,
+);
+
+fn queue_grep_chunk(
+    file: &mut File,
+    pending: &mut Vec<u8>,
+    work: GrepWork,
+    workers: &[GrepChannel],
+    active: &mut std::collections::VecDeque<usize>,
+    worker: usize,
+) -> Option<GrepStop> {
+    match read_grep_chunk(file, pending, work) {
+        Ok(GrepNext::Ready(work, last)) => {
+            if workers[worker].0.send(work).is_err() {
+                return Some(GrepStop::Error(io::Error::other("grep worker stopped")));
+            }
+            active.push_back(worker);
+            last.then_some(GrepStop::End)
+        }
+        Ok(GrepNext::End) => Some(GrepStop::End),
+        Ok(GrepNext::LongRecord(prefix)) => Some(GrepStop::LongRecord(prefix)),
+        Err(err) => Some(GrepStop::Error(err)),
+    }
+}
+
+fn pipelined_literal_file(
+    file: &mut File,
+    finder: &memmem::Finder<'_>,
+    out: &mut BufWriter<impl Write>,
+) -> Option<io::Result<bool>> {
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() < PIPE_MIN_FILE {
+        return None;
+    }
+    let threads = std::thread::available_parallelism()
+        .ok()?
+        .get()
+        .saturating_sub(1)
+        .min(PIPE_WORKERS);
+    if threads < 2 {
+        return None;
+    }
+    // Allocate every fixed slot before reading; inability to allocate or
+    // spawn a worker leaves the original handle untouched for fallback.
+    let buffers = (0..threads)
+        .map(|_| GrepWork::new())
+        .collect::<Option<Vec<_>>>()?;
+    let mut pending = Vec::new();
+    pending.try_reserve_exact(PIPE_BLOCK).ok()?;
+    std::thread::scope(|scope| {
+        let mut workers = Vec::with_capacity(threads);
+        for _ in 0..threads {
+            let (send, recv) = std::sync::mpsc::sync_channel::<GrepWork>(1);
+            let (done, result) = std::sync::mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    while let Ok(mut work) = recv.recv() {
+                        work.scan(finder);
+                        if done.send(work).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .ok()?;
+            workers.push((send, result));
+        }
+        Some((|| -> io::Result<bool> {
+            out.flush()?;
+            let out = out.get_mut();
+            let mut active = std::collections::VecDeque::with_capacity(threads);
+            let mut stop = None;
+            for (index, work) in buffers.into_iter().enumerate() {
+                stop = queue_grep_chunk(file, &mut pending, work, &workers, &mut active, index);
+                if stop.is_some() {
+                    break;
+                }
+            }
+            let mut selected = false;
+            while let Some(index) = active.pop_front() {
+                let work = workers[index]
+                    .1
+                    .recv()
+                    .map_err(|_| io::Error::other("grep worker stopped"))?;
+                if !work.output.is_empty() {
+                    selected = true;
+                    out.write_all(&work.output)?;
+                }
+                if stop.is_none() {
+                    stop = queue_grep_chunk(file, &mut pending, work, &workers, &mut active, index);
+                }
+            }
+            match stop {
+                Some(GrepStop::Error(err)) => Err(err),
+                Some(GrepStop::LongRecord(prefix)) => {
+                    let source = std::io::Cursor::new(prefix).chain(file);
+                    each_literal_match(
+                        &mut BufReader::with_capacity(BLOCK_SIZE, source),
+                        finder,
+                        |record, _| {
+                            out.write_all(record)?;
+                            out.write_all(b"\n")?;
+                            selected = true;
+                            Ok(true)
+                        },
+                    )?;
+                    Ok(selected)
+                }
+                _ => Ok(selected),
+            }
+        })())
+    })
+}
+
 fn default_stdin(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     if paths.is_empty() {
         vec![PathBuf::from("-")]
@@ -233,14 +454,14 @@ fn open_records<R>(
 fn walk(
     path: &Path,
     hidden: bool,
-    visit: &mut impl FnMut(&Path) -> io::Result<bool>,
+    visit: &mut impl FnMut(&Path, Option<u64>) -> io::Result<bool>,
 ) -> io::Result<bool> {
     if path == Path::new("-") {
-        return visit(path);
+        return visit(path, None);
     }
     let metadata = fs::symlink_metadata(path)?;
     if metadata.is_file() {
-        return visit(path);
+        return visit(path, Some(metadata.len()));
     }
     if !metadata.is_dir() {
         return Ok(true); // Do not follow links or open named pipes.
@@ -313,9 +534,32 @@ impl Grep {
         let mut selected = false;
         let mut error = false;
         for path in paths {
-            let result = walk(&path, self.hidden, &mut |file| {
+            let result = walk(&path, self.hidden, &mut |file, size| {
+                let preopened = if !prefixes
+                    && !self.line_number
+                    && !self.invert_match
+                    && !self.count
+                    && !self.quiet
+                    && !self.pattern.is_empty()
+                    && !self.pattern.contains('\r')
+                    && size.is_some_and(|bytes| bytes >= PIPE_MIN_FILE)
+                {
+                    if let Match::Literal(finder) = &matcher {
+                        let mut handle = File::open(file)?;
+                        if let Some(result) = pipelined_literal_file(&mut handle, finder, &mut out)
+                        {
+                            selected |= result?;
+                            return Ok(true);
+                        }
+                        Some(handle)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 let mut count = 0_usize;
-                open_records(file, &stdin, |reader| {
+                let mut action = |reader: &mut dyn BufRead| {
                     let mut emit = |record: &[u8], line| {
                         selected = true;
                         count += 1;
@@ -350,7 +594,12 @@ impl Grep {
                             Ok(true)
                         }
                     })
-                })?;
+                };
+                if let Some(handle) = preopened {
+                    action(&mut BufReader::with_capacity(BLOCK_SIZE, handle))?;
+                } else {
+                    open_records(file, &stdin, action)?;
+                }
                 if self.count {
                     if prefixes {
                         write!(out, "{}:", file.display())?;
@@ -646,6 +895,55 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+    #[test]
+    fn large_file_pipeline_preserves_binary_lines_and_long_record_fallback() {
+        if std::thread::available_parallelism().map_or(1, usize::from) < 3 {
+            return;
+        }
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+        let path =
+            std::env::temp_dir().join(format!("mikasa-grep-pipeline-test-{}", std::process::id()));
+        let fixture = Scratch(path);
+        let line = b"miss\r\nWARN WARN\r\n\xff\0WARN\nignore\n";
+        let mut bytes = line.repeat((PIPE_MIN_FILE as usize / line.len()) + 10);
+        let finder = memmem::Finder::new("WARN");
+        for long in [false, true] {
+            if long {
+                // Some earlier chunks have already been dispatched when the
+                // next record fills a whole fixed worker buffer.
+                bytes.extend(std::iter::repeat_n(b'x', PIPE_BLOCK * 2 + 17));
+                bytes.extend_from_slice(b"WARN\n");
+            }
+            bytes.extend_from_slice(b"final\xffWARN\r");
+            fs::write(&fixture.0, &bytes).unwrap();
+            let mut expected = Vec::new();
+            each_literal_match(
+                &mut BufReader::with_capacity(BLOCK_SIZE, bytes.as_slice()),
+                &finder,
+                |line, _| {
+                    expected.extend_from_slice(line);
+                    expected.push(b'\n');
+                    Ok(true)
+                },
+            )
+            .unwrap();
+            let mut actual = BufWriter::new(Vec::new());
+            assert!(pipelined_literal_file(
+                &mut File::open(&fixture.0).unwrap(),
+                &finder,
+                &mut actual
+            )
+            .expect("large file pipeline available")
+            .unwrap());
+            assert_eq!(actual.into_inner().unwrap(), expected, "long={long}");
+            bytes.truncate(bytes.len() - b"final\xffWARN\r".len());
         }
     }
     #[test]
