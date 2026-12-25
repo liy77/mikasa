@@ -1,0 +1,131 @@
+// Native Command builder and independently managed child output.
+func int __command_fail(handle: int, code: int) { return native_service(1085,handle,code,0,0) }
+func int __command_text_call(op: int, handle: int, value: &str) {
+    if handle <= 0 { return handle }
+    n = value.byte_len()
+    if n > 65536 { return __command_fail(handle,-9) }
+    data = Buffer::from(value)
+    if !data.valid() { return __command_fail(handle,-9) }
+    result = native_service(op,handle,__mika_buffer_base(data,n),n,0)
+    data.free()
+    return result
+}
+func int __command_env(handle: int, key: &str, value: &str) {
+    if handle <= 0 { return handle }
+    a = key.byte_len()
+    b = value.byte_len()
+    if a > 65536 || b > 65536 || a+b > 65536 { return __command_fail(handle,-9) }
+    k = Buffer::from(key)
+    v = Buffer::from(value)
+    if !k.valid() || !v.valid() { k.free(); v.free(); return __command_fail(handle,-9) }
+    desc = __mika_buffer_words([__mika_buffer_base(v,b),b])
+    result = native_service(1083,handle,__mika_buffer_base(k,a),a,__mika_buffer_base(desc,16))
+    desc.free(); k.free(); v.free()
+    return result
+}
+func int __child_copy(handle: int, stream: int, offset: int, output: Buffer) {
+    n = __mika_buffer_size(output)
+    desc = __mika_buffer_words([__mika_buffer_base(output,n),n])
+    result = native_service(1095,handle,stream,offset,__mika_buffer_base(desc,16))
+    desc.free()
+    return result
+}
+func Vec<int> __child_chunk(handle: int, stream: int, offset: int, count: int) {
+    empty: Vec<int> = []
+    if count < 0 || count > 65536 || offset < 0 { return empty }
+    data = Buffer::alloc(count)
+    if !data.valid() { return empty }
+    n = __child_copy(handle,stream,offset,data)
+    if n < 0 { data.free(); return empty }
+    data.truncate(n)
+    bytes = data.toBytes()
+    data.free()
+    return bytes
+}
+func str __child_text(handle: int, stream: int) {
+    n = native_service(1094,handle,stream,0,0)
+    if n <= 0 || n > 65536 { return "" }
+    data = Buffer::alloc(n)
+    if !data.valid() { return "" }
+    copied = __child_copy(handle,stream+2,0,data)
+    if copied != n { data.free(); return "" }
+    text = data.toString()
+    data.free()
+    return text
+}
+
+class Command {
+    handle: int
+    static Command new(program: &str) {
+        n = program.byte_len()
+        if n == 0 { return Command { handle: -1 } }
+        if n > 65536 { return Command { handle: -9 } }
+        data = Buffer::from(program)
+        if !data.valid() { return Command { handle: -9 } }
+        id = native_service(1080,__mika_buffer_base(data,n),n,0,0)
+        data.free()
+        return Command { handle: id }
+    }
+    bool valid() { return self.status() == 0 }
+    int status() {
+        if self.handle < 0 { return self.handle }
+        return native_service(1097,self.handle,0,0,0)
+    }
+    Command arg(value: &str) {
+        __command_text_call(1081,self.handle,value)
+        return Command { handle: self.handle }
+    }
+    Command currentDir(value: &str) {
+        __command_text_call(1082,self.handle,value)
+        return Command { handle: self.handle }
+    }
+    Command env(key: &str, value: &str) {
+        __command_env(self.handle,key,value)
+        return Command { handle: self.handle }
+    }
+    Command envRemove(key: &str) {
+        __command_text_call(1084,self.handle,key)
+        return Command { handle: self.handle }
+    }
+    Command envClear() {
+        native_service(1085,self.handle,1,0,0)
+        return Command { handle: self.handle }
+    }
+    Command stdin(value: &str) {
+        __command_text_call(1086,self.handle,value)
+        return Command { handle: self.handle }
+    }
+    Command stdinBytes(values: Vec<int>) {
+        n = values.len()
+        if n > 65536 { __command_fail(self.handle,-9); return Command { handle: self.handle } }
+        for i in 0..n { if values[i] < 0 || values[i] > 255 { __command_fail(self.handle,-1); return Command { handle: self.handle } } }
+        data = Buffer::fromBytes(values)
+        if !data.valid() { __command_fail(self.handle,-9); return Command { handle: self.handle } }
+        native_service(1086,self.handle,__mika_buffer_base(data,n),n,0)
+        data.free()
+        return Command { handle: self.handle }
+    }
+    Child spawn(timeout: int) { return Child { handle: native_service(1087,self.handle,timeout,0,0) } }
+    Child output(timeout: int) { return Child { handle: native_service(1099,self.handle,timeout,0,0) } }
+    int close() { return native_service(1088,self.handle,0,0,0) }
+}
+class Child {
+    handle: int
+    bool valid() { return native_service(1098,self.handle,0,0,0) == 1 }
+    int pid() { return native_service(1089,self.handle,0,0,0) }
+    bool done() { return native_service(1092,self.handle,0,0,0) == 1 }
+    int status() {
+        if self.handle < 0 { return self.handle }
+        return native_service(1093,self.handle,0,0,0)
+    }
+    int wait(timeout: int) { return native_service(1090,self.handle,timeout,0,0) }
+    int kill() { return native_service(1091,self.handle,0,0,0) }
+    int stdoutLen() { return native_service(1094,self.handle,0,0,0) }
+    int stderrLen() { return native_service(1094,self.handle,1,0,0) }
+    Vec<int> stdoutChunk(offset: int,count: int) { return __child_chunk(self.handle,0,offset,count) }
+    Vec<int> stderrChunk(offset: int,count: int) { return __child_chunk(self.handle,1,offset,count) }
+    str stdout() { return __child_text(self.handle,0) }
+    str stderr() { return __child_text(self.handle,1) }
+    int close() { return native_service(1096,self.handle,0,0,0) }
+}
+

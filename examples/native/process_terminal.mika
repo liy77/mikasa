@@ -1,0 +1,20 @@
+import { Command, Child } from @process
+import { Terminal } from @terminal
+func main() {
+    out = Terminal::stdout()
+    command = Command::new("git").arg("--version")
+    if !command.valid() {
+        out.writeLine("Invalid command")
+        command.close()
+        return
+    }
+    child = command.output(5000)
+    if child.valid() && child.status() == 0 {
+        out.styled(child.stdout(),46,-1,1)
+    } else {
+        out.writeLine("Git not installed or command failed")
+    }
+    if child.valid() { child.close() }
+    command.close()
+}
+

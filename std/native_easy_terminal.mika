@@ -1,0 +1,44 @@
+// Checked terminal controls. Redirected streams receive plain text only.
+func int __terminal_text(stream: int, text: &str, newline: int) {
+    n = text.byte_len()
+    if n > 65536 { return -9 }
+    data = Buffer::from(text)
+    if !data.valid() { return -9 }
+    result = native_service(1103,stream,__mika_buffer_base(data,n),n,newline)
+    data.free()
+    return result
+}
+func int __terminal_style(op: int,stream: int,text: &str,words: Vec<int>) {
+    n = text.byte_len()
+    if n > 65536 { return -9 }
+    data = Buffer::from(text)
+    if !data.valid() { return -9 }
+    desc = __mika_buffer_words(words)
+    code = native_service(op,stream,__mika_buffer_base(data,n),n,__mika_buffer_base(desc,words.len()*8))
+    desc.free(); data.free()
+    return code
+}
+class Terminal {
+    stream: int
+    static Terminal stdout() { return Terminal { stream: 1 } }
+    static Terminal stderr() { return Terminal { stream: 2 } }
+    bool isTTY() { return native_service(1100,self.stream,0,0,0) == 1 }
+    bool supportsColor() { return native_service(1101,self.stream,0,0,0) == 1 }
+    int width() { return native_service(1102,self.stream,0,0,0) }
+    int height() { return native_service(1102,self.stream,1,0,0) }
+    int write(text: &str) { return __terminal_text(self.stream,text,0) }
+    int writeLine(text: &str) { return __terminal_text(self.stream,text,1) }
+    int styled(text: &str, foreground: int, background: int, flags: int) { return __terminal_style(1104,self.stream,text,[foreground,background,flags]) }
+    int rgb(text: &str,r: int,g: int,b: int,flags: int) { return __terminal_style(1105,self.stream,text,[r,g,b,flags]) }
+    int clear() { return native_service(1106,self.stream,0,0,0) }
+    int clearLine() { return native_service(1106,self.stream,1,0,0) }
+    int reset() { return native_service(1106,self.stream,2,0,0) }
+    int hideCursor() { return native_service(1106,self.stream,3,0,0) }
+    int showCursor() { return native_service(1106,self.stream,4,0,0) }
+    int saveCursor() { return native_service(1106,self.stream,5,0,0) }
+    int restoreCursor() { return native_service(1106,self.stream,6,0,0) }
+    int cursorTo(row: int,column: int) { return native_service(1107,self.stream,row,column,0) }
+    int cursorMove(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
+    int flush() { return native_service(1109,self.stream,0,0,0) }
+}
+

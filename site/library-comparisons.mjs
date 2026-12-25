@@ -187,6 +187,58 @@ fn main() -> std::io::Result<()> {
     'Both perform actual filesystem writes in a disposable directory; failures are reported differently.','Ambos escrevem arquivos reais em diretório descartável; reportam erros de formas distintas.','Rust std','examples/native/fs_classes.mika')],
 
   ['quic',quic], ['native-quic-classes',quic],
+  ['native-process',pair(
+    'Capture a real executable without a shell', 'Capture de executável real sem shell',
+    `import { Command, Child } from @process
+func main() {
+    cmd = Command::new("git").arg("--version")
+    child = cmd.output(5000)
+    if child.valid() && child.status() == 0 {
+        println(child.stdout())
+    }
+    if child.valid() { child.close() }
+    cmd.close()
+}`,
+    `use std::process::Command;
+fn main() -> std::io::Result<()> {
+    let output = Command::new("git")
+        .arg("--version")
+        .output()?;
+    if output.status.success() {
+        println!("{}", String::from_utf8_lossy(&output.stdout));
+    }
+    Ok(())
+}`,
+    'Both invoke Git directly, not a shell. Mikasa requires an explicit deadline and bounded capture; Rust std output() has no deadline by default. The example compares API ergonomics, not equivalent timeout policy or performance.',
+    'Ambos executam Git diretamente, sem shell. Mikasa exige prazo explícito e captura limitada; output() da std Rust não tem timeout por padrão. A comparação é de ergonomia, não de política de tempo idêntica nem desempenho.',
+    'Rust std (installed git executable)', 'examples/native/process_terminal.mika')],
+  ['native-terminal',pair(
+    'Safe color for a terminal or redirected stream', 'Cor segura no terminal ou em saída redirecionada',
+    `import { Terminal } from @terminal
+func main() {
+    term = Terminal::stdout()
+    term.styled("Ready",46,-1,1)
+    term.writeLine("")
+}`,
+    `use std::{env, io::{self, IsTerminal}};
+fn main() {
+    let stream = io::stdout();
+    let color = stream.is_terminal()
+        && env::var_os("NO_COLOR").is_none()
+        && env::var_os("TERM").as_deref() != Some(std::ffi::OsStr::new("dumb"))
+        && env::var_os("CLICOLOR").as_deref() != Some(std::ffi::OsStr::new("0"));
+    if color {
+        use std::io::Write;
+        let mut out = anstream::AutoStream::always(stream.lock());
+        let _ = writeln!(out, "\x1b[1;38;5;46mReady\x1b[0m");
+    } else {
+        println!("Ready");
+    }
+}`,
+    'Both honor redirected stdout and the no-color policy; the implementation adapts ANSI on Windows. User text is safely escaped by Mikasa; the Rust example uses a constant trusted label.',
+    'Ambos respeitam redirecionamento e política sem cor; o runtime adapta ANSI no Windows. Mikasa escapa texto de usuário; o exemplo Rust usa rótulo constante confiável.',
+    'anstream 1.0.0', 'examples/native/process_terminal.mika')],
+
   ['native-uikit',pair(
     'Native window with a title and button', 'Janela nativa com título e botão',
     `import { Window } from @uikit

@@ -48,6 +48,8 @@ export const nativeLibraryGuides=[
  native('native-c-ffi','native-c-ffi.md','C scalar FFI (@c)','FFI escalar C (@c)','system','native_c',{gateway:false}),
  native('native-gpu','native_services_gpu.md','GPU devices and compute (@gpu)','Dispositivos GPU e computação (@gpu)','system','native_gpu'),
  native('native-image','native-image.md','Image manipulation (@image)','Manipulação de imagens (@image)','data','native_image'),
+ native('native-process','native-process.md','Commands and child processes (@process / @command)','Comandos e processos filhos (@process / @command)','system','native_process',{gateway:false}),
+ native('native-terminal','native-terminal.md','Terminal and ANSI controls (@terminal)','Terminal e controles ANSI (@terminal)','system','native_terminal',{gateway:false}),
  native('native-uikit','native-uikit.md','Mocida programmatic UI (@uikit)','Interface programática Mocida (@uikit)','system','native_uikit',{gateway:false}),
  native('native-buffer','native_services_buffer.md','Byte buffer (@buffer)','Buffer de bytes (@buffer)','data','native_buffer'),
  native('native-data','native_services_data.md','Binary data and crypto (@data)','Dados binários e crypto (@data)','data','native_data'),

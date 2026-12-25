@@ -2,6 +2,8 @@
 //! No raw pointers or OS descriptors are exposed to Mikasa.
 #![forbid(unsafe_code)]
 
+include!("../../../../std/host_process.rs");
+
 mod buffer;
 mod c_ffi;
 mod compression;
@@ -15,6 +17,7 @@ mod io;
 mod math;
 mod mqtt;
 mod net;
+mod process;
 mod pubsub;
 mod quic;
 mod system;
@@ -38,6 +41,7 @@ pub(crate) struct ServiceState {
     images: image::ImageState,
     tasks: tasks::TaskState,
     net: net::NetState,
+    process: process::ProcessRegistry,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
     mqtt: mqtt::MqttState,
@@ -94,6 +98,8 @@ impl ServiceState {
             960..=989 => self.tasks.invoke(op, args, bank),
             1000..=1019 | 1210..=1225 => self.images.invoke(op, args, bank),
             1040..=1059 => self.c.invoke(op, args, bank),
+            1080..=1099 => process::process(&mut self.process, op, args, bank),
+            1100..=1109 => process::terminal(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

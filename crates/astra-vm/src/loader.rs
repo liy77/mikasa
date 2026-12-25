@@ -551,6 +551,24 @@ func str __mika_buffer_decode(start: int, size: int) {
 
 const EASY_SERVICES: &[(&str, SourceModule)] = &[
     (
+        "native_process",
+        SourceModule {
+            name: "easy_process",
+            label: "bundled std/native_easy_process.mika",
+            source: include_str!("../../../std/native_easy_process.mika"),
+            exports: &["Command", "Child"],
+        },
+    ),
+    (
+        "native_terminal",
+        SourceModule {
+            name: "easy_terminal",
+            label: "bundled std/native_easy_terminal.mika",
+            source: include_str!("../../../std/native_easy_terminal.mika"),
+            exports: &["Terminal"],
+        },
+    ),
+    (
         "native_uikit",
         SourceModule {
             name: "easy_uikit",
@@ -945,6 +963,18 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
 ];
 
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_process",
+        label: "bundled std/native_process.mika",
+        source: include_str!("../../../std/native_process.mika"),
+        exports: &[],
+    },
+    SourceModule {
+        name: "native_terminal",
+        label: "bundled std/native_terminal.mika",
+        source: include_str!("../../../std/native_terminal.mika"),
+        exports: &[],
+    },
     SourceModule {
         name: "native_uikit",
         label: "bundled std/native_uikit.mika",

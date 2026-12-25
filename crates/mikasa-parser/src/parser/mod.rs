@@ -5794,6 +5794,8 @@ impl Parser {
                 | "native_tasks"
                 | "native_image"
                 | "native_uikit"
+                | "native_process"
+                | "native_terminal"
                 | "native_container"
                 | "native_c"
                 | "native_js"
@@ -5817,6 +5819,15 @@ impl Parser {
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
+            "native_process" => Some((
+                "",
+                concat!(
+                    include_str!("../../../../std/host_process.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_process.rs")
+                ),
+            )),
+            "native_terminal" => Some(("", include_str!("../../../../std/native_terminal.rs"))),
             "native_container" => Some((
                 "",
                 concat!(
@@ -5978,6 +5989,7 @@ impl Parser {
             "native_tasks" => &["tokio@1+rt-multi-thread+time+sync"],
             "native_image" => &["image@!=0.25.10+jpeg+png+bmp+gif+webp"],
             "native_c" => &["libloading@=0.8.9"],
+            "native_terminal" => &["anstream@1", "terminal_size@=0.4.4"],
             _ => &[],
         }
     }

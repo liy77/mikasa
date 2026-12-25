@@ -71,6 +71,10 @@ pub fn documentation(name: &str) -> String {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
     } else if canonical == "native_image" {
         "PNG, JPEG, BMP, static GIF and WebP; bounded RGBA image manipulation, blur, arbitrary rotation, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
+    } else if canonical == "native_process" {
+        "Native Command and Child handles; real host processes and bounded capture. VM, owned VM, JIT, hosted AOT and Rust. No implicit shell."
+    } else if canonical == "native_terminal" {
+        "Terminal TTY/size detection, ANSI colors and cursor controls; safe plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
     } else if canonical == "native_uikit" {
         "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
     } else if canonical == "native_container" {

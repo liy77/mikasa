@@ -25,6 +25,9 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("pubsub", "native_pubsub"),
     ("events", "native_events"),
     ("uikit", "native_uikit"),
+    ("process", "native_process"),
+    ("command", "native_process"),
+    ("terminal", "native_terminal"),
     ("cpu", "native_cpu"),
     ("gpu", "native_gpu"),
     ("image", "native_image"),
@@ -187,6 +190,8 @@ pub fn is_service(module: &str) -> bool {
             | "native_mqtt"
             | "native_pubsub"
             | "native_events"
+            | "native_process"
+            | "native_terminal"
             | "native_uikit"
             | "native_cpu"
             | "native_gpu"
