@@ -138,6 +138,14 @@ fn binary() -> Option<PathBuf> {
             }
         }
     }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths).filter(|dir| dir.is_absolute()) {
+            let path = dir.join(name);
+            if path.is_file() {
+                return fs::canonicalize(path).ok();
+            }
+        }
+    }
     None
 }
 fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {

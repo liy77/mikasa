@@ -18,13 +18,13 @@ func main() {
     app.slider(0,100,65)
     app.input("Seu nome",220,42)
     if app.show() == 0 {
-        app.wait(120000)
+        app.wait(60000)
     }
     app.close()
 }
 ```
 
-Instale o renderer nativo do Mocida e defina MUI_DEV_BIN com o caminho do executável mui-dev compilado (e suas DLLs/bibliotecas compartilhadas). Também procura um mui-dev ao lado do executável e um workspace pré-compilado indicado por MOCIDA_RS_DIR. Não instala dependências em tempo de execução.
+Instale o renderer nativo do Mocida e defina MUI_DEV_BIN com o caminho do executável mui-dev compilado (e suas DLLs/bibliotecas compartilhadas). Também procura um mui-dev ao lado do executável, um workspace pré-compilado indicado por MOCIDA_RS_DIR ou o executável no PATH. Não instala dependências em tempo de execução.
 
 ```sh
 mikasa run --services main.mika
