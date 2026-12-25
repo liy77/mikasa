@@ -92,7 +92,8 @@ fn broker(
                     && !(1160..=1177).contains(&op)
                     && !(1180..=1187).contains(&op)
                     && !(1210..=1225).contains(&op)
-                    && !(1230..=1243).contains(&op)
+                    && !(1230..=1239).contains(&op)
+                    && !(1270..=1273).contains(&op)
                     && !(1240..=1246).contains(&op)
                     && !(1250..=1261).contains(&op)
                     && !(1290..=1298).contains(&op)
@@ -329,6 +330,26 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn named_uikit_and_terminal_opcodes_reach_the_host() {
+        for op in (1240i64..=1243).chain(1270..=1273) {
+            let mut input = ACK.to_vec();
+            input.extend(CALL);
+            for word in [op, 0, 0, 0, 0] {
+                input.extend(word.to_le_bytes());
+            }
+            input.resize(input.len() + BANK_LEN, 0);
+            let mut calls = 0;
+            broker(input.as_slice(), Vec::new(), Vec::new(), |actual, _, _| {
+                assert_eq!(actual, op);
+                calls += 1;
+                Ok(0)
+            })
+            .unwrap();
+            assert_eq!(calls, 1);
+        }
+    }
+
     #[test]
     fn frames_are_checked_and_output_is_distinct() {
         let mut input = ACK.to_vec();

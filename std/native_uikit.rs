@@ -1251,8 +1251,17 @@ struct Tree {
 }
 impl Tree {
     fn source(&self) -> String {
-        format!("App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} {} {{\n{} }}\n}}\n",
-                quote(&self.title),self.width,self.height,self.background,self.declarations,self.timers,self.root,self.body)
+        format!(
+            "App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} {} {{\n{} }}\n}}\n",
+            quote(&self.title),
+            self.width,
+            self.height,
+            self.background,
+            self.declarations,
+            self.timers,
+            self.root,
+            self.body
+        )
     }
     fn ready(&self) -> bool {
         self.external_mui.is_some() || (self.depth == 0 && self.count > 0)
@@ -1448,7 +1457,7 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
             _ => {
                 return Err(std::io::Error::other(
                     "signal host did not negotiate native protocol v1",
-                ))
+                ));
             }
         }
     }
@@ -1471,6 +1480,14 @@ pub(crate) struct UiState {
     windows: BTreeMap<i64, Tree>,
     next: i64,
 }
+// Named signals are whitespace-delimited in the renderer IPC protocol.
+// Reject line breaks, delimiters and controls before sending a request.
+fn valid_named_signal(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 impl UiState {
     pub(crate) fn create(&mut self, title: &str, width: i64, height: i64) -> i64 {
         if title.is_empty() || !valid(title) || !dim(width) || !dim(height) {
@@ -1588,11 +1605,17 @@ impl UiState {
             7 => {
                 let dollar = '$';
                 let _ = writeln!(t.declarations, " mut count{n} = signal({a})");
-                let _=writeln!(t.body," Stack(orientation: horizontal, gap: 12) {{\n Text({s}, size: 18, color: #eeeeee)\n Button(\"-\", onClick: {{ count{n} -= 1 }})\n Text(\"{dollar}{{count{n}}}\", size: 20, color: #ffffff)\n Button(\"+\", onClick: {{ count{n} += 1 }})\n }}");
+                let _ = writeln!(
+                    t.body,
+                    " Stack(orientation: horizontal, gap: 12) {{\n Text({s}, size: 18, color: #eeeeee)\n Button(\"-\", onClick: {{ count{n} -= 1 }})\n Text(\"{dollar}{{count{n}}}\", size: 20, color: #ffffff)\n Button(\"+\", onClick: {{ count{n} += 1 }})\n }}"
+                );
             }
             8 => {
                 let value = a == 1;
-                let _ = writeln!(t.body," Stack(orientation: horizontal, gap: 12) {{\n Text({s}, size: 18, color: #eeeeee)\n Switch(value: {value})\n }}");
+                let _ = writeln!(
+                    t.body,
+                    " Stack(orientation: horizontal, gap: 12) {{\n Text({s}, size: 18, color: #eeeeee)\n Switch(value: {value})\n }}"
+                );
             }
             9 => {
                 let _ = writeln!(t.declarations, " mut slider{n} = signal({c})");
@@ -1802,7 +1825,9 @@ impl UiState {
                 declarations =
                     format!(" mut {sig} = signal({initial})\n mut {old} = signal({initial})\n");
                 event_props = format!("{field}: {sig}, onChange: {{ |v| {sig} = v }}");
-                timer=format!(" Timer(interval: 50, onTick: {{ if {sig} != {old} {{ println!(\"__MIKASA_UI_EVENT__:{event}:{{}}\", {sig}); {old} = {sig} }} }})\n");
+                timer = format!(
+                    " Timer(interval: 50, onTick: {{ if {sig} != {old} {{ println!(\"__MIKASA_UI_EVENT__:{event}:{{}}\", {sig}); {old} = {sig} }} }})\n"
+                );
             }
         }
         let Some(properties) = prop_string(kind, &props) else {
@@ -1889,7 +1914,7 @@ impl UiState {
                     i64::from(i32::MAX),
                     b,
                     false,
-                )
+                );
             }
             16..=21 => {
                 let layout = (kind - 16) % 3;
@@ -2142,8 +2167,13 @@ impl UiState {
         if !p.is_file() {
             return IO;
         }
-        let id = self.next;
-        self.next += 1;
+        if self.windows.len() >= 16 {
+            return LIMIT;
+        }
+        let Some(id) = self.next.checked_add(1) else {
+            return LIMIT;
+        };
+        self.next = id;
         self.windows.insert(
             id,
             Tree {
@@ -2170,7 +2200,7 @@ impl UiState {
         id
     }
     pub(crate) fn signal_get_named(&mut self, window: i64, name: &str) -> i64 {
-        if name.is_empty() || name.len() > 64 {
+        if !valid_named_signal(name) {
             return INVALID;
         }
         let Some(tree) = self.windows.get_mut(&window) else {
@@ -2185,7 +2215,7 @@ impl UiState {
         }
     }
     pub(crate) fn signal_set_named(&mut self, window: i64, name: &str, value: i64) -> i64 {
-        if name.is_empty() || name.len() > 64 {
+        if !valid_named_signal(name) {
             return INVALID;
         }
         let Ok(v) = i32::try_from(value) else {
@@ -2208,7 +2238,7 @@ impl UiState {
         name: &str,
         out: &mut [u8],
     ) -> i64 {
-        if name.is_empty() || name.len() > 64 {
+        if !valid_named_signal(name) {
             return INVALID;
         }
         let Some(tree) = self.windows.get_mut(&window) else {
@@ -2230,7 +2260,7 @@ impl UiState {
         }
     }
     pub(crate) fn signal_set_named_string(&mut self, window: i64, name: &str, value: &str) -> i64 {
-        if name.is_empty() || name.len() > 64 || value.len() > 4096 {
+        if !valid_named_signal(name) || value.len() > 4096 {
             return INVALID;
         }
         let Some(tree) = self.windows.get_mut(&window) else {

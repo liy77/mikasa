@@ -46,10 +46,11 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | Signature | Description |
 | --- | --- |
 | `Window::new(title: &str, width: int, height: int) -> Window` | Create an independent builder; dimensions 1–8192 px, nonempty title. |
+| `Window::open_mui(path: &str) -> Window` | Prepare an existing local MUI file (path up to 4096 bytes); `show()` starts the compatible signal renderer. |
 | `valid() -> bool` | True if status is nonnegative. It does not mean a window has rendered. |
 | `status() -> int` | 0 building, 1 running, 2 successful exit, negative error. |
 | `background(color: int) -> int` | Set window RGB background before launch. |
-| `show() -> int` | Start renderer process; requires at least one entry and balanced containers. |
+| `show() -> int` | Start renderer process; requires a nonempty balanced builder tree or an existing MUI file. |
 | `wait(timeout: int) -> int` | Wait for exit (0–120000 ms); returns renderer exit code or negative error. |
 | `capture(path: &str, timeout: int) -> int` | Before show, save a complete PNG in a new file; timeout 100–120000 ms. |
 | `close() -> int` | Release handle, stop/reap renderer and remove its temporary files. |
@@ -343,6 +344,19 @@ The full MUI surface also supports dynamic trees, views/imports, reactivity, com
 With the compatible **mui-signal-host** renderer, declare signals with the methods above. `bind(window,id)` selects a signal; `get_i32()` returns a SignalRead with `ok()`, `status()` and `value()`; `set_i32(value)` returns status 0 only after the renderer acknowledges the live update. This bridge uses typed IPC, not a simulated local value or a Rust borrowed pointer. [Full configuration, protocol and limits](native-uikit-signal.md).
 
 Also available are `get_bool()` and `set_bool(value)` for 0/1 signals. False may indicate failure: check `get_i32().ok()` to distinguish it. `get_string_into(out: Buffer)` returns bytes of UTF-8 written or a negative status; `set_string(value: &str)` sends up to 4096 bytes. String IPC requires a compatible renderer; the IPC fixture does not prove real GUI execution.
+
+### Named signals in an existing MUI file
+
+Use `Window::open_mui("panel.mui")`, check `valid()`, then call `show()`. The renderer loads the tree from the file instead of rebuilding it from the builder. Do not use builder methods to modify this external tree. Use a trusted file and a renderer implementing the named-signal commands (`GETN`, `SETN`, `GETSN`, `SETSN`); opening the file does not prove those commands work. PNG capture is unavailable on this route.
+
+| Signature | Behavior |
+| --- | --- |
+| `get_named_i32(name: &str) -> SignalRead` | Read a declared integer signal; check `ok()` before using `value()`. |
+| `set_named_i32(name: &str, value: int) -> int` | Set a signed i32; zero only after renderer acknowledgement. |
+| `get_named_string_into(name: &str, out: Buffer) -> int` | Read UTF-8 into a caller-owned Buffer; returns bytes written or a negative error. |
+| `set_named_string(name: &str, value: &str) -> int` | Send up to 4096 UTF-8 bytes; zero after acknowledgement. |
+
+Names must be 1–64 bytes with no whitespace or control characters. Check return codes and call `close()` when finished. Named operations require a compatible renderer; independent real-GUI validation of all these methods remains outstanding.
 
 ## In-process Mocida integration (Precise projects only)
 

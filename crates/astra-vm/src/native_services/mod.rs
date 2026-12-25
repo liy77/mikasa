@@ -102,7 +102,7 @@ impl ServiceState {
             780..=799 => self.pubsub.invoke(op, args, bank),
             800..=805 => zip::invoke(op, args, bank),
             810..=821 => compression::invoke(op, args, bank),
-            830..=839 | 1230..=1243 => uikit::invoke(&mut self.uikit, op, args, bank),
+            830..=839 | 1230..=1239 | 1270..=1273 => uikit::invoke(&mut self.uikit, op, args, bank),
             850..=879 => math::invoke(op, args, bank),
             880..=899 => self.formats.invoke(op, args, bank),
             909 => {
@@ -136,6 +136,47 @@ impl ServiceState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_and_named_uikit_operations_have_distinct_opcodes() {
+        let mut state = ServiceState::default();
+        let mut bank = vec![0; BANK_SIZE];
+        // Invalid terminal stream rejects before touching buffers or stdout.
+        for op in 1240..=1243 {
+            assert_eq!(state.invoke(op, [0; 4], &mut bank).unwrap(), -1);
+        }
+        // An invalid signal name rejects before touching the renderer.
+        bank[..2].copy_from_slice(b"x\n");
+        assert_eq!(state.invoke(1270, [0, 0, 2, 0], &mut bank).unwrap(), -3);
+        assert_eq!(state.invoke(1271, [0, 0, 2, 1], &mut bank).unwrap(), -3);
+        // String operations use a descriptor containing name and output/value ranges.
+        for (slot, word) in bank[8..40].chunks_exact_mut(8).zip([0i64, 2, 40, 1]) {
+            slot.copy_from_slice(&word.to_le_bytes());
+        }
+        assert_eq!(state.invoke(1272, [0, 8, 0, 0], &mut bank).unwrap(), -3);
+        assert_eq!(state.invoke(1273, [0, 8, 0, 0], &mut bank).unwrap(), -3);
+    }
+
+    #[test]
+    fn external_mui_windows_share_unique_bounded_handles_with_builder_windows() {
+        let mut ui = uikit::UiState::default();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/mui/hello/hello.mui");
+        let path = path.to_str().unwrap();
+        let builder = ui.create("builder", 100, 100);
+        assert!(builder > 0);
+        let external = ui.open_mui(path);
+        assert!(external > builder);
+        assert_eq!(ui.status(builder), 0);
+        assert_eq!(ui.status(external), 0);
+        for _ in 0..14 {
+            assert!(ui.open_mui(path) > external);
+        }
+        assert_eq!(ui.open_mui(path), -11);
+        assert_eq!(ui.close(external), 0);
+        assert!(ui.open_mui(path) > external);
+        assert_eq!(ui.status(builder), 0);
+    }
 
     #[test]
     fn unknown_ops_and_bad_banks_do_not_dispatch() {

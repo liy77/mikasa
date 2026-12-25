@@ -425,7 +425,7 @@ class Window {
         n = name.byte_len()
         if n == 0 || n > 64 { return SignalRead { code: -3, number: 0 } }
         buf = Buffer::from(name)
-        raw = native_service(1240,self.handle,__mika_buffer_base(buf,n),n,0)
+        raw = native_service(1270,self.handle,__mika_buffer_base(buf,n),n,0)
         buf.free()
         if raw > 0 && raw <= 4294967296 {
             return SignalRead { code: 0, number: raw-2147483649 }
@@ -437,7 +437,7 @@ class Window {
         n = name.byte_len()
         if n == 0 || n > 64 { return -3 }
         buf = Buffer::from(name)
-        res = native_service(1241,self.handle,__mika_buffer_base(buf,n),n,value)
+        res = native_service(1271,self.handle,__mika_buffer_base(buf,n),n,value)
         buf.free()
         return res
     }
@@ -449,7 +449,7 @@ class Window {
         if cap <= 0 { return -3 }
         nbuf = Buffer::from(name)
         desc = __mika_buffer_words([__mika_buffer_base(nbuf,n), n, __mika_buffer_base(out,cap), cap])
-        res = native_service(1242,self.handle,__mika_buffer_base(desc,32),0,0)
+        res = native_service(1272,self.handle,__mika_buffer_base(desc,32),0,0)
         desc.free()
         nbuf.free()
         return res
@@ -461,7 +461,7 @@ class Window {
         nbuf = Buffer::from(name)
         vbuf = Buffer::from(value)
         desc = __mika_buffer_words([__mika_buffer_base(nbuf,n), n, __mika_buffer_base(vbuf,vn), vn])
-        res = native_service(1243,self.handle,__mika_buffer_base(desc,32),0,0)
+        res = native_service(1273,self.handle,__mika_buffer_base(desc,32),0,0)
         desc.free()
         vbuf.free()
         nbuf.free()

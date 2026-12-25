@@ -46,10 +46,11 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 | Assinatura | Descrição |
 | --- | --- |
 | `Window::new(title: &str, width: int, height: int) -> Window` | Cria um construtor independente; dimensões 1–8192 px, título não vazio. |
+| `Window::open_mui(path: &str) -> Window` | Prepara um arquivo MUI local existente (caminho até 4096 bytes); `show()` inicia o renderer de sinais compatível. |
 | `valid() -> bool` | Verdadeiro se status não for negativo. Não significa que uma janela renderizou. |
 | `status() -> int` | 0 em construção, 1 em execução, 2 encerrado com sucesso, erro negativo. |
 | `background(color: int) -> int` | Define o fundo RGB da janela antes de abrir. |
-| `show() -> int` | Inicia o processo renderer; exige ao menos uma entrada e contêineres fechados. |
+| `show() -> int` | Inicia o renderer; exige uma árvore não vazia com contêineres fechados ou um arquivo MUI existente. |
 | `wait(timeout: int) -> int` | Espera o encerramento (0–120000 ms); retorna código do renderer ou erro negativo. |
 | `capture(path: &str, timeout: int) -> int` | Antes de show, salva PNG completo em arquivo novo; timeout 100–120000 ms. |
 | `close() -> int` | Libera handle, encerra/coleta renderer e remove arquivos temporários próprios. |
@@ -343,6 +344,19 @@ A API MUI completa também possui árvores dinâmicas, views e imports, reativid
 Com o renderer compatível **mui-signal-host**, declare sinais com os métodos acima. `bind(window,id)` seleciona um sinal; `get_i32()` retorna SignalRead com `ok()`, `status()` e `value()`; `set_i32(value)` retorna status 0 apenas após o renderer confirmar a atualização real. A ponte usa IPC tipado, não um valor local simulado ou ponteiro Rust emprestado. [Configuração, protocolo e limites](native-uikit-signal.md).
 
 Também estão disponíveis `get_bool()` e `set_bool(value)` para sinais 0/1. false pode representar falha: para distingui-la, confira `get_i32().ok()`. `get_string_into(out: Buffer)` retorna bytes UTF-8 escritos ou status negativo; `set_string(value: &str)` envia até 4096 bytes. O protocolo de string exige renderer compatível; a fixture de IPC não comprova a execução real da GUI.
+
+### Sinais de um arquivo MUI existente
+
+Use `Window::open_mui("panel.mui")`, confira `valid()` e chame `show()`. A árvore declarada no arquivo é carregada pelo renderer, não reconstruída pelo builder. Não use o builder para alterar essa árvore. O arquivo deve ser confiável e o renderer precisa implementar os comandos de sinais por nome (`GETN`, `SETN`, `GETSN`, `SETSN`); a abertura do arquivo não comprova suporte a essas operações. A captura PNG não é suportada nessa rota.
+
+| Assinatura | Comportamento |
+| --- | --- |
+| `get_named_i32(name: &str) -> SignalRead` | Lê um sinal inteiro declarado no MUI; confira `ok()` antes de usar `value()`. |
+| `set_named_i32(name: &str, value: int) -> int` | Atualiza um inteiro i32; zero somente após confirmação do renderer. |
+| `get_named_string_into(name: &str, out: Buffer) -> int` | Lê UTF-8 para um Buffer do chamador; retorna bytes escritos ou erro negativo. |
+| `set_named_string(name: &str, value: &str) -> int` | Envia texto UTF-8 de até 4096 bytes; zero após confirmação. |
+
+Os nomes têm de 1 a 64 bytes, sem espaços ou caracteres de controle. Verifique os códigos de retorno e finalize com `close()`. O protocolo nomeado requer um renderer compatível; ainda não há validação independente de GUI real para todos esses métodos.
 
 ## Integração Mocida no mesmo processo (somente projetos Precise)
 
