@@ -62,7 +62,7 @@ A rota AOT com serviços executa código de máquina PE/ELF real, com um host qu
 Para chamar várias vezes funções C, declare-as uma vez, sem abrir e vincular objetos manualmente. O mesmo fonte é convertido em chamadas ao registro C compartilhado pelos backends:
 
 ```mikasa
-#[link(path = "/caminho/absoluto/libmikasa_c_fixture.so", kind = "dylib")]
+#[link(path = "/absolute/path/to/libmikasa_c_fixture.so", kind = "dylib")]
 extern "C" {
     #[link_name = "mika_i32_2"]
     func i32 add(a: i32, b: i32);
