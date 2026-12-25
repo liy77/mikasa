@@ -42,6 +42,7 @@ try {
  const outcome=()=>js('Array.from(document.querySelectorAll(".effect-values dd")).map(n=>Number(n.textContent))');
  const run=()=>js('document.querySelector("[data-effect-run]").click()');
  await call('Runtime.enable');await call('Page.enable');
+ await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.effectPlayed=[];window.effectMedia=[];const realPlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){const entry={src:this.src,volume:this.volume,played:false,ended:false};window.effectPlayed.push(this.src);window.effectMedia.push(entry);this.addEventListener("ended",()=>entry.ended=true,{once:true});const promise=realPlay.call(this);promise.then(()=>entry.played=true,()=>{});return promise;};'});
  for(const locale of ['en','pt-br']){
   for(const width of [1440,390,320]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:width>800?950:820,deviceScaleFactor:1,mobile:width<800});
@@ -49,7 +50,9 @@ try {
    await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
    await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-values"))'),'WASM '+locale+' '+width);
    assert.deepEqual(await outcome(),[0,42,0]);
+   assert.equal(await js('window.effectPlayed.length'),0);
    await run();
+   assert.equal(await js('window.effectPlayed.length'),0);
    const animations=await js('Array.from(document.querySelectorAll(".effect-values > div")).map(el=>({name:getComputedStyle(el).animationName,delay:getComputedStyle(el).animationDelay}))');
    assert.deepEqual(animations.map(x=>x.name),Array(3).fill('effect-card-enter'));
    assert.deepEqual(animations.map(x=>x.delay),['0.034s','0.068s','0.102s']);
@@ -66,11 +69,12 @@ try {
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'false');
    assert.deepEqual(await outcome(),[0,42,0]);
    // Actual trusted keyboard event executes existing audio media; no generator.
-   await js('window.effectPlayed=[];const realPlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.effectPlayed.push(this.src);return realPlay.call(this)};');
    await press('Enter');await press('Home');await press('ArrowDown');await press('ArrowDown');await press('Enter');
    assert.deepEqual(await outcome(),[7,0,0]);
    assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'andThen');
-   assert.match(await js('window.effectPlayed.at(-1)'),/effect-click\.wav/);
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-failure\.wav/);
+   await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
+   assert.equal(await js('window.effectMedia.at(-1).volume'),.65);
    const click=async selector=>{
      const pos=await js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()');
      await call('Input.dispatchMouseEvent',{type:'mousePressed',...pos,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...pos,button:'left',clickCount:1});
@@ -81,13 +85,24 @@ try {
    await click('[data-effect-run]');
    assert.equal(await js('window.effectPlayed.length'),audioCount);
    await click('[data-effect-sound]');
-   await click('[data-effect-run]');
-   assert.match(await js('window.effectPlayed.at(-1)'),/effect-run\.wav/);
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-click\.wav/);
+   assert.equal(await js('window.effectMedia.at(-1).volume'),.50);
+   const hearRun=async kind=>{
+     const before=await js('window.effectMedia.length');await click('[data-effect-run]');
+     await eventually(()=>js('window.effectMedia.length>='+String(before+2)+'&&window.effectMedia['+String(before+1)+'].played'),'run followed by '+kind);
+     const cues=await js('window.effectMedia.slice('+String(before)+','+String(before+2)+')');
+     assert.match(cues[0].src,/effect-run\.wav/);assert.equal(cues[0].volume,.52);assert.equal(cues[0].played,true);assert.equal(cues[0].ended,true);
+     assert.match(cues[1].src,new RegExp('effect-'+kind+'\\.wav'));assert.equal(cues[1].volume,kind==='failure'?.65:.60);
+   };
+   await hearRun('failure');
+   await change('mode',2);await hearRun('success');
    await change('mode',1);assert.deepEqual(await outcome(),[7,0,0]);
    await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5]);
    await click('.effect-picker-button');assert.equal(await js('document.querySelectorAll(".effect-picker-option > svg").length'),2);
    await click('.effect-picker-option[data-operation="4"]');assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/result = cleaned\n/);
    await change('mode',3);
+   await change('status',0);assert.deepEqual(await outcome(),[0,10,-5]);await hearRun('failure');
+   await change('status',7);
    await change('cleanup',0);assert.deepEqual(await outcome(),[7,0,-6]);
    await change('cleanupAgain',0);assert.deepEqual(await outcome(),[0,42,0]);
    await select('retry');
@@ -97,18 +112,23 @@ try {
    await change('attempts',64);assert.equal(await js('getComputedStyle(document.querySelector(".effect-retry-table tbody tr:last-child")).animationDelay'),'0.238s');
    await change('attempts',0);
    assert.equal(await js('document.querySelectorAll(".effect-retry-table tbody tr").length'),1);
-   await select('deadline');await change('duration',800);await run();
+   await hearRun('failure');
+   await select('deadline');await change('duration',800);const deadlineCueStart=await js('window.effectMedia.length');await click('[data-effect-run]');
    const first=await js('window.deadlineNode=document.querySelector(".effect-deadline");window.deadlineText=deadlineNode.querySelector("strong");window.deadlineProgress=deadlineNode.querySelector("progress");window.deadlineAnimation=deadlineNode.getAnimations()[0];Number(deadlineProgress.value)');
    await sleep(180);
    assert.ok(await js('window.deadlineNode===document.querySelector(".effect-deadline")&&window.deadlineText===deadlineNode.querySelector("strong")&&window.deadlineProgress===deadlineNode.querySelector("progress")&&window.deadlineAnimation===deadlineNode.getAnimations()[0]'));
    assert.ok(await js('Number(deadlineProgress.value)')<first);
+   assert.equal(await js('window.effectMedia.length'),deadlineCueStart+1);
+   await eventually(()=>js('window.effectMedia.length==='+String(deadlineCueStart+2)+'&&window.effectMedia.at(-1).played'),'deadline completion cue');
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-success\.wav/);await sleep(100);assert.equal(await js('window.effectMedia.length'),deadlineCueStart+2);
    await change('duration',120);await run();
    await eventually(()=>js('document.querySelector(".effect-deadline strong")?.textContent==="0 ms"'),'deadline elapsed');
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/expired: true/);
    await change('duration',-1);await run();
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/valid: false/);
+   await hearRun('failure');
    await select('outcome');
-   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await run();
+   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await hearRun('failure');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-enter")).animationName'),'none');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-step")).opacity'),'1');
    assert.equal(await js('document.querySelector(".effect-result-enter").getAnimations().length'),0);

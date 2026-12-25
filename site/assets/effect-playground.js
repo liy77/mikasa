@@ -107,7 +107,7 @@ function versionedAsset(name){
   return url;
 }
 
-function mountOperationPicker(wrapper,native,caption,choices,feedback){
+function mountOperationPicker(wrapper,native,caption,choices,onChange){
   // Keep the native select as the single value source (also used by Run).
   const picker=create('div',{class:'effect-picker'});
   const button=create('button',{type:'button',role:'combobox','aria-haspopup':'listbox','aria-expanded':'false','aria-labelledby':caption.id+' '+caption.id+'-value','aria-controls':caption.id+'-list',class:'effect-picker-button'});
@@ -148,7 +148,7 @@ function mountOperationPicker(wrapper,native,caption,choices,feedback){
   function choose(next,event){
     const value=String(choices[next][0]);close();
     if(native.value===value)return;
-    native.value=value;sync();native.dispatchEvent(new Event('change',{bubbles:true}));feedback('click',event);
+    native.value=value;sync();onChange(event);
   }
   button.addEventListener('click',()=>open?close():show());
   button.addEventListener('blur',close);
@@ -182,25 +182,48 @@ export async function mount(root){
   const panel=find('#effect-panel'),options=find('[data-effect-fields]'),description=find('[data-effect-description]'),note=find('[data-effect-note]'),code=find('[data-effect-code]'),output=find('[data-effect-output]'),status=find('[data-effect-status]'),run=find('[data-effect-run]'),reset=find('[data-effect-reset]'),copy=find('[data-effect-copy]'),tabs=[...root.querySelectorAll('[data-effect-tab]')];
   let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0,deadlineView=null;
   const sound=find('[data-effect-sound]');
-  let muted=false,playing=null;
+  let muted=false,playing=null,deadlineGesture=null;
   try{muted=localStorage.getItem('mikasa-effect-muted')==='1';}catch{}
   function soundLabel(){
     sound.setAttribute('aria-pressed',String(!muted));
     sound.querySelector('span').textContent=muted?t('Sound off','Som desligado'):t('Sound on','Som ligado');
     sound.querySelector('svg').innerHTML=muted?'<path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6"/>':'<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>';
   }
-  function feedback(kind,event){
-    if(!event?.isTrusted||muted)return; // Never play on mount, synthetic events, tick or autoplay.
-    if(playing){playing.pause();playing=null;}
-    const clip=new Audio(versionedAsset(kind==='run'?'./effect-run.wav':'./effect-click.wav').href);
-    clip.volume=.18;playing=clip;clip.play().catch(()=>{}); // UI works if audio is blocked.
+  // Existing Kenney CC0 interface samples, not synthesized notes. Keep
+  // peaks safely below full-scale and play only one cue at a time.
+  const volumes={click:.50,run:.52,success:.60,failure:.65};
+  function cancelAudio(){
+    if(playing){const clip=playing;playing=null;clip.pause();}
+  }
+  function playCue(kind,after=null){
+    if(muted)return;
+    cancelAudio();
+    const clip=new Audio(versionedAsset('./effect-'+kind+'.wav').href);
+    clip.volume=volumes[kind];playing=clip;
+    const finish=()=>{
+      if(playing!==clip)return; // An intervening action or mute cancels queued cues.
+      playing=null;
+      if(after&&!muted)playCue(after);
+    };
+    clip.addEventListener('ended',finish,{once:true});
+    clip.addEventListener('error',finish,{once:true});
+    clip.play().catch(finish); // Browser media policy never blocks the actual effect.
+  }
+  function feedback(kind,event,after=null){
+    if(!event?.isTrusted||muted)return; // No mount or synthetic event autoplay.
+    playCue(kind,after);
+  }
+  function resultCue(kind,event,explicitRun){
+    // The actual WASM result is displayed immediately. Only the short
+    // start cue is sequenced before the distinct terminal cue.
+    if(explicitRun)feedback('run',event,kind);else feedback(kind,event);
   }
   soundLabel();
   sound.addEventListener('click',event=>{
     muted=!muted;soundLabel();try{localStorage.setItem('mikasa-effect-muted',muted?'1':'0');}catch{}
-    if(muted){playing?.pause();playing=null;}else feedback('click',event);
+    if(muted){cancelAudio();deadlineGesture=null;}else feedback('click',event);
   });
-  const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}};
+  const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}deadlineGesture=null;};
   const setStatus=(en,br,state='idle')=>{
     // Don't continuously replace a polite live region on every clock tick.
     const text=t(en,br);if(status.textContent!==text)status.textContent=text;
@@ -250,14 +273,15 @@ export async function mount(root){
         control=create('input',{type:'number',min:String(spec.min??-1000000),max:String(spec.max??1000000),step:'1','data-effect-field':name});
       }
       control.value=String(states[tab][name]);
-      control.addEventListener('change',()=>{
+      const commit=event=>{
         states[tab][name]=integer(control.value,spec.min,spec.max);control.value=String(states[tab][name]);
         hideUnused();refreshCode();stop();
         if(tab==='deadline') {present(create('p',{},t('Press Start deadline to begin.','Pressione Iniciar prazo para começar.')),'idle');setStatus('Ready','Pronto');}
-        else evaluate();
-      });
+        else evaluate(event);
+      };
+      control.addEventListener('change',commit);
       label.append(control);options.append(label);
-      if(spec.choices)mountOperationPicker(label,control,caption,spec.choices,feedback);
+      if(spec.choices)mountOperationPicker(label,control,caption,spec.choices,commit);
     }
     hideUnused();
   }
@@ -291,7 +315,8 @@ export async function mount(root){
     const label=result.valid?result.expired?t('Expired','Expirou'):t('Time remaining','Tempo restante'):t('Invalid duration','Duração inválida');
     // Create the real countdown view once for this run. Updating text/progress
     // in place preserves both animation progress and assistive-tech focus.
-    if(!deadlineView){
+    const firstFrame=!deadlineView;
+    if(firstFrame){
       const wrapper=create('div',{class:'effect-deadline','data-phase':phase});
       const title=stagger(create('span',{class:'effect-deadline-title'}),0);
       const remaining=stagger(create('strong'),1);
@@ -314,29 +339,39 @@ export async function mount(root){
     if(progress)progress.value=result.remaining;
     const validity='valid: '+result.valid+'  ·  expired: '+result.expired;
     if(flags.textContent!==validity)flags.textContent=validity;
-    if(!result.valid){stop();setStatus('Invalid deadline','Prazo inválido','failure');}
-    else if(result.expired){stop();setStatus('Deadline expired','Prazo expirado','success');}
-    else setStatus('Clock running','Relógio ativo','running');
+    // A trusted Start authorizes exactly one completion cue. Intermediate
+    // 50ms clock ticks are silent, and selecting another tab cancels it.
+    if(!result.valid){
+      resultCue('failure',deadlineGesture,firstFrame);stop();setStatus('Invalid deadline','Prazo inválido','failure');
+    }else if(result.expired){
+      resultCue('success',deadlineGesture,firstFrame);stop();setStatus('Deadline expired','Prazo expirado','success');
+    }else{
+      if(firstFrame)feedback('run',deadlineGesture);
+      setStatus('Clock running','Relógio ativo','running');
+    }
     return result.valid&&!result.expired;
   }
-  function evaluate(){
+  function evaluate(event=null,explicitRun=false){
     if(!engine)return;
     stop();refreshCode();
     try{
       if(tab==='deadline'){
         start=Math.floor(performance.now());deadlineView=null;
+        deadlineGesture=event?.isTrusted&&!muted?event:null;
         if(tickDeadline())timer=window.setInterval(tickDeadline,50);
       }else if(tab==='retry'){
         const data=readRetry(engine,states.retry);
         present(retryPanel(data),data.valid?'success':'failure');
         setStatus(data.valid?'WASM · Policy valid':'WASM · Invalid policy',data.valid?'WASM · Política válida':'WASM · Política inválida',data.valid?'success':'failure');
+        resultCue(data.valid?'success':'failure',event,explicitRun);
       }else{
         const result=readOutcome(engine,states[tab],tab==='cleanup');
         present(outcomePanel(result),result.ok?'success':'failure');
         setStatus(result.ok?'WASM · Success':'WASM · Failure',result.ok?'WASM · Sucesso':'WASM · Falha',result.ok?'success':'failure');
+        resultCue(result.ok?'success':'failure',event,explicitRun);
       }
     }catch(error){
-      stop();present(create('p',{class:'effect-error'},t('Execution unavailable.','Execução indisponível.')),'failure');setStatus('Error','Erro','failure');console.error(error);
+      stop();present(create('p',{class:'effect-error'},t('Execution unavailable.','Execução indisponível.')),'failure');setStatus('Error','Erro','failure');resultCue('failure',event,explicitRun);console.error(error);
     }
   }
   function select(next,focus=false){
@@ -365,14 +400,13 @@ export async function mount(root){
     });
   }
   run.addEventListener('click',event=>{
-    feedback('run',event);
     // Capture pending edits even if the browser did not dispatch change.
     for(const control of options.querySelectorAll('[data-effect-field]')){
       const min=control.min===''||control.min===undefined?undefined:Number(control.min),max=control.max===''||control.max===undefined?undefined:Number(control.max);
       states[tab][control.dataset.effectField]=integer(control.value,min,max);
       control.value=String(states[tab][control.dataset.effectField]);
     }
-    hideUnused();evaluate();
+    hideUnused();evaluate(event,true);
   });
   reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab]};select(tab);});
   copy.addEventListener('click',async event=>{
@@ -385,7 +419,7 @@ export async function mount(root){
       range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);setStatus('Code selected','Código selecionado');
     }
   });
-  window.addEventListener('pagehide',()=>{stop();playing?.pause();},{once:true});
+  window.addEventListener('pagehide',()=>{stop();cancelAudio();},{once:true});
   try{
     const highlighter=await import(versionedAsset('./effect-playground-highlight.js').href);highlight=highlighter.highlight;
     const response=await fetch(versionedAsset('./effect-playground.wasm'));

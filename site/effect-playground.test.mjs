@@ -79,6 +79,6 @@ test('both locales expose the accessible lab and local assets',async()=>{
 });
 
 test('vendored nonmusical UI feedback is WAV with explicit CC0 provenance',async()=>{
- for(const file of ['effect-click.wav','effect-run.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
+ for(const file of ['effect-click.wav','effect-run.wav','effect-success.wav','effect-failure.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
  const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/Creative Commons Zero/);assert.match(license,/4596a49eaf5a533948d49a47467f606bcdea70ff/);
 });

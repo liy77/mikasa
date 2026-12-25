@@ -23,4 +23,6 @@ Source: https://kenney.nl/assets/interface-sounds
 CC0-1.0; original artist Kenney. Existing WAV conversions from Calinou/kenney-interface-sounds, revision 4596a49eaf5a533948d49a47467f606bcdea70ff:
 https://github.com/Calinou/kenney-interface-sounds/tree/4596a49eaf5a533948d49a47467f606bcdea70ff/addons/kenney_interface_sounds
 effect-click.wav = click_005.wav (SHA256 d6006cd60538f3e02d9d2980bff5fb73481b9d5abf1145761739e09baec640ee)
-effect-run.wav = click_001.wav (SHA256 ea67c9d78750e5a356bf53ef8c2063b52cc3ccdae6ae8afeec87f97f79ae692d)
+effect-run.wav = bong_001.wav (SHA256 f5d5f83b13edc5321352c2ba57972d1400151e3f27f1c18fcda07d261358511a)
+effect-success.wav = confirmation_001.wav (SHA256 f9d0ef5a5c740c2ac250ac3876db9e4340669044a5bf78ae09192918db3e2ebc)
+effect-failure.wav = error_007.wav (SHA256 9d326005be0cdef35ef7fc52a81eed4b77a0dcbf0346503fd5d5da76743cdb1f)
