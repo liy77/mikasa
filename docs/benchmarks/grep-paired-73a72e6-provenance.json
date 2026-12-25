@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "candidate_revision": "73a72e66c8ab74f5a416a02230bbe7f9d63996a8",
+  "base_revision": "73a72e66c8ab74f5a416a02230bbe7f9d63996a8",
+  "scope": "Exact current source at 73a72e6; actual default full Mikasa ordinary release and complete archived/extracted SDK with identical pinned compiler core, same source, no experimental no-inline/prefix or RELR patch. Raw paired comparison on WSL2 is distinct from the compact derived frontend cloud receipts. No universal performance claim.",
+  "source_sha256": {
+    "src/main.rs": "ba3362ccbe107eb0afc8644e7b711172ead2e9507b6cf896ef17b2bc0d06339c",
+    "crates/mikasa-tools/src/text.rs": "68cf9b656d4cc34fa1b6721aaf416f15546b27256322e2e6ad2bbc34ea4b9e17",
+    "crates/mikasa-tools/src/grep_sparse.rs": "6c5c4c91814616feebffe063f579ddd970bb8677d2151c7db01fb9b1caaaccab",
+    "Cargo.toml": "74a883fd8625d4a27e0145db75318d342435bc1cc5848de83d470f9fab73eff0",
+    "Cargo.lock": "2d00709d72d4013b9ca800b324b805679909cc143848a3cec550f797069a0ce8"
+  },
+  "source_archive_sha256": "667ad405e6855a37183527f919202099bdff5e604c62baad4704443e048b93c5",
+  "pinned_lson_submodule": {
+    "revision": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3",
+    "archive_sha256": "fb8c003c5df573103540c46c95aca2b9349b0e399e9002093b3a34fe80bb5edd"
+  },
+  "build": {
+    "host": "WSL2 Ubuntu Linux x86_64, glibc 2.43, Ryzen 7 5700G",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25), LLVM 23.1.5",
+    "source_export": "git archive exact 73a72e6 and pinned lson submodule, no Git metadata inside exported tree; version prints commit unknown, actual full source SHA and hashes recorded.",
+    "command": "python3 scripts/build-frontend-sdk.py --target-dir <local cache> --target x86_64-unknown-linux-gnu --out <sdk> --revision 73a72e66c8ab74f5a416a02230bbe7f9d63996a8 --archive <sdk.tar.gz> -j 2",
+    "profile": "ordinary cargo build --locked --release --target x86_64-unknown-linux-gnu; default release profile with no linker/RUSTFLAGS experiment. SDK uses exactly the same ordinary executable as pinned sibling.",
+    "sdk_manifest": "grep-paired-73a72e6-sdk-manifest.json",
+    "sdk_manifest_revision_prefix": "73a72e66c8ab74f5a416a02230bbe7f9d63996a8",
+    "sdk_archive_sha256": "a576d38ca236d785418c78ba372158bc31c707e1b7f50e7cb43934a2980ba658",
+    "sdk_core_identical_to_ordinary": true,
+    "ordinary": {
+      "binary_sha256": "f15642c813ae328396d7e2803f560704efec87c398194db63396259e91760661",
+      "size_bytes": 47796384,
+      "relative_relocations": 55413,
+      "rela_bytes": 1335216,
+      "glibc_max_symbol": "GLIBC_2.39",
+      "pie": true,
+      "bind_now": true,
+      "gnu_relro": true
+    },
+    "sdk_frontend": {
+      "binary_sha256": "70ea50e94b8572a3bb5db1e41513cfc0a7cf0715976ece2138c3fa791d8f8793",
+      "size_bytes": 4324888,
+      "relative_relocations": 12497,
+      "rela_bytes": 302304,
+      "glibc_max_symbol": "GLIBC_2.34",
+      "pie": true,
+      "bind_now": true,
+      "gnu_relro": true
+    }
+  },
+  "entry_analysis": {
+    "diagnostic": "Empty regular-file proxy includes metadata, open/check/close and process shutdown, not direct internal scan time; same interleaved run conditions.",
+    "empty_file_medians_ms": {
+      "ordinary": 4.715363999999999,
+      "sdk": 2.71364,
+      "blood": 3.0156074999999998,
+      "ripgrep": 3.1547305
+    }
+  },
+  "validation": {
+    "release_mikasa_tools_tests": "24 passed, including ordered partitions, binary records, overlong input, adaptive pipeline and sparse boundary",
+    "compiler_smoke": "both ordinary and complete extracted SDK --version, check, run --backend native; emitted byte-identical native ELF and PE and executed actual ELF under WSL2 and actual PE on Windows successfully; both printed soma 1..5 = 10",
+    "native_elf_sha256": "19b9571d749437bbcac60dde9813e5b981c723010c9963f59084ffc186093b35",
+    "native_pe_sha256": "3dade6a49bcbbbdf0845fdb795af85d8bab1d53b44d0f80b90f18b4e175f69fe"
+  },
+  "selected": "grep-paired-73a72e6-first.json",
+  "runs": [
+    {
+      "file": "grep-paired-73a72e6-first.json",
+      "startup": "grep-startup-73a72e6-first.json",
+      "scope": "standalone and complete installed SDK, same-source pinned core",
+      "contention": "External Windows cargo/rustc observed at start and end; interleaved actual process measurements but not an idle-machine benchmark. This latest paired run is WSL2, not the compact derived cloud Linux frontend experiment.",
+      "selected": true,
+      "runner_revision": "db5a2ca2e37b3c90eb910c21a0a0a79313bf0ea2",
+      "runner_source_sha256": "3d439697f4ba74e9c1c65e594e2ed92569d48b9ca6bb7bdbc7e6b4ecb7cabf5d",
+      "roles": {
+        "standalone": "mikasa",
+        "sdk": "baseline_mikasa",
+        "relr": null,
+        "external_rivals": [
+          "bgrep",
+          "ripgrep"
+        ]
+      }
+    }
+  ],
+  "profile_views": [
+    "grep-standalone-73a72e6-first.json",
+    "grep-sdk-73a72e6-first.json"
+  ],
+  "summary": {
+    "standalone": {
+      "median_vs_blood": 4,
+      "median_vs_both": 4,
+      "p95_vs_blood": 6,
+      "p95_vs_both": 6
+    },
+    "sdk": {
+      "median_vs_blood": 12,
+      "median_vs_both": 12,
+      "p95_vs_blood": 10,
+      "p95_vs_both": 10
+    }
+  },
+  "receipts": {
+    "grep-paired-73a72e6-first.json": "e359c03eda2984bfe479f34fea9a60954880b732ed57a6927c3eaaff4abc9333",
+    "grep-startup-73a72e6-first.json": "2292f10092906a462904c29c0cacd14b44a5110da14ef788c19cb5aa385634f2",
+    "grep-paired-73a72e6-sdk-manifest.json": "dee4e6163a0cac812f9500936957d7f52f8a5994b617318088f1220682e128c5",
+    "grep-standalone-73a72e6-first.json": "900c95f27d3924e110e79a023f806b3ba74f46cf2d281e98a50afa1ff4187daf",
+    "grep-sdk-73a72e6-first.json": "d7a9a7d974b1d3400ccaf945ab71a285f0c41fda66be8bc48befda926f60bb9c"
+  }
+}
