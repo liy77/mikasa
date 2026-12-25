@@ -87,7 +87,9 @@ fn at_field_start(tokens: &[Token], idx: usize) -> bool {
         None => true,
         Some(p) => {
             matches!(tokens[p].value.as_str(), "{" | "," | ";")
-                || tokens[p].kind == TokenKind::Newline
+                || tokens[p + 1..idx]
+                    .iter()
+                    .any(|t| t.kind == TokenKind::Newline)
                 || tokens[p].kind == TokenKind::Semicolon
         }
     }
@@ -158,8 +160,10 @@ fn rewrite_body_phantoms(body: &[Token]) -> (Vec<Token>, Vec<String>) {
     let mut out = Vec::with_capacity(body.len() + 8);
     let mut marked = Vec::new();
     let mut i = 0usize;
+    let mut depth = 0usize;
     while i < body.len() {
-        if body[i].value == "phantom"
+        if depth == 0
+            && body[i].value == "phantom"
             && matches!(
                 body[i].kind,
                 TokenKind::Identifier | TokenKind::Keyword | TokenKind::ModuleVar
@@ -194,6 +198,11 @@ fn rewrite_body_phantoms(body: &[Token]) -> (Vec<Token>, Vec<String>) {
                     continue;
                 }
             }
+        }
+        match body[i].kind {
+            TokenKind::BraceStart => depth += 1,
+            TokenKind::BraceEnd => depth = depth.saturating_sub(1),
+            _ => {}
         }
         out.push(body[i].clone());
         i += 1;
@@ -307,12 +316,13 @@ fn parse_phantom_list(tokens: &[Token], start: usize) -> Option<(Vec<String>, us
             break;
         }
         // `phantom: Type` is a normal field name, not our sugar.
-        if names.is_empty() {
-            if let Some(after) = next_sig(tokens, n + 1) {
-                if tokens[after].value == ":" {
-                    return None;
-                }
-            }
+        // After a comma, `value: Type` begins the next real field.
+        if next_sig(tokens, n + 1).is_some_and(|after| tokens[after].value == ":") {
+            return if names.is_empty() {
+                None
+            } else {
+                Some((names, n))
+            };
         }
         names.push(tokens[n].value.clone());
         i = n + 1;

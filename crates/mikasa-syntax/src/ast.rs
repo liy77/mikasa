@@ -720,10 +720,12 @@ impl Builder {
                 match token.value.as_str() {
                     "<" => depth += 1,
                     ">" => depth -= 1,
+                    ">>" => depth -= 2,
+                    "{" | "}" | ";" => break,
                     _ => {}
                 }
                 self.cursor += 1;
-                if depth == 0 {
+                if depth <= 0 {
                     break;
                 }
             }
@@ -1228,7 +1230,7 @@ impl Builder {
             if s.start <= body_span.start || s.end > body_span.end {
                 continue;
             }
-            if saw_phantom
+            if (saw_phantom || t.value == "phantom")
                 && self.line_breaks.binary_search(&index).is_ok()
                 && !current_type.is_empty()
             {

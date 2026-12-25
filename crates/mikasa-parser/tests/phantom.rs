@@ -97,3 +97,19 @@ fn used_generic_no_hint() {
     );
     assert!(h.is_empty(), "used T should not warn: {h:?}");
 }
+
+#[test]
+fn phantom_marker_allows_adjacent_real_fields_and_nonfirst_position() {
+    for source in [
+        "struct Holder<T> { phantom T, value: int }",
+        "struct Holder<T> { value: int\n phantom T\n }",
+    ] {
+        let rust = transpile(source);
+        assert!(
+            rust.contains("_phantom_t") && rust.contains("PhantomData"),
+            "{rust}"
+        );
+        assert!(rust.contains("value: i64"), "{rust}");
+        assert!(!rust.contains("_phantom_value"), "{rust}");
+    }
+}
