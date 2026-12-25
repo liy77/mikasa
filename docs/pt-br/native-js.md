@@ -15,7 +15,7 @@ uma ABI de ponteiros compartilhados.
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("node") // ou "bun", "deno"
+    js = JavaScript::withExecutable("node") // or "bun", "deno"
     if !js.valid() {
         println(js.status())
         return
@@ -170,7 +170,7 @@ import { JavaScript } from @js
 
 func main() {
     js = JavaScript::withExecutable("node")
-    addon = js.require("/caminho/absoluto/meu_addon.node", 5000)
+    addon = js.require("/absolute/path/my_addon.node", 5000)
     if addon.valid() {
         value = addon.callInt("add", "[20,22]", 5000)
         if value.valid() { println(value.asInt().unwrap()) }

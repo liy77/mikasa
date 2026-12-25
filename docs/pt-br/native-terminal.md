@@ -12,12 +12,12 @@ func main() {
         println(term.width())
         println(term.height())
     }
-    term.styled("Pronto",46,-1,1)
+    term.styled("Ready",46,-1,1)
     term.writeLine("")
     term.rgb("Mikasa",255,90,100,8)
     term.writeLine("")
     err = Terminal::stderr()
-    err.writeLine("Diagnóstico")
+    err.writeLine("A diagnostic")
     return
 }
 ```
