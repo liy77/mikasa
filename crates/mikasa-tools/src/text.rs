@@ -231,6 +231,10 @@ const PIPE_ENTER_DIVISOR: usize = 8;
 const PIPE_LEAVE_DIVISOR: usize = 32;
 const PIPE_LEAVE_STREAK: usize = 4;
 const PIPE_MAX_SESSIONS: usize = 2;
+// Observe a modest low-output sample before spawning a sparse scout.
+// A single sparse prefix need not describe the rest of a regular file.
+#[cfg(unix)]
+const SCOUT_SAMPLE: usize = 1024 * 1024;
 
 struct GrepWork {
     input: Vec<u8>,
@@ -473,6 +477,8 @@ fn literal_stream(
     let mut selected = false;
     #[cfg(unix)]
     let mut scouter = scout;
+    #[cfg(unix)]
+    let mut sparse_bytes = 0usize;
     Some(loop {
         let enter_parallel = match read_grep_chunk(file, &mut pending, work) {
             Err(err) => break Err(err),
@@ -491,11 +497,19 @@ fn literal_stream(
                 let dense = next.output.len() >= next.length.div_ceil(PIPE_ENTER_DIVISOR);
                 work = next;
                 #[cfg(unix)]
-                if !dense && size >= PIPE_MIN_FILE && max_threads >= 2 {
-                    if let Some(scout) = scouter.take() {
-                        if let Some(result) = grep_sparse::scout(scout, pending.len(), finder, out)
-                        {
-                            break result.map(|hit| selected || hit);
+                {
+                    if dense {
+                        sparse_bytes = 0;
+                    } else {
+                        sparse_bytes = sparse_bytes.saturating_add(work.length);
+                    }
+                    if sparse_bytes >= SCOUT_SAMPLE && size >= PIPE_MIN_FILE && max_threads >= 2 {
+                        if let Some(scout) = scouter.take() {
+                            if let Some(result) =
+                                grep_sparse::scout(scout, pending.len(), finder, out)
+                            {
+                                break result.map(|hit| selected || hit);
+                            }
                         }
                     }
                 }
@@ -542,6 +556,8 @@ fn literal_stream(
                     #[cfg(unix)]
                     {
                         scouter = scout;
+                        // Resume already follows several low-output chunks.
+                        sparse_bytes = SCOUT_SAMPLE;
                     }
                 }
                 Some(Err(err)) => break Err(err),
