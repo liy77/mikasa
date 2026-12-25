@@ -36,7 +36,7 @@ class BenchmarkHarness(unittest.TestCase):
             bin_dir = root / "bin"
             bin_dir.mkdir()
             front = bin_dir / "mikasa"
-            core = bin_dir / "mikasa-core-test"
+            core = bin_dir / ("mikasa-core-" + hashlib.sha256(b"core").hexdigest())
             front.write_bytes(b"front")
             core.write_bytes(b"core")
             manifest = {"revision": "test-revision", "target": "test-target", "core": core.name,

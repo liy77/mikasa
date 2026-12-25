@@ -135,7 +135,8 @@ def verify_sdk_manifest(manifest_path, executable, expected_revision):
     if manifest.get("revision") != expected_revision:
         raise ValueError("SDK revision differs from benchmark source revision")
     core_name = manifest["core"]
-    if Path(core_name).name != core_name or not core_name.startswith("mikasa-core-"):
+    suffix = ".exe" if candidate.name.endswith(".exe") else ""
+    if core_name != f'mikasa-core-{manifest["core_sha256"]}{suffix}' or Path(core_name).name != core_name:
         raise ValueError("invalid SDK core filename")
     core = bin_dir / core_name
     if digest(candidate) != manifest["files"][candidate.name] or digest(core) != manifest["core_sha256"]:
