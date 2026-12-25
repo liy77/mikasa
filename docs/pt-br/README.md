@@ -14,6 +14,7 @@ Guias de instalação, ferramentas, linguagem e backends.
 - [Diagnósticos de depuração](debugging-library.md)
 - [Bibliotecas numéricas e de comparação](stdlib-numeric.md)
 - [Derives explícitos](derives.md)
+- [Representações de tipos (repr)](repr.md)
 - [Entenda um conflito de empréstimos](borrow-explain.md)
 - [Instalação do Mikasa](INSTALL.md)
 - [Tamanho dos executáveis nativos e compilador inicial](native-size.md)

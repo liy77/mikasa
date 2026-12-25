@@ -38,6 +38,7 @@ pub mod macros;
 pub mod portable_data;
 pub mod portable_std;
 pub mod program;
+pub mod repr;
 pub mod tokenizer;
 pub mod utils;
 

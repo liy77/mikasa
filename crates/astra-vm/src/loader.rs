@@ -422,6 +422,10 @@ fn parse_checked_mapped(
         }
     }
     if prog.errors.is_empty() {
+        mikasa_syntax::repr::expand_astra(&mut prog).map_err(|error| {
+            let span = mapping.map_or(error.span, |m| m.original_span(error.span));
+            format!("{name}: {}..{}: {}", span.start, span.end, error.message)
+        })?;
         if allow_native_default {
             crate::native_derives::expand(&mut prog).map_err(|error| format!("{name}: {error}"))?;
         }

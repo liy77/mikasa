@@ -14,6 +14,7 @@ Installation, language, backends, tooling, and benchmark references.
 - [Debug diagnostics](debugging-library.md)
 - [Numeric and comparison libraries](stdlib-numeric.md)
 - [Explicit derives](derives.md)
+- [Type representations (repr)](repr.md)
 - [Explain a borrow conflict](borrow-explain.md)
 - [Installing Mikasa](INSTALL.md)
 - [Native executable size and bootstrap](native-size.md)

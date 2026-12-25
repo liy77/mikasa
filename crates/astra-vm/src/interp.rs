@@ -352,6 +352,17 @@ impl Interpreter {
 
     pub fn load_program(&mut self, prog: &Program) {
         use mikasa_syntax::program::ClassMember;
+        let mut represented;
+        let prog = if mikasa_syntax::repr::has_explicit(&prog.source) {
+            represented = prog.clone();
+            if let Err(e) = mikasa_syntax::repr::expand_astra(&mut represented) {
+                self.invariant_error = Some(RuntimeError::new(e.message, e.span));
+                return;
+            }
+            &represented
+        } else {
+            prog
+        };
         self.invariant_error = prog
             .errors
             .first()

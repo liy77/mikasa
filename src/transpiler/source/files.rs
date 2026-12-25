@@ -105,6 +105,16 @@ pub fn compile(
             }
         };
 
+        let repr_methods = match mikasa_syntax::repr::rust_methods(&c) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!(
+                    "Error: {file}: {}..{}: {}",
+                    e.span.start, e.span.end, e.message
+                );
+                std::process::exit(1);
+            }
+        };
         let (tokens, errors) = Tokenizer::new(c).into_parts();
         if !errors.is_empty() {
             // The tokenizer no longer aborts the process directly (so the
@@ -129,6 +139,7 @@ pub fn compile(
             pretty::warn(hint);
         }
         let mut result_code = parser.parse();
+        result_code.push_str(&repr_methods);
         // Non-entry modules must export their types/fns so
         // `use crate::math::vec2::{Vec2}` resolves.
         let is_entry = single_file_entry

@@ -341,6 +341,9 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
         field_schemas,
     };
     let items = p.parse_items(usize::MAX);
+    if let Some(error) = crate::repr::diagnostic(source) {
+        p.errors.push(error);
+    }
     Program {
         items,
         errors: p.errors,
@@ -461,7 +464,11 @@ impl ItemParser {
             (token.kind == TokenKind::Attribute && crate::derives::names(&token.value).is_some())
                 .then_some(span_of(token))
         });
-        if self.check_effects || derive_span.is_some() {
+        let repr_span = self.toks[self.pos..prefix_end].iter().find_map(|token| {
+            (token.kind == TokenKind::Attribute && crate::repr::is_repr(&token.value))
+                .then_some(span_of(token))
+        });
+        if self.check_effects || derive_span.is_some() || repr_span.is_some() {
             while matches!(
                 self.peek_kind(),
                 Some(TokenKind::DocComment | TokenKind::Attribute)
@@ -478,14 +485,14 @@ impl ItemParser {
                     self.bump();
                 }
             }
-            if let Some(span) = derive_span {
+            if let Some(span) = derive_span.or(repr_span) {
                 while matches!(self.peek_val(), Some("pub" | "public" | "codable")) {
                     self.bump();
                 }
                 if !matches!(self.peek_val(), Some("struct" | "class" | "enum")) {
                     self.errors.push(ProgramError {
                         span,
-                        message: "derive is allowed on a struct, class or enum".into(),
+                        message: "derive/repr is allowed on a struct, class or enum".into(),
                     });
                 }
             }

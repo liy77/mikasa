@@ -1,0 +1,49 @@
+// Packed bytes are an interoperable little-endian boundary, not the internal stack layout.
+#[repr(C)]
+struct Header {
+    active: bool
+    count: int
+    done: bool
+}
+
+#[repr(C, packed)]
+struct Packed {
+    active: bool
+    count: int
+    done: bool
+}
+
+#[repr(C, align(32))]
+struct Aligned { value: int }
+
+#[repr(transparent)]
+struct Wrapped { value: int }
+
+#[repr(C)]
+struct Sample { first: bool, second: f64 }
+
+func main() {
+    value = Header { active: true, count: -2, done: false }
+    println(Header::reprSize() == 24 && Header::reprAlign() == 8)
+    println(Header::reprOffset("active") == 0 && Header::reprOffset("count") == 8 && Header::reprOffset("done") == 16)
+    println(Header::reprOffset("missing") == -1)
+    bytes = value.reprBytes()
+    println(bytes.len() == 24 && bytes[0] == 1 && bytes[1] == 0 && bytes[7] == 0)
+    println(bytes[8] == 254 && bytes[9] == 255 && bytes[15] == 255 && bytes[16] == 0 && bytes[23] == 0)
+    data = Packed { active: true, count: 258, done: true }
+    println(Packed::reprSize() == 10 && Packed::reprAlign() == 1 && Packed::reprOffset("count") == 1)
+    packed = data.reprBytes()
+    println(packed.len() == 10 && packed[0] == 1 && packed[1] == 2 && packed[2] == 1 && packed[9] == 1)
+    aligned = Aligned { value: 5 }
+    println(Aligned::reprSize() == 32 && Aligned::reprAlign() == 32)
+    a = aligned.reprBytes()
+    println(a.len() == 32 && a[0] == 5 && a[31] == 0)
+    wrapped = Wrapped { value: -9223372036854775807 - 1 }
+    println(Wrapped::reprSize() == 8 && Wrapped::reprAlign() == 8)
+    w = wrapped.reprBytes()
+    println(w[0] == 0 && w[7] == 128)
+    sample = Sample { first: true, second: -2.0 }
+    println(Sample::reprSize() == 16 && Sample::reprOffset("second") == 8)
+    s = sample.reprBytes()
+    println(s[0] == 1 && s[3] == 0 && s[4] == 0 && s[14] == 0 && s[15] == 192)
+}
