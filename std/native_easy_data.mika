@@ -124,6 +124,26 @@ func Buffer aes_gcm_open_buffer(key: Buffer, nonce: Buffer, aad: Buffer, sealed:
     return aes_gcm_buffer(512,key,nonce,aad,sealed)
 }
 
+// Decrypts `data` into itself and truncates it to the plaintext, so a large
+// message needs its own size in the pool, not twice. Returns the plaintext
+// length, or a negative error (the tag did not authenticate) leaving `data` as is.
+func int aes_gcm_open_in_place(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) {
+    k_n = __mika_buffer_size(key)
+    n_n = __mika_buffer_size(nonce)
+    a_n = __mika_buffer_size(aad)
+    d_n = __mika_buffer_size(data)
+    d_at = __mika_buffer_base(data,d_n)
+    desc = __mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(nonce,n_n),n_n,__mika_buffer_base(aad,a_n),a_n,d_at,d_n])
+    desc_n = __mika_buffer_size(desc)
+    desc_at = __mika_buffer_base(desc,desc_n)
+    n = native_service(512,desc_at,desc_n,d_at,d_n)
+    _released = native_service(753,desc.handle,0,0,0)
+    if n >= 0 {
+        _status = native_service(754,data.handle,n,0,0)
+    }
+    return n
+}
+
 func Buffer hkdf_sha256_buffer(salt: Buffer, ikm: Buffer, info: Buffer, length: int) {
     s_n = __mika_buffer_size(salt)
     i_n = __mika_buffer_size(ikm)
@@ -218,6 +238,9 @@ class Crypto {
     }
     static Buffer aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) {
         return aes_gcm_open_buffer(key,nonce,aad,sealed)
+    }
+    static int aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) {
+        return aes_gcm_open_in_place(key,nonce,aad,data)
     }
     static Buffer hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) {
         return hkdf_sha256_buffer(salt,ikm,info,length)

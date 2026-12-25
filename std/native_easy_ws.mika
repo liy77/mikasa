@@ -305,6 +305,17 @@ class WebSocket {
         return native_service(769,self.handle,0,0,0)
     }
 
+    // Moves the next part of a message that did not fit receive() into `data`
+    // and returns its length (0 once nothing is pending). Read a large message
+    // in parts: the managed Buffer pool is smaller than the largest message.
+    int receivePart(data: Buffer) {
+        if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
+        n = __mika_buffer_size(data)
+        if n <= 0 { return 0 }
+        at = __mika_buffer_base(data,n)
+        return native_service(769,self.handle,at,n,0)
+    }
+
     int ping(data: Buffer) {
         if self.handle <= 0 { return __mika_ws_invalid(self.handle) }
         return ws_ping_buffer(self.handle,data)

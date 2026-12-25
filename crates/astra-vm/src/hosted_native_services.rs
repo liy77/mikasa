@@ -24,7 +24,6 @@ pub(crate) const RESPONSE: [u8; 8] = *b"MKSVR001";
 pub(crate) const OUTPUT: [u8; 8] = *b"MKSVP001";
 const BANK_LEN: usize = StreamOp::CAPACITY as usize;
 const MAX_OUTPUT_FRAME: u64 = 16 * 1024 * 1024;
-const MAX_CALLS: usize = 65_536;
 const MAX_IMAGE: u64 = 64 * 1024 * 1024;
 
 fn read_magic(r: &mut impl Read) -> Result<Option<[u8; 8]>, String> {
@@ -65,7 +64,6 @@ fn broker(
         return Err("missing or incorrect native service guest handshake".into());
     }
     let mut bank = vec![0u8; BANK_LEN];
-    let mut calls = 0;
     while let Some(magic) = read_magic(&mut from_guest)? {
         match magic {
             OUTPUT => {
@@ -81,10 +79,6 @@ fn broker(
                 output.flush().map_err(|e| e.to_string())?;
             }
             CALL => {
-                calls += 1;
-                if calls > MAX_CALLS {
-                    return Err("native service invocation exceeds 65536 calls".into());
-                }
                 let op = word(&mut from_guest)?;
                 // Dispatch is closed by the host's ServiceState as well. The
                 // reserved ranges alone do not grant unknown operations.

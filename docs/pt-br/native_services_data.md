@@ -36,6 +36,7 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer` | Buffer próprio com `length` bytes derivados (1..8160) |
 | `Crypto::aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado seguido da etiqueta de 16 bytes |
 | `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro; vazio se a autenticação falhar |
+| `Crypto::aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e o trunca; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto. Uma mensagem grande ocupa só o próprio tamanho no pool de 512 KiB |
 | `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | Buffer próprio com a assinatura XEdDSA de 64 bytes |
 | `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` apenas para assinatura válida |
 | `Crypto::sha1(input: Buffer) -> Buffer` | Buffer próprio com o digest SHA-1 de 20 bytes (só para protocolos legados) |

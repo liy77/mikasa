@@ -255,6 +255,13 @@ struct Pending {
     kind: i64,
     code: i64,
     data: Vec<u8>,
+    /// Bytes already taken with op 769 (chunked reads of large messages).
+    taken: usize,
+}
+impl Pending {
+    fn rest(&self) -> &[u8] {
+        &self.data[self.taken..]
+    }
 }
 impl Pending {
     fn message(message: Message) -> Result<Self, i64> {
@@ -271,7 +278,7 @@ impl Pending {
             Message::Close(None) => (5, 0, Vec::new()),
             Message::Frame(_) => return Err(PROTOCOL),
         };
-        Ok(Self { kind, code, data })
+        Ok(Self { kind, code, data, taken: 0 })
     }
 }
 struct Stream {
@@ -334,10 +341,10 @@ impl Stream {
             }
         }
         let p = self.pending.as_ref().unwrap();
-        if p.data.len() > out.len() {
+        if p.rest().len() > out.len() {
             return CAPACITY;
         }
-        let len = put(bank, out, &p.data);
+        let len = put(bank, out, p.rest());
         bank[meta.start..meta.start + 8].copy_from_slice(&p.kind.to_le_bytes());
         bank[meta.start + 8..meta.end].copy_from_slice(&p.code.to_le_bytes());
         self.pending = None;
@@ -684,12 +691,28 @@ impl WsState {
                     _ => HANDLE,
                 }
             }
-            769 => match self.handles.get(&a) {
-                Some(Handle::Stream(s)) => {
-                    s.pending.as_ref().map(|p| p.data.len() as i64).unwrap_or(0)
+            // [handle, 0, 0, 0] returns the bytes still pending. With a capacity,
+            // [handle, out, capacity, 0] moves the next part of a pending message
+            // (one that did not fit op 768) into `out` and returns its length.
+            769 => {
+                let out = if c > 0 { Some(range(bank, b, c)?) } else { None };
+                match self.handles.get_mut(&a) {
+                    Some(Handle::Stream(s)) => match (out, s.pending.as_mut()) {
+                        (None, p) => p.map(|p| p.rest().len() as i64).unwrap_or(0),
+                        (Some(_), None) => 0,
+                        (Some(out), Some(p)) => {
+                            let n = p.rest().len().min(out.len());
+                            bank[out.start..out.start + n].copy_from_slice(&p.data[p.taken..p.taken + n]);
+                            p.taken += n;
+                            if p.taken == p.data.len() {
+                                s.pending = None;
+                            }
+                            n as i64
+                        }
+                    },
+                    _ => HANDLE,
                 }
-                _ => HANDLE,
-            },
+            }
             770 => {
                 let r = range(bank, c, d)?;
                 if r.len() > 123 {
@@ -836,8 +859,10 @@ mod tests {
             assert_eq!(&server.bank[..9], b"/room?q=1");
             assert_eq!(server.receive(h, 2), CAPACITY);
             assert_eq!(server.op(769, [h, 0, 0, 0]), 4);
-            assert_eq!(server.receive(h, 32), 4);
-            assert_eq!(server.meta(), (1, 0));
+            assert_eq!(server.op(769, [h, 9000, 3, 0]), 3);
+            assert_eq!(server.op(769, [h, 0, 0, 0]), 1);
+            assert_eq!(server.op(769, [h, 9003, 3, 0]), 1);
+            assert_eq!(server.op(769, [h, 0, 0, 0]), 0);
             assert_eq!(&server.bank[9000..9004], "olá".as_bytes());
             let n = server.data(0, &[0, 255, 128, 1]);
             assert_eq!(server.op(765, [h, 0, n, 0]), 4);

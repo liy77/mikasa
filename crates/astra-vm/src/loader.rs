@@ -960,6 +960,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "x25519_shared_buffer",
                 "aes_gcm_seal_buffer",
                 "aes_gcm_open_buffer",
+                "aes_gcm_open_in_place",
                 "hkdf_sha256_buffer",
                 "xeddsa_sign_buffer",
                 "xeddsa_verify_buffer",
