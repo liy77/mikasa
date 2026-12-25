@@ -13,8 +13,9 @@ func int __terminal_style(op: int,stream: int,text: &str,words: Vec<int>) {
     if n > 65536 { return -9 }
     data = Buffer::from(text)
     if !data.valid() { return -9 }
+    size = words.len()*8
     desc = __mika_buffer_words(words)
-    code = native_service(op,stream,__mika_buffer_base(data,n),n,__mika_buffer_base(desc,words.len()*8))
+    code = native_service(op,stream,__mika_buffer_base(data,n),n,__mika_buffer_base(desc,size))
     desc.free(); data.free()
     return code
 }
