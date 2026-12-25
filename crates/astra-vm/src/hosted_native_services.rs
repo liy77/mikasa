@@ -91,6 +91,7 @@ fn broker(
                 if !(100..990).contains(&op)
                     && !(1000..=1019).contains(&op)
                     && !(1040..=1059).contains(&op)
+                    && !(1060..=1070).contains(&op)
                     && !(1080..=1109).contains(&op)
                     && !(1210..=1225).contains(&op)
                 {
@@ -266,7 +267,7 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         let value = broker(output, input, io::stdout(), |op, mut args, bank| {
             let timeout_index = match op {
                 215 => Some(2),
-                223 => Some(3),
+                223 | 1062 | 1066 | 1068 => Some(3),
                 1087 | 1090 | 1099 => Some(1),
                 _ => None,
             };

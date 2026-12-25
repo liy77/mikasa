@@ -14,6 +14,7 @@ mod formats;
 mod gpu;
 mod image;
 mod io;
+mod js;
 mod math;
 mod mqtt;
 mod net;
@@ -44,6 +45,7 @@ pub(crate) struct ServiceState {
     process: process::ProcessRegistry,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
+    js: js::JsState,
     mqtt: mqtt::MqttState,
     quic: quic::QuicState,
     system: system::SystemState,
@@ -98,6 +100,7 @@ impl ServiceState {
             960..=989 => self.tasks.invoke(op, args, bank),
             1000..=1019 | 1210..=1225 => self.images.invoke(op, args, bank),
             1040..=1059 => self.c.invoke(op, args, bank),
+            1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
             1100..=1109 => process::terminal(op, args, bank),
             _ => Err("native services: unknown operation".into()),

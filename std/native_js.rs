@@ -1,257 +1,304 @@
-// Rust-transpiled counterpart to the checked native Node.js facade.
-// The process capture implementation is appended from std/host_process.rs.
-#[allow(non_snake_case)]
+use __mikasa_js_host::State;
+use std::sync::{Arc, Mutex};
+type JsStateRef = Arc<Mutex<State>>;
+fn fresh() -> JsStateRef {
+    Arc::new(Mutex::new(State::default()))
+}
+fn with<T>(s: &JsStateRef, f: impl FnOnce(&mut State) -> T) -> T {
+    f(&mut s.lock().unwrap_or_else(|e| e.into_inner()))
+}
+#[derive(Clone)]
 pub struct JavaScript {
-    path: std::cell::RefCell<Option<String>>,
-    error: i64,
+    state: JsStateRef,
+    handle: i64,
 }
-
+#[derive(Clone)]
 pub struct JsResult {
-    capture: std::cell::RefCell<Option<__mikasa_host_process::CapturedProcess>>,
-    error: i64,
+    state: JsStateRef,
+    handle: i64,
 }
-
-fn js_absolute(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    if bytes.is_empty() || bytes.len() > 4096 || bytes.contains(&0) {
-        return false;
-    }
-    if cfg!(windows) {
-        bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'/' | b'\\')
-    } else {
-        bytes[0] == b'/'
-    }
+#[derive(Clone)]
+pub struct JsModule {
+    state: JsStateRef,
+    handle: i64,
 }
-
+#[derive(Clone)]
+pub struct JsValue {
+    state: JsStateRef,
+    handle: i64,
+}
+fn text(s: &JsStateRef, id: i64, field: i64) -> String {
+    with(s, |state| state.text(id, field)).unwrap_or_default()
+}
 #[allow(non_snake_case)]
 impl JavaScript {
-    pub fn withExecutable(executable: &str) -> Self {
-        let valid = js_absolute(executable);
-        Self {
-            path: std::cell::RefCell::new(valid.then(|| executable.to_owned())),
-            error: if valid { -7 } else { -1 },
-        }
+    pub fn withExecutable(spec: &str) -> Self {
+        let state = fresh();
+        let handle = with(&state, |s| s.runtime(spec, -1));
+        Self { state, handle }
     }
-
+    pub fn withRuntime(kind: &str, executable: &str) -> Self {
+        let code = match kind {
+            "node" => 0,
+            "bun" => 1,
+            "deno" => 2,
+            _ => -2,
+        };
+        let state = fresh();
+        let handle = with(&state, |s| s.runtime(executable, code));
+        Self { state, handle }
+    }
     pub fn valid(&self) -> bool {
-        self.path.borrow().is_some()
+        with(&self.state, |s| s.valid_runtime(self.handle))
     }
-
-    pub fn close(&self) -> i64 {
-        if self.path.borrow_mut().take().is_some() {
+    pub fn status(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else if self.valid() {
             0
         } else {
-            self.error
+            -7
         }
     }
-
-    fn run(
-        &self,
-        script: &str,
-        argument: Option<&str>,
-        input: &[u8],
-        timeout_ms: i64,
-        file: bool,
-    ) -> JsResult {
-        let path = self.path.borrow();
-        let Some(executable) = path.as_ref() else {
-            return JsResult::error(self.error);
-        };
-        if !(1..=60_000).contains(&timeout_ms) {
-            return JsResult::error(-1);
-        }
-        if script.len() > 32768
-            || argument.is_some_and(|arg| arg.len() > 32768)
-            || input.len() > 65536
-        {
-            return JsResult::error(-9);
-        }
-        if script.as_bytes().contains(&0)
-            || argument.is_some_and(|arg| arg.as_bytes().contains(&0))
-            || (file && script.is_empty())
-            || !js_absolute(executable)
-        {
-            return JsResult::error(-1);
-        }
-        let mut argv = vec![executable.clone()];
-        if file {
-            argv.extend(["--".to_owned(), script.to_owned()]);
-            if let Some(arg) = argument {
-                argv.push(arg.to_owned());
-            }
-        } else {
-            argv.extend(["--eval".to_owned(), script.to_owned()]);
-            if let Some(arg) = argument {
-                argv.extend(["--".to_owned(), arg.to_owned()]);
-            }
-        }
-        if argv.iter().map(|a| a.len()).sum::<usize>() + argv.len() - 1 > 65536 {
-            return JsResult::error(-9);
-        }
-        match __mikasa_host_process::capture(&argv, timeout_ms, Some(input)) {
-            Ok(capture) => JsResult {
-                capture: std::cell::RefCell::new(Some(capture)),
-                error: -7,
-            },
-            Err(error) => JsResult::error(error),
+    pub fn executablePath(&self) -> String {
+        text(&self.state, self.handle, 4)
+    }
+    pub fn runtimeName(&self) -> String {
+        text(&self.state, self.handle, 5)
+    }
+    pub fn require(&self, path: &str, timeout: i64) -> JsModule {
+        let handle = with(&self.state, |s| s.load(self.handle, path, timeout));
+        JsModule {
+            state: self.state.clone(),
+            handle,
         }
     }
-
-    pub fn eval(&self, script: &str, timeout_ms: i64) -> JsResult {
-        self.run(script, None, &[], timeout_ms, false)
-    }
-
-    pub fn evalWithArg(&self, script: &str, argument: &str, timeout_ms: i64) -> JsResult {
-        self.run(script, Some(argument), &[], timeout_ms, false)
-    }
-
-    pub fn runFile(&self, script_path: &str, argument: &str, timeout_ms: i64) -> JsResult {
-        self.run(script_path, Some(argument), &[], timeout_ms, true)
-    }
-
-    pub fn evalJson(&self, expression: &str, input_json: &str, timeout_ms: i64) -> JsResult {
-        if !self.valid() {
-            return JsResult::error(self.error);
+    fn run(&self, mode: i64, script: &str, arg: &str, input: &[u8], timeout: i64) -> JsResult {
+        let handle = with(&self.state, |s| {
+            s.run(self.handle, mode, script, arg, input, timeout)
+        });
+        JsResult {
+            state: self.state.clone(),
+            handle,
         }
-        if expression.len() > 32000 || input_json.len() > 65536 {
-            return JsResult::error(-9);
-        }
-        let script = format!("const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'));const result=({expression});process.stdout.write(JSON.stringify(result));");
-        self.run(&script, None, input_json.as_bytes(), timeout_ms, false)
     }
-
-    pub fn evalBytes(&self, script: &str, bytes: Vec<i64>, timeout_ms: i64) -> JsResult {
-        if !self.valid() {
-            return JsResult::error(self.error);
-        }
-        if bytes.len() > 65536 {
-            return JsResult::error(-9);
+    pub fn eval(&self, script: &str, timeout: i64) -> JsResult {
+        self.run(0, script, "", &[], timeout)
+    }
+    pub fn evalWithArg(&self, script: &str, arg: &str, timeout: i64) -> JsResult {
+        self.run(1, script, arg, &[], timeout)
+    }
+    pub fn runFile(&self, path: &str, arg: &str, timeout: i64) -> JsResult {
+        self.run(2, path, arg, &[], timeout)
+    }
+    pub fn evalJson(&self, expression: &str, input_json: &str, timeout: i64) -> JsResult {
+        self.run(3, expression, "", input_json.as_bytes(), timeout)
+    }
+    pub fn evalBytes(&self, script: &str, bytes: Vec<i64>, timeout: i64) -> JsResult {
+        let invalid = if bytes.len() > 65536 { -9 } else { 0 };
+        if invalid != 0 {
+            return JsResult {
+                state: self.state.clone(),
+                handle: invalid,
+            };
         }
         let Ok(input) = bytes
             .into_iter()
             .map(u8::try_from)
             .collect::<Result<Vec<_>, _>>()
         else {
-            return JsResult::error(-1);
+            return JsResult {
+                state: self.state.clone(),
+                handle: -1,
+            };
         };
-        self.run(script, None, &input, timeout_ms, false)
+        self.run(4, script, "", &input, timeout)
+    }
+    pub fn close(&self) -> i64 {
+        with(&self.state, |s| s.close(self.handle, 0))
     }
 }
-
 #[allow(non_snake_case)]
 impl JsResult {
-    fn error(error: i64) -> Self {
-        Self {
-            capture: std::cell::RefCell::new(None),
-            error,
-        }
+    fn info(&self, field: i64) -> i64 {
+        with(&self.state, |s| s.capture_info(self.handle, field))
     }
-
     pub fn valid(&self) -> bool {
-        self.capture.borrow().is_some()
+        self.info(1) == 1
     }
-
     pub fn status(&self) -> i64 {
-        self.capture
-            .borrow()
-            .as_ref()
-            .map_or(self.error, |capture| capture.status)
+        self.info(0)
     }
-
     pub fn stdoutLen(&self) -> i64 {
-        self.capture
-            .borrow()
-            .as_ref()
-            .map_or(self.error, |capture| capture.stdout.len() as i64)
+        self.info(2)
     }
-
     pub fn stderrLen(&self) -> i64 {
-        self.capture
-            .borrow()
-            .as_ref()
-            .map_or(self.error, |capture| capture.stderr.len() as i64)
+        self.info(3)
     }
-
-    fn bytes(&self, stream: i64, offset: i64, maximum: i64) -> Result<Vec<u8>, String> {
-        let capture = self.capture.borrow();
-        let capture = capture.as_ref().ok_or("js: invalid result")?;
-        let data = if stream == 0 {
-            &capture.stdout
-        } else {
-            &capture.stderr
-        };
-        if !(0..=32768).contains(&maximum) || offset < 0 || offset > data.len() as i64 {
-            return Err("js: invalid output range".into());
-        }
-        let start = offset as usize;
-        let end = (start + maximum as usize).min(data.len());
-        Ok(data[start..end].to_vec())
+    fn bytes(&self, stream: i64, offset: i64, max: i64) -> Result<Vec<u8>, String> {
+        with(&self.state, |s| {
+            s.capture_bytes(self.handle, stream, offset, max)
+        })
+        .map_err(|_| "js: invalid output range or closed result".into())
     }
-
-    pub fn stdoutBytes(&self, offset: i64, maximum: i64) -> Result<Vec<i64>, String> {
+    pub fn stdoutBytes(&self, offset: i64, max: i64) -> Result<Vec<i64>, String> {
         Ok(self
-            .bytes(0, offset, maximum)?
+            .bytes(0, offset, max)?
             .into_iter()
             .map(i64::from)
             .collect())
     }
-
-    pub fn stderrBytes(&self, offset: i64, maximum: i64) -> Result<Vec<i64>, String> {
+    pub fn stderrBytes(&self, offset: i64, max: i64) -> Result<Vec<i64>, String> {
         Ok(self
-            .bytes(1, offset, maximum)?
+            .bytes(1, offset, max)?
             .into_iter()
             .map(i64::from)
             .collect())
     }
-
-    fn text_status(&self, stream: i64, count: i64) -> i64 {
-        if count < 0 {
-            return count;
+    fn text_status(&self, stream: i64, n: i64) -> i64 {
+        if n < 0 {
+            return n;
         }
-        if count > 32768 {
+        if n > 32768 {
             return -9;
         }
         if self
-            .bytes(stream, 0, count)
+            .bytes(stream, 0, n)
             .ok()
-            .is_some_and(|bytes| std::str::from_utf8(&bytes).is_ok())
+            .is_some_and(|b| std::str::from_utf8(&b).is_ok())
         {
             0
         } else {
             -10
         }
     }
-
     pub fn stdoutTextStatus(&self) -> i64 {
         self.text_status(0, self.stdoutLen())
     }
-
     pub fn stderrTextStatus(&self) -> i64 {
         self.text_status(1, self.stderrLen())
     }
-
     pub fn stdoutText(&self) -> String {
         self.bytes(0, 0, self.stdoutLen())
             .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|b| String::from_utf8(b).ok())
             .unwrap_or_default()
     }
-
     pub fn stderrText(&self) -> String {
         self.bytes(1, 0, self.stderrLen())
             .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|b| String::from_utf8(b).ok())
             .unwrap_or_default()
     }
-
     pub fn close(&self) -> i64 {
-        if self.capture.borrow_mut().take().is_some() {
-            0
+        with(&self.state, |s| s.close(self.handle, 1))
+    }
+}
+#[allow(non_snake_case)]
+impl JsValue {
+    fn info(&self, field: i64) -> i64 {
+        with(&self.state, |s| s.value_info(self.handle, field))
+    }
+    pub fn valid(&self) -> bool {
+        self.status() == 0
+    }
+    pub fn status(&self) -> i64 {
+        self.info(0)
+    }
+    pub fn kind(&self) -> i64 {
+        self.info(1)
+    }
+    pub fn json(&self) -> String {
+        text(&self.state, self.handle, 0)
+    }
+    pub fn asString(&self) -> String {
+        if self.valid() && matches!(self.kind(), 5 | 8) {
+            text(&self.state, self.handle, 1)
         } else {
-            self.error
+            String::new()
         }
     }
+    pub fn asInt(&self) -> Result<i64, String> {
+        if self.info(5) == 1 {
+            Ok(self.info(2))
+        } else {
+            Err("js: value is not an i64 integer".into())
+        }
+    }
+    pub fn asBool(&self) -> Result<bool, String> {
+        if self.valid() && self.kind() == 2 {
+            Ok(self.info(3) == 1)
+        } else {
+            Err("js: value is not a boolean".into())
+        }
+    }
+    pub fn asFloat(&self) -> f64 {
+        f64::from_bits(self.info(4) as u64)
+    }
+    pub fn error(&self) -> String {
+        text(&self.state, self.handle, 2)
+    }
+    pub fn close(&self) -> i64 {
+        with(&self.state, |s| s.close(self.handle, 3))
+    }
+}
+#[allow(non_snake_case)]
+impl JsModule {
+    pub fn valid(&self) -> bool {
+        with(&self.state, |s| s.module_info(self.handle, 1)) == 1
+    }
+    pub fn status(&self) -> i64 {
+        with(&self.state, |s| s.module_info(self.handle, 0))
+    }
+    pub fn runtimeName(&self) -> String {
+        text(&self.state, self.handle, 6)
+    }
+    pub fn error(&self) -> String {
+        text(&self.state, self.handle, 3)
+    }
+    fn request(&self, op: i64, name: &str, args: &str, timeout: i64, expected: i64) -> JsValue {
+        let handle = with(&self.state, |s| {
+            s.request(self.handle, op, name, args, timeout, expected)
+        });
+        JsValue {
+            state: self.state.clone(),
+            handle,
+        }
+    }
+    pub fn call(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+        self.request(0, name, args, timeout, -1)
+    }
+    pub fn callInt(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+        self.request(0, name, args, timeout, 3)
+    }
+    pub fn callNumber(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+        self.request(0, name, args, timeout, 4)
+    }
+    pub fn callBool(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+        self.request(0, name, args, timeout, 2)
+    }
+    pub fn callString(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+        self.request(0, name, args, timeout, 5)
+    }
+    pub fn get(&self, name: &str, timeout: i64) -> JsValue {
+        self.request(1, name, "", timeout, -1)
+    }
+    pub fn exports(&self, timeout: i64) -> JsValue {
+        self.request(2, "", "", timeout, 6)
+    }
+    pub fn setJson(&self, name: &str, value: &str, timeout: i64) -> JsValue {
+        self.request(3, name, value, timeout, 2)
+    }
+    pub fn close(&self) -> i64 {
+        with(&self.state, |s| s.close(self.handle, 2))
+    }
+}
+pub fn require(path: &str) -> JsModule {
+    requireWithTimeout(path, 5000)
+}
+#[allow(non_snake_case)]
+pub fn requireWithTimeout(path: &str, timeout: i64) -> JsModule {
+    let state = fresh();
+    let handle = with(&state, |s| s.load(0, path, timeout));
+    JsModule { state, handle }
 }

@@ -997,7 +997,14 @@ const SERVICE_MODULES: &[SourceModule] = &[
         name: "native_js",
         label: "bundled std/native_js.mika",
         source: include_str!("../../../std/native_js.mika"),
-        exports: &["JavaScript", "JsResult"],
+        exports: &[
+            "JavaScript",
+            "JsResult",
+            "JsModule",
+            "JsValue",
+            "require",
+            "requireWithTimeout",
+        ],
     },
     SourceModule {
         name: "native_cpu",
@@ -2340,7 +2347,12 @@ fn collect(
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
                 }
-                if matches!(library.name, "native_container" | "native_js") {
+                if library.name == "native_js" {
+                    merge_buffer_object(out, visited)?;
+                    merge_source_library(library, kind, out, visited)?;
+                    continue;
+                }
+                if library.name == "native_container" {
                     let io = &EASY_SERVICES
                         .iter()
                         .find(|(name, _)| *name == "native_io")

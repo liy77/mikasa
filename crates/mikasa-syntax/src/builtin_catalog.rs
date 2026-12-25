@@ -84,7 +84,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if canonical == "native_js" {
-        "Run trusted JavaScript in an explicitly selected, installed Node.js executable. Independent argv, bounded binary/JSON stdin, stdout/stderr, timeout and exit status. Native service-backed AOT, VM/owned VM, JIT and Rust transpilation; not an embedded JavaScript engine or sandbox."
+        "Run trusted JavaScript/TypeScript using installed Node.js, Bun or Deno selected by PATH or an absolute path; persistent local modules, checked JSON/scalar export calls, bounded capture and timeout. Native service-backed AOT, VM/owned VM, JIT and Rust; no shell, embedded JS engine, sandbox or implicit installation."
     } else if builtin_imports::is_service(canonical) {
         "Astra shared services: VM, owned VM, optional JIT, and service-backed native AOT. Not Rust transpilation or freestanding AOT."
     } else if NATIVE_MODULES.iter().any(|m| m.name == canonical) {
@@ -761,6 +761,32 @@ mod tests {
         assert!(lib.missing_export("CLibray").unwrap().contains("CLibrary"));
         assert!(documentation("@c").contains("Not a sandbox"));
     }
+    #[test]
+    fn javascript_module_catalog_exposes_require_and_typed_calls() {
+        let library = get("@js").expect("JavaScript module library");
+        assert!(library.symbols.contains_key("require"));
+        assert!(library.symbols.contains_key("requireWithTimeout"));
+        let runtime = &library.classes["JavaScript"];
+        assert!(runtime.methods.contains_key("require"));
+        assert!(runtime.methods.contains_key("runtimeName"));
+        let module = &library.classes["JsModule"];
+        for name in [
+            "callInt",
+            "callNumber",
+            "callBool",
+            "callString",
+            "get",
+            "exports",
+            "close",
+        ] {
+            assert!(module.methods.contains_key(name), "missing {name}");
+        }
+        let value = &library.classes["JsValue"];
+        for name in ["asInt", "asFloat", "asBool", "asString", "status", "error"] {
+            assert!(value.methods.contains_key(name), "missing {name}");
+        }
+    }
+
     #[test]
     fn javascript_catalog_has_real_class_methods_and_suggestions() {
         let library = get("@js").expect("registered JavaScript integration");

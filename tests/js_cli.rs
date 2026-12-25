@@ -70,13 +70,16 @@ const SOURCE: &str = r#"
 import { JavaScript, JsResult } from @js
 
 func main() {
-    bad = JavaScript::withExecutable("node")
+    bad = JavaScript::withExecutable("unknown-runtime")
     println(!bad.valid())
     invalid = bad.eval("42",5000)
     println(invalid.status() == -1)
 
-    js = JavaScript::withExecutable(__NODE_EXECUTABLE__)
-    println(js.valid())
+    selected = JavaScript::withExecutable(__NODE_EXECUTABLE__)
+    discovered = JavaScript::withExecutable("node")
+    println(selected.valid() && discovered.valid() && discovered.runtimeName() == "node")
+    selected.close()
+    js = discovered
     arg = js.evalWithArg("process.stdout.write(process.argv[1]);process.stderr.write('err');","a & b | c",5000)
     println(arg.valid() && arg.status() == 0 && arg.stdoutTextStatus() == 0 && arg.stdoutText() == "a & b | c" && arg.stderrText() == "err")
     println(arg.close() == 0 && !arg.valid())
