@@ -112,6 +112,16 @@ jobs:
           cargo build --locked -p mikasa --bin mikasa
           bash scripts/check-astra-data-pipeline.sh target/debug/mikasa 12000 mikasa
 
+      - name: Verify explicit VM source execution on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo build --locked -p mikasa --bin mikasa
+          scratch=$(mktemp -d)
+          trap 'rm -f "$scratch/main.mika"; rmdir "$scratch"' EXIT
+          printf 'func main() { println(42) }\n' > "$scratch/main.mika"
+          [[ $(PATH="" "$PWD/target/debug/mikasa" run --backend vm "$scratch/main.mika") == 42 ]]
+
       # Smoke test: confirm the produced binary launches and reports a
       # version. Keeps `build.rs` date-stamping honest (the date should
       # match the current UTC day on the runner). Use `cargo run` so the

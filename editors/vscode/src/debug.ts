@@ -1,11 +1,12 @@
 import { spawn } from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { runtimeInvocation } from './runtime';
 
 /**
  * Debug adapter for Mikasa.
  *
- * It runs the file through Astra (instant) or `mikasa` (transpile to Rust),
+ * It runs the file through Astra, native Mikasa, or the Rust transpiler,
  * streams the output into the debug console, and honours `stopOnEntry` by
  * pausing on line 1 before the run so breakpoints can be set. The runtime
  * itself has no breakpoint protocol yet, so a stop is the entry stop — the
@@ -96,11 +97,12 @@ class MikasaDebugSession implements vscode.DebugAdapter {
 
     const config = vscode.workspace.getConfiguration('mikasa');
     const runtime = args.runtime ?? config.get('runtime', 'astra');
-    const command =
-      runtime === 'mikasa'
-        ? config.get('mikasaPath', 'mikasa')
-        : config.get('astraPath', 'astra');
-    const runArgs = runtime === 'mikasa' ? ['run', program] : ['run', program];
+    const { command, args: runArgs } = runtimeInvocation(
+      runtime,
+      program,
+      config.get('mikasaPath', 'mikasa'),
+      config.get('astraPath', 'astra')
+    );
 
     this.event('output', {
       category: 'console',

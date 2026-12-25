@@ -91,8 +91,8 @@
               },
               "runtime": {
                 "type": "string",
-                "enum": ["astra", "mikasa"],
-                "description": "astra interprets instantly; mikasa transpiles to Rust and runs the binary.",
+                "enum": ["astra", "mikasa", "rust"],
+                "description": "astra interprets; mikasa runs native AOT code (Linux/Windows x86-64); rust explicitly transpiles and runs through Rust.",
                 "default": "astra"
               }
             }
@@ -145,14 +145,14 @@
         },
         "mikasa.runtime": {
           "type": "string",
-          "enum": ["astra", "mikasa"],
+          "enum": ["astra", "mikasa", "rust"],
           "default": "astra",
-          "description": "How Run and the debugger execute a .mika: astra interprets it, mikasa transpiles it to Rust."
+          "description": "How Run and the debugger execute a .mika: astra is the VM, mikasa is native AOT (Linux/Windows x86-64), rust is the Rust transpiler."
         },
         "mikasa.mikasaPath": {
           "type": "string",
           "default": "mikasa",
-          "description": "Path to the mikasa transpiler, used when mikasa.runtime is mikasa."
+          "description": "Path to the Mikasa CLI, used when mikasa.runtime is mikasa or rust."
         },
         "mikasa.astraPath": {
           "type": "string",
@@ -164,6 +164,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
+    "test:runtime": "npm run compile && node smoke-runtime.js",
     "watch": "tsc -watch -p ./"
   },
   "dependencies": {

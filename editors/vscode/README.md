@@ -29,7 +29,7 @@ cargo build --release -p mikasa-lsp
 |---------|---------|--------------|
 | `mikasa.serverPath` | `mikasa-lsp` | Executable to launch as the LSP server. |
 | `mikasa.trace.server` | `off` | LSP message tracing — `off` / `messages` / `verbose`. |
-| `mikasa.runtime` | `astra` | `astra` interprets, `mikasa` transpiles to Rust. |
+| `mikasa.runtime` | `astra` | `astra` interprets; `mikasa` runs direct native AOT (Linux/Windows x86-64); `rust` explicitly uses the Rust transpiler. |
 | `mikasa.astraPath` | `astra` | Path to the Astra interpreter. |
 | `mikasa.mikasaPath` | `mikasa` | Path to the transpiler. |
 
