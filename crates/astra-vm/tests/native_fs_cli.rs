@@ -200,3 +200,54 @@ fn bounded_files_run_on_native() {
         String::from_utf8_lossy(&vm.stdout)
     );
 }
+
+#[test]
+fn bounded_read_rejects_invalid_utf8_across_ascii_blocks() {
+    let project = Project::with(READ);
+    let source = r#"import { read_text_bounded } from fs
+func main() {
+    match read_text_bounded("fixture/z.txt", 64) {
+        Ok(_) => { println("ok") },
+        Err(code) => { println(code) },
+    }
+}
+"#;
+    let first = run_native(&project, source, "utf8.exe");
+    assert!(first.status.success());
+    let image = project.0.join("utf8.exe");
+    for prefix in 0..=32 {
+        for suffix in [
+            &b"\xc2\x80"[..],
+            &b"\xe0\xa0\x80"[..],
+            &b"\xed\x9f\xbf"[..],
+            &b"\xf0\x90\x80\x80"[..],
+            &b"\xf4\x8f\xbf\xbf"[..],
+            &b"\xe0\x80\x80"[..],
+            &b"\xed\xa0\x80"[..],
+            &b"\xf0\x80\x80\x80"[..],
+            &b"\xf4\x90\x80\x80"[..],
+            &b"\xf5\x80\x80\x80"[..],
+            &b"\xe1\x80"[..],
+            &b"\x80"[..],
+        ] {
+            let mut data = vec![b'a'; prefix];
+            data.extend_from_slice(suffix);
+            fs::write(project.0.join("fixture/z.txt"), &data).unwrap();
+            let result = Command::new(&image)
+                .current_dir(&project.0)
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            let expected = if std::str::from_utf8(&data).is_ok() {
+                "ok\n"
+            } else {
+                "invalid_utf8\n"
+            };
+            assert_eq!(
+                String::from_utf8_lossy(&result.stdout).replace("\r\n", "\n"),
+                expected,
+                "input {data:?}"
+            );
+        }
+    }
+}

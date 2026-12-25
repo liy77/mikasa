@@ -1,0 +1,298 @@
+{
+  "description": "101 open/read/close operations on one warm-cache 4096-byte ASCII regular file; whole final output verified each run. Wall time includes process startup and stdout capture; compilation excluded. C accepts ASCII only, not general UTF-8.",
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "cpu_affinity": [
+    2
+  ],
+  "warmup": 3,
+  "samples": 30,
+  "input_sha256": "7035b4f746af36054505dc56ac9c64cb0a0a80ed6d441b7017535d415406d8fc",
+  "output_sha256": "b6c9cd05fc24ab05d5398a7e73e761b1983a814689f0cbe6c51c138e6fbc3420",
+  "source_sha256": {
+    "mikasa": "8545d5f522ce24f81e0d4c4b5a3f8fdbfe488317a855c129affc613a247e5981",
+    "blood": "759a895fdb64e839c39753c57e5c10b6eea0fc677259f216eb51679df66e7422",
+    "rust": "5ef6add859f8d3a39aa1ac29f584fcbeec1d26dca160fb58cef257e6e8c854e5",
+    "c": "63beb2bed42294f883887a0a4df56616d37b686fd02cfd439920799452d4bb17"
+  },
+  "versions": {
+    "mikasa": {
+      "description": "Run, verify, and compile Mikasa programs",
+      "sha256": "da2cdd1b401502bb5c4e1b276b392ccb63c11d05a0da719684050e0eede174e2"
+    },
+    "blood": {
+      "description": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+      "sha256": "00ef5d447d5caaf6ee633e00cf645aeb4904c7fd9f0e381145721d99067bfc88"
+    },
+    "rust": {
+      "description": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "sha256": "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
+      "compiler_sha256": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df"
+    },
+    "c": {
+      "description": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "sha256": "b5f1b773a7c733738352000c92a077dc5852a1a2fc6d836b1e411be1e9ec5f88"
+    }
+  },
+  "executables": {
+    "mikasa": {
+      "size": 12690,
+      "sha256": "a08f427f95086261704561ebdafdeeaa3c5e2550ee63cfabdfae20a7db202328"
+    },
+    "blood": {
+      "size": 241032,
+      "sha256": "29328d05e93ad6fc01f03136ea858b4ca055bf7e5a5563fd1fa581f9266361be"
+    },
+    "rust": {
+      "size": 4504568,
+      "sha256": "0d9fbb45c268ed807753cb5fccaf16c5d1b3091c22d4e59fdfd64f250d455c05"
+    },
+    "c": {
+      "size": 16344,
+      "sha256": "f6bd3e60240fcda337a72244e519bd83960df8b3fccace905eb1925a285329cf"
+    },
+    "baseline": {
+      "size": 12568,
+      "sha256": "3b0b9aa44866fc29a3ff5ab038dfed38bb3a75971fd75d67eb9ab01171f061dd"
+    }
+  },
+  "commands": {
+    "mikasa": [
+      "astra",
+      "build",
+      "--native",
+      "--target",
+      "linux-x86_64",
+      "read.mika",
+      "-o",
+      "mikasa"
+    ],
+    "blood": [
+      "blood",
+      "build",
+      "--release",
+      "--opt",
+      "3",
+      "--lto",
+      "off",
+      "-o",
+      "blood-bin"
+    ],
+    "rust": [
+      "rustc",
+      "--edition=2021",
+      "-C",
+      "opt-level=3",
+      "read.rs",
+      "-o",
+      "rust"
+    ],
+    "c": [
+      "cc",
+      "-std=c11",
+      "-O3",
+      "read.c",
+      "-o",
+      "c"
+    ]
+  },
+  "timings": {
+    "mikasa": {
+      "median_ms": 2.00042,
+      "p95_ms": 2.742504,
+      "samples_ms": [
+        1.969985,
+        1.980355,
+        3.565871,
+        1.909715,
+        2.104274,
+        2.742504,
+        2.004095,
+        2.159485,
+        1.945355,
+        2.122434,
+        2.014546,
+        1.973486,
+        1.996745,
+        1.963735,
+        2.218134,
+        2.290304,
+        1.897005,
+        1.964365,
+        1.943385,
+        1.992725,
+        1.935596,
+        2.639943,
+        1.925835,
+        1.869675,
+        1.885515,
+        2.596684,
+        2.123835,
+        2.040305,
+        2.095785,
+        2.414056
+      ]
+    },
+    "blood": {
+      "median_ms": 1.409237,
+      "p95_ms": 2.303475,
+      "samples_ms": [
+        1.307337,
+        1.410507,
+        1.374937,
+        1.419517,
+        1.347207,
+        1.463356,
+        1.570226,
+        1.354317,
+        1.328377,
+        1.373927,
+        1.480026,
+        1.376936,
+        1.321196,
+        1.482776,
+        3.692761,
+        1.458757,
+        1.309217,
+        1.570248,
+        1.969165,
+        1.611647,
+        1.415036,
+        1.360067,
+        1.299127,
+        1.368837,
+        1.314746,
+        1.361827,
+        2.303475,
+        1.407967,
+        1.420007,
+        2.146234
+      ]
+    },
+    "rust": {
+      "median_ms": 1.5200360000000002,
+      "p95_ms": 2.178005,
+      "samples_ms": [
+        1.485516,
+        1.526036,
+        1.489656,
+        1.392186,
+        1.699177,
+        1.459167,
+        1.500087,
+        2.178005,
+        1.474387,
+        1.670126,
+        1.513276,
+        1.598496,
+        1.448697,
+        1.434747,
+        1.971165,
+        1.827595,
+        1.522026,
+        1.415537,
+        1.453366,
+        1.482357,
+        1.747156,
+        1.459546,
+        1.518046,
+        3.470262,
+        1.569916,
+        1.485326,
+        1.762456,
+        1.829276,
+        1.749565,
+        1.630465
+      ]
+    },
+    "c": {
+      "median_ms": 1.3699370000000002,
+      "p95_ms": 2.016975,
+      "samples_ms": [
+        1.460607,
+        1.384216,
+        1.358707,
+        1.910686,
+        1.422567,
+        1.258527,
+        1.471096,
+        1.423386,
+        1.274207,
+        1.340527,
+        1.379967,
+        1.367276,
+        1.292427,
+        2.896434,
+        1.420677,
+        1.679026,
+        2.016975,
+        1.320065,
+        1.282427,
+        1.332096,
+        1.905835,
+        1.368187,
+        1.278657,
+        1.264037,
+        1.371687,
+        1.314767,
+        1.605756,
+        1.428896,
+        1.316877,
+        1.264877
+      ]
+    },
+    "baseline": {
+      "median_ms": 2.2174050000000003,
+      "p95_ms": 2.991083,
+      "samples_ms": [
+        2.361984,
+        2.214775,
+        2.220035,
+        2.189725,
+        2.138895,
+        2.439224,
+        2.246654,
+        2.112165,
+        2.696263,
+        4.1054,
+        2.162405,
+        2.991083,
+        2.110655,
+        2.237244,
+        2.351935,
+        2.235715,
+        2.306505,
+        2.125825,
+        2.160415,
+        2.144205,
+        2.122325,
+        2.182925,
+        2.239625,
+        2.113095,
+        2.188855,
+        2.123305,
+        2.638603,
+        2.340624,
+        2.205585,
+        2.281144
+      ]
+    }
+  },
+  "provenance": "Candidate built from revision a0b0ae0 plus local changes; baseline built from the same read fixture and compiler before the ASCII validation optimization. All executables copied or built on the Linux filesystem. The baseline also accepted some malformed UTF-8 that the candidate rejects; this benchmark contains valid ASCII only.",
+  "compiler_source_sha256": {
+    "crates/astra-vm/src/native.rs": "a48b18b008edaf199980bf27367cfd863248a5606e0fd331793c92cf6da1c7df",
+    "crates/astra-vm/src/native/runtime.rs": "e811298d7e51307d121ae3e8d41e779141215604bd715600a3e9a4e337778e9c",
+    "crates/astra-vm/src/native/runtime/stream.rs": "0ff29625830059383804380852a1fba3425e71c4c0c4de063b35aa071c72be38",
+    "crates/astra-vm/src/native/runtime/files.rs": "1673f4506cd28b54ea1ed5b9d4dc915e9351d574fc107f7653444bcfc82fbf49",
+    "crates/astra-vm/src/native/image.rs": "697a8879ad38dbf618256676db81165d93ddd0b05703ad9c2301465fbff7a1d1",
+    "std/native/base64.mika": "e3ca89db78b7b02ae7f52a9c496d653cc764b1189382f390aee60b96dc160938",
+    "crates/astra-vm/src/generics/phantom.rs": "e131fdb3615b0c0dacc2262d7d631bc591409e2764a1aa326217730a544ef3cc"
+  },
+  "rebuilt_binary_verified": "The measured candidate executable was reproduced byte-for-byte after a comment-only edit and an unrelated PhantomData lint refactor.",
+  "verification_compiler_sha256": "16755419b2b49561548163da75aaac9cc7183eb1031f328d632ded19eec2f304",
+  "source_normalization": "The Mikasa and Blood fixtures had their final CRLF normalized to LF after this run; a new compile produced identical candidate and Blood executable hashes. Original source hashes above remain those actually measured.",
+  "normalized_source_sha256": {
+    "mikasa": "927b71bbd46bdafcd5adb43d1a5224b9b7543c5e99537126185e3994127a09f5",
+    "blood": "01b49b25989c74f95a47bf26b2d437dd8de185095d300afe40bba44b1c713311"
+  }
+}

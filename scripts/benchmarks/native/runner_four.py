@@ -184,6 +184,8 @@ def main():
             input('Probes complete. Press Enter when the benchmark host is quiet: ')
         for name in args.case or CASES:
             measurements = {phase: {label: [] for label in LABELS} for phase in ('compile', 'run')}
+            sizes = {label: [] for label in LABELS}
+            binary_hashes = {label: set() for label in LABELS}
             expected = f'{CASES[name]}\n'.encode()
             for phase in measurements:
                 for index in range(args.warmup + args.samples):
@@ -201,11 +203,14 @@ def main():
                         checked(result, f'{name}/{tool}/{phase}')
                         if index >= args.warmup:
                             measurements[phase][tool].append(elapsed)
+                            if phase == 'compile':
+                                sizes[tool].append(path.stat().st_size)
+                                binary_hashes[tool].add(sha(path))
             # Runtime of the scale case is not a meaningful comparison: every
             # compiler may fold all 512 calls, but we still verify the checksum.
             if name == 'scale':
                 del measurements['run']
-            receipt['cases'][name] = {'checksum': CASES[name], 'source_sha256': {tool: sha(directory / f'{name}.{ext}') for tool, ext in zip(LABELS, ('mika', 'rs', 'c', 'blood'))}, 'timings': {phase: {tool: summary(samples) for tool, samples in values.items()} for phase, values in measurements.items()}}
+            receipt['cases'][name] = {'checksum': CASES[name], 'source_sha256': {tool: sha(directory / f'{name}.{ext}') for tool, ext in zip(LABELS, ('mika', 'rs', 'c', 'blood'))}, 'timings': {phase: {tool: summary(samples) for tool, samples in values.items()} for phase, values in measurements.items()}, 'executable_size_bytes': {tool: {'samples': sizes[tool], 'sha256': sorted(binary_hashes[tool])} for tool in LABELS}}
             save()
             print(name, json.dumps({phase: {tool: round(statistics.median(samples) / 1000, 3) for tool, samples in values.items()} for phase, values in measurements.items()}), flush=True)
 

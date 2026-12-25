@@ -1,0 +1,195 @@
+{
+  "suite": "16 MiB Base64 file, process wall time, stdout /dev/null",
+  "runs_per_cell": 20,
+  "warmup": 3,
+  "machine": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "cpu_affinity": [
+    2
+  ],
+  "reference_version": "base64 (GNU coreutils) 9.7",
+  "executables": {
+    "baseline": {
+      "path": "base64",
+      "sha256": "88657d53dac4cafce9a5a4cfc1254c3e7019a131699d4e4afa0f9f188a041628"
+    },
+    "candidate": {
+      "path": "base642",
+      "sha256": "5fee2843abdb0c02884ca9911b9b4b4f228ce53dbc6aa553c9b712345f5fabe3"
+    },
+    "reference": {
+      "path": "gnubase64",
+      "sha256": "3b7b72f3fcb09d938689488fcb8e811f5df3364173702caf0d96b578d94aafc3"
+    }
+  },
+  "input_bytes": 16777216,
+  "input_sha256": "a8628b266b3883506eff1e107b3b7c315e90333d13cf2d8f31fbae60283beff3",
+  "encoded_bytes": 22369624,
+  "timings": {
+    "baseline": {
+      "encode": {
+        "median_ms": 46.0739,
+        "p95_ms": 53.7508,
+        "samples_ms": [
+          45.863712,
+          53.75078,
+          46.914092,
+          47.38317,
+          45.687474,
+          45.999393,
+          51.118481,
+          45.807235,
+          46.286961,
+          46.392206,
+          45.934061,
+          46.148404,
+          50.246794,
+          53.838354,
+          47.41262,
+          45.506316,
+          45.842955,
+          45.285057,
+          45.315717,
+          45.648237
+        ]
+      },
+      "decode": {
+        "median_ms": 65.553,
+        "p95_ms": 72.848,
+        "samples_ms": [
+          64.692073,
+          65.126621,
+          65.417951,
+          65.295282,
+          65.68796,
+          67.219139,
+          64.928979,
+          67.071439,
+          65.195203,
+          71.375366,
+          66.05867,
+          70.580359,
+          65.002023,
+          77.361339,
+          66.15865,
+          72.847962,
+          64.969872,
+          65.295465,
+          65.088273,
+          67.142958
+        ]
+      }
+    },
+    "candidate": {
+      "encode": {
+        "median_ms": 44.5633,
+        "p95_ms": 48.867,
+        "samples_ms": [
+          43.883768,
+          45.330655,
+          44.720796,
+          46.003535,
+          44.637895,
+          43.949537,
+          44.438949,
+          44.078888,
+          47.171664,
+          48.867028,
+          44.4267,
+          44.488649,
+          44.847205,
+          48.000059,
+          51.371451,
+          43.788451,
+          44.253007,
+          44.04471,
+          43.84159,
+          44.808528
+        ]
+      },
+      "decode": {
+        "median_ms": 54.3391,
+        "p95_ms": 60.8782,
+        "samples_ms": [
+          54.383539,
+          53.907371,
+          56.744185,
+          52.589192,
+          54.29469,
+          60.630178,
+          54.906951,
+          53.061136,
+          52.986443,
+          52.148758,
+          56.097128,
+          62.321209,
+          57.633473,
+          60.878185,
+          53.606084,
+          54.639662,
+          54.174603,
+          59.799028,
+          53.023166,
+          53.290575
+        ]
+      }
+    },
+    "reference": {
+      "encode": {
+        "median_ms": 15.2144,
+        "p95_ms": 15.7794,
+        "samples_ms": [
+          14.737925,
+          15.416584,
+          15.779383,
+          15.489344,
+          14.919096,
+          15.229535,
+          15.167409,
+          14.70398,
+          15.257309,
+          14.986659,
+          15.269998,
+          15.573242,
+          15.248801,
+          17.952812,
+          15.587948,
+          14.7932,
+          15.199342,
+          14.657497,
+          14.477292,
+          14.796209
+        ]
+      },
+      "decode": {
+        "median_ms": 30.6558,
+        "p95_ms": 34.0995,
+        "samples_ms": [
+          29.297732,
+          29.405381,
+          29.495731,
+          30.552289,
+          30.653988,
+          30.38121,
+          32.733411,
+          32.739831,
+          31.884553,
+          30.488487,
+          34.412237,
+          34.099498,
+          32.905622,
+          29.947548,
+          32.048184,
+          29.510329,
+          30.657638,
+          31.519554,
+          30.902756,
+          29.494419
+        ]
+      }
+    }
+  },
+  "candidate_provenance": "Same SHA-256 as candidate in base64-native-ab-2026-12-25.json. A separate rebuild from revision a0b0ae0 reproduced this binary byte for byte after the measurement.",
+  "reference_package": "Ubuntu gnu-coreutils 9.7-3ubuntu2, extracted without installation.",
+  "methodology_limit": "GNU executable ran from a Windows-mounted filesystem; Mikasa executables ran from Linux storage. Use the separate same-filesystem paired receipt for a cleaner comparison."
+}

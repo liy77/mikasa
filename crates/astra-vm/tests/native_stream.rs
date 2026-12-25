@@ -99,6 +99,9 @@ fn standalone_grep_handles_flags_literal_bytes_final_line_and_file() {
         [(1, 5), (1, 6), (0x51, 6)]
     );
     assert_eq!(bytes[152..160], [0; 8]); // writable segment has no file contents
+    assert_eq!(bytes[128..136], [0; 8]); // no file backing for writable segment
+    let text_size = u64::from_le_bytes(bytes[96..104].try_into().unwrap()) as usize;
+    assert_eq!(bytes.len(), text_size); // no padding to the next writable page
 
     let input = b"axb\nA.B\r\na.b\0yes\nend A.B";
     let matches = dir.run(&grep, &["-Fi", "a.b", "-"], input);
@@ -198,6 +201,17 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
         ("native_byte_get(-1)", "bank range out of bounds"),
         ("native_byte_get(1048576)", "bank range out of bounds"),
         ("native_byte_set(0, 256)", "byte value out of range"),
+        ("native_byte_set(0, -1)", "byte value out of range"),
+        ("native_byte_set(-1, 0)", "bank range out of bounds"),
+        ("native_byte_set(1048576, 0)", "bank range out of bounds"),
+        (
+            "while true { native_byte_set(0, 256); break }",
+            "byte value out of range",
+        ),
+        (
+            "while true { native_byte_set(-1, 0); break }",
+            "bank range out of bounds",
+        ),
         (
             "native_write(1, 9223372036854775807)",
             "bank range out of bounds",
@@ -239,6 +253,31 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
     status(&result, 37);
     assert!(result.stderr.is_empty());
     assert_eq!(result.stdout, b"0\n0\n0\n");
+}
+
+#[test]
+fn byte_set_evaluates_arguments_in_order_and_keeps_checked_values() {
+    let dir = Scratch::new();
+    let executable = dir.build(
+        "byte-set-arguments",
+        r#"
+        func int offset() { println(7); return 1048575 }
+        func int value() { println(8); return native_byte_get(0) + 254 }
+        func main() {
+            native_byte_set(0, 1)
+            mut i = 0
+            while i < 1 {
+                native_byte_set(offset(), value())
+                i += 1
+            }
+            println(native_byte_get(1048575))
+        }
+        "#,
+    );
+    let result = dir.run(&executable, &[] as &[&str], "");
+    status(&result, 0);
+    assert_eq!(result.stdout, b"7\n8\n255\n");
+    assert!(result.stderr.is_empty());
 }
 
 #[test]

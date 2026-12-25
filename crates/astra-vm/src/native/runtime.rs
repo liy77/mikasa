@@ -190,6 +190,11 @@ impl Runtime {
         Ok(())
     }
 
+    pub fn stream_byte_set(&mut self, c: &mut Code) -> Result<(), String> {
+        self.ensure_stream(c, StreamOp::ByteSet)?.emit_byte_set(c);
+        Ok(())
+    }
+
     pub fn stream_entry(
         &self,
         c: &mut Code,

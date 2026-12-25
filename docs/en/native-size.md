@@ -23,12 +23,32 @@ literals, runtime features and container alignment affect the result. It
 measures the file, not mapped memory. Independently compile and validate each
 target you intend to ship.
 
+For Linux ELF programs with writable runtime state, the zero-filled segment
+occupies virtual memory but contributes no file bytes. The file ends after the
+executable segment instead of padding to the next memory page.
+
 Run the script from a checkout with a current Astra binary to reproduce the
 size ceiling on three representative programs in both formats:
 
 ```sh
 scripts/benchmarks/native/check-size.sh "$(command -v astra)"
 ```
+
+## Initial size comparison
+
+On Linux x86-64, two equivalent checked-arithmetic suite programs produced
+the following executable file sizes in bytes:
+
+| Program | Mikasa | Blood 0.0.22 | C | Rust |
+| --- | ---: | ---: | ---: | ---: |
+| branch | 935 | 204,168 | 16,128 | 4,486,784 |
+| signed | 838 | 204,168 | 16,128 | 4,487,032 |
+
+The executables were checked against their expected output, with no separate
+stripping or compression step. File sizes exclude external dependencies;
+compiler options, hashes and samples are in the [measurement receipt](../benchmarks/native-size-pilot-2026-12-25.json).
+These two programs do not guarantee a size ordering for every binary. This
+two-sample pilot measures size and does not confirm runtime performance.
 
 [The first Mikasa-written stage](../../bootstrap/README.md) creates tiny
 Linux executables for a limited arithmetic subset. The existing Astra builds

@@ -274,9 +274,21 @@ impl Files {
         c.emit(&[0x48, 0x8b, 0x34, 0x24, 0x48, 0x81, 0xc6]);
         c.emit(&READ.to_le_bytes());
         c.emit(&[0x48, 0x8b, 0x4c, 0x24, 0x18, 0x31, 0xd2]);
+        // Eight ASCII bytes at a time, with a bounded scalar fallback for
+        // non-ASCII sequences and the final short block.
+        c.emit(&[0x49, 0xb9]); // mov r9, 0x8080808080808080
+        c.emit(&0x8080_8080_8080_8080u64.to_le_bytes());
         c.bind(next);
         c.emit(&[0x48, 0x39, 0xca]);
         c.branch(Cond::AboveEqual, done);
+        let scalar = c.label();
+        c.emit(&[0x48, 0x89, 0xc8, 0x48, 0x29, 0xd0, 0x48, 0x83, 0xf8, 0x08]);
+        c.branch(Cond::Below, scalar);
+        c.emit(&[0x48, 0x8b, 0x04, 0x16, 0x4c, 0x85, 0xc8]); // test [rsi+rdx], r9
+        c.branch(Cond::NotEqual, scalar);
+        c.emit(&[0x48, 0x83, 0xc2, 0x08]);
+        c.jump(next);
+        c.bind(scalar);
         c.emit(&[0x0f, 0xb6, 0x04, 0x16]);
         c.emit(&[0x3c, 0x80]);
         let ascii = c.label();
@@ -300,7 +312,22 @@ impl Files {
         c.emit(&[0x48, 0xff, 0xc2]);
         c.jump(next);
         c.bind(three);
+        c.emit(&[0x41, 0x88, 0xc0]); // mov r8b, al; need() uses rax
         self.need(c, 2, bad);
+        // Reject overlong E0 sequences and UTF-16 surrogate encodings ED A0..BF.
+        let not_e0 = c.label();
+        let three_valid = c.label();
+        c.emit(&[0x41, 0x80, 0xf8, 0xe0]);
+        c.branch(Cond::NotEqual, not_e0);
+        c.emit(&[0x80, 0x7c, 0x16, 0x01, 0xa0]); // cmp byte [rsi+rdx+1], 0xa0
+        c.branch(Cond::Below, bad);
+        c.jump(three_valid);
+        c.bind(not_e0);
+        c.emit(&[0x41, 0x80, 0xf8, 0xed]);
+        c.branch(Cond::NotEqual, three_valid);
+        c.emit(&[0x80, 0x7c, 0x16, 0x01, 0xa0]);
+        c.branch(Cond::AboveEqual, bad);
+        c.bind(three_valid);
         c.emit(&[0x48, 0xff, 0xc2]);
         self.cont(c, bad);
         c.emit(&[0x48, 0xff, 0xc2]);
@@ -308,7 +335,22 @@ impl Files {
         c.emit(&[0x48, 0xff, 0xc2]);
         c.jump(next);
         c.bind(four);
+        c.emit(&[0x41, 0x88, 0xc0]); // mov r8b, al; need() uses rax
         self.need(c, 3, bad);
+        // Reject overlong F0 sequences and code points above U+10FFFF.
+        let not_f0 = c.label();
+        let four_valid = c.label();
+        c.emit(&[0x41, 0x80, 0xf8, 0xf0]);
+        c.branch(Cond::NotEqual, not_f0);
+        c.emit(&[0x80, 0x7c, 0x16, 0x01, 0x90]);
+        c.branch(Cond::Below, bad);
+        c.jump(four_valid);
+        c.bind(not_f0);
+        c.emit(&[0x41, 0x80, 0xf8, 0xf4]);
+        c.branch(Cond::NotEqual, four_valid);
+        c.emit(&[0x80, 0x7c, 0x16, 0x01, 0x90]);
+        c.branch(Cond::AboveEqual, bad);
+        c.bind(four_valid);
         c.emit(&[0x48, 0xff, 0xc2]);
         self.cont(c, bad);
         c.emit(&[0x48, 0xff, 0xc2]);

@@ -28,7 +28,7 @@ cargo test --locked -p astra-vm --test native_base64
 taskset -c 8 bash examples/native/bench-base64.sh ./mika-base64
 ```
 
-The test uses Astra itself to generate the ELF and runs it without `PATH`. It covers RFC 4648 vectors, binary inputs, block boundaries, pipes with short reads and rejection of noncanonical padding. The benchmark checks byte-for-byte equality with GNU coreutils and times the compiled executables, including I/O and startup. GNU `base64` serves only as an external test reference.
+The test uses Astra itself to generate the ELF and runs it without `PATH`. It covers RFC 4648 vectors, binary inputs, block boundaries, pipes with short reads and rejection of noncanonical padding. The benchmark checks byte-for-byte equality with the installed `base64` and times the compiled executables, including I/O and startup. Check its printed version: the installed implementation is not necessarily GNU coreutils.
 
 Linux x86-64, AMD EPYC 9V74, logical CPU 8, GNU coreutils 9.7. Median (range), seven samples after warmup, 16 MiB binary input:
 
@@ -53,3 +53,17 @@ The earlier GNU comparison remains historical. The new decoder processes two com
 | decode | 75.803 / 87.554 | 54.981 / 70.124 | 82.576 / 105.888 |
 
 Median decoding time fell 27.5% versus the previous version. Encoding still trails the reference; no new GNU comparison was made in this run. Binary outputs and invalid-input rejections were checked. [base64-native-ab-2026-12-25.json](../benchmarks/base64-native-ab-2026-12-25.json).
+
+### GNU recheck after inlining writes
+
+On the same WSL2 CPU, a separate paired run used GNU coreutils 9.7 with all
+executables on Linux storage, three warmups and 30 samples. Median times in ms:
+
+| Operation | Previous Mikasa | Current Mikasa | GNU |
+|---|---:|---:|---:|
+| encode | 46.122 | 38.503 | 13.195 |
+| decode | 55.076 | 52.469 | 29.069 |
+
+The compiler now inlines checked byte writes in loops. GNU remains faster in
+both cases. The [receipt](../benchmarks/base64-gnu-inline-2026-12-25.json)
+records raw samples, hashes, and validation details.

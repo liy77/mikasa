@@ -1,0 +1,369 @@
+{
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "affinity": [
+    2
+  ],
+  "warmup": 1,
+  "samples": 2,
+  "versions": {
+    "mikasa": {
+      "version": "mikasa v0.26.12 (build 2026-12-25, commit unknown)\nMikasa v0.26.12 (build 2026-12-25, commit unknown)",
+      "sha256": "183971dec7a4da6b9729bf0109ca5f44f19d7f73aab34b7d1f4a8e927543f521",
+      "command": "mikasa"
+    },
+    "rust": {
+      "version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "sha256": "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
+      "command": "rustc",
+      "compiler_sha256": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df",
+      "compiler_path": "rustc"
+    },
+    "c": {
+      "version": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+      "sha256": "b5f1b773a7c733738352000c92a077dc5852a1a2fc6d836b1e411be1e9ec5f88",
+      "command": "cc"
+    },
+    "blood": {
+      "version": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+      "sha256": "00ef5d447d5caaf6ee633e00cf645aeb4904c7fd9f0e381145721d99067bfc88",
+      "command": "blood"
+    }
+  },
+  "commands": {
+    "mikasa": "build SOURCE --backend native --target linux-x86_64 -o OUT",
+    "rust": "--edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort SOURCE -o OUT",
+    "c": "-std=c23 -O3 SOURCE -o OUT",
+    "blood": "BLOOD_OBJ_CACHE=0 blood build --release --opt 3 --lto off -o OUT (warm project store)"
+  },
+  "cases": {
+    "branch": {
+      "checksum": 743708,
+      "source_sha256": {
+        "mikasa": "6954bdbd541e070df489b99681bf6083944abc36db72c152c02cbfec4a923bdb",
+        "rust": "7d2db352735995636d4bd917e46745bd4e1177d1e81af8a72783e930df5da05a",
+        "c": "97fd556d8c37614b1a589df5530c0fe7a797a2f8cf461694aa721c3f1c49250a",
+        "blood": "a1499045936784102e3db04054380d3f3fbda25a59b1f6cb3828368d77a1ed1f"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 7132.227,
+            "p90_us": 8053.469,
+            "raw_ns": [
+              6210985,
+              8053469
+            ]
+          },
+          "rust": {
+            "median_us": 326880.2635,
+            "p90_us": 355415.751,
+            "raw_ns": [
+              355415751,
+              298344776
+            ]
+          },
+          "c": {
+            "median_us": 252965.0115,
+            "p90_us": 265124.483,
+            "raw_ns": [
+              265124483,
+              240805540
+            ]
+          },
+          "blood": {
+            "median_us": 2718205.6005,
+            "p90_us": 2721215.691,
+            "raw_ns": [
+              2721215691,
+              2715195510
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 61093.204,
+            "p90_us": 62985.304,
+            "raw_ns": [
+              59201104,
+              62985304
+            ]
+          },
+          "rust": {
+            "median_us": 76043.679,
+            "p90_us": 77058.151,
+            "raw_ns": [
+              75029207,
+              77058151
+            ]
+          },
+          "c": {
+            "median_us": 75288.284,
+            "p90_us": 75374.864,
+            "raw_ns": [
+              75201704,
+              75374864
+            ]
+          },
+          "blood": {
+            "median_us": 83944.734,
+            "p90_us": 86330.829,
+            "raw_ns": [
+              81558639,
+              86330829
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            935,
+            935
+          ],
+          "sha256": [
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4486784,
+            4486784
+          ],
+          "sha256": [
+            "9f592b22206eff3af8d5db18aadd13527ba619a99b519c1dc43de74e8fe77f96"
+          ]
+        },
+        "c": {
+          "samples": [
+            16128,
+            16128
+          ],
+          "sha256": [
+            "4d4b0bb9120c42f81f38891109ef1317e8b6074326aa5463fece9703e7e2825e"
+          ]
+        },
+        "blood": {
+          "samples": [
+            204168,
+            204168
+          ],
+          "sha256": [
+            "09a12594d1c929cc2357f9065ba03479d8469d1fc37c98a69231840e4f2de52f"
+          ]
+        }
+      }
+    },
+    "signed": {
+      "checksum": 66813327,
+      "source_sha256": {
+        "mikasa": "4bccc19b03e4f6554bff491eb1252142bf3b398cd276a8ae3eb1604764188c9e",
+        "rust": "a5fae1177abfad56a65a6fcc5331b0b75285f695625e8c44ddcde5c9f901b59c",
+        "c": "aca2daee74d05bfa888e7ab1620efb576af7135ecfbb1402515c450ffb6c5c9a",
+        "blood": "f0905b9ab66c5633c2755673d557d6fb66ead8bbe21611fa97299eaa389cd2d5"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 4308.951,
+            "p90_us": 4454.98,
+            "raw_ns": [
+              4454980,
+              4162922
+            ]
+          },
+          "rust": {
+            "median_us": 304328.0165,
+            "p90_us": 350991.331,
+            "raw_ns": [
+              257664702,
+              350991331
+            ]
+          },
+          "c": {
+            "median_us": 242837.199,
+            "p90_us": 250642.096,
+            "raw_ns": [
+              235032302,
+              250642096
+            ]
+          },
+          "blood": {
+            "median_us": 2826420.7965,
+            "p90_us": 2908516.709,
+            "raw_ns": [
+              2908516709,
+              2744324884
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 40226.405,
+            "p90_us": 40335.455,
+            "raw_ns": [
+              40117355,
+              40335455
+            ]
+          },
+          "rust": {
+            "median_us": 46491.111,
+            "p90_us": 46801.251,
+            "raw_ns": [
+              46801251,
+              46180971
+            ]
+          },
+          "c": {
+            "median_us": 49045.44,
+            "p90_us": 49053.325,
+            "raw_ns": [
+              49037555,
+              49053325
+            ]
+          },
+          "blood": {
+            "median_us": 48028.5115,
+            "p90_us": 48461.875,
+            "raw_ns": [
+              47595148,
+              48461875
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            838,
+            838
+          ],
+          "sha256": [
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4487032,
+            4487032
+          ],
+          "sha256": [
+            "a946d7730f8650534f501f55266cdbc37f560d79fdfa7a0545a75cc99c20256a"
+          ]
+        },
+        "c": {
+          "samples": [
+            16128,
+            16128
+          ],
+          "sha256": [
+            "0e452ee8321d8aa6092d86fb3bf06dc4b4088a16b969960dbc5b762139a4c384"
+          ]
+        },
+        "blood": {
+          "samples": [
+            204168,
+            204168
+          ],
+          "sha256": [
+            "1f4b2eb51a54c0376e330a25aa6e9c704cd9ab15c6d27202033d00e2ebdc78e5"
+          ]
+        }
+      }
+    }
+  },
+  "probes": {
+    "add_max": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (4288) panicked at add_max.rs:1:30:\nattempt to add with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x5f5115a82e0f\n  #1 0x5f5115a8304d\n  #2 0x7e64ea62a600\n  #3 0x7e64ea62a717\n  #4 0x5f5115a7f724\n"
+      }
+    },
+    "sub_min": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (4317) panicked at sub_min.rs:1:30:\nattempt to subtract with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x62bbd81a4e0f\n  #1 0x62bbd81a504d\n  #2 0x77521522a600\n  #3 0x77521522a717\n  #4 0x62bbd81a1724\n"
+      }
+    },
+    "mul_max": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (4342) panicked at mul_max.rs:1:30:\nattempt to multiply with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x5f7d0c464e0f\n  #1 0x5f7d0c46504d\n  #2 0x75d4bac2a600\n  #3 0x75d4bac2a717\n  #4 0x5f7d0c461724\n"
+      }
+    },
+    "rem_min": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (4367) panicked at rem_min.rs:1:30:\nattempt to calculate the remainder with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x61b7f7de0e0f\n  #1 0x61b7f7de104d\n  #2 0x738aafe2a600\n  #3 0x738aafe2a717\n  #4 0x61b7f7ddd724\n"
+      }
+    },
+    "rem_zero": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (4392) panicked at rem_zero.rs:1:30:\nattempt to calculate the remainder with a divisor of zero\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: division_by_zero in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x61430aca0e0f\n  #1 0x61430aca104d\n  #2 0x70eb1ac2a600\n  #3 0x70eb1ac2a717\n  #4 0x61430ac9d724\n"
+      }
+    }
+  },
+  "methodology_note": "Pilot: one warmup and two measured samples per case; timing is exploratory. Sizes use the exact binaries whose outputs were checked; no separate stripping or compression. Dynamic dependencies are not included.",
+  "mikasa_source_revision": "a0b0ae0"
+}

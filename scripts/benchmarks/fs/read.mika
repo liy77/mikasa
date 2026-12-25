@@ -1,0 +1,15 @@
+import { read_text_bounded } from @fs
+func main() {
+    mut total = 0
+    for i in 0..100 {
+        match read_text_bounded("input.txt", 4096) {
+            Ok(text) => { total += text.byte_len() },
+            Err(code) => { println(code) return },
+        }
+    }
+    println(total)
+    match read_text_bounded("input.txt", 4096) {
+        Ok(text) => { print(text) },
+        Err(code) => { println(code) return },
+    }
+}

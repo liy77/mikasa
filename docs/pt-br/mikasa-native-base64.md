@@ -49,9 +49,10 @@ taskset -c 8 bash examples/native/bench-base64.sh ./mika-base64
 O teste usa o Astra real para gerar o ELF e roda o resultado sem `PATH`,
 incluindo vetores RFC 4648, entradas binárias, fronteiras de bloco,
 pipes com leituras curtas e rejeição de padding não canônico. O script
-de benchmark verifica a igualdade byte a byte com GNU coreutils e
+de benchmark verifica a igualdade byte a byte com o `base64` instalado e
 mede os executáveis já compilados, incluindo I/O e inicialização do
-processo. GNU `base64` só é usado como referência no teste externo.
+processo. Confira a versão impressa: o executável instalado não é
+necessariamente o GNU coreutils.
 
 Linux x86-64, AMD EPYC 9V74, CPU lógica 8, GNU coreutils 9.7. Mediana
 (intervalo), sete amostras após aquecimento, entrada binária de 16 MiB:
@@ -85,3 +86,17 @@ Mantém-se a comparação GNU anterior como histórico. O novo decodificador pro
 | decode | 75.803 / 87.554 | 54.981 / 70.124 | 82.576 / 105.888 |
 
 A mediana da decodificação caiu 27,5% frente à versão anterior. A codificação continua atrás da referência; não há comparação GNU nova nesta rodada. Saídas binárias e rejeições inválidas verificadas. [base64-native-ab-2026-12-25.json](../benchmarks/base64-native-ab-2026-12-25.json).
+
+### Reteste GNU após inlining das escritas
+
+Na mesma CPU WSL2, outra rodada pareada usou GNU coreutils 9.7, todos os
+executáveis no armazenamento Linux, três aquecimentos e 30 amostras. Medianas em ms:
+
+| Operação | Mikasa anterior | Mikasa atual | GNU |
+|---|---:|---:|---:|
+| codificação | 46,122 | 38,503 | 13,195 |
+| decodificação | 55,076 | 52,469 | 29,069 |
+
+O compilador agora emite diretamente as escritas de bytes verificadas em laços.
+O GNU continua mais rápido nas duas operações. Os [dados da medição](../benchmarks/base64-gnu-inline-2026-12-25.json)
+contêm amostras, hashes e detalhes de validação.

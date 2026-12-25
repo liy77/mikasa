@@ -235,8 +235,8 @@
     "lib-native-base64": {
       "source": "docs/en/mikasa-native-base64.md",
       "note": {
-        "en": "Recorded historical end-to-end encode/decode on Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; seven samples after warmup. Output checked byte for byte; tools include I/O and startup. New paired WSL2 Ryzen 7 5700G measurements below use uutils coreutils 0.8.0 (not GNU), 11 samples and 3 warmups, deterministic 16 MiB file, output /dev/null. Separate machines; do not compare across generations.",
-        "pt": "Medição histórica da codificação/decodificação completa em Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; sete amostras após aquecimento. Saída conferida byte a byte, com E/S e inicialização. Novas medições pareadas WSL2 Ryzen 7 5700G abaixo usam uutils coreutils 0.8.0 (não GNU), 11 amostras e três aquecimentos, arquivo determinístico de 16 MiB, saída /dev/null. Máquinas diferentes; não compare gerações."
+        "en": "Recorded historical end-to-end encode/decode on Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; seven samples after warmup. Output checked byte for byte; tools include I/O and startup. New paired WSL2 Ryzen 7 5700G measurements below use uutils coreutils 0.8.0 (not GNU), 11 samples and 3 warmups, deterministic 16 MiB file, output /dev/null. Separate machines; do not compare across generations. The latest WSL2 paired recheck uses GNU coreutils 9.7, 30 samples, three warmups and executables on the Linux filesystem.",
+        "pt": "Medição histórica da codificação/decodificação completa em Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; sete amostras após aquecimento. Saída conferida byte a byte, com E/S e inicialização. Novas medições pareadas WSL2 Ryzen 7 5700G abaixo usam uutils coreutils 0.8.0 (não GNU), 11 amostras e três aquecimentos, arquivo determinístico de 16 MiB, saída /dev/null. Máquinas diferentes; não compare gerações. O reteste pareado mais recente no WSL2 usa GNU coreutils 9.7, 30 amostras, três aquecimentos e executáveis no sistema de arquivos Linux."
       },
       "cards": [
         {
@@ -352,6 +352,52 @@
               "tool": "rust",
               "value": 82.5762,
               "p95": 105.8875
+            }
+          ]
+        },
+        {
+          "id": "encode-gnu-inline",
+          "title": {
+            "en": "Encode · GNU paired WSL2",
+            "pt": "Codificação · GNU pareado WSL2"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 38.5032,
+              "p95": 45.0024
+            },
+            {
+              "label": "GNU coreutils 9.7",
+              "tool": "gnu",
+              "value": 13.1951,
+              "p95": 13.928
+            }
+          ]
+        },
+        {
+          "id": "decode-gnu-inline",
+          "title": {
+            "en": "Decode · GNU paired WSL2",
+            "pt": "Decodificação · GNU pareado WSL2"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 52.4691,
+              "p95": 58.6209
+            },
+            {
+              "label": "GNU coreutils 9.7",
+              "tool": "gnu",
+              "value": 29.0691,
+              "p95": 37.8975
             }
           ]
         }
@@ -970,6 +1016,116 @@
               "value": 0.71,
               "tool": "mikasa",
               "samples": 21
+            }
+          ]
+        }
+      ]
+    },
+    "lib-fs": {
+      "source": "docs/en/portable-files.md",
+      "note": {
+        "en": "Direct native AOT read_text_bounded, 101 reads of one warm-cache 4 KiB regular ASCII file on WSL2 Ryzen 7 5700G. Thirty interleaved samples and three warmups; compilation excluded, process startup and output capture included. Full output checked every run. C validates ASCII only; see methodology for API differences. Not the broker-backed Fs class. A second 30-sample run is shown separately because timings varied.",
+        "pt": "AOT nativo direto read_text_bounded, 101 leituras de arquivo ASCII regular de 4 KiB em cache no WSL2 Ryzen 7 5700G. Trinta amostras intercaladas e três aquecimentos; sem compilação, com inicialização e captura de saída. Saída completa conferida em cada execução. C valida apenas ASCII; veja diferenças das APIs na metodologia. Não representa a classe Fs com serviço hospedado. Uma segunda rodada de 30 amostras aparece separadamente porque os tempos variaram."
+      },
+      "cards": [
+        {
+          "id": "fs-read-bounded",
+          "title": {
+            "en": "Bounded read · 101 operations",
+            "pt": "Leitura limitada · 101 operações"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 2.00042,
+              "p95": 2.742504
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 1.409237,
+              "p95": 2.303475
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 1.5200360000000002,
+              "p95": 2.178005
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 1.3699370000000002,
+              "p95": 2.016975
+            }
+          ]
+        },
+        {
+          "id": "fs-read-size",
+          "title": {
+            "en": "Read executable file size",
+            "pt": "Tamanho do executável de leitura"
+          },
+          "unit": "bytes",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 12690
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 241032
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 4504568
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 16344
+            }
+          ]
+        },
+        {
+          "id": "fs-read-confirmation",
+          "title": {
+            "en": "Bounded read · repeat",
+            "pt": "Leitura limitada · repetição"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 3.1132239999999998,
+              "p95": 4.552246
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 2.2862485,
+              "p95": 3.93195
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 2.6412635,
+              "p95": 4.497616
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 2.06478,
+              "p95": 3.679402
             }
           ]
         }

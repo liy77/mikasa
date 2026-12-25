@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: taskset -c 8 bash examples/native/bench-base64.sh /path/to/mika-base64
-# GNU base64 is invoked only here as a validation oracle and comparison baseline.
+# The installed base64 is the validation oracle and comparison baseline.
+# Check its printed version: it may be GNU coreutils or another implementation.
 set -euo pipefail
 export LC_ALL=C
 native=$(realpath "${1:?pass the compiled mika-base64 ELF}")
@@ -17,8 +18,8 @@ printf 'verified %s raw bytes against %s, machine=%s\n' "$(wc -c <"$dir/input")"
 for phase in encode decode; do
     a=() b=()
     for ((i=0; i<8; i++)); do
-        order=(astra gnu)
-        if (( i%2 )); then order=(gnu astra); fi
+        order=(astra reference)
+        if (( i%2 )); then order=(reference astra); fi
         for impl in "${order[@]}"; do
             start=${EPOCHREALTIME/./}
             if [[ $impl == astra && $phase == encode ]]; then
@@ -36,7 +37,7 @@ for phase in encode decode; do
             fi
         done
     done
-    for impl in astra gnu; do
+    for impl in astra reference; do
         if [[ $impl == astra ]]; then samples=("${a[@]}"); else samples=("${b[@]}"); fi
         mapfile -t sorted < <(printf '%s\n' "${samples[@]}" | sort -n)
         printf '%s %s n=%d median_us=%d min_us=%d max_us=%d\n' \

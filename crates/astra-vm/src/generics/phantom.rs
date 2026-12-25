@@ -56,10 +56,8 @@ impl Records {
                         records.empty_tags.insert(name.clone());
                     }
                 }
-                Item::Enum { name, .. } => {
-                    if !records.tags.insert(name.clone()) {
-                        duplicate_tags.insert(name.clone());
-                    }
+                Item::Enum { name, .. } if !records.tags.insert(name.clone()) => {
+                    duplicate_tags.insert(name.clone());
                 }
                 _ => {}
             }

@@ -48,12 +48,16 @@ def main():
     p.add_argument("baseline",type=pathlib.Path)
     p.add_argument("candidate",type=pathlib.Path)
     p.add_argument("--runs",type=int,default=11)
+    p.add_argument("--reference",type=pathlib.Path,
+                   help="explicit base64 executable (check the recorded version before calling it GNU)")
     p.add_argument("--output",type=pathlib.Path)
     p.add_argument("--validate-only",action="store_true")
     a=p.parse_args()
     if a.runs<5: p.error("at least five samples")
+    reference = a.reference or shutil.which("base64")
+    if reference is None: p.error("base64 not found; pass --reference")
     tools={"baseline":a.baseline.resolve(),"candidate":a.candidate.resolve(),
-           "reference":pathlib.Path(shutil.which("base64")).resolve()}
+           "reference":pathlib.Path(reference).resolve()}
     assert validation(tools["baseline"]) == validation(tools["candidate"])
     if a.validate_only:
         print("canonical and malformed base64 cases passed")

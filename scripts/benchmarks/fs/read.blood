@@ -1,0 +1,12 @@
+namespace bench
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let total: u64 = 0
+    for i in 0u64..100u64 {
+        let data = std.sys.Fs.read_regular_bounded("input.txt", 4096)?
+        let text = data.to_str()?
+        total += text.len
+    }
+    std.sys.Stdio.write_out("$total\n")?
+    let data = std.sys.Fs.read_regular_bounded("input.txt", 4096)?
+    std.sys.Stdio.write_out(data.to_str()?)?
+}

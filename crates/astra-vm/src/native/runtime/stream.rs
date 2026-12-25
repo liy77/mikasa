@@ -410,13 +410,7 @@ impl Stream {
                     Target::WindowsX64 => self.emit_windows_read(c, rt),
                 },
                 StreamOp::ByteGet => self.emit_byte_get(c),
-                StreamOp::ByteSet => {
-                    self.byte_offset(c);
-                    self.checked_byte(c, self.bad_byte);
-                    self.base(c);
-                    c.emit(&[0x41, 0x88, 0x4c, 0x00, BANK]); // mov [r8+rax+BANK],cl
-                    c.emit(&[0x31, 0xc0]); // Unit
-                }
+                StreamOp::ByteSet => self.emit_byte_set(c),
                 StreamOp::Move => self.emit_move(c),
                 StreamOp::Write | StreamOp::WriteOutput => {
                     self.base(c);
@@ -546,6 +540,14 @@ impl Stream {
         self.byte_offset(c);
         self.base(c);
         c.emit(&[0x41, 0x0f, 0xb6, 0x44, 0x00, BANK]); // movzx eax,[r8+rax+BANK]
+    }
+
+    pub(super) fn emit_byte_set(&self, c: &mut Code) {
+        self.byte_offset(c);
+        self.checked_byte(c, self.bad_byte);
+        self.base(c);
+        c.emit(&[0x41, 0x88, 0x4c, 0x00, BANK]); // mov [r8+rax+BANK],cl
+        c.emit(&[0x31, 0xc0]); // Unit
     }
 
     fn emit_move(&self, c: &mut Code) {

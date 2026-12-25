@@ -895,6 +895,22 @@ impl<'ast> Compiler<'ast> {
                         self.rt.stream_byte_get(&mut self.code)?;
                         return Ok(Ty::Int);
                     }
+                    if !self.frame.loops.is_empty() {
+                        if let (StreamOp::ByteSet, [offset, value]) = (op, args.as_slice()) {
+                            self.expr_expected(offset, Ty::Int, "function argument")?;
+                            if let ExprKind::Ident(name) = &value.kind {
+                                let local = self.frame.local(name)?;
+                                local.ty.expect(Ty::Int, "function argument")?;
+                                self.code.rhs_load(local.slot);
+                            } else if let Some(value) = int_literal(value) {
+                                self.code.rhs_constant(value);
+                            } else {
+                                self.load_rhs(Ty::Int, value, "function argument")?;
+                            }
+                            self.rt.stream_byte_set(&mut self.code)?;
+                            return Ok(Ty::Unit);
+                        }
+                    }
                     let entry = self.rt.stream_op(&mut self.code, op)?;
                     return self
                         .call_fn(name, entry, op.arity(), op.result(), args, |_, _| Ty::Int);

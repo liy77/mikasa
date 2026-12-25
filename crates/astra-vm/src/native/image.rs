@@ -100,7 +100,9 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
         // The kernel zero-fills this segment and grants it no execute access.
         u32_at(&mut out, 120, 1); // PT_LOAD
         u32_at(&mut out, 124, 6); // read + write
-        u64_at(&mut out, 128, data_at as u64); // file offset; no file contents
+
+        // p_offset is zero: p_filesz is zero, and data_at is page-aligned.
+        // No file bytes are needed for the anonymous zero-filled segment.
         u64_at(&mut out, 136, data_at as u64); // virtual address
         u64_at(&mut out, 160, u64::from(data_size)); // memory size
         u64_at(&mut out, 168, PAGE as u64);
@@ -110,9 +112,6 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
     u32_at(&mut out, stack + 4, 6); // read + write
     u64_at(&mut out, stack + 48, 16);
     out.extend_from_slice(&text);
-    if has_data {
-        out.resize(data_at, 0);
-    }
     Ok(out)
 }
 

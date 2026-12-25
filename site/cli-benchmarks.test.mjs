@@ -66,6 +66,10 @@ test('historical documented throughput ranks larger and capacity ranks smaller; 
  assert.match(zlib,/is-output-winner/);assert.match(zlib,/Maior vazão/);
  const base=renderRecordedLibraryBenchmark(data,'lib-native-base64',false);
  assert.match(base,/is-winner[\s\S]*?GNU coreutils[\s\S]*?11\.40 ms/);
+ assert.match(base,/GNU paired WSL2/);assert.match(base,/base64-gnu-inline-2026-12-25\.json/);
+ const fs=renderRecordedLibraryBenchmark(data,'lib-fs',false);
+ assert.match(fs,/Bounded read · 101 operations/);assert.match(fs,/Blood/);
+ assert.match(fs,/C validates ASCII only/);assert.match(fs,/fs-read-native-2026-12-25\.json/);
  assert.doesNotMatch(renderRecordedLibraryBenchmark(data,'native-math',true),/class="cli-bench-row is-winner"/);
 });
 test('published compiler receipt disambiguates milliseconds and seconds from original raw timings',async()=>{
