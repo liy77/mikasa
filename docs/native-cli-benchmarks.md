@@ -32,9 +32,9 @@ Use the versions recorded in the receipt; a new release is a new measurement, no
 | jq | 1.8.2 | [jqlang release](https://github.com/jqlang/jq/releases/tag/jq-1.8.2) |
 | ripgrep | 15.1.0 | [BurntSushi release](https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0) |
 | GNU awk | 5.3.2 | [GNU gawk](https://www.gnu.org/software/gawk/) / the benchmark host's Ubuntu package |
-| Blood bjq | 0.1.2 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/main/bjq.rb) |
-| Blood bgrep | 0.1.9 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/main/bgrep.rb) |
-| Blood bawk | 0.1.3 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/main/bawk.rb) |
+| Blood bjq | 0.1.2 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/master/bjq.rb) |
+| Blood bgrep | 0.1.9 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/master/bgrep.rb) |
+| Blood bawk | 0.1.3 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/master/bawk.rb) |
 
 The Blood x86-64 Linux archives were verified against the checksums in the official distribution formula:
 
