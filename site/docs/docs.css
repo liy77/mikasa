@@ -90,3 +90,13 @@
   .prose .contract-flow { grid-template-columns: minmax(0, 1fr); }
   .prose .bar-table :is(th,td), .prose .results :is(th,td) { padding-inline: .3rem; }
 }
+/* Table captions inside rounded scroll regions need their own inset. */
+.prose .table-scroll :is(.bar-table,.results) caption {
+  padding: .95rem 1rem .8rem;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .prose .table-scroll :is(.bar-table,.results) caption { padding: .8rem .85rem .7rem; }
+}
