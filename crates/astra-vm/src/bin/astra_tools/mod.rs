@@ -5,6 +5,9 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod borrowed;
+mod projected;
+
 use clap::Args;
 use serde_json::Value;
 
@@ -173,9 +176,44 @@ enum Failure {
 }
 type ResultRow = Result<(), Failure>;
 
-fn select(value: &Value, ops: &[Op], sink: &mut dyn FnMut(&Value) -> ResultRow) -> ResultRow {
+#[derive(Clone, Copy)]
+enum Output<'a> {
+    Value(&'a Value),
+    String(&'a str),
+}
+
+impl<'a> Output<'a> {
+    fn as_str(self) -> Option<&'a str> {
+        match self {
+            Self::Value(v) => v.as_str(),
+            Self::String(s) => Some(s),
+        }
+    }
+
+    fn equals(self, expected: &Value) -> bool {
+        match self {
+            Self::Value(v) => v == expected,
+            Self::String(s) => expected.as_str() == Some(s),
+        }
+    }
+
+    fn false_or_null(self) -> bool {
+        matches!(self, Self::Value(Value::Null | Value::Bool(false)))
+    }
+
+    fn write(self, out: &mut impl Write, compact: bool) -> serde_json::Result<()> {
+        match (self, compact) {
+            (Self::Value(v), true) => serde_json::to_writer(out, v),
+            (Self::Value(v), false) => serde_json::to_writer_pretty(out, v),
+            (Self::String(s), true) => serde_json::to_writer(out, s),
+            (Self::String(s), false) => serde_json::to_writer_pretty(out, s),
+        }
+    }
+}
+
+fn select(value: &Value, ops: &[Op], sink: &mut dyn FnMut(Output<'_>) -> ResultRow) -> ResultRow {
     let Some((op, tail)) = ops.split_first() else {
-        return sink(value);
+        return sink(Output::Value(value));
     };
     let null = Value::Null;
     match op {
@@ -209,7 +247,7 @@ fn select(value: &Value, ops: &[Op], sink: &mut dyn FnMut(&Value) -> ResultRow) 
         Op::SelectEq(steps, expected, negate) => {
             let mut selected = false;
             select(value, steps, &mut |v| {
-                selected = (v == expected) != *negate;
+                selected = v.equals(expected) != *negate;
                 Ok(())
             })?;
             if selected {
@@ -261,7 +299,7 @@ fn stream(
     r: impl Read,
     limit: u64,
     ops: &[Op],
-    sink: &mut impl FnMut(&Value) -> ResultRow,
+    sink: &mut impl FnMut(Output<'_>) -> ResultRow,
 ) -> ResultRow {
     let remaining = Cell::new(limit + 1);
     let mut stream = serde_json::Deserializer::from_reader(BudgetRead {
@@ -291,6 +329,135 @@ fn stream(
     Ok(())
 }
 
+// A regular file can use serde's slice parser, avoiding one Read::read call
+// for every JSON byte. Parse bounded batches, retaining the final value if
+// it reaches the end of a batch (a number could continue) and all unread
+// leading whitespace. For a large value spanning batches, switch to the
+// original reader parser without replaying emitted rows. This preserves
+// arbitrary JSON streams, value budgets, and partial output on errors.
+const FILE_BATCH_BYTES: usize = 256 * 1024;
+
+fn stream_file(
+    mut file: File,
+    limit: u64,
+    ops: &[Op],
+    sink: &mut impl FnMut(Output<'_>) -> ResultRow,
+) -> ResultRow {
+    if limit < (2 * FILE_BATCH_BYTES) as u64 || !file.metadata().is_ok_and(|meta| meta.is_file()) {
+        return stream(BufReader::new(file), limit, ops, sink);
+    }
+
+    let mut bytes = Vec::with_capacity(2 * FILE_BATCH_BYTES);
+    let mut projection = projected::Projection::for_ops(ops);
+    loop {
+        let pending = bytes.len();
+        bytes.resize(pending + FILE_BATCH_BYTES, 0);
+        let count = loop {
+            match file.read(&mut bytes[pending..]) {
+                Ok(n) => break n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    bytes.truncate(pending);
+                    // Preserve any valid output before a read error by letting
+                    // the reader parser handle the pending prefix and error.
+                    struct FailedRead(io::Error);
+                    impl Read for FailedRead {
+                        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                            Err(io::Error::new(self.0.kind(), self.0.to_string()))
+                        }
+                    }
+                    return stream(bytes.as_slice().chain(FailedRead(e)), limit, ops, sink);
+                }
+            }
+        };
+        bytes.truncate(pending + count);
+        let mut consumed = 0;
+        if let Some(project) = &projection {
+            // One complete object per line is a common streaming format.
+            // Accept it only after a complete JSON parse, not by assuming
+            // line breaks or the requested fields imply valid input.
+            let mut end = 0;
+            while end < bytes.len() {
+                let begin = end;
+                end = match bytes[begin..].iter().position(|&b| b == b'\n') {
+                    Some(pos) => begin + pos + 1,
+                    None if count == 0 => bytes.len(),
+                    None => break,
+                };
+                let Some(last_byte) = bytes[begin..end]
+                    .iter()
+                    .rposition(|b| !matches!(b, b' ' | b'\n' | b'\r' | b'\t'))
+                else {
+                    continue;
+                };
+                let next = begin + last_byte + 1;
+                let row = match project.parse(&bytes[consumed..next]) {
+                    Ok(row) => row,
+                    Err(_) => {
+                        // Pretty JSON, non-object roots, or several values
+                        // on one line use the general streaming parser.
+                        projection = None;
+                        break;
+                    }
+                };
+                if next.saturating_sub(consumed) as u64 > limit {
+                    return Err(Failure::Input(
+                        "input value exceeds --max-value-bytes".into(),
+                    ));
+                }
+                consumed = next;
+                project.select(&row, ops, sink)?;
+            }
+        }
+        if projection.is_none() {
+            let base = consumed;
+            let mut rows = serde_json::Deserializer::from_slice(&bytes[base..])
+                .into_iter::<borrowed::Borrowed>();
+            while let Some(row) = rows.next() {
+                let value = match row {
+                    Ok(value) => value,
+                    Err(err) if count != 0 && err.is_eof() => break,
+                    Err(_) => {
+                        // Re-run only the unconsumed suffix with the reader parser.
+                        return stream(
+                            (&bytes[consumed..]).chain(BufReader::new(file)),
+                            limit,
+                            ops,
+                            sink,
+                        );
+                    }
+                };
+                let next = base + rows.byte_offset();
+                if count != 0 && next == bytes.len() {
+                    break;
+                }
+                if next.saturating_sub(consumed) as u64 > limit {
+                    return Err(Failure::Input(
+                        "input value exceeds --max-value-bytes".into(),
+                    ));
+                }
+                consumed = next;
+                value.select(ops, sink)?;
+            }
+        }
+        if count == 0 {
+            return Ok(());
+        }
+        // Never discard whitespace preceding the next value; it counts
+        // against that value's size budget. Long unfinished input takes the
+        // same bounded reader path as stdin.
+        if bytes.len() - consumed > FILE_BATCH_BYTES {
+            return stream(
+                (&bytes[consumed..]).chain(BufReader::new(file)),
+                limit,
+                ops,
+                sink,
+            );
+        }
+        bytes.copy_within(consumed.., 0);
+        bytes.truncate(bytes.len() - consumed);
+    }
+}
 impl Jq {
     pub fn run(self) -> ExitCode {
         let ops = match filter(&self.filter) {
@@ -301,24 +468,21 @@ impl Jq {
             }
         };
         let stdin = io::stdin();
-        let mut out = BufWriter::new(io::stdout().lock());
+        let mut out = BufWriter::with_capacity(FILE_BATCH_BYTES, io::stdout().lock());
         let mut status = 4;
-        let mut sink = |value: &Value| {
+        let mut sink = |value: Output<'_>| {
             if let Some(s) = value.as_str().filter(|_| self.raw_output) {
                 out.write_all(s.as_bytes()).map_err(Failure::Io)?;
             } else {
-                let written = if self.compact_output {
-                    serde_json::to_writer(&mut out, value)
-                } else {
-                    serde_json::to_writer_pretty(&mut out, value)
-                };
-                written.map_err(|e| Failure::Io(e.into()))?;
+                value
+                    .write(&mut out, self.compact_output)
+                    .map_err(|e| Failure::Io(e.into()))?;
             }
             out.write_all(b"\n").map_err(Failure::Io)?;
             if self.unbuffered {
                 out.flush().map_err(Failure::Io)?;
             }
-            status = u8::from(matches!(value, Value::Null | Value::Bool(false)));
+            status = u8::from(value.false_or_null());
             Ok(())
         };
         let result = if self.null_input {
@@ -333,9 +497,9 @@ impl Jq {
                 let result = if path == Path::new("-") {
                     stream(stdin.lock(), self.max_value_bytes, &ops, &mut sink)
                 } else {
-                    File::open(&path).map_err(Failure::Io).and_then(|file| {
-                        stream(BufReader::new(file), self.max_value_bytes, &ops, &mut sink)
-                    })
+                    File::open(&path)
+                        .map_err(Failure::Io)
+                        .and_then(|file| stream_file(file, self.max_value_bytes, &ops, &mut sink))
                 };
                 result.map_err(|e| (path, e))
             })

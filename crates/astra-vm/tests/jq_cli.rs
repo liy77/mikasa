@@ -115,3 +115,175 @@ fn filters_stream_items_by_single_json_paths_without_losing_the_row() {
         assert_eq!(jq(&[filter], "").status.code(), Some(3), "{filter}");
     }
 }
+
+#[test]
+fn regular_file_batches_match_reader_parser_at_boundaries() {
+    use std::fs::{self, File};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const BATCH: usize = 256 * 1024;
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    // Compare byte-for-byte against stdin, which deliberately retains the
+    // original reader parser. Redirect a file into stdin instead of writing
+    // a large payload synchronously to a pipe.
+    let compare = |data: &str, filter: &str, limit: u64, expected_code: i32, expected: &str| {
+        let path = std::env::temp_dir().join(format!(
+            "astra-jq-batches-{}-{}.json",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut temp = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        temp.write_all(data.as_bytes()).unwrap();
+        drop(temp);
+        let command = || {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_astra"));
+            cmd.args(["jq", "-c", "--max-value-bytes", &limit.to_string(), filter]);
+            cmd.env("PATH", "/__astra_no_external_programs__");
+            cmd
+        };
+        let reader = command()
+            .stdin(File::open(&path).unwrap())
+            .output()
+            .unwrap();
+        let file = command().arg(&path).output().unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(reader.status.code(), Some(expected_code));
+        assert_eq!(reader.stdout, expected.as_bytes());
+        assert_eq!(file.status.code(), reader.status.code());
+        assert_eq!(file.stdout, reader.stdout);
+    };
+
+    // A primitive at a read boundary must not be emitted before seeing the
+    // following bytes, which may continue the number or invalidate a token.
+    compare(
+        &format!("{}123\n4", " ".repeat(BATCH - 1)),
+        ".",
+        1_000_000,
+        0,
+        "123\n4\n",
+    );
+    compare(
+        &format!("{}trueX", " ".repeat(BATCH - 4)),
+        ".",
+        1_000_000,
+        4,
+        "",
+    );
+    // Cross the boundary in a UTF-8 sequence and nested array; include
+    // multiple values without newlines and preserve last duplicate key.
+    let data = format!(
+        "{}{{\"word\":\"é\",\"word\":\"last\",\"n\":[1,2]}} {{\"word\":\"next\"}}",
+        " ".repeat(BATCH - 10)
+    );
+    compare(&data, ".word", 1_000_000, 0, "\"last\"\n\"next\"\n");
+    // Large value fallback retains already-emitted rows and validates the
+    // remainder, including leading whitespace in its byte budget.
+    compare(
+        &format!("\"ok\"\n\"{}\"\n\"end\"", "a".repeat(2 * BATCH)),
+        "length",
+        1_000_000,
+        0,
+        &format!("2\n{}\n3\n", 2 * BATCH),
+    );
+    compare(
+        &format!("true\n{}false", " ".repeat(2 * BATCH)),
+        ".",
+        (2 * BATCH) as u64,
+        4,
+        "true\n",
+    );
+    compare(
+        &format!("true\n{}]", " ".repeat(BATCH)),
+        ".",
+        1_000_000,
+        4,
+        "true\n",
+    );
+    // Borrowed objects retain the previous canonical order, duplicate-key
+    // rules, numbers, Unicode escapes, raw semantics and filter diagnostics.
+    let values =
+        r#"{"z":"first","a":1,"z":"\u00e9","f":-1.25e+3,"n":18446744073709551615,"t":false}"#;
+    compare(
+        values,
+        ".",
+        1_000_000,
+        0,
+        "{\"a\":1,\"f\":-1250.0,\"n\":18446744073709551615,\"t\":false,\"z\":\"é\"}\n",
+    );
+    compare(
+        values,
+        ".[]",
+        1_000_000,
+        0,
+        "1\n-1250.0\n18446744073709551615\nfalse\n\"é\"\n",
+    );
+    compare(values, "length", 1_000_000, 0, "5\n");
+    compare(
+        values,
+        "select(.z == \"é\") | .n",
+        1_000_000,
+        0,
+        "18446744073709551615\n",
+    );
+    compare(
+        r#"[[null, {"q": 4}], [false, {"q": 5}]]"#,
+        ".[] | .[-1].q",
+        1_000_000,
+        0,
+        "4\n5\n",
+    );
+    compare(r#"{} false"#, ".missing", 1_000_000, 5, "null\n");
+    // Projection must validate ignored fields as strictly as the full parser,
+    // even when those fields are never returned by a filter.
+    compare(
+        "{\"key\":\"ok\",\"other\":[1,2]}\n{\"key\":\"bad\",\"ignored\":\"\\uD800\"}\n",
+        ".key",
+        1_000_000,
+        4,
+        "\"ok\"\n",
+    );
+    compare(
+        "{\"key\":\"ok\",\"ignored\":1e9999}\n",
+        ".key",
+        1_000_000,
+        4,
+        "",
+    );
+    compare(
+        "{\n \"key\":\"pretty\"\n}\n{\"key\":\"after\"}\n",
+        ".key",
+        1_000_000,
+        0,
+        "\"pretty\"\n\"after\"\n",
+    );
+    compare(
+        "{\"key\":\"one\"}\n\n{\"key\":\"two\"}\n{\"key\":\"three\"}",
+        ".key",
+        1_000_000,
+        0,
+        "\"one\"\n\"two\"\n\"three\"\n",
+    );
+    compare(
+        "{\"key\":1,\"key\":2,\"ok\":false}\n{\"ok\":true,\"key\":3}\n",
+        "select(.ok == false) | .key",
+        1_000_000,
+        0,
+        "2\n",
+    );
+    // A map ending at a batch boundary or an incomplete multi-byte string
+    // cannot lose a row or output it twice.
+    compare(
+        &format!(
+            "{}{{\"key\":\"first\"}}\n{{\"key\":\"next\"}}",
+            " ".repeat(BATCH - 15)
+        ),
+        ".key",
+        1_000_000,
+        0,
+        "\"first\"\n\"next\"\n",
+    );
+}
