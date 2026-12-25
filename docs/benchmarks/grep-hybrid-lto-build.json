@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "source_revision": "59c4c60ad41eeff96523ba2d636571a3cd0a3f6a",
+  "default_baseline_revision": "004f4720073e1a31db81c17fc5931ab50ea486b8",
+  "source_submodule_lson": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3",
+  "build_command": "cargo build --locked --release --bin mikasa",
+  "default_release": "default features; RUSTFLAGS and CARGO_PROFILE_RELEASE_LTO unset",
+  "experimental_release": "same source and default features; CARGO_PROFILE_RELEASE_LTO=thin; RUSTFLAGS unset; -j 4; separate target copied from default cache; compiler and Rust dependency bitcode rebuilt",
+  "experimental_build_wall_seconds": 253,
+  "build_duration_note": "Thin LTO required rebuilding dependencies after changing profile. The cached default build time is not a comparable clean-build measurement.",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "binary_sha256": {
+    "before": "821f213fbc0503d3452b1d5d2fae8b08f2ef24386f81e6ef2803ba1e2308f1cb",
+    "default_hybrid": "ccf11ae2e7b1bd8c04a7b0b36a9e0c3003eb884412acee493d235f866b4c034e",
+    "thin_lto_experiment": "753bfd841cc470827fb7008ad08bb5f094325206bd2b00edd3706ee94fecc5f8"
+  },
+  "binary_size_bytes": {
+    "default_hybrid": 43859544,
+    "thin_lto_experiment": 44157592
+  },
+  "elf_dt_relacount": {
+    "default_hybrid": 53214,
+    "thin_lto_experiment": 50064
+  },
+  "max_glibc_symbol_version": {
+    "default_hybrid": "GLIBC_2.39",
+    "thin_lto_experiment": "GLIBC_2.39"
+  },
+  "validation": "58 actual grep/rg output/error/status cases match default; native, VM and generated Rust hello plus native/VM Buffer/Crypto and JSON document example outputs match; all 4 primary and 13 supplemental LTO comparisons independently byte-checked before and after timing; raw default JSON projection retest 40 samples.",
+  "harness_revision": "18f17bfa30a7d231701fc914073d3314767d4d0e",
+  "supplemental_harness_revision": "8bfecb863bec7a5c024cf915dc7753848008e02f",
+  "receipts": {
+    "grep-hybrid-lto-experiment.json": "03149b8f5fd9f99f10baf3180253e27b8852a0ceaf359b421cab334d81e59c9e",
+    "grep-hybrid-lto-variants.json": "22e1420ec5d193bedc21d7a31a628c278fd51699a870b7cfd148223194bddeb1",
+    "grep-hybrid-json-confirmation.json": "0ed4923f4fd4d11272a970b7c746e9fcb9cec9bb232f65801713ccd4f657e1b4"
+  },
+  "decision": "Do not adopt thin LTO as the default release profile. Same-source matched improvements are mostly small, some cases regress, binary is larger and the profile rebuild is substantial. It does not close Blood bgrep small/sparse/no-match gaps. The independent default JSON retest shows the earlier primary JSON-project regression did not persist."
+}
