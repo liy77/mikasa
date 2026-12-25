@@ -190,4 +190,36 @@ fn portable_image_fixture_runs_with_real_rust_codecs() {
         String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
         "true\n".repeat(25)
     );
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/image_bitmap.mika"),
+    )
+    .unwrap();
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = Command::new("cargo")
+        .current_dir(&rust)
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n".repeat(30)
+    );
+    assert!(fs::read(rust.join("bitmap-fixture.bmp"))
+        .unwrap()
+        .starts_with(b"BM"));
+    assert!(fs::read(rust.join("bitmap-fixture.png"))
+        .unwrap()
+        .starts_with(b"\x89PNG\r\n\x1a\n"));
 }

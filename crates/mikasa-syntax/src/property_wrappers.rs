@@ -172,6 +172,14 @@ fn mask<'a>(s: &'a str, anns: &[Ann]) -> Cow<'a, str> {
 }
 /// Editor sees source declarations and original field names, not hidden slots.
 pub fn editor_source(s: &str) -> Cow<'_, str> {
+    match crate::deprecated::mask(s) {
+        Ok(Cow::Owned(masked)) => {
+            Cow::Owned(editor_source_without_deprecated(&masked).into_owned())
+        }
+        _ => editor_source_without_deprecated(s),
+    }
+}
+pub(crate) fn editor_source_without_deprecated(s: &str) -> Cow<'_, str> {
     if !s.contains('@') {
         return Cow::Borrowed(s);
     }
@@ -889,6 +897,22 @@ fn render<'a>(s: &'a str, edits: Vec<Edit>) -> Result<Lowered<'a>> {
     })
 }
 pub fn lower_source(s: &str) -> Result<Lowered<'_>> {
+    let masked = crate::deprecated::mask(s).map_err(|e| WrapperError {
+        span: e.span,
+        message: e.message,
+    })?;
+    match masked {
+        Cow::Borrowed(s) => lower_source_without_deprecated(s),
+        Cow::Owned(masked) => {
+            let lowered = lower_source_without_deprecated(&masked)?;
+            Ok(Lowered {
+                source: Cow::Owned(lowered.source.into_owned()),
+                segments: lowered.segments,
+            })
+        }
+    }
+}
+fn lower_source_without_deprecated(s: &str) -> Result<Lowered<'_>> {
     if !s.contains('@') {
         return Ok(Lowered {
             source: Cow::Borrowed(s),

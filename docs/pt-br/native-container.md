@@ -174,3 +174,67 @@ Use ContainerEngine::open(executable) com o caminho absoluto de um CLI confiáve
 ### Imagem scratch minúscula
 
 Veja o [exemplo container-scratch](https://github.com/liy77/mikasa/tree/main/examples/native/container-scratch) no repositório: executável AOT autônomo Linux x86-64, sem sistema operacional base ou broker de serviços, e layout OCI reproduzível criado com um empacotador que usa apenas a biblioteca padrão Python. O exemplo verificado gerou **618 B de executável**, **475 B de camada compactada** e **1.529 B (1,49 KiB) de conteúdo total dos arquivos OCI**. Dois layouts ficaram idênticos byte a byte; o ELF rodou diretamente no Linux. Os tamanhos são desse exemplo mínimo, não uma garantia geral; não foi usado daemon Docker/Podman para testar a execução da imagem OCI. Outros alvos nativos ou programas que precisem de serviços Astra/bibliotecas compartilhadas não são suportados por esse empacotador scratch.
+
+## Monitoramento e configuração de contêineres em execução
+
+As operações tipadas usam o CLI do motor e retornam estados explícitos. Atuam em um único contêiner escolhido por nome ou ID, sem shell, e não iniciam, param, baixam ou criam contêineres implicitamente.
+
+```mika
+import { ContainerEngine } from @containers
+
+func main() {
+    engine = ContainerEngine::open("docker")
+    sample = engine.sample("demo", 5000)
+    if sample.valid() {
+        println(sample.memoryUsedBytes())
+        println(sample.memoryLimitBytes())
+        println(sample.cpuMilliPercent())
+        println(sample.pids())
+    }
+    config = engine.inspectResources("demo", 5000)
+    if config.valid() { println(config.cpuMilli()) }
+    _closed = engine.close()
+}
+```
+
+Escolha o executável confiável instalado (por exemplo, caminho absoluto ou docker.exe no Windows). Em AOT hospedado os métodos executam no host de serviços, não diretamente por chamadas de sistema autônomas.
+
+| Método ContainerStats | Significado |
+| --- | --- |
+| valid() / status() | Amostra interpretada ou erro; estado 0 significa sucesso |
+| memoryUsedBytes() / memoryLimitBytes() | Memória em bytes, conforme informada pelo CLI |
+| cpuMilliPercent() / memoryMilliPercent() | 1.000 unidades por ponto percentual (12,5% = 12.500) |
+| pids() | Quantidade de PIDs/tarefas informada |
+| networkReceivedBytes() / networkSentBytes() | Bytes recebidos/enviados informados |
+| blockReadBytes() / blockWrittenBytes() | Bytes de leitura/escrita de bloco informados |
+
+`sample(name, timeoutMs)` executa `stats --no-stream --format json -- NAME`. Suporta objeto JSON do Docker e array JSON unitário do Podman. Campos ausentes ou indisponíveis retornam -1, não zero. O CLI muitas vezes arredonda bytes em unidades SI/IEC; o parser converte para bytes, **não** recupera o contador exato do cgroup. No Docker Linux o CLI exclui parte do cache de arquivos; o Podman pode contabilizar de outra maneira. CPU e memória são amostras, sem intervalo de coleta garantido; CPU pode ultrapassar 100% usando vários núcleos. Contêineres parados ou motores sem os respectivos contadores podem retornar valores indisponíveis.
+
+| Método ContainerInspect | Significado |
+| --- | --- |
+| valid() / status() | Configuração interpretada ou erro |
+| memoryLimitBytes() / memorySwapLimitBytes() | Limites configurados de memória e memória+swap |
+| cpuMilli() / pidsLimit() | Milésimos de CPU e limite de PIDs configurados |
+| runningState() | 1 rodando, 0 não rodando, -1 indisponível |
+| pid() / exitCode() | PID e código de saída informados |
+| restartMode() | 0 sem reinício, 1 em falha, 2 sempre, 3 exceto se parado, -1 desconhecido |
+| restartMaxRetries() | Quantidade de tentativas configurada |
+
+`inspectResources(name, timeoutMs)` solicita explicitamente um contêiner via JSON de inspect. Os valores refletem configuração, não consumo. Zero em memória ou CPU indica ausência de limite explícito quando retornado pelo motor. Para memória+swap e PIDs, -1 significa ilimitado (valor do motor) e -2 indisponível; nos demais campos -1 significa indisponível. Confira valid() primeiro. Suporta NanoCpus ou quota/período de CPU. Nem todos os motores e versões informam todos os campos. Nenhum dado de ambiente secreto do JSON bruto é retornado pela API tipada.
+
+`updateResources(name, cpuMilli, memoryMiB, swapTotalMiB, pids, timeoutMs)` altera deliberadamente os limites de um contêiner Linux existente. CPU/PIDs 0 significa não alterar; memória/swap precisam ser ambos 0 (não alterar) ou um par válido. CPU aceita 100–64.000 milésimos de CPU; memória 16–1.048.576 MiB; memória+swap precisa ser pelo menos a memória e até 1.048.576 MiB; PIDs 16–4.096. Sem nenhuma alteração solicitada, a chamada é recusada. Utiliza-se o mesmo argumento decimal --cpus do ContainerPlan (250 milésimos = 0.250), sem mistura de NanoCPUs com quota/período explícitos. Os argumentos de memória e memória+swap são sempre passados juntos; não se solicita padrão implícito do motor nem swap ilimitado. O Docker documenta memória e memória+swap iguais como desativação de swap adicional; o Podman documenta o total maior que a memória, portanto escolha explicitamente um total maior quando exigido pelo Podman. Uma recusa do motor é retornada sem alteração. O motor pode recusar configurações em cgroups incompatíveis ou se o novo limite de memória estiver abaixo do consumo. Não há fallback nem tentativa automática.
+
+```mika
+import { ContainerEngine } from @container
+func main() {
+    engine = ContainerEngine::open("docker")
+    result = engine.updateResources("demo", 500, 256, 512, 64, 5000)
+    println(result.status())
+    result.close()
+    _closed = engine.close()
+}
+```
+
+`setRestartPolicy(name, policy, maxRetries, timeoutMs)` aceita "no", "always", "unless-stopped" ou "on-failure". Apenas on-failure permite tentativas diferentes de zero, 1–1.000. Zero omite essa contagem. As duas APIs de alteração retornam o ContainerResult existente, com código de saída e diagnóstico real; código 0 significa aceite, não comprovação da aplicação pelo cgroup. A política de reinício pode provocar reinicializações futuras; alterar recursos pode interromper um aplicativo ativo. Esses métodos não são um mecanismo de isolamento.
+
+As amostras tipadas aceitam até 65.536 bytes de JSON; respostas grandes, malformadas ou de vários contêineres falham, e erros do processo preservam seu código. Valem os limites de captura e timeout de 1–60.000 ms. Consulte as referências oficiais [Docker stats](https://docs.docker.com/reference/cli/docker/container/stats/), [Docker update](https://docs.docker.com/reference/cli/docker/container/update/), [Podman stats](https://docs.podman.io/en/stable/markdown/podman-stats.1.html) e [Podman update](https://docs.podman.io/en/stable/markdown/podman-update.1.html) para as diferenças por plataforma. Os testes executam um subprocesso real que fornece JSON conhecido e valida os argumentos exatos, não um daemon.

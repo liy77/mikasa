@@ -1,0 +1,14 @@
+import { Window, Scene3D, Camera3D, Material3D, Shadow3D, Color } from @uikit
+
+func main() {
+    window = Window::new("Native light",640,480)
+    scene = Scene3D::withShadows(320,Color::rgb(20,27,42),Shadow3D::planar())
+    _camera = scene.camera(Camera3D::new(0,-80,0,0,-18,100))
+    _floor = scene.plane(0,45,-295,295,Material3D::new(Color::rgb(156,169,190)))
+    _cube = scene.cube(-20,-5,-235,70,Material3D::caster(Color::rgb(241,94,69)))
+    _light = scene.directionalLight(550,1000,350,75,Color::rgb(255,248,232),true)
+    _attach = window.addScene(scene)
+    status = window.show()
+    if status == 0 { _wait = window.wait(120000) } else { println(status) }
+    _close = window.close()
+}

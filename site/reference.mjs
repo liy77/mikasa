@@ -33,6 +33,7 @@ export const guides=[
   {key:'types', file:'types.md', en:'Types and inference', pt:'Tipos e inferência', after:'generics'},
   {key:'repr', file:'repr.md', en:'Type representations (repr)', pt:'Representações de tipos (repr)', after:'generics'},
   {key:'property-wrappers', file:'property-wrappers.md', en:'Property wrappers', pt:'Wrappers de propriedades', after:'repr'},
+  {key:'deprecation', file:'deprecation.md', en:'Deprecation annotations', pt:'Anotações de descontinuação', after:'property-wrappers'},
   {key:'generics', file:'mikasa-generics.md', en:'Generics', pt:'Funções genéricas'},
   {key:'collections', file:'astra-collections.md', en:'Collections', pt:'Coleções'},
   {key:'ownership', file:'astra-ownership.md', en:'Ownership', pt:'Ownership'},

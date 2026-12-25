@@ -1,5 +1,7 @@
 // Bounded plan registry; never invokes an engine. All text comes from checked
 // guest bank offsets, and output is written only after complete validation.
+#[path = "../../../../std/container_metrics.rs"]
+mod metrics;
 #[path = "../../../../std/container_plan.rs"]
 mod shared;
 use shared::{Plan, Spec, BAD_HANDLE, INVALID, LIMIT};
@@ -80,6 +82,19 @@ impl Plans {
             1509 if [c, d] == [0; 2] => self.create(Spec::from_json(text(bank, a, b)?)?),
             1510 if [c, d] == [0; 2] && matches!(b, INVALID | LIMIT) => {
                 Ok(self.get_mut(a)?.poison(b))
+            }
+            1511 | 1512 if d == 72 => {
+                let json = text(bank, a, b)?;
+                let fields = if op == 1511 {
+                    metrics::stats(json)?
+                } else {
+                    metrics::inspect(json)?
+                };
+                let mut encoded = [0u8; 72];
+                for (i, v) in fields.iter().enumerate() {
+                    encoded[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
+                }
+                out(bank, c, d, &encoded)
             }
             _ => Err(INVALID),
         }

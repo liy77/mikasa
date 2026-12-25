@@ -137,3 +137,23 @@ func main() {
         &[],
     );
 }
+
+#[test]
+fn typed_bitmap_geometry_ownership_and_codecs() {
+    run(
+        include_str!("../../../examples/native/image_bitmap.mika"),
+        30,
+        &[
+            ("bitmap-fixture.bmp", b"BM"),
+            ("bitmap-fixture.png", b"\x89PNG\r\n\x1a\n"),
+        ],
+    );
+}
+#[test]
+fn typed_bitmap_strided_buffer_formats() {
+    run(
+        include_str!("../../../examples/native/image_bitmap_buffers.mika"),
+        16,
+        &[],
+    );
+}

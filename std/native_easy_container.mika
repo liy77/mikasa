@@ -138,6 +138,97 @@ class ContainerCommand {
     }
 }
 
+class ContainerStats {
+    code: int
+    mem_used: int
+    mem_limit: int
+    cpu: int
+    mem_pct: int
+    pid_count: int
+    rx: int
+    tx: int
+    read_bytes: int
+    write_bytes: int
+    bool valid() { return self.code == 0 }
+    int status() { return self.code }
+    int memoryUsedBytes() { if self.code != 0 { return -1 } return self.mem_used }
+    int memoryLimitBytes() { if self.code != 0 { return -1 } return self.mem_limit }
+    int cpuMilliPercent() { if self.code != 0 { return -1 } return self.cpu }
+    int memoryMilliPercent() { if self.code != 0 { return -1 } return self.mem_pct }
+    int pids() { if self.code != 0 { return -1 } return self.pid_count }
+    int networkReceivedBytes() { if self.code != 0 { return -1 } return self.rx }
+    int networkSentBytes() { if self.code != 0 { return -1 } return self.tx }
+    int blockReadBytes() { if self.code != 0 { return -1 } return self.read_bytes }
+    int blockWrittenBytes() { if self.code != 0 { return -1 } return self.write_bytes }
+}
+
+func ContainerStats __mika_containerstats_failed(code: int) { return ContainerStats { code: code, mem_used: -1, mem_limit: -1, cpu: -1, mem_pct: -1, pid_count: -1, rx: -1, tx: -1, read_bytes: -1, write_bytes: -1 } }
+func ContainerStats __mika_containerstats_decode(result: ContainerResult) {
+    code = result.status()
+    if !result.valid() || code != 0 { result.close() return __mika_containerstats_failed(code) }
+    n = result.stdoutLen()
+    if n > 65536 { result.close() return __mika_containerstats_failed(-9) }
+    if n <= 0 { result.close() return __mika_containerstats_failed(-1) }
+    data = Buffer::alloc(n)
+    out = Buffer::alloc(72)
+    if !data.valid() || !out.valid() { data.free() out.free() result.close() return __mika_containerstats_failed(-9) }
+    process = Process { handle: result.handle }
+    got = process.stdout(data,0)
+    result.close()
+    if got != n { data.free() out.free() return __mika_containerstats_failed(-1) }
+    decoded = native_service(1511,__mika_buffer_base(data,n),n,__mika_buffer_base(out,72),72)
+    data.free()
+    if decoded != 72 { out.free() return __mika_containerstats_failed(decoded) }
+    value = ContainerStats { code: 0, mem_used: out.readInt64LE(0), mem_limit: out.readInt64LE(8), cpu: out.readInt64LE(16), mem_pct: out.readInt64LE(24), pid_count: out.readInt64LE(32), rx: out.readInt64LE(40), tx: out.readInt64LE(48), read_bytes: out.readInt64LE(56), write_bytes: out.readInt64LE(64) }
+    out.free()
+    return value
+}
+class ContainerInspect {
+    code: int
+    mem: int
+    swap: int
+    cpu: int
+    pid_limit: int
+    is_running: int
+    pid_num: int
+    exit_code: int
+    restart_mode: int
+    retry_limit: int
+    bool valid() { return self.code == 0 }
+    int status() { return self.code }
+    int memoryLimitBytes() { if self.code != 0 { return -1 } return self.mem }
+    int memorySwapLimitBytes() { if self.code != 0 { return -1 } return self.swap }
+    int cpuMilli() { if self.code != 0 { return -1 } return self.cpu }
+    int pidsLimit() { if self.code != 0 { return -1 } return self.pid_limit }
+    int runningState() { if self.code != 0 { return -1 } return self.is_running }
+    int pid() { if self.code != 0 { return -1 } return self.pid_num }
+    int exitCode() { if self.code != 0 { return -1 } return self.exit_code }
+    int restartMode() { if self.code != 0 { return -1 } return self.restart_mode }
+    int restartMaxRetries() { if self.code != 0 { return -1 } return self.retry_limit }
+}
+
+func ContainerInspect __mika_containerinspect_failed(code: int) { return ContainerInspect { code: code, mem: -1, swap: -1, cpu: -1, pid_limit: -1, is_running: -1, pid_num: -1, exit_code: -1, restart_mode: -1, retry_limit: -1 } }
+func ContainerInspect __mika_containerinspect_decode(result: ContainerResult) {
+    code = result.status()
+    if !result.valid() || code != 0 { result.close() return __mika_containerinspect_failed(code) }
+    n = result.stdoutLen()
+    if n > 65536 { result.close() return __mika_containerinspect_failed(-9) }
+    if n <= 0 { result.close() return __mika_containerinspect_failed(-1) }
+    data = Buffer::alloc(n)
+    out = Buffer::alloc(72)
+    if !data.valid() || !out.valid() { data.free() out.free() result.close() return __mika_containerinspect_failed(-9) }
+    process = Process { handle: result.handle }
+    got = process.stdout(data,0)
+    result.close()
+    if got != n { data.free() out.free() return __mika_containerinspect_failed(-1) }
+    decoded = native_service(1512,__mika_buffer_base(data,n),n,__mika_buffer_base(out,72),72)
+    data.free()
+    if decoded != 72 { out.free() return __mika_containerinspect_failed(decoded) }
+    value = ContainerInspect { code: 0, mem: out.readInt64LE(0), swap: out.readInt64LE(8), cpu: out.readInt64LE(16), pid_limit: out.readInt64LE(24), is_running: out.readInt64LE(32), pid_num: out.readInt64LE(40), exit_code: out.readInt64LE(48), restart_mode: out.readInt64LE(56), retry_limit: out.readInt64LE(64) }
+    out.free()
+    return value
+}
+
 class ContainerEngine {
     handle: int
     static ContainerEngine open(executable: &str) {
@@ -197,6 +288,89 @@ class ContainerEngine {
         _closed = cmd.close()
         return result
     }
+    ContainerStats sample(name: &str, timeoutMs: int) {
+        if !__mika_container_name(name) { return __mika_containerstats_failed(-1) }
+        cmd = self.command("stats")
+        _ns = cmd.arg("--no-stream")
+        _fmt = cmd.arg("--format")
+        _json = cmd.arg("json")
+        _end = cmd.arg("--")
+        _name = cmd.arg(name)
+        result = cmd.run(timeoutMs)
+        cmd.close()
+        return __mika_containerstats_decode(result)
+    }
+    ContainerInspect inspectResources(name: &str, timeoutMs: int) {
+        if !__mika_container_name(name) { return __mika_containerinspect_failed(-1) }
+        cmd = self.command("inspect")
+        _type = cmd.arg("--type")
+        _container = cmd.arg("container")
+        _end = cmd.arg("--")
+        _name = cmd.arg(name)
+        result = cmd.run(timeoutMs)
+        cmd.close()
+        return __mika_containerinspect_decode(result)
+    }
+    ContainerResult updateResources(name: &str, cpuMilli: int, memoryMiB: int, swapTotalMiB: int, pids: int, timeoutMs: int) {
+        if !__mika_container_name(name) { return ContainerResult { handle: -1 } }
+        if cpuMilli != 0 && (cpuMilli < 100 || cpuMilli > 64000) { return ContainerResult { handle: -1 } }
+        if pids != 0 && (pids < 16 || pids > 4096) { return ContainerResult { handle: -1 } }
+        if memoryMiB == 0 && swapTotalMiB != 0 { return ContainerResult { handle: -1 } }
+        if memoryMiB != 0 && (memoryMiB < 16 || memoryMiB > 1048576 || swapTotalMiB < memoryMiB || swapTotalMiB > 1048576) { return ContainerResult { handle: -1 } }
+        if cpuMilli == 0 && memoryMiB == 0 && pids == 0 { return ContainerResult { handle: -1 } }
+        cmd = self.command("update")
+        if cpuMilli != 0 {
+            _cpus = cmd.arg("--cpus")
+            cpu_value_text = __mika_container_cpu_text(cpuMilli)
+            if cpu_value_text.byte_len() == 0 { cmd.close() return ContainerResult { handle: -9 } }
+            _cpus_value = cmd.arg(cpu_value_text)
+        }
+        if memoryMiB != 0 {
+            _memory = cmd.arg("--memory")
+            memory_value_text = __mika_container_decimal(memoryMiB*1048576)
+            if memory_value_text.byte_len() == 0 { cmd.close() return ContainerResult { handle: -9 } }
+            _memory_value = cmd.arg(memory_value_text)
+            _swap = cmd.arg("--memory-swap")
+            swap_value_text = __mika_container_decimal(swapTotalMiB*1048576)
+            if swap_value_text.byte_len() == 0 { cmd.close() return ContainerResult { handle: -9 } }
+            _swap_value = cmd.arg(swap_value_text)
+        }
+        if pids != 0 {
+            _pids = cmd.arg("--pids-limit")
+            pids_value_text = __mika_container_decimal(pids)
+            if pids_value_text.byte_len() == 0 { cmd.close() return ContainerResult { handle: -9 } }
+            _pids_value = cmd.arg(pids_value_text)
+        }
+        _end = cmd.arg("--")
+        _name = cmd.arg(name)
+        result = cmd.run(timeoutMs)
+        cmd.close()
+        return result
+    }
+    ContainerResult setRestartPolicy(name: &str, policy: &str, maxRetries: int, timeoutMs: int) {
+        if !__mika_container_name(name) || maxRetries < 0 || maxRetries > 1000 { return ContainerResult { handle: -1 } }
+        if policy != "no" && policy != "always" && policy != "unless-stopped" && policy != "on-failure" { return ContainerResult { handle: -1 } }
+        if policy != "on-failure" && maxRetries != 0 { return ContainerResult { handle: -1 } }
+        cmd = self.command("update")
+        _restart = cmd.arg("--restart")
+        if maxRetries == 0 { _policy = cmd.arg(policy) }
+        else {
+            digits = __mika_container_decimal(maxRetries)
+            if digits.byte_len() == 0 { cmd.close() return ContainerResult { handle: -9 } }
+            b = Buffer::alloc(11+digits.byte_len())
+            if !b.valid() { cmd.close() return ContainerResult { handle: -9 } }
+            _prefix = b.write("on-failure:",0)
+            _digits = b.write(digits,11)
+            value = b.toString()
+            b.free()
+            _policy_retries = cmd.arg(value)
+        }
+        _end = cmd.arg("--")
+        _name = cmd.arg(name)
+        result = cmd.run(timeoutMs)
+        cmd.close()
+        return result
+    }
     ContainerResult restart(name: &str, timeoutMs: int) { return __mika_container_subject(self,"restart",name,timeoutMs) }
     ContainerResult wait(name: &str, timeoutMs: int) { return __mika_container_subject(self,"wait",name,timeoutMs) }
     ContainerResult start(name: &str, timeoutMs: int) { return __mika_container_subject(self,"start",name,timeoutMs) }
@@ -240,9 +414,9 @@ func ContainerResult __mika_container_subject(engine: ContainerEngine, verb: &st
 }
 
 func str __mika_container_decimal(n: int) {
-    b = Buffer::alloc(6)
+    b = Buffer::alloc(20)
     if !b.valid() { return "" }
-    mut i = 5
+    mut i = 19
     mut x = n
     b.set(i,48+x%10)
     x /= 10
@@ -251,7 +425,7 @@ func str __mika_container_decimal(n: int) {
         b.set(i,48+x%10)
         x /= 10
     }
-    part = b.slice(i,6)
+    part = b.slice(i,20)
     text = part.toString()
     part.free()
     b.free()
@@ -376,4 +550,36 @@ class ContainerPlan {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         return native_service(1508,self.handle,0,0,0)
     }
+}
+
+func bool __mika_container_name(name: &str) {
+    n = name.byte_len()
+    if n == 0 || n > 128 { return false }
+    for i in 0..n {
+        b = name.byte_at(i)
+        letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        digit = b >= 48 && b <= 57
+        if !letter && !digit {
+            if i == 0 || (b != 45 && b != 46 && b != 95) { return false }
+        }
+    }
+    return true
+}
+
+// Use the same decimal --cpus representation as ContainerPlan creation;
+// mixing NanoCPUs and explicit CFS quota/period can be rejected by engines.
+func str __mika_container_cpu_text(milli: int) {
+    whole = __mika_container_decimal(milli/1000)
+    n = whole.byte_len()
+    if n == 0 { return "" }
+    data = Buffer::alloc(n+4)
+    if !data.valid() { return "" }
+    _written = data.write(whole,0)
+    data.set(n,46)
+    data.set(n+1,48+(milli%1000)/100)
+    data.set(n+2,48+(milli%100)/10)
+    data.set(n+3,48+milli%10)
+    value = data.toString()
+    data.free()
+    return value
 }

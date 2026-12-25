@@ -132,7 +132,18 @@ fn check_file(path: &str, diags: &mut Vec<Diag>) {
     let selected = crate::transpiler::build::configuration::with_target(
         Path::new("./dist/rust"),
         |target| -> Result<_, String> {
-            let selected = target.select_mikasa(file, &src)?;
+            let (selected, deprecations) = target.select_mikasa_for_check(file, &src)?;
+            let lines = SourceLines::new(&src);
+            for warning in deprecations {
+                let (line, col) = lines.locate(warning.span.start as usize);
+                diags.push(Diag {
+                    severity: Severity::Warning,
+                    path: path.to_owned(),
+                    line,
+                    col,
+                    message: warning.message,
+                });
+            }
             // Check opted-in contracts on the same selected textual call graph
             // as build. Keep offsets from the entry file for ordinary linting.
             if (selected.contains('#') && selected.contains("needs"))

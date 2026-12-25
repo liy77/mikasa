@@ -129,6 +129,129 @@ fn dimensions(w: i64, h: i64) -> Result<(u32, u32, usize), i64> {
         .ok_or(LIMIT)?;
     Ok((w, h, pixels * 4))
 }
+
+/// Pixel layout codes for byte-buffer import/export. Internal bitmaps are
+/// always top-down, tightly packed straight-alpha RGBA8, never packed BMP files.
+pub struct BitmapFormat;
+impl BitmapFormat {
+    pub fn rgba8() -> i64 {
+        1
+    }
+    pub fn bgra8() -> i64 {
+        2
+    }
+    pub fn rgb24() -> i64 {
+        3
+    }
+    pub fn gray8() -> i64 {
+        4
+    }
+    #[allow(non_snake_case)]
+    pub fn bytesPerPixel(format: i64) -> i64 {
+        bitmap_bpp(format).map_or(INVALID, |n| n as i64)
+    }
+}
+fn bitmap_bpp(format: i64) -> Result<usize, i64> {
+    match format {
+        1 | 2 => Ok(4),
+        3 => Ok(3),
+        4 => Ok(1),
+        _ => Err(INVALID),
+    }
+}
+fn bitmap_layout(
+    width: u32,
+    height: u32,
+    stride: i64,
+    format: i64,
+) -> Result<(usize, usize, usize), i64> {
+    let bpp = bitmap_bpp(format)?;
+    let stride = usize::try_from(stride).map_err(|_| INVALID)?;
+    let used_row = (width as usize).checked_mul(bpp).ok_or(LIMIT)?;
+    if stride < used_row {
+        return Err(INVALID);
+    }
+    let bytes = stride
+        .checked_mul(height as usize)
+        .filter(|n| *n <= MAX_INPUT)
+        .ok_or(LIMIT)?;
+    Ok((stride, bpp, bytes))
+}
+fn bitmap_rect(
+    image: &RgbaImage,
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+) -> Result<(usize, usize, usize, usize), i64> {
+    let x = usize::try_from(x).map_err(|_| INVALID)?;
+    let y = usize::try_from(y).map_err(|_| INVALID)?;
+    let w = usize::try_from(w).map_err(|_| INVALID)?;
+    let h = usize::try_from(h).map_err(|_| INVALID)?;
+    if w == 0
+        || h == 0
+        || x.checked_add(w).is_none_or(|n| n > image.width() as usize)
+        || y.checked_add(h).is_none_or(|n| n > image.height() as usize)
+    {
+        return Err(INVALID);
+    }
+    Ok((x, y, w, h))
+}
+fn bitmap_write_rows(image: &mut RgbaImage, source: &[u8], stride: usize, bpp: usize, format: i64) {
+    let width = image.width() as usize;
+    let raw: &mut [u8] = image.as_mut();
+    for (row, in_row) in raw
+        .chunks_exact_mut(width * 4)
+        .zip(source.chunks_exact(stride))
+    {
+        let pixels = &in_row[..width * bpp];
+        if format == 1 {
+            row.copy_from_slice(pixels);
+            continue;
+        }
+        for (out, pixel) in row
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(pixels.chunks_exact(bpp))
+        {
+            match format {
+                2 => out.copy_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]),
+                3 => out.copy_from_slice(&[pixel[0], pixel[1], pixel[2], 255]),
+                4 => out.copy_from_slice(&[pixel[0], pixel[0], pixel[0], 255]),
+                _ => unreachable!("validated layout"),
+            }
+        }
+    }
+}
+fn bitmap_read_rows(image: &RgbaImage, output: &mut [u8], stride: usize, bpp: usize, format: i64) {
+    let width = image.width() as usize;
+    for (row, out_row) in image
+        .as_raw()
+        .chunks_exact(width * 4)
+        .zip(output.chunks_exact_mut(stride))
+    {
+        out_row.fill(0); // deterministic zero row padding, never expose unused bytes
+        let pixels = &mut out_row[..width * bpp];
+        if format == 1 {
+            pixels.copy_from_slice(row);
+            continue;
+        }
+        for (rgba, pixel) in row
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(pixels.chunks_exact_mut(bpp))
+        {
+            match format {
+                2 => pixel.copy_from_slice(&[rgba[2], rgba[1], rgba[0], rgba[3]]),
+                3 => pixel.copy_from_slice(&rgba[..3]),
+                4 => pixel[0] = luma([rgba[0], rgba[1], rgba[2], rgba[3]]),
+                _ => unreachable!("validated layout"),
+            }
+        }
+    }
+}
 fn color(value: i64) -> Result<Rgba<u8>, i64> {
     let value = u32::try_from(value).map_err(|_| INVALID)?;
     Ok(Rgba(value.to_be_bytes()))
@@ -839,6 +962,113 @@ impl Images {
         }
         self.reserve(len)?;
         self.insert(RgbaImage::from_raw(w, h, bytes.to_vec()).ok_or(INVALID)?)
+    }
+
+    pub(crate) fn bitmap_fill_rect(
+        &mut self,
+        id: i64,
+        x: i64,
+        y: i64,
+        w: i64,
+        h: i64,
+        rgba: i64,
+    ) -> Result<i64, i64> {
+        let pixel = color(rgba)?.0;
+        let image = self.get_mut(id)?;
+        let (x, y, w, h) = bitmap_rect(image, x, y, w, h)?;
+        let stride = image.width() as usize * 4;
+        let raw: &mut [u8] = image.as_mut();
+        for row in y..y + h {
+            let start = row * stride + x * 4;
+            for p in raw[start..start + w * 4].as_chunks_mut::<4>().0 {
+                p.copy_from_slice(&pixel)
+            }
+        }
+        Ok(0)
+    }
+    pub(crate) fn bitmap_blit_rect(
+        &mut self,
+        dest: i64,
+        source: i64,
+        rect: [i64; 6],
+    ) -> Result<i64, i64> {
+        let [sx, sy, w, h, dx, dy] = rect;
+        // Both rectangles are validated before any mutation.
+        let (sx, sy, w, h) = bitmap_rect(self.get(source)?, sx, sy, w, h)?;
+        let (dx, dy, _, _) = bitmap_rect(self.get(dest)?, dx, dy, w as i64, h as i64)?;
+        let src_stride = self.get(source)?.width() as usize * 4;
+        let dst_stride = self.get(dest)?.width() as usize * 4;
+        let width = w * 4;
+        if dest == source {
+            // Same resource token may alias: copy rows in overlap-safe order,
+            // and copy_within handles horizontal overlap (memmove semantics).
+            let raw: &mut [u8] = self.get_mut(dest)?.as_mut();
+            for i in 0..h {
+                let row = if dy > sy { h - 1 - i } else { i };
+                let src = (sy + row) * src_stride + sx * 4;
+                let dst = (dy + row) * dst_stride + dx * 4;
+                raw.copy_within(src..src + width, dst);
+            }
+        } else {
+            // At most one checked RGBA row (16 KiB) of scratch, not a second bitmap.
+            let mut row = vec![0; width];
+            for i in 0..h {
+                let src = (sy + i) * src_stride + sx * 4;
+                let dst = (dy + i) * dst_stride + dx * 4;
+                row.copy_from_slice(&self.get(source)?.as_raw()[src..src + width]);
+                let raw: &mut [u8] = self.get_mut(dest)?.as_mut();
+                raw[dst..dst + width].copy_from_slice(&row);
+            }
+        }
+        Ok(0)
+    }
+    pub(crate) fn bitmap_import(
+        &mut self,
+        width: i64,
+        height: i64,
+        stride: i64,
+        format: i64,
+        bytes: &[u8],
+    ) -> Result<i64, i64> {
+        let (w, h, rgba_bytes) = dimensions(width, height)?;
+        let (stride, bpp, needed) = bitmap_layout(w, h, stride, format)?;
+        if bytes.len() != needed {
+            return Err(INVALID);
+        }
+        self.reserve(rgba_bytes)?;
+        let mut image = RgbaImage::new(w, h);
+        bitmap_write_rows(&mut image, bytes, stride, bpp, format);
+        self.insert(image)
+    }
+    pub(crate) fn bitmap_read(
+        &self,
+        id: i64,
+        stride: i64,
+        format: i64,
+        out: &mut [u8],
+    ) -> Result<i64, i64> {
+        let image = self.get(id)?;
+        let (stride, bpp, needed) = bitmap_layout(image.width(), image.height(), stride, format)?;
+        if out.len() < needed {
+            return Err(CAPACITY);
+        }
+        bitmap_read_rows(image, &mut out[..needed], stride, bpp, format);
+        Ok(needed as i64)
+    }
+    pub(crate) fn bitmap_write(
+        &mut self,
+        id: i64,
+        stride: i64,
+        format: i64,
+        input: &[u8],
+    ) -> Result<i64, i64> {
+        let image = self.get_mut(id)?;
+        let (stride, bpp, needed) = bitmap_layout(image.width(), image.height(), stride, format)?;
+        if input.len() != needed {
+            return Err(INVALID);
+        }
+        bitmap_write_rows(image, input, stride, bpp, format);
+        Ok(needed as i64)
     }
     pub(crate) fn decode(&mut self, bytes: &[u8]) -> Result<i64, i64> {
         if bytes.len() > MAX_INPUT {
@@ -1775,6 +2005,149 @@ impl Image {
         input.close();
         result
     }
+    pub fn fromBitmap(bitmap: Bitmap) -> Self {
+        Self::from_handle(access(|s| s.copy(bitmap.handle)))
+    }
+    pub fn toBitmap(&self) -> Bitmap {
+        Bitmap::from_handle(access(|s| s.copy(self.handle)))
+    }
+    pub fn close(&self) -> i64 {
+        access(|s| s.close(self.handle))
+    }
+}
+
+/// Actual mutable top-down RGBA8 pixel storage. Handle copies alias; copy(),
+/// crop(), resize(), composite() and Image conversion allocate independent pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Bitmap {
+    pub handle: i64,
+}
+#[allow(non_snake_case)]
+impl Bitmap {
+    fn from_handle(handle: i64) -> Self {
+        Self { handle }
+    }
+    pub fn new(width: i64, height: i64, rgba: i64) -> Self {
+        Self::from_handle(access(|s| s.create(width, height, rgba)))
+    }
+    pub fn create(width: i64, height: i64, rgba: i64) -> Self {
+        Self::new(width, height, rgba)
+    }
+    pub fn transparent(width: i64, height: i64) -> Self {
+        Self::new(width, height, 0)
+    }
+    pub fn open(path: impl AsRef<Path>) -> Self {
+        Self::from_handle(access(|s| s.open(path.as_ref())))
+    }
+    pub fn fromImage(image: Image) -> Self {
+        Self::from_handle(access(|s| s.copy(image.handle)))
+    }
+    pub fn toImage(&self) -> Image {
+        Image::from_handle(access(|s| s.copy(self.handle)))
+    }
+    pub fn status(&self) -> i64 {
+        access(|s| s.status(self.handle))
+    }
+    pub fn valid(&self) -> bool {
+        self.status() == 0
+    }
+    pub fn width(&self) -> i64 {
+        access(|s| s.width(self.handle))
+    }
+    pub fn height(&self) -> i64 {
+        access(|s| s.height(self.handle))
+    }
+    pub fn stride(&self) -> i64 {
+        let w = self.width();
+        if w < 0 {
+            w
+        } else {
+            w * 4
+        }
+    }
+    pub fn pixelFormat(&self) -> i64 {
+        let status = self.status();
+        if status < 0 {
+            status
+        } else {
+            BitmapFormat::rgba8()
+        }
+    }
+    pub fn byteLength(&self) -> i64 {
+        access(|s| s.length(self.handle))
+    }
+    pub fn getPixel(&self, x: i64, y: i64) -> i64 {
+        access(|s| s.pixel(self.handle, x, y))
+    }
+    pub fn setPixel(&self, x: i64, y: i64, rgba: i64) -> i64 {
+        access(|s| s.set_pixel(self.handle, x, y, rgba))
+    }
+    pub fn fill(&self, rgba: i64) -> i64 {
+        access(|s| s.fill(self.handle, rgba))
+    }
+    pub fn fillRect(&self, x: i64, y: i64, w: i64, h: i64, rgba: i64) -> i64 {
+        access(|s| s.bitmap_fill_rect(self.handle, x, y, w, h, rgba))
+    }
+    pub fn blit(&self, source: Bitmap, x: i64, y: i64) -> i64 {
+        access(|s| {
+            let (w, h) = (s.width(source.handle)?, s.height(source.handle)?);
+            s.bitmap_blit_rect(self.handle, source.handle, [0, 0, w, h, x, y])
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn blitRect(
+        &self,
+        source: Bitmap,
+        sx: i64,
+        sy: i64,
+        w: i64,
+        h: i64,
+        dx: i64,
+        dy: i64,
+    ) -> i64 {
+        access(|s| s.bitmap_blit_rect(self.handle, source.handle, [sx, sy, w, h, dx, dy]))
+    }
+    pub fn blitImage(&self, source: Image, x: i64, y: i64) -> i64 {
+        access(|s| {
+            let (w, h) = (s.width(source.handle)?, s.height(source.handle)?);
+            s.bitmap_blit_rect(self.handle, source.handle, [0, 0, w, h, x, y])
+        })
+    }
+    pub fn copy(&self) -> Self {
+        Self::from_handle(access(|s| s.copy(self.handle)))
+    }
+    pub fn crop(&self, x: i64, y: i64, width: i64, height: i64) -> Self {
+        Self::from_handle(access(|s| s.crop(self.handle, x, y, width, height)))
+    }
+    pub fn resize(&self, width: i64, height: i64, filter: i64) -> Self {
+        Self::from_handle(access(|s| s.resize(self.handle, width, height, filter)))
+    }
+    pub fn composite(&self, other: Bitmap, x: i64, y: i64) -> Self {
+        self.compositeWith(other, x, y, 1.0)
+    }
+    pub fn compositeWith(&self, other: Bitmap, x: i64, y: i64, opacity: f64) -> Self {
+        Self::from_handle(access(|s| {
+            s.composite(self.handle, other.handle, x, y, opacity)
+        }))
+    }
+    pub fn saveWith(&self, path: impl AsRef<Path>, options: ImageOptions) -> i64 {
+        access(|s| s.save_with(self.handle, path.as_ref(), options))
+    }
+    pub fn savePng(&self, path: impl AsRef<Path>) -> i64 {
+        access(|s| s.save(self.handle, path.as_ref(), 0))
+    }
+    pub fn saveBmp(&self, path: impl AsRef<Path>) -> i64 {
+        access(|s| s.save(self.handle, path.as_ref(), 101))
+    }
+    pub fn saveWebp(&self, path: impl AsRef<Path>) -> i64 {
+        access(|s| s.save(self.handle, path.as_ref(), 102))
+    }
+    pub fn saveJpeg(&self, path: impl AsRef<Path>, quality: i64) -> i64 {
+        if !(1..=100).contains(&quality) {
+            return INVALID;
+        }
+        access(|s| s.save(self.handle, path.as_ref(), quality))
+    }
     pub fn close(&self) -> i64 {
         access(|s| s.close(self.handle))
     }
@@ -1795,5 +2168,127 @@ mod codec_output_bounds {
         assert!(w.seek(SeekFrom::Start(17)).is_err());
         assert!(w.inner.get_ref().is_empty());
         assert_eq!(w.finish(Ok(())), Err(LIMIT));
+    }
+}
+
+#[cfg(test)]
+mod bitmap_tests {
+    use super::*;
+    #[test]
+    fn bitmap_overlap_and_independent_image_conversion() {
+        let mut images = Images::default();
+        let id = images.create(4, 3, 0).unwrap();
+        for y in 0..3 {
+            for x in 0..4 {
+                images.set_pixel(id, x, y, y * 4 + x + 1).unwrap();
+            }
+        }
+        assert_eq!(images.bitmap_blit_rect(id, id, [0, 0, 3, 2, 1, 1]), Ok(0));
+        let expected = [[1, 2, 3, 4], [5, 1, 2, 3], [9, 5, 6, 7]];
+        for y in 0..3 {
+            for x in 0..4 {
+                assert_eq!(images.pixel(id, x, y), Ok(expected[y as usize][x as usize]));
+            }
+        }
+        assert_eq!(
+            images.bitmap_blit_rect(id, id, [0, 0, 3, 2, i64::MAX, 0]),
+            Err(INVALID)
+        );
+        assert_eq!(images.pixel(id, 1, 1), Ok(1));
+        assert_eq!(images.bitmap_fill_rect(id, 0, 0, 1, 2, 0xff00ffff), Ok(0));
+        assert_eq!(images.pixel(id, 0, 1), Ok(0xff00ffff));
+        assert_eq!(images.bitmap_fill_rect(id, 3, 2, 2, 1, 0), Err(INVALID));
+        assert_eq!(images.pixel(id, 3, 2), Ok(7));
+        let dst = images.create(4, 3, 0).unwrap();
+        assert_eq!(images.bitmap_blit_rect(dst, id, [1, 1, 3, 2, 0, 0]), Ok(0));
+        assert_eq!(images.pixel(dst, 0, 0), Ok(1));
+        assert_eq!(images.pixel(dst, 2, 1), Ok(7));
+        let original = Image::create(2, 2, 0xff0000ff);
+        let bitmap = original.toBitmap();
+        assert_eq!(bitmap.stride(), 8);
+        assert_eq!(bitmap.pixelFormat(), BitmapFormat::rgba8());
+        assert_eq!(bitmap.setPixel(0, 0, 0x0000ffff), 0);
+        assert_eq!(original.getPixel(0, 0), 0xff0000ff);
+        let restored = Image::fromBitmap(bitmap);
+        let alias = bitmap;
+        assert_eq!(bitmap.close(), 0);
+        assert_eq!(alias.status(), BAD_HANDLE);
+        assert_eq!(restored.getPixel(0, 0), 0x0000ffff);
+        assert_eq!(original.close(), 0);
+        assert_eq!(restored.close(), 0);
+    }
+    #[test]
+    fn padded_bitmap_rows_and_invalid_layout_are_checked() {
+        let mut s = Images::default();
+        // two BGRA rows, four padding bytes per row ignored on import
+        let bytes = [
+            0, 0, 255, 128, 0, 255, 0, 255, 9, 9, 9, 9, 255, 0, 0, 0, 51, 34, 17, 68, 8, 8, 8, 8,
+        ];
+        let handle = s
+            .bitmap_import(2, 2, 12, BitmapFormat::bgra8(), &bytes)
+            .unwrap();
+        for (x, y, p) in [
+            (0, 0, 0xff000080),
+            (1, 0, 0x00ff00ff),
+            (0, 1, 0x0000ff00),
+            (1, 1, 0x11223344),
+        ] {
+            assert_eq!(s.pixel(handle, x, y), Ok(p));
+        }
+        let mut rgba = [99u8; 25];
+        assert_eq!(
+            s.bitmap_read(handle, 12, BitmapFormat::rgba8(), &mut rgba),
+            Ok(24)
+        );
+        assert_eq!(&rgba[..12], &[255, 0, 0, 128, 0, 255, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(&rgba[12..], &[0, 0, 255, 0, 17, 34, 51, 68, 0, 0, 0, 0, 99]);
+        let mut rgb = [99u8; 16];
+        assert_eq!(
+            s.bitmap_read(handle, 8, BitmapFormat::rgb24(), &mut rgb),
+            Ok(16)
+        );
+        assert_eq!(&rgb[..8], &[255, 0, 0, 0, 255, 0, 0, 0]);
+        let opaque = s
+            .bitmap_import(2, 2, 8, BitmapFormat::rgb24(), &rgb)
+            .unwrap();
+        assert_eq!(s.pixel(opaque, 0, 0), Ok(0xff0000ff));
+        assert_eq!(s.pixel(opaque, 0, 1), Ok(0x0000ffff));
+        let mut gray = [99u8; 6];
+        assert_eq!(
+            s.bitmap_read(handle, 3, BitmapFormat::gray8(), &mut gray),
+            Ok(6)
+        );
+        assert_eq!(&gray[..3], &[77, 149, 0]);
+        let gray_img = s
+            .bitmap_import(2, 2, 3, BitmapFormat::gray8(), &gray)
+            .unwrap();
+        assert_eq!(s.pixel(gray_img, 0, 0), Ok(0x4d4d4dff));
+        let mut short = [77u8; 7];
+        assert_eq!(
+            s.bitmap_read(handle, 8, BitmapFormat::rgba8(), &mut short),
+            Err(CAPACITY)
+        );
+        assert_eq!(short, [77; 7]);
+        let mut untouched = [42u8; 24];
+        assert_eq!(
+            s.bitmap_read(handle, 7, BitmapFormat::rgba8(), &mut untouched),
+            Err(INVALID)
+        );
+        assert_eq!(untouched, [42; 24]);
+        assert_eq!(
+            s.bitmap_write(handle, 8, BitmapFormat::rgba8(), &short),
+            Err(INVALID)
+        );
+        assert_eq!(s.pixel(handle, 0, 0), Ok(0xff000080));
+        assert_eq!(
+            s.bitmap_import(2, 2, i64::MAX, BitmapFormat::rgba8(), &bytes),
+            Err(LIMIT)
+        );
+        assert_eq!(s.bitmap_import(2, 2, 8, 99, &bytes), Err(INVALID));
+        assert_eq!(
+            s.bitmap_write(handle, 8, BitmapFormat::rgb24(), &rgb),
+            Ok(16)
+        );
+        assert_eq!(s.pixel(handle, 0, 0), Ok(0xff0000ff));
     }
 }

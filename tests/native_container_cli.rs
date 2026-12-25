@@ -262,3 +262,148 @@ func main() {
         "{out:?}"
     );
 }
+
+#[test]
+fn typed_stats_inspection_and_runtime_update_use_real_structured_argv() {
+    let dir =
+        Scratch(env::temp_dir().join(format!("mikasa-container-metrics-{}", std::process::id())));
+    fs::create_dir(&dir.0).unwrap();
+    let probe = dir.0.join("probe.exe");
+    fs::write(dir.0.join("probe.rs"),r##"
+fn main(){
+    let a:Vec<String>=std::env::args().skip(1).collect();
+    let name=a.last().map(String::as_str).unwrap_or("");
+    match a.first().map(String::as_str){
+        Some("stats")=>{
+            assert_eq!(a,["stats","--no-stream","--format","json","--",name]);
+            match name {
+                "docker"=>println!("{}",r#"{"MemUsage":"2.5MiB / 1GiB","CPUPerc":"120.25%","PIDs":"7","MemPerc":"0.25%","NetIO":"1.2kB / 0B","BlockIO":"0B / 1MB"}"#),
+                "podman"=>println!("{}",r#"[{"mem_usage":"3.092 MB / 16.7 GB","cpu_percent":"--","pids":"2","mem_percent":"0.02%","netio":"-- / --","blocki":"-- / --"}]"#),
+                "bad"=>println!("{}",r#"[{},{}]"#),
+                "failed"=>std::process::exit(17),
+                "large"=>println!("{}","x".repeat(65537)),
+                _=>panic!("unexpected target")
+            }
+        }
+        Some("inspect")=>{
+            assert_eq!(a,["inspect","--type","container","--","docker"]);
+            println!("{}",r#"[{"HostConfig":{"Memory":268435456,"MemorySwap":536870912,"NanoCpus":500000000,"PidsLimit":32,"RestartPolicy":{"Name":"on-failure","MaximumRetryCount":2}},"State":{"Running":true,"Pid":123,"ExitCode":0}}]"#);
+        }
+        Some("update")=>{
+            if name=="failed"{std::process::exit(19)}
+            if a[1]=="--restart"{
+                assert_eq!(a,["update","--restart","on-failure:5","--","docker"]);
+            }else{
+                assert_eq!(a,["update","--cpus","0.250","--memory","134217728","--memory-swap","268435456","--pids-limit","32","--","docker"]);
+            }
+            println!("ok");
+        }
+        _=>panic!("unexpected invocation: {a:?}")
+    }
+}
+"##).unwrap();
+    let compiled = Command::new("rustc")
+        .arg(dir.0.join("probe.rs"))
+        .arg("-o")
+        .arg(&probe)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let path = probe.to_string_lossy().replace('\\', "/");
+    let source = r#"
+import { ContainerEngine, ContainerStats, ContainerInspect } from @containers
+func main() {
+    engine = ContainerEngine::open("__PROBE__")
+    s = engine.sample("docker",5000)
+    println(s.valid() && s.status()==0)
+    println(s.memoryUsedBytes()==2621440 && s.memoryLimitBytes()==1073741824)
+    println(s.cpuMilliPercent()==120250 && s.memoryMilliPercent()==250)
+    println(s.pids()==7 && s.networkReceivedBytes()==1200 && s.networkSentBytes()==0)
+    println(s.blockReadBytes()==0 && s.blockWrittenBytes()==1000000)
+    p = engine.sample("podman",5000)
+    println(p.valid() && p.memoryUsedBytes()==3092000 && p.memoryLimitBytes()==16700000000)
+    println(p.cpuMilliPercent()==-1 && p.pids()==2 && p.networkReceivedBytes()==-1)
+    bad = engine.sample("bad",5000)
+    println(!bad.valid() && bad.memoryUsedBytes()==-1)
+    failed = engine.sample("failed",5000)
+    println(!failed.valid() && failed.status()==17)
+    oversized = engine.sample("large",5000)
+    println(!oversized.valid() && oversized.status()==-9)
+    blocked = engine.sample("--all",5000)
+    println(!blocked.valid() && blocked.status()==-1)
+    i = engine.inspectResources("docker",5000)
+    println(i.valid() && i.memoryLimitBytes()==268435456 && i.memorySwapLimitBytes()==536870912)
+    println(i.cpuMilli()==500 && i.pidsLimit()==32 && i.runningState()==1)
+    println(i.pid()==123 && i.exitCode()==0 && i.restartMode()==1 && i.restartMaxRetries()==2)
+    updated = engine.updateResources("docker",250,128,256,32,5000)
+    println(updated.valid() && updated.status()==0)
+    updated.close()
+    restart = engine.setRestartPolicy("docker","on-failure",5,5000)
+    println(restart.valid() && restart.status()==0)
+    restart.close()
+    rejects = engine.updateResources("docker",250,128,64,32,5000)
+    println(!rejects.valid() && rejects.status()==-1)
+    rejects.close()
+    policy = engine.setRestartPolicy("docker","always",5,5000)
+    println(!policy.valid() && policy.status()==-1)
+    policy.close()
+    refused = engine.updateResources("failed",250,128,256,32,5000)
+    println(refused.valid() && refused.status()==19)
+    refused.close()
+    _closed = engine.close()
+}
+"#
+    .replace("__PROBE__", &path);
+    fs::write(dir.0.join("main.mika"), source).unwrap();
+    fs::write(
+        dir.0.join("properties.kson"),
+        "name = 'container_metrics_fixture'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    let exe = env!("CARGO_BIN_EXE_mikasa");
+    let expected = "true\n".repeat(19);
+    #[allow(unused_mut)]
+    let mut routes: Vec<&[&str]> = vec![
+        &["vm", "run"],
+        &["vm", "run", "--owned"],
+        &["vm", "native-services"],
+    ];
+    #[cfg(feature = "jit")]
+    routes.push(&["jit"]);
+    for route in routes {
+        let out = Command::new(exe)
+            .current_dir(&dir.0)
+            .args(route)
+            .arg("main.mika")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{route:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+            expected,
+            "{route:?}: {out:?}"
+        );
+    }
+    let emitted = Command::new(exe)
+        .current_dir(&dir.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(emitted.status.success(), "{emitted:?}");
+    let out = Command::new("cargo")
+        .current_dir(dir.0.join("dist/rust"))
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", dir.0.join("rust-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        expected,
+        "{out:?}"
+    );
+}

@@ -328,7 +328,8 @@ IDs de eventos são únicos por janela: 1–2147483647. `show()` confirma apenas
 | Recurso Mocida | @uikit hospedado | Limite |
 | --- | --- | --- |
 | Controles e layout estático | Construtor e propriedades documentados acima | Renderização depende do backend e da versão Mocida. |
-| Âncoras entre widgets por ponteiros, HWND, GPU/Scene3D/Canvas custom | Não transportados pelo broker | Use MocidaUI declarativo ou vínculo de baixo nível no projeto Precise. |
+| Scene3D estático | Construtor tipado com renderer nativo estrito | Perfis avançados e mapas requerem renderer D3D12 compatível. |
+| Âncoras por ponteiros, HWND, GPU/Canvas custom | Não transportados pelo broker | Use declarativo ou vínculo de baixo nível. |
 | Gestos, teclado, FileDrop, texto ao vivo, callbacks e timers arbitrários | Não retornados pelo protocolo atual | Eventos limitados a botão, slider inteiro e seleção de tab/segmento. |
 | WebView e vídeo | Configuração estática, onde o renderer suporta | Sem ponte para DOM/JS, manipulação de mídia ou callbacks externos. |
 | SignalBridge | Sinais inteiros, booleanos e texto, por ID ou nome | [Guia SignalBridge](native-uikit-signal.md); mesma API normal nos cinco caminhos. |
@@ -492,3 +493,85 @@ retornando -12 se o renderizador continuar ativo. Encerre com `close()` ou
 na finalização da execução; o processo depende do pipe do aplicativo.
 Nenhum pixel é retornado por essa API. O import Precise do módulo
 desktop_glass real do Mocida continua sendo outra interface de host Rust.
+
+## Viewports Scene3D nativos
+
+O 3D programático usa declarações Scene3D reais do Mocida e seu host
+gráfico desktop **nativo estrito**, não imagem plana, simulação web ou
+fallback SDL. O programa constrói uma cena tipada; o renderer externo
+Mocida controla o contexto GPU e apresenta a viewport.
+
+```mikasa
+import { Window, Scene3D, Camera3D, Material3D, Shadow3D, Color } from @uikit
+
+func main() {
+    window = Window::new("Native light",640,480)
+    scene = Scene3D::withShadows(320,Color::rgb(20,27,42),Shadow3D::planar())
+    _camera = scene.camera(Camera3D::new(0,-80,0,0,-18,100))
+    _floor = scene.plane(0,45,-295,295,Material3D::new(Color::rgb(156,169,190)))
+    _cube = scene.cube(-20,-5,-235,70,Material3D::caster(Color::rgb(241,94,69)))
+    _light = scene.directionalLight(550,1000,350,75,Color::rgb(255,248,232),true)
+    _attach = window.addScene(scene)
+    status = window.show()
+    if status == 0 { _wait = window.wait(120000) } else { println(status) }
+    _close = window.close()
+}
+```
+
+Rode o [exemplo completo](../../examples/native/uikit_scene3d.mika) com
+`mikasa run --services examples/native/uikit_scene3d.mika`. Configure
+`MUI_DEV_BIN` para um `mui-dev` compatível compilado com `native-scene3d`.
+O construtor também está disponível na VM, VM verificada, JIT e Rust
+gerado. AOT independente não consegue abrir o renderer.
+
+| Operação | API tipada |
+| --- | --- |
+| Perspectiva / 2.5D | `Scene3D::new(height,background)` (perspectiva sem iluminação); `withShadows(height,background,mode)`; `scene25D(height,background,mode)` |
+| Câmera estática | `scene.camera(Camera3D::new(x,y,z,yaw,pitch,zoomPercent))`. Eixo Y do Mocida aponta para baixo; ângulos em graus; zoom 2–1000% |
+| Geometria e material | `cube(x,y,z,scale,material)`, `pyramid(x,y,z,scale,material)`, `plane(x,y,z,scale,material)` com posição/escala e `Material3D::new(color)` ou `caster(color)`; `mesh(shape,x,y,z,scale,yaw,pitch,roll,material)` |
+| Modelos e texturas | `model(path,x,y,z,scale,material)`, `texturedModel(obj,png,x,y,z,scale,material)`. OBJ/GLB locais confiáveis regulares (8 MiB cada) e PNG albedo do OBJ (2 MiB); total 16 MiB por cena/janela, decodificação e checagem pelo Mocida. O host prepara cópias com nomes seguros e as remove. |
+| Iluminação | `directionalLight(dxMilli,dyMilli,dzMilli,intensityPercent,color,castsShadow)`; `pointLight(x,y,z,radius,intensityPercent,color,castsShadow)`; `spotLight(x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPercent,color,castsShadow)`. Direção 1000 = 1,0; intensidade 100 = 1,0. |
+| Superfície avançada / postFX | `Material3D::pbr(color,roughnessPercent,metallicPercent,opacityPercent,castsShadow)`; `postProcess(bloom,threshold,exposure,toneMap,ssao,ssr,focus,dof)` em percentuais exceto focus (unidades do mundo). Perfil D3D12 avançado no Windows, não promete PBR completo. |
+| Ciclo de vida | `status()` / `valid()`: 0 editável/incompleta, 1 pronta para anexar; `addScene(scene: Scene3D)` consome a descrição em sucesso (0). `scene.close()` descarta descrição não anexada. Falhas preservam a descrição. Até 16 descrições, 8 viewports/janela, 128 declarações por cena e 8 luzes. |
+
+### Escolha explicitamente a técnica de sombra
+
+- `Shadow3D::none()`: geometria opaca sem iluminação.
+- `Shadow3D::planar()`: uma luz direcional estática com sombra, um plano
+  horizontal receptor sem rotação e ao menos uma primitiva opaca projetora.
+  A geometria projetada com teste de profundidade na GPU não é shadow map.
+  É o caminho nativo limitado D3D12/Metal/Vulkan.
+- `Shadow3D::dynamic()`: sombreamento avançado Win32/D3D12; point/spot lights,
+  múltiplas luzes ou material/efeitos avançados acionam explicitamente o
+  caminho estendido. As sombras dinâmicas usam raios/BVH do Mocida, não mapas.
+- `Shadow3D::maps()`: mapa de profundidade direcional Windows/D3D12 com
+  renderer upstream compatível. Declare a primeira luz via
+  `scene.directionalShadowMap(dxMilli,dyMilli,dzMilli,intensityPercent,color,size,biasMicros,pcfRadius,strengthPercent)`.
+  Tamanho 256/512/1024/2048; bias de profundidade 0–20000 milionésimos
+  (1000 = .001), raio PCF 0–3, força 0–100%. Uma luz com mapa; nenhuma outra
+  luz pode projetar sombras. Uma única viewport primária direta no layout
+  padrão. Hosts MUI antigos não entendem essas propriedades: montagem nativa
+  estrita deve falhar, sem substituir por planar/BVH ou SDL. O recurso
+  separado `MOCIDA_VSM` do SDL Vulkan não é esse mapa de profundidade nativo
+  e não é habilitado.
+
+Exemplo de mapa de profundidade direcional: [uikit_shadow_map.mika](https://github.com/liy77/mikasa/blob/main/examples/native/uikit_shadow_map.mika). A implementação usa rasterização limitada na CPU e amostragem PCF na GPU D3D12; não é o atlas virtual Vulkan do SDL nem um passe de profundidade GPU. O renderer atualizado é obrigatório e o pacote SDK atual não deve ser considerado compatível sem verificação. Veja a [cena correspondente no Mocida](https://github.com/liy77/mocida/blob/main/mui/examples/native_scene3d_shadow_map.mui).
+
+`show()` para Scene3D programático passa `--ui-backend native` e aguarda a
+mensagem de prontidão do host nativo. Não considera um processo iniciado como
+sucesso. O host com mapas precisa anunciar prontidão só após envio do mapa
+e do primeiro quadro. Linux/macOS recusam perfis avançados/mapas com -13;
+opções inválidas -3, handles inválidos -2, estado inválido -7, capacidade -11,
+falha de inicialização/prontidão do renderer -1. O 3D estrito ainda não combina
+o renderer SignalBridge ou a captura PNG oculta antiga: esses caminhos
+retornam erros sem fallback. Não expõe HWND/dispositivo/textura brutos.
+Animações, arquivos de shader custom e atualização de geometria dinâmica
+continuam extensões declarativas/de baixo nível; este construtor tipado é estático.
+
+Referências de implementação:
+[host Scene3D nativo do Mocida](https://github.com/liy77/mocida/blob/1dce82437695893e283daba47b5fb13ce3d1e860/mocida/docs/NATIVE_SCENE3D_HOST.md),
+[lowering de cena MUI](https://github.com/liy77/mocida/blob/1dce82437695893e283daba47b5fb13ce3d1e860/mocida-rs/mui-runtime/src/native/scene.rs)
+e [sombras virtuais separadas](https://github.com/liy77/mocida/blob/1dce82437695893e283daba47b5fb13ce3d1e860/mocida/docs/VIRTUAL_SHADOWS.md).
+Testes do construtor/serialização não são capturas nem medições de GPU;
+a apresentação real dos mapas/PCF precisa ser testada numa sessão
+Windows com renderer compatível.

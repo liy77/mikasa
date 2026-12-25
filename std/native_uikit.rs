@@ -884,7 +884,7 @@ fn quote(s: &str) -> String {
     out.push('"');
     out
 }
-struct WorkDir(PathBuf);
+struct WorkDir(PathBuf, Vec<PathBuf>);
 impl WorkDir {
     fn new() -> std::io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -893,7 +893,7 @@ impl WorkDir {
             let path =
                 std::env::temp_dir().join(format!("mikasa-uikit-{}-{n}", std::process::id()));
             match fs::create_dir(&path) {
-                Ok(()) => return Ok(Self(path)),
+                Ok(()) => return Ok(Self(path, Vec::new())),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             }
@@ -908,6 +908,9 @@ impl Drop for WorkDir {
     fn drop(&mut self) {
         // These are the only files we own. Never recursively delete a directory
         // or use a path supplied by the program for cleanup.
+        for path in &self.1 {
+            let _ = fs::remove_file(path);
+        }
         let _ = fs::remove_file(self.0.join("app.mika"));
         let _ = fs::remove_file(self.0.join("capture.png"));
         let _ = fs::remove_dir(&self.0);
@@ -1245,6 +1248,9 @@ struct Tree {
     signal_ids: BTreeMap<i64, (i64, i64)>,
     string_signal_ids: BTreeSet<i64>,
     external_mui: Option<PathBuf>,
+    native_scenes: usize,
+    native_shadow_map: bool,
+    scene_assets: Vec<SceneAsset>,
     last_event: i64,
     count: usize,
     depth: usize,
@@ -1252,6 +1258,16 @@ struct Tree {
 }
 impl Tree {
     fn source(&self) -> String {
+        if self.native_scenes > 0 {
+            let root = if self.root == "Stack(orientation: vertical, gap: 12, padding: 16)" {
+                "VStack(width: Window.width, height: Window.height, alignment: stretch, spacing: 12, padding: 16)"
+            } else {
+                self.root.as_str()
+            };
+            return format!(
+                "App() {{\n title: {}\n width: {}\n height: {}\n background: #{:06x}\n entry: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} {} {{\n{} }}\n}}\n",
+                quote(&self.title),self.width,self.height,self.background,self.declarations,self.timers,root,self.body);
+        }
         format!(
             "App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} {} {{\n{} }}\n}}\n",
             quote(&self.title),
@@ -1345,7 +1361,22 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
             },
         )
     })?;
-    let dir = WorkDir::new()?;
+    let strict_scene = tree.native_scenes > 0;
+    if strict_scene && (bridge || shot) {
+        return Err(std::io::Error::other(
+            "strict Scene3D does not support bridge or legacy screenshot transport",
+        ));
+    }
+    let mut dir = WorkDir::new()?;
+    for asset in &tree.scene_assets {
+        let path = dir.0.join(&asset.name);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        dir.1.push(path);
+        file.write_all(&asset.bytes)?;
+    }
     let source = if let Some(ext) = &tree.external_mui {
         ext.clone()
     } else {
@@ -1354,6 +1385,11 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
         s
     };
     let mut cmd = Command::new(host);
+    if strict_scene {
+        cmd.args(["--ui-backend", "native"])
+            .stderr(Stdio::piped())
+            .env_remove("MOCIDA_WINDOW_HIDDEN");
+    }
     if bridge {
         cmd.arg("--signal-bridge-v1");
     }
@@ -1363,14 +1399,53 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
         } else {
             Stdio::null()
         })
-        .stdout(if shot { Stdio::null() } else { Stdio::piped() })
-        .stderr(Stdio::inherit());
+        .stdout(if shot { Stdio::null() } else { Stdio::piped() });
+    if !strict_scene {
+        cmd.stderr(Stdio::inherit());
+    }
     if shot {
         cmd.env("MOCIDA_WINDOW_HIDDEN", "1")
             .env("MOCIDA_SHOT_FRAME", "8")
             .env("MOCIDA_SHOT_PATH", dir.0.join("capture.png"));
     }
     let mut child = cmd.spawn()?;
+    let strict_ready = if strict_scene {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| std::io::Error::other("native Scene3D readiness pipe missing"))?;
+        thread::spawn(move || {
+            let mut input = BufReader::new(stderr);
+            let mut notified = false;
+            let mut oversized = false;
+            loop {
+                let mut bytes = Vec::new();
+                let Ok(n) = (&mut input).take(4097).read_until(b'\n', &mut bytes) else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                let complete = bytes.last() == Some(&b'\n');
+                if oversized || !complete || n > 4096 {
+                    oversized = !complete;
+                    continue;
+                }
+                {
+                    let line = String::from_utf8_lossy(&bytes);
+                    eprint!("{line}");
+                    if !notified && strict_scene_ready(&line) {
+                        notified = true;
+                        let _ = tx.try_send(());
+                    }
+                }
+            }
+        });
+        Some(rx)
+    } else {
+        None
+    };
     let dropped = Arc::new(AtomicU64::new(0));
     let (signal_tx, signal_rx) = mpsc::sync_channel(4);
     let (events, reader) = if let Some(stdout) = child.stdout.take() {
@@ -1448,6 +1523,15 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
         reader,
         signals: None,
     };
+    if let Some(ready) = strict_ready {
+        if ready.recv_timeout(Duration::from_secs(8)).is_err()
+            || !matches!(renderer.child.try_wait(), Ok(None))
+        {
+            return Err(std::io::Error::other(
+                "Mocida strict native Scene3D did not report a mounted native host",
+            ));
+        }
+    }
     if bridge {
         let Some(stdin) = stdin else {
             return Err(std::io::Error::other("signal host stdin missing"));
@@ -1633,6 +1717,7 @@ fn launch_glass_at(host: &Path, geometry: GlassGeometry) -> Result<GlassChild, i
 pub(crate) struct UiState {
     windows: BTreeMap<i64, Tree>,
     glass: BTreeMap<i64, GlassTree>,
+    scenes: BTreeMap<i64, SceneDraft>,
     next: i64,
 }
 // Named signals are whitespace-delimited in the renderer IPC protocol.
@@ -1774,6 +1859,9 @@ impl UiState {
                 signal_ids: BTreeMap::new(),
                 string_signal_ids: BTreeSet::new(),
                 external_mui: None,
+                native_scenes: 0,
+                native_shadow_map: false,
+                scene_assets: Vec::new(),
                 last_event: 0,
                 count: 0,
                 depth: 0,
@@ -2448,6 +2536,9 @@ impl UiState {
                 signal_ids: BTreeMap::new(),
                 string_signal_ids: BTreeSet::new(),
                 external_mui: Some(p),
+                native_scenes: 0,
+                native_shadow_map: false,
+                scene_assets: Vec::new(),
                 last_event: 0,
                 count: 0,
                 depth: 0,
@@ -2633,6 +2724,9 @@ impl UiState {
         let Some(t) = self.windows.get(&id) else {
             return HANDLE;
         };
+        if t.native_scenes > 0 {
+            return GLASS_UNSUPPORTED;
+        }
         if !t.ready() || !t.editable() {
             return STATE;
         }
@@ -3855,5 +3949,884 @@ mod tests {
         assert_eq!(u.widget(id, 4, "", -1, 10, 0), INVALID);
         assert_eq!(u.close(id), 0);
         assert_eq!(u.status(id), HANDLE);
+    }
+}
+
+// Static, typed programmatic native Scene3D built from the actual Mocida MUI
+// schema. No caller-supplied expressions, raw MUI or arbitrary GPU handles.
+const SCENE_UNSUPPORTED: i64 = -13;
+const SCENE_ASSET_LIMIT: usize = 16 * 1024 * 1024;
+const SCENE_ITEM_LIMIT: usize = 128;
+struct SceneAsset {
+    name: String,
+    bytes: Vec<u8>,
+}
+struct SceneDraft {
+    height: i64,
+    background: i64,
+    profile: i64,
+    projection: i64,
+    camera: [i64; 6],
+    body: String,
+    items: usize,
+    meshes: usize,
+    lights: usize,
+    planes: usize,
+    extended: bool,
+    has_caster: bool,
+    shadow_map: bool,
+    assets: Vec<SceneAsset>,
+}
+fn strict_scene_ready(line: &str) -> bool {
+    let expected = if cfg!(windows) {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "appkit"
+    } else if cfg!(target_os = "linux") {
+        "gtk3"
+    } else {
+        return false;
+    };
+    line.trim_end_matches(['\r', '\n'])
+        .strip_prefix("mui-dev: ui-backend=")
+        == Some(expected)
+}
+fn scene_angle(v: i64) -> bool {
+    (-360..=360).contains(&v)
+}
+fn scene_coord(v: i64) -> bool {
+    (-1_000_000..=1_000_000).contains(&v)
+}
+fn scene_pct(v: i64) -> bool {
+    (0..=100).contains(&v)
+}
+fn scene_asset(path: &str, ext: &[&str], limit: usize, name: String) -> Result<SceneAsset, i64> {
+    if path.is_empty() || !valid(path) {
+        return Err(INVALID);
+    }
+    let p = Path::new(path);
+    let suffix = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .ok_or(INVALID)?;
+    if !ext.contains(&suffix.as_str()) {
+        return Err(INVALID);
+    }
+    // Explicit trusted local assets only; no URI, dynamic source, directories,
+    // symlinks or unlimited reads. The Mocida decoder validates asset contents.
+    let meta = fs::symlink_metadata(p).map_err(|_| IO)?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > limit as u64 {
+        return Err(INVALID);
+    }
+    let file = fs::File::open(p).map_err(|_| IO)?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| IO)?;
+    if bytes.is_empty() || bytes.len() > limit {
+        return Err(LIMIT);
+    }
+    Ok(SceneAsset {
+        name: format!("{name}.{suffix}"),
+        bytes,
+    })
+}
+impl SceneDraft {
+    fn source(&self) -> String {
+        let [x, y, z, yaw, pitch, zoom] = self.camera;
+        let mode = if self.projection == 0 { "3d" } else { "25d" };
+        let shader = if self.profile == 0 { "unlit" } else { "hd2d" };
+        format!(" Scene3D(mode: \"{mode}\", shader: \"{shader}\", height: {}, background: #{:06x}, camX: {x}, camY: {y}, camZ: {z}, yaw: {yaw}, pitch: {pitch}, zoom: {:.2}) {{\n{} }}\n",self.height,self.background,zoom as f64/100.,self.body)
+    }
+    fn ready(&self) -> bool {
+        if self.meshes == 0 {
+            return false;
+        }
+        match self.profile {
+            0 => self.lights == 0,
+            1 => self.lights == 1 && self.planes == 1 && self.has_caster,
+            2 => self.lights > 0 && self.extended,
+            3 => self.shadow_map && self.has_caster,
+            _ => false,
+        }
+    }
+}
+impl UiState {
+    pub(crate) fn scene_create(
+        &mut self,
+        height: i64,
+        background: i64,
+        profile: i64,
+        projection: i64,
+    ) -> i64 {
+        if !(1..=4096).contains(&height)
+            || !rgb(background)
+            || !(0..=3).contains(&profile)
+            || !(0..=1).contains(&projection)
+        {
+            return INVALID;
+        }
+        // Advanced D3D12 profiles have no equivalent strict Metal/Vulkan
+        // pipeline today. An older Windows host rejects map properties during
+        // strict mounting rather than silently substituting planar or BVH.
+        if profile >= 2 && !cfg!(windows) {
+            return SCENE_UNSUPPORTED;
+        }
+        if self.scenes.len() >= 16 {
+            return LIMIT;
+        }
+        let Some(id) = self.next.checked_add(1) else {
+            return LIMIT;
+        };
+        self.next = id;
+        self.scenes.insert(
+            id,
+            SceneDraft {
+                height,
+                background,
+                profile,
+                projection,
+                camera: [0, 0, 0, 0, 0, 100],
+                body: String::new(),
+                items: 0,
+                meshes: 0,
+                lights: 0,
+                planes: 0,
+                extended: false,
+                has_caster: false,
+                shadow_map: false,
+                assets: Vec::new(),
+            },
+        );
+        id
+    }
+    pub(crate) fn scene_camera(&mut self, id: i64, camera: [i64; 6]) -> i64 {
+        let Some(s) = self.scenes.get_mut(&id) else {
+            return HANDLE;
+        };
+        if !camera[..3].iter().copied().all(scene_coord)
+            || !scene_angle(camera[3])
+            || !(-89..=89).contains(&camera[4])
+            || !(2..=1000).contains(&camera[5])
+        {
+            return INVALID;
+        }
+        s.camera = camera;
+        0
+    }
+    // [x,y,z,scale,yaw,pitch,roll,color,roughness%,metallic%,opacity%,castsShadow]
+    // Default material (-1 roughness/metallic/opacity) omits those properties
+    // so the renderer retains its original opaque/planar path.
+    pub(crate) fn scene_mesh(&mut self, id: i64, shape: &str, albedo: &str, v: [i64; 12]) -> i64 {
+        let Some(s) = self.scenes.get_mut(&id) else {
+            return HANDLE;
+        };
+        let [x, y, z, scale, yaw, pitch, roll, color, roughness, metallic, opacity, shadow] = v;
+        if s.items >= SCENE_ITEM_LIMIT {
+            return LIMIT;
+        }
+        if ![x, y, z].into_iter().all(scene_coord)
+            || !(1..=1_000_000).contains(&scale)
+            || ![yaw, pitch, roll].into_iter().all(scene_angle)
+            || !rgb(color)
+            || !(0..=1).contains(&shadow)
+        {
+            return INVALID;
+        }
+        let extended = roughness >= 0 || metallic >= 0 || opacity >= 0;
+        if [roughness, metallic, opacity]
+            .into_iter()
+            .any(|v| v != -1 && !scene_pct(v))
+        {
+            return INVALID;
+        }
+        if extended && s.profile < 2 {
+            return SCENE_UNSUPPORTED;
+        }
+        let plane = shape == "plane";
+        if plane && shadow != 0
+            || (s.profile == 0 && shadow != 0)
+            || (s.profile == 1 && plane && (yaw != 0 || pitch != 0 || roll != 0 || s.planes > 0))
+        {
+            return INVALID;
+        }
+        let primitive = matches!(shape, "box" | "pyramid" | "plane");
+        if primitive && !albedo.is_empty() {
+            return INVALID;
+        }
+        let mut staged = Vec::new();
+        let shape_name = if primitive {
+            shape.to_owned()
+        } else {
+            // Planar shadows use the documented static primitive subset only;
+            // GLB can carry material/animation features that alter the path.
+            if s.profile == 1 {
+                return SCENE_UNSUPPORTED;
+            }
+            let asset = match scene_asset(
+                shape,
+                &["obj", "glb"],
+                8 * 1024 * 1024,
+                format!("scene-{id}-{}-mesh", s.items),
+            ) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let name = asset.name.clone();
+            staged.push(asset);
+            name
+        };
+        let albedo_name = if albedo.is_empty() {
+            None
+        } else {
+            if !shape_name.ends_with(".obj") {
+                return INVALID;
+            }
+            let asset = match scene_asset(
+                albedo,
+                &["png"],
+                2 * 1024 * 1024,
+                format!("scene-{id}-{}-albedo", s.items),
+            ) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let name = asset.name.clone();
+            staged.push(asset);
+            Some(name)
+        };
+        if s.assets
+            .iter()
+            .chain(staged.iter())
+            .map(|a| a.bytes.len())
+            .sum::<usize>()
+            > SCENE_ASSET_LIMIT
+        {
+            return LIMIT;
+        }
+        let mut node=format!("  Mesh3D(shape: {}, x: {x}, y: {y}, z: {z}, scale: {scale}, yaw: {yaw}, pitch: {pitch}, roll: {roll}, color: #{color:06x}",quote(&shape_name));
+        if s.profile != 0 {
+            let _ = write!(node, ", castsShadow: {}", shadow == 1);
+        }
+        for (key, value) in [
+            ("roughness", roughness),
+            ("metallic", metallic),
+            ("opacity", opacity),
+        ] {
+            if value >= 0 {
+                let _ = write!(node, ", {key}: {:.2}", value as f64 / 100.);
+            }
+        }
+        if let Some(name) = albedo_name {
+            let _ = write!(node, ", albedo: {}", quote(&name));
+        }
+        node.push_str(")\n");
+        s.body.push_str(&node);
+        s.assets.extend(staged);
+        s.items += 1;
+        s.meshes += 1;
+        if plane {
+            s.planes += 1;
+        } else if shadow == 1 {
+            s.has_caster = true;
+        }
+        s.extended |= extended;
+        0
+    }
+    // [kind,x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPct,color,castsShadow]
+    pub(crate) fn scene_light(&mut self, id: i64, v: [i64; 12]) -> i64 {
+        let Some(s) = self.scenes.get_mut(&id) else {
+            return HANDLE;
+        };
+        let [kind, x, y, z, dx, dy, dz, radius, angle, intensity, color, shadow] = v;
+        if s.items >= SCENE_ITEM_LIMIT || s.lights >= 8 {
+            return LIMIT;
+        }
+        if s.profile == 0
+            || !(0..=2).contains(&kind)
+            || !rgb(color)
+            || !(0..=1).contains(&shadow)
+            || !(0..=1000).contains(&intensity)
+        {
+            return INVALID;
+        }
+        if kind != 1
+            && (![-1000..=1000, -1000..=1000, -1000..=1000]
+                .iter()
+                .zip([dx, dy, dz])
+                .all(|(range, val)| range.contains(&val))
+                || (dx == 0 && dy == 0 && dz == 0))
+        {
+            return INVALID;
+        }
+        if kind != 0
+            && (![x, y, z].into_iter().all(scene_coord) || !(1..=1_000_000).contains(&radius))
+        {
+            return INVALID;
+        }
+        if kind == 2 && !(1..=179).contains(&angle) {
+            return INVALID;
+        }
+        if s.profile == 3 && (!s.shadow_map || shadow != 0) {
+            return INVALID;
+        }
+        if s.profile == 1
+            && (kind != 0 || s.lights != 0 || shadow != 1 || dy <= 0 || intensity > 100)
+        {
+            return INVALID;
+        }
+        let mut node=match kind{
+            0=>format!("  DirectionalLight(dx: {:.3}, dy: {:.3}, dz: {:.3}",dx as f64/1000.,dy as f64/1000.,dz as f64/1000.),
+            1=>format!("  PointLight(x: {x}, y: {y}, z: {z}, radius: {radius}"),
+            _=>format!("  SpotLight(x: {x}, y: {y}, z: {z}, radius: {radius}, angle: {angle}, dx: {:.3}, dy: {:.3}, dz: {:.3}",dx as f64/1000.,dy as f64/1000.,dz as f64/1000.),
+        };
+        let _ = writeln!(
+            node,
+            ", intensity: {:.2}, color: #{color:06x}, castsShadow: {})",
+            intensity as f64 / 100.,
+            shadow == 1
+        );
+        s.body.push_str(&node);
+        s.items += 1;
+        s.lights += 1;
+        s.extended |= kind != 0 || s.lights > 1;
+        0
+    }
+    pub(crate) fn scene_postfx(&mut self, id: i64, v: [i64; 8]) -> i64 {
+        let Some(s) = self.scenes.get_mut(&id) else {
+            return HANDLE;
+        };
+        if s.profile < 2 {
+            return SCENE_UNSUPPORTED;
+        }
+        if s.items >= SCENE_ITEM_LIMIT {
+            return LIMIT;
+        }
+        let [bloom, threshold, exposure, tone, ssao, ssr, focus, dof] = v;
+        if !(0..=400).contains(&bloom)
+            || ![threshold, tone, ssao, ssr].into_iter().all(scene_pct)
+            || !(0..=400).contains(&exposure)
+            || !(0..=1_000_000).contains(&focus)
+            || !(0..=1000).contains(&dof)
+        {
+            return INVALID;
+        }
+        let _=writeln!(s.body,"  PostProcess(bloom: {:.2}, threshold: {:.2}, exposure: {:.2}, toneMap: {:.2}, ssao: {:.2}, ssr: {:.2}, focus: {focus}, dof: {:.2})",bloom as f64/100.,threshold as f64/100.,exposure as f64/100.,tone as f64/100.,ssao as f64/100.,ssr as f64/100.,dof as f64/100.);
+        s.items += 1;
+        s.extended = true;
+        0
+    }
+    // First directional light with an explicitly requested D3D12 depth map.
+    // The upstream producer performs the map; this is its checked MUI schema.
+    pub(crate) fn scene_shadow_map(&mut self, id: i64, v: [i64; 9]) -> i64 {
+        let Some(s) = self.scenes.get_mut(&id) else {
+            return HANDLE;
+        };
+        if s.profile != 3 {
+            return SCENE_UNSUPPORTED;
+        }
+        if s.lights != 0 || s.shadow_map {
+            return STATE;
+        }
+        if s.items >= SCENE_ITEM_LIMIT {
+            return LIMIT;
+        }
+        let [dx, dy, dz, intensity, color, size, bias, radius, strength] = v;
+        if ![dx, dy, dz]
+            .into_iter()
+            .all(|v| (-1000..=1000).contains(&v))
+            || (dx == 0 && dy == 0 && dz == 0)
+            || !(0..=1000).contains(&intensity)
+            || !rgb(color)
+            || !matches!(size, 256 | 512 | 1024 | 2048)
+            || !(0..=20000).contains(&bias)
+            || !(0..=3).contains(&radius)
+            || !scene_pct(strength)
+        {
+            return INVALID;
+        }
+        let _=writeln!(s.body,"  DirectionalLight(dx: {:.3}, dy: {:.3}, dz: {:.3}, intensity: {:.2}, color: #{color:06x}, castsShadow: true, shadowMap: true, shadowMapSize: {size}, shadowMapBias: {:.6}, shadowMapRadius: {radius}, shadowMapStrength: {:.2})",dx as f64/1000.,dy as f64/1000.,dz as f64/1000.,intensity as f64/100.,bias as f64/1_000_000.,strength as f64/100.);
+        s.shadow_map = true;
+        s.lights = 1;
+        s.items += 1;
+        s.extended = true;
+        0
+    }
+    pub(crate) fn scene_attach(&mut self, window: i64, id: i64) -> i64 {
+        let Some(t) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        let Some(s) = self.scenes.get(&id) else {
+            return HANDLE;
+        };
+        if !t.editable()
+            || t.external_mui.is_some()
+            || !t.signal_ids.is_empty()
+            || !t.string_signal_ids.is_empty()
+            || !s.ready()
+        {
+            return STATE;
+        }
+        if t.parents
+            .last()
+            .is_some_and(|p| matches!(p.as_str(), "TabBar" | "SegmentedControl" | "NavBar"))
+        {
+            return STATE;
+        }
+        if t.native_shadow_map
+            || (s.profile == 3
+                && (t.native_scenes != 0
+                    || t.depth != 0
+                    || t.root != "Stack(orientation: vertical, gap: 12, padding: 16)"))
+        {
+            return SCENE_UNSUPPORTED;
+        }
+        if t.native_scenes >= 8
+            || t.count >= 256
+            || t.scene_assets
+                .iter()
+                .chain(s.assets.iter())
+                .map(|a| a.bytes.len())
+                .sum::<usize>()
+                > SCENE_ASSET_LIMIT
+        {
+            return LIMIT;
+        }
+        let mut s = self.scenes.remove(&id).expect("checked handle");
+        t.body.push_str(&s.source());
+        t.scene_assets.append(&mut s.assets);
+        t.native_shadow_map = s.profile == 3;
+        t.native_scenes += 1;
+        t.count += 1;
+        0
+    }
+    pub(crate) fn scene_status(&self, id: i64) -> i64 {
+        match self.scenes.get(&id) {
+            Some(s) => i64::from(s.ready()),
+            None => HANDLE,
+        }
+    }
+    pub(crate) fn scene_close(&mut self, id: i64) -> i64 {
+        if self.scenes.remove(&id).is_some() {
+            0
+        } else {
+            HANDLE
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Camera3D {
+    values: [i64; 6],
+}
+impl Camera3D {
+    pub fn new(x: i64, y: i64, z: i64, yaw: i64, pitch: i64, zoom_percent: i64) -> Self {
+        Self {
+            values: [x, y, z, yaw, pitch, zoom_percent],
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Material3D {
+    values: [i64; 5],
+}
+impl Material3D {
+    pub fn new(color: i64) -> Self {
+        Self {
+            values: [color, -1, -1, -1, 0],
+        }
+    }
+    pub fn caster(color: i64) -> Self {
+        Self {
+            values: [color, -1, -1, -1, 1],
+        }
+    }
+    pub fn pbr(
+        color: i64,
+        roughness: i64,
+        metallic: i64,
+        opacity: i64,
+        casts_shadow: bool,
+    ) -> Self {
+        Self {
+            values: [color, roughness, metallic, opacity, i64::from(casts_shadow)],
+        }
+    }
+}
+pub struct Shadow3D;
+impl Shadow3D {
+    pub fn none() -> i64 {
+        0
+    }
+    pub fn planar() -> i64 {
+        1
+    }
+    pub fn dynamic() -> i64 {
+        2
+    }
+    pub fn maps() -> i64 {
+        3
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Scene3D {
+    handle: i64,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+#[allow(non_snake_case)]
+impl Scene3D {
+    fn create(height: i64, background: i64, mode: i64, projection: i64) -> Self {
+        Self {
+            handle: with_ui(|u| u.scene_create(height, background, mode, projection)),
+            _thread: std::marker::PhantomData,
+        }
+    }
+    pub fn new(height: i64, background: i64) -> Self {
+        Self::create(height, background, 0, 0)
+    }
+    pub fn withShadows(height: i64, background: i64, mode: i64) -> Self {
+        Self::create(height, background, mode, 0)
+    }
+    pub fn scene25D(height: i64, background: i64, mode: i64) -> Self {
+        Self::create(height, background, mode, 1)
+    }
+    pub fn status(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else {
+            with_ui(|u| u.scene_status(self.handle))
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.status() >= 0
+    }
+    pub fn camera(&self, camera: Camera3D) -> i64 {
+        if self.handle < 0 {
+            return self.handle;
+        }
+        with_ui(|u| u.scene_camera(self.handle, camera.values))
+    }
+    // Preserve the typed Mikasa-call signature on the generated Rust route.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mesh(
+        &self,
+        shape: impl AsRef<str>,
+        x: i64,
+        y: i64,
+        z: i64,
+        scale: i64,
+        yaw: i64,
+        pitch: i64,
+        roll: i64,
+        material: Material3D,
+    ) -> i64 {
+        self.mesh_inner(
+            shape.as_ref(),
+            "",
+            [x, y, z, scale, yaw, pitch, roll],
+            material,
+        )
+    }
+    fn mesh_inner(
+        &self,
+        shape: &str,
+        albedo: &str,
+        transform: [i64; 7],
+        material: Material3D,
+    ) -> i64 {
+        if self.handle < 0 {
+            return self.handle;
+        }
+        let mut values = [0; 12];
+        values[..7].copy_from_slice(&transform);
+        values[7..].copy_from_slice(&material.values);
+        with_ui(|u| u.scene_mesh(self.handle, shape, albedo, values))
+    }
+    pub fn cube(&self, x: i64, y: i64, z: i64, scale: i64, material: Material3D) -> i64 {
+        self.mesh("box", x, y, z, scale, 0, 0, 0, material)
+    }
+    pub fn pyramid(&self, x: i64, y: i64, z: i64, scale: i64, material: Material3D) -> i64 {
+        self.mesh("pyramid", x, y, z, scale, 0, 0, 0, material)
+    }
+    pub fn plane(&self, x: i64, y: i64, z: i64, scale: i64, material: Material3D) -> i64 {
+        self.mesh("plane", x, y, z, scale, 0, 0, 0, material)
+    }
+    pub fn model(
+        &self,
+        path: impl AsRef<str>,
+        x: i64,
+        y: i64,
+        z: i64,
+        scale: i64,
+        material: Material3D,
+    ) -> i64 {
+        self.mesh(path, x, y, z, scale, 0, 0, 0, material)
+    }
+    // Preserve the typed Mikasa-call signature on the generated Rust route.
+    #[allow(clippy::too_many_arguments)]
+    pub fn texturedModel(
+        &self,
+        path: impl AsRef<str>,
+        albedo: impl AsRef<str>,
+        x: i64,
+        y: i64,
+        z: i64,
+        scale: i64,
+        material: Material3D,
+    ) -> i64 {
+        self.mesh_inner(
+            path.as_ref(),
+            albedo.as_ref(),
+            [x, y, z, scale, 0, 0, 0],
+            material,
+        )
+    }
+    fn light(&self, v: [i64; 12]) -> i64 {
+        if self.handle < 0 {
+            return self.handle;
+        }
+        with_ui(|u| u.scene_light(self.handle, v))
+    }
+    pub fn directionalLight(
+        &self,
+        dx: i64,
+        dy: i64,
+        dz: i64,
+        intensity: i64,
+        color: i64,
+        shadow: bool,
+    ) -> i64 {
+        self.light([
+            0,
+            0,
+            0,
+            0,
+            dx,
+            dy,
+            dz,
+            0,
+            0,
+            intensity,
+            color,
+            i64::from(shadow),
+        ])
+    }
+    // Preserve the typed Mikasa-call signature on the generated Rust route.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pointLight(
+        &self,
+        x: i64,
+        y: i64,
+        z: i64,
+        radius: i64,
+        intensity: i64,
+        color: i64,
+        shadow: bool,
+    ) -> i64 {
+        self.light([
+            1,
+            x,
+            y,
+            z,
+            0,
+            0,
+            0,
+            radius,
+            0,
+            intensity,
+            color,
+            i64::from(shadow),
+        ])
+    }
+    // Preserve the typed Mikasa-call signature on the generated Rust route.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spotLight(
+        &self,
+        x: i64,
+        y: i64,
+        z: i64,
+        dx: i64,
+        dy: i64,
+        dz: i64,
+        radius: i64,
+        angle: i64,
+        intensity: i64,
+        color: i64,
+        shadow: bool,
+    ) -> i64 {
+        self.light([
+            2,
+            x,
+            y,
+            z,
+            dx,
+            dy,
+            dz,
+            radius,
+            angle,
+            intensity,
+            color,
+            i64::from(shadow),
+        ])
+    }
+    // Preserve the typed Mikasa-call signature on the generated Rust route.
+    #[allow(clippy::too_many_arguments)]
+    pub fn directionalShadowMap(
+        &self,
+        dx: i64,
+        dy: i64,
+        dz: i64,
+        intensity: i64,
+        color: i64,
+        size: i64,
+        bias_micros: i64,
+        radius: i64,
+        strength: i64,
+    ) -> i64 {
+        if self.handle < 0 {
+            return self.handle;
+        }
+        with_ui(|u| {
+            u.scene_shadow_map(
+                self.handle,
+                [
+                    dx,
+                    dy,
+                    dz,
+                    intensity,
+                    color,
+                    size,
+                    bias_micros,
+                    radius,
+                    strength,
+                ],
+            )
+        })
+    }
+    // Preserve the typed Mikasa-call signature on the generated Rust route.
+    #[allow(clippy::too_many_arguments)]
+    pub fn postProcess(
+        &self,
+        bloom: i64,
+        threshold: i64,
+        exposure: i64,
+        tone: i64,
+        ssao: i64,
+        ssr: i64,
+        focus: i64,
+        dof: i64,
+    ) -> i64 {
+        if self.handle < 0 {
+            return self.handle;
+        }
+        with_ui(|u| {
+            u.scene_postfx(
+                self.handle,
+                [bloom, threshold, exposure, tone, ssao, ssr, focus, dof],
+            )
+        })
+    }
+    pub fn close(&self) -> i64 {
+        with_ui(|u| u.scene_close(self.handle))
+    }
+}
+#[allow(non_snake_case)]
+impl Window {
+    pub fn addScene(&self, scene: Scene3D) -> i64 {
+        if scene.handle < 0 {
+            return scene.handle;
+        }
+        with_ui(|u| u.scene_attach(self.handle, scene.handle))
+    }
+}
+
+#[cfg(test)]
+mod scene3d_source_tests {
+    use super::*;
+    #[test]
+    fn typed_planar_scene_is_atomic_and_consumed() {
+        let mut ui = UiState::default();
+        let window = ui.create("Native 3D", 640, 480);
+        let s = ui.scene_create(300, 0x101828, 1, 0);
+        assert_eq!(ui.scene_status(s), 0);
+        assert_eq!(ui.scene_attach(window, s), STATE);
+        assert_eq!(ui.scene_camera(s, [0, -80, 0, 0, -18, 100]), 0);
+        assert_eq!(
+            ui.scene_mesh(
+                s,
+                "plane",
+                "",
+                [0, 45, -295, 295, 0, 0, 0, 0x9ca9be, -1, -1, -1, 0]
+            ),
+            0
+        );
+        assert_eq!(
+            ui.scene_mesh(
+                s,
+                "box",
+                "",
+                [-20, -5, -235, 70, 24, 0, 0, 0xf15e45, -1, -1, -1, 1]
+            ),
+            0
+        );
+        assert_eq!(
+            ui.scene_light(s, [0, 0, 0, 0, 550, 1000, 350, 0, 0, 75, 0xfff8e8, 1]),
+            0
+        );
+        assert_eq!(
+            ui.scene_light(s, [0, 0, 0, 0, 550, 1000, 350, 0, 0, 75, 0xfff8e8, 1]),
+            INVALID
+        );
+        assert_eq!(ui.scene_status(s), 1);
+        assert_eq!(ui.scene_attach(window, s), 0);
+        assert_eq!(ui.scene_status(s), HANDLE);
+        let source = ui.test_source(window);
+        assert!(source.contains("entry: UIKitRoot"));
+        assert!(source.contains("Scene3D(mode: \"3d\", shader: \"hd2d\""));
+        assert!(source.contains("DirectionalLight(dx: 0.550"));
+        assert!(source.contains("castsShadow: true"));
+        assert_eq!(source.matches("DirectionalLight(").count(), 1);
+        assert_eq!(
+            ui.capture(window, "not-created.png", 100),
+            SCENE_UNSUPPORTED
+        );
+        assert!(!strict_scene_ready("mui-dev: ui-backend=sdl\n"));
+    }
+    #[test]
+    fn shadow_map_properties_are_not_bvh_aliases() {
+        let mut ui = UiState::default();
+        let window = ui.create("Depth map schema", 400, 400);
+        let scene = ui.scene_create(200, 0, 0, 0);
+        // Test-only draft mutation exercises the Windows emitter on every CI
+        // host. It is not GPU presentation and does not bypass public gating.
+        ui.scenes.get_mut(&scene).unwrap().profile = 3;
+        assert_eq!(
+            ui.scene_shadow_map(scene, [550, 1000, 350, 75, 0xffffff, 123, 1000, 1, 100]),
+            INVALID
+        );
+        assert_eq!(
+            ui.scene_shadow_map(scene, [550, 1000, 350, 75, 0xffffff, 1024, 1000, 2, 80]),
+            0
+        );
+        assert_eq!(
+            ui.scene_shadow_map(scene, [550, 1000, 350, 75, 0xffffff, 1024, 1000, 2, 80]),
+            STATE
+        );
+        assert_eq!(
+            ui.scene_mesh(
+                scene,
+                "box",
+                "",
+                [0, 0, -225, 80, 0, 0, 0, 0xff0000, -1, -1, -1, 1]
+            ),
+            0
+        );
+        assert_eq!(ui.scene_attach(window, scene), 0);
+        let source = ui.test_source(window);
+        assert!(source.contains("shadowMap: true, shadowMapSize: 1024, shadowMapBias: 0.001000, shadowMapRadius: 2, shadowMapStrength: 0.80"));
+        if !cfg!(windows) {
+            assert_eq!(ui.scene_create(200, 0, 3, 0), SCENE_UNSUPPORTED);
+        }
     }
 }

@@ -189,6 +189,131 @@ impl ContainerCommand {
 }
 
 #[derive(Clone)]
+pub struct ContainerStats {
+    code: i64,
+    values: [i64; 9],
+}
+#[allow(non_snake_case)]
+impl ContainerStats {
+    fn failed(code: i64) -> Self {
+        Self {
+            code,
+            values: [-1; 9],
+        }
+    }
+    fn decode(result: ContainerResult) -> Self {
+        let code = result.status();
+        let decoded = if !result.valid() || code != 0 {
+            Err(code)
+        } else if result.stdoutLen() > 65536 {
+            Err(LIMIT)
+        } else {
+            shared_container_metrics::stats(&result.stdoutText())
+        };
+        result.close();
+        match decoded {
+            Ok(values) => Self { code: 0, values },
+            Err(code) => Self::failed(code),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.code == 0
+    }
+    pub fn status(&self) -> i64 {
+        self.code
+    }
+    pub fn memoryUsedBytes(&self) -> i64 {
+        self.values[0]
+    }
+    pub fn memoryLimitBytes(&self) -> i64 {
+        self.values[1]
+    }
+    pub fn cpuMilliPercent(&self) -> i64 {
+        self.values[2]
+    }
+    pub fn memoryMilliPercent(&self) -> i64 {
+        self.values[3]
+    }
+    pub fn pids(&self) -> i64 {
+        self.values[4]
+    }
+    pub fn networkReceivedBytes(&self) -> i64 {
+        self.values[5]
+    }
+    pub fn networkSentBytes(&self) -> i64 {
+        self.values[6]
+    }
+    pub fn blockReadBytes(&self) -> i64 {
+        self.values[7]
+    }
+    pub fn blockWrittenBytes(&self) -> i64 {
+        self.values[8]
+    }
+}
+#[derive(Clone)]
+pub struct ContainerInspect {
+    code: i64,
+    values: [i64; 9],
+}
+#[allow(non_snake_case)]
+impl ContainerInspect {
+    fn failed(code: i64) -> Self {
+        Self {
+            code,
+            values: [-1; 9],
+        }
+    }
+    fn decode(result: ContainerResult) -> Self {
+        let code = result.status();
+        let decoded = if !result.valid() || code != 0 {
+            Err(code)
+        } else if result.stdoutLen() > 65536 {
+            Err(LIMIT)
+        } else {
+            shared_container_metrics::inspect(&result.stdoutText())
+        };
+        result.close();
+        match decoded {
+            Ok(values) => Self { code: 0, values },
+            Err(code) => Self::failed(code),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.code == 0
+    }
+    pub fn status(&self) -> i64 {
+        self.code
+    }
+    pub fn memoryLimitBytes(&self) -> i64 {
+        self.values[0]
+    }
+    pub fn memorySwapLimitBytes(&self) -> i64 {
+        self.values[1]
+    }
+    pub fn cpuMilli(&self) -> i64 {
+        self.values[2]
+    }
+    pub fn pidsLimit(&self) -> i64 {
+        self.values[3]
+    }
+    pub fn runningState(&self) -> i64 {
+        self.values[4]
+    }
+    pub fn pid(&self) -> i64 {
+        self.values[5]
+    }
+    pub fn exitCode(&self) -> i64 {
+        self.values[6]
+    }
+    pub fn restartMode(&self) -> i64 {
+        self.values[7]
+    }
+    pub fn restartMaxRetries(&self) -> i64 {
+        self.values[8]
+    }
+}
+
+#[derive(Clone)]
 pub struct ContainerEngine {
     inner: Arc<Mutex<Option<String>>>,
     error: i64,
@@ -278,6 +403,107 @@ impl ContainerEngine {
             cmd.arg(arg);
         }
         let result = cmd.run(timeout_ms);
+        cmd.close();
+        result
+    }
+    pub fn sample(&self, name: &str, timeout_ms: i64) -> ContainerStats {
+        if !container_name(name) {
+            return ContainerStats::failed(INVALID);
+        }
+        let cmd = self.command("stats");
+        for arg in ["--no-stream", "--format", "json", "--", name] {
+            cmd.arg(arg);
+        }
+        let result = cmd.run(timeout_ms);
+        cmd.close();
+        ContainerStats::decode(result)
+    }
+    pub fn inspectResources(&self, name: &str, timeout_ms: i64) -> ContainerInspect {
+        if !container_name(name) {
+            return ContainerInspect::failed(INVALID);
+        }
+        let cmd = self.command("inspect");
+        for arg in ["--type", "container", "--", name] {
+            cmd.arg(arg);
+        }
+        let result = cmd.run(timeout_ms);
+        cmd.close();
+        ContainerInspect::decode(result)
+    }
+    pub fn updateResources(
+        &self,
+        name: &str,
+        cpuMilli: i64,
+        memoryMiB: i64,
+        swapTotalMiB: i64,
+        pids: i64,
+        timeoutMs: i64,
+    ) -> ContainerResult {
+        if !container_name(name)
+            || (cpuMilli != 0 && !(100..=64000).contains(&cpuMilli))
+            || (pids != 0 && !(16..=4096).contains(&pids))
+            || (memoryMiB == 0 && swapTotalMiB != 0)
+            || (memoryMiB != 0
+                && (!(16..=1048576).contains(&memoryMiB)
+                    || !(memoryMiB..=1048576).contains(&swapTotalMiB)))
+            || (cpuMilli == 0 && memoryMiB == 0 && pids == 0)
+        {
+            return ContainerResult::failed(INVALID);
+        }
+        let cmd = self.command("update");
+        if cpuMilli != 0 {
+            for arg in [
+                "--cpus",
+                &format!("{}.{:03}", cpuMilli / 1000, cpuMilli % 1000),
+            ] {
+                cmd.arg(arg);
+            }
+        }
+        if memoryMiB != 0 {
+            for arg in [
+                "--memory",
+                &(memoryMiB * 1048576).to_string(),
+                "--memory-swap",
+                &(swapTotalMiB * 1048576).to_string(),
+            ] {
+                cmd.arg(arg);
+            }
+        }
+        if pids != 0 {
+            for arg in ["--pids-limit", &pids.to_string()] {
+                cmd.arg(arg);
+            }
+        }
+        cmd.arg("--");
+        cmd.arg(name);
+        let result = cmd.run(timeoutMs);
+        cmd.close();
+        result
+    }
+    pub fn setRestartPolicy(
+        &self,
+        name: &str,
+        policy: &str,
+        maxRetries: i64,
+        timeoutMs: i64,
+    ) -> ContainerResult {
+        if !container_name(name)
+            || !(0..=1000).contains(&maxRetries)
+            || !matches!(policy, "no" | "always" | "unless-stopped" | "on-failure")
+            || (policy != "on-failure" && maxRetries != 0)
+        {
+            return ContainerResult::failed(INVALID);
+        }
+        let arg = if maxRetries == 0 {
+            policy.to_owned()
+        } else {
+            format!("{policy}:{maxRetries}")
+        };
+        let cmd = self.command("update");
+        for a in ["--restart", &arg, "--", name] {
+            cmd.arg(a);
+        }
+        let result = cmd.run(timeoutMs);
         cmd.close();
         result
     }
@@ -464,4 +690,13 @@ impl ContainerPlan {
             self.error
         }
     }
+}
+
+fn container_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
 }

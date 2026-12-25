@@ -1,0 +1,18 @@
+import { Window, Scene3D, Camera3D, Material3D, Shadow3D, Color } from @uikit
+
+func main() {
+    scene = Scene3D::withShadows(360,Color::rgb(20,27,42),Shadow3D::maps())
+    if !scene.valid() {
+        println(scene.status())
+        return
+    }
+    window = Window::new("Directional shadow map",640,480)
+    _camera = scene.camera(Camera3D::new(0,-80,0,0,-18,100))
+    _floor = scene.plane(0,45,-295,295,Material3D::new(Color::rgb(156,169,190)))
+    _box = scene.cube(-20,-5,-235,70,Material3D::caster(Color::rgb(241,94,69)))
+    _light = scene.directionalShadowMap(550,1000,350,90,Color::white(),512,1000,2,100)
+    _attach = window.addScene(scene)
+    status = window.show()
+    if status == 0 { _wait = window.wait(120000) } else { println(status) }
+    _close = window.close()
+}

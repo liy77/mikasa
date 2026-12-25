@@ -301,6 +301,10 @@ class RadioButton {
 
 class Window {
     handle: int
+    int addScene(scene: Scene3D) {
+        if scene.handle<0 {return scene.handle}
+        return native_service(1484,self.handle,scene.handle,0,0)
+    }
     static Window new(title: &str, width: int, height: int) {
         n = title.byte_len()
         if n == 0 || n > 4096 { return Window { handle: -3 } }
@@ -645,4 +649,119 @@ class DesktopGlass {
 }
 func DesktopGlass desktop_glass(x:int,y:int,width:int,height:int) {
     return DesktopGlass::new(x,y,width,height)
+}
+
+// Typed, static native Scene3D descriptions. Values use the Mocida world
+// coordinates, whole-degree rotations and explicit percentage/milli units.
+class Camera3D {
+    x: int
+    y: int
+    z: int
+    yaw: int
+    pitch: int
+    zoom: int
+    static Camera3D new(x:int,y:int,z:int,yaw:int,pitch:int,zoomPercent:int) {
+        return Camera3D { x:x,y:y,z:z,yaw:yaw,pitch:pitch,zoom:zoomPercent }
+    }
+}
+class Material3D {
+    color: int
+    roughness: int
+    metallic: int
+    opacity: int
+    shadows: int
+    static Material3D new(color:int) {
+        return Material3D { color:color,roughness:-1,metallic:-1,opacity:-1,shadows:0 }
+    }
+    static Material3D caster(color:int) {
+        return Material3D { color:color,roughness:-1,metallic:-1,opacity:-1,shadows:1 }
+    }
+    static Material3D pbr(color:int,roughnessPercent:int,metallicPercent:int,opacityPercent:int,castsShadow:bool) {
+        mut shadow=0
+        if castsShadow { shadow=1 }
+        return Material3D { color:color,roughness:roughnessPercent,metallic:metallicPercent,opacity:opacityPercent,shadows:shadow }
+    }
+}
+class Shadow3D {
+    marker: int
+    static int none() { return 0 }
+    static int planar() { return 1 }
+    static int dynamic() { return 2 }
+    static int maps() { return 3 }
+}
+func int __uikit_scene_words(op:int,handle:int,words:Vec<int>) {
+    if handle<0 {return handle}
+    size=words.len()*8
+    desc=__mika_buffer_words(words)
+    result=native_service(op,handle,__mika_buffer_base(desc,size),0,0)
+    desc.free()
+    return result
+}
+func int __uikit_scene_mesh(handle:int,shape:&str,albedo:&str,x:int,y:int,z:int,scale:int,yaw:int,pitch:int,roll:int,m:Material3D) {
+    if handle<0 {return handle}
+    a=shape.byte_len()
+    b=albedo.byte_len()
+    if a==0 || a>4096 || b>4096 {return -3}
+    first=Buffer::from(shape)
+    second=Buffer::from(albedo)
+    desc=__mika_buffer_words([__mika_buffer_base(first,a),a,__mika_buffer_base(second,b),b,x,y,z,scale,yaw,pitch,roll,m.color,m.roughness,m.metallic,m.opacity,m.shadows])
+    result=native_service(1482,handle,__mika_buffer_base(desc,128),0,0)
+    desc.free()
+    second.free()
+    first.free()
+    return result
+}
+class Scene3D {
+    handle: int
+    static Scene3D new(height:int,background:int) {
+        return Scene3D { handle:native_service(1480,height,background,0,0) }
+    }
+    static Scene3D withShadows(height:int,background:int,mode:int) {
+        return Scene3D { handle:native_service(1480,height,background,mode,0) }
+    }
+    static Scene3D scene25D(height:int,background:int,mode:int) {
+        return Scene3D { handle:native_service(1480,height,background,mode,1) }
+    }
+    int status() {
+        if self.handle<0 {return self.handle}
+        return native_service(1486,self.handle,0,0,0)
+    }
+    bool valid() {return self.status()>=0}
+    int camera(camera:Camera3D) {
+        return __uikit_scene_words(1481,self.handle,[camera.x,camera.y,camera.z,camera.yaw,camera.pitch,camera.zoom])
+    }
+    int mesh(shape:&str,x:int,y:int,z:int,scale:int,yaw:int,pitch:int,roll:int,material:Material3D) {
+        return __uikit_scene_mesh(self.handle,shape,"",x,y,z,scale,yaw,pitch,roll,material)
+    }
+    int cube(x:int,y:int,z:int,scale:int,material:Material3D) {return self.mesh("box",x,y,z,scale,0,0,0,material)}
+    int pyramid(x:int,y:int,z:int,scale:int,material:Material3D) {return self.mesh("pyramid",x,y,z,scale,0,0,0,material)}
+    int plane(x:int,y:int,z:int,scale:int,material:Material3D) {return self.mesh("plane",x,y,z,scale,0,0,0,material)}
+    int model(path:&str,x:int,y:int,z:int,scale:int,material:Material3D) {
+        return self.mesh(path,x,y,z,scale,0,0,0,material)
+    }
+    int texturedModel(path:&str,albedo:&str,x:int,y:int,z:int,scale:int,material:Material3D) {
+        return __uikit_scene_mesh(self.handle,path,albedo,x,y,z,scale,0,0,0,material)
+    }
+    int directionalLight(dxMilli:int,dyMilli:int,dzMilli:int,intensityPercent:int,color:int,castsShadow:bool) {
+        mut shadow=0
+        if castsShadow {shadow=1}
+        return __uikit_scene_words(1483,self.handle,[0,0,0,0,dxMilli,dyMilli,dzMilli,0,0,intensityPercent,color,shadow])
+    }
+    int pointLight(x:int,y:int,z:int,radius:int,intensityPercent:int,color:int,castsShadow:bool) {
+        mut shadow=0
+        if castsShadow {shadow=1}
+        return __uikit_scene_words(1483,self.handle,[1,x,y,z,0,0,0,radius,0,intensityPercent,color,shadow])
+    }
+    int spotLight(x:int,y:int,z:int,dxMilli:int,dyMilli:int,dzMilli:int,radius:int,angle:int,intensityPercent:int,color:int,castsShadow:bool) {
+        mut shadow=0
+        if castsShadow {shadow=1}
+        return __uikit_scene_words(1483,self.handle,[2,x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPercent,color,shadow])
+    }
+    int directionalShadowMap(dxMilli:int,dyMilli:int,dzMilli:int,intensityPercent:int,color:int,size:int,biasMicros:int,radius:int,strengthPercent:int) {
+        return __uikit_scene_words(1488,self.handle,[dxMilli,dyMilli,dzMilli,intensityPercent,color,size,biasMicros,radius,strengthPercent])
+    }
+    int postProcess(bloom:int,threshold:int,exposure:int,toneMap:int,ssao:int,ssr:int,focus:int,dof:int) {
+        return __uikit_scene_words(1487,self.handle,[bloom,threshold,exposure,toneMap,ssao,ssr,focus,dof])
+    }
+    int close() {return native_service(1485,self.handle,0,0,0)}
 }

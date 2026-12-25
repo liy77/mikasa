@@ -4474,9 +4474,15 @@ impl Parser {
                             type_depth = type_depth.saturating_sub(1);
                             current_field.push(']');
                         }
-                        TokenKind::Comma => {
+                        TokenKind::Comma | TokenKind::Semicolon => {
                             if type_depth > 0 {
-                                current_field.push_str(", ");
+                                // Semicolons are meaningful inside array types;
+                                // at record depth one they delimit a field.
+                                if tok.kind == TokenKind::Semicolon {
+                                    current_field.push_str("; ");
+                                } else {
+                                    current_field.push_str(", ");
+                                }
                             } else if !current_field.trim().is_empty() {
                                 push_field(
                                     &current_field,
@@ -5894,6 +5900,9 @@ impl Parser {
                     include_str!("../../../../std/host_process.rs"),
                     "\nmod shared_container_plan {\n",
                     include_str!("../../../../std/container_plan.rs"),
+                    "\n}\n",
+                    "\nmod shared_container_metrics {\n",
+                    include_str!("../../../../std/container_metrics.rs"),
                     "\n}\n",
                     include_str!("../../../../std/native_container.rs")
                 ),

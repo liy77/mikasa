@@ -76,13 +76,13 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_pdf" {
         "Native PDF creation (text, drawings, images), trusted local PDF reading, metadata, extraction and plain page merge/split; shared class in Astra and Rust."
     } else if canonical == "native_image" {
-        "PNG, JPEG (typed progressive and sampling), BMP, static GIF, lossless WebP, TIFF, QOI, bounded static SVG rasterization, metadata inspection; bounded RGBA image manipulation, filters, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
+        "PNG, JPEG (typed progressive and sampling), BMP, static GIF, lossless WebP, TIFF, QOI, bounded static SVG rasterization, metadata inspection; typed top-down RGBA8 Bitmap with checked stride, pixel and blit operations; bounded RGBA image manipulation, filters, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
     } else if canonical == "native_process" {
         "Native Command and Child handles; real host processes and bounded capture. VM, owned VM, JIT, hosted AOT and Rust. No implicit shell."
     } else if canonical == "native_terminal" {
         "Terminal, Color, Style and Key: ANSI palette/RGB foreground and background, text styling, frames/tables/progress, bounded key events, menu and interactive RGB picker with scoped terminal restoration. Plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
     } else if canonical == "native_uikit" {
-        "Native AOT-first MocidaUI Window with typed controls and an installed renderer. SignalBridge reads/writes integer, boolean and UTF-8 signals by ID or name; open_mui loads trusted MUI documents. DesktopGlass is a separate click-through Windows overlay using mui-glass-host, not arbitrary HWND capture; other hosts return Unsupported (-13). Same API on VM, owned VM, JIT and generated Rust."
+        "Native AOT-first MocidaUI Window with typed controls and an installed renderer. SignalBridge reads/writes integer, boolean and UTF-8 signals by ID or name; open_mui loads trusted MUI documents. DesktopGlass is a separate click-through Windows overlay using mui-glass-host, not arbitrary HWND capture; other hosts return Unsupported (-13). Scene3D builds strict native Mocida GPU viewports with explicit planar/dynamic shadow profiles; directional depth-map PCF requires matching Win32/D3D12 renderer with map property support. Same API on VM, owned VM, JIT and generated Rust."
     } else if canonical == "native_schema" {
         "Bounded JSON schema validation, defaults, constraints and JSON Pointer error paths. Shared Astra hosted and Rust implementation."
     } else if canonical == "native_effect" {

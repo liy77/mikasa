@@ -251,6 +251,16 @@ fn source_diagnostics_with_importer(
             }
         }
     }
+    for warning in mikasa_syntax::deprecated::analyze(doc.source(), importer, target) {
+        diagnostics.push(Diagnostic {
+            range: doc.span_to_range(warning.span),
+            severity: Some(DiagnosticSeverity::WARNING),
+            source: Some("mikasa".into()),
+            message: warning.message,
+            tags: Some(vec![DiagnosticTag::DEPRECATED]),
+            ..Default::default()
+        });
+    }
     for d in mikasa_syntax::analyze::analyze_program_for_target(&prog, target) {
         let severity = match d.severity {
             mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
@@ -654,6 +664,25 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        if word == "@deprecated" {
+            return Ok(Some(markdown_hover("Mark a named declaration deprecated: `@deprecated`, `@deprecated()` or `@deprecated(\"replacement\")`. Uses warn; declaration does not change runtime behavior.".into(),None)));
+        }
+        if let Some(byte) = position_to_byte(&doc.text, pos) {
+            let target = *self.target.read().unwrap();
+            if let Some(w) = mikasa_syntax::deprecated::analyze(
+                doc.source(),
+                uri.to_file_path().ok().as_deref(),
+                target,
+            )
+            .into_iter()
+            .find(|w| w.span.contains(byte as u32))
+            {
+                return Ok(Some(markdown_hover(
+                    w.message,
+                    Some(doc.span_to_range(w.span)),
+                )));
+            }
+        }
         if let Some(name) = word.strip_prefix('@') {
             let byte = position_to_byte(&doc.text, pos).unwrap_or(usize::MAX) as u32;
             if !doc
@@ -1117,6 +1146,28 @@ impl LanguageServer for Backend {
             });
         }
 
+        let notes = mikasa_syntax::deprecated::visible_notes(
+            doc.source(),
+            uri.to_file_path().ok().as_deref(),
+            target,
+        );
+        for (name, note) in notes {
+            if let Some(item) = items.iter_mut().find(|item| item.label == name) {
+                mark_deprecated_completion(item, &note);
+            } else {
+                items.push(CompletionItem {
+                    label: name,
+                    kind: Some(CompletionItemKind::REFERENCE),
+                    tags: Some(vec![CompletionItemTag::DEPRECATED]),
+                    detail: Some(format!(
+                        "Deprecated{}{}",
+                        if note.is_empty() { "" } else { ": " },
+                        note
+                    )),
+                    ..Default::default()
+                });
+            }
+        }
         Ok(Some(CompletionResponse::Array(items)))
     }
 
@@ -1467,6 +1518,18 @@ fn wrapper_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionIt
             .sum::<usize>();
     let range = doc.span_to_range(Span::new(at as u32, end as u32));
     let mut items = Vec::new();
+    if "deprecated".starts_with(prefix) {
+        items.push(CompletionItem {
+            label: "@deprecated".into(),
+            kind: Some(CompletionItemKind::KEYWORD),
+            detail: Some("Optional replacement message; warn at uses".into()),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                range,
+                new_text: "@deprecated".into(),
+            })),
+            ..Default::default()
+        });
+    }
     if "propertyWrapper".starts_with(prefix) {
         items.push(CompletionItem {
             label: "@propertyWrapper".into(),
@@ -2349,7 +2412,30 @@ fn static_members_of(
         }
     }
 
+    for item in &mut items {
+        let name = if item.label == "new" {
+            "<constructor>"
+        } else {
+            &item.label
+        };
+        if let Some(note) = mikasa_syntax::deprecated::member_note(doc.source(), class_name, name) {
+            mark_deprecated_completion(item, &note);
+        }
+    }
     Some(items)
+}
+
+fn mark_deprecated_completion(item: &mut CompletionItem, note: &str) {
+    item.tags = Some(vec![CompletionItemTag::DEPRECATED]);
+    let detail = item.detail.get_or_insert_with(String::new);
+    if !detail.is_empty() {
+        detail.push_str(" — ")
+    }
+    detail.push_str("Deprecated");
+    if !note.is_empty() {
+        detail.push_str(": ");
+        detail.push_str(note);
+    }
 }
 
 /// Resolve `receiver` to a class in this file and return its members as
@@ -2416,6 +2502,14 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
                 class_members
                     .iter()
                     .filter_map(member_to_completion)
+                    .map(|mut item| {
+                        if let Some(note) =
+                            mikasa_syntax::deprecated::member_note(doc.source(), tn, &item.label)
+                        {
+                            mark_deprecated_completion(&mut item, &note);
+                        }
+                        item
+                    })
                     .collect(),
             );
         }
@@ -3764,5 +3858,46 @@ mod visibility_editor_tests {
             items.iter().map(|it| it.label.as_str()).collect::<Vec<_>>(),
             vec!["exposed"]
         );
+    }
+
+    #[test]
+    fn deprecated_usage_tags_and_member_completion() {
+        let source = r#"@deprecated("use next") func int legacy() { return 1 }
+class Test { @deprecated("new field") old: int; new_value: int; }
+func main() {
+  t = Test { old: 1, new_value: 2 }
+  println(legacy())
+  println(t.old)
+}
+"#;
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///deprecated.mika").unwrap();
+        docs.open(uri.clone(), source.into(), 1);
+        let doc = docs.get(&uri).unwrap();
+        let ds = source_diagnostics(&doc, None);
+        let marked = ds
+            .iter()
+            .filter(|d| {
+                d.tags
+                    .as_ref()
+                    .is_some_and(|tags| tags.contains(&DiagnosticTag::DEPRECATED))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(marked.len(), 3, "{ds:?}");
+        assert!(marked
+            .iter()
+            .any(|d| d.message.contains("use next") && d.range.start.line == 4));
+        let members = members_of(&doc, &Receiver::Plain("t".into()), Position::new(5, 12)).unwrap();
+        let old = members
+            .iter()
+            .find(|item| item.label == "old")
+            .unwrap_or_else(|| panic!("{members:?}"));
+        assert_eq!(old.tags, Some(vec![CompletionItemTag::DEPRECATED]));
+        assert!(members
+            .iter()
+            .find(|item| item.label == "new_value")
+            .unwrap()
+            .tags
+            .is_none());
     }
 }

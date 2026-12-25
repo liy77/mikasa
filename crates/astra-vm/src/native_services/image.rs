@@ -57,6 +57,18 @@ fn option_words(bank: &[u8], offset: i64, count: i64) -> Result<([i64; 2], Image
     ))
 }
 
+fn bitmap_words<const N: usize>(bank: &[u8], offset: i64, count: i64) -> Result<[i64; N], i64> {
+    if count != (N * 8) as i64 {
+        return Err(INVALID);
+    }
+    let bytes = &bank[range(bank, offset, count)?];
+    let mut out = [0; N];
+    for (v, b) in out.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *v = i64::from_le_bytes(*b)
+    }
+    Ok(out)
+}
+
 impl Images {
     pub(super) fn invoke(&mut self, op: i64, a: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
         let result = (|| match op {
@@ -148,6 +160,27 @@ impl Images {
                 a[3],
             ),
             1494 => self.open_svg(path(bank, a[0], a[1])?, a[2], a[3]),
+            1495 => {
+                let [x, y, w, h, rgba] = bitmap_words(bank, a[1], a[2])?;
+                self.bitmap_fill_rect(a[0], x, y, w, h, rgba)
+            }
+            1496 => {
+                let [source, sx, sy, w, h, dx, dy] = bitmap_words(bank, a[1], a[2])?;
+                self.bitmap_blit_rect(a[0], source, [sx, sy, w, h, dx, dy])
+            }
+            1497 => {
+                let [w, h, stride, format, offset, len] = bitmap_words(bank, a[0], a[1])?;
+                self.bitmap_import(w, h, stride, format, &bank[range(bank, offset, len)?])
+            }
+            1498 => {
+                let [offset, len, stride, format] = bitmap_words(bank, a[1], a[2])?;
+                let r = range(bank, offset, len)?;
+                self.bitmap_read(a[0], stride, format, &mut bank[r])
+            }
+            1499 => {
+                let [offset, len, stride, format] = bitmap_words(bank, a[1], a[2])?;
+                self.bitmap_write(a[0], stride, format, &bank[range(bank, offset, len)?])
+            }
             _ => Err(INVALID),
         })();
         Ok(result.unwrap_or_else(|e| e))

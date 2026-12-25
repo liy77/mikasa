@@ -55,6 +55,7 @@ struct Visited<'target> {
     watched: Option<WatchFiles>,
     source_trace: Option<SourceTrace>,
     owned_files: Option<OwnedFiles<'target>>,
+    deprecation_import_reads: bool,
 }
 
 enum OwnedFiles<'a> {
@@ -93,6 +94,7 @@ impl<'target> Visited<'target> {
             watched: None,
             source_trace: None,
             owned_files: None,
+            deprecation_import_reads: true,
         }
     }
 
@@ -198,6 +200,19 @@ impl<'target> Visited<'target> {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let lowered = mikasa_syntax::comptime::lower_source(&selected)
             .map_err(|e| format!("{}: {e}", path.display()))?;
+        // Deprecation is source metadata only; a frozen replay must never
+        // inspect ambient files to reconstruct warnings.
+        if record_user {
+            mikasa_syntax::deprecated::emit(
+                &lowered,
+                path,
+                self.target,
+                self.deprecation_import_reads
+                    && self.owned_files.is_none()
+                    && self.source_trace.is_none()
+                    && self.watched.is_none(),
+            );
+        }
         let (source, declarations) =
             strip_declarations(&lowered).map_err(|e| format!("{}: {e}", path.display()))?;
         if !declarations.is_empty() {
@@ -701,6 +716,10 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_uikit.mika"),
             exports: &[
                 "Window",
+                "Scene3D",
+                "Camera3D",
+                "Material3D",
+                "Shadow3D",
                 "DesktopGlass",
                 "desktop_glass",
                 "SignalBridge",
@@ -763,6 +782,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_image.mika"),
             exports: &[
                 "Image",
+                "Bitmap",
+                "BitmapFormat",
                 "ImageOptions",
                 "ImageInfo",
                 "ImageFormatId",
@@ -1241,6 +1262,8 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "ContainerCommand",
             "ContainerResult",
             "ContainerPlan",
+            "ContainerStats",
+            "ContainerInspect",
         ],
     },
     SourceModule {
@@ -2168,6 +2191,7 @@ pub fn resolve_guarded_source(path: &Path) -> Result<RunInput, String> {
         return Ok(RunInput::MocidaUi);
     }
     let mut visited = Visited::new(path, target);
+    visited.deprecation_import_reads = false;
     let mut program = visited.parse_user_source(&source, path, true)?;
     // Check imports before consulting the filesystem or invoking any bridge.
     for item in &program.items {

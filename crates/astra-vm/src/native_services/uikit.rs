@@ -32,7 +32,34 @@ pub(crate) fn invoke(
     bank: &mut [u8],
 ) -> Result<i64, String> {
     let [id, a, b, c] = args;
+    fn words<const N: usize>(bank: &[u8], offset: i64) -> Result<[i64; N], String> {
+        let bytes = range(bank, offset, (N * 8) as i64)?;
+        let mut result = [0; N];
+        for (word, chunk) in result.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *word = i64::from_le_bytes(*chunk);
+        }
+        Ok(result)
+    }
     Ok(match op {
+        1480 => state.scene_create(id, a, b, c),
+        1481 => state.scene_camera(id, words::<6>(bank, a)?),
+        1482 => {
+            let w = words::<16>(bank, a)?;
+            let shape = text(bank, w[0], w[1])?;
+            let albedo = text(bank, w[2], w[3])?;
+            state.scene_mesh(
+                id,
+                shape,
+                albedo,
+                w[4..].try_into().expect("descriptor shape"),
+            )
+        }
+        1483 => state.scene_light(id, words::<12>(bank, a)?),
+        1484 => state.scene_attach(id, a),
+        1485 => state.scene_close(id),
+        1486 => state.scene_status(id),
+        1487 => state.scene_postfx(id, words::<8>(bank, a)?),
+        1488 => state.scene_shadow_map(id, words::<9>(bank, a)?),
         830 => state.create(text(bank, id, a)?, b, c),
         831 => {
             let data = range(bank, a, 48)?;

@@ -258,5 +258,129 @@ class Image {
         img.close()
         return result
     }
+    static Image fromBitmap(bitmap: Bitmap) { return Image { handle: native_service(1006,bitmap.handle,0,0,0) } }
+    Bitmap toBitmap() { return Bitmap { handle: native_service(1006,self.handle,0,0,0) } }
+    int close() { return native_service(1013,self.handle,0,0,0) }
+}
+
+// Bitmap is actual top-down RGBA8 storage, not the encoded BMP file format.
+class BitmapFormat {
+    marker: int
+    static int rgba8() { return 1 }
+    static int bgra8() { return 2 }
+    static int rgb24() { return 3 }
+    static int gray8() { return 4 }
+    static int bytesPerPixel(format: int) {
+        if format == 1 || format == 2 { return 4 }
+        if format == 3 { return 3 }
+        if format == 4 { return 1 }
+        return -3
+    }
+}
+func int __mika_bitmap_blit(dest: int,source: int,sx: int,sy: int,w: int,h: int,dx: int,dy: int) {
+    desc = __mika_buffer_words([source,sx,sy,w,h,dx,dy])
+    code = native_service(1496,dest,__mika_buffer_base(desc,56),56,0)
+    desc.free()
+    return code
+}
+func int __mika_bitmap_transfer(op: int,handle: int,data: Buffer,stride: int,format: int) {
+    if !data.valid() { return -2 }
+    n = __mika_buffer_size(data)
+    desc = __mika_buffer_words([__mika_buffer_base(data,n),n,stride,format])
+    code = native_service(op,handle,__mika_buffer_base(desc,32),32,0)
+    desc.free()
+    return code
+}
+class Bitmap {
+    handle: int
+    static Bitmap new(width: int,height: int,rgba: int) {
+        return Bitmap { handle: native_service(1000,width,height,rgba,0) }
+    }
+    static Bitmap create(width: int,height: int,rgba: int) { return Bitmap::new(width,height,rgba) }
+    static Bitmap transparent(width: int,height: int) { return Bitmap::new(width,height,0) }
+    static Bitmap open(path: &str) { return Bitmap { handle: __mika_image_open(path) } }
+    static Bitmap fromImage(image: Image) { return Bitmap { handle: native_service(1006,image.handle,0,0,0) } }
+    Image toImage() { return Image { handle: native_service(1006,self.handle,0,0,0) } }
+    static Bitmap fromBuffer(width: int,height: int,stride: int,format: int,data: Buffer) {
+        if !data.valid() { return Bitmap { handle: -2 } }
+        n = __mika_buffer_size(data)
+        desc = __mika_buffer_words([width,height,stride,format,__mika_buffer_base(data,n),n])
+        handle = native_service(1497,__mika_buffer_base(desc,48),48,0,0)
+        desc.free()
+        return Bitmap { handle: handle }
+    }
+    int status() { return native_service(1014,self.handle,0,0,0) }
+    bool valid() { return self.status() == 0 }
+    int width() { return native_service(1001,self.handle,0,0,0) }
+    int height() { return native_service(1002,self.handle,0,0,0) }
+    int stride() {
+        w = self.width()
+        if w < 0 { return w }
+        return w*4
+    }
+    int pixelFormat() {
+        result = self.status()
+        if result < 0 { return result }
+        return BitmapFormat::rgba8()
+    }
+    int byteLength() { return native_service(1012,self.handle,0,0,0) }
+    int getPixel(x: int,y: int) { return native_service(1003,self.handle,x,y,0) }
+    int setPixel(x: int,y: int,rgba: int) { return native_service(1004,self.handle,x,y,rgba) }
+    int fill(rgba: int) { return native_service(1005,self.handle,rgba,0,0) }
+    int fillRect(x: int,y: int,width: int,height: int,rgba: int) {
+        desc = __mika_buffer_words([x,y,width,height,rgba])
+        result = native_service(1495,self.handle,__mika_buffer_base(desc,40),40,0)
+        desc.free()
+        return result
+    }
+    int blit(source: Bitmap,x: int,y: int) {
+        code = source.status()
+        if code < 0 { return code }
+        return __mika_bitmap_blit(self.handle,source.handle,0,0,source.width(),source.height(),x,y)
+    }
+    int blitRect(source: Bitmap,sx: int,sy: int,width: int,height: int,dx: int,dy: int) {
+        return __mika_bitmap_blit(self.handle,source.handle,sx,sy,width,height,dx,dy)
+    }
+    int blitImage(source: Image,x: int,y: int) {
+        code = source.status()
+        if code < 0 { return code }
+        return __mika_bitmap_blit(self.handle,source.handle,0,0,source.width(),source.height(),x,y)
+    }
+    Bitmap copy() { return Bitmap { handle: native_service(1006,self.handle,0,0,0) } }
+    Bitmap crop(x: int,y: int,width: int,height: int) { return Bitmap { handle: __mika_image_crop(self.handle,x,y,width,height) } }
+    Bitmap resize(width: int,height: int,filter: int) { return Bitmap { handle: native_service(1007,self.handle,width,height,filter) } }
+    Bitmap composite(other: Bitmap,x: int,y: int) { return self.compositeWith(other,x,y,1.0) }
+    Bitmap compositeWith(other: Bitmap,x: int,y: int,opacity: f64) {
+        return Bitmap { handle: __mika_image_descriptor(1213,self.handle,other.handle,x,y,native_math_to_bits64(opacity)) }
+    }
+    int readRgba(output: Buffer,offset: int) {
+        if !output.valid() { return -2 }
+        n = __mika_buffer_size(output)
+        if n < 0 { return n }
+        return native_service(1016,self.handle,offset,__mika_buffer_base(output,n),n)
+    }
+    int writeRgba(input: Buffer,offset: int) {
+        if !input.valid() { return -2 }
+        n = __mika_buffer_size(input)
+        if n < 0 { return n }
+        return native_service(1017,self.handle,offset,__mika_buffer_base(input,n),n)
+    }
+    int readPixels(output: Buffer,stride: int,format: int) { return __mika_bitmap_transfer(1498,self.handle,output,stride,format) }
+    int writePixels(input: Buffer,stride: int,format: int) { return __mika_bitmap_transfer(1499,self.handle,input,stride,format) }
+    int saveWith(path: &str,options: ImageOptions) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return -3 }
+        buf = Buffer::from(path)
+        result = __mika_image_options(1490,self.handle,buf,n,options)
+        buf.free()
+        return result
+    }
+    int savePng(path: &str) { return __mika_image_save(self.handle,path,0) }
+    int saveBmp(path: &str) { return __mika_image_save(self.handle,path,101) }
+    int saveWebp(path: &str) { return __mika_image_save(self.handle,path,102) }
+    int saveJpeg(path: &str,quality: int) {
+        if quality < 1 || quality > 100 { return -3 }
+        return __mika_image_save(self.handle,path,quality)
+    }
     int close() { return native_service(1013,self.handle,0,0,0) }
 }

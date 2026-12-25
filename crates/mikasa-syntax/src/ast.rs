@@ -181,8 +181,11 @@ pub fn parse(source: &str) -> ParsedFile {
 pub fn parse_tokenized(source: &str, mut tokens: Vec<Token>) -> ParsedFile {
     let editor = crate::property_wrappers::editor_source(source);
     let source = editor.as_ref();
-    if matches!(&editor, std::borrow::Cow::Owned(_)) {
-        tokens = Tokenizer::new(source.to_owned()).into_tokens();
+    let masked_editor = matches!(&editor, std::borrow::Cow::Owned(_));
+    if masked_editor {
+        // The annotation mask preserves exact byte offsets. Do not reconstruct
+        // spans by searching token text (whitespace may include masked UTF-8).
+        tokens = exact_source_tokens(source);
     }
     match crate::link::lower_source(source) {
         Err(error) => {
@@ -196,8 +199,13 @@ pub fn parse_tokenized(source: &str, mut tokens: Vec<Token>) -> ParsedFile {
             }
         }
         Ok(links) if matches!(&links.source, std::borrow::Cow::Owned(_)) => {
-            let mut tokens = Tokenizer::new(links.source.to_string()).into_tokens();
-            fix_spans(&mut tokens, &links.source);
+            let tokens = if masked_editor {
+                exact_source_tokens(&links.source)
+            } else {
+                let mut tokens = Tokenizer::new(links.source.to_string()).into_tokens();
+                fix_spans(&mut tokens, &links.source);
+                tokens
+            };
             let mut result = Builder::new(tokens, links.source.len()).build();
             let map = |span: &mut Span| *span = links.original_span(*span);
             for error in &mut result.errors {
@@ -268,8 +276,20 @@ pub fn parse_tokenized(source: &str, mut tokens: Vec<Token>) -> ParsedFile {
         }
         Ok(_) => {}
     }
-    fix_spans(&mut tokens, source);
+    if !masked_editor {
+        fix_spans(&mut tokens, source);
+    }
     Builder::new(tokens, source.len()).build()
+}
+fn exact_source_tokens(source: &str) -> Vec<Token> {
+    Tokenizer::source_tokens(source)
+        .map(|(mut token, range)| {
+            if let Some(info) = &mut token.location_data {
+                info.range = (range.start, range.end);
+            }
+            token
+        })
+        .collect()
 }
 
 /// The tokenizer's `location_data.range` collapses to `(0, length)` because

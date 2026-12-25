@@ -17,6 +17,7 @@ AOT native is the primary path: direct ELF/PE machine code on supported x86-64 h
 - [Explicit derives](derives.md)
 - [Type representations (repr)](repr.md)
 - [Property wrappers](property-wrappers.md)
+- [Deprecation annotations](deprecation.md)
 - [Explain a borrow conflict](borrow-explain.md)
 - [Installing Mikasa](INSTALL.md)
 - [Native executable size and bootstrap](native-size.md)

@@ -16,6 +16,7 @@ O AOT nativo é o caminho principal: código de máquina ELF/PE direto em hosts 
 - [Derives explícitos](derives.md)
 - [Representações de tipos (repr)](repr.md)
 - [Wrappers de propriedades](property-wrappers.md)
+- [Anotações de descontinuação](deprecation.md)
 - [Entenda um conflito de empréstimos](borrow-explain.md)
 - [Instalação do Mikasa](INSTALL.md)
 - [Tamanho dos executáveis nativos e compilador inicial](native-size.md)

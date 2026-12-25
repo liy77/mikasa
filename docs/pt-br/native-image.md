@@ -185,6 +185,68 @@ func main() {
 
 `fromRgba(width,height,data)` exige exatamente width*height*4 bytes em ordem de linhas. `decode(data)` decodifica PNG/JPEG/BMP/WebP/GIF/TIFF/QOI. `readRgba(output,offset)` e `writeRgba(input,offset)` transferem o tamanho exato do Buffer no deslocamento em bytes da imagem; uma operação fora dos limites falha antes de modificar. `encode(output,format)` usa PNG no formato 0, JPEG com qualidade 1–100, retorna bytes escritos e ajusta o tamanho do Buffer apenas no sucesso. Sem capacidade, o Buffer fica intacto. O pool de Buffer é menor que o limite de imagem; use transferências em blocos ou grave diretamente em disco.
 
+## Bitmap: pixels raster em memória
+
+`Bitmap` é uma superfície mutável de pixels **RGBA8, top-down, alfa direto** (não pré-multiplicado). É diferente do arquivo **BMP**: BMP é um codec de disco; um Bitmap pode carregar ou gravar PNG, BMP, JPEG, WebP e os demais codecs raster suportados. O Bitmap interno tem quatro bytes por pixel, linhas contíguas sem padding e `stride() == width() * 4`. Os pixels compactados seguem `0xRRGGBBAA`.
+
+```mika
+import { Bitmap, BitmapFormat, Image, ImageOptions, PngFilter } from @image
+
+func main() {
+    canvas = Bitmap::transparent(320, 180)
+    canvas.fillRect(16, 16, 120, 80, 4278190335)
+    stamp = Bitmap::new(24, 24, 65535)
+    canvas.blit(stamp, 30, 30)
+    println(canvas.stride())
+    println(canvas.pixelFormat() == BitmapFormat::rgba8())
+    image = canvas.toImage()
+    println(image.saveWith("bitmap.png", ImageOptions::png(9, PngFilter::adaptive(), true)))
+    stamp.close()
+    canvas.close()
+    image.close()
+}
+```
+
+| API portátil | Comportamento |
+| --- | --- |
+| `Bitmap::new(width,height,rgba)`, `create(...)`, `transparent(width,height)` | Cria pixels preenchidos ou transparentes. |
+| `Bitmap::open(path)` | Decodifica raster usando o mesmo motor de Image; não se limita a BMP. |
+| `width()`, `height()`, `stride()`, `byteLength()`, `pixelFormat()` | Dimensões, bytes por linha, bytes totais e formato RGBA8. |
+| `getPixel(x,y)`, `setPixel(x,y,rgba)`, `fill(rgba)`, `fillRect(x,y,w,h,rgba)` | Pixels 0-based e retângulos totalmente dentro da superfície; argumentos inválidos são rejeitados antes de modificar. |
+| `blit(source,x,y)`, `blitRect(source,sx,sy,w,h,dx,dy)`, `blitImage(image,x,y)` | Copiam os bytes RGBA, inclusive alfa, sem composição. Origem e destino devem caber integralmente; blits sobre o próprio Bitmap preservam corretamente as regiões sobrepostas. |
+| `composite(other,x,y)`, `compositeWith(other,x,y,opacity)` | Retornam novo Bitmap com composição source-over e recorte nas bordas, sem alterar o original. |
+| `copy()`, `crop(x,y,w,h)`, `resize(w,h,filter)` | Retornam outro Bitmap independente. |
+| `Bitmap::fromImage(image)`, `Bitmap.toImage()`, `Image::fromBitmap(bitmap)`, `Image.toBitmap()` | **Copiam pixels** em outro recurso independente; fechar um não invalida o outro. |
+| `saveWith(path,options)`, `savePng(path)`, `saveBmp(path)`, `saveWebp(path)`, `saveJpeg(path,quality)` | Codificam arquivos reais; consulte as opções tipadas. |
+| `status()`, `valid()`, `close()` | Status 0 quando válido; close invalida o token e suas cópias. |
+
+Copiar a variável Bitmap (atribuição de token) cria um alias, não outra superfície. Para copiar pixels, use `copy()` ou uma conversão Image/Bitmap. Os dois tipos usam os mesmos limites: 4096 pixels por eixo, 128 MiB residentes agregados e 64 recursos vivos por execução. O padding do BMP codificado é independente do stride em memória. A API portátil está implementada na VM, VM owned, JIT, AOT hospedado e Rust gerado.
+
+### Importação/exportação por Buffer (Astra)
+
+```mika
+import { Bitmap, BitmapFormat } from @image
+import { Buffer } from @buffer
+
+func main() {
+    data = Buffer::fromBytes([0,0,255,128, 0,255,0,255, 0,0,0,0])
+    bitmap = Bitmap::fromBuffer(2,1,12,BitmapFormat::bgra8(),data)
+    println(bitmap.getPixel(0,0))
+    output = Buffer::alloc(8)
+    println(bitmap.readPixels(output,8,BitmapFormat::rgba8()))
+    bitmap.close()
+    data.free()
+    output.free()
+}
+```
+
+Formatos de transferência: `BitmapFormat::rgba8()` (4 bytes/pixel), `bgra8()` (4), `rgb24()` (3, alfa torna-se 255 na importação), `gray8()` (1, luminância inteira (77R+150G+29B)/256, arredondada; alfa 255 na importação). `bytesPerPixel(format)` retorna a quantidade ou -3 se inválido. O stride informado deve ser pelo menos largura × bytes/pixel; o comprimento necessário é stride × altura, verificado contra overflow e 80 MiB. As linhas são top-down; padding de entrada é ignorado, de saída é zerado.
+
+`Bitmap::fromBuffer(w,h,stride,format,input)` e `writePixels(input,stride,format)` exigem exatamente o comprimento necessário. `readPixels(output,stride,format)` exige capacidade suficiente, retorna o total de bytes incluindo padding, preserva bytes além desse total e não altera o tamanho do Buffer. Capacidade insuficiente retorna -6 sem escrita; layout/retângulo inválido retorna -3 sem alteração. `readRgba(buffer,offset)` e `writeRgba(buffer,offset)` transferem partes da representação RGBA8 interna com verificação de limites. O pool Buffer da Astra é menor que o limite total de imagem; use transferências em partes ou o codec de arquivo para imagens grandes. Esses métodos de Buffer são exclusivos da Astra (VM/owned/JIT/AOT hospedado); a API portátil de pixels, retângulos e arquivos também funciona no Rust gerado.
+
+[Exemplo portátil](../../examples/native/image_bitmap.mika) e [exemplo com Buffer](../../examples/native/image_bitmap_buffers.mika).
+
+
 ## ABI de baixo nível (Astra)
 
 Estas funções recebem handles e offsets/tamanhos verificados do banco de bytes. Prefira a classe.

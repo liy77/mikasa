@@ -68,6 +68,25 @@ impl RustTarget {
         path: &Path,
         source: &'a str,
     ) -> Result<Cow<'a, str>, String> {
+        self.select_mikasa_impl(path, source, None)
+    }
+
+    pub(crate) fn select_mikasa_for_check<'a>(
+        &self,
+        path: &Path,
+        source: &'a str,
+    ) -> Result<(Cow<'a, str>, Vec<mikasa_syntax::deprecated::Warning>), String> {
+        let mut warnings = Vec::new();
+        let selected = self.select_mikasa_impl(path, source, Some(&mut warnings))?;
+        Ok((selected, warnings))
+    }
+
+    fn select_mikasa_impl<'a>(
+        &self,
+        path: &Path,
+        source: &'a str,
+        deprecations: Option<&mut Vec<mikasa_syntax::deprecated::Warning>>,
+    ) -> Result<Cow<'a, str>, String> {
         mikasa_syntax::property_wrappers::validate_original(source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let selected = self.filter(path, source)?;
@@ -94,6 +113,21 @@ impl RustTarget {
             Cow::Owned(text) => Some(text),
         };
         let lowered = lowered.map(Cow::Owned).unwrap_or(selected);
+        let diagnostic_target = self
+            .facts
+            .get()
+            .and_then(|facts| facts.as_ref().ok())
+            .map(|facts| ConfigTarget::new(&facts.os, &facts.arch, &facts.family, "rust"))
+            .unwrap_or_else(|| ConfigTarget::host("rust"));
+        if let Some(warnings) = deprecations {
+            warnings.extend(mikasa_syntax::deprecated::analyze(
+                &lowered,
+                Some(path),
+                diagnostic_target,
+            ));
+        } else {
+            mikasa_syntax::deprecated::emit(&lowered, path, diagnostic_target, true);
+        }
         let wrappers = mikasa_syntax::property_wrappers::lower_source(&lowered)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let lowered = match wrappers.source {
