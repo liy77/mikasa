@@ -33,6 +33,8 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     let linked = include_str!("../../../examples/native/c_link.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+    let combined = include_str!("../../../examples/native/c_link_repr.mika")
+        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     #[allow(unused_mut)]
     let mut modes = vec![
         vec!["run"],
@@ -66,6 +68,18 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         assert_eq!(
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
             "true\n".repeat(7)
+        );
+        fs::write(&main, &combined).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&f.0)
+            .args(&mode)
+            .arg(&main)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(2)
         );
         // These declarations are rejected before calling foreign code.
         for block in [

@@ -1,0 +1,16 @@
+// Link a real scalar C function and encode a checked C-layout record independently.
+#[link(path = "/absolute/path/to/libmikasa_c_fixture.so")]
+extern "C" {
+    #[link_name = "mika_i32_2"]
+    func i32 add(a: i32, b:i32);
+}
+#[repr(C)]
+struct Header { active: bool, value: int }
+
+func main() {
+    h = Header { active: true, value: add(20,22) }
+    println(Header::reprSize() == 16 && Header::reprOffset("value") == 8)
+    bytes = h.reprBytes()
+    println(bytes[0] == 1 && bytes[7] == 0 && bytes[8] == 42 && bytes[15] == 0)
+}
+

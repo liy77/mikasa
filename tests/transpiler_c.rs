@@ -39,6 +39,7 @@ fn portable_scalar_c_fixture_runs_through_generated_rust() {
     for (source, expected) in [
         (include_str!("../examples/native/c_ffi.mika"), 16),
         (include_str!("../examples/native/c_link.mika"), 7),
+        (include_str!("../examples/native/c_link_repr.mika"), 2),
     ] {
         fs::write(
             f.0.join("main.mika"),
