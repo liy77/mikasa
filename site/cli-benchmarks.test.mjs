@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark,validateGrepVerification,renderGrepVerification,renderAllLibraryBenchmarks,renderHistoricalToolchain,renderBenchmarkArchive,renderProfileExperiments,renderSdkBenchmark} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
@@ -108,4 +108,10 @@ test('the general benchmark dashboard includes every published library, historic
   assert.equal([...profile.matchAll(/<th scope="row">/g)].length,18);
   assert.ok(profile.includes(pt?'não adotado':'not adopted'));
  }
+});
+
+test('the SDK is a separate opt-in measurement including compiler costs and all competitor wins',async()=>{
+ const {readFile}=await import('node:fs/promises');const dir=new URL('../docs/benchmarks/',import.meta.url);const load=async n=>JSON.parse(await readFile(new URL(n,dir),'utf8'));
+ const sdk={primary:await load('cli-tools-frontend-sdk.json'),variants:await load('grep-frontend-sdk-variants.json'),delegation:await load('frontend-sdk-delegation.json'),build:await load('frontend-sdk-build.json')};
+ for(const pt of [true,false]){const html=renderSdkBenchmark(sdk,pt);assert.equal([...html.matchAll(/<th scope="row">/g)].length,24);assert.match(html,/Mikasa SDK/);assert.ok(html.includes(pt?'opcional':'opt-in'));assert.ok(html.includes(pt?'supera Blood em 9':'beats Blood in 9'));assert.equal([...renderSdkBenchmark(sdk,pt,true).matchAll(/<th scope="row">/g)].length,14);}
 });

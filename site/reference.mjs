@@ -12,6 +12,7 @@ export const guides=[
   {key:'simpler', file:'simpler-code.md', en:'Simpler code', pt:'Código mais simples'},
   {key:'cli-reference', file:'cli-reference.md', en:'CLI reference', pt:'Referência da CLI'},
   {key:'native-cli', file:'native-cli.md', en:'Native CLI tools', pt:'Ferramentas nativas da CLI', after:'cli-reference'},
+  {key:'frontend-sdk', file:'frontend-sdk.md', en:'Lightweight CLI SDK (optional)', pt:'SDK CLI leve (opcional)', after:'native-cli'},
   {key:'stdlib-reference', file:'stdlib-reference.md', en:'Standard library API', pt:'API da biblioteca padrão'},
   {key:'stdlib-numeric', file:'stdlib-numeric.md', en:'Numbers and collections', pt:'Números e coleções', after:'stdlib-reference'},
   {key:'concurrency', file:'concurrency.md', en:'Native threads and sync', pt:'Threads nativas e sync', after:'stdlib-reference'},

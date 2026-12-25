@@ -1,5 +1,7 @@
 # Paired frontend SDK (opt-in)
 
+[Português (Brasil)](pt-br/frontend-sdk.md)
+
 A full Mikasa compiler process includes the parser, runtime, GPU, network,
 WASM and other libraries. Loading those components is unnecessary for `jq`,
 `grep`/`rg`, `awk`, `fd` and `du`. The paired SDK's lightweight `mikasa`

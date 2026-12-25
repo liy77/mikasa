@@ -39,5 +39,10 @@
     "package_extracted_before_measurement": true
   },
   "exact_linux_parity_cases": 66,
-  "scope": "Actual package built from source and extracted on Linux WSL2. Small frontend/tools unit tests, Windows frontend delegation with a separately-built compatible compiler core, and native package Windows packaging route not fully benchmarked."
+  "scope": "Actual package built from source and extracted on Linux WSL2. Small frontend/tools unit tests, Windows frontend delegation with a separately-built compatible compiler core, and native package Windows packaging route not fully benchmarked.",
+  "receipts": {
+    "cli-tools-frontend-sdk.json": "bad406130ffa7e39964b56387faf1f0fcd30c57ddb23c4c68b1871fd37f2a5eb",
+    "grep-frontend-sdk-variants.json": "5d1337263d4a13c84ebfda62f6f714bb3cdf2e49bcf26475a94e4d84b5c2243f",
+    "frontend-sdk-delegation.json": "fc768cc6499a10314b9d0af0dd3f342c054e0e372de953cb3f63208b7de635f8"
+  }
 }

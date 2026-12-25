@@ -229,12 +229,50 @@ const variantTitles={
  'small-mixed':['Small file · mixed','Arquivo pequeno · misto'],'small-sparse':['Small file · sparse','Arquivo pequeno · esparso'],'small-no-match':['Small file · no matches','Arquivo pequeno · sem correspondências'],'small-dense':['Small file · dense','Arquivo pequeno · denso'],'large-mixed':['Large file · mixed','Arquivo grande · misto'],'large-no-match':['Large file · no matches','Arquivo grande · sem correspondências'],dense:['Dense matches','Correspondências densas'],sparse:['Sparse matches','Correspondências esparsas'],'no-match':['No matches','Sem correspondências'],'shift-to-dense':['Sparse → dense','Esparso → denso'],'shift-to-sparse':['Dense → sparse','Denso → esparso'],'variable-length':['Variable record length','Registros de tamanho variável'],'stdin-mixed':['Standard input · mixed','Entrada padrão (stdin) · mista']
 };
 const grepVerificationSource='https://github.com/liy77/mikasa/blob/main/docs/benchmarks/';
-function renderGrepTable(rows,pt,caption){
- const titles={mikasa:'Mikasa',bgrep:'Blood',ripgrep:'ripgrep',baseline_mikasa:pt?'Base Mikasa':'Mikasa baseline'};
+function renderGrepTable(rows,pt,caption,sdk=false){
+ const titles={mikasa:sdk?'Mikasa SDK':'Mikasa',bgrep:'Blood',ripgrep:'ripgrep',baseline_mikasa:sdk?(pt?'Mikasa convencional':'Standalone Mikasa'):(pt?'Base Mikasa':'Mikasa baseline')};
  return '<div class="table-scroll" role="region" tabindex="0" aria-label="'+esc(caption)+'"><table class="results grep-verification-table"><caption>'+esc(caption)+'</caption><thead><tr><th scope="col">'+(pt?'Carga':'Workload')+'</th>'+grepTools.map(tool=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool==='baseline_mikasa'?'mikasa':tool)+titles[tool]+'</span></th>').join('')+'</tr></thead><tbody>'+rows.map(({label,meta,results})=>{
   const best=Math.min(...grepTools.map(tool=>results[tool].median_ms));
   return '<tr><th scope="row">'+esc(label)+'<span class="grep-workload-meta">'+esc(meta)+'</span></th>'+grepTools.map(tool=>{const r=results[tool],win=r.median_ms===best;return '<td'+(win?' class="bench-fastest"':'')+'>'+duration(r.median_ms,pt)+'<small>p95 '+duration(r.p95_ms,pt)+'</small>'+(win?'<span class="bench-delta">'+(pt?'Menor mediana':'Lowest median')+'</span>':'')+'</td>';}).join('')+'</tr>';
  }).join('')+'</tbody></table></div>';
+}
+
+// Keep the measured opt-in SDK separate from the legacy one-file executable.
+// The same installed package was timed for every direct tool and delegated
+// compiler workload; all original raw receipts remain linked.
+export function renderSdkBenchmark(sdk,pt=false,grepOnly=false){
+ if(!sdk)return '';
+ const {primary,variants,delegation,build}=sdk;
+ const std=grepStandardRow(primary);
+ const wins=variants.workloads.filter(w=>w.results.mikasa.median_ms<Math.min(w.results.bgrep.median_ms,w.results.ripgrep.median_ms)).length;
+ const blood=variants.workloads.filter(w=>w.results.mikasa.median_ms<w.results.bgrep.median_ms).length;
+ const base=variants.workloads.filter(w=>w.results.mikasa.median_ms<w.results.baseline_mikasa.median_ms).length;
+ const rows=[{label:pt?'Busca literal padrão':'Standard literal search',meta:primary.methodology.samples+(pt?' amostras':' samples'),results:std.results},...variants.workloads.map(w=>({label:variantTitles[w.id]?.[pt?1:0]??w.id,meta:fmt(w.input_bytes/1048576,pt)+' MiB · '+Number(w.matches).toLocaleString(pt?'pt-BR':'en-US')+(pt?' linhas':' matches'),results:w.results}))];
+ const primaryTable=grepOnly?'':'<div class="table-scroll" tabindex="0" role="region" aria-label="'+(pt?'Quatro operações CLI':'Four CLI workloads')+'"><table class="results"><caption>'+(pt?'SDK leve · quatro operações CLI':'Lightweight SDK · four CLI workloads')+'</caption><thead><tr><th scope="col">'+(pt?'Carga':'Workload')+'</th><th scope="col">Mikasa SDK</th><th scope="col">Blood</th><th scope="col">'+(pt?'Ferramenta original':'Original utility')+'</th><th scope="col">'+(pt?'Mikasa convencional':'Standalone Mikasa')+'</th></tr></thead><tbody>'+primary.workloads.map(w=>{
+  const sdk=w.results.find(r=>r.tool==='mikasa'),blood=w.results.find(r=>['bjq','bgrep','bawk'].includes(r.tool)),rival=w.results.find(r=>['jq','ripgrep','gawk'].includes(r.tool)),base=w.baseline_mikasa;
+  const cells=[sdk,blood,rival,base],min=Math.min(...cells.map(r=>r.median_ms));
+  return '<tr><th scope="row">'+esc(pt?labelsPt[w.id]:w.name)+'</th>'+cells.map((r,i)=>'<td'+(r.median_ms===min?' class="bench-fastest"':'')+'>'+duration(r.median_ms,pt)+'<small>'+esc(i===2?r.label+' · ':'')+'p95 '+duration(r.p95_ms,pt)+'</small></td>').join('')+'</tr>';
+ }).join('')+'</tbody></table></div>';
+ const compiler=grepOnly?'':'<details class="cli-bench-method"><summary>'+(pt?'Encaminhamento ao compilador · custo adicional':'Compiler delegation · added startup cost')+'</summary><div class="table-scroll" role="region" tabindex="0" aria-label="Compiler delegation"><table class="results"><caption>'+(pt?'Comandos do compilador (não ferramentas diretas)':'Compiler commands (not direct tools)')+'</caption><thead><tr><th scope="col">'+(pt?'Comando':'Command')+'</th><th scope="col">Mikasa SDK</th><th scope="col">'+(pt?'Mikasa convencional':'Standalone Mikasa')+'</th></tr></thead><tbody>'+delegation.workloads.map(w=>{
+  const r=w.results;const min=Math.min(r.sdk.median_ms,r.baseline.median_ms);
+  return '<tr><th scope="row">'+esc(w.id)+'</th>'+[r.sdk,r.baseline].map(v=>'<td'+(v.median_ms===min?' class="bench-fastest"':'')+'>'+duration(v.median_ms,pt)+'<small>p95 '+duration(v.p95_ms,pt)+'</small></td>').join('')+'</tr>';
+ }).join('')+'</tbody></table></div></details>';
+ return '<section id="frontend-sdk-benchmarks" class="cli-bench-content" data-frontend-sdk-benchmark><h2>'+(pt?'SDK CLI leve (opcional)':'Lightweight CLI SDK (opt-in)')+'</h2><p>'+(pt?'Pacote real instalado e extraído no Linux WSL2. O frontend de '+fmt(build.sdk.frontend_bytes/1048576,pt)+' MiB executa as ferramentas sem carregar o compilador. Melhora '+base+' de '+variants.workloads.length+' casos versus o Mikasa convencional, supera Blood em '+blood+' e ambos os concorrentes em '+wins+'. A distribuição convencional continua disponível; comandos de compilação têm custo extra.':'Real installed and extracted SDK on Linux WSL2. The '+fmt(build.sdk.frontend_bytes/1048576,pt)+' MiB frontend runs tools without loading the compiler. It improves '+base+' of '+variants.workloads.length+' cases versus standalone Mikasa, beats Blood in '+blood+' and both rivals in '+wins+'. Standalone remains available; compiler commands have additional startup cost.')+'</p><p><a href="/mikasa/docs/'+(pt?'pt-br/':'')+'frontend-sdk/">'+(pt?'Como construir e usar o SDK':'Build and use the SDK')+'</a>.</p>'+primaryTable+renderGrepTable(rows,pt,pt?'SDK leve · grep padrão e 13 variações':'Lightweight SDK · standard grep and 13 variations',true)+compiler+'<p class="cli-bench-note"><a href="'+grepVerificationSource+'cli-tools-frontend-sdk.json">'+(pt?'CLI primária':'Primary CLI')+'</a> · <a href="'+grepVerificationSource+'grep-frontend-sdk-variants.json">'+(pt?'Cenários de grep':'Grep cases')+'</a> · <a href="'+grepVerificationSource+'frontend-sdk-delegation.json">'+(pt?'Delegação':'Delegation')+'</a> · <a href="'+grepVerificationSource+'frontend-sdk-build.json">'+(pt?'Procedência':'Build provenance')+'</a>.</p></section>';
+}
+
+async function loadSdkBenchmark(dir){
+ let build;try{build=JSON.parse(await readFile(join(dir,'frontend-sdk-build.json'),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
+ const verified=async name=>{const bytes=await readFile(join(dir,name));if(createHash('sha256').update(bytes).digest('hex')!==build.receipts?.[name])throw Error('SDK receipt hash mismatch '+name);return JSON.parse(bytes.toString('utf8'));};
+ const primary=validateReceipt(await verified('cli-tools-frontend-sdk.json')),variants=await verified('grep-frontend-sdk-variants.json'),delegation=await verified('frontend-sdk-delegation.json');
+ const front=build.sdk.manifest.files.mikasa,base=build.baseline_binary.sha256;
+ for(const receipt of [primary,variants,delegation])if(receipt.mikasa_revision!==build.source_revision||receipt.baseline_mikasa_revision!==build.baseline_revision)throw Error('SDK revision mismatch');
+ if(!build.sdk.package_extracted_before_measurement||variants.tools.mikasa.binary_sha256!==front||variants.tools.baseline_mikasa.binary_sha256!==base||delegation.binary_sha256.sdk!==front||delegation.binary_sha256.baseline!==base)throw Error('SDK executable hash mismatch');
+ for(const w of primary.workloads){if(w.baseline_mikasa.binary_sha256!==base||w.results.find(r=>r.tool==='mikasa').binary_sha256!==front||w.baseline_mikasa.status!=='ok'||w.baseline_mikasa.output_sha256!==w.expected_output_sha256)throw Error('SDK primary baseline mismatch');for(const r of [...w.results,w.baseline_mikasa])checkedTiming(r,primary.methodology.samples);}
+ const ids=new Set(variants.workloads.map(w=>w.id));if(ids.size!==13||variants.workloads.length!==13||![...originalVariantIds,...additionalVariantIds].every(id=>ids.has(id)))throw Error('Incomplete SDK variants');
+ for(const w of variants.workloads){if(!hash.test(w.input_sha256)||!hash.test(w.output_sha256)||w.exit_status!==(w.matches===0?1:0))throw Error('Invalid SDK variant fixture');for(const tool of grepTools)checkedTiming(w.results?.[tool],variants.methodology.samples);}
+ for(const w of delegation.workloads)for(const tool of ['sdk','baseline'])checkedTiming(w.results?.[tool],delegation.methodology.samples);
+ if(delegation.workloads.length!==6)throw Error('Missing SDK delegation cases');
+ return {build,primary,variants,delegation};
 }
 function grepVerificationSummary(verification,pt){
  const {first,second,variants}=verification;
@@ -326,9 +364,9 @@ async function loadProfileExperiments(dir){
  if(ids.size!==13||variants.workloads.length!==13||![...originalVariantIds,...additionalVariantIds].every(id=>ids.has(id))||variants.tools?.mikasa?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||variants.tools?.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid||primary.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid)||jsonRepeat.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.default_hybrid||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.before))throw Error('Experimental binary identity or fixture mismatch');
  return {build,primary,variants,jsonRepeat};
 }
-export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null){
+export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null,sdk=null){
  const route=cliLibraryRoutes[guide.key];let inner,state='measured';
- if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);}
+ if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);if(guide.key==='lib-grep'&&sdk)inner+=renderSdkBenchmark(sdk,pt,true);}
  else if(guide.key==='native-buffer'&&buffer)inner=renderBufferBenchmark(buffer,pt).replace('id="buffer-kernel"','id="library-benchmark"');
  else if(recorded?.libraries?.[guide.key])inner=renderRecordedLibraryBenchmark(recorded,guide.key,pt);
  else{
@@ -340,13 +378,13 @@ export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=fals
  }
  return '<section class="library-benchmark-section'+(state==='unmeasured'?' library-benchmark-pending':'')+'" data-library-benchmark="'+esc(guide.key)+'" data-benchmark-state="'+state+'"><span class="library-benchmark-kicker">'+(state==='measured'?(pt?'Medição publicada':'Published measurement'):(pt?'Medição pendente':'Measurement pending'))+'</span>'+inner+'</section>';
 }
-export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null){
+export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null,sdk=null){
  let recorded;try{recorded=JSON.parse(await readFile(join(source,'..','docs','benchmarks','library-recorded.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  for(const guide of allLibraries){for(const pt of [false,true]){
   const p=join(stage,'docs',...(pt?['pt-br']:[]),guide.key,'index.html');let html;try{html=await readFile(p,'utf8');}catch(e){if(e.code==='ENOENT')continue;throw e;}
   const pager=/<nav\b[^>]*class="docs-pager"/;
   if(!pager.test(html))throw Error('Library benchmark insertion point missing: '+guide.key);
-  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification);
+  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification,sdk);
   html=html.replace(pager,match=>section+match);
   await writeFile(p,html);
  }}
@@ -365,7 +403,7 @@ export async function renderCliBenchmarkPages(source,stage){
  const verification=await loadGrepVerification(source,data);
  const dir=join(source,'..','docs','benchmarks');
  const optional=async name=>{try{return JSON.parse(await readFile(join(dir,name),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
- const recorded=await optional('library-recorded.json'),historical=await optional('toolchain-recorded.json'),experiments=await loadProfileExperiments(dir);
+ const recorded=await optional('library-recorded.json'),historical=await optional('toolchain-recorded.json'),experiments=await loadProfileExperiments(dir),sdk=await loadSdkBenchmark(dir);
  const archive=(await readdir(dir,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name);
  const pages=[['index.html',false,true],['docs/benchmarks/index.html',false,false],['docs/pt-br/benchmarks/index.html',true,false]];
  for(const [name,pt,home] of pages){
@@ -374,7 +412,8 @@ export async function renderCliBenchmarkPages(source,stage){
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
   const grepSection=verification?(home?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':renderGrepVerification(verification,pt)):'';
   const allSections=home?'':renderAllLibraryBenchmarks(recorded,pt)+renderProfileExperiments(experiments,pt)+renderHistoricalToolchain(historical,pt)+renderBenchmarkArchive(archive,pt);
-  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+grepSection+(buffer?renderBufferBenchmark(buffer,pt):''));
+  const sdkSection=home&&sdk?'<p class="cli-bench-note"><a href="./docs/benchmarks/#frontend-sdk-benchmarks">Lightweight CLI SDK: measured optional deployment</a>.</p>':home?'':renderSdkBenchmark(sdk,pt);
+  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+grepSection+sdkSection+(buffer?renderBufferBenchmark(buffer,pt):''));
   // The article outline/navigation must link to the actual results.
   if(home&&compiler){
    html=html.replace(/<figure class="benchmark-figure"[\s\S]*?<\/figure>/,renderCompilerHome(compiler));
@@ -388,14 +427,14 @@ export async function renderCliBenchmarkPages(source,stage){
    }
    html=decorateNativeBenchmarks(html,pt);
    if(allSections){if(!/<h2 id="reproduce">/.test(html))throw Error('Missing benchmark history mount '+name);html=html.replace(/<h2 id="reproduce">/,allSections+'<h2 id="reproduce">');}
-   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
+   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
    const headings=entries=>entries.map(([id,label])=>'<a href="#'+id+'">'+esc(label)+'</a> ').join('');
-   const top=toc.filter(([id])=>['cli-tools','grep-verification','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
+   const top=toc.filter(([id])=>['cli-tools','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
    html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1'+headings(top));
    html=html.replace(/(<nav class="docs-toc"[^>]*>[\s\S]*?)(<a href="#reproduce">)/,'$1'+headings(extra)+'$2');
    if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
   }
   await writeFile(p,html);
  }
- await renderLibraryBenchmarkPages(source,stage,data,buffer,verification);
+ await renderLibraryBenchmarkPages(source,stage,data,buffer,verification,sdk);
 }

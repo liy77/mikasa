@@ -213,6 +213,7 @@ try {
  await dashboard();await metrics(320,568,true);await dashboard();
  await metrics(1440,900,false);await navigate(base+'benchmarks/');await dashboard();
  await metrics(390,844,true);await dashboard();
+ assert.ok(await js('(()=>{const s=document.querySelector("[data-frontend-sdk-benchmark]");return s&&s.querySelectorAll("tbody tr").length===24&&s.textContent.includes("opt-in")&&s.textContent.includes("beats Blood in 9")&&!!document.querySelector(".docs-toc a[href=\\\"#frontend-sdk-benchmarks\\\"]")})()'),'installed SDK results, including delegation costs, are separate from standalone baseline');
  console.log('Complete benchmark dashboard: EN/PT-BR, all library cards, 13 grep cases, 18 experiment rows, historical groups, full receipt archive, responsive.');
 
  // Each measured utility uses the same verified receipt, with only its own workloads.
@@ -233,6 +234,7 @@ try {
  const expectedMasks=[[standardResults(cliReceipt),standardResults(repeat)].map(winnerMask),variants.workloads.map(w=>winnerMask(w.results))];
  const actualMasks=await js('(()=>{const v=document.querySelector("[data-grep-verification]");return [...v.querySelectorAll(".grep-verification-table")].map(t=>[...t.tBodies[0].rows].map(r=>[...r.querySelectorAll("td")].map(c=>c.classList.contains("bench-fastest"))))})()');
  assert.deepEqual(actualMasks,expectedMasks,'every repeat and variant highlights the measured minimum, regardless of brand');
+ assert.ok(await js('(()=>{const s=document.querySelector("[data-frontend-sdk-benchmark]");return s&&s.querySelectorAll("tbody tr").length===14&&s.textContent.includes("opcional")&&s.textContent.includes("supera Blood em 9")})()'),'grep guide also contains all installed SDK cases separately');
  assert.ok(await js('(()=>{const w=document.querySelector("[data-library-benchmark=lib-grep] .is-winner i"),probe=document.createElement("span");probe.style.background="var(--accent)";document.body.append(probe);const same=getComputedStyle(w).backgroundColor===getComputedStyle(probe).backgroundColor;probe.remove();return same})()'),'winning bar uses red theme accent');
  if(process.env.MIKASA_LIBRARY_BENCH_QA_SCREENSHOT){await js('document.querySelector("[data-library-benchmark=lib-grep]").scrollIntoView({block:"center"})');await sleep(800);const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_LIBRARY_BENCH_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));}
  await navigate(base+'pt-br/lib-awk/');assert.ok(await js('getComputedStyle(document.querySelector("[data-library-benchmark=lib-awk] .mark-gnu")).maskImage.includes("gnu-mark.svg")'),'GNU Awk uses GNU head mark');
