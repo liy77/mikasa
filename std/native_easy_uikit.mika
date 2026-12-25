@@ -393,7 +393,7 @@ class SignalBridge {
         return self.set_i32(v)
     }
     int get_string_into(out: Buffer) {
-        cap = out.len()
+        cap = __mika_buffer_size(out)
         if cap <= 0 { return -3 }
         return native_service(1237,self.windowHandle,self.signal,__mika_buffer_base(out,cap),cap)
     }
