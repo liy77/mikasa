@@ -377,3 +377,17 @@ test('compact grep shows selected static CRT, both complete winning rounds, and 
  assert.match(withHistory,/Linux x86-64 \(overlayfs\)/);
  assert.match(withHistory,/Binário: 3,05 MiB/);
 });
+
+test('paired diagnostic validates exact profiles and never ranks the SDK against ordinary Mikasa',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {validatePairedGrepDiagnostics,renderPairedGrepDiagnostics}=await import('./cli-benchmarks.mjs');
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name,import.meta.url),'utf8'));
+ const provenance=await read('grep-paired-49662dc-provenance.json'),manifest=await read(provenance.build.sdk_manifest),runs=await Promise.all(provenance.runs.map(async r=>({...r,data:await read(r.file),entry:await read(r.startup)})));
+ const paired=validatePairedGrepDiagnostics(provenance,manifest,runs);
+ for(const pt of [false,true]){const html=renderPairedGrepDiagnostics(paired,pt);assert.match(html,/data-paired-grep/);assert.ok(html.includes(pt?'convencional 4/13 contra Blood':'standalone 4/13 vs Blood'));assert.ok(html.includes(pt?'SDK 12/13 contra Blood':'SDK 12/13 vs Blood'));assert.equal([...html.matchAll(/data-paired-profile=/g)].length,7);
+  const tables=[...html.matchAll(/<table class="results grep-verification-table">([\s\S]*?)<\/table>/g)];assert.equal(tables.length,7);
+  for(const t of tables){const rows=[...t[1].matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)];assert.equal(rows.length,13);for(const row of rows)assert.equal([...row[0].matchAll(/<td(?:>| )/g)].length,3)}
+ }
+ const invalid=structuredClone(runs);invalid[0].data.tools.baseline_mikasa.binary_sha256='e'.repeat(64);assert.throws(()=>validatePairedGrepDiagnostics(provenance,manifest,invalid),/Invalid paired grep receipt/);
+ const wrong=structuredClone(runs);wrong[0].data.workloads[0].results.mikasa.median_ms=0.001;assert.throws(()=>validatePairedGrepDiagnostics(provenance,manifest,wrong),/aggregates/);
+});
