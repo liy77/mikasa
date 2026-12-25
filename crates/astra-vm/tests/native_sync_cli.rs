@@ -572,3 +572,26 @@ fn owned_arc_vectors_reject_move_reuse_mutation_and_raw_escape() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("vector index out of bounds"));
 }
+
+#[test]
+fn thread_and_mpsc_named_aliases_execute_real_native_workers() {
+    let p = Project::new();
+    let source = r#"import { spawn_with, join } from @thread
+import { channel_send, channel_recv } from @mpsc
+
+func int worker(value: int) {
+    channel_send(0, value * 2)
+    return value + 1
+}
+
+func main() {
+    h = spawn_with(21, worker)
+    match channel_recv(0) {
+        Ok(value) => { println(value) },
+        Err(code) => { println(code) },
+    }
+    println(join(h))
+}
+"#;
+    ok(p.run(source, "thread-alias.exe"), "42\n22\n");
+}

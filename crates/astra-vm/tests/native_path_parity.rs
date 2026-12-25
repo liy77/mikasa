@@ -117,3 +117,36 @@ fn text_only_path_example() {
         assert_eq!(stdout, "true\n".repeat(13), "mode {mode:?}");
     }
 }
+
+#[test]
+fn managed_pathbuf_example() {
+    let p = Project::new();
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(
+            &mode,
+            include_str!("../../../examples/native/pathbuf_example.mika"),
+            id,
+        );
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n");
+        assert_eq!(stdout, "true\n".repeat(37), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn system_and_task_aliases_share_real_service_implementations() {
+    let p = Project::new();
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(
+            &mode,
+            include_str!("../../../examples/native/stdlib_aliases.mika"),
+            id,
+        );
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(5),
+            "mode {mode:?}"
+        );
+    }
+}

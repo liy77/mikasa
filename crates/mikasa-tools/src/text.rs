@@ -226,7 +226,7 @@ const PIPE_MEDIUM_BLOCK: usize = 256 * 1024;
 const PIPE_LARGE_FILE: u64 = 64 * 1024 * 1024;
 const PIPE_WORKERS: usize = 4;
 const PIPE_ADAPTIVE_FILE: u64 = 16 * 1024 * 1024;
-const RAW_LITERAL_BLOCK: usize = 128 * 1024;
+const RAW_LITERAL_BLOCK: usize = 256 * 1024;
 const PIPE_ENTER_DIVISOR: usize = 8;
 const PIPE_ENTER_SAMPLE: usize = 640 * 1024;
 const PIPE_LEAVE_DIVISOR: usize = 32;
@@ -272,6 +272,11 @@ impl GrepWork {
         self.output.clear();
         let bytes = &self.input[..self.length];
         let mut offset = 0;
+        // Consecutive matching records can be copied as a single run.
+        // Flush before a gap or CRLF so the scanner keeps the exact line
+        // normalization and arbitrary-byte semantics of the original.
+        let mut run_start = 0;
+        let mut run_end = 0;
         while let Some(index) = finder.find(&bytes[offset..]) {
             let hit = offset + index;
             let begin = if hit == offset || bytes[hit - 1] == b'\n' {
@@ -281,22 +286,25 @@ impl GrepWork {
             };
             if let Some(n) = memchr(b'\n', &bytes[hit..]) {
                 let end = hit + n;
-                let raw = &bytes[begin..=end];
-                if let Some(record) = raw.strip_suffix(b"\r\n") {
-                    self.output.extend_from_slice(record);
-                    self.output.push(b'\n');
-                } else {
-                    self.output.extend_from_slice(raw);
+                if begin != run_end {
+                    self.output.extend_from_slice(&bytes[run_start..run_end]);
+                    run_start = begin;
                 }
-                offset = end + 1;
+                if end > begin && bytes[end - 1] == b'\r' {
+                    self.output.extend_from_slice(&bytes[run_start..end - 1]);
+                    self.output.push(b'\n');
+                    run_start = end + 1;
+                }
+                run_end = end + 1;
+                offset = run_end;
             } else {
-                // An unterminated input record receives LF, but an existing
-                // lone CR is retained just as in the ordinary scanner.
+                self.output.extend_from_slice(&bytes[run_start..run_end]);
                 self.output.extend_from_slice(&bytes[begin..]);
                 self.output.push(b'\n');
-                break;
+                return;
             }
         }
+        self.output.extend_from_slice(&bytes[run_start..run_end]);
     }
 }
 
@@ -1153,6 +1161,20 @@ impl Awk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn coalesced_matching_records_keep_gaps_crlf_and_unterminated_bytes() {
+        let input = b"skip\nWARN1\nWARN2\nWARN3\r\nWARN4\nmiss\nWARN\xFF\r\nWARN5\r";
+        let mut work = GrepWork {
+            input: input.to_vec(),
+            length: input.len(),
+            output: Vec::new(),
+        };
+        work.scan(&memmem::Finder::new(b"WARN"));
+        assert_eq!(
+            work.output,
+            b"WARN1\nWARN2\nWARN3\nWARN4\nWARN\xFF\nWARN5\r\n"
+        );
+    }
 
     #[test]
     fn matching_handles_chunk_boundaries_and_unterminated_last_line() {

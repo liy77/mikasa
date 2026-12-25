@@ -1,0 +1,48 @@
+// Owned checked byte vectors. The limit is logical bytes; each byte is held
+// in a Mikasa int element. No allocator handle or raw pointer escapes.
+func int alloc_byte_limit() { return 65536 }
+
+func Result<Vec<int>,int> alloc_filled_bytes(size: int, value: int) {
+    if size < 0 || size > 65536 { return Err(1) }
+    if value < 0 || value > 255 { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < size {
+        out.push(value)
+        i += 1
+    }
+    return Ok(out)
+}
+
+func Result<Vec<int>,int> alloc_zeroed_bytes(size: int) {
+    if size < 0 || size > 65536 { return Err(1) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < size {
+        out.push(0)
+        i += 1
+    }
+    return Ok(out)
+}
+
+// Validate before allocation. Borrow the source: shrinking/growing creates
+// a new vector, and never changes the original on success or failure.
+func Result<Vec<int>,int> resize_bytes(data: &Vec<int>, size: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if size < 0 || size > 65536 || len > 65536 { return Err(1) }
+    mut i = 0
+    while i < len {
+        item = data[i as usize]
+        if item < 0 || item > 255 { return Err(2) }
+        i += 1
+    }
+    mut out: Vec<int> = []
+    i = 0
+    while i < size {
+        if i < len { out.push(data[i as usize]) }
+        else { out.push(0) }
+        i += 1
+    }
+    return Ok(out)
+}

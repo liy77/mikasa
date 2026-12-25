@@ -17,3 +17,14 @@ effect-success.wav | success.ogg | 3ac1831f9bd1db0e872ed7398a5ecaa34873185dee27e
 effect-failure.wav | error.ogg | 798a782a320756af3d9cffc9dff15135706396ea58ed4ea55663149eb52c74ee | 2efab7730fae47f6917e1e4e9da108cdf6e41027ae396d2782cec616ac8cf843
 effect-fatal.wav | cinematic/blocked.ogg | 8ef63dfe60f15a0686531eae569d9c3473dfbd9baf130d04195d1bb7a71d5878 | 42a25c3deafa989d7f3c569846cdf2322ac3162d25e433219b9b62b5acb062fa
 Fatal source: https://github.com/romainsimon/uisfx/blob/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/cinematic/blocked.ogg
+
+Original primary audio assets (effect-ui-*.wav)
+------------------------------------------------
+The five new primary samples are original non-musical UI transients, generated
+by site/generate-effect-ui-sounds.py. No external audio recordings, notes,
+chords, scale sequences or source code from the reference were incorporated.
+Design inspiration: synchronized, envelope-shaped status feedback in Visual
+Effect (https://effect.kitlangton.com/), MIT project by Kit Langton:
+https://github.com/kitlangton/visual-effect/blob/2f910e4a2fe2910ed6f6f550e7531ca5afe73e94/src/sounds/TaskSounds.ts
+The existing CC0 samples documented above are available as local media
+fallbacks. No runtime third-party audio or Tone.js dependency.

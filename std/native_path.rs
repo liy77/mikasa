@@ -60,3 +60,139 @@ impl Path {
         path_separator()
     }
 }
+
+// Rust-generated PathBuf has the same bounded handle semantics as Astra.
+fn pathbuf_state() -> &'static std::sync::Mutex<shared_path::PathBufState> {
+    static STATE: std::sync::OnceLock<std::sync::Mutex<shared_path::PathBufState>> =
+        std::sync::OnceLock::new();
+    STATE.get_or_init(Default::default)
+}
+#[derive(Clone, Copy)]
+pub struct PathBuf {
+    handle: i64,
+}
+#[allow(non_snake_case)]
+impl PathBuf {
+    fn with_state<T>(
+        f: impl FnOnce(&mut shared_path::PathBufState) -> Result<T, i64>,
+        fallback: T,
+    ) -> T {
+        match pathbuf_state().lock() {
+            Ok(mut s) => f(&mut s).unwrap_or(fallback),
+            Err(_) => fallback,
+        }
+    }
+    fn created(f: impl FnOnce(&mut shared_path::PathBufState) -> Result<i64, i64>) -> Self {
+        Self {
+            handle: Self::with_state(|s| Ok(f(s).unwrap_or_else(|e| e)), -1),
+        }
+    }
+    pub fn new() -> Self {
+        Self::from("")
+    }
+    pub fn from(text: &str) -> Self {
+        Self::created(|s| s.create(text))
+    }
+    pub fn valid(&self) -> bool {
+        Self::with_state(|s| s.predicate(self.handle, 5, ""), false)
+    }
+    pub fn status(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else if self.valid() {
+            0
+        } else {
+            -1
+        }
+    }
+    pub fn toString(&self) -> String {
+        self.text(0)
+    }
+    pub fn as_path(&self) -> String {
+        self.toString()
+    }
+    pub fn clone(&self) -> Self {
+        Self::created(|s| s.copy(self.handle))
+    }
+    pub fn close(&self) -> i64 {
+        Self::with_state(|s| Ok(s.close(self.handle).unwrap_or_else(|e| e)), -1)
+    }
+    fn mutate(&self, mode: i64, text: &str) -> i64 {
+        Self::with_state(
+            |s| Ok(s.mutate(self.handle, mode, text).unwrap_or_else(|e| e)),
+            -1,
+        )
+    }
+    pub fn push(&self, child: &str) -> i64 {
+        self.mutate(0, child)
+    }
+    pub fn pop(&self) -> bool {
+        Self::with_state(|s| s.pop(self.handle), false)
+    }
+    pub fn clear(&self) -> i64 {
+        Self::with_state(|s| Ok(s.clear(self.handle).unwrap_or_else(|e| e)), -1)
+    }
+    fn derived(&self, mode: i64, text: &str) -> Self {
+        Self::created(|s| s.derived(self.handle, mode, text))
+    }
+    pub fn join(&self, child: &str) -> Self {
+        self.derived(0, child)
+    }
+    pub fn parent(&self) -> Self {
+        Self::created(|s| s.parent(self.handle))
+    }
+    fn text(&self, mode: i64) -> String {
+        Self::with_state(|s| s.text(self.handle, mode), String::new())
+    }
+    pub fn file_name(&self) -> String {
+        self.text(2)
+    }
+    pub fn file_stem(&self) -> String {
+        self.text(3)
+    }
+    pub fn extension(&self) -> String {
+        self.text(4)
+    }
+    pub fn normalize(&self) -> String {
+        self.text(5)
+    }
+    pub fn set_file_name(&self, text: &str) -> i64 {
+        self.mutate(1, text)
+    }
+    pub fn set_extension(&self, text: &str) -> i64 {
+        self.mutate(2, text)
+    }
+    pub fn with_file_name(&self, text: &str) -> Self {
+        self.derived(1, text)
+    }
+    pub fn with_extension(&self, text: &str) -> Self {
+        self.derived(2, text)
+    }
+    pub fn strip_prefix(&self, text: &str) -> Self {
+        self.derived(3, text)
+    }
+    fn predicate(&self, mode: i64, text: &str) -> bool {
+        Self::with_state(|s| s.predicate(self.handle, mode, text), false)
+    }
+    pub fn is_absolute(&self) -> bool {
+        self.predicate(0, "")
+    }
+    pub fn is_relative(&self) -> bool {
+        self.predicate(1, "")
+    }
+    pub fn has_root(&self) -> bool {
+        self.predicate(2, "")
+    }
+    pub fn starts_with(&self, text: &str) -> bool {
+        self.predicate(3, text)
+    }
+    pub fn ends_with(&self, text: &str) -> bool {
+        self.predicate(4, text)
+    }
+    pub fn component_count(&self) -> i64 {
+        Self::with_state(|s| s.components(self.handle), -1)
+    }
+    pub fn component_at(&self, index: i64) -> String {
+        Self::with_state(|s| s.component(self.handle, index), String::new())
+    }
+}

@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,exampleCode,exampleCatalog} from './assets/effect-playground.js';
+import {readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog} from './assets/effect-playground.js';
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
@@ -181,4 +181,29 @@ test('both locales expose the accessible lab and local assets',async()=>{
 test('vendored nonmusical UI feedback is WAV with explicit CC0 provenance',async()=>{
  for(const file of ['effect-click.wav','effect-run.wav','effect-success.wav','effect-failure.wav','effect-fatal.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
  const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/CC0 1.0 Universal/);assert.match(license,/9950fe66f993a6660dab9c2651dcbcd899ffd83b/);
+});
+
+test('deadline expiration uses the warning cue, not the success chime',()=>{
+ assert.equal(cueFor('expired'),'failure');
+ assert.equal(cueFor('timeout'),'failure');
+ assert.equal(cueFor('success'),'success');
+ assert.equal(cueFor('fatal'),'fatal');
+});
+
+test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',async()=>{
+ for(const kind of ['click','run','success','failure','fatal']){
+  assert.equal(cueAssetName(kind),'./effect-ui-'+kind+'.wav');
+  assert.equal(cueAssetName(kind,true),'./effect-'+kind+'.wav');
+  const bytes=await readFile(new URL('./assets/'+cueAssetName(kind),import.meta.url));
+  assert.equal(bytes.subarray(0,4).toString(),'RIFF');
+  assert.equal(bytes.readUInt16LE(22),1);
+  assert.equal(bytes.readUInt32LE(24),24000);
+  assert.equal(bytes.readUInt16LE(34),16);
+  assert.ok(bytes.length>2000&&bytes.length<13000);
+  let peak=0;
+  for(let i=44;i<bytes.length;i+=2)peak=Math.max(peak,Math.abs(bytes.readInt16LE(i)));
+  assert.ok(peak>1000&&peak<9000);
+  assert.equal(bytes.readInt16LE(44),0);
+  assert.equal(bytes.readInt16LE(bytes.length-2),0);
+ }
 });

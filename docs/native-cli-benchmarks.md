@@ -76,3 +76,36 @@ To independently test the harness's fixture construction, output verification an
 cd scripts
 python3 -B -m unittest test_bench_native_cli -v
 ```
+
+## Current compact grep frontend (Linux overlay)
+
+The native host-tool frontend uses the real Mikasa grep engine without loading
+its sibling compiler core. The tested executable was **3.05 MiB** (3,202,024
+bytes), smaller than the exact Blood bgrep and ripgrep executables below.
+The separate compiler core was 47,975,376 bytes and was not timed. The frontend
+is not the whole SDK or a freestanding Mikasa-generated AOT program.
+
+Two randomized, interleaved rounds of 30 samples on the cloud Linux x86-64
+overlay filesystem verified exact output and exit status on all 13 workloads.
+Mikasa beat both rivals in 6/13 and 8/13 median comparisons. The coalesced
+record-copy optimization and changed block size preserve CRLF, arbitrary bytes
+and unterminated-line behavior; the two rounds do not establish a general
+speedup over the preceding frontend. Losses and rejected experiments remain
+recorded. This is not comparable to the earlier WSL2 measurements.
+
+[First round](benchmarks/grep-compact-coalesced-first-2026-12-25.json) · [Repeat](benchmarks/grep-compact-coalesced-repeat-2026-12-25.json) · [Build, hashes and rejected experiments](benchmarks/grep-compact-provenance-2026-12-25.json).
+
+## Verified executable sizes
+
+The original CLI receipts did not record all executable sizes. The [verified size evidence](benchmarks/executable-sizes-verified.json) recovers the exact rival binaries from their official Linux distributions and joins them to historical data **only by identical SHA-256** (the timings remain unchanged). These are uncompressed executable bytes, not the download archive, installed package, or compiler size.
+
+| Executable | Bytes | Size |
+| --- | ---: | ---: |
+| Blood bgrep 0.1.9 | 4,451,248 | 4.25 MiB |
+| ripgrep 15.1.0 | 5,445,512 | 5.19 MiB |
+| Blood bjq 0.1.2 | 3,533,512 | 3.37 MiB |
+| jq 1.8.2 | 2,267,912 | 2.16 MiB |
+| Blood bawk 0.1.3 | 1,489,752 | 1.42 MiB |
+| GNU awk 5.3.2-1ubuntu1 | 897,616 | 876.58 KiB |
+
+A compact CLI frontend and the full Mikasa compiler are different artifacts. Compare the **actual executable timed in each row**; a smaller frontend does not make the compiler core or entire SDK that size.

@@ -1,0 +1,47 @@
+// Fixed-length operations over the portable Vec<int> representation.
+// No operation resizes an existing array or assumes a Rust const generic.
+// Err(1): invalid shape/index; Err(2): length exceeds 65536.
+func Result<Vec<int>,int> array_repeat_int(value: int, length: int) {
+    if length < 0 { return Err(1) }
+    if length > 65536 { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < length { out.push(value); i += 1 }
+    return Ok(out)
+}
+func Result<Vec<int>,int> array_copy_exact_ints(values: &Vec<int>, length: int) {
+    if length < 0 || (length as usize) != values.len() { return Err(1) }
+    if length > 65536 { return Err(2) }
+    mut out: Vec<int> = []
+    mut i: usize = 0
+    while i < values.len() { out.push(values[i]); i += 1 }
+    return Ok(out)
+}
+func Result<Vec<int>,int> array_swap_ints(values: Vec<int>, a: int, b: int) {
+    if a < 0 || b < 0 || (a as usize) >= values.len() || (b as usize) >= values.len() { return Err(1) }
+    if values.len() > 65536 { return Err(2) }
+    mut out = values
+    tmp = out[a as usize]
+    out[a as usize] = out[b as usize]
+    out[b as usize] = tmp
+    return Ok(out)
+}
+func Result<Vec<int>,int> array_replace_int(values: Vec<int>, index: int, value: int) {
+    if index < 0 || (index as usize) >= values.len() { return Err(1) }
+    if values.len() > 65536 { return Err(2) }
+    mut out = values
+    out[index as usize] = value
+    return Ok(out)
+}
+
+// Vec<bool> cannot inhabit the current checked Result payload; a declared
+// length precondition rejects bad lengths before allocation instead.
+func Vec<bool> array_repeat_bool(value: bool, length: int) requires { length >= 0 && length <= 65536 } {
+    mut out: Vec<bool> = []
+    mut i = 0
+    while i < length {
+        out.push(value)
+        i += 1
+    }
+    return out
+}

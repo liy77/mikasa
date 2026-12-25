@@ -4,7 +4,7 @@
 
 Crie interfaces por código Mikasa ou integre diretamente o host Mocida em projetos Precise. São dois perfis distintos: escolha antes de importar. A biblioteca não inclui automaticamente o renderer.
 
-[Primeira janela](#primeira-janela) · [Ciclo de vida](#ciclo-de-vida-da-janela) · [Controles](#controles-e-feedback) · [Layout](#layout-e-composição) · [Eventos](#eventos-e-polling) · [Propriedades](#propriedades-json) · [Erros](#limites-e-erros) · [Precise](#integração-mocida-no-mesmo-processo-somente-projetos-precise) · [Capturas](#captura-reproduzível)
+[Primeira janela](#primeira-janela) · [Ciclo de vida](#ciclo-de-vida-da-janela) · [Controles](#controles-e-feedback) · [Layout](#layout-e-composição) · [Anchors](#anchors-e-posicionamento) · [Eventos](#eventos-e-polling) · [Propriedades](#propriedades-json) · [Erros](#limites-e-erros) · [Precise](#integração-mocida-no-mesmo-processo-somente-projetos-precise) · [Capturas](#captura-reproduzível)
 
 | Perfil | Importação | Execução |
 | --- | --- | --- |
@@ -67,6 +67,8 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 | `counter(text: &str, initial: int) -> int` | Contador reativo local: inicial -1000000–1000000. |
 | `toggle(text: &str, checked: bool) -> int` | Interruptor local. |
 | `slider(min: int, max: int, value: int) -> int` | Slider local, min < max e min <= value <= max. |
+| `signalInt(signal: int, initial: int) -> int` | Declara um sinal inteiro e texto ao vivo; renderer nativo dedicado. |
+| `signalSlider(signal: int, min: int, max: int, value: int) -> int` | Declara slider e texto ligados ao mesmo sinal inteiro nativo. |
 | `checkbox(label: &str, checked: bool) -> int` | Caixa de seleção com valor booleano inicial. |
 | `progress(value: int, max: int, width: int, height: int) -> int` | Indicador de progresso; max > 0, value em 0..max. |
 | `spinner(radius: int, color: int) -> int` | Spinner indeterminado, raio 0–256 e RGB. |
@@ -78,6 +80,13 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 | Assinatura | Descrição |
 | --- | --- |
 | `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal se true, senão vertical; gap/padding 0–256. |
+| `rootLayout(kind: &str, propertiesJson: &str) -> int` | Configura a raiz antes de adicionar controles; Stack, HStack, VStack, ZStack. |
+| `beginHStack(propertiesJson: &str) -> int` | Abre HStack real; use alignment/spacing/padding. |
+| `beginVStack(propertiesJson: &str) -> int` | Abre VStack real. |
+| `beginZStack(propertiesJson: &str) -> int` | Abre camadas sobrepostas, com alinhamento e anchors. |
+| `beginStackAligned(horizontal: bool, spacing: int, padding: int, alignment: &str) -> int` | HStack ou VStack com alignment validado. |
+| `flexSpacer(minLength: int) -> int` | Spacer flexível que preenche espaço livre no eixo do stack. |
+| `stretchDivider(thickness: int, color: int) -> int` | Divider que ocupa o eixo transversal do stack. |
 | `endStack() -> int` | Fecha o contêiner atual. |
 | `beginGrid(columns: int, gap: int, cellHeight: int) -> int` | Grade; colunas 1–64. |
 | `beginScroll(width: int, height: int, gap: int) -> int` | Contêiner com rolagem. |
@@ -87,6 +96,43 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 | `widget(kind: &str, label: &str, propertiesJson: &str) -> int` | Controle folha validado (veja tabelas de propriedades). |
 | `beginContainer(kind: &str, propertiesJson: &str) -> int` | Contêiner validado (veja tabelas de propriedades). |
 | `endContainer() -> int` | Fecha o contêiner atual (igual a endStack). |
+
+## Anchors e posicionamento
+
+Os stacks do Mocida têm três conceitos independentes. `alignment` em HStack/VStack alinha filhos no eixo transversal; `align` também pode sobrescrever a posição do próprio filho; `justify` distribui filhos no eixo principal. `anchor` posiciona relativamente às bordas do pai, particularmente em ZStack/camadas ou em layout livre. Anchors são calculados pelo renderer; não são coordenadas copiadas ou um sistema de restrições entre widgets.
+
+- HStack é linha, VStack é coluna, ZStack sobrepõe camadas.
+- `rootLayout` deve anteceder qualquer entrada. Sem ele, permanece o Stack vertical histórico.
+- `anchor`: center, top, bottom, left, right, topLeft, topCenter, topRight, centerLeft, centerRight, bottomLeft, bottomCenter, bottomRight. Em um único eixo, o outro fica no início.
+- ZStack `alignment` também aceita topLeading, topTrailing, bottomLeading, bottomTrailing, leading e trailing.
+- `freeLayout: true` e `position: "absolute"`/fixed/sticky são opções do renderer Mocida completo. Use anchors em overlays ou posições explícitas; um stack normal organiza os itens por fluxo.
+- `flexSpacer(minLength)` e `stretchDivider(thickness, color)` geram os componentes reais Spacer e Divider, sem mudar as funções fixas spacer/divider anteriores.
+- `width: "Window.width"` e `height: "Window.height"` são os dois tokens de expressão permitidos para dimensionamento da janela. Não são strings arbitrárias de código. Nenhuma expressão customizada é executada pelo construtor.
+- `margin` e padding em stacks suportam números e listas de 1–4 números (como CSS); marginX/Y, paddingX/Y e per-edge sobrescrevem o valor geral, conforme a API Mocida.
+- `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `aspectRatio`, `flexGrow`, `flexShrink`, `colSpan`/rowSpan são propriedades reais de restrição/flex/grid. Não há referência direta a outro widget C por ponteiro.
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Anchors", 640, 480)
+    app.rootLayout("VStack", "{\"width\":\"Window.width\",\"height\":\"Window.height\",\"alignment\":\"stretch\",\"spacing\":12,\"padding\":16}")
+    app.beginStackAligned(true, 8, 4, "center")
+    app.text("Mikasa", 24, 16777215)
+    app.flexSpacer(12)
+    app.button("Save", 110, 40)
+    app.endContainer()
+    app.stretchDivider(1, 8421504)
+    app.beginZStack("{\"width\":600,\"height\":240,\"alignment\":\"center\"}")
+    app.widget("Text","Top left","{\"anchor\":\"topLeft\",\"margin\":8}")
+    app.widget("Rectangle","","{\"width\":120,\"height\":60,\"anchor\":\"bottomRight\",\"marginRight\":8,\"marginBottom\":8,\"background\":4491511,\"radius\":12}")
+    app.endContainer()
+    if app.show() == 0 { app.wait(60000) }
+    app.close()
+}
+```
+
+A mesma API de construção funciona por serviços hospedados (VM/AOT e Rust gerado). O suporte de desenho depende da versão do renderer e do backend selecionado; o modo desktop estrito tem uma preflight menor e pode rejeitar hierarquias/props avançadas. Não declare equivalência GTK/Win32/AppKit apenas porque o builder devolveu 0. O teste [uikit_layout_state.mika](../../examples/native/uikit_layout_state.mika) verifica construção/erros sem abrir janela.
+
 
 ## Eventos e polling
 
@@ -128,8 +174,8 @@ Propriedades comuns a todos: `id`, `width`, `height`, `x`, `y`, `opacity`. Recta
 
 | Controle ou contêiner | Propriedades específicas |
 | --- | --- |
-| `Text` | `size`, `fontSize`, `color`, `fontFamily`, `weight`, `textAlign` |
-| `Button` | `size`, `fontSize`, `background`, `hoverBackground`, `textColor`, `radius`, `borderWidth`, `fontFamily`, `weight`, `textAlign`, `enabled`, `cursor`, `eventId` |
+| `Text` | `size`, `fontSize`, `color`, `fontFamily`, `weight`, `textAlign`, `align`, `hAlign`, `vAlign`, `wrap`, `padding`, `lineHeight`, `visibleChars`, `bold`, `italic`, `underline`, `strikethrough` |
+| `Button` | `size`, `fontSize`, `background`, `hoverBackground`, `textColor`, `radius`, `borderWidth`, `fontFamily`, `weight`, `textAlign`, `bold`, `italic`, `underline`, `strikethrough`, `enabled`, `cursor`, `eventId` |
 | `Input` | `value`, `placeholder`, `size`, `fontSize`, `fontFamily`, `background`, `textColor`, `placeholderColor`, `caretColor`, `selectionColor`, `borderColor`, `borderColorFocused`, `borderWidth`, `radius`, `padding`, `maxLength`, `password`, `autofocus` |
 | `TextArea` | `value`, `placeholder`, `size`, `fontSize`, `fontFamily`, `background`, `textColor`, `selectionColor`, `borderColor`, `borderWidth`, `radius`, `padding`, `maxLength`, `lineSpacing`, `lineNumbers`, `cursor`, `highlight`, `wrap` |
 | `Checkbox` | `value`, `size`, `background`, `checkColor`, `borderColor`, `borderWidth`, `radius`, `labelSize`, `textColor` |
@@ -140,11 +186,16 @@ Propriedades comuns a todos: `id`, `width`, `height`, `x`, `y`, `opacity`. Recta
 | `Spinner` | `radius`, `color`, `thickness`, `speed` |
 | `Image` | `fillMode`, `radius` |
 | `Icon` | `glyph`, `fontFamily`, `size`, `tint`, `fallback` |
+| `Spacer` | `minLength` |
+| `Divider` | `thickness`, `color`, `background` |
+| `Link` | `href`, `size`, `fontSize`, `color`, `textColor`, `fontFamily`, `weight`, `bold`, `italic`, `underline`, `strikethrough` |
+| `Video` | `fillMode`, `radius`, `repeat`, `muted`, `volume`, `autoplay` |
+| `WebView` | `url`, `radius`, `borderColor`, `borderWidth` |
 | `TabItem / Segment` | `symbol`, `icon` |
 | `NavItem` | `value` |
-| `Rectangle` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
-| `Stack / HStack / VStack` | `orientation`, `gap`, `padding`, `align`, `justify`, `wrap`, `rowGap`, `columnGap`, `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom` |
-| `Grid` | `columns`, `gap`, `cellHeight` |
+| `Rectangle` | `background`, `fill`, `color`, `radius`, `radiusTL`, `radiusTR`, `radiusBL`, `radiusBR`, `borderColor`, `borderWidth`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `borderStyle`, `padding`, `gap`, `zIndex`, `visible` |
+| `Stack / HStack / VStack / ZStack` | `orientation`, `gap`, `spacing`, `padding`, `align`, `alignment`, `justify`, `wrap`, `freeLayout`, `rowGap`, `columnGap`, `background`, `radius`, `borderColor`, `borderWidth`, `paddingX`, `paddingY`, `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom` |
+| `Grid` | `columns`, `gap`, `cellHeight`, `padding` |
 | `Scroll` | `direction`, `gap`, `wheelSpeed`, `dragScroll`, `scrollbar`, `scrollbarColor`, `scrollbarTrackColor`, `scrollbarWidth` |
 | `ListView` | `itemHeight` |
 | `GridView` | `columns`, `cellWidth`, `cellHeight` |
@@ -154,17 +205,31 @@ Propriedades comuns a todos: `id`, `width`, `height`, `x`, `y`, `opacity`. Recta
 | `TabBar / SegmentedControl` | `selected`, `background`, `selectedColor`, `selectedBackground`, `textColor`, `selectedTextColor`, `borderColor`, `borderWidth`, `radius`, `iconSize`, `fontSize`, `eventId` |
 | `NavBar` | `brand`, `selected`, `background`, `titleColor`, `textColor`, `selectedTextColor`, `fontSize`, `brandSize`, `fontFamily`, `borderColor`, `borderWidth` |
 
+### Propriedades compartilhadas adicionais
+
+| Categoria | Propriedades |
+| --- | --- |
+| Layout | `anchor`, `align`, `margin`, `marginX/Y`, `marginTop/Right/Bottom/Left`, `minWidth/Height`, `maxWidth/Height`, `aspectRatio`, `flexGrow`, `flexShrink`, `grow`, `shrink`, `position`, `top`, `right`, `bottom`, `left`, `colSpan`, `rowSpan`, `gridColumnSpan`, `gridRowSpan` |
+| Transformações | `scale`, `scaleX/Y`, `translateX/Y`, `transformOriginX/Y` |
+| Composição visual e eventos locais | `overflow`, `overflowClip`, `clipRadius`, `blendMode`, `propagatingEvents`, `hoverOpacity`, `hoverScale`, `focusRingColor`, `focusRingWidth`, `backdropBlur`, `filterBlur`, `sheen`, `reflect`, `reflectHeight`, `reflectOpacity` |
+| Animações do renderer | `transitionMs`, `transitionEase`, `animateIn` (fadeIn, popIn, slideUp), `fadeIn`, `fadeOut` |
+| Gradientes | `gradientFrom`, `gradientTo`, `gradientMid`, `gradientDir` (vertical, horizontal, diagonal, diagonalAlt, radial, conic), `colors` (2–4 cores/2–4 colors) |
+
+Text, Rectangle e Stack/HStack/VStack/ZStack possuem gradientes próprios de dois pontos: use gradientFrom/gradientTo. Nesses controles colors e gradientMid são rejeitados; Text aceita apenas gradiente vertical, horizontal e diagonais. Propriedades compartilhadas não se aplicam às declarações filhas TabItem, Segment e NavItem. Insets top/right/bottom/left exigem position.
+
+Link usa label e href http(s) explícito, aberto pelo renderer ao clicar; Video exige arquivo local existente como label; WebView usa label vazio e url http(s) explícita. Estes controles requerem dependências do renderer (vídeo/webview), não oferecem funções de navegador ou retorno de texto no broker; carregue apenas conteúdo confiável e autorizado. A biblioteca não realiza navegação ou captura por importar @uikit.
+
 ### Valores e validação
 
 - Cores: RGB inteiro (0–16777215) ou strings #rrggbb / #rrggbbaa.
 - `id` único por janela, 1–128 bytes, ASCII alfanumérico, _ e -.
-- Dimensões: 1–8192; coordenadas e zIndex -8192–8192; opacidade 0–1.
+- Dimensões: 1–8192 (ou tokens Window definidos acima); coordenadas e zIndex -8192–8192; opacidade 0–1.
 - Texto: Strings UTF-8 até 4096 bytes, sem NUL. Caminhos de imagem e propriedades icon/fallback exigem arquivos locais existentes.
 - Para Input use label vazio e placeholder/value no JSON. TextArea usa label inicial se value não estiver presente.
 - Valores de slider: -1000000–1000000, min < max; com evento, apenas inteiros. Seleção: inteiro 0–63; ProgressBar: 0 <= value <= max, max > 0.
 - `orientation`: horizontal, vertical; `direction`: horizontal, vertical, both; `align`: start, center, end, stretch; `justify`: start, center, end, spaceBetween.
 - `textAlign`: left, center, right; `weight`: normal, bold, light, medium, semibold; `cursor`: default, pointer, text.
-- `fillMode`: none, stretch, scale, tile, center, fit, fitwidth, fitheight, cover. TextArea wrap: word, none, char; Stack wrap é booleano.
+- `fillMode`: none, stretch, scale, tile, center, fit, fitwidth, fitheight, cover. TextArea wrap: word, none, char; Text também aceita fit/ellipsis; Stack wrap é booleano.
 - Cada JSON: objeto de até 16384 bytes e 32 propriedades, sem código onClick arbitrário.
 
 ## Limites e erros
@@ -181,6 +246,24 @@ Operações do construtor retornam 0 no sucesso. Trate erros antes de seguir. Ca
 | -12 | Tempo limite |
 
 IDs de eventos são únicos por janela: 1–2147483647. `show()` confirma apenas inicialização do processo, não desenho; consulte status/wait. `capture()` exige caminho novo, PNG completo e estado de construção; valide o resultado.
+
+## Cobertura e limites de integração
+
+| Recurso Mocida | @uikit hospedado | Limite |
+| --- | --- | --- |
+| Controles e layout estático | Construtor e propriedades documentados acima | Renderização depende do backend e da versão Mocida. |
+| Âncoras entre widgets por ponteiros, HWND, GPU/Scene3D/Canvas custom | Não transportados pelo broker | Use MocidaUI declarativo ou vínculo de baixo nível no projeto Precise. |
+| Gestos, teclado, FileDrop, texto ao vivo, callbacks e timers arbitrários | Não retornados pelo protocolo atual | Eventos limitados a botão, slider inteiro e seleção de tab/segmento. |
+| WebView e vídeo | Configuração estática, onde o renderer suporta | Sem ponte para DOM/JS, manipulação de mídia ou callbacks externos. |
+| SignalBridge | Renderer nativo dedicado, sinais inteiros via IPC tipado | [Guia SignalBridge hospedado](native-uikit-signal.md); o Precise vinculado é separado. |
+| desktop_glass | Não disponível no perfil hospedado | Integração Precise no mesmo processo, abaixo. |
+| Caminho estrito Win32/GTK/AppKit | Subconjunto de documentos aceita preflight nativa | Configure renderer/backend compatível; builder não é prova de GUI nativa. |
+
+A API MUI completa também possui árvores dinâmicas, views e imports, reatividade, comandos e eventos específicos; precise de uma dessas funcionalidades, use um documento MUI real ou o host vinculado. Não tratamos props não suportadas como implementadas.
+
+## SignalBridge hospedado (VM, Rust e Native AOT)
+
+Com o renderer compatível **mui-signal-host**, declare sinais com os métodos acima. `bind(window,id)` seleciona um sinal; `get_i32()` retorna SignalRead com `ok()`, `status()` e `value()`; `set_i32(value)` retorna status 0 apenas após o renderer confirmar a atualização real. A ponte usa IPC tipado, não um valor local simulado ou ponteiro Rust emprestado. [Configuração, protocolo e limites](native-uikit-signal.md).
 
 ## Integração Mocida no mesmo processo (somente projetos Precise)
 

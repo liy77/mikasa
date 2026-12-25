@@ -93,8 +93,23 @@ class Window {
     int beginTabs(width: int, height: int, selected: int, eventId: int) { return __uikit_easy(self.handle,9,"",width,height,selected,eventId) }
     int tab(label: &str) { return __uikit_easy(self.handle,10,label,0,0,0,0) }
     int widget(kind: &str, label: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,label,propertiesJson,0) }
+    int rootLayout(kind: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,"",propertiesJson,2) }
+    int beginHStack(propertiesJson: &str) { return __uikit_element(self.handle,"HStack","",propertiesJson,1) }
+    int beginVStack(propertiesJson: &str) { return __uikit_element(self.handle,"VStack","",propertiesJson,1) }
+    int beginZStack(propertiesJson: &str) { return __uikit_element(self.handle,"ZStack","",propertiesJson,1) }
+    int beginStackAligned(horizontal: bool, spacing: int, padding: int, alignment: &str) {
+        mut dir = 0
+        if horizontal { dir = 1 }
+        return __uikit_easy(self.handle,13,alignment,dir,spacing,padding,0)
+    }
+    int flexSpacer(minLength: int) { return __uikit_easy(self.handle,11,"",minLength,0,0,0) }
+    int stretchDivider(thickness: int, color: int) { return __uikit_easy(self.handle,12,"",thickness,color,0,0) }
     int beginContainer(kind: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,"",propertiesJson,1) }
     int endContainer() { return native_service(833,self.handle,0,0,0) }
+    int signalSlider(signal: int, minimum: int, maximum: int, value: int) {
+        return __uikit_easy(self.handle,14,"",signal,minimum,maximum,value)
+    }
+    int signalInt(signal: int, initial: int) { return __uikit_easy(self.handle,15,"",signal,initial,0,0) }
     int pollEvent(timeout: int) { return native_service(1231,self.handle,timeout,0,0) }
     int eventValue() { return native_service(1232,self.handle,0,0,0) }
     int droppedEvents() { return native_service(1233,self.handle,0,0,0) }
@@ -109,4 +124,31 @@ class Window {
         return result
     }
     int close() { return native_service(837,self.handle,0,0,0) }
+}
+
+// Typed acknowledged values from the running native renderer. A failed
+// read has a negative status; value() is meaningful only when ok().
+class SignalRead {
+    code: int
+    number: int
+    int status() { return self.code }
+    int value() { return self.number }
+    bool ok() { return self.code == 0 }
+}
+
+class SignalBridge {
+    windowHandle: int
+    signal: int
+    static SignalBridge bind(window: Window, signal: int) {
+        return SignalBridge { windowHandle: window.handle, signal: signal }
+    }
+    SignalRead get_i32() {
+        raw = native_service(1235,self.windowHandle,self.signal,0,0)
+        if raw > 0 && raw <= 4294967296 {
+            return SignalRead { code: 0, number: raw-2147483649 }
+        }
+        if raw < 0 { return SignalRead { code: raw, number: 0 } }
+        return SignalRead { code: -1, number: 0 }
+    }
+    int set_i32(value: int) { return native_service(1236,self.windowHandle,self.signal,value,0) }
 }

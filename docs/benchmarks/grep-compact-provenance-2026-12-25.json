@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "base_revision": "5d79c82aca4716dc5ba7b66215923a86f1918b10",
+  "scope": "Linux x86-64 derived compact Rust host-tool frontend executing actual mikasa grep; sibling compiler only for --version and other commands. Not a complete SDK rebuild, not a freestanding Mikasa AOT program. Core version b182110; not timed. No universal win claim.",
+  "build": "cargo build --locked --offline --profile compact-sdk -p mikasa-frontend -j4; CARGO_PROFILE_COMPACT_SDK_LTO=thin; profile inherits release, strip=symbols",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0\nLLVM version: 23.1.8\n",
+  "candidate_source_sha256": "ff702fa3ce3eac6554e86f51150e0bd7d5741a648bf0a064e65cc410ea6d4df0",
+  "base_source_sha256": "ac54f790e499bd0bd4c907f2a8450c65e4ef680795a41bdeb6cb165ff2bb9420",
+  "runner_source_sha256": "a213999be2d79b922e31b2409bbcf81684837f86e848c3542d1d69462dc39364",
+  "core_sha256": "0c1c38697aa1a9d10ad694817f030da21ce3632b0937012e07cff506b3b5184f",
+  "core_size_bytes": 47975376,
+  "receipts": {
+    "grep-compact-coalesced-first-2026-12-25.json": "ee09f0c139fe53e58790c896a313a346b953352dc5d08441c7c1eeaa47d7c5e9",
+    "grep-compact-coalesced-polling-2026-12-25.json": "8c3dcfe527bfde66350c54dbe5c051954b1247d3fa9c74396ee060563f4cda46",
+    "grep-compact-coalesced-repeat-2026-12-25.json": "800045d760e58189fab0eaa084d4b336c15c17596451759b6d972f0379b87883",
+    "grep-compact-iterator-experiment-2026-12-25.json": "8e67f1048b3edace6846094cb8b4bbda8cf3a6ee1c14c4616c1e4106e97d6e01",
+    "grep-compact-whole-experiment-2026-12-25.json": "e83fb1a03f66efff80993cb9e95d037b4b2ca275507dd0703c06def9b8e76f40"
+  },
+  "selected": [
+    "grep-compact-coalesced-first-2026-12-25.json",
+    "grep-compact-coalesced-repeat-2026-12-25.json"
+  ],
+  "methodology_note": "30-sample two blocked wait rounds use the same workload seed and exact rival executables; exploratory polling runs and rejected alternative scan experiments are retained. Other agents were asked to pause heavy builds but host scheduling is not controlled, cloud overlay is not Windows/WSL; no causal overall speedup established from these two rounds. Primary table may show a single current frontend, retaining both actual measured rows. Do not mix polling/blocking results. Competing bgrep and rg binaries match exact historical hashes.",
+  "rivals": {
+    "bgrep_archive_sha256": "329abdc0d96467cb97d56cbfdc4f8c64dff051c97ae284deccbf1e81ac6d37fb",
+    "ripgrep_archive_sha256": "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599"
+  },
+  "candidate_binary": {
+    "sha256": "efba14c991d951963e1a76e9d44c49f368c45441665652c061268daecbc5abea",
+    "size_bytes": 3202024
+  },
+  "baseline_binary": {
+    "sha256": "d282a3b54c2de986be30c26222548b388fe4ed2661e233e6b4d9def2a162d8cb",
+    "size_bytes": 3201264
+  }
+}

@@ -58,3 +58,44 @@ The [text-only example](../examples/native/path_text_example.mika) is common
 to both. [Precise](en/precise-stdlib.md), when mapping `@path` to Rust std, uses Rust's
 borrowed `std::path::Path` and owned `PathBuf` API instead; it is not this
 static class facade.
+
+## Owned PathBuf values
+
+```mika
+import { PathBuf } from @path
+func main() {
+    p = PathBuf::from("assets")
+    println(p.push("café.png") == 0)
+    println(p.file_name())
+    q = p.with_extension("jpg")
+    println(q.file_name())
+    q.close()
+    p.close()
+}
+```
+
+- Constructors: `new()`, `from(text)`. `valid()` identifies a live handle;
+  `status()` is 0 for live values, negative otherwise.
+- Owned operations: `clone()`, `join(child)`, `parent()`,
+  `with_file_name(name)`, `with_extension(ext)`, `strip_prefix(prefix)`
+  return independent values (check `valid()`).
+- Mutations: `push(child)`, `clear()`, `set_file_name(name)`,
+  `set_extension(ext)` return 0 or negative status. `pop()` returns false
+  when no parent exists or the handle is invalid. Failure does not change the value.
+- Queries: `toString()`, `as_path()` (UTF-8 string snapshot, not a Rust
+  borrowed Path), `file_name()`, `file_stem()`, `extension()`, `normalize()`,
+  `is_absolute()`, `is_relative()`, `has_root()`, `starts_with(prefix)`,
+  `ends_with(suffix)`, `component_count()`, `component_at(index)`.
+  Strings return empty on absence/invalid index; predicates return false
+  on invalid input. Component indices start at zero.
+- **Managed resource:** assigning copies the handle (aliases the same resource);
+  use `clone()` for independent mutation. `close()` explicitly releases
+  and invalidates all aliases; handle IDs never recycle. Max 256 live
+  paths and 1 MiB aggregate path text per registry, 32 KiB each.
+  The registry is execution-local in Astra and process-local in generated Rust.
+  Not a Rust move/borrow-compatible `PathBuf` or arbitrary OS-string API.
+
+The same ordinary Mikasa API uses shared lexical code in Astra and generated
+Rust; no path operation accesses files. _Precise_ uses the actual Rust
+`std::path::{Path, PathBuf, Component, Components}` and its ordinary
+ownership rules instead.

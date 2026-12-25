@@ -1,0 +1,52 @@
+import { RcInt } from @rc
+import { CellInt, RefCellInt } from @cell
+import { IntBorrow, IntAccess } from @borrow
+
+func main() {
+    root = RcInt::new(-42)
+    alias = root
+    copy = root.retain()
+    println(root.valid())
+    println(copy.strongCount() == 2)
+    first = copy.read()
+    println(first.status == 0 && first.value == -42)
+    println(root.close() == 0)
+    println(alias.status() == -2)
+    println(copy.strongCount() == 1)
+    println(copy.close() == 0)
+
+    value = CellInt::new(9223372036854775807)
+    previous = value.replace(-7)
+    println(previous.status == 0 && previous.value == 9223372036854775807)
+    println(value.set(-99) == 0)
+    changed = value.read()
+    println(changed.status == 0 && changed.value == -99)
+    println(value.close() == 0)
+    expired = value.read()
+    println(expired.status == -2)
+
+    shared = RefCellInt::new(3)
+    r1 = shared.borrow()
+    r2 = shared.borrow()
+    failed = shared.borrowMut()
+    println(failed.status() == -4)
+    println(r1.set(9) == -3)
+    println(shared.close() == -4)
+    println(r1.close() == 0)
+    println(r1.close() == -2)
+    blocked = shared.borrowMut()
+    println(blocked.status() == -4)
+    println(r2.close() == 0)
+    w = shared.borrowMut()
+    println(w.valid())
+    blockedRead = shared.borrow()
+    println(blockedRead.status() == -4)
+    println(w.set(42) == 0)
+    println(w.close() == 0)
+    println(w.set(8) == -2)
+    r3 = shared.borrow()
+    v = r3.read()
+    println(v.status == 0 && v.value == 42)
+    println(r3.close() == 0)
+    println(shared.close() == 0)
+}

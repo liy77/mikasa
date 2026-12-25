@@ -2434,6 +2434,15 @@ impl Interpreter {
                 }
             }
         }
+        // A declared clone method can implement a real resource copy. The
+        // fallback value clone remains available when no method is declared.
+        if name == "clone" {
+            if let Value::Struct { name: ty, .. } = &recv {
+                if let Some(def) = self.methods.get(ty).and_then(|m| m.get(name)).cloned() {
+                    return self.invoke(&def, Some(recv), args, span);
+                }
+            }
+        }
         if let Some(res) = builtin_method(&recv, name, &args, span) {
             return res;
         }

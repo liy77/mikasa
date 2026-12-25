@@ -1,0 +1,50 @@
+import { fmt_int_bytes, fmt_int_radix_bytes, fmt_radix_valid, fmt_bool_bytes } from @fmt
+import { int_min, int_max, int_bits, int_is_negative, int_is_positive, int_signum, int_is_even, bool_not, bool_xor } from @primitive
+import { error_is_status, error_from_status, error_require, error_status_kind } from @error
+import { panic_assert } from @panic
+func bool bytes_equal_text(bytes: &Vec<int>, expected: &Vec<int>) {
+    if bytes.len() != expected.len() { return false }
+    mut i: usize = 0
+    while i < bytes.len() {
+        if bytes[i] != expected[i] { return false }
+        i += 1
+    }
+    return true
+}
+func main() {
+    bytes1 = fmt_int_bytes(0)
+    expected1: Vec<int> = [48]
+    println(bytes_equal_text(&bytes1,&expected1))
+    bytes2 = fmt_int_bytes(123456789)
+    expected2: Vec<int> = [49,50,51,52,53,54,55,56,57]
+    println(bytes_equal_text(&bytes2,&expected2))
+    bytes3 = fmt_int_bytes(int_min())
+    expected3: Vec<int> = [45,57,50,50,51,51,55,50,48,51,54,56,53,52,55,55,53,56,48,56]
+    println(bytes_equal_text(&bytes3,&expected3))
+    bytes4 = fmt_int_bytes(int_max())
+    expected4: Vec<int> = [57,50,50,51,51,55,50,48,51,54,56,53,52,55,55,53,56,48,55]
+    println(bytes_equal_text(&bytes4,&expected4))
+    match fmt_int_radix_bytes(-255,16) { Ok(v) => { expected5: Vec<int> = [45,102,102]
+    println(bytes_equal_text(&v,&expected5)) } Err(_) => { println(false) } }
+    match fmt_int_radix_bytes(35,36) { Ok(v) => { expected6: Vec<int> = [122]
+    println(bytes_equal_text(&v,&expected6)) } Err(_) => { println(false) } }
+    println(!fmt_radix_valid(0) && fmt_radix_valid(16))
+    match fmt_int_radix_bytes(int_min(),2) { Ok(v) => { expected7: Vec<int> = [45,49,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48]
+    println(bytes_equal_text(&v,&expected7)) } Err(_) => { println(false) } }
+    true_bytes = fmt_bool_bytes(true)
+    false_bytes = fmt_bool_bytes(false)
+    true_expected: Vec<int> = [116,114,117,101]
+    false_expected: Vec<int> = [102,97,108,115,101]
+    println(bytes_equal_text(&true_bytes,&true_expected) && bytes_equal_text(&false_bytes,&false_expected))
+    println(int_bits() == 64 && int_is_negative(int_min()) && int_is_positive(int_max()))
+    println(int_signum(-87) == -1 && int_signum(0) == 0 && int_signum(8) == 1)
+    println(int_is_even(-4) && !int_is_even(-3))
+    println(bool_not(false) && bool_xor(true,false) && !bool_xor(true,true))
+    println(error_is_status(-9) && !error_is_status(0))
+    match error_from_status(-9,15) { Ok(_) => { println(false) } Err(e) => { println(e == -9) } }
+    match error_from_status(0,15) { Ok(v) => { println(v == 15) } Err(_) => { println(false) } }
+    match error_require(false,3) { Ok(_) => { println(false) } Err(e) => { println(e == 3) } }
+    println(error_status_kind(0) == 0 && error_status_kind(-1) == -1 && error_status_kind(1) == 1)
+    panic_assert(true)
+    println(true)
+}

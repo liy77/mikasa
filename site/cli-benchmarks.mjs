@@ -261,12 +261,50 @@ const variantTitles={
 const grepVerificationSource='https://github.com/liy77/mikasa/blob/main/docs/benchmarks/';
 function renderGrepTable(rows,pt,caption,sdk=false){
  const competitors=grepTools.slice(0,3);
- const titles={mikasa:sdk===true?'Mikasa SDK':'Mikasa',bgrep:'Blood',ripgrep:'ripgrep'};
+ const titles={mikasa:sdk==='compact'?(pt?'Mikasa compacto':'Mikasa compact'):sdk===true?'Mikasa SDK':'Mikasa',bgrep:'Blood',ripgrep:'ripgrep'};
  return '<div class="table-scroll" role="region" tabindex="0" aria-label="'+esc(caption)+'"><table class="results grep-verification-table"><caption>'+esc(caption)+'</caption><thead><tr><th scope="col">'+(pt?'Carga':'Workload')+'</th>'+competitors.map(tool=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool)+titles[tool]+'</span></th>').join('')+'</tr></thead><tbody>'+rows.map(({label,meta,results})=>{
   const best=Math.min(...competitors.map(tool=>results[tool].median_ms));
   return '<tr><th scope="row">'+esc(label)+'<span class="grep-workload-meta">'+esc(meta)+'</span></th>'+competitors.map(tool=>{const r=results[tool],win=r.median_ms===best;return '<td'+(win?' class="bench-fastest"':'')+'>'+duration(r.median_ms,pt)+'<small>p95 '+duration(r.p95_ms,pt)+'</small><small>'+binarySize(r.binary_size_bytes,pt)+'</small>'+(win?'<span class="bench-delta">'+(pt?'Menor mediana':'Lowest median')+'</span>':'')+'</td>';}).join('')+'</tr>';
  }).join('')+'</tbody></table></div>';
 }
+
+// A separate, current compact host-tool frontend measurement. Never
+// mix its cloud timing or frontend size with the full compiler/WSL2 receipts.
+const compactProvenanceFile='grep-compact-provenance-2026-12-25.json';
+const compactTools=['mikasa','bgrep','ripgrep'];
+export function validateCompactGrep(provenance,rounds){
+ if(provenance?.schema_version!==1||!Array.isArray(provenance.selected)||provenance.selected.length!==2||rounds?.length!==2||!hash.test(provenance.candidate_binary?.sha256??'')||!validSize(provenance.candidate_binary?.size_bytes)||!hash.test(provenance.core_sha256??'')||!validSize(provenance.core_size_bytes))throw Error('Invalid compact grep provenance');
+ const ids=[...originalVariantIds,...additionalVariantIds];
+ for(const r of rounds){
+  if(r?.schema_version!==1||!Number.isSafeInteger(r.methodology?.samples)||r.methodology.samples<1||!r.methodology.process_wait?.startsWith('blocking')||r.baseline_mikasa_revision!==provenance.base_revision||r.methodology.derived_frontend?.core_sha256!==provenance.core_sha256||r.methodology.derived_frontend?.core_size_bytes!==provenance.core_size_bytes||r.tools?.mikasa?.binary_sha256!==provenance.candidate_binary.sha256||r.tools?.mikasa?.binary_size_bytes!==provenance.candidate_binary.size_bytes||r.workloads?.length!==ids.length||new Set(r.workloads.map(w=>w.id)).size!==ids.length)throw Error('Invalid compact grep receipt');
+  for(const tool of [...compactTools,'baseline_mikasa']){const v=r.tools?.[tool];if(!hash.test(v?.binary_sha256??'')||!validSize(v?.binary_size_bytes))throw Error('Missing compact executable size: '+tool);}
+  if(r.tools.baseline_mikasa.binary_sha256!==provenance.baseline_binary?.sha256||r.tools.baseline_mikasa.binary_size_bytes!==provenance.baseline_binary?.size_bytes)throw Error('Compact baseline identity mismatch');
+  for(const w of r.workloads){
+   if(!ids.includes(w.id)||!hash.test(w.input_sha256)||!hash.test(w.output_sha256)||!validSize(w.input_bytes)||!Number.isSafeInteger(w.matches)||w.matches<0||w.exit_status!==(w.matches===0?1:0))throw Error('Invalid compact grep fixture');
+   for(const tool of [...compactTools,'baseline_mikasa'])checkedTiming(w.results?.[tool],r.methodology.samples);
+  }
+ }
+ for(const tool of [...compactTools,'baseline_mikasa'])if(rounds[0].tools[tool].binary_sha256!==rounds[1].tools[tool].binary_sha256||rounds[0].tools[tool].binary_size_bytes!==rounds[1].tools[tool].binary_size_bytes)throw Error('Compact grep binary identity changed');
+ for(const w of rounds[0].workloads){const same=rounds[1].workloads.find(v=>v.id===w.id);if(!same||w.input_sha256!==same.input_sha256||w.output_sha256!==same.output_sha256||w.exit_status!==same.exit_status||w.matches!==same.matches||w.input_bytes!==same.input_bytes)throw Error('Compact grep fixture changed between rounds');}
+ return {provenance,rounds};
+}
+async function loadCompactGrep(dir){
+ let provenance;try{provenance=JSON.parse(await readFile(join(dir,compactProvenanceFile),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
+ const rounds=await Promise.all(provenance.selected.map(async name=>{const bytes=await readFile(join(dir,name));if(createHash('sha256').update(bytes).digest('hex')!==provenance.receipts?.[name])throw Error('Compact receipt hash mismatch '+name);return JSON.parse(bytes.toString('utf8'));}));
+ return validateCompactGrep(provenance,rounds);
+}
+const compactWins=r=>r.workloads.filter(w=>w.results.mikasa.median_ms<Math.min(w.results.bgrep.median_ms,w.results.ripgrep.median_ms)).length;
+const compactResults=r=>r.workloads.map(w=>({label:variantTitles[w.id]?.[0]??w.id,meta:formatBytes(w.input_bytes),results:Object.fromEntries(compactTools.map(tool=>[tool,{...w.results[tool],binary_size_bytes:r.tools[tool].binary_size_bytes}]))}));
+export function renderCompactGrep(compact,pt=false,library=false){
+ if(!compact)return '';
+ const {provenance,rounds}=validateCompactGrep(compact.provenance,compact.rounds);
+ const sizes=rounds[0].tools;
+ const summary=pt?'Frontend compacto de grep no Linux x86-64 (overlay). Menor mediana que Blood e ripgrep em '+compactWins(rounds[0])+'/13 na primeira rodada e '+compactWins(rounds[1])+'/13 na segunda. Saída e status conferidos em todos os casos. Não demonstramos ganho universal.':'Compact grep frontend on Linux x86-64 (overlay). Lower median than Blood and ripgrep in '+compactWins(rounds[0])+'/13 cases in round one and '+compactWins(rounds[1])+'/13 in round two. Every output and exit status was verified. These are not universal wins.';
+ const scope=pt?'O grep usa o frontend de '+formatBytes(sizes.mikasa.binary_size_bytes,true)+', menor que Blood ('+formatBytes(sizes.bgrep.binary_size_bytes,true)+') e ripgrep ('+formatBytes(sizes.ripgrep.binary_size_bytes,true)+'). O compilador associado, não usado na medição do grep, tem '+formatBytes(provenance.core_size_bytes,true)+'. Não é o SDK inteiro nem um executável AOT independente.':'Grep uses the '+formatBytes(sizes.mikasa.binary_size_bytes)+' frontend, smaller than Blood ('+formatBytes(sizes.bgrep.binary_size_bytes)+') and ripgrep ('+formatBytes(sizes.ripgrep.binary_size_bytes)+'). The separate compiler core, not timed here, is '+formatBytes(provenance.core_size_bytes)+'. This is not the complete SDK or a freestanding AOT executable.';
+ const tables=rounds.map((r,i)=>{const rows=compactResults(r).map((w,j)=>({...w,label:variantTitles[r.workloads[j].id]?.[pt?1:0]??r.workloads[j].id,meta:formatBytes(r.workloads[j].input_bytes,pt)+' · '+Number(r.workloads[j].matches).toLocaleString(pt?'pt-BR':'en-US')+(pt?' linhas':' matches')}));return renderGrepTable(rows,pt,(pt?'Rodada ':'Round ')+(i+1)+' · '+r.methodology.samples+(pt?' amostras; mediana e p95':' samples; median and p95'),'compact');}).join('');
+ return '<section id="compact-grep" class="cli-bench-content" data-compact-grep><h2'+(library?' id="library-benchmark"':'')+'>'+(pt?'Grep compacto — medição atual':'Compact grep — current measurement')+'</h2><p>'+esc(summary)+'</p><p>'+esc(scope)+'</p>'+tables+'<p class="cli-bench-note">'+provenance.selected.map((name,i)=>'<a href="'+grepVerificationSource+esc(name)+'">'+(pt?'Dados da rodada ':'Round ')+(i+1)+(pt?'':' receipt')+'</a>').join(' · ')+' · <a href="'+grepVerificationSource+compactProvenanceFile+'">'+(pt?'Proveniência, alternativas rejeitadas e hashes':'Provenance, rejected alternatives and hashes')+'</a></p></section>';
+}
+const historicalGrep=(inner,pt)=>inner?'<details class="cli-bench-method"><summary>'+(pt?'Histórico: outros perfis e rodadas de grep':'History: other grep profiles and rounds')+'</summary>'+inner+'</details>':'';
 
 export function renderStandaloneGrep(receipt,pt=false){
  if(!receipt)return '';
@@ -427,9 +465,9 @@ async function loadProfileExperiments(dir){
  if(ids.size!==13||variants.workloads.length!==13||![...originalVariantIds,...additionalVariantIds].every(id=>ids.has(id))||variants.tools?.mikasa?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||variants.tools?.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid||primary.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid)||jsonRepeat.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.default_hybrid||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.before))throw Error('Experimental binary identity or fixture mismatch');
  return {build,primary,variants,jsonRepeat};
 }
-export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null,sdk=null,scout=null){
+export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null,sdk=null,scout=null,compact=null){
  const route=cliLibraryRoutes[guide.key];let inner,state='measured';
- if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);if(guide.key==='lib-grep'&&sdk)inner+=scout?renderSdkScoutBenchmark(scout,pt,true)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,true,true)+'</details>':renderSdkBenchmark(sdk,pt,true);}
+ if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);if(guide.key==='lib-grep'&&sdk)inner+=scout?renderSdkScoutBenchmark(scout,pt,true)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,true,true)+'</details>':renderSdkBenchmark(sdk,pt,true);if(guide.key==='lib-grep'&&compact)inner=renderCompactGrep(compact,pt,true)+historicalGrep(inner.replace('id="library-benchmark"','id="historical-cli-grep"'),pt);}
  else if(guide.key==='native-buffer'&&buffer)inner=renderBufferBenchmark(buffer,pt).replace('id="buffer-kernel"','id="library-benchmark"');
  else if(recorded?.libraries?.[guide.key])inner=renderRecordedLibraryBenchmark(recorded,guide.key,pt);
  else{
@@ -441,19 +479,29 @@ export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=fals
  }
  return '<section class="library-benchmark-section'+(state==='unmeasured'?' library-benchmark-pending':'')+'" data-library-benchmark="'+esc(guide.key)+'" data-benchmark-state="'+state+'"><span class="library-benchmark-kicker">'+(state==='measured'?(pt?'Medição publicada':'Published measurement'):(pt?'Medição pendente':'Measurement pending'))+'</span>'+inner+(state==='measured'?reproductionLink(pt):'')+'</section>';
 }
-export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null,sdk=null,scout=null){
+export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null,sdk=null,scout=null,compact=null){
  let recorded;try{recorded=JSON.parse(await readFile(join(source,'..','docs','benchmarks','library-recorded.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  for(const guide of allLibraries){for(const pt of [false,true]){
   const p=join(stage,'docs',...(pt?['pt-br']:[]),guide.key,'index.html');let html;try{html=await readFile(p,'utf8');}catch(e){if(e.code==='ENOENT')continue;throw e;}
   const pager=/<nav\b[^>]*class="docs-pager"/;
   if(!pager.test(html))throw Error('Library benchmark insertion point missing: '+guide.key);
-  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification,sdk,scout);
+  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification,sdk,scout,compact);
   html=html.replace(pager,match=>section+match);
   await writeFile(p,html);
  }}
 }
 
 // Historical sizes may be joined only by an exact executable SHA-256.
+export function verifiedExecutableSizes(receipt){
+ if(receipt?.schema_version!==1||!Array.isArray(receipt.executables)||!receipt.executables.length)throw Error('Invalid executable size evidence');
+ const sizes=new Map();
+ for(const r of receipt.executables){
+  if(!r.tool||!r.release||!hash.test(r.binary_sha256??'')||!hash.test(r.source_sha256??'')||!validSize(r.binary_size_bytes)||typeof r.source_url!=='string'||!r.source_url.startsWith('https://')||!r.member)throw Error('Invalid executable size record');
+  if(sizes.has(r.binary_sha256)&&sizes.get(r.binary_sha256)!==r.binary_size_bytes)throw Error('Conflicting executable sizes for '+r.binary_sha256);
+  sizes.set(r.binary_sha256,r.binary_size_bytes);
+ }
+ return sizes;
+}
 export function attachKnownBinarySizes(receipt,index){
  if(!receipt)return;
  const attach=(r,sha=r?.binary_sha256)=>{
@@ -484,6 +532,7 @@ export async function renderCliBenchmarkPages(source,stage){
  const verification=await loadGrepVerification(source,data);
  const dir=join(source,'..','docs','benchmarks');
  const optional=async name=>{try{return JSON.parse(await readFile(join(dir,name),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
+ const compact=await loadCompactGrep(dir);
  const pilot=await optional('native-size-pilot-2026-12-25.json');
  const recorded=await optional('library-recorded.json'),historical=await optional('toolchain-recorded.json'),standalone=await optional('grep-standalone-6c.json'),experiments=await loadProfileExperiments(dir),sdk=await loadSdkBenchmark(dir),scout=await loadSdkScout(dir);
  if(standalone&&scout?.build.complete_sdk&&(standalone.tools?.mikasa?.binary_sha256!==scout.build.core_sha256||standalone.mikasa_revision!==scout.runs.find(r=>r.file===scout.build.selected)?.data.mikasa_revision))throw Error('Standalone grep does not match the SDK core');
@@ -494,6 +543,8 @@ export async function renderCliBenchmarkPages(source,stage){
   if(sizes.has(sha)&&sizes.get(sha)!==n)throw Error('Conflicting executable sizes for '+sha);
   sizes.set(sha,n);
  };
+ const exactSizes=await optional('executable-sizes-verified.json');
+ if(exactSizes)for(const [sha,n] of verifiedExecutableSizes(exactSizes))add(sha,n);
  const lto=experiments?.build;
  for(const [key,n] of Object.entries(lto?.binary_size_bytes??{}))add(lto.binary_sha256?.[key],n);
  add(sdk?.build.baseline_binary?.sha256,sdk?.build.baseline_binary?.bytes);
@@ -507,7 +558,8 @@ export async function renderCliBenchmarkPages(source,stage){
   const p=join(stage,name);let html=await readFile(p,'utf8');
   const marker=home?/<div\b[^>]*id="cli-bench-mount"[^>]*>\s*<\/div>/:/<div id="cli-tools"><!-- Native CLI benchmark receipt --><\/div>/;
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
-  const grepSection=verification?(home?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':renderGrepVerification(verification,pt)):'';
+  let grepSection=verification?(home?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':renderGrepVerification(verification,pt)):'';
+  if(compact)grepSection=home?'<p class="cli-bench-note"><a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#compact-grep">'+(pt?'Grep compacto: veja as 13 cargas e tamanhos reais':'Compact grep: see all 13 workloads and actual binary sizes')+'</a></p>':renderCompactGrep(compact,pt)+historicalGrep(grepSection,pt);
   const allSections=home?'':renderAllLibraryBenchmarks(recorded,pt)+renderProfileExperiments(experiments,pt)+renderHistoricalToolchain(historical,pt)+renderBenchmarkArchive(archive,pt);
   const sdkSection=home&&sdk?'<p class="cli-bench-note"><a href="./docs/benchmarks/#frontend-sdk-benchmarks">Lightweight CLI SDK: measured optional deployment</a>.</p>':home?'':scout?renderSdkScoutBenchmark(scout,pt)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,false,true)+'</details>':renderSdkBenchmark(sdk,pt);
   html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+grepSection+sdkSection+(!home?renderStandaloneGrep(standalone,pt):'')+(buffer?renderBufferBenchmark(buffer,pt):'')+(home?reproductionLink(pt):''));
@@ -524,9 +576,9 @@ export async function renderCliBenchmarkPages(source,stage){
    }
    html=decorateNativeBenchmarks(html,pt);
    if(allSections){if(!/<h2 id="reproduce">/.test(html))throw Error('Missing benchmark history mount '+name);html=html.replace(/<h2 id="reproduce">/,allSections+'<h2 id="reproduce">');}
-   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(standalone?[['standalone-grep',pt?'Grep convencional':'Standalone grep']]:[]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
+   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(compact?[['compact-grep',pt?'Grep compacto':'Compact grep']]:[]),...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(standalone?[['standalone-grep',pt?'Grep convencional':'Standalone grep']]:[]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
    const headings=entries=>entries.map(([id,label])=>'<a href="#'+id+'">'+esc(label)+'</a> ').join('');
-   const top=toc.filter(([id])=>['cli-tools','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
+   const top=toc.filter(([id])=>['cli-tools','compact-grep','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
    html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1'+headings(top));
    html=html.replace(/(<nav class="docs-toc"[^>]*>[\s\S]*?)(<a href="#reproduce">)/,'$1'+headings(extra)+'$2');
    if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
@@ -534,5 +586,5 @@ export async function renderCliBenchmarkPages(source,stage){
   if(!home)html=html.replace(/<nav\b[^>]*class="docs-pager"/,match=>reproductionLink(pt)+match);
   await writeFile(p,html);
  }
- await renderLibraryBenchmarkPages(source,stage,data,buffer,verification,sdk,scout);
+ await renderLibraryBenchmarkPages(source,stage,data,buffer,verification,sdk,scout,compact);
 }

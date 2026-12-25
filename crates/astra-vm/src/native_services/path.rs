@@ -90,3 +90,31 @@ mod tests {
         assert_eq!(&bank[40..43], b"abc");
     }
 }
+
+pub(crate) use shared_path::PathBufState;
+
+pub(super) fn pathbuf_invoke(
+    state: &mut PathBufState,
+    op: i64,
+    [a, b, c, d]: [i64; 4],
+    bank: &mut [u8],
+) -> i64 {
+    let result = (|| -> Result<i64, i64> {
+        match op {
+            1250 if c == 0 && d == 0 => state.create(text(bank, a, b)?),
+            1251 if b == 0 && c == 0 && d == 0 => state.copy(a),
+            1252 if b == 0 && c == 0 && d == 0 => state.close(a),
+            1253 => output(bank, c, d, &state.text(a, b)?),
+            1254 => state.mutate(a, d, text(bank, b, c)?),
+            1255 if b == 0 && c == 0 && d == 0 => state.pop(a).map(i64::from),
+            1256 => state.derived(a, d, text(bank, b, c)?),
+            1257 => state.predicate(a, b, text(bank, c, d)?).map(i64::from),
+            1258 if b == 0 && c == 0 && d == 0 => state.components(a),
+            1259 => output(bank, c, d, &state.component(a, b)?),
+            1260 if b == 0 && c == 0 && d == 0 => state.parent(a),
+            1261 if b == 0 && c == 0 && d == 0 => state.clear(a),
+            _ => Err(INVALID),
+        }
+    })();
+    result.unwrap_or_else(|e| e)
+}

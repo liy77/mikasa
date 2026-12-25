@@ -42,7 +42,7 @@ try {
  const outcome=()=>js('Array.from(document.querySelectorAll(".effect-values dd")).map(n=>Number(n.textContent))');
  const run=()=>js('document.querySelector("[data-effect-run]").click()');
  await call('Runtime.enable');await call('Page.enable');
- await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.effectPlayed=[];window.effectMedia=[];const realPlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){const entry={src:this.src,volume:this.volume,played:false,ended:false};window.effectPlayed.push(this.src);window.effectMedia.push(entry);this.addEventListener("ended",()=>entry.ended=true,{once:true});const promise=realPlay.call(this);promise.then(()=>entry.played=true,()=>{});return promise;};'});
+ await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.effectPlayed=[];window.effectMedia=[];const realPlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){const entry={src:this.src,volume:this.volume,played:false,ended:false};window.effectPlayed.push(this.src);window.effectMedia.push(entry);if(window.effectRejectedPlay){const name=window.effectRejectedPlay;window.effectRejectedPlay=null;return Promise.reject(new DOMException("QA simulated media rejection",name));}this.addEventListener("ended",()=>entry.ended=true,{once:true});const promise=realPlay.call(this);promise.then(()=>entry.played=true,()=>{});return promise;};'});
  for(const locale of ['en','pt-br']){
   for(const width of [1440,390,320]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:width>800?950:820,deviceScaleFactor:1,mobile:width<800});
@@ -77,11 +77,11 @@ try {
    await press('Home');await press('Escape');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'false');
    assert.deepEqual(await outcome(),[0,42,0,0]);
-   // Actual trusted keyboard event executes existing audio media; no generator.
+   // Actual trusted keyboard event executes original rendered audio media.
    await press('Enter');await press('Home');for(let i=0;i<4;i++)await press('ArrowDown');await press('Enter');
    assert.deepEqual(await outcome(),[7,0,0,0]);
    assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'andThen');
-   assert.match(await js('window.effectPlayed.at(-1)'),/effect-failure\.wav/);
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-ui-failure\.wav/);
    await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
    assert.equal(await js('window.effectMedia.at(-1).volume'),.78);
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-failure-nudge');
@@ -95,15 +95,30 @@ try {
    await click('[data-effect-run]');
    assert.equal(await js('window.effectPlayed.length'),audioCount);
    await click('[data-effect-sound]');
-   assert.match(await js('window.effectPlayed.at(-1)'),/effect-click\.wav/);
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-ui-click\.wav/);
    assert.equal(await js('window.effectMedia.at(-1).volume'),.72);
    const hearRun=async kind=>{
      const before=await js('window.effectMedia.length');await click('[data-effect-run]');
      await eventually(()=>js('window.effectMedia.length>='+String(before+2)+'&&window.effectMedia['+String(before+1)+'].played'),'run followed by '+kind);
      const cues=await js('window.effectMedia.slice('+String(before)+','+String(before+2)+')');
-     assert.match(cues[0].src,/effect-run\.wav/);assert.equal(cues[0].volume,.74);assert.equal(cues[0].played,true);assert.equal(cues[0].ended,true);
-     assert.match(cues[1].src,new RegExp('effect-'+kind+'\\.wav'));assert.equal(cues[1].volume,kind==='fatal'?.82:.78);
+     assert.match(cues[0].src,/effect-ui-run\.wav/);assert.equal(cues[0].volume,.74);assert.equal(cues[0].played,true);assert.equal(cues[0].ended,true);
+     assert.match(cues[1].src,new RegExp('effect-ui-'+kind+'\\.wav'));assert.equal(cues[1].volume,kind==='fatal'?.82:.78);
    };
+   // Force an unsupported primary media response. The local CC0 fallback
+   // plays once and still delivers the queued terminal sound; policy denials
+   // must never cause a fallback playback attempt.
+   const fallbackStart=await js('window.effectRejectedPlay="NotSupportedError";window.effectMedia.length');
+   await click('[data-effect-run]');
+   await eventually(()=>js('window.effectMedia.length==='+String(fallbackStart+3)+'&&window.effectMedia.at(-1).played'),'fallback run followed by terminal');
+   const fallbackCues=await js('window.effectMedia.slice('+String(fallbackStart)+')');
+   assert.match(fallbackCues[0].src,/effect-ui-run\.wav/);assert.equal(fallbackCues[0].played,false);
+   assert.match(fallbackCues[1].src,/effect-run\.wav/);assert.equal(fallbackCues[1].played,true);
+   assert.match(fallbackCues[2].src,/effect-ui-failure\.wav/);
+   const policyStart=await js('window.effectRejectedPlay="NotAllowedError";window.effectMedia.length');
+   await click('[data-effect-run]');
+   await eventually(()=>js('window.effectMedia.length==='+String(policyStart+2)+'&&window.effectMedia.at(-1).played'),'policy rejection does not retry failed audio');
+   const policyCues=await js('window.effectMedia.slice('+String(policyStart)+')');
+   assert.match(policyCues[0].src,/effect-ui-run\.wav/);assert.match(policyCues[1].src,/effect-ui-failure\.wav/);
    await hearRun('failure');
    await change('mode',2);await hearRun('success');
    // Constructors and expanded plans produce actual shared WASM results.
@@ -121,7 +136,7 @@ try {
    await click('[data-field=sourceKind] .effect-picker-option[data-operation="1"]');assert.deepEqual(await outcome(),[7,0,0,7]);
    assert.notEqual(await js('document.querySelector("[data-field=sourceKind] .effect-picker-value svg").innerHTML'),sourceGlyph);
    assert.equal(await js('document.querySelectorAll("[data-field=sourceKind] .effect-picker-value svg circle").length'),2);
-   assert.match(await js('window.effectPlayed.at(-1)'),/effect-fatal\.wav/);await eventually(()=>js('window.effectMedia.at(-1).played'),'fatal sample decoded');
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-ui-fatal\.wav/);await eventually(()=>js('window.effectMedia.at(-1).played'),'fatal sample decoded');
    await change('sourceKind',0);assert.deepEqual(await outcome(),[0,42,0,0]);
    await change('mode',32);await change('status',0);await change('cleanup',-5);assert.deepEqual(await outcome(),[0,10,-5,0]);
    assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'cleanup');
@@ -208,8 +223,13 @@ try {
    assert.ok(await js('Number(deadlineProgress.value)')<first);
    assert.equal(await js('window.effectMedia.length'),deadlineCueStart+1);
    await eventually(()=>js('window.effectMedia.length==='+String(deadlineCueStart+2)+'&&window.effectMedia.at(-1).played'),'deadline completion cue');
-   assert.match(await js('window.effectPlayed.at(-1)'),/effect-success\.wav/);await sleep(100);assert.equal(await js('window.effectMedia.length'),deadlineCueStart+2);
-   await change('duration',120);await run();
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-ui-failure\.wav/);await sleep(100);assert.equal(await js('window.effectMedia.length'),deadlineCueStart+2);
+   assert.equal(await js('document.querySelector("[data-effect-status]").dataset.state'),'expired');
+   assert.equal(await js('document.querySelector(".effect-deadline .effect-result-badge").dataset.ok'),'false');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-deadline .effect-state-mark")).animationName'),'effect-expired-settle');
+   assert.equal(await js('getComputedStyle(document.querySelector("[data-effect-status]"),"::before").backgroundColor'),'rgb(189, 140, 64)');
+   await change('duration',400);await click('[data-effect-run]');await select('outcome');const cancelledDeadlineCue=await js('window.effectMedia.length');await sleep(550);assert.equal(await js('window.effectMedia.length'),cancelledDeadlineCue);
+   await select('deadline');await change('duration',120);await run();
    await eventually(()=>js('document.querySelector(".effect-deadline strong")?.textContent==="0 ms"'),'deadline elapsed');
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/expired: true/);
    await change('duration',-1);await run();

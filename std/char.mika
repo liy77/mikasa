@@ -1,0 +1,32 @@
+// Scalar values represented as int, not Rust's native char storage type.
+func bool is_scalar(value: int) {
+    return value >= 0 && value <= 1114111 && (value < 55296 || value > 57343)
+}
+func Result<int,int> len_utf8(value: int) {
+    if !is_scalar(value) { return Err(1) }
+    if value <= 127 { return Ok(1) }
+    if value <= 2047 { return Ok(2) }
+    if value <= 65535 { return Ok(3) }
+    return Ok(4)
+}
+func Result<int,int> len_utf16(value: int) {
+    if !is_scalar(value) { return Err(1) }
+    if value <= 65535 { return Ok(1) }
+    return Ok(2)
+}
+// Rust-style ASCII radix digit operations: radix 2..36, digit letters case-insensitive.
+func Result<int,int> to_digit(value: int, radix: int) {
+    if !is_scalar(value) || radix < 2 || radix > 36 { return Err(1) }
+    mut digit = 36
+    if value >= 48 && value <= 57 { digit = value - 48 }
+    if value >= 65 && value <= 90 { digit = value - 55 }
+    if value >= 97 && value <= 122 { digit = value - 87 }
+    if digit >= radix { return Err(2) }
+    return Ok(digit)
+}
+func Result<int,int> from_digit(digit: int, radix: int) {
+    if radix < 2 || radix > 36 { return Err(1) }
+    if digit < 0 || digit >= radix { return Err(2) }
+    if digit < 10 { return Ok(digit + 48) }
+    return Ok(digit + 87)
+}

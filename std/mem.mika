@@ -1,0 +1,56 @@
+// Logical byte layouts, not process addresses or ABI reflection.
+func bool mem_valid_alignment(alignment: int) {
+    if alignment <= 0 { return false }
+    mut n = alignment
+    while n > 1 {
+        if n % 2 != 0 { return false }
+        n /= 2
+    }
+    return true
+}
+
+func bool is_aligned_offset(offset: int, alignment: int) {
+    if offset < 0 || !mem_valid_alignment(alignment) { return false }
+    return offset % alignment == 0
+}
+
+// Err(1): negative offset; Err(3): invalid alignment; Err(4): overflow.
+func Result<int,int> padding_needed_for(offset: int, alignment: int) {
+    if offset < 0 { return Err(1) }
+    if !mem_valid_alignment(alignment) { return Err(3) }
+    remainder = offset % alignment
+    if remainder == 0 { return Ok(0) }
+    return Ok(alignment - remainder)
+}
+
+func Result<int,int> align_up(offset: int, alignment: int) {
+    if offset < 0 { return Err(1) }
+    if !mem_valid_alignment(alignment) { return Err(3) }
+    remainder = offset % alignment
+    if remainder == 0 { return Ok(offset) }
+    padding = alignment - remainder
+    if offset > 9223372036854775807 - padding { return Err(4) }
+    return Ok(offset + padding)
+}
+
+// Padded stride times count. A logical layout, not a promise of allocation or
+// physical alignment. Checks both stride rounding and multiplication.
+func Result<int,int> array_layout_size(element_size: int, alignment: int, count: int) {
+    if count < 0 || element_size < 0 { return Err(1) }
+    if !mem_valid_alignment(alignment) { return Err(3) }
+    remainder = element_size % alignment
+    mut stride = element_size
+    if remainder != 0 {
+        padding = alignment - remainder
+        if element_size > 9223372036854775807 - padding { return Err(4) }
+        stride += padding
+    }
+    if count != 0 && stride > 9223372036854775807 / count { return Err(4) }
+    return Ok(stride*count)
+}
+
+// Range check avoiding offset + count overflow even for hostile input.
+func bool checked_range(length: int, offset: int, count: int) {
+    if length < 0 || offset < 0 || count < 0 || count > length { return false }
+    return offset <= length-count
+}

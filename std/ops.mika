@@ -1,0 +1,42 @@
+// Checked arithmetic operations not provided by @num/@bits.
+// Err(1) overflow; Err(2) zero divisor or invalid shift count.
+func Result<int,int> ops_floor_div(a: int, b: int) {
+    if b == 0 { return Err(2) }
+    if a == (-9223372036854775807 - 1) && b == -1 { return Err(1) }
+    q = a / b
+    r = a % b
+    if r != 0 && ((a < 0 && b > 0) || (a > 0 && b < 0)) { return Ok(q - 1) }
+    return Ok(q)
+}
+func Result<int,int> ops_euclidean_rem(a: int, b: int) {
+    if b == 0 { return Err(2) }
+    if a == (-9223372036854775807 - 1) && b == -1 { return Err(1) }
+    r = a % b
+    if r < 0 {
+        if b < 0 { return Ok(r - b) }
+        return Ok(r + b)
+    }
+    return Ok(r)
+}
+func Result<int,int> ops_checked_shift_left(value: int, count: int) {
+    if count < 0 || count > 63 { return Err(2) }
+    mut v = value
+    mut i = 0
+    while i < count {
+        if v > 4611686018427387903 || v < (-4611686018427387904) { return Err(1) }
+        v = v * 2
+        i += 1
+    }
+    return Ok(v)
+}
+func Result<int,int> ops_arithmetic_shift_right(value: int, count: int) {
+    if count < 0 || count > 63 { return Err(2) }
+    mut v = value
+    mut i = 0
+    while i < count {
+        if v < 0 && v % 2 != 0 { v = v / 2 - 1 }
+        else { v = v / 2 }
+        i += 1
+    }
+    return Ok(v)
+}

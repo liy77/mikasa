@@ -1,0 +1,80 @@
+.uikit-playground {
+  --uikit-panel:var(--surface,#172235);
+  --uikit-line:var(--border,#334155);
+  border:1px solid var(--uikit-line); border-radius:18px; padding:clamp(12px,2vw,24px); margin:24px 0 36px;
+  background:var(--uikit-panel);
+}
+.uikit-playground h2 {margin-top:0}
+.uikit-playground .uikit-toolbar {display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:14px 0}
+.uikit-playground .uikit-toolbar label {display:grid;gap:4px;min-width:min(100%,220px);font-weight:600;font-size:.88rem}
+.uikit-playground .uikit-toolbar select,.uikit-playground .uikit-toolbar button {
+  font:inherit; color:inherit; background:var(--surface,#172235);
+  border:1px solid var(--uikit-line); border-radius:9px; min-height:40px; padding:7px 12px
+}
+.uikit-playground .uikit-toolbar button {cursor:pointer}
+.uikit-playground .uikit-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.uikit-playground .uikit-editor,.uikit-playground .uikit-output {min-width:0; margin:0}
+.uikit-playground .uikit-column-title {display:flex;align-items:center;gap:8px;justify-content:space-between;font-weight:700;font-size:.88rem;margin:0 0 8px}
+.uikit-playground .uikit-column-title span {font-weight:500;font-size:.76rem;opacity:.8}
+.uikit-playground textarea {
+  display:block; width:100%; min-width:0; min-height:420px; resize:vertical; box-sizing:border-box;
+  background:#111827;color:#e4ecfc;border:1px solid #405371;border-radius:12px;
+  font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  padding:14px; overflow:auto; white-space:pre; tab-size:4
+}
+.uikit-playground textarea:focus-visible,.uikit-playground button:focus-visible,.uikit-playground select:focus-visible,.uikit-preview-root .control:focus-visible {outline:2px solid #60a5fa;outline-offset:2px}
+.uikit-playground .uikit-viewport {
+  display:flex;justify-content:center;align-items:flex-start;min-height:420px;padding:8px;
+  border:1px solid #405371;background:#0f172a;border-radius:12px;box-sizing:border-box;overflow:hidden
+}
+.uikit-playground .uikit-surface {position:relative;flex:none;max-width:100%;overflow:hidden}
+.uikit-playground .uikit-surface:not([data-uikit-mounted]) {width:100%;height:300px}
+.uikit-playground .uikit-preview-root {position:absolute;left:0;top:0;transform-origin:top left;isolation:isolate}
+.uikit-playground .uikit-preview-root .mui {
+  display:block;position:relative;overflow:hidden;border-radius:9px;color:#f1f5f9;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.25;
+}
+.uikit-playground .uikit-preview-root .mui > canvas,
+.uikit-playground .uikit-preview-root .mui > .paint {
+  position:absolute;inset:0;width:100%;height:100%;pointer-events:none
+}
+.uikit-playground .uikit-preview-root .mui > canvas[hidden] {display:none}
+.uikit-playground .uikit-preview-root .paint > div {position:absolute;box-sizing:border-box}
+.uikit-playground .uikit-preview-root .mui .control {
+  position:absolute;box-sizing:border-box;margin:0;font-family:inherit;padding:0;
+  white-space:pre;overflow:hidden;max-width:none;max-height:none
+}
+.uikit-playground .uikit-preview-root .mui span.control {display:flex;align-items:center;pointer-events:none}
+.uikit-playground .uikit-preview-root .mui span.control[style*="text-align: center"] {justify-content:center}
+.uikit-playground .uikit-preview-root .mui span.control[style*="text-align: right"] {justify-content:flex-end}
+.uikit-playground .uikit-preview-root .mui button.control {
+  color:#fff;display:flex;justify-content:center;align-items:center;cursor:pointer;
+  background:transparent;border:0;border-radius:9px;padding:0 8px
+}
+.uikit-playground .uikit-preview-root .mui button.control:disabled {cursor:not-allowed}
+.uikit-playground .uikit-preview-root .mui button.control:not(:disabled):active {background:#ffffff20}
+.uikit-playground .uikit-preview-root .mui label.control {display:flex;align-items:center;gap:6px;cursor:pointer}
+.uikit-playground .uikit-preview-root .mui label.control input {margin:0;width:16px;height:16px;accent-color:#3b82f6}
+.uikit-playground .uikit-preview-root .mui label.control input[role='switch'] {appearance:none;width:100%;height:100%;background:#475569;border:0;border-radius:18px;position:relative}
+.uikit-playground .uikit-preview-root .mui label.control input[role='switch']:checked {background:#2563eb}
+.uikit-playground .uikit-preview-root .mui label.control input[role='switch']::after {
+  content:"";position:absolute;width:calc(50% - 4px);height:calc(100% - 8px);top:4px;left:4px;border-radius:50%;background:#f8fafc
+}
+.uikit-playground .uikit-preview-root .mui label.control input[role='switch']:checked::after {left:auto;right:4px}
+.uikit-playground .uikit-preview-root .mui input.control[type='range'] {accent-color:#2563eb;background:transparent;cursor:pointer}
+.uikit-playground .uikit-preview-root .mui input.control:not([type='range']),.uikit-playground .uikit-preview-root .mui textarea.control {
+  background:#ffffff13;color:#f1f5f9;border:1px solid #64748b;border-radius:8px;padding:6px 9px;resize:none;min-height:0
+}
+.uikit-playground .uikit-preview-root .mui .spinner {border:3px solid #64748b;border-top-color:#60a5fa;border-radius:50%;animation:uikit-spinner 1s linear infinite}
+@keyframes uikit-spinner {to{transform:rotate(360deg)}}
+.uikit-playground .uikit-status,.uikit-playground .uikit-event {font-size:.85rem;overflow-wrap:anywhere;margin:8px 0}
+.uikit-playground .uikit-status[data-error='true'] {color:var(--error,#e07878);font-weight:600}
+.uikit-playground .uikit-help {font-size:.84rem;line-height:1.5;opacity:.9}
+@media(max-width:860px) {
+  .uikit-playground .uikit-grid {grid-template-columns:1fr}
+  .uikit-playground textarea{min-height:340px}
+  .uikit-playground .uikit-viewport{min-height:160px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .uikit-playground .uikit-preview-root .mui .spinner {animation:none}
+}

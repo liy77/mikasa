@@ -1,0 +1,22 @@
+// Deterministic checksums for byte input, not randomized Rust Hash or cryptography.
+// All intermediates fit signed int; 65536 input byte limit.
+func Result<int,int> adler32(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    mut a = 1
+    mut b = 0
+    for i in 0..size {
+        a = (a + text.byte_at(i)) % 65521
+        b = (b+a) % 65521
+    }
+    return Ok(b*65536+a)
+}
+func Result<int,int> djb2_32(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    mut state = 5381
+    for i in 0..size {
+        state = (state*33 + text.byte_at(i)) % 4294967296
+    }
+    return Ok(state)
+}

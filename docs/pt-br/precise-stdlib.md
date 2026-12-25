@@ -43,3 +43,5 @@ Rust gerado) têm suas APIs nativas documentadas separadamente. Por exemplo,
 emprestado do Rust, e o broker `@c` aceita apenas suas assinaturas
 escalares homogêneas documentadas. Os mapeamentos Precise não adicionam
 capacidades ao AOT independente nem prometem APIs idênticas entre perfis.
+
+[Cobertura da biblioteca padrão no AOT](aot-stdlib-coverage.md).

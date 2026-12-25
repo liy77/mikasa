@@ -4,7 +4,7 @@
 
 Build interfaces from Mikasa code or integrate directly into a Mocida host using Precise. These are different profiles: choose before importing. The library does not automatically supply the renderer.
 
-[First window](#first-window) · [Lifecycle](#window-lifecycle) · [Controls](#controls-and-feedback) · [Layout](#layout-and-composition) · [Events](#events-and-polling) · [Properties](#json-properties) · [Errors](#limits-and-errors) · [Precise](#in-process-mocida-integration-precise-projects-only) · [Captures](#reproducible-screenshot)
+[First window](#first-window) · [Lifecycle](#window-lifecycle) · [Controls](#controls-and-feedback) · [Layout](#layout-and-composition) · [Anchors](#anchors-and-positioning) · [Events](#events-and-polling) · [Properties](#json-properties) · [Errors](#limits-and-errors) · [Precise](#in-process-mocida-integration-precise-projects-only) · [Captures](#reproducible-screenshot)
 
 | Profile | Import | Execution |
 | --- | --- | --- |
@@ -67,6 +67,8 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | `counter(text: &str, initial: int) -> int` | Local reactive counter: initial -1000000–1000000. |
 | `toggle(text: &str, checked: bool) -> int` | Local switch. |
 | `slider(min: int, max: int, value: int) -> int` | Local slider, min < max and min <= value <= max. |
+| `signalInt(signal: int, initial: int) -> int` | Declare an integer signal and live label; dedicated native renderer. |
+| `signalSlider(signal: int, min: int, max: int, value: int) -> int` | Declare a slider and label bound to one live native integer signal. |
 | `checkbox(label: &str, checked: bool) -> int` | Checkbox with initial boolean value. |
 | `progress(value: int, max: int, width: int, height: int) -> int` | Progress indicator; max > 0, value in 0..max. |
 | `spinner(radius: int, color: int) -> int` | Indeterminate spinner, radius 0–256 and RGB. |
@@ -78,6 +80,13 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | Signature | Description |
 | --- | --- |
 | `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal if true, otherwise vertical; gap/padding 0–256. |
+| `rootLayout(kind: &str, propertiesJson: &str) -> int` | Configure root before adding entries; Stack, HStack, VStack, ZStack. |
+| `beginHStack(propertiesJson: &str) -> int` | Open a real HStack; use alignment/spacing/padding. |
+| `beginVStack(propertiesJson: &str) -> int` | Open a real VStack. |
+| `beginZStack(propertiesJson: &str) -> int` | Open overlapping layers, with alignment and anchors. |
+| `beginStackAligned(horizontal: bool, spacing: int, padding: int, alignment: &str) -> int` | HStack or VStack with checked alignment. |
+| `flexSpacer(minLength: int) -> int` | Flexible Spacer fills remaining stack axis. |
+| `stretchDivider(thickness: int, color: int) -> int` | Divider fills the stack cross-axis. |
 | `endStack() -> int` | Close the current container. |
 | `beginGrid(columns: int, gap: int, cellHeight: int) -> int` | Grid; columns 1–64. |
 | `beginScroll(width: int, height: int, gap: int) -> int` | Scrollable container. |
@@ -87,6 +96,43 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | `widget(kind: &str, label: &str, propertiesJson: &str) -> int` | Validated leaf control (see property tables). |
 | `beginContainer(kind: &str, propertiesJson: &str) -> int` | Validated container (see property tables). |
 | `endContainer() -> int` | Close the current container (same as endStack). |
+
+## Anchors and positioning
+
+Mocida stacks have three independent concepts. `alignment` in HStack/VStack aligns children along the cross-axis; `align` can also override the child's own position; `justify` distributes children along the main axis. `anchor` positions relative to the parent's edges, particularly in ZStack/layers or free layout. Anchors are resolved by the renderer, not hardcoded coordinates or inter-widget constraints.
+
+- HStack is a row, VStack a column, ZStack overlays layers.
+- `rootLayout` must run before adding entries. Omitting it preserves the historical vertical Stack.
+- `anchor`: center, top, bottom, left, right, topLeft, topCenter, topRight, centerLeft, centerRight, bottomLeft, bottomCenter, bottomRight. A single-axis anchor leaves the other axis at its start edge.
+- ZStack `alignment` also accepts topLeading, topTrailing, bottomLeading, bottomTrailing, leading and trailing.
+- `freeLayout: true` and `position: "absolute"`/fixed/sticky are full Mocida renderer options. Use anchors in overlays or explicit placements; a regular stack flows its children.
+- `flexSpacer(minLength)` and `stretchDivider(thickness, color)` emit real Spacer and Divider widgets without changing the previous fixed spacer/divider methods.
+- `width: "Window.width"` and `height: "Window.height"` are the two whitelisted window sizing expression tokens, not arbitrary code strings. The builder cannot evaluate custom expressions.
+- `margin` and stack padding accept numbers and lists of 1–4 numbers (CSS-style); marginX/Y, paddingX/Y and edge properties override the base through Mocida layout.
+- `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `aspectRatio`, `flexGrow`, `flexShrink`, `colSpan`/rowSpan are real constraint/flex/grid properties. There is no direct cross-widget C pointer anchor.
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Anchors", 640, 480)
+    app.rootLayout("VStack", "{\"width\":\"Window.width\",\"height\":\"Window.height\",\"alignment\":\"stretch\",\"spacing\":12,\"padding\":16}")
+    app.beginStackAligned(true, 8, 4, "center")
+    app.text("Mikasa", 24, 16777215)
+    app.flexSpacer(12)
+    app.button("Save", 110, 40)
+    app.endContainer()
+    app.stretchDivider(1, 8421504)
+    app.beginZStack("{\"width\":600,\"height\":240,\"alignment\":\"center\"}")
+    app.widget("Text","Top left","{\"anchor\":\"topLeft\",\"margin\":8}")
+    app.widget("Rectangle","","{\"width\":120,\"height\":60,\"anchor\":\"bottomRight\",\"marginRight\":8,\"marginBottom\":8,\"background\":4491511,\"radius\":12}")
+    app.endContainer()
+    if app.show() == 0 { app.wait(60000) }
+    app.close()
+}
+```
+
+The same builder API is available through hosted services (VM/AOT and generated Rust). Rendered layout depends on the renderer version and selected backend; strict desktop mode has a smaller preflight and may reject advanced hierarchies/props. Do not infer Win32/GTK/AppKit equivalence from a builder return value of 0. The [uikit_layout_state.mika](../../examples/native/uikit_layout_state.mika) fixture checks construction/errors without opening a window.
+
 
 ## Events and polling
 
@@ -128,8 +174,8 @@ Common properties for every kind: `id`, `width`, `height`, `x`, `y`, `opacity`. 
 
 | Control or container | Specific properties |
 | --- | --- |
-| `Text` | `size`, `fontSize`, `color`, `fontFamily`, `weight`, `textAlign` |
-| `Button` | `size`, `fontSize`, `background`, `hoverBackground`, `textColor`, `radius`, `borderWidth`, `fontFamily`, `weight`, `textAlign`, `enabled`, `cursor`, `eventId` |
+| `Text` | `size`, `fontSize`, `color`, `fontFamily`, `weight`, `textAlign`, `align`, `hAlign`, `vAlign`, `wrap`, `padding`, `lineHeight`, `visibleChars`, `bold`, `italic`, `underline`, `strikethrough` |
+| `Button` | `size`, `fontSize`, `background`, `hoverBackground`, `textColor`, `radius`, `borderWidth`, `fontFamily`, `weight`, `textAlign`, `bold`, `italic`, `underline`, `strikethrough`, `enabled`, `cursor`, `eventId` |
 | `Input` | `value`, `placeholder`, `size`, `fontSize`, `fontFamily`, `background`, `textColor`, `placeholderColor`, `caretColor`, `selectionColor`, `borderColor`, `borderColorFocused`, `borderWidth`, `radius`, `padding`, `maxLength`, `password`, `autofocus` |
 | `TextArea` | `value`, `placeholder`, `size`, `fontSize`, `fontFamily`, `background`, `textColor`, `selectionColor`, `borderColor`, `borderWidth`, `radius`, `padding`, `maxLength`, `lineSpacing`, `lineNumbers`, `cursor`, `highlight`, `wrap` |
 | `Checkbox` | `value`, `size`, `background`, `checkColor`, `borderColor`, `borderWidth`, `radius`, `labelSize`, `textColor` |
@@ -140,11 +186,16 @@ Common properties for every kind: `id`, `width`, `height`, `x`, `y`, `opacity`. 
 | `Spinner` | `radius`, `color`, `thickness`, `speed` |
 | `Image` | `fillMode`, `radius` |
 | `Icon` | `glyph`, `fontFamily`, `size`, `tint`, `fallback` |
+| `Spacer` | `minLength` |
+| `Divider` | `thickness`, `color`, `background` |
+| `Link` | `href`, `size`, `fontSize`, `color`, `textColor`, `fontFamily`, `weight`, `bold`, `italic`, `underline`, `strikethrough` |
+| `Video` | `fillMode`, `radius`, `repeat`, `muted`, `volume`, `autoplay` |
+| `WebView` | `url`, `radius`, `borderColor`, `borderWidth` |
 | `TabItem / Segment` | `symbol`, `icon` |
 | `NavItem` | `value` |
-| `Rectangle` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
-| `Stack / HStack / VStack` | `orientation`, `gap`, `padding`, `align`, `justify`, `wrap`, `rowGap`, `columnGap`, `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom` |
-| `Grid` | `columns`, `gap`, `cellHeight` |
+| `Rectangle` | `background`, `fill`, `color`, `radius`, `radiusTL`, `radiusTR`, `radiusBL`, `radiusBR`, `borderColor`, `borderWidth`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `borderStyle`, `padding`, `gap`, `zIndex`, `visible` |
+| `Stack / HStack / VStack / ZStack` | `orientation`, `gap`, `spacing`, `padding`, `align`, `alignment`, `justify`, `wrap`, `freeLayout`, `rowGap`, `columnGap`, `background`, `radius`, `borderColor`, `borderWidth`, `paddingX`, `paddingY`, `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom` |
+| `Grid` | `columns`, `gap`, `cellHeight`, `padding` |
 | `Scroll` | `direction`, `gap`, `wheelSpeed`, `dragScroll`, `scrollbar`, `scrollbarColor`, `scrollbarTrackColor`, `scrollbarWidth` |
 | `ListView` | `itemHeight` |
 | `GridView` | `columns`, `cellWidth`, `cellHeight` |
@@ -154,17 +205,31 @@ Common properties for every kind: `id`, `width`, `height`, `x`, `y`, `opacity`. 
 | `TabBar / SegmentedControl` | `selected`, `background`, `selectedColor`, `selectedBackground`, `textColor`, `selectedTextColor`, `borderColor`, `borderWidth`, `radius`, `iconSize`, `fontSize`, `eventId` |
 | `NavBar` | `brand`, `selected`, `background`, `titleColor`, `textColor`, `selectedTextColor`, `fontSize`, `brandSize`, `fontFamily`, `borderColor`, `borderWidth` |
 
+### Additional shared properties
+
+| Category | Properties |
+| --- | --- |
+| Layout | `anchor`, `align`, `margin`, `marginX/Y`, `marginTop/Right/Bottom/Left`, `minWidth/Height`, `maxWidth/Height`, `aspectRatio`, `flexGrow`, `flexShrink`, `grow`, `shrink`, `position`, `top`, `right`, `bottom`, `left`, `colSpan`, `rowSpan`, `gridColumnSpan`, `gridRowSpan` |
+| Transforms | `scale`, `scaleX/Y`, `translateX/Y`, `transformOriginX/Y` |
+| Visual compositing and local events | `overflow`, `overflowClip`, `clipRadius`, `blendMode`, `propagatingEvents`, `hoverOpacity`, `hoverScale`, `focusRingColor`, `focusRingWidth`, `backdropBlur`, `filterBlur`, `sheen`, `reflect`, `reflectHeight`, `reflectOpacity` |
+| Renderer animations | `transitionMs`, `transitionEase`, `animateIn` (fadeIn, popIn, slideUp), `fadeIn`, `fadeOut` |
+| Gradients | `gradientFrom`, `gradientTo`, `gradientMid`, `gradientDir` (vertical, horizontal, diagonal, diagonalAlt, radial, conic), `colors` (2–4 cores/2–4 colors) |
+
+Text, Rectangle and Stack/HStack/VStack/ZStack have specialized two-stop gradients: use gradientFrom/gradientTo. These controls reject colors and gradientMid; Text accepts only vertical, horizontal and diagonal gradients. Additional shared widget props do not apply to structural TabItem, Segment or NavItem declarations. Insets top/right/bottom/left require position.
+
+Link requires a label and explicit HTTP(S) href, opened by the renderer on click; Video requires an existing local file as label; WebView uses an empty label and explicit HTTP(S) URL. These controls require renderer-specific dependencies (video/webview), do not expose browser functions or text readback through the broker, and should load only trusted, authorized content. Importing @uikit does not navigate or capture.
+
 ### Values and validation
 
 - Colors: integer RGB (0–16777215) or strings #rrggbb / #rrggbbaa.
 - `id` unique per window, 1–128 bytes, ASCII alphanumeric, _ and -.
-- Dimensions: 1–8192; coordinates and zIndex -8192–8192; opacity 0–1.
+- Dimensions: 1–8192 (or the exact width/height Window tokens); coordinates and zIndex -8192–8192; opacity 0–1.
 - Text: UTF-8 strings up to 4096 bytes, no NUL. Image paths and icon/fallback file properties must resolve to local files.
 - For Input use an empty label and placeholder/value JSON. TextArea uses initial label when value is absent.
 - Slider values: -1000000–1000000, min < max; events require integers. Selection: integer 0–63; ProgressBar: 0 <= value <= max, max > 0.
 - `orientation`: horizontal, vertical; `direction`: horizontal, vertical, both; `align`: start, center, end, stretch; `justify`: start, center, end, spaceBetween.
 - `textAlign`: left, center, right; `weight`: normal, bold, light, medium, semibold; `cursor`: default, pointer, text.
-- `fillMode`: none, stretch, scale, tile, center, fit, fitwidth, fitheight, cover. TextArea wrap: word, none, char; Stack wrap is boolean.
+- `fillMode`: none, stretch, scale, tile, center, fit, fitwidth, fitheight, cover. TextArea wrap: word, none, char; Text also accepts fit/ellipsis; Stack wrap is boolean.
 - Each JSON object: up to 16384 bytes and 32 properties, no arbitrary onClick code.
 
 ## Limits and errors
@@ -181,6 +246,24 @@ Builder operations return 0 on success. Handle errors before proceeding. Each wi
 | -12 | Timeout |
 
 Event IDs must be unique per window: 1–2147483647. `show()` confirms process startup only, not rendering; use status/wait. `capture()` requires a new path, complete PNG and builder state; validate the result.
+
+## Coverage and integration limits
+
+| Mocida capability | Hosted @uikit | Limit |
+| --- | --- | --- |
+| Static controls and layout | Builder and documented properties above | Rendering depends on backend and Mocida version. |
+| Cross-widget pointer anchors, HWND, GPU/Scene3D/custom Canvas | Not transported by broker | Use declarative MocidaUI or low-level host linkage in Precise. |
+| Gestures, keyboard, FileDrop, live text, arbitrary callbacks/timers | Not returned by current protocol | Events limited to button, integer slider and tab/segment selection. |
+| WebView and video | Static configuration when renderer supports it | No DOM/JS bridge, media control or external callbacks. |
+| SignalBridge | Dedicated native renderer, integer signals through typed IPC | [Hosted SignalBridge guide](native-uikit-signal.md); linked Precise remains separate. |
+| desktop_glass | Not available in hosted profile | In-process Precise integration below. |
+| Strict Win32/GTK/AppKit route | A subset of documents passes native preflight | Configure compatible renderer/backend; builder is not proof of native GUI. |
+
+The full MUI surface also supports dynamic trees, views/imports, reactivity, commands and specialized events; for these capabilities use a real MUI document or a linked host. Unsupported properties do not become implemented by documentation.
+
+## Hosted SignalBridge (VM, Rust and Native AOT)
+
+With the compatible **mui-signal-host** renderer, declare signals with the methods above. `bind(window,id)` selects a signal; `get_i32()` returns a SignalRead with `ok()`, `status()` and `value()`; `set_i32(value)` returns status 0 only after the renderer acknowledges the live update. This bridge uses typed IPC, not a simulated local value or a Rust borrowed pointer. [Full configuration, protocol and limits](native-uikit-signal.md).
 
 ## In-process Mocida integration (Precise projects only)
 
@@ -255,7 +338,7 @@ Validation on 24 December 2026, Windows x86-64 Direct3D12: VM, hosted AOT PE and
 
 The screenshot route includes renderer startup, GPU initialization, eight frames, PNG encoding and host cleanup; this is not a pure widget throughput benchmark. No speedup over Rust or Blood is asserted without matched measurements.
 
-The programmatic surface covers common Mocida widgets. Arbitrary animation/scene APIs, live reconfiguration after show(), callback closures into Mikasa, and text readback are not exposed. For these features use the existing MocidaUI renderer/host API. The counter, switch and slider interact within the native widget tree; they do not simulate callback results in Mikasa.
+The programmatic surface covers common Mocida widgets. Arbitrary animation/scene APIs, live layout reconfiguration after show(), callback closures into Mikasa, and text readback are not exposed. Integer signal changes require the dedicated SignalBridge renderer. For these features use the existing MocidaUI renderer/host API. The counter, switch and slider interact within the native widget tree; they do not simulate callback results in Mikasa.
 
 [Dashboard screenshot fixture](../../examples/native/uikit_dashboard.mika) · [Interactive event fixture](../../examples/native/uikit_events.mika).
 

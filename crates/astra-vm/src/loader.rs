@@ -619,6 +619,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_path.mika"),
             exports: &[
                 "Path",
+                "PathBuf",
                 "path_join",
                 "path_normalize",
                 "path_parent",
@@ -655,7 +656,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             name: "easy_uikit",
             label: "bundled std/native_easy_uikit.mika",
             source: include_str!("../../../std/native_easy_uikit.mika"),
-            exports: &["Window"],
+            exports: &["Window", "SignalBridge", "SignalRead"],
         },
     ),
     (
@@ -1070,6 +1071,12 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
 ];
 
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_shared_int",
+        label: "bundled std/native_shared_int.mika",
+        source: include_str!("../../../std/native_shared_int.mika"),
+        exports: &["RcInt", "CellInt", "RefCellInt", "IntBorrow", "IntAccess"],
+    },
     SourceModule {
         name: "native_path",
         label: "bundled std/native_path.mika",
@@ -2540,7 +2547,7 @@ fn collect(
                 }
                 if matches!(
                     library.name,
-                    "native_schema" | "native_ai" | "native_browser"
+                    "native_schema" | "native_ai" | "native_browser" | "native_shared_int"
                 ) {
                     merge_buffer_object(out, visited)?;
                 }

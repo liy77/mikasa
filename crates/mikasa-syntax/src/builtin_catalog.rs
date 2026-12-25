@@ -67,8 +67,10 @@ pub fn documentation(name: &str) -> String {
     let canonical = builtin_imports::bundled_module(name).unwrap_or(name);
     let backend = if canonical == "native_gpu" {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
+    } else if canonical == "native_shared_int" {
+        "Astra bounded managed i64 values: explicit RcInt owners, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. VM and hosted AOT. Precise uses actual Rust borrow, rc and cell exports."
     } else if canonical == "native_path" {
-        "Lexical UTF-8 path helpers using the host OS path syntax. Astra VM, owned VM, JIT, service-backed AOT and generated Rust text methods. No filesystem I/O or containment guarantee."
+        "Lexical UTF-8 Path and managed PathBuf using host OS path syntax. Astra VM, owned VM, JIT, service-backed AOT and generated Rust text methods. No filesystem I/O or containment guarantee."
     } else if canonical == "native_cpu" {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
     } else if canonical == "native_pdf" {

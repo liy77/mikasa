@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import random
 import shutil
+import signal
 import statistics
 import subprocess
 import tempfile
@@ -66,11 +67,34 @@ def invoke(executable, argv, env, stdout, status, stdin_path=None):
     # redirection. For regular-file arguments the tool opens its own file.
     with stdin_path.open('rb') if stdin_path else contextlib.nullcontext(subprocess.DEVNULL) as source:
         start = time.perf_counter_ns()
-        process = subprocess.run([executable, *argv], env=env, stdin=source,
-                                 stdout=stdout, stderr=subprocess.PIPE, timeout=120, check=False)
+        if hasattr(signal, 'SIGALRM'):
+            # Use the same deadline for every competitor, without the timed
+            # waitpid polling latency that can dominate millisecond workloads.
+            def expired(signum, frame):
+                raise TimeoutError('grep subprocess exceeded 120 seconds')
+            previous = signal.signal(signal.SIGALRM, expired)
+            try:
+                with subprocess.Popen([executable, *argv], env=env, stdin=source,
+                                      stdout=stdout, stderr=subprocess.PIPE) as process:
+                    signal.setitimer(signal.ITIMER_REAL, 120)
+                    try:
+                        _, errors = process.communicate()
+                    except BaseException:
+                        process.kill()
+                        process.communicate()
+                        raise
+                    finally:
+                        signal.setitimer(signal.ITIMER_REAL, 0)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, previous)
+        else:
+            process = subprocess.run([executable, *argv], env=env, stdin=source,
+                                     stdout=stdout, stderr=subprocess.PIPE, timeout=120, check=False)
+            errors = process.stderr
         elapsed = (time.perf_counter_ns() - start) / 1e6
     if process.returncode != status:
-        raise RuntimeError(f'{executable}: expected status {status}, got {process.returncode}: {process.stderr[:500]!r}')
+        raise RuntimeError(f'{executable}: expected status {status}, got {process.returncode}: {errors[:500]!r}')
     return elapsed
 
 
@@ -79,6 +103,7 @@ def main():
     for name in ['mikasa', 'baseline-mikasa', 'ripgrep', 'bgrep', 'revision', 'baseline-revision']:
         parser.add_argument('--'+name, required=True)
     parser.add_argument('--sdk-manifest', type=Path, help='verify complete installed frontend SDK')
+    parser.add_argument('--frontend-core', type=Path, help='record pinned sibling core for a derived frontend; grep never launches it')
     parser.add_argument('--workspace', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--samples', type=int, default=20)
@@ -102,10 +127,15 @@ def main():
     report = {'schema_version': 1, 'recorded_at': datetime.now(timezone.utc).isoformat(),
               'mikasa_revision': args.revision, 'baseline_mikasa_revision': args.baseline_revision,
               'methodology': {'samples': args.samples, 'warmup': args.warmup, 'seed': args.seed,
-                              'description': 'Fresh processes, warm local files, seeded randomized interleaving, stdout to null. Exact independent expected output and exit status verified before and after timing.'},
+                              'process_wait': 'blocking communicate and waitpid; SIGALRM 120s' if hasattr(signal, 'SIGALRM') else 'subprocess.run with timeout 120s',
+                              'description': 'Fresh processes, warm local files, seeded randomized interleaving, stdout to null. Exact independent expected output and exit status verified before and after timing.',
+                              'cpu_affinity': sorted(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else None},
               'tools': {name: {'version': version, 'binary_sha256': sha, 'binary_size_bytes': Path(path).stat().st_size} for name, (path, version, sha) in tools.items()}, 'workloads': []}
     if args.sdk_manifest:
         report["methodology"]["sdk_frontend"] = verify_sdk_manifest(args.sdk_manifest, tools["mikasa"][0], args.revision)
+    if args.frontend_core:
+        core = args.frontend_core.resolve()
+        report['methodology']['derived_frontend'] = {'core_sha256': digest(core), 'core_size_bytes': core.stat().st_size, 'scope': 'only directly executed grep frontend measured; compiler core is a separate sibling for other commands'}
     rng = random.Random(args.seed)
     with tempfile.TemporaryDirectory(prefix='mikasa-grep-variants-', dir=args.workspace) as tmp:
         cwd = Path(tmp)

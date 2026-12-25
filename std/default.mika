@@ -1,0 +1,11 @@
+// Explicit defaults for portable value types, not Rust trait dispatch.
+func int default_int() { return 0 }
+func bool default_bool() { return false }
+func Vec<int> default_vec_int() {
+    values: Vec<int> = []
+    return values
+}
+func Vec<bool> default_vec_bool() {
+    values: Vec<bool> = []
+    return values
+}

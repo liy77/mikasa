@@ -44,6 +44,16 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 - [iter](#iter)
 - [convert](#convert)
 - [slice](#slice)
+- [array](#array)
+- [vec](#vec)
+- [option](#option)
+- [result](#result)
+- [default](#default)
+- [ops](#ops)
+- [fmt](#fmt)
+- [primitive](#primitive)
+- [error](#error)
+- [panic](#panic)
 - [derives](#derives)
 - [mika](#mika)
 - [fs](#fs)
@@ -635,6 +645,107 @@ Importação por arquivo. Use portable_json_locate para consultas limitadas por 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/stdlib-data-io.md)
 
 - [`func Result<Vec<int>,int> portable_json_locate(text: &str, pointer: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_json_document.mika#L306)
+
+## array
+
+Operações verificadas de comprimento fixo em vetores portáteis, não arrays Rust const-generic. Repetição bool exige comprimento 0–65.536.
+
+- [`func Result<Vec<int>,int> array_repeat_int(value: int, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L4)
+- [`func Result<Vec<int>,int> array_copy_exact_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L12)
+- [`func Result<Vec<int>,int> array_swap_ints(values: Vec<int>, a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L20)
+- [`func Result<Vec<int>,int> array_replace_int(values: Vec<int>, index: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L29)
+- [`func Vec<bool> array_repeat_bool(value: bool, length: int) requires { length >= 0 && length <= 65536 }`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L39)
+
+## vec
+
+Transformações de vetores verificados e consultas bool/int por empréstimo. Limite de saída de 65.536 elementos.
+
+- [`func Result<int,int> vec_get_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L3)
+- [`func Result<bool,int> vec_get_bool(values: &Vec<bool>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L7)
+- [`func Result<Vec<int>,int> vec_concat_ints(left: &Vec<int>, right: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L11)
+- [`func Result<Vec<int>,int> vec_insert_int(values: &Vec<int>, index: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L21)
+- [`func Result<Vec<int>,int> vec_remove_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L31)
+- [`func Result<Vec<int>,int> vec_resize_ints(values: &Vec<int>, length: int, fill: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L42)
+- [`func Result<Vec<int>,int> vec_take_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L54)
+- [`func Result<Vec<int>,int> vec_drop_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L62)
+- [`func int vec_count_true(values: &Vec<bool>)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L71)
+- [`func bool vec_any_true(values: &Vec<bool>)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L80)
+- [`func bool vec_all_true(values: &Vec<bool>)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L88)
+
+## option
+
+Resultados Option<int> reais. Use match exaustivo imediato; ADTs de entrada arbitrários e closures não são suportados no AOT verificado.
+
+- [`func Option<int> option_int_if(condition: bool, value: int)`](https://github.com/liy77/mikasa/blob/main/std/option.mika#L4)
+- [`func Option<int> option_nonzero_int(value: int)`](https://github.com/liy77/mikasa/blob/main/std/option.mika#L8)
+- [`func Option<int> option_get_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/option.mika#L12)
+- [`func Option<int> option_first_int(values: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/option.mika#L16)
+- [`func Option<int> option_last_int(values: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/option.mika#L20)
+
+## result
+
+Construtores Result<int,int> e Result<bool,int> reais, preservando códigos de erro do chamador.
+
+- [`func Result<int,int> result_int_if(condition: bool, value: int, error: int)`](https://github.com/liy77/mikasa/blob/main/std/result.mika#L4)
+- [`func Result<bool,int> result_bool_if(condition: bool, value: bool, error: int)`](https://github.com/liy77/mikasa/blob/main/std/result.mika#L8)
+- [`func Result<int,int> result_require_nonzero(value: int, error: int)`](https://github.com/liy77/mikasa/blob/main/std/result.mika#L12)
+- [`func Result<int,int> result_require_range(value: int, lower: int, upper: int, error: int)`](https://github.com/liy77/mikasa/blob/main/std/result.mika#L16)
+
+## default
+
+Valores padrão explícitos para escalares e vetores vazios; não é o trait genérico Rust Default.
+
+- [`func int default_int()`](https://github.com/liy77/mikasa/blob/main/std/default.mika#L2)
+- [`func bool default_bool()`](https://github.com/liy77/mikasa/blob/main/std/default.mika#L3)
+- [`func Vec<int> default_vec_int()`](https://github.com/liy77/mikasa/blob/main/std/default.mika#L4)
+- [`func Vec<bool> default_vec_bool()`](https://github.com/liy77/mikasa/blob/main/std/default.mika#L8)
+
+## ops
+
+Divisão por piso, resto euclidiano, deslocamento à esquerda com verificação de overflow e deslocamento aritmético à direita.
+
+- [`func Result<int,int> ops_floor_div(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/ops.mika#L3)
+- [`func Result<int,int> ops_euclidean_rem(a: int, b: int)`](https://github.com/liy77/mikasa/blob/main/std/ops.mika#L11)
+- [`func Result<int,int> ops_checked_shift_left(value: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/ops.mika#L21)
+- [`func Result<int,int> ops_arithmetic_shift_right(value: int, count: int)`](https://github.com/liy77/mikasa/blob/main/std/ops.mika#L32)
+
+## fmt
+
+Formatação ASCII de i64 com sinal e bool em vetores de bytes; base verificada.
+
+- [`func Result<Vec<int>,int> fmt_int_radix_bytes(value: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L25)
+- [`func bool fmt_radix_valid(radix: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L30)
+- [`func Vec<int> fmt_bool_bytes(value: bool)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L31)
+
+## primitive
+
+Limites i64, sinal e operações bool; sem importar tipos primitivos Rust.
+
+- [`func int int_min()`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L2)
+- [`func int int_max()`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L3)
+- [`func int int_bits()`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L4)
+- [`func bool int_is_negative(value: int)`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L5)
+- [`func bool int_is_positive(value: int)`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L6)
+- [`func int int_signum(value: int)`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L7)
+- [`func bool int_is_even(value: int)`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L12)
+- [`func bool bool_not(value: bool)`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L13)
+- [`func bool bool_xor(a: bool, b: bool)`](https://github.com/liy77/mikasa/blob/main/std/primitive.mika#L14)
+
+## error
+
+Classificação de status e Result tipado; sem objetos genéricos Error.
+
+- [`func bool error_is_status(status: int)`](https://github.com/liy77/mikasa/blob/main/std/error.mika#L3)
+- [`func Result<int,int> error_from_status(status: int, value: int)`](https://github.com/liy77/mikasa/blob/main/std/error.mika#L4)
+- [`func Result<bool,int> error_require(condition: bool, code: int)`](https://github.com/liy77/mikasa/blob/main/std/error.mika#L8)
+- [`func int error_status_kind(status: int)`](https://github.com/liy77/mikasa/blob/main/std/error.mika#L12)
+
+## panic
+
+Encerramento fatal por precondição verificada, não unwind/catch Rust.
+
+- [`func void panic_assert(condition: bool) requires { condition }`](https://github.com/liy77/mikasa/blob/main/std/panic.mika#L2)
+- [`func void panic_now() requires { false }`](https://github.com/liy77/mikasa/blob/main/std/panic.mika#L5)
 
 ## Escopo e validação
 

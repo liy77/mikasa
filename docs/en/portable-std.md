@@ -1,0 +1,144 @@
+# Portable array, vector, optional, result, default and operator helpers
+
+[Português (Brasil)](../pt-br/portable-std.md).
+
+These six named-import libraries are implemented in Mikasa itself. They
+need no host-service broker, external code or OS APIs. They use the checked
+standalone scalar/vector/ADT profile, the VM, the ownership-checked VM,
+and generated Rust. Precise mode instead imports the actual `std::array`,
+`std::vec`, `std::option`, `std::result`, `std::default`, `std::ops`
+Rust modules; the ordinary helpers are not blanket implementations of
+Rust's const generics, arbitrary traits, allocation or iterator APIs.
+
+## @array — fixed-length operations
+
+The portable representation is a `Vec<int>` or `Vec<bool>` with an
+explicit length. A Rust-style fixed `[T; N]` crossing function boundaries
+is not supported in the checked standalone profile.
+
+- `array_repeat_int(value, length) -> Result<Vec<int>,int>`: create exactly
+  length copies.
+- `array_copy_exact_ints(&values, length)`: verify the input length and
+  copy it.
+- `array_swap_ints(values, a, b)` and
+  `array_replace_int(values, index, value)`: consume and update the vector
+  without changing length. Both check bounds before indexing.
+- `array_repeat_bool(value, length) -> Vec<bool>`: exact bool shape, using
+  a declared precondition of 0–65,536 elements. Invalid length aborts the
+  checked execution before allocation; it cannot be returned as
+  `Result<Vec<bool>,int>` in this profile.
+
+## @vec — checked vector helpers
+
+- `vec_get_int(&values,index) -> Result<int,int>` and
+  `vec_get_bool(&values,index) -> Result<bool,int>`: signed indexes reject
+  negative or oversized values before indexing.
+- `vec_concat_ints(&left,&right)`, `vec_insert_int(&values,index,value)`,
+  `vec_remove_int(&values,index)`, `vec_resize_ints(&values,length,fill)`,
+  `vec_take_ints(&values,length)`, `vec_drop_ints(&values,length)` produce
+  new vectors without mutating the input. Insert allows index == length.
+  Take/drop require length within the input; resize permits growth.
+- `vec_count_true(&values)`, `vec_any_true(&values)`,
+  `vec_all_true(&values)` query a bool vector. All-true is true on empty
+  input, any-true false.
+
+Array and vector Result-producing operations use `Err(1)` for invalid
+shape or index, `Err(2)` for output larger than 65,536 elements. This is
+a library output limit, not a process-wide memory quota. Use `@collections`
+for sorting, reversing and deduplication; `@slice` for borrowed
+comparisons and range copies; `@iter` for integer search/min/max.
+
+## @option and @result — checked typed alternatives
+
+These return the language's actual variants. Use an immediate exhaustive
+match at the call site.
+
+```mika
+import { option_get_int } from @option
+import { result_require_range } from @result
+func main() {
+    values: Vec<int> = [4,5,6]
+    match option_get_int(&values,1) {
+        Some(v) => { println(v) }
+        None => { println("missing") }
+    }
+    match result_require_range(5,0,10,42) {
+        Ok(v) => { println(v) }
+        Err(code) => { println(code) }
+    }
+}
+```
+
+- `option_int_if(condition,value)`, `option_nonzero_int(value)`,
+  `option_get_int(&values,index)`, `option_first_int(&values)`,
+  `option_last_int(&values)` return `Option<int>`. No result is represented
+  by `None`.
+- `result_int_if(condition,value,error)`, `result_bool_if(condition,value,error)`,
+  `result_require_nonzero(value,error)`,
+  `result_require_range(value,lower,upper,error)` return typed
+  `Result<int,int>` or `Result<bool,int>`; failures preserve the caller's
+  error code. Range bounds are inclusive; inverted bounds fail.
+
+Ordinary checked AOT does not support generic ADT combinators accepting
+arbitrary Option/Result parameters or closure-based maps, nor the
+`Option<bool>` and `Result<Vec<bool>,int>` payloads here.
+Do not use a fabricated bool sentinel for missing data.
+
+## @default and @ops
+
+- `default_int()` → 0; `default_bool()` → false;
+  `default_vec_int()` / `default_vec_bool()` → fresh empty vectors. These
+  are explicit helpers, not the Rust generic `Default` trait.
+- `ops_floor_div(a,b)` rounds toward minus infinity.
+  `ops_euclidean_rem(a,b)` returns the nonnegative remainder.
+  Both reject zero divisors and i64.min / -1.
+- `ops_checked_shift_left(value,count)` multiplies by 2 to the requested
+  exponent only when representable; unlike Rust's checked shift, it
+  checks arithmetic overflow, not only shift width.
+  `ops_arithmetic_shift_right(value,count)` sign-extends with floor
+  division. Both accept counts 0–63.
+  Operator helpers return `Result<int,int>` with error 1 for overflow,
+  2 for zero divisor/invalid count. Other checked scalar arithmetic
+  already lives in `@num`; single-bit operations in `@bits`.
+
+[Complete executable witness](../../examples/mikasa/portable-std.mika).
+
+```sh
+mikasa vm run examples/mikasa/portable-std.mika
+mikasa vm build examples/mikasa/portable-std.mika --native -o portable-std
+./portable-std
+```
+
+The executable is actual standalone machine code, not a service launcher.
+
+## @fmt, @primitive, @error and @panic
+
+These ordinary helpers are also pure Mikasa, not the original Rust traits.
+
+- `fmt_int_bytes(value)`, `fmt_int_radix_bytes(value,radix)` and
+  `fmt_bool_bytes(value)` produce ASCII `Vec<int>` bytes. Radix 2–36
+  uses lowercase digits and a leading minus for negative values.
+  `fmt_int_radix_bytes` returns real Result with Err(1) for an invalid
+  radix; `fmt_radix_valid` checks the range. The negative-domain algorithm
+  also formats i64.min exactly. Byte output is deliberate: arbitrary
+  string formatting and Rust formatting traits are not available in every
+  checked profile.
+- `int_min()`, `int_max()`, `int_bits()`, `int_is_negative(value)`,
+  `int_is_positive(value)`, `int_signum(value)`, `int_is_even(value)`,
+  `bool_not(value)` and `bool_xor(a,b)` operate on the existing portable
+  i64/bool types, not imported Rust primitive type aliases.
+- `error_is_status(status)`, `error_from_status(status,value)`,
+  `error_require(condition,code)` and `error_status_kind(status)` are
+  explicit error-code helpers: zero status means success; any nonzero
+  status becomes Err(status). Kind returns -1, 0 or 1 according to
+  the status sign. No dynamic Error trait objects or source-chain inspection.
+- `panic_assert(condition)` is a checked fatal assertion.
+  `panic_now()` fails unconditionally. Both use runtime preconditions
+  and terminate the checked execution on failure. Native AOT may report a
+  generic checked arithmetic/contract trap; no successful continuation,
+  catch_unwind or Rust unwinding guarantee is promised.
+
+[Scalar witness](../../examples/mikasa/portable-scalar.mika). Precise's
+reserved imports still resolve to actual Rust std modules. Compiler/runtime
+facilities such as arbitrary formatting traits, Any/reflection, Pin,
+marker traits, optimizer hints and backtraces are not implied.

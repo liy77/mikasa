@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-12-25",
+  "method": "Retrieved exact upstream release executables and Ubuntu package, measured unpacked executable byte count and SHA-256. Each SHA matches historical cli-tools.json results. Do not substitute archive sizes or timings from different hosts.",
+  "receipt": "cli-tools.json",
+  "executables": [
+    {
+      "tool": "bgrep",
+      "release": "0.1.9",
+      "binary_sha256": "6136bd55dc6ff473388241ff0c4adbd2a6dc852f89e6a38fc9e0ce95c330359c",
+      "binary_size_bytes": 4451248,
+      "source_url": "https://anoma.ly/release/bgrep/files/329abdc0d96467cb97d56cbfdc4f8c64dff051c97ae284deccbf1e81ac6d37fb/bgrep-0.1.9-linux-x64.tar.gz",
+      "source_sha256": "329abdc0d96467cb97d56cbfdc4f8c64dff051c97ae284deccbf1e81ac6d37fb",
+      "member": "bgrep"
+    },
+    {
+      "tool": "ripgrep",
+      "release": "15.1.0",
+      "binary_sha256": "ebeaf56f8a25e102e9419933423738b3a2a613a444fd749d695e15eba53f71f2",
+      "binary_size_bytes": 5445512,
+      "source_url": "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz",
+      "source_sha256": "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599",
+      "member": "ripgrep-15.1.0-x86_64-unknown-linux-musl/rg"
+    },
+    {
+      "tool": "bjq",
+      "release": "0.1.2",
+      "binary_sha256": "5ffff90491ce96e8aaef9d7fb53c1aa35faae28c56c1b9dbdc2c4ea9ea8125b4",
+      "binary_size_bytes": 3533512,
+      "source_url": "https://anoma.ly/release/bjq/files/8757312032b4f1be78102a0773683cab7369937d70bacd451622c1c1d7fa939e/bjq-0.1.2-linux-x64.tar.gz",
+      "source_sha256": "8757312032b4f1be78102a0773683cab7369937d70bacd451622c1c1d7fa939e",
+      "member": "bjq"
+    },
+    {
+      "tool": "bawk",
+      "release": "0.1.3",
+      "binary_sha256": "5e17e09b11d67029a5f41dbf3327ea3028f5aa372ffe0c680d02f11bf0411ea4",
+      "binary_size_bytes": 1489752,
+      "source_url": "https://anoma.ly/release/bawk/files/49ce3d651b142fc0a16c5d56e4fbb58f33e96eda275df0b1e77d1195aadc63b9/bawk-0.1.3-linux-x64.tar.gz",
+      "source_sha256": "49ce3d651b142fc0a16c5d56e4fbb58f33e96eda275df0b1e77d1195aadc63b9",
+      "member": "bawk"
+    },
+    {
+      "tool": "jq",
+      "release": "1.8.2",
+      "binary_sha256": "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f",
+      "binary_size_bytes": 2267912,
+      "source_url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64",
+      "source_sha256": "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f",
+      "member": "jq-linux-amd64 (direct executable)"
+    },
+    {
+      "tool": "gawk",
+      "release": "5.3.2-1ubuntu1",
+      "binary_sha256": "ae34a92caf83ac3f7e172d09138d5d049ec3781a0702101440788b46a160d56f",
+      "binary_size_bytes": 897616,
+      "source_url": "https://mirror.math.princeton.edu/pub/ubuntu/pool/main/g/gawk/gawk_5.3.2-1ubuntu1_amd64.deb",
+      "source_sha256": "76e64dda8fcbc3c04437085b01b0761552d9b4e7e90817aa56d478b275619736",
+      "member": "./usr/bin/gawk"
+    }
+  ]
+}

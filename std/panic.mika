@@ -1,0 +1,7 @@
+// Checked fatal termination by contract failure, not Rust unwinding.
+func void panic_assert(condition: bool) requires { condition } {
+    return
+}
+func void panic_now() requires { false } {
+    return
+}

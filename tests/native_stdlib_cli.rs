@@ -99,6 +99,14 @@ fn routes(source: &str, expected: &str) {
     }
 }
 #[test]
+fn memory_alloc_pointer_free_operations_are_standalone() {
+    routes(
+        include_str!("../examples/mikasa/native-memory.mika"),
+        &"true\n".repeat(45),
+    );
+}
+
+#[test]
 fn bits_iter_collections_are_native_not_host_imports() {
     routes(include_str!("../examples/mikasa/native-collections-bits.mika"),
         "64\n64\n1\n3\ntrue\nfalse\n1\n-1\n-9223372036854775808\n9223372036854775807\n4\n2\n2\n-1\ntrue\nfalse\n-4\n8\n-4 0 2 8 8\n3\ntrue\n2\nfalse\n4\n8 2 0 -4\ntrue\n-1\n0\n");

@@ -1,0 +1,59 @@
+import { array_repeat_int, array_copy_exact_ints, array_swap_ints, array_replace_int, array_repeat_bool } from @array
+import { vec_get_int, vec_get_bool, vec_concat_ints, vec_insert_int, vec_remove_int, vec_resize_ints, vec_take_ints, vec_drop_ints, vec_count_true, vec_any_true, vec_all_true } from @vec
+import { option_int_if, option_nonzero_int, option_get_int, option_first_int, option_last_int } from @option
+import { result_int_if, result_bool_if, result_require_nonzero, result_require_range } from @result
+import { default_int, default_bool, default_vec_int, default_vec_bool } from @default
+import { ops_floor_div, ops_euclidean_rem, ops_checked_shift_left, ops_arithmetic_shift_right } from @ops
+func main() {
+    match array_repeat_int(3,4) { Ok(v) => { println(v.len() == 4 && v[3] == 3) } Err(_) => { println(false) } }
+    match array_repeat_int(3,65537) { Ok(_) => { println(false) } Err(e) => { println(e == 2) } }
+    values: Vec<int> = [1,2,3]
+    match array_copy_exact_ints(&values,3) { Ok(v) => { println(v[2] == 3) } Err(_) => { println(false) } }
+    match array_copy_exact_ints(&values,2) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match array_swap_ints([1,2,3],0,2) { Ok(v) => { println(v[0] == 3 && v[2] == 1) } Err(_) => { println(false) } }
+    match array_replace_int([1,2,3],1,9) { Ok(v) => { println(v[1] == 9) } Err(_) => { println(false) } }
+    match vec_get_int(&values,-1) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    repeated = array_repeat_bool(true,3)
+    println(repeated.len() == 3 && repeated[2])
+    bs: Vec<bool> = [true,false]
+    println(vec_count_true(&bs) == 1)
+    println(vec_any_true(&bs) && !vec_all_true(&bs))
+    println(vec_all_true(&repeated))
+    match vec_get_bool(&bs,1) { Ok(v) => { println(!v) } Err(_) => { println(false) } }
+    match vec_get_bool(&bs,2) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    rest: Vec<int> = [8,9]
+    match vec_concat_ints(&values,&rest) { Ok(v) => { println(v.len() == 5 && v[4] == 9) } Err(_) => { println(false) } }
+    match vec_insert_int(&values,1,9) { Ok(v) => { println(v.len() == 4 && v[1] == 9 && v[2] == 2) } Err(_) => { println(false) } }
+    match vec_insert_int(&values,4,9) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match vec_remove_int(&values,1) { Ok(v) => { println(v.len() == 2 && v[1] == 3) } Err(_) => { println(false) } }
+    match vec_resize_ints(&values,5,7) { Ok(v) => { println(v.len() == 5 && v[4] == 7) } Err(_) => { println(false) } }
+    match vec_take_ints(&values,2) { Ok(v) => { println(v.len() == 2 && v[1] == 2) } Err(_) => { println(false) } }
+    match vec_drop_ints(&values,2) { Ok(v) => { println(v.len() == 1 && v[0] == 3) } Err(_) => { println(false) } }
+    println(values.len() == 3)
+    match option_int_if(true,5) { Some(v) => { println(v == 5) } None => { println(false) } }
+    match option_int_if(false,5) { Some(_) => { println(false) } None => { println(true) } }
+    match option_nonzero_int(0) { Some(_) => { println(false) } None => { println(true) } }
+    match option_get_int(&values,1) { Some(v) => { println(v == 2) } None => { println(false) } }
+    match option_get_int(&values,3) { Some(_) => { println(false) } None => { println(true) } }
+    empty: Vec<int> = []
+    match option_first_int(&empty) { Some(_) => { println(false) } None => { println(true) } }
+    match option_last_int(&values) { Some(v) => { println(v == 3) } None => { println(false) } }
+    match result_int_if(false,5,19) { Ok(_) => { println(false) } Err(e) => { println(e == 19) } }
+    match result_bool_if(true,false,19) { Ok(v) => { println(!v) } Err(_) => { println(false) } }
+    match result_require_nonzero(7,19) { Ok(v) => { println(v == 7) } Err(_) => { println(false) } }
+    match result_require_range(10,1,9,19) { Ok(_) => { println(false) } Err(e) => { println(e == 19) } }
+    println(default_int() == 0 && !default_bool())
+    ints = default_vec_int()
+    bools = default_vec_bool()
+    println(ints.is_empty() && bools.is_empty())
+    match ops_floor_div(-7,3) { Ok(v) => { println(v == -3) } Err(_) => { println(false) } }
+    match ops_floor_div(7,-3) { Ok(v) => { println(v == -3) } Err(_) => { println(false) } }
+    match ops_floor_div(1,0) { Ok(_) => { println(false) } Err(e) => { println(e == 2) } }
+    match ops_floor_div((-9223372036854775807 - 1),-1) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match ops_euclidean_rem(-7,-3) { Ok(v) => { println(v == 2) } Err(_) => { println(false) } }
+    match ops_euclidean_rem(-1,(-9223372036854775807 - 1)) { Ok(v) => { println(v == 9223372036854775807) } Err(_) => { println(false) } }
+    match ops_checked_shift_left(-1,63) { Ok(v) => { println(v == (-9223372036854775807 - 1)) } Err(_) => { println(false) } }
+    match ops_checked_shift_left(1,63) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match ops_checked_shift_left(1,64) { Ok(_) => { println(false) } Err(e) => { println(e == 2) } }
+    match ops_arithmetic_shift_right(-7,1) { Ok(v) => { println(v == -4) } Err(_) => { println(false) } }
+}

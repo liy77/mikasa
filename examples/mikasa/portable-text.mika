@@ -1,0 +1,67 @@
+import { is_ascii, is_ascii_alphabetic, is_ascii_alphanumeric, is_ascii_whitespace, is_ascii_hexdigit, is_ascii_punctuation, to_ascii_uppercase, to_ascii_lowercase } from @ascii
+import { is_scalar, len_utf8, len_utf16, to_digit, from_digit } from @char
+import { char_count, starts_with, ends_with, find_byte, is_ascii_text, compare_bytes, parse_int } from @str
+import { byte_count } from @string
+import { adler32, djb2_32 } from @hash
+func bool test_0() { return match len_utf8(128515) { Ok(v) => v == 4, Err(code) => false } }
+func bool test_1() { return match len_utf16(128515) { Ok(v) => v == 2, Err(code) => false } }
+func bool test_2() { return match to_digit(90,36) { Ok(v) => v == 35, Err(code) => false } }
+func bool test_3() { return match from_digit(35,36) { Ok(v) => v == 122, Err(code) => false } }
+func bool test_4() { return match byte_count("é🦜\0") { Ok(v) => v == 7, Err(code) => false } }
+func bool test_5() { return match char_count("é🦜\0") { Ok(v) => v == 3, Err(code) => false } }
+func bool test_6() { return match starts_with("é🦜","é") { Ok(v) => v, Err(code) => false } }
+func bool test_7() { return match ends_with("é🦜","🦜") { Ok(v) => v, Err(code) => false } }
+func bool test_8() { return match starts_with("","") { Ok(v) => v, Err(code) => false } }
+func bool test_9() { return match ends_with("x","xx") { Ok(v) => !v, Err(code) => false } }
+func bool test_10() { return match find_byte("éx",120) { Ok(v) => v == 2, Err(code) => false } }
+func bool test_11() { return match find_byte("éx",123) { Ok(v) => v == -1, Err(code) => false } }
+func bool test_12() { return match is_ascii_text("é") { Ok(v) => !v, Err(code) => false } }
+func bool test_13() { return match is_ascii_text("\0a") { Ok(v) => v, Err(code) => false } }
+func bool test_14() { return match compare_bytes("é","x") { Ok(v) => v == 1, Err(code) => false } }
+func bool test_15() { return match parse_int("-9223372036854775808") { Ok(v) => v == (-9223372036854775807-1), Err(code) => false } }
+func bool test_16() { return match parse_int("+9223372036854775807") { Ok(v) => v == 9223372036854775807, Err(code) => false } }
+func bool test_17() { return match parse_int("-0") { Ok(v) => v == 0, Err(code) => false } }
+func bool test_18() { return match parse_int("9223372036854775808") { Ok(v) => false, Err(code) => code == 3 } }
+func bool test_19() { return match parse_int("-9223372036854775809") { Ok(v) => false, Err(code) => code == 3 } }
+func bool test_20() { return match parse_int(" 1") { Ok(v) => false, Err(code) => code == 2 } }
+func bool test_21() { return match adler32("") { Ok(v) => v == 1, Err(code) => false } }
+func bool test_22() { return match adler32("Wikipedia") { Ok(v) => v == 300286872, Err(code) => false } }
+func bool test_23() { return match djb2_32("abc") { Ok(v) => v == 193485963, Err(code) => false } }
+func main() {
+    println(is_ascii(127))
+    println(!is_ascii(128))
+    println(is_ascii_alphabetic(90))
+    println(is_ascii_alphanumeric(57))
+    println(!is_ascii_whitespace(11))
+    println(is_ascii_whitespace(12))
+    println(is_ascii_hexdigit(102))
+    println(is_ascii_punctuation(95))
+    println(to_ascii_uppercase(99) == 67)
+    println(to_ascii_lowercase(65) == 97)
+    println(!is_scalar(55296))
+    println(is_scalar(1114111))
+    println(test_0())
+    println(test_1())
+    println(test_2())
+    println(test_3())
+    println(test_4())
+    println(test_5())
+    println(test_6())
+    println(test_7())
+    println(test_8())
+    println(test_9())
+    println(test_10())
+    println(test_11())
+    println(test_12())
+    println(test_13())
+    println(test_14())
+    println(test_15())
+    println(test_16())
+    println(test_17())
+    println(test_18())
+    println(test_19())
+    println(test_20())
+    println(test_21())
+    println(test_22())
+    println(test_23())
+}

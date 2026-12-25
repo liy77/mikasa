@@ -10,6 +10,7 @@ import { renderReferences } from './reference.mjs';
 import { renderCliBenchmarkPages } from './cli-benchmarks.mjs';
 import { renderImagePlayground } from './image-playground.mjs';
 import { renderEffectPlayground } from './effect-playground.mjs';
+import { renderUIKitPlayground } from './uikit-playground.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const project = 'https://liy77.github.io/mikasa/';
@@ -229,6 +230,7 @@ try {
   await renderCliBenchmarkPages(source, stage);
   await renderImagePlayground(stage);
   await renderEffectPlayground(stage);
+  await renderUIKitPlayground(stage);
   await highlightDocs(stage);
   await renderWebBrand(stage);
   if (hasViews) {

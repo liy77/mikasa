@@ -4,7 +4,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc, Arc,
@@ -24,6 +24,7 @@ fn widget_kind(kind: &str, container: bool) -> bool {
             "Stack"
                 | "HStack"
                 | "VStack"
+                | "ZStack"
                 | "Grid"
                 | "Scroll"
                 | "ListView"
@@ -51,6 +52,11 @@ fn widget_kind(kind: &str, container: bool) -> bool {
                 | "Spinner"
                 | "Image"
                 | "Icon"
+                | "Spacer"
+                | "Divider"
+                | "Link"
+                | "Video"
+                | "WebView"
                 | "Rectangle"
                 | "TabItem"
                 | "Segment"
@@ -58,16 +64,113 @@ fn widget_kind(kind: &str, container: bool) -> bool {
         )
     }
 }
+fn is_stack(kind: &str) -> bool {
+    matches!(kind, "Stack" | "HStack" | "VStack" | "ZStack")
+}
+fn inset_prop(name: &str, base: &str) -> bool {
+    name.strip_prefix(base)
+        .is_some_and(|suffix| matches!(suffix, "X" | "Y" | "Top" | "Right" | "Bottom" | "Left"))
+}
 fn allowed(kind: &str, name: &str) -> bool {
-    if matches!(name, "id" | "width" | "height" | "x" | "y" | "opacity") {
+    // Tab/segment declaration children are consumed by their parent rather
+    // than going through build_element; don't advertise generic widget FX.
+    if matches!(kind, "TabItem" | "Segment" | "NavItem") {
+        return matches!(name, "id" | "width" | "height" | "x" | "y" | "opacity")
+            || match kind {
+                "TabItem" | "Segment" => matches!(name, "symbol" | "icon"),
+                _ => name == "value",
+            };
+    }
+    // Specialized rectangle, stack and text gradient paths use two stops.
+    if matches!(name, "colors" | "gradientMid")
+        && (kind == "Rectangle" || kind == "Text" || is_stack(kind))
+    {
+        return false;
+    }
+
+    // These are actual shared MUI placement/layout properties. Some native
+    // desktop preflight profiles reject advanced properties rather than
+    // approximating them; the builder does not select a renderer backend.
+    if matches!(
+        name,
+        "id" | "width"
+            | "height"
+            | "x"
+            | "y"
+            | "opacity"
+            | "anchor"
+            | "align"
+            | "margin"
+            | "minWidth"
+            | "maxWidth"
+            | "minHeight"
+            | "maxHeight"
+            | "aspectRatio"
+            | "flexGrow"
+            | "flexShrink"
+            | "grow"
+            | "shrink"
+            | "position"
+            | "top"
+            | "right"
+            | "bottom"
+            | "left"
+            | "colSpan"
+            | "rowSpan"
+            | "gridColumnSpan"
+            | "gridRowSpan"
+            | "propagatingEvents"
+            | "overflow"
+            | "overflowClip"
+            | "clipRadius"
+            | "scale"
+            | "scaleX"
+            | "scaleY"
+            | "translateX"
+            | "translateY"
+            | "transformOriginX"
+            | "transformOriginY"
+            | "blendMode"
+            | "hoverOpacity"
+            | "hoverScale"
+            | "focusRingColor"
+            | "focusRingWidth"
+            | "transitionMs"
+            | "transitionEase"
+            | "animateIn"
+            | "fadeIn"
+            | "fadeOut"
+            | "backdropBlur"
+            | "filterBlur"
+            | "sheen"
+            | "reflect"
+            | "reflectHeight"
+            | "reflectOpacity"
+            | "gradientFrom"
+            | "gradientTo"
+            | "gradientMid"
+            | "gradientDir"
+            | "colors"
+    ) || inset_prop(name, "margin")
+        || ((is_stack(kind)
+            || matches!(kind, "Rectangle" | "Grid" | "Text" | "Input" | "TextArea"))
+            && inset_prop(name, "padding"))
+    {
         return true;
     }
     match kind {
-        "Stack" | "HStack" | "VStack" => matches!(
+        "Stack" | "HStack" | "VStack" | "ZStack" => matches!(
             name,
             "orientation"
                 | "gap"
+                | "spacing"
                 | "padding"
+                | "alignment"
+                | "freeLayout"
+                | "background"
+                | "radius"
+                | "borderColor"
+                | "borderWidth"
                 | "align"
                 | "justify"
                 | "wrap"
@@ -78,7 +181,29 @@ fn allowed(kind: &str, name: &str) -> bool {
                 | "paddingTop"
                 | "paddingBottom"
         ),
-        "Rectangle" | "Popup" => matches!(
+        "Rectangle" => matches!(
+            name,
+            "background"
+                | "fill"
+                | "color"
+                | "radius"
+                | "radiusTL"
+                | "radiusTR"
+                | "radiusBL"
+                | "radiusBR"
+                | "borderColor"
+                | "borderWidth"
+                | "borderTopWidth"
+                | "borderRightWidth"
+                | "borderBottomWidth"
+                | "borderLeftWidth"
+                | "borderStyle"
+                | "padding"
+                | "gap"
+                | "visible"
+                | "zIndex"
+        ),
+        "Popup" => matches!(
             name,
             "background"
                 | "radius"
@@ -115,7 +240,7 @@ fn allowed(kind: &str, name: &str) -> bool {
                 | "dismissOnBackdrop"
                 | "visible"
         ),
-        "Grid" => matches!(name, "columns" | "gap" | "cellHeight"),
+        "Grid" => matches!(name, "columns" | "gap" | "cellHeight" | "padding"),
         "Scroll" => matches!(
             name,
             "direction"
@@ -131,7 +256,22 @@ fn allowed(kind: &str, name: &str) -> bool {
         "GridView" => matches!(name, "columns" | "cellWidth" | "cellHeight"),
         "Text" => matches!(
             name,
-            "size" | "fontSize" | "color" | "fontFamily" | "weight" | "textAlign"
+            "size"
+                | "fontSize"
+                | "color"
+                | "fontFamily"
+                | "weight"
+                | "textAlign"
+                | "hAlign"
+                | "vAlign"
+                | "wrap"
+                | "lineHeight"
+                | "visibleChars"
+                | "padding"
+                | "bold"
+                | "italic"
+                | "underline"
+                | "strikethrough"
         ),
         "Button" => matches!(
             name,
@@ -145,6 +285,10 @@ fn allowed(kind: &str, name: &str) -> bool {
                 | "fontFamily"
                 | "weight"
                 | "textAlign"
+                | "bold"
+                | "italic"
+                | "underline"
+                | "strikethrough"
                 | "enabled"
                 | "cursor"
         ),
@@ -242,6 +386,27 @@ fn allowed(kind: &str, name: &str) -> bool {
             "value" | "max" | "trackColor" | "fillColor" | "radius" | "indeterminate"
         ),
         "Spinner" => matches!(name, "radius" | "color" | "thickness" | "speed"),
+        "Spacer" => name == "minLength",
+        "Divider" => matches!(name, "thickness" | "color" | "background"),
+        "Link" => matches!(
+            name,
+            "href"
+                | "size"
+                | "fontSize"
+                | "color"
+                | "textColor"
+                | "fontFamily"
+                | "weight"
+                | "bold"
+                | "italic"
+                | "underline"
+                | "strikethrough"
+        ),
+        "Video" => matches!(
+            name,
+            "fillMode" | "radius" | "repeat" | "muted" | "volume" | "autoplay"
+        ),
+        "WebView" => matches!(name, "url" | "radius" | "borderColor" | "borderWidth"),
         "Image" => matches!(name, "fillMode" | "radius"),
         "Icon" => matches!(name, "glyph" | "fontFamily" | "size" | "tint" | "fallback"),
         "TabBar" | "SegmentedControl" => matches!(
@@ -288,15 +453,81 @@ fn asset(s: &str) -> Option<String> {
             .replace('\\', "/"),
     )
 }
-fn enum_token(name: &str, value: &str) -> bool {
+fn anchor_token(value: &str) -> bool {
+    matches!(
+        value,
+        "center"
+            | "middle"
+            | "top"
+            | "bottom"
+            | "left"
+            | "right"
+            | "topLeft"
+            | "topCenter"
+            | "topRight"
+            | "centerLeft"
+            | "centerRight"
+            | "bottomLeft"
+            | "bottomCenter"
+            | "bottomRight"
+    )
+}
+fn enum_token(kind: &str, name: &str, value: &str) -> bool {
     match name {
         "orientation" => matches!(value, "horizontal" | "vertical"),
         "direction" => matches!(value, "horizontal" | "vertical" | "both"),
-        "align" => matches!(value, "start" | "center" | "end" | "stretch"),
+        "anchor" => anchor_token(value),
+        "alignment" | "align" if kind == "ZStack" => {
+            anchor_token(value)
+                || matches!(
+                    value,
+                    "topLeading"
+                        | "topTrailing"
+                        | "bottomLeading"
+                        | "bottomTrailing"
+                        | "leading"
+                        | "trailing"
+                )
+        }
+        "align" | "alignment" if is_stack(kind) || kind == "Glass" => matches!(
+            value,
+            "start"
+                | "center"
+                | "end"
+                | "stretch"
+                | "left"
+                | "right"
+                | "top"
+                | "bottom"
+                | "leading"
+                | "trailing"
+                | "middle"
+        ),
+        "align" => matches!(
+            value,
+            "start" | "center" | "end" | "left" | "right" | "top" | "bottom" | "middle"
+        ),
+        "position" => matches!(value, "absolute" | "fixed" | "sticky"),
+        "overflow" => matches!(value, "hidden" | "clip"),
+        "blendMode" => matches!(value, "normal" | "add" | "multiply" | "screen"),
+        "gradientDir" if kind == "Text" => matches!(
+            value,
+            "vertical" | "horizontal" | "diagonal" | "diagonalAlt"
+        ),
+        "gradientDir" => matches!(
+            value,
+            "vertical" | "horizontal" | "diagonal" | "diagonalAlt" | "radial" | "conic"
+        ),
+        "borderStyle" => matches!(value, "solid" | "dashed" | "dotted"),
+        "hAlign" => matches!(value, "left" | "center" | "right" | "start" | "end"),
+        "vAlign" => matches!(value, "top" | "center" | "bottom"),
         "justify" => matches!(value, "start" | "center" | "end" | "spaceBetween"),
         "textAlign" => matches!(value, "left" | "center" | "right"),
         "weight" => matches!(value, "normal" | "bold" | "light" | "medium" | "semibold"),
-        "cursor" => matches!(value, "default" | "pointer" | "text"),
+        "cursor" => matches!(
+            value,
+            "default" | "pointer" | "text" | "ewResize" | "nsResize" | "move" | "crosshair"
+        ),
         "fillMode" => matches!(
             value,
             "none"
@@ -322,6 +553,10 @@ fn color_prop(name: &str) -> bool {
                 | "selectedBackground"
                 | "borderColorFocused"
                 | "tint"
+                | "fill"
+                | "gradientFrom"
+                | "gradientTo"
+                | "gradientMid"
         )
 }
 fn rgba(value: &Value) -> Option<String> {
@@ -337,9 +572,66 @@ fn rgba(value: &Value) -> Option<String> {
     }
 }
 fn render_property(kind: &str, name: &str, value: &Value) -> Option<String> {
+    // Only these two expression spellings are emitted unquoted. Do not
+    // interpret a general expression or caller-supplied MUI source.
+    if matches!(name, "width" | "height") && value.is_string() {
+        let token = value.as_str()?;
+        return matches!(
+            (name, token),
+            ("width", "Window.width") | ("height", "Window.height")
+        )
+        .then(|| token.to_owned());
+    }
+    if matches!(name, "padding" | "margin") && value.is_array() {
+        if name == "padding"
+            && !(is_stack(kind)
+                || matches!(kind, "Rectangle" | "Grid" | "Text" | "Input" | "TextArea"))
+        {
+            return None;
+        }
+        let numbers = value.as_array()?;
+        if (1..=4).contains(&numbers.len())
+            && numbers
+                .iter()
+                .all(|n| n.as_f64().is_some_and(|v| (0.0..=256.0).contains(&v)))
+        {
+            return Some(value.to_string());
+        }
+        return None;
+    }
+    if name == "colors" {
+        let colors = value.as_array()?;
+        if !(2..=4).contains(&colors.len()) {
+            return None;
+        }
+        let tokens = colors.iter().map(rgba).collect::<Option<Vec<_>>>()?;
+        return Some(format!("[{}]", tokens.join(", ")));
+    }
+    if kind == "Text" && name == "wrap" {
+        let v = value.as_str()?;
+        return matches!(v, "word" | "none" | "char" | "fit" | "ellipsis").then(|| v.to_owned());
+    }
     if kind == "TextArea" && name == "wrap" {
         let v = value.as_str()?;
         return matches!(v, "word" | "none" | "char").then(|| v.to_owned());
+    }
+    if name == "href" || name == "url" {
+        let v = value.as_str()?;
+        // Transport only explicit web URLs, not file:, shell:, javascript:,
+        // or an implicit URL inferred from visible label text.
+        let rest = v
+            .strip_prefix("https://")
+            .or_else(|| v.strip_prefix("http://"))?;
+        return (valid(v)
+            && !v.chars().any(|c| c.is_whitespace() || c.is_control())
+            && !rest.is_empty()
+            && !rest.starts_with('/')
+            && !rest.starts_with('#'))
+        .then(|| quote(v));
+    }
+    if name == "animateIn" {
+        let v = value.as_str()?;
+        return matches!(v, "fadeIn" | "popIn" | "slideUp").then(|| quote(v));
     }
     if name == "highlight" {
         let v = value.as_str()?;
@@ -358,9 +650,18 @@ fn render_property(kind: &str, name: &str, value: &Value) -> Option<String> {
             | "weight"
             | "cursor"
             | "fillMode"
+            | "anchor"
+            | "alignment"
+            | "position"
+            | "overflow"
+            | "blendMode"
+            | "gradientDir"
+            | "borderStyle"
+            | "hAlign"
+            | "vAlign"
     ) {
         let token = value.as_str()?;
-        return enum_token(name, token).then(|| token.to_owned());
+        return enum_token(kind, name, token).then(|| token.to_owned());
     }
     if matches!(
         name,
@@ -404,6 +705,17 @@ fn render_property(kind: &str, name: &str, value: &Value) -> Option<String> {
             | "autofocus"
             | "indeterminate"
             | "lineNumbers"
+            | "freeLayout"
+            | "propagatingEvents"
+            | "overflowClip"
+            | "reflect"
+            | "bold"
+            | "italic"
+            | "underline"
+            | "strikethrough"
+            | "repeat"
+            | "muted"
+            | "autoplay"
     ) || (matches!(kind, "Checkbox" | "Switch") && name == "value")
         || (kind == "RadioButton" && name == "selected")
     {
@@ -416,8 +728,21 @@ fn render_property(kind: &str, name: &str, value: &Value) -> Option<String> {
     let valid = match name {
         "width" | "height" | "cardWidth" | "cardHeight" | "cellWidth" | "cellHeight"
         | "itemHeight" => (1.0..=8192.0).contains(&n),
-        "columns" => (1.0..=64.0).contains(&n) && n.fract() == 0.0,
-        "opacity" | "tintOpacity" => (0.0..=1.0).contains(&n),
+        "columns" | "colSpan" | "rowSpan" | "gridColumnSpan" | "gridRowSpan" => {
+            (1.0..=64.0).contains(&n) && n.fract() == 0.0
+        }
+        "minWidth" | "maxWidth" | "minHeight" | "maxHeight" => (0.0..=8192.0).contains(&n),
+        "aspectRatio" => (0.01..=100.0).contains(&n),
+        "scale" | "scaleX" | "scaleY" | "hoverScale" => (0.01..=16.0).contains(&n),
+        "translateX" | "translateY" | "top" | "right" | "bottom" | "left" => {
+            (-8192.0..=8192.0).contains(&n)
+        }
+        "transitionMs" | "fadeIn" | "fadeOut" => (0.0..=120000.0).contains(&n) && n.fract() == 0.0,
+        "transitionEase" => (0.0..=2.0).contains(&n) && n.fract() == 0.0,
+        "visibleChars" => (0.0..=4096.0).contains(&n) && n.fract() == 0.0,
+        "lineHeight" => (0.5..=8.0).contains(&n),
+        "opacity" | "tintOpacity" | "hoverOpacity" | "reflectOpacity" | "transformOriginX"
+        | "transformOriginY" | "volume" => (0.0..=1.0).contains(&n),
         "x" | "y" | "zIndex" => (-8192.0..=8192.0).contains(&n),
         "min" | "max" | "value" => (-1000000.0..=1000000.0).contains(&n),
         "size" | "fontSize" | "labelSize" | "iconSize" => (1.0..=128.0).contains(&n),
@@ -442,13 +767,40 @@ fn element_props(kind: &str, props: &str) -> Option<Map<String, Value>> {
     {
         return None;
     }
+    for (lo, hi) in [("minWidth", "maxWidth"), ("minHeight", "maxHeight")] {
+        if let (Some(lo), Some(hi)) = (
+            map.get(lo).and_then(Value::as_f64),
+            map.get(hi).and_then(Value::as_f64),
+        ) {
+            if hi > 0.0 && lo > hi {
+                return None;
+            }
+        }
+    }
+    if ["top", "right", "bottom", "left"]
+        .iter()
+        .any(|k| map.contains_key(*k))
+        && !map.contains_key("position")
+    {
+        return None;
+    }
+    if map.contains_key("gradientMid")
+        && !(map.contains_key("gradientFrom") && map.contains_key("gradientTo"))
+    {
+        return None;
+    }
+    if (kind == "Link" && !map.contains_key("href"))
+        || (kind == "WebView" && !map.contains_key("url"))
+    {
+        return None;
+    }
     Some(map)
 }
 fn content_argument(kind: &str, label: &str) -> Option<String> {
     if !valid(label) {
         return None;
     }
-    if kind == "Image" {
+    if matches!(kind, "Image" | "Video") {
         return Some(quote(&asset(label)?));
     }
     if kind == "Icon" && !label.is_empty() {
@@ -458,6 +810,7 @@ fn content_argument(kind: &str, label: &str) -> Option<String> {
         kind,
         "Text"
             | "Button"
+            | "Link"
             | "Checkbox"
             | "RadioButton"
             | "Switch"
@@ -559,12 +912,107 @@ impl Drop for WorkDir {
         let _ = fs::remove_dir(&self.0);
     }
 }
+#[derive(Clone, Copy)]
+enum SignalMessage {
+    Ready,
+    Reply { seq: i64, status: i64, value: i32 },
+}
+fn signal_message(line: &str) -> Option<SignalMessage> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    if let Some(backend) = line.strip_prefix("__MIKASA_SIGNAL_READY__:1:") {
+        let expected = if cfg!(windows) {
+            "win32"
+        } else if cfg!(target_os = "macos") {
+            "appkit"
+        } else if cfg!(target_os = "linux") {
+            "gtk3"
+        } else {
+            "none"
+        };
+        return (backend == expected && expected != "none").then_some(SignalMessage::Ready);
+    }
+    let mut parts = line.strip_prefix("__MIKASA_SIGNAL_REPLY__:1:")?.split(':');
+    let seq = parts.next()?.parse::<i64>().ok()?;
+    let status = parts.next()?.parse::<i64>().ok()?;
+    let value = parts.next()?.parse::<i32>().ok()?;
+    if seq <= 0
+        || !matches!(status, 0 | -1 | -2 | -3)
+        || parts.next().is_some()
+        || (status != 0 && value != 0)
+    {
+        return None;
+    }
+    Some(SignalMessage::Reply { seq, status, value })
+}
+struct SignalPipe {
+    stdin: ChildStdin,
+    replies: mpsc::Receiver<SignalMessage>,
+    next: i64,
+}
 struct Renderer {
     child: Child,
     dir: WorkDir,
     events: Option<mpsc::Receiver<(i64, i64)>>,
     dropped: Arc<AtomicU64>,
     reader: Option<thread::JoinHandle<()>>,
+    signals: Option<SignalPipe>,
+}
+impl Renderer {
+    fn request_signal(&mut self, id: i64, value: Option<i32>) -> i64 {
+        let Some(pipe) = self.signals.as_mut() else {
+            return STATE;
+        };
+        let Some(seq) = pipe.next.checked_add(1) else {
+            return LIMIT;
+        };
+        pipe.next = seq;
+        let line = if let Some(value) = value {
+            format!("SET {seq} {id} {value}\n")
+        } else {
+            format!("GET {seq} {id}\n")
+        };
+        let reply = if pipe
+            .stdin
+            .write_all(line.as_bytes())
+            .and_then(|_| pipe.stdin.flush())
+            .is_ok()
+        {
+            pipe.replies.recv_timeout(Duration::from_secs(3))
+        } else {
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        };
+        match reply {
+            Ok(SignalMessage::Reply {
+                seq: actual,
+                status,
+                value: actual_value,
+            }) if actual == seq => {
+                if status != 0 {
+                    return status;
+                }
+                if let Some(wanted) = value {
+                    if actual_value == wanted {
+                        return 0;
+                    }
+                } else {
+                    // Encode all i32 values as positive i64; status codes never
+                    // collide with valid negative signal values.
+                    return i64::from(actual_value) - i64::from(i32::MIN) + 1;
+                }
+            }
+            _ => {}
+        }
+        // A timed-out or invalid ACK poisons the connection. Kill this child
+        // rather than allow a late response to acknowledge a later request.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.signals = None;
+        if matches!(reply, Err(mpsc::RecvTimeoutError::Timeout)) {
+            TIMEOUT
+        } else {
+            IO
+        }
+    }
 }
 impl Drop for Renderer {
     fn drop(&mut self) {
@@ -584,11 +1032,13 @@ struct Tree {
     height: i64,
     background: i64,
     body: String,
+    root: String,
     declarations: String,
     timers: String,
     parents: Vec<String>,
     ids: BTreeSet<String>,
     event_ids: BTreeSet<i64>,
+    signal_ids: BTreeMap<i64, (i64, i64)>,
     last_event: i64,
     count: usize,
     depth: usize,
@@ -596,8 +1046,8 @@ struct Tree {
 }
 impl Tree {
     fn source(&self) -> String {
-        format!("App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} Stack(orientation: vertical, gap: 12, padding: 16) {{\n{} }}\n}}\n",
-                quote(&self.title),self.width,self.height,self.background,self.declarations,self.timers,self.body)
+        format!("App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} {} {{\n{} }}\n}}\n",
+                quote(&self.title),self.width,self.height,self.background,self.declarations,self.timers,self.root,self.body)
     }
     fn ready(&self) -> bool {
         self.depth == 0 && self.count > 0
@@ -638,19 +1088,59 @@ fn binary() -> Option<PathBuf> {
     }
     None
 }
+fn signal_binary() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("MUI_SIGNAL_HOST_BIN") {
+        return fs::canonicalize(path).ok().filter(|p| p.is_file());
+    }
+    let name = if cfg!(windows) {
+        "mui-signal-host.exe"
+    } else {
+        "mui-signal-host"
+    };
+    if let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.join(name)))
+        .filter(|p| p.is_file())
+    {
+        return Some(path);
+    }
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(name))
+            .find(|p| p.is_file())
+    })
+}
 fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
-    let host = binary().ok_or_else(|| {
+    let bridge = !tree.signal_ids.is_empty();
+    if bridge && shot {
+        return Err(std::io::Error::other(
+            "signal bridge does not support capture",
+        ));
+    }
+    let host = (if bridge { signal_binary() } else { binary() }).ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::NotFound,
-            "set MUI_DEV_BIN to the installed Mocida mui-dev renderer",
+            if bridge {
+                "set MUI_SIGNAL_HOST_BIN to Mocida mui-signal-host (signal protocol v1)"
+            } else {
+                "set MUI_DEV_BIN to the installed Mocida mui-dev renderer"
+            },
         )
     })?;
     let dir = WorkDir::new()?;
     let source = dir.0.join("app.mika");
     fs::write(&source, tree.source())?;
     let mut cmd = Command::new(host);
+    if bridge {
+        cmd.arg("--signal-bridge-v1");
+    }
     cmd.arg(source)
-        .stdin(Stdio::null())
+        .stdin(if bridge {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(if shot { Stdio::null() } else { Stdio::piped() })
         .stderr(Stdio::inherit());
     if shot {
@@ -660,6 +1150,7 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
     }
     let mut child = cmd.spawn()?;
     let dropped = Arc::new(AtomicU64::new(0));
+    let (signal_tx, signal_rx) = mpsc::sync_channel(4);
     let (events, reader) = if let Some(stdout) = child.stdout.take() {
         let (tx, rx) = mpsc::sync_channel(256);
         let dropped_thread = dropped.clone();
@@ -683,6 +1174,18 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
                 let Ok(line) = std::str::from_utf8(&line) else {
                     continue;
                 };
+                if bridge {
+                    if let Some(message) = signal_message(line) {
+                        if signal_tx.try_send(message).is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+                    // Lines with a malformed protocol prefix are fatal.
+                    if line.starts_with("__MIKASA_SIGNAL_") {
+                        break;
+                    }
+                }
                 let Some((id, value)) = line
                     .trim_end_matches(['\r', '\n'])
                     .strip_prefix("__MIKASA_UI_EVENT__:")
@@ -709,13 +1212,35 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
     } else {
         (None, None)
     };
-    Ok(Renderer {
+    let stdin = child.stdin.take();
+    let mut renderer = Renderer {
         child,
         dir,
         events,
         dropped,
         reader,
-    })
+        signals: None,
+    };
+    if bridge {
+        let Some(stdin) = stdin else {
+            return Err(std::io::Error::other("signal host stdin missing"));
+        };
+        match signal_rx.recv_timeout(Duration::from_secs(4)) {
+            Ok(SignalMessage::Ready) => {
+                renderer.signals = Some(SignalPipe {
+                    stdin,
+                    replies: signal_rx,
+                    next: 0,
+                })
+            }
+            _ => {
+                return Err(std::io::Error::other(
+                    "signal host did not negotiate native protocol v1",
+                ))
+            }
+        }
+    }
+    Ok(renderer)
 }
 fn complete_png(path: &Path) -> bool {
     let Ok(mut f) = fs::File::open(path) else {
@@ -754,11 +1279,13 @@ impl UiState {
                 height,
                 background: 0x171b24,
                 body: String::new(),
+                root: "Stack(orientation: vertical, gap: 12, padding: 16)".into(),
                 declarations: String::new(),
                 timers: String::new(),
                 parents: Vec::new(),
                 ids: BTreeSet::new(),
                 event_ids: BTreeSet::new(),
+                signal_ids: BTreeMap::new(),
                 last_event: 0,
                 count: 0,
                 depth: 0,
@@ -916,6 +1443,33 @@ impl UiState {
         t.body.push_str(" }\n");
         0
     }
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn test_source(&self, id: i64) -> String {
+        self.windows[&id].source()
+    }
+    pub(crate) fn root_layout(&mut self, id: i64, kind: &str, properties: &str) -> i64 {
+        let Some(t) = self.windows.get_mut(&id) else {
+            return HANDLE;
+        };
+        if !t.editable() || t.count != 0 || t.depth != 0 {
+            return STATE;
+        }
+        if !is_stack(kind) {
+            return INVALID;
+        }
+        let Some(props) = element_props(kind, properties) else {
+            return INVALID;
+        };
+        if props.contains_key("id") || props.contains_key("eventId") {
+            return INVALID;
+        }
+        let Some(properties) = prop_string(kind, &props) else {
+            return INVALID;
+        };
+        t.root = format!("{kind}({properties})");
+        0
+    }
     pub(crate) fn element(
         &mut self,
         id: i64,
@@ -963,6 +1517,15 @@ impl UiState {
             label.clear();
         }
         if kind == "Text" {
+            // The MUI Text renderer uses align/hAlign, while Button uses
+            // textAlign. Preserve the existing public Text spelling and
+            // lower it to the actual inner horizontal-alignment property.
+            if let Some(align) = props.remove("textAlign") {
+                if props.get("hAlign").is_some_and(|v| v != &align) {
+                    return INVALID;
+                }
+                props.entry("hAlign".to_owned()).or_insert(align);
+            }
             if let Some(size) = props.remove("fontSize") {
                 props.entry("size".to_owned()).or_insert(size);
             }
@@ -1090,9 +1653,101 @@ impl UiState {
                 true,
             ),
             10 => ("TabItem", json!({}), false),
+            11 => ("Spacer", json!({"minLength":a}), false),
+            12 => ("Divider", json!({"thickness":a,"color":b}), false),
+            13 if (0..=1).contains(&a) => {
+                let kind = if a == 1 { "HStack" } else { "VStack" };
+                return self.element(
+                    id,
+                    kind,
+                    "",
+                    &json!({"spacing":b,"padding":c,"alignment":label}).to_string(),
+                    true,
+                );
+            }
+
+            14 => return self.declare_signal(id, a, b, c, d, true),
+            15 => {
+                return self.declare_signal(
+                    id,
+                    a,
+                    i64::from(i32::MIN),
+                    i64::from(i32::MAX),
+                    b,
+                    false,
+                )
+            }
             _ => return INVALID,
         };
         self.element(id, kind, label, &props.to_string(), container)
+    }
+    fn declare_signal(
+        &mut self,
+        window: i64,
+        id: i64,
+        min: i64,
+        max: i64,
+        initial: i64,
+        slider: bool,
+    ) -> i64 {
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        if !tree.editable() || tree.depth != 0 {
+            return STATE;
+        }
+        if tree.count > 254 || tree.signal_ids.len() >= 256 {
+            return LIMIT;
+        }
+        if !(1..=256).contains(&id)
+            || min >= max
+            || !(min..=max).contains(&initial)
+            || i32::try_from(min).is_err()
+            || i32::try_from(max).is_err()
+            || (slider && (min < -32767 || max > 32767))
+            || tree.signal_ids.contains_key(&id)
+        {
+            return INVALID;
+        }
+        // The generated names contain only a validated decimal ID. All
+        // presentation comes from the real native MUI signal binding.
+        let name = format!("mika_bridge_{id}");
+        if tree.root == "Stack(orientation: vertical, gap: 12, padding: 16)" {
+            tree.root = "VStack(width: Window.width, height: Window.height, alignment: stretch, spacing: 12, padding: 16)".into();
+        }
+        let _ = writeln!(tree.declarations, " mut {name} = signal({initial})");
+        let _ = writeln!(tree.body, " Text(\"${{{name}}}\")");
+        tree.count += 1;
+        if slider {
+            let _ = writeln!(tree.body, " Slider(bind: {name}, min: {min}, max: {max})");
+            tree.count += 1;
+        }
+        tree.signal_ids.insert(id, (min, max));
+        0
+    }
+    pub(crate) fn signal_get(&mut self, window: i64, id: i64) -> i64 {
+        self.signal_request(window, id, None)
+    }
+    pub(crate) fn signal_set(&mut self, window: i64, id: i64, value: i64) -> i64 {
+        let Ok(value) = i32::try_from(value) else {
+            return INVALID;
+        };
+        self.signal_request(window, id, Some(value))
+    }
+    fn signal_request(&mut self, window: i64, id: i64, value: Option<i32>) -> i64 {
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        let Some(&(min, max)) = tree.signal_ids.get(&id) else {
+            return HANDLE;
+        };
+        if value.is_some_and(|v| !(min..=max).contains(&i64::from(v))) {
+            return INVALID;
+        }
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        renderer.request_signal(id, value)
     }
     pub(crate) fn poll_event(&mut self, id: i64, timeout: i64) -> i64 {
         if !(0..=MAX_WAIT).contains(&timeout) {
@@ -1384,6 +2039,40 @@ impl Window {
             )
         })
     }
+    pub fn rootLayout(&self, kind: impl AsRef<str>, propertiesJson: impl AsRef<str>) -> i64 {
+        with_ui(|ui| ui.root_layout(self.handle, kind.as_ref(), propertiesJson.as_ref()))
+    }
+    pub fn beginHStack(&self, propertiesJson: impl AsRef<str>) -> i64 {
+        self.beginContainer("HStack", propertiesJson)
+    }
+    pub fn beginVStack(&self, propertiesJson: impl AsRef<str>) -> i64 {
+        self.beginContainer("VStack", propertiesJson)
+    }
+    pub fn beginZStack(&self, propertiesJson: impl AsRef<str>) -> i64 {
+        self.beginContainer("ZStack", propertiesJson)
+    }
+    pub fn beginStackAligned(
+        &self,
+        horizontal: bool,
+        spacing: i64,
+        padding: i64,
+        alignment: impl AsRef<str>,
+    ) -> i64 {
+        with_ui(|ui| {
+            ui.convenience(
+                self.handle,
+                13,
+                alignment.as_ref(),
+                [i64::from(horizontal), spacing, padding, 0],
+            )
+        })
+    }
+    pub fn flexSpacer(&self, minLength: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 11, "", [minLength, 0, 0, 0]))
+    }
+    pub fn stretchDivider(&self, thickness: i64, color: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 12, "", [thickness, color, 0, 0]))
+    }
     pub fn beginContainer(&self, kind: impl AsRef<str>, propertiesJson: impl AsRef<str>) -> i64 {
         with_ui(|ui| {
             ui.element(
@@ -1397,6 +2086,12 @@ impl Window {
     }
     pub fn endContainer(&self) -> i64 {
         self.endStack()
+    }
+    pub fn signalSlider(&self, signal: i64, minimum: i64, maximum: i64, value: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 14, "", [signal, minimum, maximum, value]))
+    }
+    pub fn signalInt(&self, signal: i64, initial: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 15, "", [signal, initial, 0, 0]))
     }
     pub fn pollEvent(&self, timeout: i64) -> i64 {
         with_ui(|ui| ui.poll_event(self.handle, timeout))
@@ -1420,9 +2115,81 @@ impl Window {
         with_ui(|ui| ui.close(self.handle))
     }
 }
+/// A typed read result; inspect status before using value. No cached value
+/// is returned when the renderer is incompatible, closed or times out.
+#[derive(Clone, Copy, Debug)]
+pub struct SignalRead {
+    code: i64,
+    number: i64,
+}
+impl SignalRead {
+    pub fn status(&self) -> i64 {
+        self.code
+    }
+    pub fn value(&self) -> i64 {
+        self.number
+    }
+    pub fn ok(&self) -> bool {
+        self.code == 0
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct SignalBridge {
+    window: Window,
+    signal: i64,
+}
+impl SignalBridge {
+    pub fn bind(window: Window, signal: i64) -> Self {
+        Self { window, signal }
+    }
+    pub fn get_i32(&self) -> SignalRead {
+        let raw = with_ui(|ui| ui.signal_get(self.window.handle, self.signal));
+        if raw > 0 && raw <= 4294967296 {
+            SignalRead {
+                code: 0,
+                number: raw - 2147483649,
+            }
+        } else {
+            SignalRead {
+                code: if raw < 0 { raw } else { IO },
+                number: 0,
+            }
+        }
+    }
+    pub fn set_i32(&self, value: i64) -> i64 {
+        with_ui(|ui| ui.signal_set(self.window.handle, self.signal, value))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn integer_signal_source_and_protocol_are_checked() {
+        let mut ui = UiState::default();
+        let id = ui.create("Signal", 400, 300);
+        assert_eq!(ui.convenience(id, 14, "", [1, -8, 8, 4]), 0);
+        assert_eq!(ui.convenience(id, 15, "", [2, -2147483648, 0, 0]), 0);
+        assert_eq!(ui.convenience(id, 15, "", [2, 0, 0, 0]), INVALID);
+        assert_eq!(ui.signal_get(id, 1), STATE);
+        assert_eq!(ui.signal_set(id, 1, 9), INVALID);
+        let source = ui.test_source(id);
+        assert!(source.contains("mut mika_bridge_1 = signal(4)"));
+        assert!(source.contains("Text(\"${mika_bridge_1}\")"));
+        assert!(source.contains("Slider(bind: mika_bridge_1, min: -8, max: 8)"));
+        assert!(matches!(
+            signal_message("__MIKASA_SIGNAL_REPLY__:1:7:0:-2147483648"),
+            Some(SignalMessage::Reply {
+                seq: 7,
+                status: 0,
+                value: i32::MIN
+            })
+        ));
+        assert!(signal_message("__MIKASA_SIGNAL_REPLY__:2:7:0:9").is_none());
+        assert!(signal_message("__MIKASA_SIGNAL_REPLY__:1:0:0:9").is_none());
+        assert!(signal_message("__MIKASA_SIGNAL_REPLY__:1:7:0:2147483648").is_none());
+        assert!(signal_message("__MIKASA_SIGNAL_REPLY__:1:7:-3:99").is_none());
+        assert!(signal_message("__MIKASA_SIGNAL_READY__:1:sdl").is_none());
+    }
     #[test]
     fn validated_controls_and_unique_event_ids() {
         let mut ui = UiState::default();

@@ -1,0 +1,16 @@
+// Explicit i64 error domain helpers: preserve caller-defined error codes.
+// In status convention 0 is success, any nonzero i64 is an error.
+func bool error_is_status(status: int) { return status != 0 }
+func Result<int,int> error_from_status(status: int, value: int) {
+    if status == 0 { return Ok(value) }
+    return Err(status)
+}
+func Result<bool,int> error_require(condition: bool, code: int) {
+    if condition { return Ok(true) }
+    return Err(code)
+}
+func int error_status_kind(status: int) {
+    if status == 0 { return 0 }
+    if status < 0 { return -1 }
+    return 1
+}

@@ -1,0 +1,46 @@
+// Signed formatting into ASCII byte vectors, no heap string concatenation.
+// Negative-domain arithmetic handles i64.MIN without overflow.
+func Vec<int> fmt_signed_bytes(value: int, radix: int) {
+    mut n = value
+    if n > 0 { n = -n }
+    mut reversed: Vec<int> = []
+    mut more = true
+    while more {
+        digit = 0 - (n % radix)
+        mut byte = 48 + digit
+        if digit >= 10 { byte = 87 + digit }
+        reversed.push(byte)
+        n = n / radix
+        if n == 0 { more = false }
+    }
+    mut out: Vec<int> = []
+    if value < 0 { out.push(45) }
+    mut i = reversed.len()
+    while i > 0 {
+        i -= 1
+        out.push(reversed[i])
+    }
+    return out
+}
+func Result<Vec<int>,int> fmt_int_radix_bytes(value: int, radix: int) {
+    if radix < 2 || radix > 36 { return Err(1) }
+    return Ok(fmt_signed_bytes(value,radix))
+}
+func Vec<int> fmt_int_bytes(value: int) { return fmt_signed_bytes(value,10) }
+func bool fmt_radix_valid(radix: int) { return radix >= 2 && radix <= 36 }
+func Vec<int> fmt_bool_bytes(value: bool) {
+    mut out: Vec<int> = []
+    if value {
+        out.push(116)
+        out.push(114)
+        out.push(117)
+        out.push(101)
+    } else {
+        out.push(102)
+        out.push(97)
+        out.push(108)
+        out.push(115)
+        out.push(101)
+    }
+    return out
+}

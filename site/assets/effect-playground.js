@@ -142,11 +142,11 @@ const resultGlyphs={
   success:'<circle cx="12" cy="12" r="9"/><path class="effect-check-stroke" d="m7.5 12 3 3 6-6"/>',
   failure:'<circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7m0-7-7 7"/>',
   fatal:skull,
-  timeout:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2M12 3V1m7 4 2-2"/>',
+  timeout:'<circle cx="12" cy="13" r="8"/><path d="M10 2h4M12 2v3m6 2 2-2M12 9v4l3 2"/>',
   cleanup:'<path d="M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7zM12 8v5m0 3h.01"/>',
   cancelled:'<circle cx="12" cy="12" r="9"/><path d="m6 18 12-12"/>',
   running:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  expired:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2m-7 3 2 2 5-5"/>',
+  expired:'<path d="M6 3h12M6 21h12M8 3v4a4 4 0 0 0 1.2 2.8L12 12l2.8-2.2A4 4 0 0 0 16 7V3M8 21v-4a4 4 0 0 1 1.2-2.8L12 12l2.8 2.2A4 4 0 0 1 16 17v4M9 19h6"/>',
 };
 export function resultKind(result,reason='settled'){
   // A user-created fail(-8) is not an observed timeout. Only the real browser
@@ -157,7 +157,8 @@ export function resultKind(result,reason='settled'){
   if(result.cleanupStatus!==0)return 'cleanup';
   return 'failure';
 }
-const cueFor=kind=>kind==='fatal'?'fatal':kind==='success'||kind==='expired'?'success':'failure';
+export const cueFor=kind=>kind==='fatal'?'fatal':kind==='success'?'success':'failure';
+export const cueAssetName=(kind,fallback=false)=>'./effect-'+(fallback?'':'ui-')+kind+'.wav';
 function decodeResult(get){
   const result=[0,1,2,3,4,5,6].map(field=>numeric(get(field)));
   return {status:result[0],value:result[1],cleanupStatus:result[2],ok:result[3]===1,defect:result[4],isFailure:result[5]===1,isDefect:result[6]===1};
@@ -462,26 +463,33 @@ export async function mount(root){
     sound.querySelector('span').textContent=muted?t('Sound off','Som desligado'):t('Sound on','Som ligado');
     sound.querySelector('svg').innerHTML=muted?'<path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6"/>':'<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>';
   }
-  // Existing UI SFX CC0 minimal interface samples, not synthesized notes. Keep
-  // peaks safely below full-scale and play only one cue at a time.
+  // Original non-musical gliding transients inspired by synchronized feedback
+  // in Visual Effect. Local, licensed CC0 samples remain the media fallback.
+  // Keep peaks safely below full scale and play only one cue at a time.
   const volumes={click:.72,run:.74,success:.78,failure:.78,fatal:.82};
   function cancelAudio(){
     queuedCue=null;playingKind=null;
     if(playing){const clip=playing;playing=null;clip.pause();}
   }
-  function playCue(kind,after=null){
+  function playCue(kind,after=null,fallback=false){
     if(muted)return;
     cancelAudio();
-    const clip=new Audio(versionedAsset('./effect-'+kind+'.wav').href);
+    const clip=new Audio(versionedAsset(cueAssetName(kind,fallback)).href);
     clip.volume=volumes[kind];playing=clip;playingKind=kind;queuedCue=after;
     const finish=()=>{
       if(playing!==clip)return; // An intervening action or mute cancels queued cues.
       const next=queuedCue;playing=null;playingKind=null;queuedCue=null;
       if(next&&!muted)playCue(next);
     };
+    const retry=()=>{
+      if(playing!==clip)return;
+      if(!fallback){const next=queuedCue;playCue(kind,next,true);}
+      else finish();
+    };
     clip.addEventListener('ended',finish,{once:true});
-    clip.addEventListener('error',finish,{once:true});
-    clip.play().catch(finish); // Browser media policy never blocks the actual effect.
+    clip.addEventListener('error',retry,{once:true});
+    clip.play().catch(error=>error?.name==='NotSupportedError'?retry():finish());
+    // Rejected autoplay/permissions are not retried; media never blocks the effect.
   }
   function feedback(kind,event,after=null){
     if(!event?.isTrusted||muted)return; // No mount or synthetic event autoplay.
@@ -619,7 +627,7 @@ export async function mount(root){
     cancelled:['Cancelled','Cancelado'],running:['Running','Executando'],expired:['Expired','Expirou'],
   };
   function resultBadge(kind,label=t(...resultNames[kind])){
-    const badge=create('span',{class:'effect-result-badge','data-ok':String(kind==='success'||kind==='expired'),'data-result-state':kind});
+    const badge=create('span',{class:'effect-result-badge','data-ok':String(kind==='success'),'data-result-state':kind});
     const icon=create('span',{class:'effect-state-mark','aria-hidden':'true'});
     icon.innerHTML=glyph(resultGlyphs[kind]);badge.append(icon,create('span',{class:'effect-state-label'},label));
     return badge;
@@ -669,9 +677,10 @@ export async function mount(root){
       const title=create('div',{class:'effect-deadline-title'});
       title.append(stagger(resultBadge(result.valid?result.expired?'expired':'running':'failure',label),0));
       const remaining=stagger(create('strong'),1);
+      const caption=create('span',{class:'effect-deadline-caption'},t('REMAINING TIME','TEMPO RESTANTE'));
       const flags=stagger(create('span',{class:'effect-deadline-flags'}),3);
       let progress=null;
-      wrapper.append(title,remaining);
+      wrapper.append(title,caption,remaining);
       if(result.valid){
         progress=stagger(create('progress',{max:String(Math.max(1,duration)),'aria-label':t('Remaining deadline time','Tempo restante do prazo')}),2);
         wrapper.append(progress);
@@ -695,7 +704,7 @@ export async function mount(root){
     if(!result.valid){
       resultCue('failure',deadlineGesture,firstFrame);stop();setStatus('Invalid deadline','Prazo inválido','failure');
     }else if(result.expired){
-      if(firstFrame)resultCue('success',deadlineGesture,true);else terminalCue('success',deadlineGesture);stop();setStatus('Deadline expired','Prazo expirado','success');
+      if(firstFrame)resultCue(cueFor('expired'),deadlineGesture,true);else terminalCue(cueFor('expired'),deadlineGesture);stop();setStatus('Deadline expired','Prazo expirado','expired');
     }else{
       if(firstFrame)feedback('run',deadlineGesture);
       setStatus('Clock running','Relógio ativo','running');

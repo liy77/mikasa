@@ -83,3 +83,59 @@ class Path {
     static int extensionInto(text: &str, output: Buffer) { return __mika_path_into(740,text,output) }
     static int joinInto(base: &str, child: &str, output: Buffer) { return __mika_path_join_into(base,child,output) }
 }
+
+// PathBuf owns an independent host path; assigning its handle aliases that
+// value. clone() creates a separate owned path. close() invalidates aliases.
+func int __pathbuf_input(op: int, id: int, mode: int, text: &str) {
+    if text.byte_len() > 32768 { return -9 }
+    input = Buffer::from(text)
+    n = __mika_buffer_size(input)
+    at = __mika_buffer_base(input,n)
+    mut result = -1
+    if op == 1250 { result = native_service(op,at,n,0,0) }
+    else if op == 1257 { result = native_service(op,id,mode,at,n) }
+    else { result = native_service(op,id,at,n,mode) }
+    input.free()
+    return result
+}
+func str __pathbuf_text(op: int,id: int,mode: int) {
+    out = Buffer::alloc(32768)
+    mut n = native_service(op,id,mode,__mika_buffer_base(out,32768),32768)
+    if n < 0 { n = 0 }
+    out.truncate(n)
+    result = out.toString()
+    out.free()
+    return result
+}
+class PathBuf {
+    handle: int
+    static PathBuf new() { return PathBuf::from("") }
+    static PathBuf from(text: &str) { return PathBuf { handle: __pathbuf_input(1250,0,0,text) } }
+    bool valid() { return native_service(1257,self.handle,5,0,0) == 1 }
+    int status() { if self.handle < 0 { return self.handle } if !self.valid() { return -1 } return 0 }
+    str toString() { return __pathbuf_text(1253,self.handle,0) }
+    str as_path() { return self.toString() }
+    PathBuf clone() { return PathBuf { handle: native_service(1251,self.handle,0,0,0) } }
+    int close() { return native_service(1252,self.handle,0,0,0) }
+    int push(child: &str) { return __pathbuf_input(1254,self.handle,0,child) }
+    bool pop() { return native_service(1255,self.handle,0,0,0) == 1 }
+    int clear() { return native_service(1261,self.handle,0,0,0) }
+    PathBuf join(child: &str) { return PathBuf { handle: __pathbuf_input(1256,self.handle,0,child) } }
+    PathBuf parent() { return PathBuf { handle: native_service(1260,self.handle,0,0,0) } }
+    str file_name() { return __pathbuf_text(1253,self.handle,2) }
+    str file_stem() { return __pathbuf_text(1253,self.handle,3) }
+    str extension() { return __pathbuf_text(1253,self.handle,4) }
+    str normalize() { return __pathbuf_text(1253,self.handle,5) }
+    int set_file_name(text: &str) { return __pathbuf_input(1254,self.handle,1,text) }
+    int set_extension(text: &str) { return __pathbuf_input(1254,self.handle,2,text) }
+    PathBuf with_file_name(text: &str) { return PathBuf { handle: __pathbuf_input(1256,self.handle,1,text) } }
+    PathBuf with_extension(text: &str) { return PathBuf { handle: __pathbuf_input(1256,self.handle,2,text) } }
+    PathBuf strip_prefix(text: &str) { return PathBuf { handle: __pathbuf_input(1256,self.handle,3,text) } }
+    bool is_absolute() { return native_service(1257,self.handle,0,0,0) == 1 }
+    bool is_relative() { return native_service(1257,self.handle,1,0,0) == 1 }
+    bool has_root() { return native_service(1257,self.handle,2,0,0) == 1 }
+    bool starts_with(text: &str) { return __pathbuf_input(1257,self.handle,3,text) == 1 }
+    bool ends_with(text: &str) { return __pathbuf_input(1257,self.handle,4,text) == 1 }
+    int component_count() { return native_service(1258,self.handle,0,0,0) }
+    str component_at(index: int) { return __pathbuf_text(1259,self.handle,index) }
+}

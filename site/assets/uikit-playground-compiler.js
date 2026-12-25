@@ -1,0 +1,318 @@
+// A deliberately small, non-executing parser for straight-line @uikit code.
+// No eval, JS bridge, filesystem, network requests, arbitrary MUI, or callbacks.
+// The result is a trusted MUI document for the existing Mocida WASM form host.
+export class UIKitSyntaxError extends Error {
+  constructor(code, line=1, column=1, detail='') {
+    super(code + (detail ? ': '+detail : '')+' ('+line+':'+column+')');
+    this.code=code; this.line=line; this.column=column; this.detail=detail;
+  }
+}
+const bytes=s=>new TextEncoder().encode(s).length;
+export const MAX_SOURCE_BYTES=16384;
+const MAX_ENTRIES=64, MAX_DEPTH=6;
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+function lex(source){
+  if(typeof source!=='string'||bytes(source)>MAX_SOURCE_BYTES)throw new UIKitSyntaxError('sourceLimit');
+  if(source.includes('\0'))throw new UIKitSyntaxError('badToken');
+  const out=[];let i=0,line=1,column=1;
+  const consume=text=>{for(const c of text){if(c==='\n'){line++;column=1}else column++}i+=text.length};
+  while(i<source.length){
+    const rest=source.slice(i), ch=rest[0], pos={line,column};
+    if(/\s/u.test(ch)){consume(ch);continue}
+    if(rest.startsWith('//')){consume(rest.match(/^\/\/[^\r\n]*/)[0]);continue}
+    if(rest.startsWith('/*')){
+      const end=rest.indexOf('*/',2);if(end<0)throw new UIKitSyntaxError('unterminatedComment',line,column);
+      consume(rest.slice(0,end+2));continue;
+    }
+    if(ch==='"'){
+      const match=/^"(?:[^"\\\r\n]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"/u.exec(rest);
+      if(!match)throw new UIKitSyntaxError('badString',line,column);
+      let value;try{value=JSON.parse(match[0])}catch{throw new UIKitSyntaxError('badString',line,column)}
+      out.push({...pos,type:'str',value});consume(match[0]);continue;
+    }
+    const num=/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?/.exec(rest);
+    if(num){const value=Number(num[0]);if(!Number.isFinite(value))throw new UIKitSyntaxError('badNumber',line,column);out.push({...pos,type:'num',value});consume(num[0]);continue}
+    const id=/^[A-Za-z_][A-Za-z0-9_]*/.exec(rest);
+    if(id){out.push({...pos,type:'id',value:id[0]});consume(id[0]);continue}
+    const mark=rest.startsWith('::')?'::':'{}(),.=;@'.includes(ch)?ch:null;
+    if(mark){out.push({...pos,type:'punct',value:mark});consume(mark);continue}
+    throw new UIKitSyntaxError('badToken',line,column,ch);
+  }
+  out.push({type:'end',value:'<end>',line,column});return out;
+}
+class Parser{
+  constructor(text){this.tokens=lex(text);this.i=0}
+  get t(){return this.tokens[this.i]}
+  error(code,detail='',where=this.t){throw new UIKitSyntaxError(code,where.line,where.column,detail)}
+  take(value){const type=/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)?'id':'punct';if(this.t.type===type&&this.t.value===value){this.i++;return true}return false}
+  expect(value){if(!this.take(value))this.error('expected',value)}
+  identifier(){const t=this.t;if(t.type!=='id')this.error('expected','identifier');this.i++;return t.value}
+  literal(){const t=this.t;if(t.type==='str'||t.type==='num'){this.i++;return t.value}if(t.type==='id'&&['true','false'].includes(t.value)){this.i++;return t.value==='true'}this.error('literalOnly')}
+  args(){const args=[];this.expect('(');if(!this.take(')')){do{args.push(this.literal());if(args.length>6)this.error('argumentCount')}while(this.take(','));this.expect(')')}return args}
+  parse(){
+    this.expect('import');this.expect('{');this.expect('Window');this.expect('}');this.expect('from');this.expect('@');this.expect('uikit');this.take(';');
+    this.expect('func');this.expect('main');this.expect('(');this.expect(')');this.expect('{');this.take('mut');
+    const receiver=this.identifier();this.expect('=');this.expect('Window');this.expect('::');this.expect('new');
+    const window=this.args();this.take(';');const calls=[];
+    while(!this.take('}')){
+      const at=this.t;
+      if(this.identifier()!==receiver)this.error('receiverOnly',receiver,at);
+      this.expect('.');const name=this.identifier();const args=this.args();this.take(';');calls.push({name,args,at});
+      if(calls.length>MAX_ENTRIES*2)this.error('entryLimit');
+    }
+    if(this.t.type!=='end')this.error('expected','end of source');return {window,calls};
+  }
+}
+function countArgs(args,n,fail){if(args.length!==n)fail('argumentCount',String(n))}
+function int(n,min,max,fail,name){if(!Number.isSafeInteger(n)||n<min||n>max)fail('badNumber',name);return n}
+function str(s,max,fail,name){if(typeof s!=='string'||bytes(s)>max||/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(s)||s.includes('${'))fail('badString',name);return s}
+function bool(v,fail,name){if(typeof v!=='boolean')fail('badValue',name);return v}
+function color(value,fail){if(Number.isSafeInteger(value)&&value>=0&&value<=0xffffff)return '#'+value.toString(16).padStart(6,'0');if(typeof value==='string'&&/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(value))return value;fail('badValue','color')}
+const quote=s=>JSON.stringify(s).replaceAll('$','\\x24');
+function object(s,fail){
+  if(typeof s!=='string'||bytes(s)>4096)fail('badJSON');
+  let value;try{value=JSON.parse(s)}catch{fail('badJSON')}
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length>16)fail('badJSON');
+  return value;
+}
+function keys(o,keys,fail){for(const k of Object.keys(o))if(!keys.includes(k))fail('unsupportedProperty',k)}
+function enumValue(v,opts,fail,name){if(!opts.includes(v))fail('badValue',name);return v}
+const cross=['center','top','bottom','stretch','start','end','leading','trailing'];
+const layer=['center','top','bottom','left','right','topLeft','topRight','bottomLeft','bottomRight','topLeading','topTrailing','bottomLeading','bottomTrailing','leading','trailing','topCenter','bottomCenter','centerLeft','centerRight'];
+const propsString=o=>Object.entries(o).map(([k,v])=>k+': '+v).join(', ');
+function element(kind, label, props={}){return kind+'('+[label===undefined?'':quote(label),propsString(props)].filter(Boolean).join(', ')+')'}
+function group(kind,props,body){return kind+'('+propsString(props)+') {\n'+body.join('\n')+'\n}'}
+export function compileUIKit(input){
+  const parser=new Parser(input),{window,calls}=parser.parse();
+  const first=(c,d)=>{throw new UIKitSyntaxError(c,2,1,d)};
+  countArgs(window,3,first);
+  const title=str(window[0],128,first,'title');
+  if(!title.trim())first('badString','title');
+  const width=int(window[1],320,900,first,'width'),height=int(window[2],200,720,first,'height');
+  let background='#1e293b', entryCount=0, signalCount=0, ended=false, closed=false;
+  const declarations=[],events=[],ids=new Set();
+  const root={kind:'VStack',props:{width:'Window.width',height:'Window.height',alignment:'stretch',padding:16,spacing:12},body:[]};
+  const stack=[root];
+  const addSignal=initial=>{const name='ui_preview_'+signalCount++;declarations.push('mut '+name+' = signal('+(typeof initial==='string'?quote(initial):initial)+')');return name}
+  const failFor=call=>(code,detail='')=>parser.error(code,detail,call.at);
+  const checkEntry=fail=>{if(++entryCount>MAX_ENTRIES)fail('entryLimit')};
+  function event(id,signal,kind,initial,fail){
+    int(id,1,2147483647,fail,'eventId');if(ids.has(id))fail('duplicateEvent',String(id));
+    ids.add(id);events.push({id,signal,kind,initial});
+  }
+  function appendLeaf(kind,label,p,fail){
+    checkEntry(fail);
+    const parent=stack.at(-1);
+    // The WASM native-form renderer requires automatic widths in a stretch
+    // column. Preserve explicit UIKit widths by using a real aligned HStack.
+    if(parent.kind==='VStack'&&own(p,'width')){
+      if(stack.length>=MAX_DEPTH)fail('depthLimit');
+      checkEntry(fail);parent.body.push(group('HStack',{alignment:'center',spacing:0},[element(kind,label,p)]));return;
+    }
+    if(parent.kind!=='VStack'&&!own(p,'width')&&!['Spacer','Divider'].includes(kind))fail('rowWidth',kind);
+    parent.body.push(element(kind,label,p));
+  }
+  function appendGroup(kind,p,fail){
+    const parent=stack.at(-1);
+    if(parent.kind!=='VStack')fail('nestedGroup',kind);
+    if(stack.length>=MAX_DEPTH)fail('depthLimit');
+    checkEntry(fail);stack.push({kind,props:p,body:[]});
+  }
+  function layoutProps(kind,o,isRoot,fail){
+    keys(o,['alignment','spacing','gap','padding','width','height','orientation'],fail);
+    if(own(o,'spacing')&&own(o,'gap'))fail('badValue','spacing/gap');
+    if(own(o,'orientation')&&o.orientation!==(kind==='HStack'?'horizontal':'vertical'))fail('badValue','orientation');
+    const p={};
+    p.alignment=enumValue(o.alignment??(kind==='VStack'?'stretch':'center'),kind==='VStack'?['stretch']:kind==='HStack'?cross:layer,fail,'alignment');
+    p.spacing=int(o.spacing??o.gap??8,0,64,fail,'spacing');
+    p.padding=int(o.padding??0,0,48,fail,'padding');
+    if(isRoot){
+      if(kind!=='VStack')fail('unsupportedRoot',kind);
+      if(own(o,'width')&&o.width!=='Window.width')fail('badValue','width');
+      if(own(o,'height')&&o.height!=='Window.height')fail('badValue','height');
+      p.width='Window.width';p.height='Window.height';
+    }else if(kind==='ZStack'){
+      if(own(o,'width')||!own(o,'height'))fail('layerHeight');
+      // This preflight accepts height/padding/alignment, not spacing.
+      if(own(o,'spacing')||own(o,'gap'))fail('unsupportedProperty','spacing');
+      delete p.spacing;p.height=int(o.height,20,300,fail,'height');
+    }else if(own(o,'width')||own(o,'height'))fail('unsupportedProperty','nested stack dimensions');
+    return p;
+  }
+  function typedStack(kind,args,fail){
+    countArgs(args,1,fail);appendGroup(kind,layoutProps(kind,object(args[0],fail),false,fail),fail);
+  }
+  function button(label,w,h,id,fail){
+    const p={width:int(w,24,width-32,fail,'width'),height:int(h,32,160,fail,'height')};
+    if(id!==undefined){const sig=addSignal(0);event(id,sig,'button',0,fail);p.onClick='{ '+sig+' += 1 }'}
+    appendLeaf('Button',str(label,256,fail,'label'),p,fail);
+  }
+  function widget(kind,label,json,fail){
+    str(kind,32,fail,'kind');str(label,512,fail,'label');
+    const allowed={
+      Text:['width','height','size','color','align','hAlign','textAlign','weight','wrap'],
+      Button:['width','height','size','enabled','eventId'],
+      Rectangle:['width','height','background','radius','borderColor','borderWidth'],
+      ProgressBar:['width','height','value','max'],
+      Spinner:['radius'],
+      Spacer:['minLength'],
+      Divider:['thickness','color']
+    };
+    if(!own(allowed,kind))fail('unsupportedWidget',kind);
+    const o=object(json,fail);keys(o,allowed[kind],fail);const p={};
+    for(const [key,value] of Object.entries(o)){
+      if(key==='eventId')continue;
+      if(key==='width'){p.width=int(value,1,width-32,fail,key);continue}
+      if(key==='height'){p.height=int(value,kind==='Button'?32:1,height-16,fail,key);continue}
+      if(key==='color'||key==='background'||key==='borderColor'){p[key]=color(value,fail);continue}
+      if(['align','hAlign','textAlign'].includes(key)){
+        if(['align','hAlign','textAlign'].filter(k=>own(o,k)).length!==1)fail('badValue','text alignment');
+        p.align=enumValue(value,['left','center','right','start','end'],fail,key);continue;
+      }
+      if(key==='weight'){p.weight=enumValue(value,['normal','bold'],fail,key);continue}
+      if(key==='wrap'){p.wrap=enumValue(value,['word','none'],fail,key);continue}
+      if(key==='enabled'){p.enabled=bool(value,fail,key);continue}
+      let max=256,min=0;if(key==='size'){min=8;max=64}else if(key==='max'){min=1;max=1000000}else if(key==='value'){max=1000000}
+      p[key]=int(value,min,max,fail,key);
+    }
+    if(kind==='Button'){
+      if(!own(p,'height'))p.height=40;
+      if(own(o,'eventId')){const sig=addSignal(0);event(o.eventId,sig,'button',0,fail);p.onClick='{ '+sig+' += 1 }'}
+    }
+    if(kind==='Rectangle'){p.height??=48;p.background??='#47617f'}
+    if(kind==='ProgressBar'){p.max??=100;p.value??=0;p.height??=12;if(p.value>p.max||p.height<4)fail('badValue','progress')}
+    if(kind==='Text'&&p.wrap==='word'&&!own(p,'height'))fail('badValue','wrapped Text requires height');
+    if(!['Text','Button'].includes(kind)&&label!=='')fail('badValue','label');
+    appendLeaf(kind,['Text','Button'].includes(kind)?label:undefined,p,fail);
+  }
+  for(const call of calls){
+    const a=call.args,fail=failFor(call);
+    if(closed)fail('afterShow');
+    if(ended&&!['wait','close'].includes(call.name))fail('afterShow');
+    switch(call.name){
+      case 'background':countArgs(a,1,fail);background=color(a[0],fail);break;
+      case 'rootLayout':
+        countArgs(a,2,fail);if(entryCount!==0||stack.length!==1)fail('rootFirst');
+        if(!['Stack','VStack'].includes(a[0]))fail('unsupportedRoot',String(a[0]));
+        root.props=layoutProps('VStack',object(a[1],fail),true,fail);break;
+      case 'beginHStack':typedStack('HStack',a,fail);break;
+      case 'beginVStack':typedStack('VStack',a,fail);break;
+      case 'beginZStack':typedStack('ZStack',a,fail);break;
+      case 'beginContainer':
+        countArgs(a,2,fail);if(!['HStack','VStack','ZStack'].includes(a[0]))fail('unsupportedWidget',String(a[0]));
+        typedStack(a[0],a.slice(1),fail);break;
+      case 'beginStack':
+      case 'beginStackAligned':{
+        countArgs(a,call.name==='beginStack'?3:4,fail);
+        const kind=bool(a[0],fail,'horizontal')?'HStack':'VStack';
+        const p={spacing:a[1],padding:a[2],alignment:a[3]??(kind==='VStack'?'stretch':'center')};
+        appendGroup(kind,layoutProps(kind,p,false,fail),fail);break;
+      }
+      case 'endContainer':case 'endStack':{
+        countArgs(a,0,fail);if(stack.length===1)fail('unbalanced');
+        const done=stack.pop();if(!done.body.length)fail('emptyGroup');
+        stack.at(-1).body.push(group(done.kind,done.props,done.body));break;
+      }
+      case 'widget':countArgs(a,3,fail);widget(a[0],a[1],a[2],fail);break;
+      case 'text':
+        countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail)},fail);break;
+      case 'button':countArgs(a,3,fail);button(a[0],a[1],a[2],undefined,fail);break;
+      case 'buttonEvent':countArgs(a,4,fail);button(...a,fail);break;
+      case 'input':case 'textArea':{
+        countArgs(a,3,fail);const label=str(a[0],512,fail,'text'),isInput=call.name==='input',sig=addSignal(isInput?'':label);
+        const p={value:sig,onChange:'{ |v| '+sig+' = v }',width:int(a[1],32,width-32,fail,'width'),height:int(a[2],isInput?36:48,240,fail,'height')};
+        if(isInput)p.placeholder=quote(label);
+        appendLeaf(isInput?'TextField':'TextArea',undefined,p,fail);break;
+      }
+      case 'checkbox':
+        countArgs(a,2,fail);appendLeaf('Checkbox',str(a[0],256,fail,'label'),{value:addSignal(bool(a[1],fail,'checked')?1:0)},fail);break;
+      case 'toggle':case 'counter':{
+        countArgs(a,2,fail);if(stack.at(-1).kind!=='VStack')fail('nestedGroup',call.name);
+        if(stack.length>=MAX_DEPTH)fail('depthLimit');
+        const label=str(a[0],256,fail,'label'),isCounter=call.name==='counter';
+        const sig=addSignal(isCounter?int(a[1],-1000000,1000000,fail,'initial'):(bool(a[1],fail,'checked')?1:0));
+        const row=[element('Text',label,{width:96})];
+        if(isCounter){
+          row.push(element('Spacer',undefined,{minLength:4}),element('Button','−',{width:36,height:36,onClick:'{ '+sig+' -= 1 }'}),'Text("${'+sig+'}", width: 56, align: center)',element('Button','+',{width:36,height:36,onClick:'{ '+sig+' += 1 }'}));
+        }else row.push(element('Switch',undefined,{value:sig,width:56,height:32}));
+        for(let i=0;i<=row.length;i++)checkEntry(fail);
+        stack.at(-1).body.push(group('HStack',{alignment:'center',spacing:6},row));break;
+      }
+      case 'slider':case 'sliderEvent':{
+        countArgs(a,call.name==='slider'?3:4,fail);const min=int(a[0],-1000000,1000000,fail,'min'),max=int(a[1],min+1,1000000,fail,'max'),initial=int(a[2],min,max,fail,'value'),sig=addSignal(initial);
+        if(call.name==='sliderEvent')event(a[3],sig,'slider',initial,fail);
+        appendLeaf('Slider',undefined,{min,max,bind:sig,height:36},fail);break;
+      }
+      case 'progress':
+        countArgs(a,4,fail);appendLeaf('ProgressBar',undefined,{value:int(a[0],0,int(a[1],1,1000000,fail,'max'),fail,'value'),max:a[1],width:int(a[2],4,width-32,fail,'width'),height:int(a[3],4,96,fail,'height')},fail);break;
+      case 'rectangle':
+        countArgs(a,3,fail);appendLeaf('Rectangle',undefined,{width:int(a[0],1,width-32,fail,'width'),height:int(a[1],1,height-16,fail,'height'),background:color(a[2],fail),radius:8},fail);break;
+      case 'spacer':
+        countArgs(a,1,fail);
+        // A fixed spacer maps to a real fixed-size Spacer on the flow axis.
+        appendLeaf('Spacer',undefined,stack.at(-1).kind==='HStack'?{width:int(a[0],1,128,fail,'length')}:{height:int(a[0],1,128,fail,'length')},fail);break;
+      case 'flexSpacer':
+        countArgs(a,1,fail);appendLeaf('Spacer',undefined,{minLength:int(a[0],0,128,fail,'minLength')},fail);break;
+      case 'divider':case 'stretchDivider':
+        countArgs(a,call.name==='divider'?1:2,fail);appendLeaf('Divider',undefined,call.name==='divider'?{width:240,height:1,color:color(a[0],fail)}:{thickness:int(a[0],1,16,fail,'thickness'),color:color(a[1],fail)},fail);break;
+      case 'show':countArgs(a,0,fail);if(stack.length!==1)fail('unbalanced');ended=true;break;
+      case 'wait':countArgs(a,1,fail);if(!ended)fail('showFirst');int(a[0],0,120000,fail,'timeout');break;
+      case 'close':countArgs(a,0,fail);closed=true;break;
+      default:fail('unsupportedMethod',call.name)
+    }
+  }
+  if(stack.length!==1)parser.error('unbalanced');
+  if(!root.body.length)parser.error('emptyGroup');
+  const source='App() {\n title: '+quote(title)+'\n width: '+width+'\n height: '+height+'\n minWidth: '+width+'\n minHeight: '+height+'\n background: '+background+'\n entry: UIKitPreview\n}\n\nview UIKitPreview() {\n'+declarations.join('\n')+'\n'+group(root.kind,root.props,root.body)+'\n}\n';
+  return {source,width,height,events};
+}
+// These examples are actual straight-line programmatic UIKit syntax. Some
+// native convenience controls are lowered to a native-form-compatible row.
+export function examples(locale='en'){
+  const pt=locale==='pt';
+  return [
+    {id:'form',name:pt?'Formulário':'Form',code:`import { Window } from @uikit
+func main() {
+    app = Window::new("${pt?'Painel':'Dashboard'}", 480, 440)
+    app.background(1973803)
+    app.text("${pt?'Preferências':'Preferences'}", 28, 16777215)
+    app.text("${pt?'Edite o código e teste os controles.':'Edit the code and try the controls.'}", 14, 11581888)
+    app.input("${pt?'Seu nome':'Your name'}", 260, 40)
+    app.checkbox("${pt?'Notificações':'Notifications'}", true)
+    app.sliderEvent(0, 100, 65, 42)
+    app.progress(65, 100, 260, 12)
+    app.buttonEvent("${pt?'Salvar':'Save'}", 180, 40, 7)
+    app.show()
+    app.wait(60000)
+    app.close()
+}`},
+    {id:'counter',name:pt?'Contador e layout':'Counter and layout',code:`import { Window } from @uikit
+func main() {
+    app = Window::new("${pt?'Contador':'Counter'}", 480, 320)
+    app.rootLayout("VStack", "{\\"alignment\\":\\"stretch\\",\\"spacing\\":12,\\"padding\\":16}")
+    app.text("${pt?'Contador reativo':'Reactive counter'}", 28, 16777215)
+    app.counter("${pt?'Total':'Total'}", 3)
+    app.stretchDivider(1, 8421504)
+    app.beginStackAligned(true, 8, 4, "center")
+    app.button("${pt?'Voltar':'Back'}", 100, 40)
+    app.flexSpacer(12)
+    app.buttonEvent("OK", 100, 40, 1)
+    app.endContainer()
+    app.show()
+    app.wait(60000)
+    app.close()
+}`},
+    {id:'anchor',name:pt?'Camadas e alinhamento':'Layers and alignment',code:`import { Window } from @uikit
+func main() {
+    app = Window::new("${pt?'Camadas':'Layers'}", 480, 340)
+    app.text("ZStack", 28, 16777215)
+    app.beginZStack("{\\"height\\":180,\\"alignment\\":\\"bottomTrailing\\",\\"padding\\":12}")
+    app.widget("Rectangle", "", "{\\"width\\":160,\\"height\\":80,\\"background\\":\\"#2563eb\\",\\"radius\\":16}")
+    app.widget("Text", "${pt?'Camada':'Layer'}", "{\\"width\\":112,\\"height\\":38,\\"align\\":\\"center\\",\\"color\\":\\"#ffffff\\",\\"size\\":18}")
+    app.endContainer()
+    app.show()
+    app.wait(60000)
+    app.close()
+}`}
+  ];
+}

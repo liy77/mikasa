@@ -43,3 +43,5 @@ For example, the Astra `@path` API uses checked lexical operations rather
 than borrowed Rust `Path`, and the Astra `@c` broker supports only its
 documented homogeneous scalar signatures. Precise mappings do not add new
 standalone AOT capabilities or imply identical APIs across profiles.
+
+[AOT standard library coverage](aot-stdlib-coverage.md).

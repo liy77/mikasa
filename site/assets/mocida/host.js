@@ -5,7 +5,15 @@ import {createGraphics} from './graphics.js';
 
 const color = n => '#' + ((n << 8 | n >>> 24) >>> 0).toString(16).padStart(8,'0');
 const px = n => n + 'px';
-const place = (el,b) => Object.assign(el.style, {left:px(b.x),top:px(b.y),width:px(b.w),height:px(b.h)});
+const place = (el,b) => {
+  Object.assign(el.style, {left:px(b.x),top:px(b.y),width:px(b.w),height:px(b.h)});
+  // Standalone forms embedded in the documentation need their own actual
+  // WASM geometry rather than the website navigation's flow layout CSS.
+  if (el.closest('.mui[data-simple-form]')) {
+    el.style.setProperty('width',px(b.w),'important');
+    el.style.setProperty('height',px(b.h),'important');
+  }
+};
 const make = (tag, cls='') => Object.assign(document.createElement(tag), {className:cls});
 
 function paintFallback(layer, boxes) {
@@ -280,7 +288,7 @@ function sync(el,c,send) {
 }
 
 // Each mount owns an isolated WASM module, signal environment and GPU device.
-export async function mount(root, source, {painters={},onSignals,documentFlow=false}={}) {
+export async function mount(root, source, {painters={},onSignals,documentFlow=false,simpleForm=false}={}) {
   if (source.includes('\0') || new TextEncoder().encode(source).length>512*1024)
     throw Error('Expected a UTF-8 MUI document up to 512 KiB without NUL bytes');
   const module=await createModule();
@@ -295,6 +303,7 @@ export async function mount(root, source, {painters={},onSignals,documentFlow=fa
   const event=call('event',['number','number','string']);
   const resize=call('resize',['number','number']);
   const paths=call('resources',['string'])(source);
+  if (simpleForm && paths.length) throw Error('Simple form cannot load resources');
   module.FS.mkdirTree('/mui');
   let total=0;
   for (const path of paths) {
@@ -319,6 +328,13 @@ export async function mount(root, source, {painters={},onSignals,documentFlow=fa
   }
   const initial=call('mount',['string'])(source);
   const view=make('div',initial.dark?'mui dark':'mui');
+  if (simpleForm) {
+    const allowed=new Set([1,2,3,4,5,7,8,32,70,92]);
+    if (initial.fonts.length || initial.material || initial.layers?.length ||
+        initial.nodes.some(n=>!allowed.has(n.kind)||n.scene||n.canvas))
+      throw Error('Simple form cannot mount media, external assets or custom graphics');
+    view.dataset.simpleForm='';
+  }
   const fonts=await Promise.all(initial.fonts.map(async ([family,path])=>{
     const url=new URL(path,document.baseURI);
     if (url.origin!==location.origin||/[%?#\\]/.test(path)) throw Error('Invalid MUI font URL');

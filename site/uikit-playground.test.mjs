@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import createModule from './assets/mocida/mui-web.js';
+import {compileUIKit,examples,UIKitSyntaxError,MAX_SOURCE_BYTES} from './assets/uikit-playground-compiler.js';
+import {renderUIKitPlayground} from './uikit-playground.mjs';
+
+const wasm=await readFile(new URL('./assets/mocida/mui_web.wasm',import.meta.url));
+async function runtime(program){
+  const compiled=compileUIKit(program);
+  // Instantiate the very same WASM used by the actual browser host. No
+  // replacement widget model or hand-written JS layout oracle is involved.
+  const module=await createModule({noInitialRun:true,instantiateWasm(imports,receive){
+    WebAssembly.instantiate(wasm,imports).then(({instance,module})=>receive(instance,module));return {};
+  }});
+  const call=(name,args)=>{const f=module.cwrap('mui_'+name,'string',args);return(...values)=>JSON.parse(f(...values))};
+  const resources=call('resources',['string'])(compiled.source);
+  assert.deepEqual(resources,[]);
+  const model=call('mount',['string'])(compiled.source);
+  assert.ok(!model.error,model.error+'\n'+compiled.source);
+  return {compiled,model,event:call('event',['number','number','string']),resize:call('resize',['number','number'])};
+}
+const program=body=>'import { Window } from @uikit\nfunc main() {\n app = Window::new("Test", 480, 440)\n'+body+'\n app.show()\n app.close()\n}';
+
+test('real WASM mounts localized form, counter and aligned layers from actual UIKit source',async()=>{
+  for(const locale of ['en','pt'])for(const sample of examples(locale)){
+    const {model,compiled}=await runtime(sample.code);
+    assert.equal(model.width,compiled.width);
+    assert.equal(model.height,compiled.height);
+    assert.equal(model.fonts.length,0);
+    assert.ok(model.nodes.length>=3);
+    assert.ok(model.nodes.every(n=>[1,2,3,4,5,7,8,32,70,92].includes(n.kind)));
+    if(sample.id==='anchor'){
+      const rect=model.nodes.find(n=>n.kind===70&&n.w===160),text=model.nodes.find(n=>n.text=== (locale==='pt'?'Camada':'Layer'));
+      assert.ok(rect.x>240&&rect.y>100,'bottom-trailing alignment calculated by WASM');
+      assert.ok(text.x>rect.x&&text.y>rect.y,'layer children share the real alignment axis');
+    }
+  }
+});
+test('counter, button event, slider event and text input mutate actual WASM signals',async()=>{
+  let r=await runtime(examples('en')[1].code);
+  let index=r.model.nodes.findIndex(n=>n.text==='+');
+  let result=r.event(index,1,'');
+  assert.ok(result.nodes.some(n=>n.text==='4'));
+  index=result.nodes.findIndex(n=>n.text==='OK');
+  result=r.event(index,1,'');
+  const clicked=r.compiled.events.find(e=>e.id===1);
+  assert.equal(result.signals[clicked.signal],1);
+  r=await runtime(examples('en')[0].code);
+  const slider=r.model.nodes.findIndex(n=>n.kind===4),binding=r.compiled.events.find(e=>e.id===42);
+  assert.equal(r.event(slider,82,'').signals[binding.signal],82);
+  const input=r.model.nodes.findIndex(n=>n.kind===5);
+  assert.equal(r.event(input,0,'Ana').nodes[input].text,'Ana');
+});
+test('editing code changes WASM geometry and text, not a JS mock',async()=>{
+  const a=await runtime(program('app.widget("Rectangle","", "{\\"width\\":120,\\"height\\":48,\\"background\\":\\"#112233\\"}")\napp.text("Before", 20, 16777215)'));
+  const b=await runtime(program('app.widget("Rectangle","", "{\\"width\\":240,\\"height\\":64,\\"background\\":\\"#112233\\"}")\napp.text("After", 24, 16777215)'));
+  assert.equal(a.model.nodes.find(n=>n.kind===70&&n.h===48).w,120);
+  assert.equal(b.model.nodes.find(n=>n.kind===70&&n.h===64).w,240);
+  assert.ok(b.model.nodes.some(n=>n.text==='After'&&n.size===24));
+  assert.ok(b.model.nodes.every(n=>n.text!=='Before'));
+});
+test('supported control/layout methods also mount the real web form',async()=>{
+  const body=[
+    'app.rootLayout("VStack", "{\\"padding\\":10,\\"spacing\\":6,\\"alignment\\":\\"stretch\\",\\"width\\":\\"Window.width\\",\\"height\\":\\"Window.height\\"}")',
+    'app.toggle("Enabled", true)',
+    'app.checkbox("Check", false)',
+    'app.textArea("Notes", 220, 60)',
+    'app.beginContainer("VStack","{\\"alignment\\":\\"stretch\\",\\"spacing\\":4}")',
+    'app.spacer(8)',
+    'app.divider(4210752)',
+    'app.widget("Spinner","","{\\"radius\\":12}")',
+    'app.endContainer()',
+    'app.rectangle(100,40,16711680)'
+  ].join('\n');
+  const {model}=await runtime(program(body));
+  for(const kind of [3,8,32,92,70])assert.ok(model.nodes.some(n=>n.kind===kind));
+});
+test('only literals, named approved controls and restricted JSON can reach WASM',async()=>{
+  const reject=[
+    'app.widget("WebView","","{\\"url\\":\\"https://example.com\\"}")',
+    'app.widget("Image","file.png","{}")',
+    'app.widget("Text","secret","{\\"onClick\\":\\"command()\\"}")',
+    'app.widget("Text","x","{\\"anchor\\":\\"bottomRight\\\"}")',
+    'app.widget("Text","x","{\\"__proto__\\":{}}")',
+    'app.text("${network()}",16,16777215)',
+    'app.background(System::env("HOME"))',
+    'app.text("ok", 10 + 2, 16777215)',
+    'app.buttonEvent("A",100,40,1)\napp.buttonEvent("B",100,40,1)',
+    'app.beginHStack("{}")\napp.text("missing explicit width",18,16777215)\napp.endContainer()',
+    'app.beginZStack("{}")',
+    'app.endContainer()',
+    'other.text("x",16,16777215)',
+    'app.text("x",16,16777215)\napp.rootLayout("VStack","{}")',
+    'app.show()\napp.text("x",16,16777215)',
+    'app.text("x",16,16777215); evil()'
+  ];
+  for(const body of reject)assert.throws(()=>compileUIKit(program(body)),UIKitSyntaxError,body);
+  assert.throws(()=>compileUIKit(' '.repeat(MAX_SOURCE_BYTES+1)),UIKitSyntaxError);
+  // A literal that looks like code remains a single harmless text label.
+  const text='Price $20"); WebView("https://example.com")';
+  const {model}=await runtime(program('app.text('+JSON.stringify(text)+', 16, 16777215)'));
+  assert.equal(model.nodes.filter(n=>n.kind===1).length,1);
+  assert.equal(model.nodes.find(n=>n.kind===1).text,text);
+});
+test('staging embeds accessible, localized playground in the dedicated guides',async()=>{
+  const stage=await mkdtemp(join(tmpdir(),'uikit-stage-'));
+  try{
+    for(const path of ['docs/native-uikit','docs/pt-br/native-uikit','assets/mocida'])await mkdir(join(stage,path),{recursive:true});
+    for(const path of ['docs/native-uikit/index.html','docs/pt-br/native-uikit/index.html'])await writeFile(join(stage,path),'<html><head></head><article><h1>UIKit</h1></article></html>');
+    for(const path of ['uikit-playground.js','uikit-playground-compiler.js','uikit-playground.css','mocida/mui_web.wasm'])await writeFile(join(stage,'assets',path),'fixture');
+    await renderUIKitPlayground(stage);
+    for(const [locale,phrase] of [['','Live @uikit playground'],['pt-br/','Playground @uikit ao vivo']]){
+      const html=await readFile(join(stage,'docs',locale,'native-uikit','index.html'),'utf8');
+      assert.ok(html.includes(phrase));assert.match(html,/textarea id="uikit-editor"/);
+      assert.match(html,/label class="uikit-column-title" for="uikit-editor"/);
+      assert.match(html,/data-uikit-status role="status" aria-live="polite"/);
+      assert.match(html,/data-uikit-preset/);assert.match(html,/assets\/uikit-playground.js/);
+      assert.match(html,/assets\/uikit-playground.css/);
+    }
+  }finally{await rm(stage,{recursive:true,force:true})}
+});

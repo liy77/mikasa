@@ -315,3 +315,46 @@ test('previous revisions remain raw reference data, never ranked against Mikasa'
   assert.doesNotMatch(buffer,/class="cli-bench-winner"/);
  }
 });
+
+test('recovered executable sizes match the historical competitors by exact hash',async()=>{
+ const {attachKnownBinarySizes,verifiedExecutableSizes}=await import('./cli-benchmarks.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
+ const evidence=await read('executable-sizes-verified');
+ const sizes=verifiedExecutableSizes(evidence);
+ assert.equal(sizes.size,6);
+ const historical=await read('cli-tools');
+ attachKnownBinarySizes(historical,sizes);
+ for(const w of historical.workloads)for(const r of w.results){
+  if(r.tool!=='mikasa'&&r.status==='ok')assert.equal(r.binary_size_bytes,sizes.get(r.binary_sha256));
+ }
+ const variant=await read('grep-variants');
+ attachKnownBinarySizes(variant,sizes);
+ for(const w of variant.workloads){
+  assert.equal(w.results.bgrep.binary_size_bytes,4451248);
+  assert.equal(w.results.ripgrep.binary_size_bytes,5445512);
+ }
+ const invalid=structuredClone(evidence);
+ invalid.executables.push({...evidence.executables[0],binary_size_bytes:123});
+ assert.throws(()=>verifiedExecutableSizes(invalid),/Conflicting executable sizes/);
+ const bad=structuredClone(evidence);bad.executables[0].binary_sha256='not-a-hash';
+ assert.throws(()=>verifiedExecutableSizes(bad),/Invalid executable size record/);
+});
+
+test('compact grep shows both measured rounds and all current binary sizes, not an invented win',async()=>{
+ const {validateCompactGrep,renderCompactGrep}=await import('./cli-benchmarks.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name,import.meta.url),'utf8'));
+ const provenance=await read('grep-compact-provenance-2026-12-25.json');
+ const rounds=await Promise.all(provenance.selected.map(read));
+ const validated=validateCompactGrep(provenance,rounds);
+ const html=renderCompactGrep(validated,true);
+ assert.match(html,/6\/13 na primeira rodada e 8\/13 na segunda/);
+ assert.equal((html.match(/<th scope="row">/g)||[]).length,26);
+ for(const size of ['3,05 MiB','4,25 MiB','5,19 MiB'])assert.ok(html.includes('Binário: '+size),size);
+ assert.doesNotMatch(html,/Mikasa anterior|not recorded|não registrado/);
+ assert.match(html,/Não é o SDK inteiro/);
+ const altered=structuredClone(rounds);
+ altered[1].tools.bgrep.binary_size_bytes++;
+ assert.throws(()=>validateCompactGrep(provenance,altered),/binary identity changed/);
+});

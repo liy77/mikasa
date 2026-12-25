@@ -1,0 +1,98 @@
+// Checked offsets into byte vectors; not Rust raw pointers. Bound all
+// operations to 65536 bytes. Borrowed inputs never change, including errors.
+func bool ptr_valid_range(length: int, offset: int, count: int) {
+    if length > 65536 || offset < 0 || count < 0 || count > length { return false }
+    return offset <= length-count
+}
+func bool ptr_valid_bytes(data: &Vec<int>) {
+    if data.len() > 65536 { return false }
+    mut i: usize = 0
+    while i < data.len() {
+        value = data[i]
+        if value < 0 || value > 255 { return false }
+        i += 1
+    }
+    return true
+}
+func Result<int,int> read_byte(data: &Vec<int>, offset: int) {
+    len_usize = data.len()
+    if !ptr_valid_range(len_usize as i64,offset,1) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    return Ok(data[offset as usize])
+}
+func Result<int,int> read_i64_le(data: &Vec<int>, offset: int) {
+    len_usize = data.len()
+    if !ptr_valid_range(len_usize as i64,offset,8) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    mut value = data[(offset+7) as usize]
+    if value >= 128 { value -= 256 }
+    mut i = 6
+    while i >= 0 {
+        value = value*256 + data[(offset+i) as usize]
+        i -= 1
+    }
+    return Ok(value)
+}
+func Result<Vec<int>,int> write_byte(data: &Vec<int>, offset: int, value: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if !ptr_valid_range(len,offset,1) { return Err(1) }
+    if value < 0 || value > 255 || !ptr_valid_bytes(data) { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < len {
+        if i == offset { out.push(value) }
+        else { out.push(data[i as usize]) }
+        i += 1
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> write_i64_le(data: &Vec<int>, offset: int, value: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if !ptr_valid_range(len,offset,8) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    mut out: Vec<int> = []
+    mut n = value
+    mut i = 0
+    while i < len {
+        if i >= offset && i < offset+8 {
+            mut low = n % 256
+            if low < 0 { low += 256 }
+            out.push(low)
+            n = (n-low)/256
+        } else { out.push(data[i as usize]) }
+        i += 1
+    }
+    return Ok(out)
+}
+// Like memmove on the returned copy: read from the original snapshot,
+// so overlap is well-defined in either direction.
+func Result<Vec<int>,int> copy_within_bytes(data: &Vec<int>, source: int, target: int, count: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if !ptr_valid_range(len,source,count) || !ptr_valid_range(len,target,count) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < len {
+        if i >= target && i-target < count { out.push(data[(source+i-target) as usize]) }
+        else { out.push(data[i as usize]) }
+        i += 1
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> zero_range_bytes(data: &Vec<int>, offset: int, count: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if !ptr_valid_range(len,offset,count) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < len {
+        if i >= offset && i-offset < count { out.push(0) }
+        else { out.push(data[i as usize]) }
+        i += 1
+    }
+    return Ok(out)
+}

@@ -1,0 +1,71 @@
+// Managed i64 values. Every operation checks its token and concrete kind.
+// Reads and replace return status separately from all signed i64 values.
+struct IntAccess { status: int, value: int }
+
+func int __mika_shared_int_status(handle: int, kind: int) {
+    if handle < 0 { return handle }
+    return native_service(1297,handle,kind,0,0)
+}
+
+func IntAccess __mika_shared_int_read(handle: int, kind: int) {
+    if handle < 0 { return IntAccess { status: handle, value: 0 } }
+    output = Buffer::alloc(8)
+    if !output.valid() { return IntAccess { status: -5, value: 0 } }
+    at = __mika_buffer_base(output,8)
+    status_code = native_service(1291,handle,kind,at,8)
+    mut value = 0
+    if status_code == 0 { value = output.readInt64LE(0) }
+    output.free()
+    return IntAccess { status: status_code, value: value }
+}
+
+class RcInt {
+    handle: int
+    static RcInt new(value: int) { return RcInt { handle: native_service(1290,1,value,0,0) } }
+    int status() { return __mika_shared_int_status(self.handle,1) }
+    bool valid() { return self.status() == 0 }
+    RcInt retain() { return RcInt { handle: native_service(1293,self.handle,0,0,0) } }
+    int strongCount() { return native_service(1294,self.handle,0,0,0) }
+    IntAccess read() { return __mika_shared_int_read(self.handle,1) }
+    int close() { return native_service(1295,self.handle,1,0,0) }
+}
+
+class CellInt {
+    handle: int
+    static CellInt new(value: int) { return CellInt { handle: native_service(1290,2,value,0,0) } }
+    int status() { return __mika_shared_int_status(self.handle,2) }
+    bool valid() { return self.status() == 0 }
+    IntAccess read() { return __mika_shared_int_read(self.handle,2) }
+    int set(value: int) { return native_service(1292,self.handle,2,value,0) }
+    IntAccess replace(value: int) {
+        if self.handle < 0 { return IntAccess { status: self.handle, value: 0 } }
+        output = Buffer::alloc(8)
+        if !output.valid() { return IntAccess { status: -5, value: 0 } }
+        at = __mika_buffer_base(output,8)
+        status_code = native_service(1298,self.handle,value,at,8)
+        mut previous = 0
+        if status_code == 0 { previous = output.readInt64LE(0) }
+        output.free()
+        return IntAccess { status: status_code, value: previous }
+    }
+    int close() { return native_service(1295,self.handle,2,0,0) }
+}
+
+class IntBorrow {
+    handle: int
+    int status() { return __mika_shared_int_status(self.handle,4) }
+    bool valid() { return self.status() == 0 }
+    IntAccess read() { return __mika_shared_int_read(self.handle,4) }
+    int set(value: int) { return native_service(1292,self.handle,4,value,0) }
+    int close() { return native_service(1295,self.handle,4,0,0) }
+}
+
+class RefCellInt {
+    handle: int
+    static RefCellInt new(value: int) { return RefCellInt { handle: native_service(1290,3,value,0,0) } }
+    int status() { return __mika_shared_int_status(self.handle,3) }
+    bool valid() { return self.status() == 0 }
+    IntBorrow borrow() { return IntBorrow { handle: native_service(1296,self.handle,0,0,0) } }
+    IntBorrow borrowMut() { return IntBorrow { handle: native_service(1296,self.handle,1,0,0) } }
+    int close() { return native_service(1295,self.handle,3,0,0) }
+}

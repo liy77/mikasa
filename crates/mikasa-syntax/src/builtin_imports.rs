@@ -18,6 +18,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("zod", "native_schema"),
     ("effect", "native_effect"),
     ("io", "native_io"),
+    ("env", "native_io"),
     ("js", "native_js"),
     ("ai", "native_ai"),
     ("browser", "native_browser"),
@@ -27,7 +28,9 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("http", "native_http"),
     ("data", "native_data"),
     ("system", "native_system"),
+    ("os", "native_system"),
     ("path", "native_path"),
+    ("string", "str"),
     ("pubsub", "native_pubsub"),
     ("events", "native_events"),
     ("uikit", "native_uikit"),
@@ -35,11 +38,13 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("command", "native_process"),
     ("terminal", "native_terminal"),
     ("cpu", "native_cpu"),
+    ("arch", "native_cpu"),
     ("gpu", "native_gpu"),
     ("image", "native_image"),
     ("pdf", "native_pdf"),
     ("async", "native_tasks"),
     ("task", "native_tasks"),
+    ("future", "native_tasks"),
     ("tasks", "native_tasks"),
     ("zip", "native_zip"),
     ("zlib_fast", "native_zlib_fast"),
@@ -67,7 +72,12 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("zlib_bytes", "zlib_bytes"),
     ("portable_data", "portable_data"),
     ("atomic", "atomic"),
+    ("borrow", "native_shared_int"),
+    ("rc", "native_shared_int"),
+    ("cell", "native_shared_int"),
     ("sync", "sync"),
+    ("thread", "sync"),
+    ("mpsc", "sync"),
     ("grep", "grep"),
     ("awk", "awk"),
     ("fd", "fd"),
@@ -220,6 +230,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_zip"
             | "native_zlib_fast"
             | "native_math"
+            | "native_shared_int"
     )
 }
 

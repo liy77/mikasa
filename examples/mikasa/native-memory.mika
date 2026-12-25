@@ -1,0 +1,90 @@
+import { is_aligned_offset, padding_needed_for, align_up, array_layout_size, checked_range } from @mem
+import { alloc_byte_limit, alloc_filled_bytes, alloc_zeroed_bytes, resize_bytes } from @alloc
+import { read_byte, read_i64_le, write_byte, write_i64_le, copy_within_bytes, zero_range_bytes } from @ptr
+
+func int result_padding_needed_for(offset:int,alignment:int) { return match padding_needed_for(offset,alignment) { Ok(v) => v, Err(e) => -e } }
+func int result_align_up(offset:int,alignment:int) { return match align_up(offset,alignment) { Ok(v) => v, Err(e) => -e } }
+func int result_array_layout_size(size:int,alignment:int,count:int) { return match array_layout_size(size,alignment,count) { Ok(v) => v, Err(e) => -e } }
+func int result_read_byte(data:&Vec<int>,offset:int) { return match read_byte(data,offset) { Ok(v) => v, Err(e) => -e } }
+func int result_read_i64_le(data:&Vec<int>,offset:int) { return match read_i64_le(data,offset) { Ok(v) => v, Err(e) => -e } }
+func int error_alloc_filled_bytes(size:int,value:int) { return match alloc_filled_bytes(size,value) { Ok(v) => 0, Err(e) => -e } }
+func int error_alloc_zeroed_bytes(size:int) { return match alloc_zeroed_bytes(size) { Ok(v) => 0, Err(e) => -e } }
+func int error_resize_bytes(data:&Vec<int>,size:int) { return match resize_bytes(data,size) { Ok(v) => 0, Err(e) => -e } }
+func int error_write_byte(data:&Vec<int>,offset:int,value:int) { return match write_byte(data,offset,value) { Ok(v) => 0, Err(e) => -e } }
+func int error_write_i64_le(data:&Vec<int>,offset:int,value:int) { return match write_i64_le(data,offset,value) { Ok(v) => 0, Err(e) => -e } }
+func int error_copy_within_bytes(data:&Vec<int>,source:int,target:int,count:int) { return match copy_within_bytes(data,source,target,count) { Ok(v) => 0, Err(e) => -e } }
+func int error_zero_range_bytes(data:&Vec<int>,offset:int,count:int) { return match zero_range_bytes(data,offset,count) { Ok(v) => 0, Err(e) => -e } }
+func bool allocation_examples() {
+    max = alloc_byte_limit()
+    return match alloc_filled_bytes(max,255) {
+        Ok(v) => v.len() == max as usize && v[0] == 255 && v[(max-1) as usize] == 255,
+        Err(_) => false
+    }
+}
+func bool witness_0() { return match alloc_zeroed_bytes(0) { Ok(v) => v.is_empty(), Err(_) => false } }
+func bool witness_1() { return match alloc_zeroed_bytes(3) { Ok(v) => v.len()==3 && v[2]==0, Err(_) => false } }
+func bool witness_2(data: &Vec<int>) { return match resize_bytes(data,7) { Ok(v) => v.len()==7 && v[4]==5 && v[6]==0, Err(_) => false } }
+func bool witness_3(data: &Vec<int>) { return match resize_bytes(data,2) { Ok(v) => v.len()==2 && v[1]==2, Err(_) => false } }
+func bool witness_4(data: &Vec<int>) { return match write_byte(data,0,255) { Ok(v) => v[0]==255 && v[1]==2, Err(_) => false } }
+func bool witness_5(data: &Vec<int>) { return match copy_within_bytes(data,0,1,4) { Ok(v) => v[0]==1 && v[1]==1 && v[4]==4, Err(_) => false } }
+func bool witness_6(data: &Vec<int>) { return match copy_within_bytes(data,1,0,4) { Ok(v) => v[0]==2 && v[3]==5 && v[4]==5, Err(_) => false } }
+func bool witness_7(data: &Vec<int>) { return match copy_within_bytes(data,5,5,0) { Ok(v) => v.len()==5 && v[4]==5, Err(_) => false } }
+func bool witness_8(data: &Vec<int>) { return match zero_range_bytes(data,1,2) { Ok(v) => v[0]==1 && v[1]==0 && v[2]==0 && v[3]==4, Err(_) => false } }
+func bool witness_9(words: &Vec<int>) { return match write_i64_le(words,0,-9223372036854775807 - 1) {
+        Ok(v) => result_read_i64_le(&v,0) == -9223372036854775807 - 1 && v[7]==128,
+        Err(_) => false
+    } }
+func bool witness_10(words: &Vec<int>) { return match write_i64_le(words,0,9223372036854775807) {
+        Ok(v) => result_read_i64_le(&v,0) == 9223372036854775807 && v[7]==127,
+        Err(_) => false
+    } }
+func main() {
+    println(is_aligned_offset(16,8))
+    println(!is_aligned_offset(3,8))
+    println(!is_aligned_offset(0,3))
+    println(result_padding_needed_for(5,4) == 3)
+    println(result_align_up(5,4) == 8)
+    println(result_align_up(0,1) == 0)
+    println(result_align_up(-1,8) == -1)
+    println(result_align_up(1,3) == -3)
+    println(result_align_up(9223372036854775807,2) == -4)
+    println(result_array_layout_size(3,4,2) == 8)
+    println(result_array_layout_size(8,8,-1) == -1)
+    println(result_array_layout_size(8,8,9223372036854775807) == -4)
+    println(checked_range(5,5,0))
+    println(!checked_range(5,9223372036854775807,1))
+    println(!checked_range(5,0,9223372036854775807))
+    println(allocation_examples())
+    println(error_alloc_zeroed_bytes(65537) == -1)
+    println(error_alloc_zeroed_bytes(-1) == -1)
+    println(error_alloc_filled_bytes(0,256) == -2)
+    println(witness_0())
+    println(witness_1())
+    data: Vec<int> = [1,2,3,4,5]
+    bad: Vec<int> = [1,256]
+    println(witness_2(&data))
+    println(witness_3(&data))
+    println(error_resize_bytes(&bad,1) == -2)
+    println(error_resize_bytes(&data,9223372036854775807) == -1)
+    println(result_read_byte(&data,1) == 2)
+    println(result_read_byte(&bad,0) == -2)
+    println(result_read_byte(&data,-1) == -1)
+    println(result_read_byte(&data,5) == -1)
+    println(witness_4(&data))
+    println(error_write_byte(&data,0,256) == -2)
+    println(error_write_byte(&data,9223372036854775807,1) == -1)
+    println(witness_5(&data))
+    println(witness_6(&data))
+    println(witness_7(&data))
+    println(error_copy_within_bytes(&data,2,0,4) == -1)
+    println(error_copy_within_bytes(&data,0,9223372036854775807,4) == -1)
+    println(witness_8(&data))
+    println(error_zero_range_bytes(&data,0,9223372036854775807) == -1)
+    println(data[0]==1 && data[1]==2 && data[2]==3 && data[3]==4 && data[4]==5)
+    words: Vec<int> = [0,0,0,0,0,0,0,0]
+    println(witness_9(&words))
+    println(witness_10(&words))
+    println(result_read_i64_le(&words,1) == -1)
+    println(error_write_i64_le(&words,1,99) == -1)
+    println(words[7]==0)
+}

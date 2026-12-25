@@ -1,0 +1,23 @@
+// Real Option<int> construction and checked retrieval for the checked
+// profile. Match immediately in the caller; taking arbitrary Option arguments
+// and generic map/filter closures is not supported across all backends.
+func Option<int> option_int_if(condition: bool, value: int) {
+    if condition { return Some(value) }
+    return None
+}
+func Option<int> option_nonzero_int(value: int) {
+    if value == 0 { return None }
+    return Some(value)
+}
+func Option<int> option_get_int(values: &Vec<int>, index: int) {
+    if index < 0 || (index as usize) >= values.len() { return None }
+    return Some(values[index as usize])
+}
+func Option<int> option_first_int(values: &Vec<int>) {
+    if values.is_empty() { return None }
+    return Some(values[0])
+}
+func Option<int> option_last_int(values: &Vec<int>) {
+    if values.is_empty() { return None }
+    return Some(values[values.len()-1])
+}

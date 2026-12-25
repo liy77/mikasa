@@ -54,7 +54,7 @@ pub(crate) fn invoke(
         838 => state.capture(id, text(bank, a, b)?, c),
         839 => state.status(id),
         1230 => {
-            if !(0..=1).contains(&b) {
+            if !(0..=2).contains(&b) {
                 return Ok(-3);
             }
             let data = range(bank, a, 48)?;
@@ -62,13 +62,17 @@ pub(crate) fn invoke(
             for (part, word) in data.as_chunks::<8>().0.iter().zip(words.iter_mut()) {
                 *word = i64::from_le_bytes(*part);
             }
-            state.element(
-                id,
-                text(bank, words[0], words[1])?,
-                text(bank, words[2], words[3])?,
-                text(bank, words[4], words[5])?,
-                b == 1,
-            )
+            let kind = text(bank, words[0], words[1])?;
+            let label = text(bank, words[2], words[3])?;
+            let props = text(bank, words[4], words[5])?;
+            if b == 2 {
+                if !label.is_empty() {
+                    return Ok(-3);
+                }
+                state.root_layout(id, kind, props)
+            } else {
+                state.element(id, kind, label, props, b == 1)
+            }
         }
         1231 => state.poll_event(id, a),
         1232 => state.event_value(id),
@@ -86,6 +90,8 @@ pub(crate) fn invoke(
                 [words[1], words[2], words[3], words[4]],
             )
         }
+        1235 => state.signal_get(id, a),
+        1236 => state.signal_set(id, a, b),
         _ => return Err("unknown UIKit operation".into()),
     })
 }

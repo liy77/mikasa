@@ -27,7 +27,7 @@ A versão híbrida é medida no [resultado pareado atual](../benchmarks/cli-tool
 
 Historicamente, no [teste pareado do grep adaptativo](../benchmarks/cli-tools-0c9fb6b.json) de 28,8 MB, a mediana caiu de 9,681 para 8,825 ms (Blood bgrep: 8,938 ms). A [confirmação independente de 40 amostras](../benchmarks/grep-adaptive-confirmation.json) deu 9,988 ms contra 10,901 ms da versão anterior e 9,776 ms do Blood; a pequena diferença entre concorrentes oscilou entre as rodadas. Os [testes adicionais históricos](../benchmarks/grep-adaptive-variants.json) e a [procedência histórica](../benchmarks/grep-adaptive-build.json) preservam os resultados.
 
-## Grep atual no SDK e no executável convencional
+## Histórico: grep no SDK e executável convencional (WSL2)
 
 Na máquina WSL2 Ryzen 7 5700G registrada, o SDK completo da revisão `6c1281f`
 ficou à frente de Blood e ripgrep na mediana das 13 cargas, tanto na
@@ -42,3 +42,36 @@ cargas e desta máquina, sem garantia de liderança universal.
 cd scripts
 python3 -B -m unittest test_bench_native_cli -v
 ```
+
+## Frontend grep compacto atual (Linux overlay)
+
+O frontend de ferramentas nativas executa o grep real do Mikasa sem carregar
+o compilador associado. O executável medido tem **3,05 MiB** (3.202.024 bytes),
+menor que os executáveis exatos do Blood bgrep e ripgrep abaixo. O núcleo do
+compilador, separado e não cronometrado, tem 47.975.376 bytes. O frontend
+não é o SDK inteiro nem um programa independente gerado pelo AOT do Mikasa.
+
+Duas rodadas de 30 amostras aleatoriamente intercaladas no Linux x86-64 da
+nuvem, com sistema de arquivos overlay, conferiram a saída e o status exatos
+nas 13 cargas. O Mikasa venceu os dois concorrentes em 6/13 e 8/13 medianas.
+A cópia de registros consecutivos e o tamanho do bloco alterado preservam
+CRLF, bytes arbitrários e linhas sem terminador; as duas rodadas não comprovam
+ganho geral em relação ao frontend anterior. Perdas e alternativas rejeitadas
+permanecem registradas. Não compare estes tempos diretamente aos do WSL2.
+
+[Primeira rodada](../benchmarks/grep-compact-coalesced-first-2026-12-25.json) · [Repetição](../benchmarks/grep-compact-coalesced-repeat-2026-12-25.json) · [Build, hashes e alternativas rejeitadas](../benchmarks/grep-compact-provenance-2026-12-25.json).
+
+## Tamanhos verificados dos executáveis
+
+Os comprovantes CLI originais não registravam todos os tamanhos. A [evidência de tamanhos verificados](../benchmarks/executable-sizes-verified.json) recupera os binários exatos dos concorrentes das suas distribuições Linux oficiais e associa os tamanhos ao histórico **somente pelo SHA-256 idêntico** (os tempos permanecem inalterados). São bytes do executável descompactado, não do arquivo de download, pacote instalado ou compilador.
+
+| Executável | Bytes | Tamanho |
+| --- | ---: | ---: |
+| Blood bgrep 0.1.9 | 4.451.248 | 4,25 MiB |
+| ripgrep 15.1.0 | 5.445.512 | 5,19 MiB |
+| Blood bjq 0.1.2 | 3.533.512 | 3,37 MiB |
+| jq 1.8.2 | 2.267.912 | 2,16 MiB |
+| Blood bawk 0.1.3 | 1.489.752 | 1,42 MiB |
+| GNU awk 5.3.2-1ubuntu1 | 897.616 | 876,58 KiB |
+
+O frontend CLI compacto e o compilador Mikasa completo são artefatos diferentes. Compare **o executável realmente cronometrado em cada linha**; um frontend menor não significa que o compilador completo ou todo o SDK possua esse tamanho.

@@ -1,0 +1,14 @@
+// Portable scalar constants and classification, not Rust primitive aliases.
+func int int_min() { return -9223372036854775807 - 1 }
+func int int_max() { return 9223372036854775807 }
+func int int_bits() { return 64 }
+func bool int_is_negative(value: int) { return value < 0 }
+func bool int_is_positive(value: int) { return value > 0 }
+func int int_signum(value: int) {
+    if value < 0 { return -1 }
+    if value > 0 { return 1 }
+    return 0
+}
+func bool int_is_even(value: int) { return value % 2 == 0 }
+func bool bool_not(value: bool) { return !value }
+func bool bool_xor(a: bool, b: bool) { return a != b }

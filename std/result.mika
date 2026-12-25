@@ -1,0 +1,19 @@
+// Typed checked constructors. Return a real Result and use exhaustive match
+// at the call site rather than pretending arbitrary generic ADT arguments
+// and closure combinators work in the freestanding profile.
+func Result<int,int> result_int_if(condition: bool, value: int, error: int) {
+    if condition { return Ok(value) }
+    return Err(error)
+}
+func Result<bool,int> result_bool_if(condition: bool, value: bool, error: int) {
+    if condition { return Ok(value) }
+    return Err(error)
+}
+func Result<int,int> result_require_nonzero(value: int, error: int) {
+    if value == 0 { return Err(error) }
+    return Ok(value)
+}
+func Result<int,int> result_require_range(value: int, lower: int, upper: int, error: int) {
+    if lower > upper || value < lower || value > upper { return Err(error) }
+    return Ok(value)
+}

@@ -1,0 +1,100 @@
+// Bounded byte-level UTF-8 string queries; no allocation or mutation.
+// Input strings are valid UTF-8. Byte offsets (not scalar indices).
+func Result<int,int> byte_count(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    return Ok(size)
+}
+func Result<int,int> char_count(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    mut count = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        if b < 128 || b >= 192 { count += 1 }
+    }
+    return Ok(count)
+}
+func Result<bool,int> is_ascii_text(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    for i in 0..size {
+        if text.byte_at(i) >= 128 { return Ok(false) }
+    }
+    return Ok(true)
+}
+func Result<bool,int> starts_with(text: &str, prefix: &str) {
+    size = text.byte_len()
+    n = prefix.byte_len()
+    if size > 65536 || n > 65536 { return Err(1) }
+    if n > size { return Ok(false) }
+    for i in 0..n {
+        if text.byte_at(i) != prefix.byte_at(i) { return Ok(false) }
+    }
+    return Ok(true)
+}
+func Result<bool,int> ends_with(text: &str, suffix: &str) {
+    size = text.byte_len()
+    n = suffix.byte_len()
+    if size > 65536 || n > 65536 { return Err(1) }
+    if n > size { return Ok(false) }
+    start = size - n
+    for i in 0..n {
+        if text.byte_at(start+i) != suffix.byte_at(i) { return Ok(false) }
+    }
+    return Ok(true)
+}
+func Result<int,int> find_byte(text: &str, byte: int) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    if byte < 0 || byte > 255 { return Err(2) }
+    for i in 0..size {
+        if text.byte_at(i) == byte { return Ok(i) }
+    }
+    return Ok(-1)
+}
+func Result<int,int> compare_bytes(left: &str, right: &str) {
+    n = left.byte_len()
+    m = right.byte_len()
+    if n > 65536 || m > 65536 { return Err(1) }
+    mut size = n
+    if m < n { size = m }
+    for i in 0..size {
+        a = left.byte_at(i)
+        b = right.byte_at(i)
+        if a < b { return Ok(-1) }
+        if a > b { return Ok(1) }
+    }
+    if n < m { return Ok(-1) }
+    if n > m { return Ok(1) }
+    return Ok(0)
+}
+// Parse signed decimal i64, optional sign, ASCII digits only, no whitespace.
+// Negative accumulation makes MIN representable without overflow.
+func Result<int,int> parse_int(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    if size == 0 { return Err(2) }
+    mut i = 0
+    mut negative = false
+    first = text.byte_at(0)
+    if first == 45 || first == 43 {
+        negative = first == 45
+        i += 1
+    }
+    if i == size { return Err(2) }
+    mut value = 0
+    mut limit = (-9223372036854775807)
+    if negative { limit = (-9223372036854775807 - 1) }
+    while i < size {
+        digit = text.byte_at(i) - 48
+        if digit < 0 || digit > 9 { return Err(2) }
+        if value < limit / 10 { return Err(3) }
+        value *= 10
+        if value < limit + digit { return Err(3) }
+        value -= digit
+        i += 1
+    }
+    if negative { return Ok(value) }
+    return Ok(-value)
+}
