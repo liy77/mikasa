@@ -1216,10 +1216,8 @@ impl Walker<'_> {
 }
 fn bind_pattern(p: &Pattern, scope: &mut Scope) {
     match p {
-        Pattern::Ident(n) => {
-            if !n.contains("::") {
-                scope.insert(n.clone(), symbol(None, None));
-            }
+        Pattern::Ident(n) if !n.contains("::") => {
+            scope.insert(n.clone(), symbol(None, None));
         }
         Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) => {
             for p in elems {

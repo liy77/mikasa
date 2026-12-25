@@ -80,3 +80,5 @@ Atributo inexistente retorna JSON `null`, diferente de falha da operação. Resu
 | -12 | Erro CDP, DOM ou JavaScript |
 
 Uma falha ao iniciar preserva o erro no objeto Browser para inspeção e fechamento. Se `newPage` falhar, consulte o erro do Browser. Se uma ação da Page falhar, consulte `page.error()`; resultados de consultas possuem erro próprio. Um timeout ou conexão fechada não é motivo para repetir um clique que altera estado sem conferir o efeito anterior.
+
+Os diagnósticos de timeout de navegação incluem a etapa do CDP (por exemplo `Page.navigate`, loader do frame principal ou `document.readyState`) e o tempo em milissegundos. A navegação pode ter chegado ao servidor mesmo após o prazo expirar; consulte a página ou o erro antes de decidir se inicia outra navegação.

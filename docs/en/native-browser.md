@@ -80,3 +80,5 @@ An attribute not present is JSON `null`; do not confuse it with a failed operati
 | -12 | CDP, DOM or JavaScript error |
 
 A failed launch preserves its error on the Browser object so you can inspect it and close it. If `newPage` fails, inspect the owning browser's error. If a page action fails, inspect `page.error()`; a query result reports its own error. A timeout or closed connection is not permission to retry a state-changing click blindly.
+
+Navigation timeout diagnostics include the CDP stage (for example `Page.navigate`, top-level loader or `document.readyState`) and elapsed milliseconds. A navigation may have reached the server even when the deadline expires; inspect the page or error before deciding whether to start another navigation.

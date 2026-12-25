@@ -2,7 +2,7 @@
 use std::{
     fs,
     io::{Read, Write},
-    net::TcpListener,
+    net::{Shutdown, TcpListener},
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -10,7 +10,7 @@ use std::{
         Arc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 struct Scratch(PathBuf);
 impl Drop for Scratch {
@@ -30,13 +30,18 @@ impl Server {
         let url = format!("http://{}/", socket.local_addr().unwrap());
         let stop = Arc::new(AtomicBool::new(false));
         let done = stop.clone();
+        let started = Instant::now();
         let worker = thread::spawn(move || {
             while !done.load(Ordering::Relaxed) {
                 match socket.accept() {
                     Ok((mut s, _)) => {
                         // Chrome can preconnect before sending an HTTP request; an idle socket must not block the actual navigation.
+                        let accepted = started.elapsed();
                         thread::spawn(move || {
-                            let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+                            // Idle Chromium preconnections can be reused later. A two-second
+                            // server-side timeout can reset an otherwise valid navigation.
+                            // Keep the connection alive beyond the 15s navigation deadline.
+                            let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
                             let mut req = Vec::new();
                             let mut chunk = [0u8; 4096];
                             while !req.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -46,8 +51,42 @@ impl Server {
                                 }
                                 req.extend_from_slice(&chunk[..n]);
                             }
+                            let request = String::from_utf8_lossy(&req);
+                            let request_line = request.lines().next().unwrap_or("?");
+                            eprintln!(
+                                "browser fixture +{}ms: request {request_line} (accepted +{}ms)",
+                                started.elapsed().as_millis(),
+                                accepted.as_millis()
+                            );
+                            if request_line.starts_with("GET /slow ") {
+                                // Deliberate response-header stall to exercise
+                                // navigation's shared deadline, not CPU load.
+                                thread::sleep(Duration::from_secs(2));
+                            }
                             let body = r#"<!doctype html><title>Mikasa browser QA</title><button id="btn" onclick="document.querySelector('#status').textContent='clicked'">Click</button><span id="status">start</span><input id="input" value="before" oninput="document.querySelector('#out').textContent=this.value;this.dataset.trusted=String(event.isTrusted)"><span id="out"></span><textarea id="area">before</textarea><div id="editable" contenteditable="true">before</div><input id="readonly" readonly value="unchanged"><script>setTimeout(()=>{let x=document.createElement('div');x.id='later';x.textContent='ready';document.body.append(x)},350)</script>"#;
-                            let _=write!(s,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
+                            let response = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                                body.len(),
+                                body
+                            );
+                            let wrote = s.write_all(response.as_bytes());
+                            eprintln!(
+                                "browser fixture +{}ms: response {request_line}: {wrote:?}",
+                                started.elapsed().as_millis()
+                            );
+                            if wrote.is_ok() {
+                                // Send FIN after the last response byte; drain
+                                // the peer briefly rather than abruptly resetting
+                                // a connection with unread data on Windows.
+                                let _ = s.shutdown(Shutdown::Write);
+                                let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+                                for _ in 0..8 {
+                                    match s.read(&mut chunk) {
+                                        Ok(0) | Err(_) => break,
+                                        Ok(_) => {}
+                                    }
+                                }
+                            }
                         });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -117,6 +156,7 @@ fn literal(s: &str) -> String {
     serde_json::to_string(s).unwrap()
 }
 fn run(dir: &Path, args: &[&str]) -> String {
+    let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
         .current_dir(dir)
         .env_remove("CFORGE_TARGET")
@@ -126,9 +166,14 @@ fn run(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
+    eprintln!(
+        "browser fixture command {args:?}: {}ms",
+        started.elapsed().as_millis()
+    );
     assert!(
         output.status.success(),
-        "args={args:?}\nstdout={}\nstderr={}",
+        "args={args:?} status={:?}\nstdout={}\nstderr={}",
+        output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -212,6 +257,10 @@ func main() {
     println(page.screenshot(__PNG__,5000)==0)
     println(page.screenshot(__PNG__,5000)<0)
     println(button.close()==0 && input.close()==0)
+    println("slow-nav")
+    println(page.navigate(__SLOW__,300)==-8)
+    println(page.error())
+    println(page.navigate(__URL__,15000)==0)
     println(page.close(5000)==0)
     println(browser.close(5000)==0 && !browser.valid())
 }
@@ -240,12 +289,14 @@ fn browser_cdp_real_across_backends() {
     backends.push(("jit", vec!["run", "--backend", "jit"]));
     backends.push(("rust", vec!["run", "--backend", "rust"]));
     for (name, args) in backends {
+        eprintln!("browser fixture backend: {name}");
         let dir = root.0.join(name);
         fs::create_dir(&dir).unwrap();
         let png = dir.join("screen.png");
         let source = SOURCE
             .replace("__EXEC__", &literal(&executable.replace('\\', "/")))
             .replace("__URL__", &literal(&server.url))
+            .replace("__SLOW__", &literal(&format!("{}slow", server.url)))
             .replace(
                 "__PNG__",
                 &literal(&png.to_string_lossy().replace('\\', "/")),
@@ -267,7 +318,19 @@ fn browser_cdp_real_across_backends() {
         } else {
             output.as_str()
         };
-        assert_eq!(actual, "true\n".repeat(30), "backend {name}");
+        let (normal, timeout) = actual
+            .split_once("slow-nav\n")
+            .unwrap_or_else(|| panic!("backend {name}: {actual}"));
+        assert_eq!(normal, "true\n".repeat(28), "backend {name}");
+        let lines = timeout.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 5, "backend {name}: {timeout}");
+        assert_eq!(lines[0], "true", "backend {name}: {timeout}");
+        assert!(
+            lines[1].starts_with("Browser navigation (") && lines[1].contains("timed out"),
+            "backend {name}: {timeout}"
+        );
+        assert_eq!(&lines[2..], &["true", "true", "true"], "backend {name}");
+        eprintln!("browser fixture backend {name}: {}", lines[1]);
         let image = fs::read(png).unwrap();
         assert!(
             image.starts_with(b"\x89PNG\r\n\x1a\n") && image.len() > 1000,

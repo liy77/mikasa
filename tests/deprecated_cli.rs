@@ -89,11 +89,19 @@ func main() {
     assert!(!report.contains("deprecated: unused_old"), "{report}");
     #[allow(unused_mut)]
     let mut routes = vec![
-        vec!["run", "--backend", "native", "main.mika"],
         vec!["vm", "run", "main.mika"],
         vec!["vm", "run", "--owned", "main.mika"],
     ];
-    #[cfg(feature = "jit")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    routes.push(vec!["run", "--backend", "native", "main.mika"]);
+    #[cfg(all(
+        feature = "jit",
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
     routes.push(vec!["run", "--backend", "jit", "main.mika"]);
     for args in routes {
         let out = cli(&root.0, &args);
@@ -104,11 +112,17 @@ func main() {
             "{args:?}: {out:?}"
         );
     }
-    let out = cli(
-        &root.0,
-        &["build", "--backend", "native", "main.mika", "-o", "app"],
-    );
-    warnings(&out);
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
+    {
+        let out = cli(
+            &root.0,
+            &["build", "--backend", "native", "main.mika", "-o", "app"],
+        );
+        warnings(&out);
+    }
     let out = cli(&root.0, &["build", "--backend", "rust", "."]);
     warnings(&out);
     let out = Command::new("cargo")

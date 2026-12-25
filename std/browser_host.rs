@@ -596,41 +596,68 @@ mod __mikasa_browser_host {
                     "Only http/https and about:blank navigation are supported",
                 ));
             }
-            let mut response =
-                self.call(Some(session), "Page.navigate", json!({"url":url}), deadline)?;
+            let started = Instant::now();
+            let context = |stage: &str, error: Error| {
+                err(
+                    error.0,
+                    format!(
+                        "Browser navigation ({stage}, {} ms): {}",
+                        started.elapsed().as_millis(),
+                        error.1
+                    ),
+                )
+            };
+            let mut response = self
+                .call(Some(session), "Page.navigate", json!({"url":url}), deadline)
+                .map_err(|e| context("Page.navigate", e))?;
             // Chromium can report this preconnection transport error while
             // starting a fresh profile. The socket was not connected, so one
             // bounded GET-navigation retry is safe; do not retry HTTP errors,
             // timeouts, or state-changing DOM actions.
             if response["errorText"].as_str() == Some("net::ERR_SOCKET_NOT_CONNECTED") {
-                thread::sleep(Duration::from_millis(40).min(remaining(deadline)?));
-                response =
-                    self.call(Some(session), "Page.navigate", json!({"url":url}), deadline)?;
+                thread::sleep(
+                    Duration::from_millis(40)
+                        .min(remaining(deadline).map_err(|e| context("retry", e))?),
+                );
+                response = self
+                    .call(Some(session), "Page.navigate", json!({"url":url}), deadline)
+                    .map_err(|e| context("Page.navigate retry", e))?;
             }
             if let Some(text) = response["errorText"].as_str() {
-                return Err(err(PROTOCOL, text));
+                return Err(context("Page.navigate response", err(PROTOCOL, text)));
             }
             let loader = response["loaderId"].as_str();
+            let mut stage = "waiting for top-level frame";
             loop {
-                remaining(deadline)?;
+                remaining(deadline).map_err(|e| context(stage, e))?;
                 // Prevent a still-complete previous document from satisfying
                 // the wait: the committed top-level frame must use the loader
                 // returned by Page.navigate. Same-document navigation omits it.
                 if let Some(expected) = loader {
-                    let tree =
-                        self.call(Some(session), "Page.getFrameTree", json!({}), deadline)?;
+                    let tree = self
+                        .call(Some(session), "Page.getFrameTree", json!({}), deadline)
+                        .map_err(|e| context("Page.getFrameTree", e))?;
                     if tree["frameTree"]["frame"]["loaderId"].as_str() != Some(expected) {
-                        thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+                        stage = "waiting for top-level loader";
+                        thread::sleep(
+                            Duration::from_millis(20)
+                                .min(remaining(deadline).map_err(|e| context(stage, e))?),
+                        );
                         continue;
                     }
                 }
-                match self.evaluate(session, "document.readyState", deadline) {
+                stage = match self.evaluate(session, "document.readyState", deadline) {
                     Ok(state) if state == "complete" => return Ok(()),
-                    Ok(_) => {}
-                    Err((PROTOCOL, _)) => {} // execution context may be switching
-                    Err(e) => return Err(e),
-                }
-                thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+                    Ok(state) if state == "loading" => "document.readyState=loading",
+                    Ok(state) if state == "interactive" => "document.readyState=interactive",
+                    Ok(_) => "waiting for document.readyState",
+                    Err((PROTOCOL, _)) => "waiting for execution context",
+                    Err(e) => return Err(context("Runtime.evaluate readyState", e)),
+                };
+                thread::sleep(
+                    Duration::from_millis(20)
+                        .min(remaining(deadline).map_err(|e| context(stage, e))?),
+                );
             }
         }
         fn element_value(
