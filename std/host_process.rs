@@ -433,6 +433,9 @@ pub(crate) mod __mikasa_host_process {
             worker: Some(worker),
         })
     }
+    pub fn capture_spec(spec: &ProcessSpec, timeout_ms: i64) -> Result<CapturedProcess, i64> {
+        start(spec, timeout_ms)?.take_result()
+    }
     // Compatibility surface used by @container and @js generated Rust crates.
     pub fn capture(
         argv: &[String],

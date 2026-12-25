@@ -5,10 +5,10 @@
 Uma API no estilo Rust para criar processos reais do sistema operacional. O mesmo código usa a VM, a VM verificada, JIT opcional, AOT nativo hospedado e Rust gerado. Os argumentos são enviados como argv, sem concatenação ou interpretação automática de shell, aspas, curingas e redirecionamentos.
 
 ```mikasa
-import { Command, Child } from @process
+import { Command } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child: Child = cmd.output(5000)
+    child = cmd.output(5000)
     if child.valid() && child.status() == 0 {
         println(child.stdout())
     }
@@ -23,13 +23,13 @@ Execute `mikasa run --services main.mika` no AOT nativo hospedado, `mikasa run -
 ## Argumentos, ambiente e stdin
 
 ```mikasa
-import { Command, Child } from @command
+import { Command } from @command
 func main() {
     cmd = Command::new("git").arg("--version")
     cmd.env("GIT_OPTIONAL_LOCKS","0")
     cmd.currentDir(".")
     cmd.stdin("")
-    result: Child = cmd.output(5000)
+    result = cmd.output(5000)
     println(result.status())
     if result.valid() { result.close() }
     cmd.close()
@@ -42,10 +42,10 @@ Cada arg é um argumento literal, inclusive com espaços ou metacaracteres. O am
 ## Ciclo de vida assíncrono
 
 ```mikasa
-import { Command, Child } from @process
+import { Command } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child: Child = cmd.spawn(5000)
+    child = cmd.spawn(5000)
     if child.valid() {
         println(child.pid())
         status = child.wait(100)

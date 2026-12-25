@@ -5,10 +5,10 @@
 Use the same Rust-style builder on ordinary Mikasa, the checked VM, optional JIT, hosted native AOT and generated Rust. The host starts real OS processes with an argument vector. It does not concatenate shell commands, interpret globbing/quoting, or invoke a shell implicitly.
 
 ```mikasa
-import { Command, Child } from @process
+import { Command } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child: Child = cmd.output(5000)
+    child = cmd.output(5000)
     if child.valid() && child.status() == 0 {
         println(child.stdout())
     }
@@ -23,13 +23,13 @@ Run with `mikasa run --services main.mika` for hosted native AOT, `mikasa run --
 ## Arguments, environment and stdin
 
 ```mikasa
-import { Command, Child } from @command
+import { Command } from @command
 func main() {
     cmd = Command::new("git").arg("--version")
     cmd.env("GIT_OPTIONAL_LOCKS","0")
     cmd.currentDir(".")
     cmd.stdin("")
-    result: Child = cmd.output(5000)
+    result = cmd.output(5000)
     println(result.status())
     if result.valid() { result.close() }
     cmd.close()
@@ -42,10 +42,10 @@ Every arg is one literal argument, even if it contains spaces or shell metachara
 ## Asynchronous child lifecycle
 
 ```mikasa
-import { Command, Child } from @process
+import { Command } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child: Child = cmd.spawn(5000)
+    child = cmd.spawn(5000)
     if child.valid() {
         println(child.pid())
         status = child.wait(100)

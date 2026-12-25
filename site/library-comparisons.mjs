@@ -189,10 +189,10 @@ fn main() -> std::io::Result<()> {
   ['quic',quic], ['native-quic-classes',quic],
   ['native-process',pair(
     'Capture a real executable without a shell', 'Capture de executável real sem shell',
-    `import { Command, Child } from @process
+    `import { Command } from @process
 func main() {
     cmd = Command::new("git").arg("--version")
-    child: Child = cmd.output(5000)
+    child = cmd.output(5000)
     if child.valid() && child.status() == 0 {
         println(child.stdout())
     }
