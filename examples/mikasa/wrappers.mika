@@ -1,52 +1,67 @@
-// Property wrappers: `@Wrapper field` stores a wrapper instead of the
-// annotated type. Read/write through `.wrappedValue`.
+// Reusable, targeted property wrappers: actual transformations on construction and writes.
+@propertyWrapper(field,class)
+func int Shift(value: int, step: int) { return value + step }
 
-@propertyWrapper
-struct Clamped {
-    wrappedValue: int
-    min: int
-    max: int
+@propertyWrapper(struct)
+func int NonNegative(value: int) {
+    if value < 0 { return 0 }
+    return value
 }
 
-impl Clamped {
-    func Clamped new(v: int, min: int, max: int) {
-        mut x = v
-        if x < min {
-            x = min
-        }
-        if x > max {
-            x = max
-        }
-        return Clamped { wrappedValue: x, min: min, max: max }
+struct Meter {
+    @Clamped(0,100) @Shift(2)
+    score: int
+    untouched: int
+}
+@NonNegative
+struct RangeValue { count: int, enabled: bool }
+
+@propertyWrapper(class)
+func int ClassBounds(value: int, minimum: int, maximum: int) {
+    if value < minimum { return minimum }
+    if value > maximum { return maximum }
+    return value
+}
+
+@ClassBounds(0,10)
+class Limits {
+    amount: int
+    int current() { return self.amount }
+    static int newAmount(v: int) {
+        updated = Limits { amount: v }
+        return updated.current()
     }
 }
 
-@propertyWrapper
-struct NonEmpty {
-    wrappedValue: string
-}
+class Slider { @Clamped(0,10) level: int }
 
-impl NonEmpty {
-    func NonEmpty new(s: string) {
-        if s.is_empty() {
-            return NonEmpty { wrappedValue: "(empty)" }
-        }
-        return NonEmpty { wrappedValue: s }
-    }
+func main() {
+    mut m = Meter { score: 120, untouched: -4 }
+    println(m.score == 102)
+    println(m.untouched == -4)
+    m.score = -20
+    println(m.score == 2)
+    m.score += 5
+    println(m.score == 9)
+    m.score++
+    println(m.score == 12)
+    m.score = m.score + 1
+    println(m.score == 15)
+    m.score = 200
+    println(m.score == 102)
+    mut r = RangeValue { count: -1, enabled: true }
+    println(r.count == 0 && r.enabled)
+    r.count -= 5
+    println(r.count == 0)
+    r.count = 9
+    println(r.count == 9)
+    mut limits = Limits { amount: 20 }
+    println(limits.current() == 10)
+    limits.amount = -2
+    println(limits.current() == 0)
+    println(Limits::newAmount(5) == 5)
+    mut slider = Slider { level: 11 }
+    println(slider.level == 10)
+    slider.level -= 20
+    println(slider.level == 0)
 }
-
-struct Form {
-    @Clamped age: int
-    @NonEmpty name: string
-}
-
-mut f = Form {
-    age: Clamped::new(150, 0, 120),
-    name: NonEmpty::new(""),
-}
-println!("clamped age = ${f.age.wrappedValue} (was 150, max 120)")
-println!("nonempty name = ${f.name.wrappedValue}")
-
-f.age = Clamped::new(25, 0, 120)
-f.name = NonEmpty::new("Ada")
-println!("age = ${f.age.wrappedValue}  name = ${f.name.wrappedValue}")

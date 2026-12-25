@@ -95,22 +95,15 @@ fn result_builder_rewrites_body() {
 }
 
 #[test]
-fn property_wrapper_rewrites_field_type() {
-    let rust = transpile(
-        "@propertyWrapper\n\
-         struct Clamped { wrappedValue: int }\n\
-         struct Form { @Clamped age: int }\n",
-    );
+fn property_wrapper_lowers_checked_writes_instead_of_changing_field_type() {
+    let rust = mikasa_parser::transpile_source("struct Form { @Clamped(0,120) age: int }\nfunc main() {\n mut f = Form { age: 150 }\n f.age = 25\n println(f.age)\n}\n");
+    assert!(!rust.contains("compile_error"), "{rust}");
+    assert!(rust.contains("__mika_wrapped_Form_age"), "{rust}");
+    assert!(rust.contains("__mika_wrapped_clamp"), "{rust}");
     assert!(
-        rust.contains("age: Clamped") || rust.contains("age:Clamped"),
-        "wrapper field type missing: {rust}"
-    );
-    assert!(
-        !rust.contains("age: i64") && !rust.contains("age: int"),
-        "original type leaked: {rust}"
+        transpile("@propertyWrapper\nstruct Old { wrappedValue:int }\n").contains("compile_error")
     );
 }
-
 #[test]
 fn observers_emit_getter_setter() {
     let rust = transpile(

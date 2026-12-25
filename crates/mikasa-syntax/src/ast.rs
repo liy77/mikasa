@@ -179,6 +179,11 @@ pub fn parse(source: &str) -> ParsedFile {
 /// Build the declaration AST from a complete, unfiltered lexer stream for
 /// this exact source. Recompute absolute spans just as [`parse`] does.
 pub fn parse_tokenized(source: &str, mut tokens: Vec<Token>) -> ParsedFile {
+    let editor = crate::property_wrappers::editor_source(source);
+    let source = editor.as_ref();
+    if matches!(&editor, std::borrow::Cow::Owned(_)) {
+        tokens = Tokenizer::new(source.to_owned()).into_tokens();
+    }
     match crate::link::lower_source(source) {
         Err(error) => {
             return ParsedFile {

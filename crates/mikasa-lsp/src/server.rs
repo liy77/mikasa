@@ -550,6 +550,32 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        if let Some(name) = word.strip_prefix('@') {
+            let byte = position_to_byte(&doc.text, pos).unwrap_or(usize::MAX) as u32;
+            if !doc
+                .imports()
+                .iter()
+                .any(|imp| imp.module_span.contains(byte))
+            {
+                if name == "propertyWrapper" {
+                    return Ok(Some(markdown_hover("`@propertyWrapper(field, class, struct)` — declare allowed wrapper targets on an integer transform function.".into(),None)));
+                }
+                if let Some(w) = mikasa_syntax::property_wrappers::wrapper_info(doc.source())
+                    .into_iter()
+                    .find(|w| w.name == name)
+                {
+                    return Ok(Some(markdown_hover(
+                        format!(
+                            "`@{}({})`\n\nChecked integer property wrapper. Allowed targets: {}.",
+                            w.name,
+                            w.parameters.join(", "),
+                            w.targets.join(", ")
+                        ),
+                        None,
+                    )));
+                }
+            }
+        }
         if let Some(hover) = managed_member_hover(&doc, pos, &word) {
             return Ok(Some(hover));
         }
@@ -804,6 +830,10 @@ impl LanguageServer for Backend {
         };
 
         if let Some(items) = import_completions(&doc, pos) {
+            return Ok(Some(CompletionResponse::Array(items)));
+        }
+
+        if let Some(items) = wrapper_completions(&doc, pos) {
             return Ok(Some(CompletionResponse::Array(items)));
         }
 
@@ -1216,6 +1246,60 @@ fn aliased_symbol_completion(
         item.detail = Some(format!("{local} (alias of {})", symbol.signature));
     }
     item
+}
+
+fn wrapper_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
+    let byte = position_to_byte(&doc.text, pos)?;
+    let text = doc.source();
+    let at = text[..byte].rfind('@')?;
+    let prefix = &text[at + 1..byte];
+    if !prefix
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || text[..at]
+            .rsplit('\n')
+            .next()
+            .is_some_and(|line| line.contains("//"))
+    {
+        return None;
+    }
+    let end = byte
+        + text[byte..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .map(char::len_utf8)
+            .sum::<usize>();
+    let range = doc.span_to_range(Span::new(at as u32, end as u32));
+    let mut items = Vec::new();
+    if "propertyWrapper".starts_with(prefix) {
+        items.push(CompletionItem {
+            label: "@propertyWrapper".into(),
+            kind: Some(CompletionItemKind::KEYWORD),
+            detail: Some("Targets: field, struct, class".into()),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                range,
+                new_text: "@propertyWrapper(field)".into(),
+            })),
+            ..Default::default()
+        });
+    }
+    for w in mikasa_syntax::property_wrappers::wrapper_info(text)
+        .into_iter()
+        .filter(|w| w.name.starts_with(prefix))
+    {
+        let sig = format!("@{}({})", w.name, w.parameters.join(", "));
+        items.push(CompletionItem {
+            label: format!("@{}", w.name),
+            kind: Some(CompletionItemKind::FUNCTION),
+            detail: Some(format!("{sig} — targets: {}", w.targets.join(", "))),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                range,
+                new_text: sig,
+            })),
+            ..Default::default()
+        });
+    }
+    Some(items)
 }
 
 fn import_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
@@ -2881,6 +2965,21 @@ static CSTD_FNS: Lazy<Vec<CstdFn>> = Lazy::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn property_wrapper_completion_reports_arguments_and_targets() {
+        let docs = DocumentMap::default();
+        let doc = docs.open(
+            Url::parse("file:///wrappers.mika").unwrap(),
+            "@propertyWrapper(field)\nfunc int AddOffset(value: int, offset: int) { return value+offset }\nstruct Form {\n @Add\n age: int\n}\n".into(),
+            1,
+        );
+        let items = wrapper_completions(&doc, Position::new(3, 5)).unwrap();
+        let item = items.iter().find(|i| i.label == "@AddOffset").unwrap();
+        assert!(item.detail.as_deref().unwrap().contains("offset"));
+        assert!(item.detail.as_deref().unwrap().contains("field"));
+        assert!(doc.parsed().nodes.iter().any(|i|matches!(i,AstNode::Struct{name,fields,..} if name=="Form" && fields.iter().any(|f|f.name=="age"))));
+    }
 
     #[test]
     fn named_alias_catalog_hover_and_completion() {

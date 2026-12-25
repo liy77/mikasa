@@ -98,6 +98,8 @@ pub struct Interpreter {
     methods: HashMap<String, HashMap<String, Rc<FuncDef>>>,
     // None means multiple merged declarations of an otherwise named type.
     contract_struct_fields: HashMap<String, Option<HashMap<String, Type>>>,
+    // Wrapped records are sealed to their lowered fields even in the dynamic VM.
+    wrapped_fields: HashMap<String, std::collections::HashSet<String>>,
     invariant_types: HashMap<String, Rc<mikasa_syntax::invariants::Spec>>,
     invariant_error: Option<RuntimeError>,
     /// imported symbol -> source module (e.g. "input" -> "cstd").
@@ -438,6 +440,22 @@ impl Interpreter {
                     }
                 }
                 Item::Class { name, members, .. } => {
+                    let fields: std::collections::HashSet<_> = members
+                        .iter()
+                        .filter_map(|m| {
+                            if let ClassMember::Field(field) = m {
+                                Some(field.name.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if fields
+                        .iter()
+                        .any(|f| mikasa_syntax::property_wrappers::is_storage_name(f))
+                    {
+                        self.wrapped_fields.insert(name.clone(), fields);
+                    }
                     let invariant_types = &self.invariant_types;
                     let table = self.methods.entry(name.clone()).or_default();
                     for m in members {
@@ -503,6 +521,15 @@ impl Interpreter {
                     ..
                 } => {
                     self.methods.entry(name.clone()).or_default();
+                    if fields
+                        .iter()
+                        .any(|f| mikasa_syntax::property_wrappers::is_storage_name(&f.name))
+                    {
+                        self.wrapped_fields.insert(
+                            name.clone(),
+                            fields.iter().map(|f| f.name.clone()).collect(),
+                        );
+                    }
                     if generics.is_none() {
                         self.contract_struct_fields
                             .entry(name.clone())
@@ -611,6 +638,7 @@ impl Interpreter {
         self.funcs.clear();
         self.methods.clear();
         self.contract_struct_fields.clear();
+        self.wrapped_fields.clear();
         self.imports.clear();
         self.constructors.clear();
         self.nullary_variants.clear();
@@ -898,6 +926,38 @@ impl Interpreter {
         result
     }
 
+    fn check_wrapped_value(
+        &self,
+        name: &str,
+        value: &Value,
+        span: Span,
+    ) -> Result<(), RuntimeError> {
+        let Some(schema) = self.wrapped_fields.get(name) else {
+            return Ok(());
+        };
+        if let Value::Struct {
+            name: actual,
+            fields,
+        } = value
+        {
+            let fields = fields.borrow();
+            if actual == name
+                && fields.len() == schema.len()
+                && schema.iter().all(|f| fields.contains_key(f))
+                && schema
+                    .iter()
+                    .filter(|f| mikasa_syntax::property_wrappers::is_storage_name(f))
+                    .all(|f| matches!(fields.get(f), Some(Value::Int(_))))
+            {
+                return Ok(());
+            }
+        }
+        Err(RuntimeError::new(
+            format!("expected valid wrapped record `{name}`; use its checked initializer"),
+            span,
+        ))
+    }
+
     fn invoke_bound_inner(
         &mut self,
         def: &FuncDef,
@@ -923,6 +983,13 @@ impl Interpreter {
                         ));
                     }
                 }
+            }
+        }
+        for (arg, ty) in def.params.iter().zip(&def.param_types) {
+            if let Some(name) = ty.as_ref().and_then(Self::invariant_type_name) {
+                let value = scope.borrow().get(arg).unwrap_or(Value::Unit);
+                self.check_wrapped_value(name, &value, span)
+                    .map_err(|e| e.in_call(&def.name))?;
             }
         }
         for (arg, name) in &def.invariant_params {
@@ -980,6 +1047,8 @@ impl Interpreter {
         };
         check_return_type(def, &ret, span, checked_owned)?;
         if let Some(name) = def.return_type.as_ref().and_then(Self::invariant_type_name) {
+            self.check_wrapped_value(name, &ret, span)
+                .map_err(|e| e.in_call(&def.name))?;
             self.check_invariant_value(name, &ret, span)
                 .map_err(|e| e.in_call(&def.name))?;
         }
@@ -1354,6 +1423,13 @@ impl Interpreter {
                     ExprKind::Member { base, field, .. } => {
                         let recv = self.eval_expr(base, env)?;
                         if let Value::Struct { name, fields } = recv {
+                            if self
+                                .wrapped_fields
+                                .get(&name)
+                                .is_some_and(|schema| !schema.contains(field))
+                            {
+                                return Err(RuntimeError::new(format!("wrapped record `{name}` has no directly writable field `{field}` in this source; use its checked API"), target.span));
+                            }
                             if let Some(spec) = self.invariant_types.get(&name) {
                                 if !matches!(op, AssignOp::Plain) {
                                     return Err(RuntimeError::new("use a plain assignment or checked setter for invariant fields", target.span));
@@ -1383,6 +1459,15 @@ impl Interpreter {
                                         target.span,
                                     ));
                                 }
+                            }
+                            if self.wrapped_fields.contains_key(&name)
+                                && mikasa_syntax::property_wrappers::is_storage_name(field)
+                                && !matches!(&nv, Value::Int(_))
+                            {
+                                return Err(RuntimeError::new(
+                                    "wrapped integer storage requires an int",
+                                    target.span,
+                                ));
                             }
                             fields.borrow_mut().insert(field.clone(), nv);
                             Ok(Value::Unit)
@@ -1469,6 +1554,13 @@ impl Interpreter {
                     ));
                 }
                 let mut map = HashMap::new();
+                if let Some(schema) = self.wrapped_fields.get(name) {
+                    let actual: std::collections::HashSet<_> =
+                        fields.iter().map(|(field, _)| field.clone()).collect();
+                    if spread.is_some() || actual.len() != fields.len() || &actual != schema {
+                        return Err(RuntimeError::new(format!("wrapped record `{name}` requires its checked explicit initializer; missing or undeclared field"), expr.span));
+                    }
+                }
                 if self.invariant_types.contains_key(name) {
                     if spread.is_some() {
                         return Err(RuntimeError::new(
@@ -1507,7 +1599,9 @@ impl Interpreter {
                         ));
                     }
                 }
-                self.invariant_construct(name, map, expr.span)
+                let value = self.invariant_construct(name, map, expr.span)?;
+                self.check_wrapped_value(name, &value, expr.span)?;
+                Ok(value)
             }
             // `as` cast: in the interpreter we treat it as identity (no static
             // type checking), except for obvious numeric conversions.
@@ -1518,6 +1612,9 @@ impl Interpreter {
                         "cannot cast between phantom marker identities",
                         expr.span,
                     ));
+                }
+                if let Some(name) = Self::invariant_type_name(ty) {
+                    self.check_wrapped_value(name, &v, expr.span)?;
                 }
                 Ok(cast_value(v, ty))
             }

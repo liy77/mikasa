@@ -195,7 +195,7 @@ pub fn parse_native_program(source: &str) -> Program {
 fn parse_program_mode(source: &str, native_async: bool) -> Program {
     match crate::macros::expand_source(source) {
         Ok(expansion) => {
-            let inheritance = match crate::inheritance::lower_source(&expansion.source) {
+            let wrappers = match crate::property_wrappers::lower_source(&expansion.source) {
                 Ok(lowered) => lowered,
                 Err(error) => {
                     return Program {
@@ -208,13 +208,28 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
                     }
                 }
             };
+            let inheritance = match crate::inheritance::lower_source(&wrappers.source) {
+                Ok(lowered) => lowered,
+                Err(error) => {
+                    return Program {
+                        items: vec![],
+                        errors: vec![ProgramError {
+                            span: expansion.original_span(wrappers.original_span(error.span)),
+                            message: error.message,
+                        }],
+                        source: source.to_owned(),
+                    }
+                }
+            };
             let links = match crate::link::lower_source(&inheritance.source) {
                 Ok(lowered) => lowered,
                 Err(error) => {
                     return Program {
                         items: vec![],
                         errors: vec![ProgramError {
-                            span: expansion.original_span(inheritance.original_span(error.span)),
+                            span: expansion.original_span(
+                                wrappers.original_span(inheritance.original_span(error.span)),
+                            ),
                             message: error.message,
                         }],
                         source: source.to_owned(),
@@ -230,8 +245,10 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
             );
             crate::import_aliases::lower_flat(&mut program);
             for error in &mut program.errors {
-                error.span = expansion
-                    .original_span(inheritance.original_span(links.original_span(error.span)));
+                error.span = expansion.original_span(
+                    wrappers
+                        .original_span(inheritance.original_span(links.original_span(error.span))),
+                );
             }
             program
         }
@@ -294,7 +311,7 @@ pub fn parse_diagnostics(source: &str) -> Program {
             }
         }
     };
-    let inheritance = match crate::inheritance::lower_source(&comptime.source) {
+    let wrappers = match crate::property_wrappers::lower_source(&comptime.source) {
         Ok(lowered) => lowered,
         Err(error) => {
             return Program {
@@ -307,15 +324,29 @@ pub fn parse_diagnostics(source: &str) -> Program {
             }
         }
     };
+    let inheritance = match crate::inheritance::lower_source(&wrappers.source) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![ProgramError {
+                    span: expansion
+                        .original_span(comptime.original_span(wrappers.original_span(error.span))),
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
     let links = match crate::link::lower_source(&inheritance.source) {
         Ok(lowered) => lowered,
         Err(error) => {
             return Program {
                 items: vec![],
                 errors: vec![ProgramError {
-                    span: expansion.original_span(
-                        comptime.original_span(inheritance.original_span(error.span)),
-                    ),
+                    span: expansion.original_span(comptime.original_span(
+                        wrappers.original_span(inheritance.original_span(error.span)),
+                    )),
                     message: error.message,
                 }],
                 source: source.to_owned(),
@@ -339,9 +370,9 @@ pub fn parse_diagnostics(source: &str) -> Program {
         .errors
         .retain(|error| error.message != "async declarations require a backend-specific lowering");
     for error in &mut program.errors {
-        error.span = expansion.original_span(
-            comptime.original_span(inheritance.original_span(links.original_span(error.span))),
-        );
+        error.span = expansion.original_span(comptime.original_span(
+            wrappers.original_span(inheritance.original_span(links.original_span(error.span))),
+        ));
     }
     program
 }

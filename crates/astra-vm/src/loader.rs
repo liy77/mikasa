@@ -151,7 +151,11 @@ impl<'target> Visited<'target> {
         path: &Path,
         record_user: bool,
     ) -> Result<Program, String> {
+        mikasa_syntax::property_wrappers::validate_original(source)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let expansion = mikasa_syntax::macros::expand_source(source)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        mikasa_syntax::property_wrappers::validate_original(&expansion.source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let selected = filter_source(&expansion.source, self.target)
             .map_err(|e| format!("{}: {e}", path.display()))?;

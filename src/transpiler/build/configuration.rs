@@ -68,6 +68,8 @@ impl RustTarget {
         path: &Path,
         source: &'a str,
     ) -> Result<Cow<'a, str>, String> {
+        mikasa_syntax::property_wrappers::validate_original(source)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let selected = self.filter(path, source)?;
         let macro_text = match mikasa_syntax::macros::expand_source(&selected)
             .map_err(|e| format!("{}: {e}", path.display()))?
@@ -77,6 +79,8 @@ impl RustTarget {
             Cow::Owned(text) => Some(text),
         };
         let selected = macro_text.map(Cow::Owned).unwrap_or(selected);
+        mikasa_syntax::property_wrappers::validate_original(&selected)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         // Templates may generate target-dependent declarations.
         let reselected = match self.filter(path, &selected)? {
             Cow::Borrowed(_) => None,
@@ -90,6 +94,12 @@ impl RustTarget {
             Cow::Owned(text) => Some(text),
         };
         let lowered = lowered.map(Cow::Owned).unwrap_or(selected);
+        let wrappers = mikasa_syntax::property_wrappers::lower_source(&lowered)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let lowered = match wrappers.source {
+            Cow::Owned(text) => Cow::Owned(text),
+            Cow::Borrowed(_) => lowered,
+        };
         let classes = mikasa_syntax::inheritance::lower_source(&lowered)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let classes = match classes.source {

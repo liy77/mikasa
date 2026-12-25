@@ -98,78 +98,30 @@ pub(super) fn rewrite_keypaths(tokens: Vec<Token>) -> Vec<Token> {
     out
 }
 
-/// `@WrapperName field: Type` inside a struct/class body → `field: WrapperName`.
-/// `@propertyWrapper` before a struct is consumed (marker only).
+/// Checked property wrappers are lowered in mikasa-syntax before Rust token
+/// emission. Never silently change a field's type or discard a marker.
 pub(super) fn rewrite_property_wrappers(tokens: Vec<Token>) -> Vec<Token> {
-    let mut out = Vec::with_capacity(tokens.len());
-    let mut i = 0usize;
-    while i < tokens.len() {
-        if tokens[i].kind == TokenKind::AtIdent {
-            let name = tokens[i].value.trim_start_matches('@');
-            if name == "propertyWrapper" || name == "resultBuilder" {
-                // Marker attribute — drop it; downstream treats the next
-                // struct as a plain struct (wrapper/builder methods are user-defined).
-                i += 1;
-                continue;
-            }
-            // Field annotation: `@Clamped age: int` → `age: Clamped`
-            if let Some(field_i) = next_sig(&tokens, i + 1) {
-                if tokens[field_i].kind == TokenKind::Identifier {
-                    if let Some(colon_i) = next_sig(&tokens, field_i + 1) {
-                        if tokens[colon_i].value == ":" {
-                            // Skip the original type tokens until newline/comma/brace.
-                            let mut j = colon_i + 1;
-                            let mut depth = 0isize;
-                            while j < tokens.len() {
-                                let t = &tokens[j];
-                                if depth == 0
-                                    && (matches!(
-                                        t.kind,
-                                        TokenKind::Newline
-                                            | TokenKind::Comma
-                                            | TokenKind::BraceEnd
-                                            | TokenKind::Semicolon
-                                    ) || t.value == ","
-                                        || t.value == ";")
-                                {
-                                    break;
-                                }
-                                match t.kind {
-                                    TokenKind::BraceStart
-                                    | TokenKind::ParenthesesStart
-                                    | TokenKind::BracketStart
-                                    | TokenKind::AngleStart => depth += 1,
-                                    TokenKind::BraceEnd
-                                    | TokenKind::ParenthesesEnd
-                                    | TokenKind::BracketEnd
-                                    | TokenKind::AngleEnd => depth = depth.saturating_sub(1),
-                                    TokenKind::Operator if t.value == "<" => depth += 1,
-                                    TokenKind::Operator if t.value == ">" => {
-                                        depth = depth.saturating_sub(1)
-                                    }
-                                    _ => {}
-                                }
-                                j += 1;
-                            }
-                            out.push(tokens[field_i].clone());
-                            out.push(synth(TokenKind::Colon, ":"));
-                            out.push(synth(TokenKind::Identifier, name));
-                            i = j;
-                            continue;
-                        }
-                    }
-                }
-            }
-            // Function annotation `@IntList` before `func` — keep for
-            // `rewrite_result_builders` (leave AtIdent in place).
-            out.push(tokens[i].clone());
-            i += 1;
-            continue;
+    // Source entry points already ran the shared checked lowering. Reject
+    // unlowered legacy wrappers if a caller bypasses them using raw tokens.
+    let unlowered = tokens.iter().enumerate().any(|(i, t)| {
+        if t.kind != TokenKind::AtIdent || t.value == "@resultBuilder" {
+            return false;
         }
-        out.push(tokens[i].clone());
-        i += 1;
+        if matches!(t.value.as_str(), "@propertyWrapper" | "@Clamped") {
+            return true;
+        }
+        next_sig(&tokens, i + 1)
+            .and_then(|f| next_sig(&tokens, f + 1))
+            .is_some_and(|colon| tokens[colon].value == ":")
+    });
+    if unlowered {
+        let mut out=vec![synth(TokenKind::Identifier,"compile_error!(\"property wrappers require checked source lowering; use @propertyWrapper(target) on a transform function\")"),synth(TokenKind::Semicolon,";")];
+        if let Some(eof) = tokens.last().filter(|t| t.kind == TokenKind::Eof) {
+            out.push(eof.clone());
+        }
+        return out;
     }
-    out
+    tokens
 }
 
 /// `@BuilderName func Ret name() { e1; e2; e3 }` → body becomes

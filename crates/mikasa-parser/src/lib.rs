@@ -45,7 +45,14 @@ pub fn transpile_source_with_paths(
     source_path: Option<PathBuf>,
     project_root: Option<PathBuf>,
 ) -> String {
-    let src = match mikasa_syntax::link::lower_source(src) {
+    if let Err(error) = mikasa_syntax::property_wrappers::validate_original(src) {
+        return format!("compile_error!({:?});", error.to_string());
+    }
+    let wrappers = match mikasa_syntax::property_wrappers::lower_source(src) {
+        Ok(lowered) => lowered,
+        Err(error) => return format!("compile_error!({:?});", error.to_string()),
+    };
+    let src = match mikasa_syntax::link::lower_source(&wrappers.source) {
         Ok(lowered) => lowered.source,
         Err(error) => return format!("compile_error!({:?});", error.to_string()),
     };
