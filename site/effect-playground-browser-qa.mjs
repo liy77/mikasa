@@ -74,7 +74,7 @@ try {
    assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'andThen');
    assert.match(await js('window.effectPlayed.at(-1)'),/effect-failure\.wav/);
    await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
-   assert.equal(await js('window.effectMedia.at(-1).volume'),.65);
+   assert.equal(await js('window.effectMedia.at(-1).volume'),.78);
    const click=async selector=>{
      const pos=await js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()');
      await call('Input.dispatchMouseEvent',{type:'mousePressed',...pos,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...pos,button:'left',clickCount:1});
@@ -86,13 +86,13 @@ try {
    assert.equal(await js('window.effectPlayed.length'),audioCount);
    await click('[data-effect-sound]');
    assert.match(await js('window.effectPlayed.at(-1)'),/effect-click\.wav/);
-   assert.equal(await js('window.effectMedia.at(-1).volume'),.50);
+   assert.equal(await js('window.effectMedia.at(-1).volume'),.72);
    const hearRun=async kind=>{
      const before=await js('window.effectMedia.length');await click('[data-effect-run]');
      await eventually(()=>js('window.effectMedia.length>='+String(before+2)+'&&window.effectMedia['+String(before+1)+'].played'),'run followed by '+kind);
      const cues=await js('window.effectMedia.slice('+String(before)+','+String(before+2)+')');
-     assert.match(cues[0].src,/effect-run\.wav/);assert.equal(cues[0].volume,.52);assert.equal(cues[0].played,true);assert.equal(cues[0].ended,true);
-     assert.match(cues[1].src,new RegExp('effect-'+kind+'\\.wav'));assert.equal(cues[1].volume,kind==='failure'?.65:.60);
+     assert.match(cues[0].src,/effect-run\.wav/);assert.equal(cues[0].volume,.74);assert.equal(cues[0].played,true);assert.equal(cues[0].ended,true);
+     assert.match(cues[1].src,new RegExp('effect-'+kind+'\\.wav'));assert.equal(cues[1].volume,.78);
    };
    await hearRun('failure');
    await change('mode',2);await hearRun('success');

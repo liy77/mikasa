@@ -1,28 +1,17 @@
-Interface Sounds (1.0)
+UI SFX (minimal collection) — copyright dedication by Yuki Capital.
+The upstream audio collection is released under CC0 1.0 Universal.
+Source: https://github.com/romainsimon/uisfx/tree/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/minimal
+Upstream license: https://github.com/romainsimon/uisfx/blob/9950fe66f993a6660dab9c2651dcbcd899ffd83b/LICENSE-AUDIO
+Legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
 
-	Created/distributed by Kenney (www.kenney.nl)
-	Creation date: 11-02-2020
+These are existing UI sound-effect assets downloaded from the publisher's
+repository (not music, recordings of a third-party product, or new synthesis).
+The original Ogg Vorbis files were decoded to PCM16 WAV and their gain raised
+by 3 dB; no new sample content was created. The browser applies a lower
+per-cue volume and plays one at a time.
 
-			------------------------------
-
-	License: (Creative Commons Zero, CC0)
-	http://creativecommons.org/publicdomain/zero/1.0/
-
-	This content is free to use in personal, educational and commercial projects.
-	Support us by crediting Kenney or www.kenney.nl (this is not mandatory)
-
-			------------------------------
-
-	Donate:   http://support.kenney.nl
-	Patreon:  http://patreon.com/kenney/
-
-	Follow on Twitter for updates:
-	http://twitter.com/KenneyNL
-Mikasa attribution and provenance:
-Source: https://kenney.nl/assets/interface-sounds
-CC0-1.0; original artist Kenney. Existing WAV conversions from Calinou/kenney-interface-sounds, revision 4596a49eaf5a533948d49a47467f606bcdea70ff:
-https://github.com/Calinou/kenney-interface-sounds/tree/4596a49eaf5a533948d49a47467f606bcdea70ff/addons/kenney_interface_sounds
-effect-click.wav = click_005.wav (SHA256 d6006cd60538f3e02d9d2980bff5fb73481b9d5abf1145761739e09baec640ee)
-effect-run.wav = bong_001.wav (SHA256 f5d5f83b13edc5321352c2ba57972d1400151e3f27f1c18fcda07d261358511a)
-effect-success.wav = confirmation_001.wav (SHA256 f9d0ef5a5c740c2ac250ac3876db9e4340669044a5bf78ae09192918db3e2ebc)
-effect-failure.wav = error_007.wav (SHA256 9d326005be0cdef35ef7fc52a81eed4b77a0dcbf0346503fd5d5da76743cdb1f)
+Mikasa asset | upstream source | source SHA256 | local WAV SHA256
+effect-click.wav | press.ogg | 174b27587e2bd6a26cd5af32caecd13ba73cc30df9b0c03250175d76848ca647 | 6e520a2cc7d6b2c27d5ea88000434b0e23d3b0cc9c64c9fa10540624a24d801f
+effect-run.wav | start.ogg | f6af645ad0ab885d643b1c6506891e35d9051a4cb0e706c74e3252b4f6c4ae21 | 700baee82821517f1828ed7e0baa431e004ebf0157d05705d4204c1ed65cca4d
+effect-success.wav | success.ogg | 3ac1831f9bd1db0e872ed7398a5ecaa34873185dee27e06d057d39bc6cfbeaf5 | b8a7438860fd758a24f023110f70eb3690468f80f6d0c5a74e5eb0a34a79d7cc
+effect-failure.wav | error.ogg | 798a782a320756af3d9cffc9dff15135706396ea58ed4ea55663149eb52c74ee | 2efab7730fae47f6917e1e4e9da108cdf6e41027ae396d2782cec616ac8cf843

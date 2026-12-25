@@ -189,9 +189,9 @@ export async function mount(root){
     sound.querySelector('span').textContent=muted?t('Sound off','Som desligado'):t('Sound on','Som ligado');
     sound.querySelector('svg').innerHTML=muted?'<path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6"/>':'<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>';
   }
-  // Existing Kenney CC0 interface samples, not synthesized notes. Keep
+  // Existing UI SFX CC0 minimal interface samples, not synthesized notes. Keep
   // peaks safely below full-scale and play only one cue at a time.
-  const volumes={click:.50,run:.52,success:.60,failure:.65};
+  const volumes={click:.72,run:.74,success:.78,failure:.78};
   function cancelAudio(){
     if(playing){const clip=playing;playing=null;clip.pause();}
   }

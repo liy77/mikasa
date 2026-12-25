@@ -67,3 +67,8 @@ circle is omitted so the mark follows the site's foreground color.
 The MIT permission notice above also applies to Node.js, Bun and Deno
 repository artwork. The marks identify their respective runtimes only and
 do not imply endorsement, sponsorship or affiliation.
+
+Effect playground interface sounds: UI SFX minimal collection, Yuki Capital.
+Source: https://github.com/romainsimon/uisfx/tree/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/minimal
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/).
+Converted from existing Ogg assets to WAV, gain +3 dB. See effect-sounds-LICENSE.txt for immutable revision and hashes.
