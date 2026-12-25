@@ -71,26 +71,6 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> i64 {
     operation(op, args, bank).unwrap_or_else(|code| code)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn rejects_bad_text_and_does_not_touch_output_on_error() {
-        let mut bank = [0u8; 64];
-        bank[0] = 255;
-        bank[40..].fill(17);
-        assert_eq!(invoke(736, [0, 1, 40, 24], &mut bank), ENCODING);
-        bank[0] = 0;
-        assert_eq!(invoke(736, [0, 1, 40, 24], &mut bank), INVALID);
-        bank[..3].copy_from_slice(b"abc");
-        assert_eq!(invoke(736, [0, 3, 40, 2], &mut bank), TOO_SMALL);
-        assert_eq!(invoke(736, [i64::MAX, 3, 40, 2], &mut bank), INVALID);
-        assert_eq!(&bank[40..], &[17; 24]);
-        assert_eq!(invoke(736, [0, 3, 40, 24], &mut bank), 3);
-        assert_eq!(&bank[40..43], b"abc");
-    }
-}
-
 pub(crate) use shared_path::PathBufState;
 
 pub(super) fn pathbuf_invoke(
@@ -117,4 +97,24 @@ pub(super) fn pathbuf_invoke(
         }
     })();
     result.unwrap_or_else(|e| e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_bad_text_and_does_not_touch_output_on_error() {
+        let mut bank = [0u8; 64];
+        bank[0] = 255;
+        bank[40..].fill(17);
+        assert_eq!(invoke(736, [0, 1, 40, 24], &mut bank), ENCODING);
+        bank[0] = 0;
+        assert_eq!(invoke(736, [0, 1, 40, 24], &mut bank), INVALID);
+        bank[..3].copy_from_slice(b"abc");
+        assert_eq!(invoke(736, [0, 3, 40, 2], &mut bank), TOO_SMALL);
+        assert_eq!(invoke(736, [i64::MAX, 3, 40, 2], &mut bank), INVALID);
+        assert_eq!(&bank[40..], &[17; 24]);
+        assert_eq!(invoke(736, [0, 3, 40, 24], &mut bank), 3);
+        assert_eq!(&bank[40..43], b"abc");
+    }
 }

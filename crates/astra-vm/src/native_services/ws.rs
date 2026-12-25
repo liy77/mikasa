@@ -278,7 +278,12 @@ impl Pending {
             Message::Close(None) => (5, 0, Vec::new()),
             Message::Frame(_) => return Err(PROTOCOL),
         };
-        Ok(Self { kind, code, data, taken: 0 })
+        Ok(Self {
+            kind,
+            code,
+            data,
+            taken: 0,
+        })
     }
 }
 struct Stream {
@@ -695,14 +700,19 @@ impl WsState {
             // [handle, out, capacity, 0] moves the next part of a pending message
             // (one that did not fit op 768) into `out` and returns its length.
             769 => {
-                let out = if c > 0 { Some(range(bank, b, c)?) } else { None };
+                let out = if c > 0 {
+                    Some(range(bank, b, c)?)
+                } else {
+                    None
+                };
                 match self.handles.get_mut(&a) {
                     Some(Handle::Stream(s)) => match (out, s.pending.as_mut()) {
                         (None, p) => p.map(|p| p.rest().len() as i64).unwrap_or(0),
                         (Some(_), None) => 0,
                         (Some(out), Some(p)) => {
                             let n = p.rest().len().min(out.len());
-                            bank[out.start..out.start + n].copy_from_slice(&p.data[p.taken..p.taken + n]);
+                            bank[out.start..out.start + n]
+                                .copy_from_slice(&p.data[p.taken..p.taken + n]);
                             p.taken += n;
                             if p.taken == p.data.len() {
                                 s.pending = None;

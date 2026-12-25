@@ -936,7 +936,7 @@ fn signal_message(line: &str) -> Option<SignalMessage> {
     let status = parts.next()?.parse::<i64>().ok()?;
     let value = parts.next()?.parse::<i32>().ok()?;
     if seq <= 0
-        || !matches!(status, 0 | -1 | -2 | -3)
+        || !matches!(status, -3..=0)
         || parts.next().is_some()
         || (status != 0 && value != 0)
     {
