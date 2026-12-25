@@ -77,3 +77,27 @@
 .effect-picker-check{display:flex;visibility:hidden}
 .effect-picker-option[aria-selected=true] .effect-picker-check{visibility:visible}
 @media(max-width:420px){.effect-picker-button,.effect-picker-option{font-size:.95rem}}
+
+/* Results enter quickly, with a bounded stagger; the WASM result is already
+   available to the document and screen readers before the first frame. */
+.effect-output{isolation:isolate}
+.effect-result-enter{animation:effect-result-enter 220ms cubic-bezier(.2,.8,.2,1) both}
+.effect-result-step{--effect-step:0;animation:effect-step-enter 240ms cubic-bezier(.2,.82,.24,1) both;animation-delay:calc(var(--effect-step) * 34ms)}
+.effect-result-enter[data-result-kind=success]{--result-flash:#27a16745}
+.effect-result-enter[data-result-kind=failure]{--result-flash:#d35b6040}
+.effect-result-enter[data-result-kind=deadline]{--result-flash:#7d89ec40}
+.effect-result-enter .effect-values>div{animation-name:effect-card-enter}
+.effect-retry-result tr.effect-result-step{animation-name:effect-table-enter}
+.effect-run-status[data-state]{display:inline-flex;align-items:center;justify-content:flex-end;gap:.35rem}
+.effect-run-status[data-state]::before{content:'';display:block;flex:none;width:.42rem;height:.42rem;border-radius:50%;background:var(--muted);opacity:.8}
+.effect-run-status[data-state=success]::before{background:#27a167}
+.effect-run-status[data-state=failure]::before{background:#cf6155}
+.effect-run-status[data-state=running]::before{background:var(--accent-strong)}
+.effect-deadline strong{font-variant-numeric:tabular-nums}
+.effect-deadline[data-phase=expired] .effect-deadline-title{color:var(--accent-strong);font-weight:700}
+.effect-deadline[data-phase=expired] progress{accent-color:#279668}
+@keyframes effect-result-enter{from{opacity:.72;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@keyframes effect-step-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@keyframes effect-card-enter{from{opacity:.15;transform:translateY(7px);box-shadow:inset 0 0 0 1px var(--result-flash,transparent)}to{opacity:1;transform:translateY(0);box-shadow:inset 0 0 0 1px transparent}}
+@keyframes effect-table-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.effect-result-enter,.effect-result-step{animation:none!important;transform:none!important;opacity:1!important}}

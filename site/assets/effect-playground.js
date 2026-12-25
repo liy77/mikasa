@@ -180,7 +180,7 @@ export async function mount(root){
   const pt=root.dataset.language==='pt',t=(en,br)=>pt?br:en;
   const find=sel=>root.querySelector(sel);
   const panel=find('#effect-panel'),options=find('[data-effect-fields]'),description=find('[data-effect-description]'),note=find('[data-effect-note]'),code=find('[data-effect-code]'),output=find('[data-effect-output]'),status=find('[data-effect-status]'),run=find('[data-effect-run]'),reset=find('[data-effect-reset]'),copy=find('[data-effect-copy]'),tabs=[...root.querySelectorAll('[data-effect-tab]')];
-  let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0;
+  let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0,deadlineView=null;
   const sound=find('[data-effect-sound]');
   let muted=false,playing=null;
   try{muted=localStorage.getItem('mikasa-effect-muted')==='1';}catch{}
@@ -201,7 +201,24 @@ export async function mount(root){
     if(muted){playing?.pause();playing=null;}else feedback('click',event);
   });
   const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}};
-  const setStatus=(en,br)=>{status.textContent=t(en,br);};
+  const setStatus=(en,br,state='idle')=>{
+    // Don't continuously replace a polite live region on every clock tick.
+    const text=t(en,br);if(status.textContent!==text)status.textContent=text;
+    if(status.dataset.state!==state)status.dataset.state=state;
+  };
+  function present(node,kind){
+    // Real results remain in the DOM immediately; this is visual presentation only.
+    node.classList.add('effect-result-enter');
+    node.dataset.resultKind=kind;
+    output.replaceChildren(node);
+    output.dataset.resultKind=kind;
+  }
+  function stagger(node,index){
+    // A 64-row policy must not create an unreasonably long animation queue.
+    node.classList.add('effect-result-step');
+    node.style.setProperty('--effect-step',String(Math.min(index,7)));
+    return node;
+  }
   function refreshCode(){
     codeText=exampleCode(tab,states[tab]);
     if(highlight)code.innerHTML=highlight(codeText,'mikasa');else code.textContent=codeText;
@@ -236,7 +253,7 @@ export async function mount(root){
       control.addEventListener('change',()=>{
         states[tab][name]=integer(control.value,spec.min,spec.max);control.value=String(states[tab][name]);
         hideUnused();refreshCode();stop();
-        if(tab==='deadline') {output.replaceChildren(create('p',{},t('Press Start deadline to begin.','Pressione Iniciar prazo para começar.')));setStatus('Ready','Pronto');}
+        if(tab==='deadline') {present(create('p',{},t('Press Start deadline to begin.','Pressione Iniciar prazo para começar.')),'idle');setStatus('Ready','Pronto');}
         else evaluate();
       });
       label.append(control);options.append(label);
@@ -249,39 +266,57 @@ export async function mount(root){
     const badge=create('strong',{class:'effect-result-badge','data-ok':String(result.ok)},result.ok?t('Success','Sucesso'):t('Failure','Falha'));
     const dl=create('dl',{class:'effect-values'});
     for(const key of ['status','value','cleanupStatus']){
-      const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(entry);
+      const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(stagger(entry,dl.children.length+1));
     }
-    wrapper.append(badge,dl);return wrapper;
+    wrapper.append(stagger(badge,0),dl);return wrapper;
   }
   function retryPanel(data){
-    const section=create('div');
-    section.append(create('p',{class:'effect-retry-valid'},data.valid?t('Policy valid','Política válida'):t('Invalid policy','Política inválida')));
+    const section=create('div',{class:'effect-retry-result'});
+    section.append(stagger(create('p',{class:'effect-retry-valid'},data.valid?t('Policy valid','Política válida'):t('Invalid policy','Política inválida')),0));
     const table=create('table',{class:'effect-retry-table'}),head=create('thead'),hr=create('tr');
     for(const title of [t('Attempt','Tentativa'),t('Retry?','Repetir?'),t('Policy delay','Atraso')])hr.append(create('th',{scope:'col'},title));
-    head.append(hr);table.append(head);
+    head.append(stagger(hr,1));table.append(head);
     const rows=create('tbody');
     for(const row of data.rows){
       const tr=create('tr');
       tr.append(create('td',{},String(row.attempt)),create('td',row.retry?{class:'effect-yes'}:{},row.retry?t('Yes','Sim'):t('No','Não')),create('td',{},row.delay<0?'—':row.delay+' ms'));
-      rows.append(tr);
+      rows.append(stagger(tr,row.attempt+1));
     }
     table.append(rows);section.append(table);return section;
   }
   function tickDeadline(){
     const duration=states.deadline.duration,now=Math.floor(performance.now());
     const result=readDeadline(engine,start,duration,now);
-    const wrapper=create('div',{class:'effect-deadline'});
+    const phase=result.valid?result.expired?'expired':'running':'invalid';
     const label=result.valid?result.expired?t('Expired','Expirou'):t('Time remaining','Tempo restante'):t('Invalid duration','Duração inválida');
-    wrapper.append(create('span',{},label),create('strong',{},result.remaining<0?'—':result.remaining+' ms'));
-    if(result.valid){
-      const progress=create('progress',{max:String(Math.max(1,duration)),value:String(result.remaining),'aria-label':t('Remaining deadline time','Tempo restante do prazo')});
-      wrapper.append(progress);
+    // Create the real countdown view once for this run. Updating text/progress
+    // in place preserves both animation progress and assistive-tech focus.
+    if(!deadlineView){
+      const wrapper=create('div',{class:'effect-deadline','data-phase':phase});
+      const title=stagger(create('span',{class:'effect-deadline-title'}),0);
+      const remaining=stagger(create('strong'),1);
+      const flags=stagger(create('span',{class:'effect-deadline-flags'}),3);
+      let progress=null;
+      wrapper.append(title,remaining);
+      if(result.valid){
+        progress=stagger(create('progress',{max:String(Math.max(1,duration)),'aria-label':t('Remaining deadline time','Tempo restante do prazo')}),2);
+        wrapper.append(progress);
+      }
+      wrapper.append(flags);deadlineView={wrapper,title,remaining,progress,flags};
+      present(wrapper,result.valid?'deadline':'failure');
     }
-    wrapper.append(create('span',{},'valid: '+result.valid+'  ·  expired: '+result.expired));
-    output.replaceChildren(wrapper);
-    if(!result.valid){stop();setStatus('Invalid deadline','Prazo inválido');}
-    else if(result.expired){stop();setStatus('Deadline expired','Prazo expirado');}
-    else setStatus('Clock running','Relógio ativo');
+    const {wrapper,title,remaining,progress,flags}=deadlineView;
+    const phaseChanged=wrapper.dataset.phase!==phase;
+    if(phaseChanged)wrapper.dataset.phase=phase;
+    if(title.textContent!==label)title.textContent=label;
+    const time=result.remaining<0?'-':result.remaining+' ms';
+    if(remaining.textContent!==time)remaining.textContent=time;
+    if(progress)progress.value=result.remaining;
+    const validity='valid: '+result.valid+'  ·  expired: '+result.expired;
+    if(flags.textContent!==validity)flags.textContent=validity;
+    if(!result.valid){stop();setStatus('Invalid deadline','Prazo inválido','failure');}
+    else if(result.expired){stop();setStatus('Deadline expired','Prazo expirado','success');}
+    else setStatus('Clock running','Relógio ativo','running');
     return result.valid&&!result.expired;
   }
   function evaluate(){
@@ -289,15 +324,19 @@ export async function mount(root){
     stop();refreshCode();
     try{
       if(tab==='deadline'){
-        start=Math.floor(performance.now());
+        start=Math.floor(performance.now());deadlineView=null;
         if(tickDeadline())timer=window.setInterval(tickDeadline,50);
       }else if(tab==='retry'){
-        output.replaceChildren(retryPanel(readRetry(engine,states.retry)));setStatus('Executed in WASM','Executado em WASM');
+        const data=readRetry(engine,states.retry);
+        present(retryPanel(data),data.valid?'success':'failure');
+        setStatus(data.valid?'WASM · Policy valid':'WASM · Invalid policy',data.valid?'WASM · Política válida':'WASM · Política inválida',data.valid?'success':'failure');
       }else{
-        output.replaceChildren(outcomePanel(readOutcome(engine,states[tab],tab==='cleanup')));setStatus('Executed in WASM','Executado em WASM');
+        const result=readOutcome(engine,states[tab],tab==='cleanup');
+        present(outcomePanel(result),result.ok?'success':'failure');
+        setStatus(result.ok?'WASM · Success':'WASM · Failure',result.ok?'WASM · Sucesso':'WASM · Falha',result.ok?'success':'failure');
       }
     }catch(error){
-      stop();output.replaceChildren(create('p',{class:'effect-error'},t('Execution unavailable.','Execução indisponível.')));setStatus('Error','Erro');console.error(error);
+      stop();present(create('p',{class:'effect-error'},t('Execution unavailable.','Execução indisponível.')),'failure');setStatus('Error','Erro','failure');console.error(error);
     }
   }
   function select(next,focus=false){
@@ -312,7 +351,7 @@ export async function mount(root){
     find('[data-effect-run] span').textContent=tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
     renderFields();refreshCode();
     if(tab==='deadline'){
-      output.replaceChildren(create('p',{},t('Press Start deadline to begin.','Pressione Iniciar prazo para começar.')));setStatus('Ready','Pronto');
+      present(create('p',{},t('Press Start deadline to begin.','Pressione Iniciar prazo para começar.')),'idle');setStatus('Ready','Pronto');
     }else evaluate();
   }
   for(const button of tabs){

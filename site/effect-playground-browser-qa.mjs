@@ -45,9 +45,16 @@ try {
  for(const locale of ['en','pt-br']){
   for(const width of [1440,390,320]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:width>800?950:820,deviceScaleFactor:1,mobile:width<800});
+   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
    await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
    await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-values"))'),'WASM '+locale+' '+width);
    assert.deepEqual(await outcome(),[0,42,0]);
+   await run();
+   const animations=await js('Array.from(document.querySelectorAll(".effect-values > div")).map(el=>({name:getComputedStyle(el).animationName,delay:getComputedStyle(el).animationDelay}))');
+   assert.deepEqual(animations.map(x=>x.name),Array(3).fill('effect-card-enter'));
+   assert.deepEqual(animations.map(x=>x.delay),['0.034s','0.068s','0.102s']);
+   assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'success');
+   assert.equal(await js('document.querySelector("[data-effect-status]").getAttribute("aria-live")'),'polite');
    assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
    await js('document.querySelector(".effect-picker-button").focus()');
@@ -86,14 +93,26 @@ try {
    await select('retry');
    const rows=await js('Array.from(document.querySelectorAll(".effect-retry-table tbody tr")).map(row=>row.lastElementChild.textContent)');
    assert.deepEqual(rows,['100 ms','200 ms','250 ms','250 ms','—']);
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-retry-table tbody tr")).animationName'),'effect-table-enter');
+   await change('attempts',64);assert.equal(await js('getComputedStyle(document.querySelector(".effect-retry-table tbody tr:last-child")).animationDelay'),'0.238s');
    await change('attempts',0);
    assert.equal(await js('document.querySelectorAll(".effect-retry-table tbody tr").length'),1);
-   await select('deadline');await change('duration',120);await run();
+   await select('deadline');await change('duration',800);await run();
+   const first=await js('window.deadlineNode=document.querySelector(".effect-deadline");window.deadlineText=deadlineNode.querySelector("strong");window.deadlineProgress=deadlineNode.querySelector("progress");window.deadlineAnimation=deadlineNode.getAnimations()[0];Number(deadlineProgress.value)');
+   await sleep(180);
+   assert.ok(await js('window.deadlineNode===document.querySelector(".effect-deadline")&&window.deadlineText===deadlineNode.querySelector("strong")&&window.deadlineProgress===deadlineNode.querySelector("progress")&&window.deadlineAnimation===deadlineNode.getAnimations()[0]'));
+   assert.ok(await js('Number(deadlineProgress.value)')<first);
+   await change('duration',120);await run();
    await eventually(()=>js('document.querySelector(".effect-deadline strong")?.textContent==="0 ms"'),'deadline elapsed');
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/expired: true/);
    await change('duration',-1);await run();
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/valid: false/);
    await select('outcome');
+   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await run();
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-enter")).animationName'),'none');
+   assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-step")).opacity'),'1');
+   assert.equal(await js('document.querySelector(".effect-result-enter").getAnimations().length'),0);
+   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
    const layout=await js('(()=>{const root=document.querySelector("[data-effect-playground]"),r=root.getBoundingClientRect();return {page:document.documentElement.scrollWidth,width:innerWidth,left:r.left,right:r.right,lab:root.scrollWidth,client:root.clientWidth,selected:document.querySelector("[data-effect-tab=outcome]").getAttribute("aria-selected")};})()');
    assert.ok(layout.page<=layout.width+1,JSON.stringify(layout));
    assert.ok(layout.left>=-1&&layout.right<=layout.width+1,JSON.stringify(layout));
