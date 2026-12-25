@@ -217,8 +217,10 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
 
 #[test]
 fn declarative_runtime_and_prepare_require_explicit_trust_and_respect_cli_overrides() {
-    let scratch =
-        Scratch(std::env::temp_dir().join(format!("mikasa-kson-rust-prep-{}", std::process::id())));
+    let scratch = Scratch(std::env::temp_dir().join(format!(
+        "mikasa project with spaces - prepare-{}",
+        std::process::id()
+    )));
     fs::create_dir(&scratch.0).unwrap();
     let root = &scratch.0;
     let config = r#"name = "configured"
@@ -287,6 +289,19 @@ $runtime
     );
     assert_eq!(fs::read(root.join("local-crate/Cargo.lock")).unwrap(), lock);
     assert_eq!(ok(cli(&root.join("sub"), &["run"])).trim(), "42\n42");
+    // The two-command workflow continues to run with no Rust tools on PATH.
+    // The build marker proves that no trusted build script ran implicitly.
+    fs::remove_file(&marker).unwrap();
+    let offline_run = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(root)
+        .env("PATH", "")
+        .env("CARGO_HOME", &home)
+        .env("MIKASA_PREPARE_TEST_MARKER", &marker)
+        .args(["run"])
+        .output()
+        .unwrap();
+    assert_eq!(ok(offline_run).trim(), "42\n42");
+    assert!(!marker.exists());
     assert_eq!(
         ok(cli(root, &["run", "--backend", "vm", "simple.mika"])).trim(),
         "7"

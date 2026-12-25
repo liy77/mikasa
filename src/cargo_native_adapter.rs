@@ -377,9 +377,17 @@ fn bind_inner(
         .output()
         .map_err(|e| format!("could not start cargo: {e}"))?;
     if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let hint = if cfg!(windows)
+            && host.ends_with("-msvc")
+            && (stderr.contains("LNK1181") || stderr.contains("LNK1104"))
+        {
+            "\nIf the linker cannot open a long intermediate path, retry preparation with CARGO_TARGET_DIR set to a short absolute directory."
+        } else {
+            ""
+        };
         return Err(format!(
-            "Cargo adapter build failed: {}\n{}",
-            String::from_utf8_lossy(&result.stderr),
+            "Cargo adapter build failed: {stderr}\n{}{hint}",
             String::from_utf8_lossy(&result.stdout)
         ));
     }
