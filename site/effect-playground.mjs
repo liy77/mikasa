@@ -32,7 +32,7 @@ export async function renderEffectPlayground(stage) {
     const markup=`<section class="effect-playground" id="effect-playground" data-effect-playground data-language="${pt?'pt':'en'}" aria-labelledby="effect-playground-title">
   <header class="effect-playground-header">
     <div><p class="effect-kicker">${t('LEARN BY RUNNING','APRENDA EXECUTANDO')}</p><h2 id="effect-playground-title">${t('Effect lab','Laboratório Effect')}</h2></div>
-    <span class="effect-engine-badge"><span aria-hidden="true"></span> WebAssembly</span>
+    <div class="effect-header-tools"><button type="button" data-effect-sound aria-pressed="true" aria-label="${t('Sound feedback','Feedback sonoro')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><span>${t('Sound on','Som ligado')}</span></button><span class="effect-engine-badge"><span aria-hidden="true"></span> WebAssembly</span></div>
   </header>
   <p class="effect-intro">${t('Explore actual @effect outcomes, policies and deadlines. Adjust a value, run the example, and inspect the result alongside the corresponding Mikasa code.','Explore resultados, políticas e prazos reais de @effect. Ajuste um valor, execute o exemplo e confira o resultado junto do código Mikasa correspondente.')}</p>
   <div class="effect-frame">

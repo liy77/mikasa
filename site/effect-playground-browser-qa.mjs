@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 
 if(!process.argv[2])throw Error('Usage: node site/effect-playground-browser-qa.mjs BUILT_SITE');
 const root=path.resolve(process.argv[2]);
-const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp'};
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp','.wav':'audio/wav'};
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost');
@@ -48,8 +48,39 @@ try {
    await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
    await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-values"))'),'WASM '+locale+' '+width);
    assert.deepEqual(await outcome(),[0,42,0]);
+   assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
+   assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
+   await js('document.querySelector(".effect-picker-button").focus()');
+   const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});};
+   await press('Enter');
+   assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
+   assert.equal(await js('document.querySelectorAll(".effect-picker-option > svg").length'),4);
+   await press('Home');await press('Escape');
+   assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'false');
+   assert.deepEqual(await outcome(),[0,42,0]);
+   // Actual trusted keyboard event executes existing audio media; no generator.
+   await js('window.effectPlayed=[];const realPlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.effectPlayed.push(this.src);return realPlay.call(this)};');
+   await press('Enter');await press('Home');await press('ArrowDown');await press('ArrowDown');await press('Enter');
+   assert.deepEqual(await outcome(),[7,0,0]);
+   assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'andThen');
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-click\.wav/);
+   const click=async selector=>{
+     const pos=await js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()');
+     await call('Input.dispatchMouseEvent',{type:'mousePressed',...pos,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...pos,button:'left',clickCount:1});
+   };
+   await click('[data-effect-sound]');
+   assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'false');
+   const audioCount=await js('window.effectPlayed.length');
+   await click('[data-effect-run]');
+   assert.equal(await js('window.effectPlayed.length'),audioCount);
+   await click('[data-effect-sound]');
+   await click('[data-effect-run]');
+   assert.match(await js('window.effectPlayed.at(-1)'),/effect-run\.wav/);
    await change('mode',1);assert.deepEqual(await outcome(),[7,0,0]);
    await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5]);
+   await click('.effect-picker-button');assert.equal(await js('document.querySelectorAll(".effect-picker-option > svg").length'),2);
+   await click('.effect-picker-option[data-operation="4"]');assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/result = cleaned\n/);
+   await change('mode',3);
    await change('cleanup',0);assert.deepEqual(await outcome(),[7,0,-6]);
    await change('cleanupAgain',0);assert.deepEqual(await outcome(),[0,42,0]);
    await select('retry');

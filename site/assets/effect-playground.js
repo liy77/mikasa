@@ -32,6 +32,16 @@ const fields={
   retry:['attempts','initial','maximum','status','cleanup'],
   deadline:['duration'],
 };
+// Operation glyphs use the same 24px monochrome stroke language as the Image lab.
+const operationIcons={
+  0:'<rect x="4" y="5" width="16" height="14" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  5:'<circle cx="12" cy="12" r="9"/><path d="m8 8 8 8m0-8-8 8"/>',
+  1:'<rect x="3" y="7" width="6" height="10" rx="2"/><path d="M9 12h11m-4-4 4 4-4 4"/>',
+  2:'<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/><path d="m9 12 2 2 4-4"/>',
+  3:'<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/><path d="m9 12 2 2 4-4"/>',
+  4:'<path d="m12 3-8 4v5c0 5 3 8 8 10 5-2 8-5 8-10V7zM8 12l3 3 5-6"/>',
+};
+const glyph=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+path+'</svg>';
 const bi=n=>BigInt(n);
 const numeric=n=>Number(n);
 
@@ -97,11 +107,99 @@ function versionedAsset(name){
   return url;
 }
 
+function mountOperationPicker(wrapper,native,caption,choices,feedback){
+  // Keep the native select as the single value source (also used by Run).
+  const picker=create('div',{class:'effect-picker'});
+  const button=create('button',{type:'button',role:'combobox','aria-haspopup':'listbox','aria-expanded':'false','aria-labelledby':caption.id+' '+caption.id+'-value','aria-controls':caption.id+'-list',class:'effect-picker-button'});
+  const displayed=create('span',{id:caption.id+'-value',class:'effect-picker-value'});
+  const chevron=create('span',{class:'effect-picker-chevron','aria-hidden':'true'});
+  chevron.innerHTML=glyph('<path d="m6 9 6 6 6-6"/>');button.append(displayed,chevron);
+  const list=create('div',{role:'listbox',id:caption.id+'-list','aria-labelledby':caption.id,class:'effect-picker-list',hidden:''});
+  const items=choices.map(([id,title])=>{
+    const item=create('div',{role:'option',id:caption.id+'-option-'+id,'aria-selected':'false',class:'effect-picker-option','data-operation':String(id)});
+    const name=create('span',{},title),tick=create('span',{class:'effect-picker-check','aria-hidden':'true'});
+    tick.innerHTML=glyph('<path d="m5 12 4 4 10-10"/>');
+    item.innerHTML=glyph(operationIcons[id]);item.append(name,tick);list.append(item);return item;
+  });
+  picker.append(button,list);wrapper.append(picker);native.hidden=true;native.tabIndex=-1;
+  let active=0,open=false,typing='',typedAt=0;
+  const index=()=>Math.max(0,choices.findIndex(([id])=>String(id)===native.value));
+  const sync=()=>{
+    const selected=index();displayed.innerHTML=glyph(operationIcons[choices[selected][0]]);
+    displayed.append(create('span',{},choices[selected][1]));
+    items.forEach((item,i)=>item.setAttribute('aria-selected',String(i===selected)));
+  };
+  function close(){
+    open=false;list.hidden=true;button.setAttribute('aria-expanded','false');button.removeAttribute('aria-activedescendant');typing='';
+    items.forEach(item=>item.removeAttribute('data-active'));
+  }
+  function highlight(next){
+    active=Math.max(0,Math.min(items.length-1,next));
+    items.forEach((item,i)=>item.toggleAttribute('data-active',i===active));
+    button.setAttribute('aria-activedescendant',items[active].id);
+    // Scroll only the menu, never the article beneath it.
+    const option=items[active],top=option.offsetTop;
+    if(top<list.scrollTop)list.scrollTop=top;
+    else if(top+option.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=top+option.offsetHeight-list.clientHeight;
+  }
+  function show(next=index()){
+    open=true;list.hidden=false;button.setAttribute('aria-expanded','true');highlight(next);
+  }
+  function choose(next,event){
+    const value=String(choices[next][0]);close();
+    if(native.value===value)return;
+    native.value=value;sync();native.dispatchEvent(new Event('change',{bubbles:true}));feedback('click',event);
+  }
+  button.addEventListener('click',()=>open?close():show());
+  button.addEventListener('blur',close);
+  button.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){close();return;}
+    if(event.key==='Escape'){if(open){event.preventDefault();close();}return;}
+    if(event.key==='Enter'||event.key===' '){event.preventDefault();open?choose(active,event):show();return;}
+    let next;
+    if(event.key==='ArrowDown')next=open?active+1:index();
+    else if(event.key==='ArrowUp')next=open?active-1:index();
+    else if(event.key==='Home')next=0;
+    else if(event.key==='End')next=items.length-1;
+    else if(event.key.length===1&&!event.ctrlKey&&!event.altKey&&!event.metaKey){
+      const now=Date.now();typing=(now-typedAt>650?'':typing)+event.key.toLowerCase();typedAt=now;
+      next=choices.findIndex(([,title])=>title.toLowerCase().startsWith(typing));
+      if(next<0)return;
+    }else return;
+    event.preventDefault();open?highlight(next):show(next);
+  });
+  items.forEach((item,i)=>{
+    item.addEventListener('pointerdown',event=>event.preventDefault());
+    item.addEventListener('pointermove',()=>{if(open)highlight(i);});
+    item.addEventListener('click',event=>choose(i,event));
+  });
+  native.addEventListener('change',sync);sync();
+}
+
 export async function mount(root){
   const pt=root.dataset.language==='pt',t=(en,br)=>pt?br:en;
   const find=sel=>root.querySelector(sel);
   const panel=find('#effect-panel'),options=find('[data-effect-fields]'),description=find('[data-effect-description]'),note=find('[data-effect-note]'),code=find('[data-effect-code]'),output=find('[data-effect-output]'),status=find('[data-effect-status]'),run=find('[data-effect-run]'),reset=find('[data-effect-reset]'),copy=find('[data-effect-copy]'),tabs=[...root.querySelectorAll('[data-effect-tab]')];
   let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0;
+  const sound=find('[data-effect-sound]');
+  let muted=false,playing=null;
+  try{muted=localStorage.getItem('mikasa-effect-muted')==='1';}catch{}
+  function soundLabel(){
+    sound.setAttribute('aria-pressed',String(!muted));
+    sound.querySelector('span').textContent=muted?t('Sound off','Som desligado'):t('Sound on','Som ligado');
+    sound.querySelector('svg').innerHTML=muted?'<path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6"/>':'<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>';
+  }
+  function feedback(kind,event){
+    if(!event?.isTrusted||muted)return; // Never play on mount, synthetic events, tick or autoplay.
+    if(playing){playing.pause();playing=null;}
+    const clip=new Audio(versionedAsset(kind==='run'?'./effect-run.wav':'./effect-click.wav').href);
+    clip.volume=.18;playing=clip;clip.play().catch(()=>{}); // UI works if audio is blocked.
+  }
+  soundLabel();
+  sound.addEventListener('click',event=>{
+    muted=!muted;soundLabel();try{localStorage.setItem('mikasa-effect-muted',muted?'1':'0');}catch{}
+    if(muted){playing?.pause();playing=null;}else feedback('click',event);
+  });
   const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}};
   const setStatus=(en,br)=>{status.textContent=t(en,br);};
   function refreshCode(){
@@ -111,7 +209,7 @@ export async function mount(root){
   function hideUnused(){
     if(tab==='outcome'){
       const mode=states.outcome.mode;
-      for(const wrapper of options.querySelectorAll('label')){
+      for(const wrapper of options.querySelectorAll('[data-field]')){
         const key=wrapper.dataset.field;
         wrapper.hidden=(mode===0||mode===5)&&['nextStatus','nextValue'].includes(key)||mode===5&&key==='value';
       }
@@ -124,7 +222,9 @@ export async function mount(root){
     options.replaceChildren();
     for(const key of fields[tab]){
       const spec=inputs[key],name=key.startsWith('mode')?'mode':key;
-      const label=create('label',{'data-field':key,...(spec.choices?{class:'is-wide'}:{})},spec.label[pt?1:0]);
+      const label=create(spec.choices?'div':'label',{'data-field':key,...(spec.choices?{class:'is-wide effect-operation-field'}:{})},spec.choices?'':spec.label[pt?1:0]);
+      let caption;
+      if(spec.choices){caption=create('span',{id:'effect-label-'+key},spec.label[pt?1:0]);label.append(caption);}
       let control;
       if(spec.choices){
         control=create('select',{'data-effect-field':name});
@@ -140,6 +240,7 @@ export async function mount(root){
         else evaluate();
       });
       label.append(control);options.append(label);
+      if(spec.choices)mountOperationPicker(label,control,caption,spec.choices,feedback);
     }
     hideUnused();
   }
@@ -215,16 +316,17 @@ export async function mount(root){
     }else evaluate();
   }
   for(const button of tabs){
-    button.addEventListener('click',()=>select(button.dataset.effectTab));
+    button.addEventListener('click',event=>{if(tab!==button.dataset.effectTab)feedback('click',event);select(button.dataset.effectTab);});
     button.addEventListener('keydown',event=>{
       const index=tabs.indexOf(button);let next;
       if(event.key==='ArrowRight'||event.key==='ArrowDown')next=(index+1)%tabs.length;
       else if(event.key==='ArrowLeft'||event.key==='ArrowUp')next=(index+tabs.length-1)%tabs.length;
       else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;
-      event.preventDefault();select(tabs[next].dataset.effectTab,true);
+      event.preventDefault();feedback('click',event);select(tabs[next].dataset.effectTab,true);
     });
   }
-  run.addEventListener('click',()=>{
+  run.addEventListener('click',event=>{
+    feedback('run',event);
     // Capture pending edits even if the browser did not dispatch change.
     for(const control of options.querySelectorAll('[data-effect-field]')){
       const min=control.min===''||control.min===undefined?undefined:Number(control.min),max=control.max===''||control.max===undefined?undefined:Number(control.max);
@@ -233,8 +335,9 @@ export async function mount(root){
     }
     hideUnused();evaluate();
   });
-  reset.addEventListener('click',()=>{states[tab]={...initial[tab]};select(tab);});
-  copy.addEventListener('click',async()=>{
+  reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab]};select(tab);});
+  copy.addEventListener('click',async event=>{
+    feedback('click',event);
     try {
       if(!navigator.clipboard)throw Error('clipboard unavailable');
       await navigator.clipboard.writeText(codeText);setStatus('Code copied','Código copiado');
@@ -243,7 +346,7 @@ export async function mount(root){
       range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);setStatus('Code selected','Código selecionado');
     }
   });
-  window.addEventListener('pagehide',stop,{once:true});
+  window.addEventListener('pagehide',()=>{stop();playing?.pause();},{once:true});
   try{
     const highlighter=await import(versionedAsset('./effect-playground-highlight.js').href);highlight=highlighter.highlight;
     const response=await fetch(versionedAsset('./effect-playground.wasm'));
