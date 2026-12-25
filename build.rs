@@ -2,7 +2,12 @@ use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "build_support/windows_stack.rs"]
+mod windows_stack;
+
 fn main() {
+    println!("cargo:rerun-if-changed=build_support/windows_stack.rs");
+    windows_stack::configure_windows_cli_stack();
     // Force rerun when Cargo.toml changes.
     println!("cargo:rerun-if-changed=Cargo.toml");
 
