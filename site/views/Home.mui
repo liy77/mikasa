@@ -305,20 +305,19 @@ view Page() {
             }
             VStack(class: "backend-title") {
               Subtitle() {
-                Text("Rust transpiler")
+                Text("Astra native")
               }
               Span(class: "mode") {
-                Text("mikasa")
+                Text("native · default")
               }
             }
             Paragraph() {
-              Text("Generate Rust and run through Cargo. Broadest language and library coverage.")
+              Text("Emit a standalone Linux or Windows x86-64 executable for the supported subset.")
             }
             Code() {
-              Text("mikasa run --backend rust main.mika")
+              Text("mikasa build main.mika")
             }
-          }
-          ListItem() {
+          }          ListItem() {
             Span(class: "row-index", aria_hhidden: "true") {
               Text("02")
             }
@@ -347,19 +346,20 @@ view Page() {
             }
             VStack(class: "backend-title") {
               Subtitle() {
-                Text("Astra native")
+                Text("Rust transpiler")
               }
               Span(class: "mode") {
-                Text("ahead of time")
+                Text("mikasa")
               }
             }
             Paragraph() {
-              Text("Emit a standalone Linux or Windows x86-64 executable for the supported subset.")
+              Text("Generate Rust and run through Cargo. Broadest language and library coverage.")
             }
             Code() {
-              Text("mikasa build main.mika")
+              Text("mikasa run --backend rust main.mika")
             }
           }
+
         }
       }
       Section(class: "shell band", aria_hlabelledby: "needs-title") {
