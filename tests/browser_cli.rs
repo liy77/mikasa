@@ -77,21 +77,28 @@ fn executable() -> Option<String> {
         return Some(p);
     }
     for command in [
+        // Prefer the stable installed browser packages on Linux runners.
+        // Chromium distribution launchers may require a separate snap service.
+        "google-chrome-stable",
+        "google-chrome",
+        "microsoft-edge-stable",
+        "microsoft-edge",
         "msedge",
         "chromium",
         "chromium-browser",
-        "google-chrome",
-        "microsoft-edge",
     ] {
-        if std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|p| {
-            p.join(if cfg!(windows) {
-                format!("{command}.exe")
-            } else {
-                command.into()
+        if let Some(path) = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .filter(|p| p.is_absolute())
+            .map(|p| {
+                p.join(if cfg!(windows) {
+                    format!("{command}.exe")
+                } else {
+                    command.into()
+                })
             })
-            .is_file()
-        }) {
-            return Some(command.into());
+            .find(|p| p.is_file())
+        {
+            return Some(path.to_string_lossy().into_owned());
         }
     }
     if cfg!(windows)
@@ -132,7 +139,7 @@ fn run(dir: &Path, args: &[&str]) -> String {
 const SOURCE: &str = r##"
 import { Browser, Page, Locator, BrowserValue } from @browser
 func main() {
-    browser = Browser::launch(__EXEC__)
+    browser = Browser::launchWithOptions(__EXEC__,true,30000)
     println(browser.valid())
     if !browser.valid() {
         println(browser.error())
@@ -181,6 +188,7 @@ fn browser_cdp_real_across_backends() {
         eprintln!("skipping browser integration: installed Chromium/Edge not found; set MIKASA_TEST_BROWSER");
         return;
     };
+    eprintln!("browser integration executable: {executable}");
     let root =
         Scratch(std::env::temp_dir().join(format!("mikasa-browser-qa-{}", std::process::id())));
     fs::create_dir(&root.0).unwrap();
@@ -231,5 +239,41 @@ fn browser_cdp_real_across_backends() {
             image.starts_with(b"\x89PNG\r\n\x1a\n") && image.len() > 1000,
             "backend {name}"
         );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn browser_startup_reports_bounded_stderr_and_the_failed_stage() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Scratch(
+        std::env::temp_dir().join(format!("mikasa-browser-startup-qa-{}", std::process::id())),
+    );
+    fs::create_dir(&root.0).unwrap();
+    for (name, body, status, timeout, marker) in [
+        ("exit", "#!/bin/sh\nyes 'diagnostic noise' | head -c 100000 >&2\necho 'intentional startup failure' >&2\nexit 42\n", -5, 3000, "intentional startup failure"),
+        ("timeout", "#!/bin/sh\necho 'intentional startup wait' >&2\nexec sleep 30\n", -8, 300, "intentional startup wait"),
+    ] {
+        let dir=root.0.join(name);
+        fs::create_dir(&dir).unwrap();
+        let executable=dir.join("failing-browser");
+        fs::write(&executable,body).unwrap();
+        fs::set_permissions(&executable,fs::Permissions::from_mode(0o700)).unwrap();
+        let source=r#"
+import { Browser } from @browser
+func main() {
+    browser = Browser::launchWithOptions(__EXEC__,true,__TIMEOUT__)
+    println(browser.valid())
+    println(browser.status())
+    println(browser.error())
+    browser.close(1000)
+}
+"#.replace("__EXEC__",&literal(&executable.to_string_lossy())).replace("__TIMEOUT__",&timeout.to_string());
+        fs::write(dir.join("main.mika"),source).unwrap();
+        fs::write(dir.join("properties.kson"),"name='browser_startup_qa'\nversion='0.1.0'\nedition=2021\n").unwrap();
+        let output=run(&dir,&["run","--backend","vm"]);
+        assert!(output.starts_with(&format!("false\n{status}\n")), "{name}: {output}");
+        assert!(output.contains("Browser startup (DevTools endpoint)") && output.contains(marker), "{name}: {output}");
+        assert!(output.len()<=8250,"{name}: unbounded diagnostic: {} bytes",output.len());
     }
 }

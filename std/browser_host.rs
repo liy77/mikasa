@@ -6,13 +6,16 @@ mod __mikasa_browser_host {
     use base64::Engine;
     use serde_json::{json, Value};
     use std::{
-        collections::BTreeMap,
+        collections::{BTreeMap, VecDeque},
         fs,
-        io::{self, Write},
+        io::{self, Read, Write},
         net::{Ipv4Addr, SocketAddr, TcpStream},
         path::{Path, PathBuf},
         process::{Child, Command, Stdio},
-        sync::atomic::{AtomicU64, Ordering},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc, Mutex,
+        },
         thread,
         time::{Duration, Instant},
     };
@@ -219,6 +222,72 @@ mod __mikasa_browser_host {
             }
         }
     }
+    // Drain stderr continuously so Chromium can never block on a full pipe.
+    // Retain only the last 6 KiB, and expose it only on startup failure.
+    // The reader owns the process pipe, not a browser/profile or host resource.
+    struct StartupDiagnostics {
+        tail: Arc<Mutex<VecDeque<u8>>>,
+        reader: thread::JoinHandle<()>,
+    }
+    impl StartupDiagnostics {
+        fn attach(child: &mut Child) -> Result<Self> {
+            let mut stderr = child
+                .stderr
+                .take()
+                .ok_or(err(IO, "Browser startup stderr pipe unavailable"))?;
+            let tail = Arc::new(Mutex::new(VecDeque::with_capacity(6144)));
+            let output = Arc::clone(&tail);
+            let reader = thread::Builder::new()
+                .name("mikasa-browser-stderr".to_owned())
+                .spawn(move || {
+                    let mut chunk = [0u8; 1024];
+                    loop {
+                        let n = match stderr.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => n,
+                            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(_) => break,
+                        };
+                        let Ok(mut tail) = output.lock() else {
+                            break;
+                        };
+                        for byte in &chunk[..n] {
+                            if tail.len() == 6144 {
+                                tail.pop_front();
+                            }
+                            tail.push_back(*byte);
+                        }
+                    }
+                })
+                .map_err(|e| err(IO, format!("Cannot read browser startup stderr: {e}")))?;
+            Ok(Self { tail, reader })
+        }
+        fn failure(&self, code: i64, stage: &str, detail: &str, exited: bool) -> Error {
+            // Give an already-exited process's reader a short chance to finish;
+            // never join (Chromium subprocesses may still hold the pipe).
+            if exited {
+                for _ in 0..10 {
+                    if self.reader.is_finished() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+            let bytes = self
+                .tail
+                .lock()
+                .ok()
+                .map(|q| q.iter().copied().collect::<Vec<_>>())
+                .unwrap_or_default();
+            let diagnostic = String::from_utf8_lossy(&bytes);
+            let diagnostic = diagnostic.trim();
+            if diagnostic.is_empty() {
+                err(code, format!("Browser startup ({stage}): {detail}"))
+            } else {
+                err(code,format!("Browser startup ({stage}): {detail}\nBrowser stderr (bounded tail):\n{diagnostic}"))
+            }
+        }
+    }
     struct Cdp {
         socket: WebSocket<TcpStream>,
         child: OwnedChild,
@@ -257,14 +326,14 @@ mod __mikasa_browser_host {
                 .arg("about:blank")
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null());
+                .stderr(Stdio::piped());
             let mut child = OwnedChild(
                 command
                     .spawn()
                     .map_err(|e| err(IO, format!("Cannot start browser: {e}")))?,
             );
+            let diagnostic = StartupDiagnostics::attach(&mut child.0)?;
             let (port, endpoint) = loop {
-                remaining(deadline)?;
                 if let Ok(meta) = fs::metadata(&port_file) {
                     if meta.is_file() && meta.len() <= 4096 {
                         if let Ok(text) = fs::read_to_string(&port_file) {
@@ -289,22 +358,27 @@ mod __mikasa_browser_host {
                         }
                     }
                 }
-                if child
-                    .0
-                    .try_wait()
-                    .map_err(|e| err(IO, e.to_string()))?
-                    .is_some()
-                {
-                    return Err(err(
+                if let Some(status) = child.0.try_wait().map_err(|e| err(IO, e.to_string()))? {
+                    return Err(diagnostic.failure(
                         IO,
-                        "Browser exited before exposing its private DevTools endpoint",
+                        "DevTools endpoint",
+                        &format!(
+                            "browser exited ({status}) before publishing its private endpoint"
+                        ),
+                        true,
                     ));
                 }
-                thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+                let wait = remaining(deadline).map_err(|(code, detail)| {
+                    diagnostic.failure(code, "DevTools endpoint", &detail, false)
+                })?;
+                thread::sleep(Duration::from_millis(20).min(wait));
             };
             let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-            let stream = TcpStream::connect_timeout(&address, remaining(deadline)?)
-                .map_err(|e| err(IO, format!("Private CDP connect: {e}")))?;
+            let connect_deadline = remaining(deadline).map_err(|(code, detail)| {
+                diagnostic.failure(code, "CDP connect", &detail, false)
+            })?;
+            let stream = TcpStream::connect_timeout(&address, connect_deadline)
+                .map_err(|e| diagnostic.failure(IO, "CDP connect", &e.to_string(), false))?;
             stream
                 .set_nodelay(true)
                 .map_err(|e| err(IO, e.to_string()))?;
@@ -324,7 +398,7 @@ mod __mikasa_browser_host {
                 stream,
                 Some(config),
             )
-            .map_err(|e| err(PROTOCOL, format!("Private CDP handshake: {e}")))?;
+            .map_err(|e| diagnostic.failure(PROTOCOL, "CDP handshake", &e.to_string(), false))?;
             let mut cdp = Self {
                 socket,
                 child,
@@ -332,7 +406,10 @@ mod __mikasa_browser_host {
                 next: 0,
                 closed: false,
             };
-            cdp.call(None, "Browser.getVersion", json!({}), deadline)?;
+            cdp.call(None, "Browser.getVersion", json!({}), deadline)
+                .map_err(|(code, detail)| {
+                    diagnostic.failure(code, "Browser.getVersion", &detail, false)
+                })?;
             Ok(cdp)
         }
         fn socket_error(e: tungstenite::Error) -> Error {
