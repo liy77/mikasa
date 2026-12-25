@@ -352,19 +352,33 @@
     return fetch(assetUrl(path), opts).catch(function () { return null; });
   }
 
-  /* 100% lazy media by default: warm only the above-the-fold hero + Bold font.
-     Everything else is fetched on demand when Image enters the Scroll clip
-     (mocida viewport gate). Prefetching the whole man.media gallery contended
-     with first interaction and queued decode hitches on scroll. */
+  /* Warm Bold font + pull Mesh3D / Scene3D assets into MEMFS in the
+     background. Images still load via the mocida viewport gate; meshes use
+     fopen/MEMFS only (no HTTP fallback), so they must be staged here. */
   function prefetchLazyImages() {
     var rest = ["/fonts/Inter-Bold.ttf"];
+    var MESH_RE = /\.(obj|glb|gltf|enm)(\?|$)/i;
+    var MESH_TEX_RE = /\.(png|jpe?g|webp)(\?|$)/i;
+    try {
+      if (typeof FS !== "undefined" && vfsExists("/manifest.json")) {
+        var manLazy = JSON.parse(FS.readFile("/manifest.json", { encoding: "utf8" }));
+        var media = (manLazy && manLazy.media) ? manLazy.media : [];
+        for (var mi = 0; mi < media.length; mi++) {
+          var mp = media[mi];
+          if (MESH_RE.test(mp) || (/\/assets\/(models|textures)\//i.test(mp) && MESH_TEX_RE.test(mp))) {
+            rest.push(mp);
+          }
+        }
+      }
+    } catch (eMan) { /* ignore */ }
     function stageRest() {
       var i = 0;
       (function next() {
         if (i >= rest.length) return;
-        var batch = [rest[i++]];
+        var batch = [];
+        while (batch.length < 4 && i < rest.length) batch.push(rest[i++]);
         Promise.all(batch.map(function (p) {
-          return warmFetch(p, "low");
+          return fetchIntoVfs(p, "low").catch(function () { return null; });
         })).then(function () {
           if (window.requestIdleCallback) {
             window.requestIdleCallback(next, { timeout: 800 });

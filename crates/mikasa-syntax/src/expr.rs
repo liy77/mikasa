@@ -411,9 +411,15 @@ pub struct ParseError {
 /// Parse a single expression. Returns the expression (when one could be
 /// formed) plus any errors. Never panics.
 pub fn parse_expr(source: &str) -> (Option<Expr>, Vec<ParseError>) {
-    let mut p = Parser::from_source(source);
-    let e = p.parse_expr_bp(0);
-    (e, p.errors)
+    let tokens = Tokenizer::new(source.to_owned()).tokenize();
+    parse_expr_tokens(&tokens)
+}
+
+/// Parse an expression from tokens that already carry lexer metadata.
+pub fn parse_expr_tokens(tokens: &[Token]) -> (Option<Expr>, Vec<ParseError>) {
+    let mut parser = Parser::from_tokens(tokens);
+    let expr = parser.parse_expr_bp(0);
+    (expr, parser.errors)
 }
 
 /// Parse a statement block body (`stmt; stmt; tail`) without surrounding
@@ -815,14 +821,20 @@ impl Parser {
         match t.kind {
             TokenKind::Number => {
                 self.bump();
-                Some(Expr::new(ExprKind::Literal(number_literal(&t.value)), span))
+                match number_literal(&t.value) {
+                    Ok(literal) => Some(Expr::new(ExprKind::Literal(literal), span)),
+                    Err(message) => {
+                        self.err(span, format!("{message}: `{}`", t.value));
+                        None
+                    }
+                }
             }
             TokenKind::String | TokenKind::InterpolatedString => {
                 self.bump();
-                Some(Expr::new(
-                    ExprKind::Literal(Literal::Str(str_template(&t))),
-                    span,
-                ))
+                let template = str_template(&t)
+                    .map_err(|message| self.err(span, message))
+                    .ok()?;
+                Some(Expr::new(ExprKind::Literal(Literal::Str(template)), span))
             }
             // `Param` / `ParamType`: the tokenizer tags identifiers that appear
             // inside a `|...|` param list or after a `:` this way. In
@@ -916,6 +928,20 @@ impl Parser {
                 "|" => Some(self.parse_closure(span)),
                 "-" => {
                     self.bump();
+                    // The magnitude of the smallest i64 cannot be parsed as
+                    // a positive i64 on its own.
+                    if let Some(next) = self.peek() {
+                        if next.kind == TokenKind::Number
+                            && next.value.trim_start_matches('0') == "9223372036854775808"
+                        {
+                            let end = span_of(next);
+                            self.bump();
+                            return Some(Expr::new(
+                                ExprKind::Literal(Literal::Int(i64::MIN)),
+                                Span::merge(span, end),
+                            ));
+                        }
+                    }
                     let e = self.parse_expr_bp(bp_unary())?;
                     let s = Span::merge(span, e.span);
                     Some(Expr::new(
@@ -1463,6 +1489,10 @@ impl Parser {
         let Some(t) = self.peek().cloned() else {
             return Pattern::Wildcard;
         };
+        if matches!(t.value.as_str(), "true" | "false") {
+            self.bump();
+            return Pattern::Literal(Literal::Bool(t.value == "true"));
+        }
         match t.kind {
             TokenKind::Number | TokenKind::String | TokenKind::InterpolatedString => {
                 if let Some(e) = self.parse_prefix() {
@@ -2069,16 +2099,17 @@ fn span_of(t: &Token) -> Span {
 
 /// Decide int vs float from the literal text (Mikasa's tokenizer keeps the
 /// numeric value as the token's string).
-fn number_literal(s: &str) -> Literal {
+fn number_literal(s: &str) -> Result<Literal, &'static str> {
     let is_float = s.contains('.') || s.contains('e') || s.contains('E');
     if is_float {
-        s.parse::<f64>()
-            .map(Literal::Float)
-            .unwrap_or(Literal::Float(0.0))
+        match s.parse::<f64>() {
+            Ok(value) if value.is_finite() => Ok(Literal::Float(value)),
+            _ => Err("invalid or out-of-range float literal"),
+        }
     } else {
         s.parse::<i64>()
             .map(Literal::Int)
-            .unwrap_or(Literal::Int(0))
+            .map_err(|_| "invalid or out-of-range integer literal")
     }
 }
 
@@ -2086,30 +2117,45 @@ fn number_literal(s: &str) -> Literal {
 /// `Data::Interpolation { placeholder, args }` (the tokenizer already split
 /// out `$ident` / `${expr}`); we parse each arg with this same subset parser.
 /// Plain strings become a single literal part.
-fn str_template(t: &Token) -> StrTemplate {
+fn str_template(t: &Token) -> Result<StrTemplate, String> {
     if let Data::Interpolation { placeholder, args } = &t.data {
-        let inner = unquote(placeholder);
         let mut parts = Vec::new();
-        let segments: Vec<&str> = inner.split("{}").collect();
-        let mut ai = 0usize;
-        for (i, seg) in segments.iter().enumerate() {
-            if !seg.is_empty() {
-                parts.push(StrPart::Lit(unescape(seg)));
-            }
-            if i + 1 < segments.len() {
-                if let Some(arg) = args.get(ai) {
-                    if let (Some(e), _) = parse_expr(arg) {
-                        parts.push(StrPart::Expr(Box::new(e)));
-                    }
+        let mut chars = unquote(placeholder).chars().peekable();
+        let mut args = args.iter();
+        let mut text = String::new();
+        while let Some(ch) = chars.next() {
+            match (ch, chars.peek().copied()) {
+                ('{' | '}', Some(next)) if next == ch => {
+                    chars.next();
+                    text.push(ch);
                 }
-                ai += 1;
+                ('{', Some('}')) => {
+                    chars.next();
+                    if !text.is_empty() {
+                        parts.push(StrPart::Lit(unescape(&text)));
+                        text.clear();
+                    }
+                    let arg = args
+                        .next()
+                        .ok_or("expected a string interpolation argument")?;
+                    let (expr, errors) = parse_expr(arg);
+                    if let Some(error) = errors.first() {
+                        return Err(format!("invalid string interpolation: {}", error.message));
+                    }
+                    let expr = expr.ok_or("expected an expression in string interpolation")?;
+                    parts.push(StrPart::Expr(Box::new(expr)));
+                }
+                _ => text.push(ch),
             }
         }
-        return StrTemplate { parts };
+        if !text.is_empty() {
+            parts.push(StrPart::Lit(unescape(&text)));
+        }
+        return Ok(StrTemplate { parts });
     }
-    StrTemplate {
+    Ok(StrTemplate {
         parts: vec![StrPart::Lit(unescape(unquote(&t.value)))],
-    }
+    })
 }
 
 fn unquote(s: &str) -> &str {
@@ -2210,6 +2256,34 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_literals_respect_i64_boundaries() {
+        for (source, expected) in [
+            ("9223372036854775807", i64::MAX),
+            ("-9223372036854775808", i64::MIN),
+        ] {
+            let (expr, errors) = parse_expr(source);
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(
+                expr.unwrap().kind,
+                ExprKind::Literal(Literal::Int(expected))
+            );
+        }
+        for source in [
+            "9223372036854775808",
+            "-9223372036854775809",
+            "\"value: ${9223372036854775808}\"",
+        ] {
+            let (_, errors) = parse_expr(source);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.message.contains("out-of-range integer literal")),
+                "{source}: {errors:?}"
+            );
+        }
+    }
 
     fn expr(s: &str) -> Expr {
         let (e, errs) = parse_expr(s);

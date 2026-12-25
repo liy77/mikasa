@@ -1,7 +1,7 @@
 # Astra — TODO
 
 > Backlog da **VM** (`astra` / `crates/astra-vm`), wasm interop e GUI (`astra-gui`).
-> Atualizado: 2026-12-03.
+> Atualizado: 2026-12-16.
 >
 > Índice geral: [`TODO.md`](./TODO.md) · Mikasa: [`TODO-mikasa.md`](./TODO-mikasa.md)
 > README da VM: [`crates/astra-vm/README.md`](../crates/astra-vm/README.md)
@@ -18,12 +18,18 @@
   `Env` capturado formam um ciclo de `Rc`. Reestruturar captura sem quebrar
   closures que escapam do escopo.
 - [x] **`&&` / `||` short-circuit** — `interp.rs` (rhs só avalia quando necessário).
+- [x] **Fluxo de controle da VM** — `?` propaga `None` e `Err`, blocos de expressão
+  preservam saídas antecipadas e `defer` executa os demais blocos após uma falha.
+- [x] **Limites do interpretador** — profundidade de chamadas limitada, com
+  orçamento de passos opcional na CLI e no REPL.
+- [ ] **Diagnósticos entre arquivos** — preservar o arquivo de origem de cada
+  declaração importada e transportar esses dados em artefatos `.ast`.
 
 ---
 
 ## Média
 
-- [ ] **`astra repl`** — loop interativo (design da VM lista como próximo passo).
+- [x] **`astra repl` e `mikasa vm repl`** — sessão persistente com entrada multilinha.
 - [ ] **Generics / traits no interpreter** — hoje type-erased / lenient; alinhar com
   o transpiler quando genéricos de parâmetro existirem.
 - [ ] **Astra GUI** (`astra-gui/`):
@@ -39,9 +45,18 @@
 ## Baixa / polish
 
 - [ ] **Bytecode / Cranelift JIT** — backend além do tree-walk (opcional, pós-MVP).
-- [ ] **Docs de usuário** — quick start Astra (`astra run|build|check`, `mikasa vm`).
+- [x] **Docs de usuário** — guia de início com `astra run|build|check|repl` e `mikasa vm`.
 - [ ] **Release** — `scripts/release-astra.py`: notarização macOS / assets de update
   alinhados ao updater da GUI.
+
+## Toolchain independente de Rust
+
+- [ ] **Semântica estática própria** — especificar tipos, genéricos, traits,
+  ownership e empréstimos. Aplicar as mesmas regras no verificador e no compilador.
+- [ ] **Backend nativo** — emitir código e gerar executáveis sem a etapa
+  `.mika → Rust → Cargo`. Validar ABI e interoperabilidade por plataforma.
+- [ ] **Paridade entre backends** — rodar os mesmos casos de linguagem na VM e
+  no compilador nativo, com testes de conformidade, benchmarks e validação da stdlib.
 
 ---
 

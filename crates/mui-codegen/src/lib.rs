@@ -2671,41 +2671,17 @@ fn reactive_format(
     let Some(e) = positional else {
         return "String::new()".to_string();
     };
-    // Pull the template + the ordered arg names from the format-call shape.
-    let (tmpl, args) = match &e.kind {
-        ExprKind::Call { callee, args, .. } if is_format_call(callee) => {
-            let tmpl = match args.first().map(|a| &a.kind) {
-                Some(ExprKind::Literal(Literal::Str(t))) => render_template_raw(t),
-                _ => String::new(),
-            };
-            let names: Vec<String> = args[1..]
-                .iter()
-                .map(|a| match &a.kind {
-                    ExprKind::Ident(n) => n.clone(),
-                    _ => String::new(),
-                })
-                .collect();
-            (tmpl, names)
-        }
-        // A bare `${count}` (single ident) lowered without format.
-        ExprKind::Ident(n) => ("{}".to_string(), vec![n.clone()]),
-        _ => (render_text_expr(e, env, sigs), vec![]),
+    let Some((tmpl, args)) = label_format(e).filter(|(_, args)| !args.is_empty()) else {
+        return format!("{:?}.to_string()", render_text_expr(e, env, sigs));
     };
-
-    if args.is_empty() {
-        return format!("{tmpl:?}.to_string()");
-    }
     // Each arg: a live signal → its current value; else the static env value.
     let arg_exprs: Vec<String> = args
         .iter()
-        .map(|n| {
-            if reads.contains(n) {
+        .map(|arg| match &arg.kind {
+            ExprKind::Ident(n) if reads.contains(n) => {
                 format!("unsafe {{ mocida::sys::UISignal_GetInt(__u_{n}) }}")
-            } else if let Some(v) = env.get(n) {
-                format!("{v:?}")
-            } else {
-                format!("{:?}", format!("{{{n}}}"))
             }
+            _ => format!("{:?}", render_text_expr(arg, env, sigs)),
         })
         .collect();
     format!("format!({:?}, {})", tmpl, arg_exprs.join(", "))
@@ -3031,47 +3007,19 @@ fn loop_var_format(e: &Expr, env: &Env) -> Option<String> {
     if env.loop_vars.is_empty() {
         return None;
     }
-    // Collect (template, ordered interpolation idents) for the two label shapes.
-    let (tmpl, idents): (String, Vec<Option<String>>) = match &e.kind {
-        ExprKind::Literal(Literal::Str(t)) => {
-            let mut tmpl = String::new();
-            let mut idents = Vec::new();
-            for part in &t.parts {
-                match part {
-                    StrPart::Lit(s) => tmpl.push_str(&s.replace('{', "{{").replace('}', "}}")),
-                    StrPart::Expr(ex) => {
-                        tmpl.push_str("{}");
-                        idents.push(match &ex.kind {
-                            ExprKind::Ident(n) => Some(n.clone()),
-                            _ => None,
-                        });
-                    }
-                }
-            }
-            (tmpl, idents)
-        }
-        ExprKind::Ident(n) => ("{}".to_string(), vec![Some(n.clone())]),
-        ExprKind::Call { callee, args, .. } if is_format_call(callee) => {
-            let tmpl = match args.first().map(|a| &a.kind) {
-                Some(ExprKind::Literal(Literal::Str(t))) => render_template_raw(t),
-                _ => return None,
-            };
-            let idents = args[1..]
-                .iter()
-                .map(|a| match &a.kind {
-                    ExprKind::Ident(n) => Some(n.clone()),
-                    _ => None,
-                })
-                .collect();
-            (tmpl, idents)
-        }
-        _ => return None,
-    };
+    let (tmpl, args) = label_format(e)?;
+    let idents: Vec<Option<&str>> = args
+        .iter()
+        .map(|arg| match &arg.kind {
+            ExprKind::Ident(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
     // Only take over the label when a loop var is actually referenced.
     let refs_loop_var = idents
         .iter()
         .flatten()
-        .any(|n| env.loop_vars.contains_key(n));
+        .any(|n| env.loop_vars.contains_key(*n));
     if !refs_loop_var {
         return None;
     }
@@ -3079,7 +3027,7 @@ fn loop_var_format(e: &Expr, env: &Env) -> Option<String> {
     // (param default / signal initial), defaulting to an empty string.
     let arg_exprs: Vec<String> = idents
         .iter()
-        .map(|maybe| match maybe {
+        .map(|maybe| match *maybe {
             Some(n) => match env.loop_vars.get(n) {
                 Some(local) => local.clone(),
                 None => format!("{:?}", env.get(n).unwrap_or("")),
@@ -3088,6 +3036,36 @@ fn loop_var_format(e: &Expr, env: &Env) -> Option<String> {
         })
         .collect();
     Some(format!("format!({tmpl:?}, {})", arg_exprs.join(", ")))
+}
+
+fn label_format(expr: &Expr) -> Option<(String, Vec<&Expr>)> {
+    match &expr.kind {
+        ExprKind::Literal(Literal::Str(template)) => {
+            let mut format = String::new();
+            let mut args = Vec::new();
+            for part in &template.parts {
+                match part {
+                    StrPart::Lit(text) => {
+                        format.push_str(&text.replace('{', "{{").replace('}', "}}"))
+                    }
+                    StrPart::Expr(expr) => {
+                        format.push_str("{}");
+                        args.push(expr.as_ref());
+                    }
+                }
+            }
+            Some((format, args))
+        }
+        ExprKind::Ident(_) => Some(("{}".to_string(), vec![expr])),
+        ExprKind::Call { callee, args, .. } if is_format_call(callee) => {
+            let (first, rest) = args.split_first()?;
+            let ExprKind::Literal(Literal::Str(template)) = &first.kind else {
+                return None;
+            };
+            Some((render_template_raw(template), rest.iter().collect()))
+        }
+        _ => None,
+    }
 }
 
 fn is_format_call(callee: &Expr) -> bool {
@@ -3231,7 +3209,7 @@ fn signal_str_init(arg: &Expr) -> Option<String> {
 }
 
 /// Identifier names an expression reads (for finding which signals a label
-/// depends on). Walks the `format(tmpl, args...)` shape + bare idents.
+/// depends on).
 fn names_read(e: &Expr) -> Vec<String> {
     let mut out = Vec::new();
     collect_idents(e, &mut out);
@@ -3242,6 +3220,13 @@ fn collect_idents(e: &Expr, out: &mut Vec<String>) {
     match &e.kind {
         ExprKind::Ident(n) if !out.contains(n) => {
             out.push(n.clone());
+        }
+        ExprKind::Literal(Literal::Str(template)) => {
+            for part in &template.parts {
+                if let StrPart::Expr(expr) = part {
+                    collect_idents(expr, out);
+                }
+            }
         }
         ExprKind::Call { callee, args, .. } => {
             if !is_format_call(callee) {

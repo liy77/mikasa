@@ -1,38 +1,10 @@
-// Smoke test: verify the actual ui/toolbar.mui (after the macOS topbar fix)
-// produces the expected paddingLeft for both macOS and non-macOS environments.
-//
-// This is the closest we can get to a "render test" without a working
-// mocida-sys build env: it loads the real .mui file, parses it via the
-// mui-syntax loader (which now recognizes the ${...} slot thanks to the
-// T2 parser fix), and evaluates the paddingLeft through the same
-// box_spacing_reactive → f32_prop_reactive → eval_dim_reactive chain the
-// runtime uses at frame time. If this test passes, the toolbar's
-// paddingLeft is guaranteed to be 80.0 on macOS and 14.0 elsewhere —
-// which is exactly the spec's section 5.3 acceptance criterion #1.
+// This integration test reads the toolbar from an external Mocidad checkout.
+// Set MIKASA_TOOLBAR_MUI to its toolbar.mui and run the following command.
+// cargo test -p mui-syntax --test toolbar_smoke -- --ignored
+// The checked-in toolbar mirror is exercised by toolbar_macros_reactive.
 
 use mui_syntax::style::{box_spacing_reactive, ReactiveEnv};
 use std::path::PathBuf;
-
-fn toolbar_path() -> PathBuf {
-    // The .mui lives in the Mocidad engine repo, sibling to mikasa
-    // (cloned as `mocidad-engine`; older checkouts are named `OndaEngine`).
-    // Walk up from CARGO_MANIFEST_DIR (mikasa/crates/mui-syntax).
-    let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.pop(); // .../mui-syntax
-    p.pop(); // .../crates
-    p.pop(); // .../mikasa
-    let repo = ["mocidad-engine", "MocidadEngine", "OndaEngine"]
-        .into_iter()
-        .find(|name| p.join(name).is_dir())
-        .unwrap_or("mocidad-engine");
-    p.push(repo);
-    p.push(".claude");
-    p.push("worktrees");
-    p.push("macos-topbar-traffic-lights-design");
-    p.push("ui");
-    p.push("toolbar.mui");
-    p
-}
 
 fn find_stack<'a>(nodes: &'a [mui_syntax::ast::Node]) -> Option<&'a mui_syntax::ast::Element> {
     for n in nodes {
@@ -49,7 +21,9 @@ fn find_stack<'a>(nodes: &'a [mui_syntax::ast::Node]) -> Option<&'a mui_syntax::
 }
 
 fn padding_left_for(toolbar_macos: bool) -> f32 {
-    let path = toolbar_path();
+    let path = std::env::var_os("MIKASA_TOOLBAR_MUI")
+        .map(PathBuf::from)
+        .expect("set MIKASA_TOOLBAR_MUI to the toolbar under test");
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("read toolbar.mui at {:?}: {}", path, e));
     let doc = mui_syntax::parse(&src);
@@ -84,6 +58,7 @@ fn padding_left_for(toolbar_macos: bool) -> f32 {
 }
 
 #[test]
+#[ignore = "requires the external toolbar fixture selected by MIKASA_TOOLBAR_MUI"]
 fn toolbar_padding_left_is_80_on_macos() {
     let l = padding_left_for(true);
     assert_eq!(
@@ -93,6 +68,7 @@ fn toolbar_padding_left_is_80_on_macos() {
 }
 
 #[test]
+#[ignore = "requires the external toolbar fixture selected by MIKASA_TOOLBAR_MUI"]
 fn toolbar_padding_left_is_14_on_non_macos() {
     let l = padding_left_for(false);
     assert_eq!(

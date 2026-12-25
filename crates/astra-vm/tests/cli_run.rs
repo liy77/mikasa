@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Roda o binário `astra run` sobre um fonte temporário e captura stdout.
 fn astra_run(src: &str) -> (String, bool) {
@@ -82,4 +82,65 @@ fn runtime_error_shows_source_line_and_call_stack() {
     assert!(stderr.contains("return 1 / 0"), "{stderr}");
     assert!(stderr.contains("in inner"), "{stderr}");
     assert!(stderr.contains("in outer"), "{stderr}");
+}
+
+#[test]
+fn run_limits_empty_loops() {
+    let path = std::env::temp_dir().join(format!("astra_steps_{}.mika", std::process::id()));
+    std::fs::write(&path, "loop {}").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["run", "--max-steps", "100"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("execution step limit exceeded"), "{stderr}");
+}
+
+#[test]
+fn self_import_runs_the_entry_only_once() {
+    let name = format!("astra_import_self_{}.mika", std::process::id());
+    let path = std::env::temp_dir().join(&name);
+    std::fs::write(&path, format!("import({name:?})\nprintln(\"once\")")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "once\n");
+}
+
+#[test]
+fn repl_retains_bindings_and_recovers_after_the_step_limit() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["repl", "--max-steps", "100"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            b"mut x = 20\nfunc twice(n: int) -> int {\nreturn n * 2\n}\n\
+          func main() { println(999) }\n\
+          twice(x)\nloop {}\nx += 1\ntwice(x)\n:reset\nx\n",
+        )
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "40\n42\n");
+    assert!(stderr.contains("execution step limit exceeded"), "{stderr}");
+    assert!(stderr.contains("variable `x` not defined"), "{stderr}");
 }

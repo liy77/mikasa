@@ -8,10 +8,8 @@
 //!   (serialized AST + any imported `.rs` compiled to embedded wasm, so the
 //!   artifact runs on any `astra` without rustc).
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::rc::Rc;
 
 use astra_vm::interp::Interpreter;
 use astra_vm::loader;
@@ -31,10 +29,19 @@ enum Cmd {
     /// Extra args after the file are forwarded to the program (`import { args } from mika`).
     /// Example: `astra run main.mika -- detect --verbose`
     Run {
+        /// Maximum interpreter steps. Place this option before FILE.
+        #[arg(long)]
+        max_steps: Option<u64>,
         file: PathBuf,
         /// Arguments for the Mikasa program (after `--` or trailing).
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// Open an interactive Mikasa session.
+    Repl {
+        /// Maximum interpreter steps per input.
+        #[arg(long)]
+        max_steps: Option<u64>,
     },
     /// Compiles a `.crs` to a portable `.loy` artifact.
     Build {
@@ -43,10 +50,12 @@ enum Cmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Checks a `.crs` with real Rust (borrow checker + Miri) — delegates to cforge,
-    /// which provisions the toolchain automatically.
+    /// Check Mikasa source and report diagnostics.
     Check {
         file: PathBuf,
+        /// Transpile and verify with Rust and Miri.
+        #[arg(long, conflicts_with = "no_miri")]
+        miri: bool,
         /// Type + borrow check only (cargo check), without running Miri.
         #[arg(long = "no-miri")]
         no_miri: bool,
@@ -55,23 +64,40 @@ enum Cmd {
 
 fn main() -> ExitCode {
     match Cli::parse().cmd {
-        Cmd::Run { file, args } => {
+        Cmd::Run {
+            file,
+            args,
+            max_steps,
+        } => {
             astra_vm::script_args::set(args);
-            run(&file)
+            run(&file, max_steps)
         }
+        Cmd::Repl { max_steps } => match astra_vm::repl::run(max_steps) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(err) => {
+                eprintln!("astra: {err}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Build { file, output } => build(&file, output.as_deref()),
-        Cmd::Check { file, no_miri } => check(&file, no_miri),
+        Cmd::Check {
+            file,
+            miri,
+            no_miri,
+        } => check(&file, miri, no_miri),
     }
 }
 
-/// `astra check` delegates to `cforge check` (which transpiles + runs the Rust
-/// checker with an automatically provisioned toolchain).
-fn check(file: &Path, no_miri: bool) -> ExitCode {
+/// Same checks as `mikasa check`.
+fn check(file: &Path, miri: bool, no_miri: bool) -> ExitCode {
     for cf in cforge_candidates() {
         let mut cmd = Command::new(&cf);
         cmd.arg("check").arg(file);
         if no_miri {
             cmd.arg("--no-miri");
+        } else if miri {
+            cmd.arg("--miri");
         }
         if let Ok(status) = cmd.status() {
             return ExitCode::from(status.code().unwrap_or(1) as u8);
@@ -84,7 +110,7 @@ fn check(file: &Path, no_miri: bool) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn run(file: &Path) -> ExitCode {
+fn run(file: &Path, max_steps: Option<u64>) -> ExitCode {
     // `.crs` and `.loy` still run; tell the user the recommended names once.
     if let Some(ext) = file.extension().and_then(|e| e.to_str()) {
         if let Some(note) = astra_vm::source_ext::legacy_note(ext) {
@@ -100,6 +126,10 @@ fn run(file: &Path) -> ExitCode {
         // MocidaUI documents (`view` / `App()`) need the GUI host, not the
         // tree-walker. Prefer handing off to a mocida-linked `astra`/`astra-gui`.
         if astra_vm::source_ext::source_is_mui(&src) {
+            if max_steps.is_some() {
+                eprintln!("astra: --max-steps requires execution by the Astra interpreter");
+                return ExitCode::FAILURE;
+            }
             return run_mui(file);
         }
     }
@@ -114,6 +144,7 @@ fn run(file: &Path) -> ExitCode {
     };
 
     let mut interp = Interpreter::new();
+    interp.set_step_limit(max_steps);
 
     // A sibling `<file>.breakpoints` (one 1-based line per row) pauses the
     // run on those lines and prints each stop. This is the line-level
@@ -141,49 +172,24 @@ fn run(file: &Path) -> ExitCode {
     // `.rs` imports — compile to wasm (cached; plain `pub fn` auto-wrapped)
     // and instantiate.
     for imp in &resolved.rs_imports {
-        let rt = match astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names) {
+        let rt = match imp.instantiate() {
             Ok(rt) => rt,
             Err(e) => {
-                // Couldn't compile/run the Rust as wasm → fall back to cforge.
-                eprintln!(
-                    "astra: could not run {} via wasm ({e}); delegating to cforge…",
-                    imp.rs_path.display()
-                );
+                if max_steps.is_some() {
+                    eprintln!("astra: {e}");
+                    return ExitCode::FAILURE;
+                }
+                eprintln!("astra: {e}; delegating to cforge…");
                 return delegate_to_cforge(file);
             }
         };
-        if let Some(missing) = imp.names.iter().find(|n| !rt.exports(n)) {
-            eprintln!(
-                "astra: `{missing}` from {} isn't exported after wrap; delegating to cforge…",
-                imp.rs_path.display()
-            );
-            return delegate_to_cforge(file);
-        }
-        interp.register_wasm(&imp.names, Rc::new(RefCell::new(rt)));
+        interp.register_wasm(&imp.names, rt);
     }
 
     match interp.run_program(&resolved.program) {
         Ok(_) => ExitCode::SUCCESS,
         Err(e) => {
-            let source = &resolved.program.source;
-            let at = (e.span.start as usize).saturating_sub(2).min(source.len());
-            let line = source.as_bytes()[..at]
-                .iter()
-                .filter(|b| **b == b'\n')
-                .count()
-                + 1;
-            eprintln!(
-                "astra: {}:{}: runtime error: {}",
-                file.display(),
-                line,
-                e.message
-            );
-            if let Some(text) = source.lines().nth(line - 1) {
-                eprintln!("  {}", text.trim());
-            }
-            for frame in &e.frames {
-                eprintln!("  in {frame}");
-            }
+            eprintln!("astra: {}", e.report(file, &resolved.program.source));
             ExitCode::FAILURE
         }
     }

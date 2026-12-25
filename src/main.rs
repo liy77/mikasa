@@ -193,10 +193,18 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .subcommand_required(true)
             .subcommand(ClapCommand::new("run")
                 .about("Interpret a .mika file with Astra")
+                .arg(Arg::new("max-steps").long("max-steps")
+                    .value_parser(clap::value_parser!(u64))
+                    .help("Maximum interpreter steps"))
                 .arg(Arg::new("input").value_name("FILE").required(true).index(1)))
             .subcommand(ClapCommand::new("build")
                 .about("Parse + validate a .mika through Astra without running it")
                 .arg(Arg::new("input").value_name("FILE").required(true).index(1)))
+            .subcommand(ClapCommand::new("repl")
+                .about("Open an interactive Mikasa session")
+                .arg(Arg::new("max-steps").long("max-steps")
+                    .value_parser(clap::value_parser!(u64))
+                    .help("Maximum interpreter steps per input")))
         )
         .subcommand(ClapCommand::new("update")
             .visible_alias("upgrade")
@@ -244,7 +252,7 @@ fn warn_deprecated_extension(file: Option<&String>) {
 
 /// `mikasa vm run/build <file>` — drive the Astra interpreter. Returns the
 /// process exit code.
-fn run_vm(sub: &str, file: &str) -> i32 {
+fn run_vm(sub: &str, file: &str, max_steps: Option<u64>) -> i32 {
     use astra_vm::loader;
     use std::path::Path;
     let p = Path::new(file);
@@ -305,6 +313,7 @@ fn run_vm(sub: &str, file: &str) -> i32 {
         };
 
         let mut interp = astra_vm::interp::Interpreter::new();
+        interp.set_step_limit(max_steps);
         // Wasm already embedded in a `.loy` — no rustc needed.
         for m in &resolved.wasm_modules {
             if let Err(e) = interp.register_wasm_bytes(&m.names, &m.bytes) {
@@ -313,35 +322,22 @@ fn run_vm(sub: &str, file: &str) -> i32 {
             }
         }
         for imp in &resolved.rs_imports {
-            let rt = match astra_vm::wasm::WasmRuntime::from_rs_named(&imp.rs_path, &imp.names) {
+            let rt = match imp.instantiate() {
                 Ok(rt) => rt,
                 Err(e) => {
                     eprintln!(
-                        "mikasa vm: could not run {} via wasm ({e}). \
-                             Use the native transpile: mikasa run {file}",
-                        imp.rs_path.display()
+                        "mikasa vm: {e}. Use the native transpile: mikasa run {file}"
                     );
                     return 1;
                 }
             };
-            if let Some(missing) = imp.names.iter().find(|n| !rt.exports(n)) {
-                eprintln!(
-                    "mikasa vm: `{missing}` from {} isn't exported after wrap. \
-                     Use: mikasa run {file}",
-                    imp.rs_path.display()
-                );
-                return 1;
-            }
-            interp.register_wasm(&imp.names, std::rc::Rc::new(std::cell::RefCell::new(rt)));
+            interp.register_wasm(&imp.names, rt);
         }
 
         match interp.run_program(&resolved.program) {
             Ok(_) => 0,
             Err(e) => {
-                eprintln!(
-                    "cforge vm: runtime error @ {}..{}: {}",
-                    e.span.start, e.span.end, e.message
-                );
+                eprintln!("mikasa vm: {}", e.report(p, &resolved.program.source));
                 1
             }
         }
@@ -685,15 +681,25 @@ async fn main() {
             let (sub, sm) = match vm_matches.subcommand() {
                 Some(pair) => pair,
                 None => {
-                    eprintln!("usage: mikasa vm <run|build> <file.mika>");
+                    eprintln!("usage: mikasa vm <run|build|repl>");
                     std::process::exit(1);
                 }
             };
+            let max_steps = sm.try_get_one::<u64>("max-steps").ok().flatten().copied();
+            if sub == "repl" {
+                match astra_vm::repl::run(max_steps) {
+                    Ok(success) => std::process::exit(i32::from(!success)),
+                    Err(e) => {
+                        eprintln!("mikasa vm: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             let file = sm
                 .get_one::<String>("input")
                 .map(String::as_str)
                 .unwrap_or("");
-            std::process::exit(run_vm(sub, file));
+            std::process::exit(run_vm(sub, file, max_steps));
         }
         // `mikasa run <file>` without cargo → Astra interpreter (same as `vm run`).
         Some(("run", run_matches)) if !is_command_available("cargo") => {
@@ -705,7 +711,7 @@ async fn main() {
                 "ℹ️  cargo not on PATH — running via Astra (`mikasa vm run`). \
                  Install Rust only if you need a native transpile."
             );
-            std::process::exit(run_vm("run", file));
+            std::process::exit(run_vm("run", file, None));
         }
         _ => {}
     }

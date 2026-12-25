@@ -34,8 +34,12 @@ astra run program.mika          # interpreta
 astra run program.mika -- detect foo   # argv → `import { args } from mika`
 astra build program.mika -o out.ast   # artefato portável (.ast / .loy)
 astra run out.ast               # roda artefato (magic ASTRABC)
-astra check program.mika        # rustc + Miri (via mikasa/cforge)
+astra check program.mika        # análise estática (via mikasa check)
+astra check --miri program.mika # verificação com Rust e Miri
 mikasa vm run program.mika      # mesmo engine
+astra repl                      # sessão interativa
+mikasa vm repl                  # a mesma sessão pela CLI Mikasa
+astra run --max-steps 100000 program.mika
 ```
 
 Arquivos com `view` / `App()` são MocidaUI: o `astra` da VM tenta entregar ao
@@ -55,20 +59,31 @@ func sum_to(n: int) -> int {
 
 func main() {
     println("Astra VM")
-    println("sum 1..5 = ${sum_to(5)}")
+    println("soma 1..5 = ${sum_to(5)}")
 }
 ```
 
 ```sh
 $ astra run examples/mikasa/astra-hello.mika
 Astra VM
-sum 1..5 = 10
+soma 1..5 = 10
 ```
+
+O REPL conserva variáveis, funções e imports entre entradas. Blocos abertos
+continuam na linha seguinte. Use `:cancel` para descartar a entrada atual,
+`:reset` para limpar a sessão e `:quit` para sair.
+
+`--max-steps` limita as operações do interpretador em `run` e a cada entrada
+do REPL. O limite abrange laços vazios. Chamadas a WebAssembly e operações
+nativas podem realizar trabalho além dessa contagem.
 
 ## Suporte hoje
 
 - Literais, interpolação `"${…}"`, `println` / `print`
-- Controle de fluxo, funções, structs/classes/`impl`, enums, `match`, closures, tuples
+- Controle de fluxo, funções, structs/classes/`impl`, enums, `match`, closures, tuplas
+- `for` sobre vetores e intervalos inteiros, com limite inclusivo (`..=`) ou exclusivo (`..`)
+- `?` extrai `Some`/`Ok` e retorna `None`/`Err` da função ou closure atual
+- `defer` executa os blocos em ordem inversa à do registro ao sair do escopo
 - Checagem de tipo de retorno no interpreter
 - Stdlib (`mika`/`cstd`, `fs`, `time`, `json`, `http`, …) e `reflect`
 - Imports locais `.mika` (merge) e **`import("arquivo.mika")`**
@@ -90,8 +105,9 @@ Valores `u64` acima de `i64::MAX` não cabem no `int` do Astra.
 `fields`, `get`, `has`, `len`, `is_empty` e `show`. Campos de structs são
 ordenados pelo nome no Astra, pois o ambiente armazena campos em `HashMap`.
 
-Aritmética **checked** (overflow / div-by-zero → `RuntimeError`). Sem borrow-check
-estático — use `mikasa` ou `astra check`.
+Aritmética **checked** (overflow e divisão por zero geram `RuntimeError`).
+A VM limita a pilha a 32 chamadas ativas e 48 expressões aninhadas em avaliação.
+A checagem estática de empréstimos continua no caminho nativo via `mikasa`.
 
 ## Layout
 
@@ -118,8 +134,9 @@ host mocida fino em Rust.
 2. ✅ Artefato portável + `check` (Miri)  
 3. ✅ Wasm escalar + wrap de `pub fn` + `import("…")`  
 4. ✅ Wasm rica (strings / `Vec`) · short-circuit `&&`/`||`
-5. `astra repl`, structs e tipos genéricos adicionais na ponte Wasm
-6. (futuro) bytecode / Cranelift JIT
+5. ✅ REPL · propagação com `?` · limite de passos
+6. Structs e tipos genéricos adicionais na ponte Wasm
+7. (futuro) bytecode / Cranelift JIT
 
 Lista completa: [`docs/TODO-astra.md`](../../docs/TODO-astra.md).
 Spec: [`docs/superpowers/specs/2026-06-22-astra-vm-design.md`](../../docs/superpowers/specs/2026-06-22-astra-vm-design.md).
@@ -131,5 +148,5 @@ cargo build -p astra-vm --bin astra
 # → target/debug/astra
 ```
 
-A crate é isolada: `cforge` / `mui-*` não dependem dela no grafo principal de
-forma que quebre CI cross-platform.
+Esse comando gera a CLI portátil do Astra. O playground gráfico tem um build
+próprio em `astra-gui/`.

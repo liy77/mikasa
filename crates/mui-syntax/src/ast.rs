@@ -419,6 +419,16 @@ fn parse_handler_action(raw: &str) -> Option<HandlerAction> {
 
     // `name = ...`
     if toks.len() >= 3 && is_ident(toks[0]) && toks[1] == "=" {
+        // A string literal may hold spaces, so it is read from the text, not the tokens.
+        if let Some(value) = s
+            .split_once('=')
+            .and_then(|(_, rhs)| single_string_literal(rhs.trim()))
+        {
+            return Some(HandlerAction::SetStr {
+                name: toks[0].to_string(),
+                value,
+            });
+        }
         let rhs = &toks[2..];
         // `name = <int>` / `name = true` / `name = false`
         // Bool signals ride the int channel (false=0, true=1), so `open = true`
@@ -532,6 +542,21 @@ fn string_literal(t: &str) -> Option<String> {
     }
 }
 
+/// `"…"` with no unescaped quote inside, so `"a" + "b"` is not taken as one literal.
+fn single_string_literal(t: &str) -> Option<String> {
+    let inner = t.strip_prefix('"')?.strip_suffix('"')?;
+    let mut escaped = false;
+    for c in inner.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return None,
+            _ => {}
+        }
+    }
+    (!escaped).then(|| inner.to_string())
+}
+
 fn is_ident(s: &str) -> bool {
     let mut chars = s.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
@@ -608,6 +633,25 @@ mod handler_action_tests {
                 value: "off".into()
             })
         );
+    }
+
+    #[test]
+    fn parses_set_str_with_spaces() {
+        assert_eq!(
+            parse_handler_action("name = \"OpenAI Compatible = ok\""),
+            Some(HandlerAction::SetStr {
+                name: "name".into(),
+                value: "OpenAI Compatible = ok".into()
+            })
+        );
+        assert_eq!(
+            parse_handler_action("note = \"\""),
+            Some(HandlerAction::SetStr {
+                name: "note".into(),
+                value: String::new()
+            })
+        );
+        assert_eq!(parse_handler_action("a = \"x\" + \"y\""), None);
     }
 
     #[test]

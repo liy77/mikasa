@@ -20,7 +20,31 @@ enum Outcome {
     Continue,
 }
 
-#[derive(Clone)]
+// An expression can leave the surrounding statement before producing a value.
+enum EvalSignal {
+    Error(RuntimeError),
+    Return(Value),
+    Break,
+    Continue,
+}
+
+impl From<RuntimeError> for EvalSignal {
+    fn from(error: RuntimeError) -> Self {
+        Self::Error(error)
+    }
+}
+
+impl EvalSignal {
+    fn into_outcome(self) -> Result<Outcome, RuntimeError> {
+        match self {
+            Self::Error(error) => Err(error),
+            Self::Return(value) => Ok(Outcome::Return(value)),
+            Self::Break => Ok(Outcome::Break),
+            Self::Continue => Ok(Outcome::Continue),
+        }
+    }
+}
+
 struct FuncDef {
     params: Vec<String>,
     body: Block,
@@ -39,10 +63,10 @@ enum Sink {
 
 #[derive(Default)]
 pub struct Interpreter {
-    funcs: HashMap<String, FuncDef>,
+    funcs: HashMap<String, Rc<FuncDef>>,
     /// type -> (method/associated-function name -> def). Methods have `self`
     /// as the first parameter; associated functions (e.g. `Rect::new`) do not.
-    methods: HashMap<String, HashMap<String, FuncDef>>,
+    methods: HashMap<String, HashMap<String, Rc<FuncDef>>>,
     /// imported symbol -> source module (e.g. "input" -> "cstd").
     imports: HashMap<String, String>,
     /// classes that have a constructor (`Class::new` creates the instance and runs the body).
@@ -51,6 +75,10 @@ pub struct Interpreter {
     /// come from the same module). See [`crate::wasm`].
     wasm: HashMap<String, Rc<RefCell<crate::wasm::WasmRuntime>>>,
     globals: Option<Rc<RefCell<Env>>>,
+    call_depth: usize,
+    eval_depth: usize,
+    step_limit: Option<u64>,
+    steps_left: Option<u64>,
     out: Sink,
     /// `defer` bodies registered in the scopes currently executing, outermost
     /// first. Each frame is one scope; within a frame, later entries run
@@ -115,6 +143,21 @@ impl Interpreter {
     /// one, a breakpoint is reported and execution continues.
     pub fn on_break(&mut self, hook: BreakHook) {
         self.on_break = Some(hook);
+    }
+
+    /// Limit interpreter steps per invocation. `None` allows unrestricted execution.
+    pub fn set_step_limit(&mut self, limit: Option<u64>) {
+        self.step_limit = limit;
+        self.steps_left = limit;
+    }
+
+    fn step(&mut self, span: mikasa_syntax::ast::Span) -> Result<(), RuntimeError> {
+        if let Some(left) = &mut self.steps_left {
+            *left = left
+                .checked_sub(1)
+                .ok_or_else(|| RuntimeError::new("Astra execution step limit exceeded", span))?;
+        }
+        Ok(())
     }
 
     /// Stop before `stmt` if its line carries a breakpoint. A hook that
@@ -260,12 +303,12 @@ impl Interpreter {
                 } => {
                     self.funcs.insert(
                         name.clone(),
-                        FuncDef {
+                        Rc::new(FuncDef {
                             params: params.iter().map(|p| p.name.clone()).collect(),
                             body: body.clone(),
                             return_type: return_type.clone(),
                             name: name.clone(),
-                        },
+                        }),
                     );
                 }
                 Item::Impl { target, items, .. } => {
@@ -281,12 +324,12 @@ impl Interpreter {
                         {
                             table.insert(
                                 name.clone(),
-                                FuncDef {
+                                Rc::new(FuncDef {
                                     params: params.iter().map(|p| p.name.clone()).collect(),
                                     body: body.clone(),
                                     return_type: return_type.clone(),
                                     name: name.clone(),
-                                },
+                                }),
                             );
                         }
                     }
@@ -304,12 +347,12 @@ impl Interpreter {
                             } => {
                                 table.insert(
                                     mname.clone(),
-                                    FuncDef {
+                                    Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
                                         body: body.clone(),
                                         return_type: return_type.clone(),
                                         name: mname.clone(),
-                                    },
+                                    }),
                                 );
                             }
                             ClassMember::Constructor { params, body, .. } => {
@@ -317,12 +360,12 @@ impl Interpreter {
                                 self.constructors.insert(name.clone());
                                 table.insert(
                                     "new".into(),
-                                    FuncDef {
+                                    Rc::new(FuncDef {
                                         params: params.iter().map(|p| p.name.clone()).collect(),
                                         body: body.clone(),
                                         return_type: None,
                                         name: format!("{name}::new"),
-                                    },
+                                    }),
                                 );
                             }
                             ClassMember::Field(_) => {}
@@ -346,6 +389,22 @@ impl Interpreter {
     }
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        self.funcs.clear();
+        self.methods.clear();
+        self.imports.clear();
+        self.constructors.clear();
+        self.defers.clear();
+        self.globals = Some(Env::new());
+        self.load_fragment(prog, true)
+    }
+
+    /// Execute top-level statements in the current session and retain their bindings.
+    pub fn run_fragment(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
+        self.load_fragment(prog, false)
+    }
+
+    fn load_fragment(&mut self, prog: &Program, run_main: bool) -> Result<Value, RuntimeError> {
+        self.steps_left = self.step_limit;
         self.source = prog.source.clone();
         self.source_line_starts.clear();
         self.source_line_starts.push(0);
@@ -355,28 +414,47 @@ impl Interpreter {
                 .enumerate()
                 .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
         );
-        self.funcs.clear();
-        self.methods.clear();
-        self.imports.clear();
-        self.constructors.clear();
-        self.defers.clear();
         self.load_program(prog);
-        let globals = Env::new();
-        self.globals = Some(Rc::clone(&globals));
+        let globals = Rc::clone(self.globals.get_or_insert_with(Env::new));
+        let outcome = self.with_defer_scope(&globals, |interp| {
+            let outcome = interp.exec_top_level(prog, &globals)?;
+            if matches!(outcome, Outcome::Normal(_))
+                && run_main
+                && interp.funcs.contains_key("main")
+            {
+                return interp
+                    .call_user("main", vec![], Default::default())
+                    .map(Outcome::Return);
+            }
+            Ok(outcome)
+        })?;
+        match outcome {
+            Outcome::Return(v) | Outcome::Normal(v) => Ok(v),
+            Outcome::Break | Outcome::Continue => unreachable!("rejected at the statement"),
+        }
+    }
+
+    fn exec_top_level(
+        &mut self,
+        prog: &Program,
+        globals: &Rc<RefCell<Env>>,
+    ) -> Result<Outcome, RuntimeError> {
         let mut last = Value::Unit;
         for item in &prog.items {
             if let Item::Stmt(stmt) = item {
-                match self.exec_stmt(stmt, &globals)? {
-                    Outcome::Return(v) => return Ok(v),
+                match self.exec_stmt(stmt, globals)? {
+                    ret @ Outcome::Return(_) => return Ok(ret),
                     Outcome::Normal(v) => last = v,
-                    _ => {}
+                    Outcome::Break | Outcome::Continue => {
+                        return Err(RuntimeError::new(
+                            "break/continue outside of loop",
+                            stmt.span(),
+                        ));
+                    }
                 }
             }
         }
-        if self.funcs.contains_key("main") {
-            return self.call_user("main", vec![], mikasa_syntax::ast::Span::default());
-        }
-        Ok(last)
+        Ok(Outcome::Normal(last))
     }
 
     /// Registers an embedded wasm runtime under each imported `.rs` symbol so
@@ -543,6 +621,7 @@ impl Interpreter {
 
     /// Call a loaded function by name (e.g. GUI host → `gui_on` / `gui_poll`).
     pub fn call_fn(&mut self, name: &str, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        self.steps_left = self.step_limit;
         self.call_user(name, args, mikasa_syntax::ast::Span::default())
     }
 
@@ -570,32 +649,7 @@ impl Interpreter {
                 ));
             }
         };
-        if def.params.len() != args.len() {
-            return Err(RuntimeError::new(
-                format!(
-                    "`{name}` expects {} args, got {}",
-                    def.params.len(),
-                    args.len()
-                ),
-                span,
-            ));
-        }
-        let base = self.globals.clone().unwrap_or_default();
-        let scope = Env::child(&base);
-        for (p, a) in def.params.iter().zip(args) {
-            scope.borrow_mut().define(p.clone(), a);
-        }
-        let ret = match self
-            .run_block_in(&def.body, &scope)
-            .map_err(|e| e.in_call(name))?
-        {
-            Outcome::Return(v) | Outcome::Normal(v) => v,
-            Outcome::Break | Outcome::Continue => {
-                return Err(RuntimeError::new("break/continue outside of loop", span))
-            }
-        };
-        check_return_type(&def, &ret, span)?;
-        Ok(ret)
+        self.invoke(&def, None, args, span)
     }
 
     pub fn eval_expr(
@@ -603,8 +657,36 @@ impl Interpreter {
         expr: &Expr,
         env: &Rc<RefCell<Env>>,
     ) -> Result<Value, RuntimeError> {
-        match &expr.kind {
-            ExprKind::Literal(lit) => self.eval_literal(lit, env),
+        match self.eval(expr, env) {
+            Ok(value) | Err(EvalSignal::Return(value)) => Ok(value),
+            Err(EvalSignal::Error(error)) => Err(error),
+            Err(EvalSignal::Break | EvalSignal::Continue) => Err(RuntimeError::new(
+                "break/continue outside of loop",
+                expr.span,
+            )),
+        }
+    }
+
+    fn eval(&mut self, expr: &Expr, env: &Rc<RefCell<Env>>) -> Result<Value, EvalSignal> {
+        self.step(expr.span)?;
+        // One user call can hold several pending expressions on the stack.
+        const MAX_EVAL_DEPTH: usize = 48;
+        if self.eval_depth >= MAX_EVAL_DEPTH {
+            return Err(RuntimeError::new(
+                format!("maximum Astra expression depth ({MAX_EVAL_DEPTH}) exceeded"),
+                expr.span,
+            )
+            .into());
+        }
+        self.eval_depth += 1;
+        let result = self.eval_inner(expr, env);
+        self.eval_depth -= 1;
+        result
+    }
+
+    fn eval_inner(&mut self, expr: &Expr, env: &Rc<RefCell<Env>>) -> Result<Value, EvalSignal> {
+        let result = match &expr.kind {
+            ExprKind::Literal(lit) => return self.eval_literal(lit, env),
             ExprKind::Ident(name) => {
                 if let Some(v) = env.borrow().get(name) {
                     return Ok(v);
@@ -619,7 +701,7 @@ impl Interpreter {
                 }
             }
             ExprKind::Unary { op, expr: inner } => {
-                let v = self.eval_expr(inner, env)?;
+                let v = self.eval(inner, env)?;
                 self.eval_unary(*op, v, expr.span)
             }
             ExprKind::Binary { op, lhs, rhs } => {
@@ -628,11 +710,11 @@ impl Interpreter {
                 // non-bool left operands before touching the right).
                 match op {
                     BinOp::And => {
-                        let l = self.eval_expr(lhs, env)?;
+                        let l = self.eval(lhs, env)?;
                         match l.as_bool() {
                             Some(false) => Ok(Value::Bool(false)),
                             Some(true) => {
-                                let r = self.eval_expr(rhs, env)?;
+                                let r = self.eval(rhs, env)?;
                                 match r.as_bool() {
                                     Some(b) => Ok(Value::Bool(b)),
                                     None => Err(RuntimeError::new(
@@ -651,11 +733,11 @@ impl Interpreter {
                         }
                     }
                     BinOp::Or => {
-                        let l = self.eval_expr(lhs, env)?;
+                        let l = self.eval(lhs, env)?;
                         match l.as_bool() {
                             Some(true) => Ok(Value::Bool(true)),
                             Some(false) => {
-                                let r = self.eval_expr(rhs, env)?;
+                                let r = self.eval(rhs, env)?;
                                 match r.as_bool() {
                                     Some(b) => Ok(Value::Bool(b)),
                                     None => Err(RuntimeError::new(
@@ -674,17 +756,17 @@ impl Interpreter {
                         }
                     }
                     _ => {
-                        let l = self.eval_expr(lhs, env)?;
-                        let r = self.eval_expr(rhs, env)?;
+                        let l = self.eval(lhs, env)?;
+                        let r = self.eval(rhs, env)?;
                         self.eval_binary(*op, l, r, expr.span)
                     }
                 }
             }
             ExprKind::Ternary { cond, then, els } => {
-                let c = self.eval_expr(cond, env)?;
+                let c = self.eval(cond, env)?;
                 match c.as_bool() {
-                    Some(true) => self.eval_expr(then, env),
-                    Some(false) => self.eval_expr(els, env),
+                    Some(true) => return self.eval(then, env),
+                    Some(false) => return self.eval(els, env),
                     None => Err(RuntimeError::new(
                         format!("ternary condition is not bool (got {})", c.type_name()),
                         cond.span,
@@ -692,7 +774,7 @@ impl Interpreter {
                 }
             }
             ExprKind::NullCoalesce { lhs, rhs } => {
-                let l = self.eval_expr(lhs, env)?;
+                let l = self.eval(lhs, env)?;
                 match &l {
                     Value::Enum {
                         variant, payload, ..
@@ -700,105 +782,32 @@ impl Interpreter {
                         Ok(payload.first().cloned().unwrap_or(Value::Unit))
                     }
                     Value::Enum { variant, .. } if matches!(variant.as_str(), "None" | "Err") => {
-                        self.eval_expr(rhs, env)
+                        return self.eval(rhs, env);
                     }
-                    Value::Unit => self.eval_expr(rhs, env),
+                    Value::Unit => return self.eval(rhs, env),
                     _ => Ok(l),
                 }
             }
             ExprKind::Assign { target, op, value } => {
-                let rhs = self.eval_expr(value, env)?;
-                // Unwrap `*x`/`&x` (pointers are identity here).
-                let mut place = &**target;
-                while let ExprKind::Unary {
-                    op: UnOp::Deref | UnOp::Ref | UnOp::RefMut,
-                    expr: inner,
-                } = &place.kind
-                {
-                    place = inner;
-                }
-                let compound = |me: &mut Self, cur: Value, span| -> Result<Value, RuntimeError> {
-                    let binop = match op {
-                        AssignOp::Plain => return Ok(rhs.clone()),
-                        AssignOp::Add => BinOp::Add,
-                        AssignOp::Sub => BinOp::Sub,
-                        AssignOp::Mul => BinOp::Mul,
-                        AssignOp::Div => BinOp::Div,
-                        AssignOp::Rem => BinOp::Rem,
-                        AssignOp::BitAnd => BinOp::BitAnd,
-                        AssignOp::BitOr => BinOp::BitOr,
-                        AssignOp::BitXor => BinOp::BitXor,
-                    };
-                    me.eval_binary(binop, cur, rhs.clone(), span)
-                };
-                match &place.kind {
-                    ExprKind::Ident(name) => {
-                        let cur = env.borrow().get(name).unwrap_or(Value::Unit);
-                        let nv = compound(self, cur, expr.span)?;
-                        if !env.borrow_mut().set(name, nv.clone()) {
-                            // first assignment to a free name → define it
-                            env.borrow_mut().define(name.clone(), nv);
-                        }
-                        Ok(Value::Unit)
-                    }
-                    // `obj.field = v` / `self.field = v`.
-                    ExprKind::Member { base, field, .. } => {
-                        let recv = self.eval_expr(base, env)?;
-                        if let Value::Struct { fields, .. } = recv {
-                            let cur = fields.borrow().get(field).cloned().unwrap_or(Value::Unit);
-                            let nv = compound(self, cur, expr.span)?;
-                            fields.borrow_mut().insert(field.clone(), nv);
-                            Ok(Value::Unit)
-                        } else {
-                            Err(RuntimeError::new(
-                                "field assignment on non-struct value",
-                                target.span,
-                            ))
-                        }
-                    }
-                    // `vec[i] = v`.
-                    ExprKind::Index { base, index } => {
-                        let recv = self.eval_expr(base, env)?;
-                        let idx = self.eval_expr(index, env)?;
-                        if let (Value::Vec(items), Value::Int(i)) = (&recv, &idx) {
-                            let i = *i as usize;
-                            let cur = items.borrow().get(i).cloned().unwrap_or(Value::Unit);
-                            let nv = compound(self, cur, expr.span)?;
-                            if i < items.borrow().len() {
-                                items.borrow_mut()[i] = nv;
-                                return Ok(Value::Unit);
-                            }
-                        }
-                        Err(RuntimeError::new("invalid assignment index", target.span))
-                    }
-                    // Destructuring: `(a, b) = (1, 2)`, aninhado também.
-                    ExprKind::Tuple(targets) => {
-                        self.destructure(targets, rhs, env, target.span)?;
-                        Ok(Value::Unit)
-                    }
-                    _ => Err(RuntimeError::new(
-                        "unsupported assignment target",
-                        target.span,
-                    )),
-                }
+                return self.eval_assignment(target, op, value, env, expr.span);
             }
             ExprKind::Array(items) => {
                 let vals = items
                     .iter()
-                    .map(|e| self.eval_expr(e, env))
+                    .map(|e| self.eval(e, env))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Value::Vec(Rc::new(RefCell::new(vals))))
             }
             ExprKind::Tuple(items) => {
                 let vals = items
                     .iter()
-                    .map(|e| self.eval_expr(e, env))
+                    .map(|e| self.eval(e, env))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Value::Tuple(vals))
             }
             ExprKind::Index { base, index } => {
-                let b = self.eval_expr(base, env)?;
-                let i = self.eval_expr(index, env)?;
+                let b = self.eval(base, env)?;
+                let i = self.eval(index, env)?;
                 match i {
                     Value::Str(k) => self.index_str(b, &k, expr.span),
                     other => self.index_value(b, other, expr.span),
@@ -809,13 +818,13 @@ impl Interpreter {
                 field,
                 optional,
             } => {
-                let b = self.eval_expr(base, env)?;
+                let b = self.eval(base, env)?;
                 self.member_value(b, field, *optional, expr.span)
             }
             ExprKind::StructLit { name, fields, .. } => {
                 let mut map = HashMap::new();
                 for (fname, fexpr) in fields {
-                    map.insert(fname.clone(), self.eval_expr(fexpr, env)?);
+                    map.insert(fname.clone(), self.eval(fexpr, env)?);
                 }
                 Ok(Value::Struct {
                     name: name.clone(),
@@ -825,32 +834,39 @@ impl Interpreter {
             // `as` cast: in the interpreter we treat it as identity (no static
             // type checking), except for obvious numeric conversions.
             ExprKind::Cast { expr: inner, ty } => {
-                let v = self.eval_expr(inner, env)?;
+                let v = self.eval(inner, env)?;
                 Ok(cast_value(v, ty))
             }
             ExprKind::Match { scrutinee, arms } => {
-                let val = self.eval_expr(scrutinee, env)?;
+                let val = self.eval(scrutinee, env)?;
                 for arm in arms {
                     let scope = Env::child(env);
                     if !self.match_pattern(&arm.pattern, &val, &scope) {
                         continue;
                     }
                     if let Some(guard) = &arm.guard {
-                        match self.eval_expr(guard, &scope)?.as_bool() {
+                        match self.eval(guard, &scope)?.as_bool() {
                             Some(true) => {}
-                            _ => continue,
+                            Some(false) => continue,
+                            None => {
+                                return Err(RuntimeError::new(
+                                    "match guard must be bool",
+                                    guard.span,
+                                )
+                                .into());
+                            }
                         }
                     }
-                    return self.eval_expr(&arm.body, &scope);
+                    return self.eval(&arm.body, &scope);
                 }
                 Err(RuntimeError::new("no match arm matched", expr.span))
             }
             ExprKind::If { cond, then, els } => {
-                let c = self.eval_expr(cond, env)?;
+                let c = self.eval(cond, env)?;
                 match c.as_bool() {
-                    Some(true) => self.eval_expr(then, env),
+                    Some(true) => return self.eval(then, env),
                     Some(false) => match els {
-                        Some(e) => self.eval_expr(e, env),
+                        Some(e) => return self.eval(e, env),
                         None => Ok(Value::Unit),
                     },
                     None => Err(RuntimeError::new("`if` condition is not bool", cond.span)),
@@ -863,114 +879,39 @@ impl Interpreter {
                     env: Rc::clone(env),
                 })))
             }
-            ExprKind::Block(block) => self.eval_block(block, env),
+            ExprKind::Block(block) => match self.run_block(block, env)? {
+                Outcome::Normal(value) => Ok(value),
+                Outcome::Return(value) => return Err(EvalSignal::Return(value)),
+                Outcome::Break => return Err(EvalSignal::Break),
+                Outcome::Continue => return Err(EvalSignal::Continue),
+            },
             ExprKind::Try { expr: inner } => {
-                // `expr?`: Ok(v)/Some(v) → v; Err/None propagates as a runtime
-                // error (simplified model, no early-return from function).
-                let v = self.eval_expr(inner, env)?;
+                let v = self.eval(inner, env)?;
                 match &v {
                     Value::Enum {
-                        variant, payload, ..
-                    } if matches!(variant.as_str(), "Ok" | "Some") => {
-                        Ok(payload.first().cloned().unwrap_or(Value::Unit))
-                    }
-                    Value::Enum { variant, .. } => {
-                        Err(RuntimeError::new(format!("`?` em `{variant}`"), expr.span))
-                    }
-                    _ => Ok(v),
+                        ty,
+                        variant,
+                        payload,
+                    } => match (ty.as_str(), variant.as_str(), payload.as_slice()) {
+                        ("Option", "Some", [value]) | ("Result", "Ok", [value]) => {
+                            Ok(value.clone())
+                        }
+                        ("Option", "None", []) | ("Result", "Err", [_]) => {
+                            return Err(EvalSignal::Return(v));
+                        }
+                        _ => Err(RuntimeError::new(
+                            "`?` expects a valid Option or Result",
+                            expr.span,
+                        )),
+                    },
+                    _ => Err(RuntimeError::new(
+                        "`?` expects an Option or Result",
+                        expr.span,
+                    )),
                 }
             }
             ExprKind::Call { callee, args, .. } => {
-                let arg_vals: Vec<Value> = args
-                    .iter()
-                    .map(|a| self.eval_expr(a, env))
-                    .collect::<Result<_, _>>()?;
-                match &callee.kind {
-                    // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
-                    ExprKind::Ident(name) if name == "vec" => {
-                        let items = if arg_vals.len() == 1 {
-                            match &arg_vals[0] {
-                                Value::Vec(v) => v.borrow().clone(),
-                                _ => arg_vals.clone(),
-                            }
-                        } else {
-                            arg_vals.clone()
-                        };
-                        Ok(Value::Vec(Rc::new(RefCell::new(items))))
-                    }
-                    ExprKind::Ident(name) if name == "println" || name == "print" => {
-                        let line = render_print(&arg_vals);
-                        let newline = name == "println";
-                        self.emit(&line, newline);
-                        Ok(Value::Unit)
-                    }
-                    ExprKind::Ident(name) if name == "eprintln" || name == "eprint" => {
-                        let line = render_print(&arg_vals);
-                        self.emit_err(&line, name == "eprintln");
-                        Ok(Value::Unit)
-                    }
-                    ExprKind::Ident(name) if name == "panic" || name == "unreachable" => {
-                        let msg = if arg_vals.is_empty() {
-                            format!("{name}!")
-                        } else {
-                            render_print(&arg_vals)
-                        };
-                        Err(RuntimeError::new(msg, expr.span))
-                    }
-                    // Option/Result constructors.
-                    ExprKind::Ident(name) if name == "Some" => Ok(Value::some(
-                        arg_vals.into_iter().next().unwrap_or(Value::Unit),
-                    )),
-                    ExprKind::Ident(name) if name == "Ok" => Ok(Value::ok(
-                        arg_vals.into_iter().next().unwrap_or(Value::Unit),
-                    )),
-                    ExprKind::Ident(name) if name == "Err" => Ok(Value::err(
-                        arg_vals.into_iter().next().unwrap_or(Value::Unit),
-                    )),
-                    ExprKind::Ident(name) => {
-                        let name = name.clone();
-                        // Imported stdlib function?
-                        if let Some(module) = self.imports.get(&name).cloned() {
-                            if let Some(res) =
-                                crate::stdlib::dispatch(&module, &name, &arg_vals, expr.span)
-                            {
-                                return res;
-                            }
-                            if let Some(res) =
-                                crate::stdlib_ext::dispatch(&module, &name, &arg_vals, expr.span)
-                            {
-                                return res;
-                            }
-                        }
-                        self.call_user(&name, arg_vals, expr.span)
-                    }
-                    // Method call: `recv.method(args)`.
-                    ExprKind::Member {
-                        base,
-                        field,
-                        optional,
-                    } => {
-                        // `stdin().read_line(&mut buf)` needs the raw arg expr to
-                        // find the binding to mutate — handle before the receiver
-                        // (a stdin handle we don't otherwise need) is evaluated.
-                        if field == "read_line" {
-                            return self.intrinsic_read_line(args, env);
-                        }
-                        let recv = self.eval_expr(base, env)?;
-                        // `recv?.method()` on None → None.
-                        if *optional {
-                            if let Value::Enum { variant, .. } = &recv {
-                                if variant == "None" {
-                                    return Ok(Value::none());
-                                }
-                            }
-                        }
-                        self.call_method(recv, field, arg_vals, expr.span)
-                    }
-                    // Associated function: `Type::func(args)` or enum variant.
-                    ExprKind::Path { segments } => self.call_path(segments, arg_vals, expr.span),
-                    _ => Err(RuntimeError::new("unsupported call target", callee.span)),
-                }
+                return self.eval_call(callee, args, env, expr.span);
             }
             // Bare path used as a value (not called), e.g. `std::time::UNIX_EPOCH`.
             ExprKind::Path { segments } => {
@@ -985,7 +926,197 @@ impl Interpreter {
                 "construct not yet supported by the VM",
                 expr.span,
             )),
+        };
+        result.map_err(Into::into)
+    }
+
+    fn eval_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        env: &Rc<RefCell<Env>>,
+        span: mikasa_syntax::ast::Span,
+    ) -> Result<Value, EvalSignal> {
+        let arg_vals: Vec<Value> = args
+            .iter()
+            .map(|a| self.eval(a, env))
+            .collect::<Result<_, _>>()?;
+        let result = match &callee.kind {
+            // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
+            ExprKind::Ident(name) if name == "vec" => {
+                let items = if arg_vals.len() == 1 {
+                    match &arg_vals[0] {
+                        Value::Vec(v) => v.borrow().clone(),
+                        _ => arg_vals.clone(),
+                    }
+                } else {
+                    arg_vals.clone()
+                };
+                Ok(Value::Vec(Rc::new(RefCell::new(items))))
+            }
+            ExprKind::Ident(name) if name == "println" || name == "print" => {
+                let line = render_print(&arg_vals);
+                let newline = name == "println";
+                self.emit(&line, newline);
+                Ok(Value::Unit)
+            }
+            ExprKind::Ident(name) if name == "eprintln" || name == "eprint" => {
+                let line = render_print(&arg_vals);
+                self.emit_err(&line, name == "eprintln");
+                Ok(Value::Unit)
+            }
+            ExprKind::Ident(name) if name == "panic" || name == "unreachable" => {
+                let msg = if arg_vals.is_empty() {
+                    format!("{name}!")
+                } else {
+                    render_print(&arg_vals)
+                };
+                Err(RuntimeError::new(msg, span))
+            }
+            // Option/Result constructors.
+            ExprKind::Ident(name) if name == "Some" => Ok(Value::some(
+                arg_vals.into_iter().next().unwrap_or(Value::Unit),
+            )),
+            ExprKind::Ident(name) if name == "Ok" => Ok(Value::ok(
+                arg_vals.into_iter().next().unwrap_or(Value::Unit),
+            )),
+            ExprKind::Ident(name) if name == "Err" => Ok(Value::err(
+                arg_vals.into_iter().next().unwrap_or(Value::Unit),
+            )),
+            ExprKind::Ident(name) => {
+                let value = env.borrow().get(name);
+                if let Some(value) = value {
+                    return self.call_value(value, arg_vals, span).map_err(Into::into);
+                }
+                let name = name.clone();
+                // Imported stdlib function?
+                if let Some(module) = self.imports.get(&name).cloned() {
+                    if let Some(res) = crate::stdlib::dispatch(&module, &name, &arg_vals, span) {
+                        return res.map_err(Into::into);
+                    }
+                    if let Some(res) = crate::stdlib_ext::dispatch(&module, &name, &arg_vals, span)
+                    {
+                        return res.map_err(Into::into);
+                    }
+                }
+                self.call_user(&name, arg_vals, span)
+            }
+            // Method call: `recv.method(args)`.
+            ExprKind::Member {
+                base,
+                field,
+                optional,
+            } => {
+                // `stdin().read_line(&mut buf)` needs the raw arg expr to
+                // find the binding to mutate — handle before the receiver
+                // (a stdin handle we don't otherwise need) is evaluated.
+                if field == "read_line" {
+                    return self.intrinsic_read_line(args, env).map_err(Into::into);
+                }
+                let recv = self.eval(base, env)?;
+                // `recv?.method()` on None → None.
+                if *optional {
+                    if let Value::Enum { variant, .. } = &recv {
+                        if variant == "None" {
+                            return Ok(Value::none());
+                        }
+                    }
+                }
+                self.call_method(recv, field, arg_vals, span)
+            }
+            // Associated function: `Type::func(args)` or enum variant.
+            ExprKind::Path { segments } => self.call_path(segments, arg_vals, span),
+            _ => {
+                let value = self.eval(callee, env)?;
+                self.call_value(value, arg_vals, span)
+            }
+        };
+        result.map_err(Into::into)
+    }
+
+    fn eval_assignment(
+        &mut self,
+        target: &Expr,
+        op: &AssignOp,
+        value: &Expr,
+        env: &Rc<RefCell<Env>>,
+        span: mikasa_syntax::ast::Span,
+    ) -> Result<Value, EvalSignal> {
+        let rhs = self.eval(value, env)?;
+        // Unwrap `*x`/`&x` (pointers are identity here).
+        let mut place = target;
+        while let ExprKind::Unary {
+            op: UnOp::Deref | UnOp::Ref | UnOp::RefMut,
+            expr: inner,
+        } = &place.kind
+        {
+            place = inner;
         }
+        let compound = |me: &mut Self, cur: Value, span| -> Result<Value, RuntimeError> {
+            let binop = match op {
+                AssignOp::Plain => return Ok(rhs.clone()),
+                AssignOp::Add => BinOp::Add,
+                AssignOp::Sub => BinOp::Sub,
+                AssignOp::Mul => BinOp::Mul,
+                AssignOp::Div => BinOp::Div,
+                AssignOp::Rem => BinOp::Rem,
+                AssignOp::BitAnd => BinOp::BitAnd,
+                AssignOp::BitOr => BinOp::BitOr,
+                AssignOp::BitXor => BinOp::BitXor,
+            };
+            me.eval_binary(binop, cur, rhs.clone(), span)
+        };
+        let result = match &place.kind {
+            ExprKind::Ident(name) => {
+                let cur = env.borrow().get(name).unwrap_or(Value::Unit);
+                let nv = compound(self, cur, span)?;
+                if !env.borrow_mut().set(name, nv.clone()) {
+                    // first assignment to a free name → define it
+                    env.borrow_mut().define(name.clone(), nv);
+                }
+                Ok(Value::Unit)
+            }
+            // `obj.field = v` / `self.field = v`.
+            ExprKind::Member { base, field, .. } => {
+                let recv = self.eval(base, env)?;
+                if let Value::Struct { fields, .. } = recv {
+                    let cur = fields.borrow().get(field).cloned().unwrap_or(Value::Unit);
+                    let nv = compound(self, cur, span)?;
+                    fields.borrow_mut().insert(field.clone(), nv);
+                    Ok(Value::Unit)
+                } else {
+                    Err(RuntimeError::new(
+                        "field assignment on non-struct value",
+                        target.span,
+                    ))
+                }
+            }
+            // `vec[i] = v`.
+            ExprKind::Index { base, index } => {
+                let recv = self.eval(base, env)?;
+                let idx = self.eval(index, env)?;
+                if let (Value::Vec(items), Value::Int(i)) = (&recv, &idx) {
+                    let i = *i as usize;
+                    let cur = items.borrow().get(i).cloned().unwrap_or(Value::Unit);
+                    let nv = compound(self, cur, span)?;
+                    if i < items.borrow().len() {
+                        items.borrow_mut()[i] = nv;
+                        return Ok(Value::Unit);
+                    }
+                }
+                Err(RuntimeError::new("invalid assignment index", target.span))
+            }
+            // Destructuring: `(a, b) = (1, 2)`, aninhado também.
+            ExprKind::Tuple(targets) => {
+                self.destructure(targets, rhs, env, target.span)?;
+                Ok(Value::Unit)
+            }
+            _ => Err(RuntimeError::new(
+                "unsupported assignment target",
+                target.span,
+            )),
+        };
+        result.map_err(Into::into)
     }
 
     /// `base[index]` — indexing into a `Vec` (by int) or tuple (by int).
@@ -1156,39 +1287,15 @@ impl Interpreter {
     /// Tries to match `pat` against `val`, binding names in `scope`.
     /// Returns `true` if it matched.
     fn match_pattern(&self, pat: &Pattern, val: &Value, scope: &Rc<RefCell<Env>>) -> bool {
-        match pat {
-            Pattern::Wildcard => true,
-            Pattern::Ident(name) => {
-                // Nullary variant (e.g. `None`) matches by variant equality;
-                // otherwise it is a binding that matches any value.
-                if let Value::Enum {
-                    variant, payload, ..
-                } = val
-                {
-                    if variant == name && payload.is_empty() {
-                        return true;
-                    }
-                }
-                scope.borrow_mut().define(name.clone(), val.clone());
-                true
-            }
-            Pattern::Literal(lit) => pattern_literal(lit).as_ref() == Some(val),
-            Pattern::TupleStruct { name, elems } => {
-                if let Value::Enum {
-                    variant, payload, ..
-                } = val
-                {
-                    if variant == name && payload.len() >= elems.len() {
-                        return elems
-                            .iter()
-                            .zip(payload.iter())
-                            .all(|(p, v)| self.match_pattern(p, v, scope));
-                    }
-                }
-                false
-            }
-            Pattern::Or(pats) => pats.iter().any(|p| self.match_pattern(p, val, scope)),
+        let mut bindings = Vec::new();
+        if !pattern_bindings(pat, val, &mut bindings) {
+            return false;
         }
+        let mut scope = scope.borrow_mut();
+        for (name, value) in bindings {
+            scope.define(name, value.clone());
+        }
+        true
     }
 
     /// Invokes a `FuncDef` (function, method, or associated). If `receiver` is
@@ -1203,26 +1310,20 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let base = self.globals.clone().unwrap_or_default();
         let scope = Env::child(&base);
-        let mut params = def.params.iter();
+        let mut params = def.params.as_slice();
         if let Some(recv) = receiver {
             // Skip the `self` parameter (if declared) and bind it.
             if def.params.first().map(|p| p.as_str()) == Some("self") {
-                params.next();
+                params = &params[1..];
             }
             scope.borrow_mut().define("self".to_string(), recv);
         }
-        let rest: Vec<&String> = params.collect();
-        if rest.len() != args.len() {
-            return Err(RuntimeError::new(
-                format!("function expects {} args, got {}", rest.len(), args.len()),
-                span,
-            ));
-        }
-        for (p, a) in rest.into_iter().zip(args) {
+        check_arity(&format!("`{}`", def.name), params.len(), args.len(), span)?;
+        for (p, a) in params.iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
         let ret = match self
-            .run_block_in(&def.body, &scope)
+            .with_call(span, |interp| interp.run_block_in(&def.body, &scope))
             .map_err(|e| e.in_call(&def.name))?
         {
             Outcome::Return(v) | Outcome::Normal(v) => v,
@@ -1234,6 +1335,21 @@ impl Interpreter {
         Ok(ret)
     }
 
+    fn call_value(
+        &mut self,
+        value: Value,
+        args: Vec<Value>,
+        span: mikasa_syntax::ast::Span,
+    ) -> Result<Value, RuntimeError> {
+        match value {
+            Value::Closure(closure) => self.call_closure(&closure, args, span),
+            other => Err(RuntimeError::new(
+                format!("cannot call a `{}` value", other.type_name()),
+                span,
+            )),
+        }
+    }
+
     /// Applies a closure to arguments.
     fn call_closure(
         &mut self,
@@ -1241,12 +1357,33 @@ impl Interpreter {
         args: Vec<Value>,
         span: mikasa_syntax::ast::Span,
     ) -> Result<Value, RuntimeError> {
+        check_arity("closure", cl.params.len(), args.len(), span)?;
         let scope = Env::child(&cl.env);
         for (p, a) in cl.params.iter().zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
-        let _ = span;
-        self.eval_expr(&cl.body, &scope)
+        self.with_call(span, |interp| interp.eval_expr(&cl.body, &scope))
+            .map_err(|e| e.in_call("<closure>"))
+    }
+
+    fn with_call<T>(
+        &mut self,
+        span: mikasa_syntax::ast::Span,
+        run: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        // The AST walker uses the host stack. Bound nested calls before the
+        // host aborts, including when embedded on a Rust test or worker thread.
+        const MAX_CALL_DEPTH: usize = 32;
+        if self.call_depth >= MAX_CALL_DEPTH {
+            return Err(RuntimeError::new(
+                format!("maximum Astra call depth ({MAX_CALL_DEPTH}) exceeded"),
+                span,
+            ));
+        }
+        self.call_depth += 1;
+        let result = run(self);
+        self.call_depth -= 1;
+        result
     }
 
     /// `recv.method(args)` — tries built-in methods first, then user-defined methods.
@@ -1491,10 +1628,20 @@ impl Interpreter {
         block: &Block,
         scope: &Rc<RefCell<Env>>,
     ) -> Result<Outcome, RuntimeError> {
+        // Count even an empty loop body.
+        self.step(block.span)?;
+        self.with_defer_scope(scope, |interp| interp.exec_block_body(block, scope))
+    }
+
+    fn with_defer_scope(
+        &mut self,
+        scope: &Rc<RefCell<Env>>,
+        run: impl FnOnce(&mut Self) -> Result<Outcome, RuntimeError>,
+    ) -> Result<Outcome, RuntimeError> {
         self.defers.push(Vec::new());
-        let outcome = self.exec_block_body(block, scope);
-        self.flush_defers(scope)?;
-        outcome
+        let outcome = run(self);
+        let cleanup = self.flush_defers(scope);
+        outcome.and_then(|outcome| cleanup.map(|()| outcome))
     }
 
     /// Run a block's statements without opening a scope or a `defer` frame.
@@ -1510,7 +1657,10 @@ impl Interpreter {
             }
         }
         match &block.tail {
-            Some(e) => Ok(Outcome::Normal(self.eval_expr(e, scope)?)),
+            Some(e) => match self.eval(e, scope) {
+                Ok(value) => Ok(Outcome::Normal(value)),
+                Err(signal) => signal.into_outcome(),
+            },
             None => Ok(Outcome::Normal(Value::Unit)),
         }
     }
@@ -1524,22 +1674,28 @@ impl Interpreter {
     /// appending to the frame being drained, which would loop forever.
     fn flush_defers(&mut self, scope: &Rc<RefCell<Env>>) -> Result<(), RuntimeError> {
         let frame = self.defers.pop().unwrap_or_default();
+        let mut result = Ok(());
         for body in frame.into_iter().rev() {
-            self.defers.push(Vec::new());
-            // A `defer` body that transfers control is swallowed: the scope is
-            // already leaving.
-            let _ = self.exec_block_body(&body, scope)?;
-            self.flush_defers(scope)?;
+            let cleanup = self.run_block_in(&body, scope).map(|_| ());
+            result = result.and(cleanup);
         }
-        Ok(())
+        result
     }
 
     fn exec_stmt(&mut self, stmt: &Stmt, env: &Rc<RefCell<Env>>) -> Result<Outcome, RuntimeError> {
+        match self.eval_stmt(stmt, env) {
+            Ok(outcome) => Ok(outcome),
+            Err(signal) => signal.into_outcome(),
+        }
+    }
+
+    fn eval_stmt(&mut self, stmt: &Stmt, env: &Rc<RefCell<Env>>) -> Result<Outcome, EvalSignal> {
+        self.step(stmt.span())?;
         self.check_break(stmt.span())?;
-        match stmt {
+        let result = match stmt {
             Stmt::Let { name, value, .. } => {
                 let v = match value {
-                    Some(e) => self.eval_expr(e, env)?,
+                    Some(e) => self.eval(e, env)?,
                     None => Value::Unit,
                 };
                 // Mikasa writes both `mut i = 0` and `i = i + 1` without a
@@ -1554,22 +1710,32 @@ impl Interpreter {
                 }
                 Ok(Outcome::Normal(Value::Unit))
             }
-            Stmt::Expr(e) => Ok(Outcome::Normal(self.eval_expr(e, env)?)),
+            Stmt::Expr(e) => Ok(Outcome::Normal(self.eval(e, env)?)),
             Stmt::IncDec { target, inc, span } => {
                 let name = match &target.kind {
                     ExprKind::Ident(n) => n.clone(),
-                    _ => return Err(RuntimeError::new("invalid ++/-- target", *span)),
+                    _ => return Err(RuntimeError::new("invalid ++/-- target", *span).into()),
                 };
                 let cur = env.borrow().get(&name).ok_or_else(|| {
                     RuntimeError::new(format!("variable `{name}` not defined"), *span)
                 })?;
                 let next = match cur {
-                    Value::Int(n) => Value::Int(if *inc { n + 1 } else { n - 1 }),
+                    Value::Int(n) => {
+                        let next = if *inc {
+                            n.checked_add(1)
+                        } else {
+                            n.checked_sub(1)
+                        };
+                        Value::Int(
+                            next.ok_or_else(|| RuntimeError::new("integer overflow", *span))?,
+                        )
+                    }
                     other => {
                         return Err(RuntimeError::new(
                             format!("++/-- requires int, got {}", other.type_name()),
                             *span,
-                        ))
+                        )
+                        .into())
                     }
                 };
                 env.borrow_mut().set(&name, next);
@@ -1577,7 +1743,7 @@ impl Interpreter {
             }
             Stmt::Return { value, .. } => {
                 let v = match value {
-                    Some(e) => self.eval_expr(e, env)?,
+                    Some(e) => self.eval(e, env)?,
                     None => Value::Unit,
                 };
                 Ok(Outcome::Return(v))
@@ -1592,18 +1758,18 @@ impl Interpreter {
                 span,
             } => {
                 if let Some(pat) = let_pattern {
-                    let v = self.eval_expr(cond, env)?;
+                    let v = self.eval(cond, env)?;
                     let scope = Env::child(env);
                     if self.match_pattern(pat, &v, &scope) {
-                        return self.run_block_in(then, &scope);
+                        return self.run_block_in(then, &scope).map_err(Into::into);
                     }
                     return match els {
-                        Some(s) => self.exec_stmt(s, env),
+                        Some(s) => self.exec_stmt(s, env).map_err(Into::into),
                         None => Ok(Outcome::Normal(Value::Unit)),
                     };
                 }
                 let _ = span;
-                let c = self.eval_expr(cond, env)?;
+                let c = self.eval(cond, env)?;
                 match c.as_bool() {
                     Some(true) => self.run_block(then, env),
                     Some(false) => match els {
@@ -1622,7 +1788,7 @@ impl Interpreter {
                 let _ = span;
                 if let Some(pat) = let_pattern {
                     loop {
-                        let v = self.eval_expr(cond, env)?;
+                        let v = self.eval(cond, env)?;
                         let scope = Env::child(env);
                         if self.match_pattern(pat, &v, &scope) {
                             match self.run_block_in(body, &scope)? {
@@ -1637,7 +1803,7 @@ impl Interpreter {
                     return Ok(Outcome::Normal(Value::Unit));
                 }
                 loop {
-                    let c = self.eval_expr(cond, env)?;
+                    let c = self.eval(cond, env)?;
                     match c.as_bool() {
                         Some(true) => match self.run_block(body, env)? {
                             Outcome::Break => break,
@@ -1649,7 +1815,8 @@ impl Interpreter {
                             return Err(RuntimeError::new(
                                 "`while` condition is not bool",
                                 cond.span,
-                            ))
+                            )
+                            .into())
                         }
                     }
                 }
@@ -1672,52 +1839,60 @@ impl Interpreter {
                 span,
             } => {
                 let var = match pattern {
-                    Pattern::Ident(n) => n.clone(),
+                    Pattern::Ident(n) => Some(n),
+                    Pattern::Wildcard => None,
                     _ => {
-                        return Err(RuntimeError::new(
-                            "`for` pattern not supported (simple name only)",
-                            *span,
-                        ))
+                        return Err(
+                            RuntimeError::new("`for` expects a binding or `_`", *span).into()
+                        )
                     }
                 };
-                let (start, end, inclusive) = match &iter.kind {
+                let values: Box<dyn Iterator<Item = Value>> = match &iter.kind {
                     ExprKind::Range {
                         start,
                         end,
                         inclusive,
                     } => {
-                        let s = self.eval_expr(start, env)?;
-                        let e = self.eval_expr(end, env)?;
-                        match (s, e) {
-                            (Value::Int(s), Value::Int(e)) => (s, e, *inclusive),
+                        let s = self.eval(start, env)?;
+                        let e = self.eval(end, env)?;
+                        match (s, e, inclusive) {
+                            (Value::Int(s), Value::Int(e), true) => {
+                                Box::new((s..=e).map(Value::Int))
+                            }
+                            (Value::Int(s), Value::Int(e), false) => {
+                                Box::new((s..e).map(Value::Int))
+                            }
                             _ => {
                                 return Err(RuntimeError::new(
-                                    "`for` only iterates int ranges in the MVP",
-                                    *span,
-                                ))
+                                    "`for` range bounds must be integers",
+                                    iter.span,
+                                )
+                                .into())
                             }
                         }
                     }
-                    _ => {
-                        return Err(RuntimeError::new(
-                            "`for` only iterates ranges in the MVP",
-                            iter.span,
-                        ))
-                    }
+                    _ => match self.eval(iter, env)? {
+                        // Snapshot like the collection methods: the body can
+                        // mutate the original vector without borrowing it here.
+                        Value::Vec(items) => Box::new(items.borrow().clone().into_iter()),
+                        other => {
+                            return Err(RuntimeError::new(
+                                format!("`for` cannot iterate a `{}`", other.type_name()),
+                                iter.span,
+                            )
+                            .into());
+                        }
+                    },
                 };
-                let last = if inclusive { end + 1 } else { end };
-                let mut i = start;
-                while i < last {
+                for value in values {
                     let scope = Env::child(env);
-                    scope.borrow_mut().define(var.clone(), Value::Int(i));
+                    if let Some(var) = var {
+                        scope.borrow_mut().define(var.clone(), value);
+                    }
                     match self.run_block_in(body, &scope)? {
                         Outcome::Break => break,
                         Outcome::Return(v) => return Ok(Outcome::Return(v)),
                         _ => {}
-                    }
-                    match i.checked_add(1) {
-                        Some(n) => i = n,
-                        None => break,
                     }
                 }
                 Ok(Outcome::Normal(Value::Unit))
@@ -1743,7 +1918,7 @@ impl Interpreter {
                 span,
             } => {
                 if let Some(pat) = let_pattern {
-                    let v = self.eval_expr(cond, env)?;
+                    let v = self.eval(cond, env)?;
                     if self.match_pattern(pat, &v, env) {
                         return Ok(Outcome::Normal(Value::Unit));
                     }
@@ -1751,11 +1926,12 @@ impl Interpreter {
                         Outcome::Normal(_) => Err(RuntimeError::new(
                             "`guard` `else` must exit the scope (`return`, `break`, or `continue`)",
                             *span,
-                        )),
+                        )
+                        .into()),
                         other => Ok(other),
                     };
                 }
-                let c = self.eval_expr(cond, env)?;
+                let c = self.eval(cond, env)?;
                 match c.as_bool() {
                     Some(true) => Ok(Outcome::Normal(Value::Unit)),
                     Some(false) => match self.run_block(els, env)? {
@@ -1775,14 +1951,11 @@ impl Interpreter {
                 "statement not yet supported by the VM",
                 stmt.span(),
             )),
-        }
+        };
+        result.map_err(Into::into)
     }
 
-    fn eval_literal(
-        &mut self,
-        lit: &Literal,
-        env: &Rc<RefCell<Env>>,
-    ) -> Result<Value, RuntimeError> {
+    fn eval_literal(&mut self, lit: &Literal, env: &Rc<RefCell<Env>>) -> Result<Value, EvalSignal> {
         Ok(match lit {
             Literal::Int(n) => Value::Int(*n),
             Literal::Float(x) => Value::Float(*x),
@@ -1792,7 +1965,7 @@ impl Interpreter {
                 for part in &tpl.parts {
                     match part {
                         StrPart::Lit(s) => out.push_str(s),
-                        StrPart::Expr(e) => out.push_str(&self.eval_expr(e, env)?.to_string()),
+                        StrPart::Expr(e) => out.push_str(&self.eval(e, env)?.to_string()),
                     }
                 }
                 Value::Str(out)
@@ -2176,6 +2349,67 @@ fn pattern_literal(lit: &Literal) -> Option<Value> {
     }
 }
 
+fn pattern_bindings<'a>(
+    pattern: &'a Pattern,
+    value: &'a Value,
+    bindings: &mut Vec<(&'a str, &'a Value)>,
+) -> bool {
+    match pattern {
+        Pattern::Wildcard => true,
+        Pattern::Ident(name) if matches!(name.as_str(), "true" | "false") => {
+            value.as_bool() == Some(name == "true")
+        }
+        Pattern::Ident(name) if name == "None" => {
+            matches!(value, Value::Enum { ty, variant, payload }
+                if ty == "Option" && variant == "None" && payload.is_empty())
+        }
+        Pattern::Ident(name) => {
+            if !matches!(value, Value::Enum { variant, payload, .. }
+                if variant == name && payload.is_empty())
+            {
+                bindings.push((name, value));
+            }
+            true
+        }
+        Pattern::Literal(lit) => pattern_literal(lit).as_ref() == Some(value),
+        Pattern::TupleStruct { name, elems } => match value {
+            Value::Enum {
+                variant, payload, ..
+            } if variant == name && payload.len() >= elems.len() => elems
+                .iter()
+                .zip(payload)
+                .all(|(pattern, value)| pattern_bindings(pattern, value, bindings)),
+            _ => false,
+        },
+        Pattern::Or(alternatives) => {
+            let initial_len = bindings.len();
+            for alternative in alternatives {
+                if pattern_bindings(alternative, value, bindings) {
+                    return true;
+                }
+                bindings.truncate(initial_len);
+            }
+            false
+        }
+    }
+}
+
+fn check_arity(
+    callable: &str,
+    expected: usize,
+    actual: usize,
+    span: mikasa_syntax::ast::Span,
+) -> Result<(), RuntimeError> {
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(RuntimeError::new(
+            format!("{callable} expects {expected} args, got {actual}"),
+            span,
+        ))
+    }
+}
+
 /// Verifies a function's returned value matches its declared return type.
 /// Lenient for user-defined / unknown types (only flags clear scalar mismatches)
 /// so valid programs aren't rejected.
@@ -2463,6 +2697,114 @@ mod tests {
     }
 
     #[test]
+    fn call_depth_is_bounded_and_interpreter_recovers() {
+        let mut interp = Interpreter::new();
+        let prog = parse_program("func dive() { dive() }\ndive()");
+        assert!(prog.errors.is_empty(), "{:?}", prog.errors);
+        let err = interp.run_program(&prog).unwrap_err();
+        assert!(err.message.contains("maximum Astra call depth"), "{err}");
+        assert_eq!(err.frames.first().map(String::as_str), Some("dive"));
+        let closure = parse_program("mut f = |x| f(x)\nf(1)");
+        assert!(closure.errors.is_empty(), "{:?}", closure.errors);
+        let err = interp.run_program(&closure).unwrap_err();
+        assert!(err.message.contains("maximum Astra call depth"), "{err}");
+        assert_eq!(err.frames.first().map(String::as_str), Some("<closure>"));
+        let nested = format!("{}dive(){}", "1 + (".repeat(12), ")".repeat(12));
+        let prog = parse_program(&format!("func dive() {{ return {nested} }}\ndive()"));
+        assert!(prog.errors.is_empty(), "{:?}", prog.errors);
+        let err = interp.run_program(&prog).unwrap_err();
+        assert!(
+            err.message.contains("maximum Astra expression depth"),
+            "{err}"
+        );
+        assert_eq!(
+            interp.run_program(&parse_program("40 + 2")).unwrap(),
+            Value::Int(42)
+        );
+    }
+
+    #[test]
+    fn closure_reports_missing_and_extra_arguments() {
+        let mut interp = Interpreter::new();
+        for (call, actual) in [("f()", 0), ("f(1, 2)", 2)] {
+            let prog = parse_program(&format!("mut f = |x| x\n{call}"));
+            assert!(prog.errors.is_empty(), "{:?}", prog.errors);
+            let err = interp.run_program(&prog).unwrap_err();
+            assert_eq!(err.message, format!("closure expects 1 args, got {actual}"));
+        }
+    }
+
+    #[test]
+    fn returned_closure_can_be_called_with_its_captured_state() {
+        assert_eq!(
+            run_prog("func make(base: int) { return |offset| base + offset }\nmake(40)(2)"),
+            Value::Int(42)
+        );
+    }
+
+    #[test]
+    fn interpolation_preserves_literal_braces() {
+        assert_eq!(
+            eval(r#""{} = ${40 + 2} {end}""#),
+            Value::Str("{} = 42 {end}".into())
+        );
+    }
+
+    #[test]
+    fn try_propagates_result_and_option_from_nested_expressions() {
+        let body = "func apply(input) {\n\
+                         mut value = if true { input? + 1 } else { 0 }\n\
+                         return Ok(value)\n\
+                     }\n";
+        for (arg, expected) in [
+            ("Ok(5)", Value::ok(Value::Int(6))),
+            (
+                "Err(\"original\")",
+                Value::err(Value::Str("original".into())),
+            ),
+            ("None", Value::none()),
+        ] {
+            assert_eq!(run_prog(&format!("{body}apply({arg})")), expected);
+        }
+    }
+
+    #[test]
+    fn return_inside_expression_leaves_the_function() {
+        assert_eq!(
+            run_prog("func item() {\nmut x = if true { return 42 } else { 0 }\nreturn x + 100\n}\nitem()"),
+            Value::Int(42)
+        );
+    }
+
+    #[test]
+    fn literal_patterns_only_match_their_values() {
+        assert_eq!(run_prog("match false { true => 1, _ => 2 }"), Value::Int(2));
+        assert_eq!(
+            run_prog("match Some(3) { None => 1, Some(x) => x }"),
+            Value::Int(3)
+        );
+    }
+
+    #[test]
+    fn defers_run_in_order_even_if_main_and_cleanup_fail() {
+        let output = Rc::new(RefCell::new(String::new()));
+        let mut interp = Interpreter::with_output(Rc::clone(&output));
+        let prog = parse_program(
+            "defer { println(\"global\") }\n\
+             func main() {\n\
+                 defer { println(\"first\") }\n\
+                 defer { println(\"second\"); panic(\"cleanup error\") }\n\
+                 panic(\"main error\")\n\
+             }",
+        );
+        assert!(prog.errors.is_empty(), "{:?}", prog.errors);
+        let err = interp.run_program(&prog).unwrap_err();
+        assert_eq!(err.message, "main error");
+        assert_eq!(&*output.borrow(), "second\nfirst\nglobal\n");
+        assert!(interp.defers.is_empty());
+    }
+
+    #[test]
     fn interpreter_reuse_does_not_keep_old_functions() {
         let mut interp = Interpreter::new();
         let first = parse_program("func int main() { return 7 }");
@@ -2549,6 +2891,18 @@ mod tests {
             run_block("mut s = 0\nfor n in 0..100 { if n == 3 { break }; s += n }\ns"),
             Value::Int(3)
         ); // 0+1+2
+    }
+
+    #[test]
+    fn for_accepts_vectors_and_inclusive_max_integer() {
+        assert_eq!(
+            run_prog("mut total = 0\nfor item in [2, 4, 8] { total += item }\ntotal"),
+            Value::Int(14)
+        );
+        assert_eq!(
+            run_prog("mut total = 0\nfor _ in 9223372036854775806..=9223372036854775807 { total += 1 }\ntotal"),
+            Value::Int(2)
+        );
     }
 
     #[test]

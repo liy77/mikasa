@@ -1110,10 +1110,11 @@ fn mui_app_title(file: &str) -> String {
 }
 
 /// Scan `.mui` sources for `FontFace(..., "path")`, `Image("path"...)`,
-/// and `Sprite3D("path"...)` (Scene3D loads from MEMFS, not HTTP fetch).
+/// `Sprite3D("path"...)`, and `Mesh3D("path.obj"...)` (+ PBR / motion maps).
+/// Scene3D loads from MEMFS, not HTTP fetch.
 /// Returns `(fonts, early_media, lazy_media)`.
 /// `early_media` = Sprite3D / bare Image (needed before first paint).
-/// `lazy_media` = ZoomImage screenshots — staged in preRun via man.media
+/// `lazy_media` = ZoomImage / Mesh3D — staged in preRun via man.media
 /// but NOT in earlyFiles (that raced the wasm download and black-screened).
 fn collect_mui_asset_refs(sources: &[PathBuf]) -> (Vec<String>, Vec<String>, Vec<String>) {
     let font_re =
@@ -1127,6 +1128,17 @@ fn collect_mui_asset_refs(sources: &[PathBuf]) -> (Vec<String>, Vec<String>, Vec
     let zoom_re =
         regex::Regex::new(r#"ZoomImage\s*\(\s*src:\s*"([^"]+\.(?:png|jpe?g|webp|gif|svg))"\s*"#)
             .expect("zoom regex");
+    // Mesh3D("assets/.../x.obj", ...) and companion maps on the same element.
+    let mesh_re = regex::Regex::new(r#"Mesh3D\s*\(\s*"([^"]+\.(?:obj|glb|gltf))"\s*"#)
+        .expect("mesh regex");
+    let mesh_map_re = regex::Regex::new(
+        r#"(?i)(?:albedo|normal|roughness|metallic|ao|emissive|firearmMotion)\s*:\s*"([^"]+)"#,
+    )
+    .expect("mesh map regex");
+    let audio_re = regex::Regex::new(
+        r#"(?i)(?:Audio\s*\(\s*"|["'])([^"']+\.(?:wav|ogg|mp3))["']"#,
+    )
+    .expect("audio regex");
     let mut fonts: Vec<String> = Vec::new();
     let mut early_media: Vec<String> = Vec::new();
     let mut lazy_media: Vec<String> = Vec::new();
@@ -1157,6 +1169,18 @@ fn collect_mui_asset_refs(sources: &[PathBuf]) -> (Vec<String>, Vec<String>, Vec
             push_unique(&mut lazy_media, path);
         }
         for cap in zoom_re.captures_iter(&text) {
+            let path = normalize_asset_vfs(&cap[1]);
+            push_unique(&mut lazy_media, path);
+        }
+        for cap in mesh_re.captures_iter(&text) {
+            let path = normalize_asset_vfs(&cap[1]);
+            push_unique(&mut lazy_media, path);
+        }
+        for cap in mesh_map_re.captures_iter(&text) {
+            let path = normalize_asset_vfs(&cap[1]);
+            push_unique(&mut lazy_media, path);
+        }
+        for cap in audio_re.captures_iter(&text) {
             let path = normalize_asset_vfs(&cap[1]);
             push_unique(&mut lazy_media, path);
         }
@@ -1266,6 +1290,11 @@ fn stage_listen_media(
     let media_src = web.join("media");
     if media_src.is_dir() {
         let _ = copy_dir_recursive(&media_src, &stage.join("media"));
+    }
+    // Whole audio tree — Audio() paths are many and some are built at runtime.
+    let audio_src = project_root.join("assets").join("audio");
+    if audio_src.is_dir() {
+        let _ = copy_dir_recursive(&audio_src, &stage.join("assets").join("audio"));
     }
     for vfs in media {
         let dest = stage.join(vfs.trim_start_matches('/'));
@@ -1476,6 +1505,19 @@ fn listen_rel_path(url_path: &str) -> Option<String> {
                     | "wasm"
                     | "data"
                     | "html"
+                    // Scene3D / Mesh3D (MEMFS via boot fetchIntoVfs)
+                    | "obj"
+                    | "mtl"
+                    | "glb"
+                    | "gltf"
+                    | "enm"
+                    | "bin"
+                    // Audio / video (MEMFS + HTTP fetch for Audio / Sound)
+                    | "wav"
+                    | "ogg"
+                    | "mp3"
+                    | "mp4"
+                    | "webm"
             ) {
                 trimmed.to_string()
             } else {
@@ -1564,6 +1606,11 @@ fn serve_mui_listen(root: &Path, port: u16) -> i32 {
                 "otf" => "font/otf",
                 "woff" => "font/woff",
                 "woff2" => "font/woff2",
+                "wav" => "audio/wav",
+                "ogg" => "audio/ogg",
+                "mp3" => "audio/mpeg",
+                "mp4" => "video/mp4",
+                "webm" => "video/webm",
                 "mui" | "mika" | "crm" => "text/plain; charset=utf-8",
                 _ => "application/octet-stream",
             };
@@ -1596,7 +1643,9 @@ fn listen_cache_control(rel: &str) -> &'static str {
     {
         // Versioned boot.js / mui-dev.js stay immutable via ?v=BUILD_ID.
         "wasm" | "js" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "ttf" | "otf"
-        | "woff" | "woff2" | "data" => "public, max-age=31536000, immutable",
+        | "woff" | "woff2" | "data" | "wav" | "ogg" | "mp3" | "mp4" | "webm" => {
+            "public, max-age=31536000, immutable"
+        }
         "mui" | "mika" | "crm" | "json" | "html" => "no-cache",
         _ => "no-cache",
     }

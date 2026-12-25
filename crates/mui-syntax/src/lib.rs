@@ -653,6 +653,7 @@ impl Parser {
         }
         // Collect the raw token run for this argument (balanced, stops at a
         // top-level `,` or `)`), then classify it.
+        let start = self.pos;
         let (raw, exprs_span) = self.collect_arg_tokens();
         // Color literal: rewritten to `__mui_color_RRGGBBAA` before lexing.
         if let Some(color) = decode_color_tag(&raw) {
@@ -677,8 +678,9 @@ impl Parser {
                 return PropValue::Expr(e);
             }
         }
-        // Fall back to a lowered Mikasa expression.
-        match mikasa_syntax::expr::parse_expr(&raw).0 {
+        // Use the original tokens to keep string templates as expression
+        // trees. Their rendered token text contains Rust formatting macros.
+        match mikasa_syntax::expr::parse_expr_tokens(&self.toks[start..self.pos]).0 {
             Some(e) => PropValue::Expr(e),
             None => PropValue::Expr(mikasa_syntax::expr::Expr::new(
                 mikasa_syntax::expr::ExprKind::Ident(raw),

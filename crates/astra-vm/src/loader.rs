@@ -10,8 +10,10 @@
 
 use crate::bytecode;
 use mikasa_syntax::program::{parse_program, ImportKind, Item, Program};
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// The `cstd` module source — the single source of truth, shared with cforge.
 /// Bundled so Astra interprets the *same* code instead of duplicating it.
@@ -53,6 +55,20 @@ pub struct RsImport {
     pub rs_path: PathBuf,
 }
 
+impl RsImport {
+    pub fn instantiate(&self) -> Result<Rc<RefCell<crate::wasm::WasmRuntime>>, String> {
+        let runtime = crate::wasm::WasmRuntime::from_rs_named(&self.rs_path, &self.names)
+            .map_err(|e| format!("could not run {} via wasm ({e})", self.rs_path.display()))?;
+        if let Some(missing) = self.names.iter().find(|name| !runtime.exports(name)) {
+            return Err(format!(
+                "`{missing}` from {} is not exported after wrap",
+                self.rs_path.display()
+            ));
+        }
+        Ok(Rc::new(RefCell::new(runtime)))
+    }
+}
+
 /// The fully-resolved input to run: the (Mikasa) program, plus the Rust to run
 /// via wasm — either as `.rs` files still to compile ([`RsImport`]) or as
 /// already-compiled modules embedded in a `.loy` ([`bytecode::WasmModule`]).
@@ -77,33 +93,17 @@ pub fn resolve_runnable_wasm(path: &Path) -> Result<Resolved, String> {
         });
     }
     let src = String::from_utf8(bytes).map_err(|_| "file is not UTF-8 or .loy".to_string())?;
-    let prog = parse_program(&src);
-    if !prog.errors.is_empty() {
-        let msg = prog
-            .errors
-            .iter()
-            .map(|e| format!("sintaxe @ {}..{}: {}", e.span.start, e.span.end, e.message))
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(msg);
-    }
-    let base = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut merged: Vec<Item> = Vec::new();
-    let mut visited = HashSet::new();
-    let mut rs_imports: Vec<RsImport> = Vec::new();
-    collect(
-        prog.items,
-        base,
-        &mut merged,
-        &mut visited,
-        Some(&mut rs_imports),
-    )?;
+    resolve_source_wasm(&src, path)
+}
+
+/// Resolve imports from a source buffer as if it were read from `path`.
+pub fn resolve_source_wasm(src: &str, path: &Path) -> Result<Resolved, String> {
+    let mut rs_imports = Vec::new();
+    let LoadOutcome::Program(program) = collect_source(src, path, Some(&mut rs_imports))? else {
+        unreachable!("Rust imports are collected by this entry point");
+    };
     Ok(Resolved {
-        program: Program {
-            items: merged,
-            errors: Vec::new(),
-            source: src,
-        },
+        program,
         rs_imports,
         wasm_modules: Vec::new(),
     })
@@ -130,27 +130,42 @@ pub fn load_runnable(path: &Path) -> Result<LoadOutcome, String> {
 /// Parses `src` (from `path`) and recursively merges local `.crs` imports.
 /// Stops at the first `.rs` import found.
 pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
+    collect_source(src, path, None)
+}
+
+fn collect_source(
+    src: &str,
+    path: &Path,
+    rs_imports: Option<&mut Vec<RsImport>>,
+) -> Result<LoadOutcome, String> {
+    let prog = parse_source(src, path)?;
+    let base = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut merged = Vec::new();
+    let mut visited = HashSet::new();
+    if let Ok(canon) = path.canonicalize() {
+        visited.insert(canon);
+    }
+    if let Some(rs) = collect(prog.items, base, &mut merged, &mut visited, rs_imports)? {
+        return Ok(rs);
+    }
+    Ok(LoadOutcome::Program(Program {
+        items: merged,
+        ..prog
+    }))
+}
+
+fn parse_source(src: &str, path: &Path) -> Result<Program, String> {
     let prog = parse_program(src);
     if !prog.errors.is_empty() {
         let msg = prog
             .errors
             .iter()
-            .map(|e| format!("sintaxe @ {}..{}: {}", e.span.start, e.span.end, e.message))
+            .map(|e| format!("{}: syntax error: {}", path.display(), e.message))
             .collect::<Vec<_>>()
             .join("\n");
         return Err(msg);
     }
-    let base = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut merged: Vec<Item> = Vec::new();
-    let mut visited = HashSet::new();
-    if let Some(rs) = collect(prog.items, base, &mut merged, &mut visited, None)? {
-        return Ok(rs);
-    }
-    Ok(LoadOutcome::Program(Program {
-        items: merged,
-        errors: Vec::new(),
-        source: src.to_string(),
-    }))
+    Ok(prog)
 }
 
 /// Appends `items` to `out`, resolving local imports. Returns
@@ -178,14 +193,7 @@ fn collect(
                     let sub_src = std::fs::read_to_string(&path).map_err(|e| {
                         format!("import({module:?}): could not read {}: {e}", path.display())
                     })?;
-                    let sub = parse_program(&sub_src);
-                    if !sub.errors.is_empty() {
-                        return Err(format!(
-                            "errors in {}: {} syntax error(s)",
-                            path.display(),
-                            sub.errors.len()
-                        ));
-                    }
+                    let sub = parse_source(&sub_src, &path)?;
                     let sub_base = path.parent().unwrap_or(base).to_path_buf();
                     if let Some(rs) = collect(
                         sub.items,
@@ -265,14 +273,7 @@ fn collect(
                     if visited.insert(canon) {
                         let sub_src = std::fs::read_to_string(&crs)
                             .map_err(|e| format!("could not read {}: {e}", crs.display()))?;
-                        let sub = parse_program(&sub_src);
-                        if !sub.errors.is_empty() {
-                            return Err(format!(
-                                "errors in {}: {} syntax error(s)",
-                                crs.display(),
-                                sub.errors.len()
-                            ));
-                        }
+                        let sub = parse_source(&sub_src, &crs)?;
                         let sub_base = crs.parent().unwrap_or(base).to_path_buf();
                         if let Some(rs) = collect(
                             sub.items,
