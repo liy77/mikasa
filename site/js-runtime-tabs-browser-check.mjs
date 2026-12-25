@@ -40,7 +40,7 @@ export async function verifyJsRuntimeTabs({base,metrics,navigate,key,js,call,eve
     return s;
   };
   const scroll=async()=>{
-    await js('document.querySelector("[data-js-runtime-tabs]").scrollIntoView({block:"start"});window.scrollBy(0,-90)');
+    await js('(()=>{const root=document.querySelector("[data-js-runtime-tabs]");root.scrollIntoView({block:"start"});const header=document.querySelector(".site-header").getBoundingClientRect().bottom,guide=document.querySelector(".guide-disclosure")?.getBoundingClientRect().bottom||0;window.scrollBy(0,root.getBoundingClientRect().top-Math.max(header,guide)-10)})()');
     await sleep(150);
   };
   const shot=async name=>{

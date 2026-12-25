@@ -42,6 +42,7 @@ func main() {
     }
     result.close()
     js.close()
+    return
 }
 ```
 
@@ -77,6 +78,7 @@ func main() {
     }
     result.close()
     js.close()
+    return
 }
 ```
 
@@ -112,6 +114,7 @@ func main() {
     }
     result.close()
     js.close()
+    return
 }
 ```
 
@@ -170,6 +173,7 @@ func main() {
     first.close()
     second.close()
     module.close()
+    return
 }
 ```
 
@@ -203,6 +207,7 @@ func main() {
     answer.close()
     greeting.close()
     mod.close()
+    return
 }
 ```
 
@@ -269,6 +274,7 @@ func main() {
     }
     addon.close()
     js.close()
+    return
 }
 ```
 
