@@ -42,6 +42,8 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-IGE (MTProto) |
 | `Crypto::aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro AES-256-IGE |
 | `Crypto::modPow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | Buffer próprio big-endian com `base^exponent mod modulus`, no tamanho do módulo |
+| `Crypto::pbkdf2Sha256(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer` | Buffer próprio com a chave PBKDF2-HMAC-SHA256 de `length` bytes |
+| `Crypto::aesCtr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | Buffer próprio com a saída AES-256-CTR (cifra e decifra) |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
@@ -66,6 +68,8 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 507 | `base64_decode(offset: int, length: int, output: int, capacity: int) -> int` | bytes decodificados |
 | 508 | `zlib_compress(offset: int, length: int, output: int, capacity: int) -> int` | bytes compactados |
 | 509 | `zlib_decompress(offset: int, length: int, output: int, capacity: int) -> int` | bytes descompactados |
+| 521 | `pbkdf2_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
+| 522 | `aes_ctr(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
 | 510 | `x25519(descriptor: int, length: int, output: int, capacity: int) -> int` | 32 bytes do segredo compartilhado |
 | 511 | `aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados + 16 bytes |
 | 512 | `aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados − 16 bytes |
@@ -77,8 +81,10 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 518 | `aes_ige_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
 | 519 | `mod_pow(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do módulo |
 | 520 | `gunzip(offset: int, length: int, output: int, capacity: int) -> int` | bytes descompactados |
+| 521 | `pbkdf2_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
+| 522 | `aes_ctr(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
 
-Exceto para geração aleatória, HMAC e as operações com descritor 510–515 e 517–519, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
+Exceto para geração aleatória, HMAC e as operações com descritor 510–515, 517–519 e 521–522, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
 
 ## Hashes, HMAC e aleatoriedade segura
 
@@ -99,7 +105,7 @@ Os quatro campos descrevem intervalos não negativos e verificados dentro do ban
 
 ## Acordo de chaves, derivação, AEAD e assinaturas
 
-As operações 510–515 e 517–519 recebem um descritor de pares `(offset, length)` em i64 little-endian, na ordem listada abaixo; `length` deve ser exatamente 16 bytes por par. Todo intervalo é verificado contra o banco antes do uso.
+As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(offset, length)` em i64 little-endian, na ordem listada abaixo; `length` deve ser exatamente 16 bytes por par. Todo intervalo é verificado contra o banco antes do uso.
 
 | Op | Pares do descritor | Regras |
 | --- | --- | --- |
@@ -111,6 +117,8 @@ As operações 510–515 e 517–519 recebem um descritor de pares `(offset, len
 | 515 `xeddsa_verify` | chave pública (32), mensagem, assinatura (64) | Retorna 1 ou 0; chaves ou assinaturas malformadas retornam 0. |
 | 517/518 `aes_ige_encrypt`/`aes_ige_decrypt` | key (32), iv (32), data | AES-256 em modo IGE, como no MTProto do Telegram. `data` precisa ter blocos inteiros de 16 bytes; nenhum padding é adicionado. |
 | 519 `mod_pow` | base, exponent, modulus | Inteiros sem sinal big-endian; o módulo precisa ser ímpar (RSA, Diffie-Hellman) e ter até 1024 bytes. O resultado é preenchido à esquerda até o tamanho do módulo. |
+| 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | De 1 a 10.000.000 iterações; preenche todo o intervalo de saída (1..1024 bytes). |
+| 522 `aes_ctr` | key (32), iv (16), data | AES-256 em modo CTR com contador big-endian de 128 bits começando em `iv`. Qualquer tamanho de dados; a mesma chamada cifra e decifra. |
 
 SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `modPow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 
@@ -222,6 +230,8 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 - `aes_ige_decrypt_buffer(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer`
 - `mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer`
 - `gunzip_into(input: Buffer, output: Buffer) -> int`
+- `pbkdf2_sha256_buffer(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer`
+- `aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) -> Buffer`
 
 ```mika
 import { Buffer } from @buffer

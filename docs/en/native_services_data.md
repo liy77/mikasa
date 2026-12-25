@@ -42,6 +42,8 @@ Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
 | `Crypto::aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | owned AES-256-IGE ciphertext (MTProto) |
 | `Crypto::aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer` | owned AES-256-IGE plaintext |
 | `Crypto::modPow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | owned big-endian `base^exponent mod modulus`, modulus-length |
+| `Crypto::pbkdf2Sha256(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer` | owned PBKDF2-HMAC-SHA256 key of `length` bytes |
+| `Crypto::aesCtr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | owned AES-256-CTR output (encrypts and decrypts) |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | owned lowercase hex Buffer |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | owned canonical padded Base64 Buffer |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
@@ -66,6 +68,8 @@ Static helpers returning Buffer allocate a new independent Buffer, which the cal
 | 507 | `base64_decode(offset: int, length: int, output: int, capacity: int) -> int` | decoded bytes |
 | 508 | `zlib_compress(offset: int, length: int, output: int, capacity: int) -> int` | compressed bytes |
 | 509 | `zlib_decompress(offset: int, length: int, output: int, capacity: int) -> int` | decompressed bytes |
+| 521 | `pbkdf2_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` derived bytes |
+| 522 | `aes_ctr(descriptor: int, length: int, output: int, capacity: int) -> int` | data length |
 | 510 | `x25519(descriptor: int, length: int, output: int, capacity: int) -> int` | 32 shared-secret bytes |
 | 511 | `aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | data length + 16 bytes |
 | 512 | `aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) -> int` | data length − 16 bytes |
@@ -77,8 +81,10 @@ Static helpers returning Buffer allocate a new independent Buffer, which the cal
 | 518 | `aes_ige_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | data length |
 | 519 | `mod_pow(descriptor: int, length: int, output: int, capacity: int) -> int` | modulus length |
 | 520 | `gunzip(offset: int, length: int, output: int, capacity: int) -> int` | decompressed bytes |
+| 521 | `pbkdf2_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` derived bytes |
+| 522 | `aes_ctr(descriptor: int, length: int, output: int, capacity: int) -> int` | data length |
 
-Except random generation, HMAC and the descriptor ops 510–515 and 517–519, the arguments describe the input byte range (offset, length) and output byte range (output, capacity). The result is the actual number of bytes written, or a negative status. It can be zero for an empty decoded payload. Input and output ranges are checked before use; output is first computed independently and overlapping input/output ranges are safe. Only the returned number of bytes is written; bytes after that are unchanged.
+Except random generation, HMAC and the descriptor ops 510–515 and 517–519, 521–522, the arguments describe the input byte range (offset, length) and output byte range (output, capacity). The result is the actual number of bytes written, or a negative status. It can be zero for an empty decoded payload. Input and output ranges are checked before use; output is first computed independently and overlapping input/output ranges are safe. Only the returned number of bytes is written; bytes after that are unchanged.
 
 ## Hashes, HMAC and secure randomness
 
@@ -99,7 +105,7 @@ All four fields describe nonnegative, checked ranges within the bank. The key an
 
 ## Key agreement, key derivation, AEAD and signatures
 
-Ops 510–515 and 517–519 take a descriptor of little-endian i64 `(offset, length)` pairs, in the order listed below; `length` must be exactly 16 bytes per pair. Every range is checked against the bank before use.
+Ops 510–515 and 517–519, 521–522 take a descriptor of little-endian i64 `(offset, length)` pairs, in the order listed below; `length` must be exactly 16 bytes per pair. Every range is checked against the bank before use.
 
 | Op | Descriptor pairs | Rules |
 | --- | --- | --- |
@@ -111,6 +117,8 @@ Ops 510–515 and 517–519 take a descriptor of little-endian i64 `(offset, len
 | 515 `xeddsa_verify` | public key (32), message, signature (64) | Returns 1 or 0; malformed keys or signatures return 0. |
 | 517/518 `aes_ige_encrypt`/`aes_ige_decrypt` | key (32), iv (32), data | AES-256 in IGE mode as used by Telegram MTProto. `data` must be whole 16-byte blocks; no padding is added. |
 | 519 `mod_pow` | base, exponent, modulus | Unsigned big-endian integers; the modulus must be odd (RSA, Diffie-Hellman) and at most 1024 bytes. The result is left-padded to the modulus length. |
+| 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | 1 to 10,000,000 iterations; fills the whole output range (1..1024 bytes). |
+| 522 `aes_ctr` | key (32), iv (16), data | AES-256 in CTR mode with a 128-bit big-endian counter starting at `iv`. Any data length; the same call encrypts and decrypts. |
 
 SHA-1 and AES-IGE exist for protocols that require them, such as MTProto; do not choose them for new designs. `modPow` is not constant-time, so use it only on public values or protocol exponents generated for one session.
 
@@ -222,6 +230,8 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `aes_ige_decrypt_buffer(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer`
 - `mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer`
 - `gunzip_into(input: Buffer, output: Buffer) -> int`
+- `pbkdf2_sha256_buffer(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer`
+- `aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) -> Buffer`
 
 ```mika
 import { Buffer } from @buffer

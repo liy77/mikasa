@@ -149,6 +149,30 @@ fn aes_ige(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>>
     Some(out)
 }
 
+/// AES-256 in CTR mode: `iv` is the 16-byte initial counter block, incremented
+/// as a big-endian 128-bit integer. Encryption and decryption are the same.
+fn aes_ctr(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::cipher::{EncryptingKey, UnboundCipherKey, AES_256};
+    if key.len() != 32 || iv.len() != 16 {
+        return None;
+    }
+    let enc = EncryptingKey::ecb(UnboundCipherKey::new(&AES_256, key).ok()?).ok()?;
+    let mut counter: [u8; 16] = iv.try_into().ok()?;
+    let mut out = Vec::with_capacity(data.len());
+    for chunk in data.chunks(16) {
+        let mut block = counter.to_vec();
+        enc.encrypt(&mut block).ok()?;
+        out.extend(chunk.iter().zip(&block).map(|(a, b)| a ^ b));
+        for byte in counter.iter_mut().rev() {
+            *byte = byte.wrapping_add(1);
+            if *byte != 0 {
+                break;
+            }
+        }
+    }
+    Some(out)
+}
+
 /// `base^exp mod m` on big-endian unsigned integers with an odd modulus
 /// (RSA and Diffie-Hellman). Montgomery multiplication over 32-bit limbs;
 /// the result is left-padded to the modulus length.
@@ -416,7 +440,9 @@ fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
 /// verify [public, message, signature] -> 1 valid / 0 invalid.
 /// 516 SHA-1 and 520 gunzip use the four-range form. 517/518 AES-256-IGE
 /// encrypt/decrypt [key, iv, data]; 519 modpow [base, exponent, odd modulus]
-/// -> modulus-length big-endian bytes.
+/// -> modulus-length big-endian bytes. 521 PBKDF2-HMAC-SHA256 [password, salt,
+/// 4-byte big-endian iterations] fills the output range; 522 AES-256-CTR
+/// [key, 16-byte counter block, data] -> data-length bytes.
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     if op == 502 {
         if args[2] != 0 || args[3] != 0 {
@@ -555,6 +581,30 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             Ok(v) => v,
             Err(code) => return Ok(code),
         },
+        521 => {
+            let Some([password, salt, rounds]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let rounds = <[u8; 4]>::try_from(rounds.as_slice()).map(u32::from_be_bytes).unwrap_or(0);
+            let Some(rounds) = std::num::NonZeroU32::new(rounds).filter(|n| n.get() <= 10_000_000) else {
+                return Ok(BAD_DATA);
+            };
+            if dest.is_empty() || dest.len() > 1024 {
+                return Ok(BAD_DATA);
+            }
+            let mut out = vec![0; dest.len()];
+            aws_lc_rs::pbkdf2::derive(aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, &password, &mut out);
+            out
+        }
+        522 => {
+            let Some([key, iv, data]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match aes_ctr(&key, &iv, &data) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
         _ => return Err("native data: unknown operation".into()),
     };
     Ok(write(bank, dest, &output))
@@ -597,6 +647,33 @@ mod tests {
             bank[at + i * 16 + 8..at + i * 16 + 16].copy_from_slice(&l.to_le_bytes());
         }
         (pairs.len() * 16) as i64
+    }
+
+    #[test]
+    fn pbkdf2_and_aes_ctr() {
+        let mut bank = vec![0; 4096];
+        bank[..8].copy_from_slice(b"password");
+        bank[8..12].copy_from_slice(b"salt");
+        bank[12..16].copy_from_slice(&1u32.to_be_bytes());
+        let n = put_descriptor(&mut bank, 64, &[(0, 8), (8, 4), (12, 4)]);
+        assert_eq!(invoke(521, [64, n, 512, 32], &mut bank).unwrap(), 32);
+        // RFC 7914 section 11 (PBKDF2-HMAC-SHA256, 1 iteration).
+        assert_eq!(
+            bank[512..544].to_vec(),
+            unhex(b"120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b").unwrap()
+        );
+        // NIST SP 800-38A F.5.5 (CTR-AES256), first two blocks.
+        let key = unhex(b"603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4").unwrap();
+        let ctr = unhex(b"f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff").unwrap();
+        let plain = unhex(b"6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51").unwrap();
+        let sealed = aes_ctr(&key, &ctr, &plain).unwrap();
+        assert_eq!(
+            sealed,
+            unhex(b"601ec313775789a5b7a7f504bbf3d228f443e3ca4d62b59aca84e990cacaf5c5").unwrap()
+        );
+        assert_eq!(aes_ctr(&key, &ctr, &sealed).unwrap(), plain);
+        assert_eq!(aes_ctr(&key, &ctr, &plain[..5]).unwrap(), sealed[..5].to_vec());
+        assert!(aes_ctr(&key[..16], &ctr, &plain).is_none());
     }
 
     #[test]

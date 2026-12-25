@@ -947,6 +947,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "aes_ige_decrypt_buffer",
                 "mod_pow_buffer",
                 "gunzip_into",
+                "pbkdf2_sha256_buffer",
+                "aes_ctr_buffer",
             ],
         },
     ),

@@ -174,6 +174,24 @@ func Buffer mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) {
     return __mika_data_desc(519,__mika_buffer_words([__mika_buffer_base(base,b_n),b_n,__mika_buffer_base(exponent,e_n),e_n,__mika_buffer_base(modulus,m_n),m_n]),m_n)
 }
 
+func Buffer pbkdf2_sha256_buffer(password: Buffer, salt: Buffer, iterations: int, length: int) {
+    rounds = Buffer::alloc(4)
+    rounds.set(0,(iterations/16777216)%256)
+    rounds.set(1,(iterations/65536)%256)
+    rounds.set(2,(iterations/256)%256)
+    rounds.set(3,iterations%256)
+    p_n = __mika_buffer_size(password)
+    s_n = __mika_buffer_size(salt)
+    return __mika_data_desc(521,__mika_buffer_words([__mika_buffer_base(password,p_n),p_n,__mika_buffer_base(salt,s_n),s_n,__mika_buffer_base(rounds,4),4]),length)
+}
+
+func Buffer aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) {
+    k_n = __mika_buffer_size(key)
+    v_n = __mika_buffer_size(iv)
+    d_n = __mika_buffer_size(data)
+    return __mika_data_desc(522,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(iv,v_n),v_n,__mika_buffer_base(data,d_n),d_n]),d_n)
+}
+
 func int gunzip_into(input: Buffer, output: Buffer) {
     input_n = __mika_buffer_size(input)
     input_at = __mika_buffer_base(input,input_n)
@@ -219,6 +237,12 @@ class Crypto {
     }
     static Buffer modPow(base: Buffer, exponent: Buffer, modulus: Buffer) {
         return mod_pow_buffer(base,exponent,modulus)
+    }
+    static Buffer pbkdf2Sha256(password: Buffer, salt: Buffer, iterations: int, length: int) {
+        return pbkdf2_sha256_buffer(password,salt,iterations,length)
+    }
+    static Buffer aesCtr(key: Buffer, iv: Buffer, data: Buffer) {
+        return aes_ctr_buffer(key,iv,data)
     }
 }
 
