@@ -1,0 +1,21 @@
+// Raw bank bindings; ergonomic operations use the Image class.
+func int image_create(w: int,h: int,rgba: int) { return native_service(1000,w,h,rgba,0) }
+func int image_width(handle: int) { return native_service(1001,handle,0,0,0) }
+func int image_height(handle: int) { return native_service(1002,handle,0,0,0) }
+func int image_get_pixel(handle: int,x: int,y: int) { return native_service(1003,handle,x,y,0) }
+func int image_set_pixel(handle: int,x: int,y: int,rgba: int) { return native_service(1004,handle,x,y,rgba) }
+func int image_fill(handle: int,rgba: int) { return native_service(1005,handle,rgba,0,0) }
+func int image_copy(handle: int) { return native_service(1006,handle,0,0,0) }
+func int image_resize(handle: int,w: int,h: int,filter: int) { return native_service(1007,handle,w,h,filter) }
+func int image_crop(handle: int,descriptor: int) { return native_service(1008,handle,descriptor,32,0) }
+func int image_transform(handle: int,op: int) { return native_service(1009,handle,op,0,0) }
+func int image_open(path: int,length: int) { return native_service(1010,path,length,0,0) }
+func int image_save(handle: int,path: int,length: int,format: int) { return native_service(1011,handle,path,length,format) }
+func int image_length(handle: int) { return native_service(1012,handle,0,0,0) }
+func int image_close(handle: int) { return native_service(1013,handle,0,0,0) }
+func int image_status(handle: int) { return native_service(1014,handle,0,0,0) }
+func int image_from_rgba(w: int,h: int,data: int,length: int) { return native_service(1015,w,h,data,length) }
+func int image_read_rgba(handle: int,offset: int,output: int,length: int) { return native_service(1016,handle,offset,output,length) }
+func int image_write_rgba(handle: int,offset: int,input: int,length: int) { return native_service(1017,handle,offset,input,length) }
+func int image_decode(input: int,length: int) { return native_service(1018,input,length,0,0) }
+func int image_encode(handle: int,output: int,capacity: int,format: int) { return native_service(1019,handle,output,capacity,format) }

@@ -9,6 +9,7 @@ mod data;
 mod events;
 mod formats;
 mod gpu;
+mod image;
 mod io;
 mod math;
 mod mqtt;
@@ -31,6 +32,7 @@ pub(crate) struct ServiceState {
     events: events::Events,
     cpu: cpu::CpuState,
     gpu: gpu::GpuState,
+    images: image::ImageState,
     tasks: tasks::TaskState,
     net: net::NetState,
     pubsub: pubsub::PubsubState,
@@ -85,6 +87,7 @@ impl ServiceState {
             920..=939 => self.gpu.invoke(op, args, bank),
             940..=959 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
+            1000..=1019 => self.images.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

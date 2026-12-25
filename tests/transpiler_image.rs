@@ -1,0 +1,67 @@
+use std::{fs, path::PathBuf, process::Command};
+struct Fixture(PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+#[test]
+fn portable_image_fixture_runs_with_real_rust_codecs() {
+    let dir = std::env::temp_dir().join(format!("mikasa-image-rust-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let f = Fixture(dir);
+    fs::write(
+        f.0.join("properties.kson"),
+        "name = 'mikasa_image_rust'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/image_manipulation.mika"),
+    )
+    .unwrap();
+    let cli = env!("CARGO_BIN_EXE_mikasa");
+    // The explicit Rust backend is required by the native-first CLI.
+    let out = Command::new(cli)
+        .args(["build", "--help"])
+        .output()
+        .unwrap();
+    let mut args = vec!["build"];
+    if String::from_utf8_lossy(&out.stdout).contains("--backend") {
+        args.extend(["--backend", "rust"]);
+    }
+    args.push("main.mika");
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let rust = f.0.join("dist/rust");
+    let manifest = fs::read_to_string(rust.join("__mikasa__/std/native_image/Cargo.toml")).unwrap();
+    assert!(
+        manifest.contains("image") && manifest.contains("jpeg") && manifest.contains("png"),
+        "{manifest}"
+    );
+    let out = Command::new("cargo")
+        .current_dir(&rust)
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n".repeat(21)
+    );
+    assert!(fs::read(rust.join("mikasa-image-fixture.png"))
+        .unwrap()
+        .starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!(fs::read(rust.join("mikasa-image-fixture.jpg"))
+        .unwrap()
+        .starts_with(&[255, 216]));
+}

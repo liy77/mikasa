@@ -341,6 +341,32 @@ fn main() -> Result<(), Box<dyn Error>> {
     'Both create a single known text member in memory, use DEFLATE level 9 and read it to EOF with CRC checked. The Rust read caps this example at 1024 bytes; it does not reproduce Mikasa’s complete archive policy for untrusted files. ZIP encoding and compressed sizes may differ between libraries.',
     'Ambos criam um membro de texto conhecido em memória, usam DEFLATE nível 9 e leem até EOF com CRC verificado. A leitura Rust limita este exemplo a 1024 bytes; não reproduz toda a política de arquivos não confiáveis do Mikasa. A codificação ZIP e os tamanhos comprimidos podem variar.',
     'zip 2.6.1 (deflate)', 'examples/native/compression_archive_classes.mika')],
+  ['native-image',pair(
+    'Create, mirror and save the same RGBA image','Crie, espelhe e salve a mesma imagem RGBA',
+    `import { Image } from @image
+
+func main() {
+    image = Image::create(2,1,4278190335)
+    println(image.setPixel(1,0,65535) == 0)
+    flipped = image.flipHorizontal()
+    println(flipped.savePng("mirrored.png") == 0)
+    flipped.close()
+    image.close()
+}`,
+    `use image::{Rgba, RgbaImage, imageops};
+use image::ImageFormat;
+
+fn main() {
+    let mut image = RgbaImage::from_pixel(2, 1, Rgba([255,0,0,255]));
+    image.put_pixel(1, 0, Rgba([0,0,255,255]));
+    println!("{}", image.get_pixel(1,0) == &Rgba([0,0,255,255]));
+    let flipped = imageops::flip_horizontal(&image);
+    println!("{}", flipped.save_with_format("mirrored.png", ImageFormat::Png).is_ok());
+}`,
+    'Both create two RGBA pixels, mirror them and save valid PNG. The Rust sample uses image-rs directly, the same codec provider as Mikasa. PNG bytes can differ by encoder settings; output pixels agree. This is API ergonomics, not a performance claim.',
+    'Ambos criam dois pixels RGBA, espelham e gravam PNG válido. Rust usa image-rs diretamente, o mesmo provedor do Mikasa. Os bytes PNG podem variar com o encoder; os pixels coincidem. É comparação de API, não de velocidade.',
+    'image 0.25.10 (png)', 'examples/native/image_manipulation.mika')],
+
   ['native-data',pair(
     'SHA-256 of the same UTF-8 bytes', 'SHA-256 dos mesmos bytes UTF-8',
     `import { Crypto, Binary } from @data

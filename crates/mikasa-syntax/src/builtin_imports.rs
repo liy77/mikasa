@@ -23,6 +23,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("events", "native_events"),
     ("cpu", "native_cpu"),
     ("gpu", "native_gpu"),
+    ("image", "native_image"),
     ("async", "native_tasks"),
     ("task", "native_tasks"),
     ("tasks", "native_tasks"),
@@ -181,6 +182,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_events"
             | "native_cpu"
             | "native_gpu"
+            | "native_image"
             | "native_tasks"
             | "native_quic"
             | "native_tls"

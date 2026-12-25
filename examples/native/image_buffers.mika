@@ -1,0 +1,28 @@
+import { Image } from @image
+import { Buffer } from @buffer
+
+func main() {
+    bytes = Buffer::fromBytes([1,2,3,4,5,6,7,8])
+    image = Image::fromRgba(2,1,bytes)
+    println(image.valid() && image.getPixel(1,0) == 84281096)
+    encoded = Buffer::alloc(2048)
+    println(image.encode(encoded,0) > 0)
+    println(encoded.get(0) == 137 && encoded.get(1) == 80)
+    output = Image::decode(encoded)
+    println(output.valid() && output.getPixel(0,0) == 16909060)
+    part = Buffer::alloc(4)
+    println(output.readRgba(part,4) == 4)
+    println(part.get(0) == 5 && part.get(3) == 8)
+    println(output.writeRgba(part,0) == 4)
+    println(output.getPixel(0,0) == 84281096)
+    println(output.readRgba(part,7) < 0)
+    tiny = Buffer::alloc(1)
+    tiny.set(0,12)
+    println(output.encode(tiny,0) < 0 && tiny.get(0) == 12)
+    _w = output.close()
+    _x = image.close()
+    bytes.free()
+    part.free()
+    encoded.free()
+    tiny.free()
+}

@@ -1,0 +1,93 @@
+// Managed image facade. Copying the token aliases the same resource.
+func int __mika_image_open(path: &str) {
+    n = path.byte_len()
+    if n == 0 || n > 4096 { return -3 }
+    temp = Buffer::alloc(n)
+    if !temp.valid() { return -9 }
+    _written = temp.write(path,0)
+    result = native_service(1010,__mika_buffer_base(temp,n),n,0,0)
+    temp.free()
+    return result
+}
+func int __mika_image_save(handle: int,path: &str,format: int) {
+    n = path.byte_len()
+    if n == 0 || n > 4096 { return -3 }
+    temp = Buffer::alloc(n)
+    if !temp.valid() { return -9 }
+    _written = temp.write(path,0)
+    result = native_service(1011,handle,__mika_buffer_base(temp,n),n,format)
+    temp.free()
+    return result
+}
+func int __mika_image_crop(handle: int,x: int,y: int,w: int,h: int) {
+    desc = Buffer::alloc(32)
+    if !desc.valid() { return -9 }
+    desc.writeInt64LE(0,x)
+    desc.writeInt64LE(8,y)
+    desc.writeInt64LE(16,w)
+    desc.writeInt64LE(24,h)
+    result = native_service(1008,handle,__mika_buffer_base(desc,32),32,0)
+    desc.free()
+    return result
+}
+class Image {
+    handle: int
+
+    static Image create(width: int,height: int,rgba: int) {
+        return Image { handle: native_service(1000,width,height,rgba,0) }
+    }
+    static Image open(path: &str) {
+        return Image { handle: __mika_image_open(path) }
+    }
+    static Image fromRgba(width: int,height: int,data: Buffer) {
+        n = __mika_buffer_size(data)
+        if n < 0 { return Image { handle: n } }
+        return Image { handle: native_service(1015,width,height,__mika_buffer_base(data,n),n) }
+    }
+    static Image decode(data: Buffer) {
+        n = __mika_buffer_size(data)
+        if n < 0 { return Image { handle: n } }
+        return Image { handle: native_service(1018,__mika_buffer_base(data,n),n,0,0) }
+    }
+    int status() { return native_service(1014,self.handle,0,0,0) }
+    bool valid() { return self.status() == 0 }
+    int width() { return native_service(1001,self.handle,0,0,0) }
+    int height() { return native_service(1002,self.handle,0,0,0) }
+    int byteLength() { return native_service(1012,self.handle,0,0,0) }
+    int getPixel(x: int,y: int) { return native_service(1003,self.handle,x,y,0) }
+    int setPixel(x: int,y: int,rgba: int) { return native_service(1004,self.handle,x,y,rgba) }
+    int fill(rgba: int) { return native_service(1005,self.handle,rgba,0,0) }
+    Image copy() { return Image { handle: native_service(1006,self.handle,0,0,0) } }
+    Image resize(width: int,height: int,filter: int) { return Image { handle: native_service(1007,self.handle,width,height,filter) } }
+    Image crop(x: int,y: int,width: int,height: int) { return Image { handle: __mika_image_crop(self.handle,x,y,width,height) } }
+    Image flipHorizontal() { return Image { handle: native_service(1009,self.handle,0,0,0) } }
+    Image flipVertical() { return Image { handle: native_service(1009,self.handle,1,0,0) } }
+    Image rotate90() { return Image { handle: native_service(1009,self.handle,2,0,0) } }
+    Image rotate180() { return Image { handle: native_service(1009,self.handle,3,0,0) } }
+    Image rotate270() { return Image { handle: native_service(1009,self.handle,4,0,0) } }
+    Image grayscale() { return Image { handle: native_service(1009,self.handle,5,0,0) } }
+    Image invert() { return Image { handle: native_service(1009,self.handle,6,0,0) } }
+    int savePng(path: &str) { return __mika_image_save(self.handle,path,0) }
+    int saveJpeg(path: &str,quality: int) {
+        if quality < 1 || quality > 100 { return -3 }
+        return __mika_image_save(self.handle,path,quality)
+    }
+    int readRgba(output: Buffer,offset: int) {
+        n = __mika_buffer_size(output)
+        if n < 0 { return n }
+        return native_service(1016,self.handle,offset,__mika_buffer_base(output,n),n)
+    }
+    int writeRgba(input: Buffer,offset: int) {
+        n = __mika_buffer_size(input)
+        if n < 0 { return n }
+        return native_service(1017,self.handle,offset,__mika_buffer_base(input,n),n)
+    }
+    int encode(output: Buffer,format: int) {
+        n = __mika_buffer_size(output)
+        if n < 0 { return n }
+        result = native_service(1019,self.handle,__mika_buffer_base(output,n),n,format)
+        if result >= 0 { output.truncate(result) }
+        return result
+    }
+    int close() { return native_service(1013,self.handle,0,0,0) }
+}

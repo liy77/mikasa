@@ -69,6 +69,8 @@ pub fn documentation(name: &str) -> String {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
     } else if canonical == "native_cpu" {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
+    } else if canonical == "native_image" {
+        "PNG/JPEG and bounded RGBA image manipulation; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if builtin_imports::is_service(canonical) {
@@ -787,6 +789,11 @@ mod tests {
             );
             assert!(lib.missing_export("__private_non_export").is_some());
         }
+        let image = get("@image").unwrap();
+        let methods = &image.classes.get("Image").unwrap().methods;
+        assert!(methods["create"].is_static);
+        assert!(methods["resize"].signature.contains("resize"));
+        assert!(image.missing_export("Iamge").unwrap().contains("Image"));
         assert!(get("@ws")
             .unwrap()
             .classes
