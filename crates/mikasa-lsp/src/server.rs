@@ -3044,4 +3044,25 @@ mod config_diagnostics_tests {
         assert_eq!(ds[0].range.start.line, 1);
         assert!(ds[0].message.contains("unrecognized_capability"));
     }
+
+    #[test]
+    fn js_export_annotations_are_checked_at_source_spans() {
+        let good = diagnostics(
+            "#[js.export(\"plus\")]\n#[needs()]\nfunc int add(a:int,b:int){return a+b}\n",
+        );
+        assert!(
+            !good
+                .iter()
+                .any(|d| d.severity == Some(DiagnosticSeverity::ERROR)),
+            "{good:?}"
+        );
+        let bad =
+            diagnostics("// metadata\n#[js.export(123)]\n#[needs()]\nfunc int f(){return 1}\n");
+        let error = bad
+            .iter()
+            .find(|d| d.message.contains("expected #[js.export]"))
+            .expect("export diagnostic");
+        assert_eq!(error.range.start.line, 1);
+        assert_eq!(error.severity, Some(DiagnosticSeverity::ERROR));
+    }
 }

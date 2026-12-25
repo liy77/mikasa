@@ -1,29 +1,39 @@
+#[js.export]
 #[needs()]
 func int add(a: int, b: int) { return a + b }
 
+#[js.export]
 #[needs()]
 func int divide(a: int, b: int) { return a / b }
 
+#[js.export]
 #[needs()]
 func uint64 unsigned_identity(n: uint64) { return n }
 
+#[js.export]
 #[needs()]
 func int32 small(n: int32) { return n }
 
+#[js.export]
 #[needs()]
 func f64 scale(n: f64) { return n * 2.0 }
 
+#[js.export]
 #[needs()]
 func f32 single(n: f32) { return n }
 
+#[js.export]
 #[needs()]
 func bool invert(flag: bool) { return !flag }
 
+#[js.export]
 #[needs()]
 func string echo(text: string) { return text }
 
+#[js.export]
 #[needs()]
 func string greet(name: string) { return "Hello ${name}" }
 
+#[js.export]
 #[needs()]
 func void noop() {}

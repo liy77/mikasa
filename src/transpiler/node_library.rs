@@ -11,6 +11,30 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 const BRIDGE: &str = include_str!("node_api_bridge.rs");
+
+pub(crate) fn is_annotated_addon(input: &Path) -> Result<bool, String> {
+    use mikasa_syntax::{
+        capabilities::{parse_for_check, strip_declarations, strip_js_exports},
+        config::{filter_source, ConfigTarget},
+        program::Item,
+    };
+    let source =
+        fs::read_to_string(input).map_err(|e| format!("cannot read {}: {e}", input.display()))?;
+    if !source.contains('#') || !source.contains("js") {
+        return Ok(false);
+    }
+    let selected = filter_source(&source, ConfigTarget::host("rust")).map_err(|e| e.to_string())?;
+    let (masked, annotations) = strip_js_exports(&selected).map_err(|e| e.to_string())?;
+    if annotations.is_empty() {
+        return Ok(false);
+    }
+    let (masked, _) = strip_declarations(&masked).map_err(|e| e.to_string())?;
+    let program = parse_for_check(&masked);
+    Ok(!program
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Function { name, .. } if name == "main")))
+}
 pub(crate) struct Artifacts {
     pub(crate) addon: PathBuf,
     pub(crate) module: PathBuf,
@@ -62,7 +86,7 @@ fn ts_type(ty: AbiType, result: bool) -> &'static str {
         _ => unreachable!("validated type"),
     }
 }
-fn generate(name: &str, implementation: &str, exports: &[Export<'_>]) -> (String, String, String) {
+fn generate(name: &str, implementation: &str, exports: &[Export]) -> (String, String, String) {
     let mut module=format!("#![deny(unsafe_code, improper_ctypes_definitions)]\n#[allow(dead_code)]\nmod mikasa_impl {{\n#![forbid(unsafe_code)]\n{implementation}\n");
     let mut callbacks = String::new();
     let mut registration = String::new();
@@ -85,7 +109,7 @@ fn generate(name: &str, implementation: &str, exports: &[Export<'_>]) -> (String
             module,
             "pub(super) fn __mika_node_call_{index}({normal}) -> {} {{ {}({normal_args}) }}",
             export.result.rust(),
-            export.name
+            export.function
         )
         .unwrap();
         let locals = export
@@ -191,12 +215,6 @@ pub(crate) fn build(
     });
     if !portable_name(&name) || name.bytes().any(|b| b.is_ascii_uppercase()) {
         return Err("use --name with lowercase ASCII letters, digits and single underscores, starting with a letter and ending with a letter or digit".into());
-    }
-    if exports.is_empty() || exports.len() > 128 {
-        return Err("select 1..128 Node-API functions with --export".into());
-    }
-    if exports.contains(&"default") {
-        return Err("Node-API export name default is reserved".into());
     }
     let source =
         fs::read_to_string(input).map_err(|e| format!("cannot read {}: {e}", input.display()))?;

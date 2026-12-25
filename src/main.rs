@@ -230,10 +230,10 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         .subcommand(ClapCommand::new("js-lib").visible_alias("napi")
             .about("Build a real native Node-API addon from Mikasa functions")
             .arg(Arg::new("input").value_name("FILE").index(1))
-            .arg(Arg::new("exports").long("export").required(true)
+            .arg(Arg::new("exports").long("export")
                 .value_name("NAME[,NAME...]").value_delimiter(',')
                 .action(clap::ArgAction::Append)
-                .help("Export top-level functions with explicit #[needs(...)] contracts"))
+                .help("Also select checked functions; #[js.export] functions are discovered automatically"))
             .arg(Arg::new("name").long("name").value_name("ADDON")
                 .help("Addon name (default: file stem)"))
             .arg(Arg::new("output").short('o').long("output").value_name("DIR")
@@ -285,14 +285,14 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
         // Accepts the same flags so `mikasa build app.mui --release --clean` works
         // exactly like `mikasa -c -i app.mui --release --clean`.
         .subcommand(ClapCommand::new("build")
-            .about("Build a native executable (default: project entry or main.mika)")
+            .about("Build a native executable or explicitly annotated Node-API addon")
             .arg(Arg::new("input")
                 .help("File (.mika/.mui, or a legacy .crs/.crm) or directory to compile")
                 .value_name("FILE")
                 .required(false)
                 .index(1))
             .arg(Arg::new("output").short('o').long("output")
-                .help("Output executable path; directory for --backend rust"))
+                .help("Output executable path; directory for Rust or Node-API builds"))
             .arg(backend_flag())
             .arg(Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue).help("Build checked source artifact with --backend vm"))
             .arg(release_flag())
@@ -304,7 +304,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("web").long("web")
                 .action(clap::ArgAction::SetTrue)
                 .help("Build browser package <name>_web/ for a MocidaUI file"))
-            .arg(target_flag("Native windows-x86_64/linux-x86_64; Rust target with --backend rust"))
+            .arg(target_flag("Native windows-x86_64/linux-x86_64; napi addon; Rust target with --backend rust"))
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
@@ -1232,7 +1232,8 @@ async fn compiler_main(matches: clap::ArgMatches) {
             let explicit_output = output.map(|path| project.invocation_path(path));
             let exports: Vec<_> = args
                 .get_many::<String>("exports")
-                .unwrap()
+                .into_iter()
+                .flatten()
                 .map(String::as_str)
                 .collect();
             let artifacts = transpiler::node_library::build(
@@ -1478,6 +1479,51 @@ async fn compiler_main(matches: clap::ArgMatches) {
         ));
     }
     warn_deprecated_extension(&input);
+
+    // A host addon is a separate product from a native executable. Route the
+    // explicit target, or a no-main source with opt-in JavaScript declarations.
+    // An explicitly requested backend and ordinary executable builds retain
+    // their normal semantics.
+    if matches.subcommand_name() == Some("build") {
+        let build_args = sub.expect("build arguments");
+        let explicit_target = option(&matches, sub, "target");
+        let addon = explicit_target == Some("napi")
+            || (requested_backend.is_none()
+                && target.is_none()
+                && input.is_file()
+                && input
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(mikasa_syntax::ext::is_source)
+                && transpiler::node_library::is_annotated_addon(&input)
+                    .unwrap_or_else(|error| fail(error)));
+        if addon {
+            if requested_backend.is_some()
+                || flag(build_args, "owned")
+                || flag(build_args, "locked")
+                || flag(build_args, "bundle")
+                || flag(build_args, "web")
+                || flag(build_args, "clean")
+                || build_args.get_one::<u64>("max-bytes").is_some()
+            {
+                fail("Node-API build does not accept executable/backend flags; use mikasa js-lib for addon options");
+            }
+            let artifacts = transpiler::node_library::build(
+                &input,
+                None,
+                &[],
+                explicit_output
+                    .map(|path| project.invocation_path(path))
+                    .as_deref(),
+                &project.output(None),
+            )
+            .unwrap_or_else(|error| fail(error));
+            println!("Node-API addon: {}", artifacts.addon.display());
+            println!("ES module: {}", artifacts.module.display());
+            println!("TypeScript declarations: {}", artifacts.types.display());
+            return;
+        }
+    }
 
     let input_file = input_string(&input);
     let ui = input.is_file() && transpiler::ui::is_mui_file_at(&input_file, &output.join("rust"));

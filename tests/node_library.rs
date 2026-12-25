@@ -69,7 +69,7 @@ fn node_api_addon_is_a_real_library_and_calls_compiled_mikasa() {
     let fixture = Fixture::new();
     fs::write(
         fixture.0.join("math.mika"),
-        include_str!("../examples/mikasa/js-lib/math.mika"),
+        include_str!("../examples/mikasa/js-lib/math.mika").replace("#[js.export]\n", ""),
     )
     .unwrap();
     let output = success(fixture.mikasa(&["js-lib", "math.mika", "--export", EXPORTS]));
@@ -213,4 +213,94 @@ fn node_api_export_rejects_unchecked_or_unsupported_interfaces() {
         );
         assert!(!fixture.0.join("dist").exists());
     }
+}
+
+#[test]
+fn annotated_exports_build_automatically_and_preserve_aliases() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.0.join("annotated.mika"),
+        r#"
+#[js.export]
+#[needs()]
+func int add(a:int,b:int){return a+b}
+#[needs()]
+#[js.export("greet")]
+func string say(name:string){return "Hello ${name}"}
+#[needs()]
+func int extra(){return 42}
+#[needs()]
+func int private_fn(){return 7}
+"#,
+    )
+    .unwrap();
+    success(fixture.mikasa(&["check", "annotated.mika"]));
+    let output = success(fixture.mikasa(&["js-lib", "annotated.mika"]));
+    assert!(output.contains("annotated.node"));
+    let dir = fixture.0.join("dist/js/annotated");
+    let module = fs::read_to_string(dir.join("annotated.mjs")).unwrap();
+    assert!(module.contains(" as add") && module.contains(" as greet"));
+    assert!(
+        !module.contains(" as say")
+            && !module.contains(" as extra")
+            && !module.contains(" as private_fn")
+    );
+    success(fixture.mikasa(&["build", "annotated.mika", "-o", "automatic"]));
+    success(fixture.mikasa(&[
+        "build",
+        "annotated.mika",
+        "--target",
+        "napi",
+        "-o",
+        "explicit_target",
+    ]));
+    success(fixture.mikasa(&[
+        "js-lib",
+        "annotated.mika",
+        "--export",
+        "say,extra",
+        "-o",
+        "combined",
+    ]));
+    let combined = fixture.0.join("combined");
+    let module = fs::read_to_string(combined.join("annotated.mjs")).unwrap();
+    assert!(
+        module.contains(" as greet") && module.contains(" as extra") && !module.contains(" as say")
+    );
+    fs::write(combined.join("check.cjs"), "const a=require('./annotated.node'); if(a.add(20,22)!==42 || a.greet('Mikasa')!=='Hello Mikasa' || a.extra()!==42 || 'say' in a || 'private_fn' in a) throw Error('bad exports'); console.log('alias checks passed');").unwrap();
+    for runtime in ["node", "bun", "deno"] {
+        if installed(runtime) {
+            assert!(run(runtime, &combined, "check.cjs").contains("alias checks passed"));
+        }
+    }
+    fs::write(fixture.0.join("ordinary.mika"), "#[js.export]\n#[needs()]\nfunc int add(a:int,b:int){return a+b}\nfunc main(){println(add(20,22))}").unwrap();
+    let output = success(fixture.mikasa(&["run", "ordinary.mika"]));
+    assert!(output.contains("42"));
+}
+
+#[test]
+fn invalid_export_annotations_fail_check_and_build() {
+    let fixture = Fixture::new();
+    for (source, expected) in [
+        ("#[js.export(123)]\n#[needs()]\nfunc int f(){return 1}", "expected #[js.export]"),
+        ("#[js.export]\nfunc int f(){return 1}", "explicit #[needs"),
+        ("#[js.export]\n#[js.export(\"a\")]\n#[needs()]\nfunc int f(){return 1}", "only one"),
+        ("#[js.export(\"a\")]\n#[needs()]\nfunc int f(){return 1}\n#[js.export(\"a\")]\n#[needs()]\nfunc int g(){return 1}", "duplicate JavaScript export name"),
+        ("#[js.export(\"default\")]\n#[needs()]\nfunc int f(){return 1}", "reserved"),
+        ("#[js.export]\n#[needs()]\nfunc int f(x:&int){return 1}", "fixed scalar signature"),
+        ("func main(){\n#[js.export]\nfunc int f(){return 1}\n}", "top-level function"),
+    ] {
+        fs::write(fixture.0.join("invalid.mika"), source).unwrap();
+        for command in ["check","js-lib"] {
+            let output = fixture.mikasa(&[command,"invalid.mika"]);
+            let combined = format!("{} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            assert!(!output.status.success() && combined.contains(expected), "{command}: {combined}");
+        }
+    }
+    fs::write(fixture.0.join("invalid.mika"), "#[js.export(\"extra\")]\n#[needs()]\nfunc int f(){return 1}\n#[needs()]\nfunc int extra(){return 2}").unwrap();
+    let output = fixture.mikasa(&["js-lib", "invalid.mika", "--export", "extra"]);
+    assert!(
+        !output.status.success() && String::from_utf8_lossy(&output.stderr).contains("duplicate")
+    );
+    assert!(!fixture.0.join("dist").exists());
 }

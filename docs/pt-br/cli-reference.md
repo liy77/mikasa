@@ -2,7 +2,7 @@
 
 [English](../en/cli-reference.md)
 
-Comece com mikasa init, confira o projeto com mikasa check e use mikasa run para executá-lo. O padrão de run/build é AOT nativo; use --backend vm/rust explicitamente. Para gerar executável independente, use mikasa build. Um teste que passa na VM não garante compatibilidade com AOT ou JIT.
+Comece com mikasa init, confira o projeto com mikasa check e use mikasa run para executá-lo. O padrão de run/build é AOT nativo; use --backend vm/rust explicitamente. Para gerar executável independente, use mikasa build; fontes com #[js.export] e sem main geram addon Node-API, ou selecione --target napi. Um teste que passa na VM não garante compatibilidade com AOT ou JIT.
 
 Cada entrada inclui a ajuda literal do binário: `<VALOR>` é obrigatório, `[VALOR]` é opcional. Defaults, aliases públicos e valores aceitos aparecem junto da opção. Use --help depois de qualquer comando. O subcomando help também navega pela ajuda; não executa seu programa.
 
@@ -94,7 +94,7 @@ Commands:
   remove            Remove a dependency from properties.kson and properties.lock [aliases: uninstall]
   list              List dependencies declared in properties.kson [aliases: ls]
   cache             Inspect or clean Mikasa transpilation and registry caches
-  build             Build a native executable (default: project entry or main.mika)
+  build             Build a native executable or explicitly annotated Node-API addon
   format            Pretty-print Mikasa (.mika/.crs) and MocidaUI (.mui / .mika with a view): indentation, spacing, blank lines (comments preserved). [aliases: fmt]
   lock              Record exact project-local inputs for a direct native build
   update            Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed) [aliases: upgrade]
@@ -349,13 +349,13 @@ Gera addon nativo Node-API (.node), módulo ES e declarações TypeScript a part
 ```text
 Build a real native Node-API addon from Mikasa functions
 
-Usage: mikasa js-lib [OPTIONS] --export <NAME[,NAME...]> [FILE]
+Usage: mikasa js-lib [OPTIONS] [FILE]
 
 Arguments:
   [FILE]
 
 Options:
-      --export <NAME[,NAME...]>  Export top-level functions with explicit #[needs(...)] contracts
+      --export <NAME[,NAME...]>  Also select checked functions; #[js.export] functions are discovered automatically
       --name <ADDON>             Addon name (default: file stem)
   -o, --output <DIR>             Output directory (default: dist/js/<addon>)
   -h, --help                     Print help
@@ -459,7 +459,7 @@ Options:
 Compila um arquivo, diretório ou entrada configurada.
 
 ```text
-Build a native executable (default: project entry or main.mika)
+Build a native executable or explicitly annotated Node-API addon
 
 Usage: mikasa build [OPTIONS] [FILE]
 
@@ -467,7 +467,7 @@ Arguments:
   [FILE]  File (.mika/.mui, or a legacy .crs/.crm) or directory to compile
 
 Options:
-  -o, --output <output>    Output executable path; directory for --backend rust
+  -o, --output <output>    Output executable path; directory for Rust or Node-API builds
       --backend <backend>  Execution backend (default: native) [possible values: native, vm, rust, jit]
       --owned              Build checked source artifact with --backend vm
   -r, --release            Compile in release mode
@@ -475,7 +475,7 @@ Options:
       --clean              Clean the output directory before compiling
   -b, --bundle             Embed app.bundle into the executable (.mui only)
       --web                Build browser package <name>_web/ for a MocidaUI file
-      --target <TARGET>    Native windows-x86_64/linux-x86_64; Rust target with --backend rust
+      --target <TARGET>    Native windows-x86_64/linux-x86_64; napi addon; Rust target with --backend rust
       --max-bytes <BYTES>  Refuse native executable exceeding this size
       --locked             Verify native source lock
       --lockfile <FILE>

@@ -192,11 +192,255 @@ fn predicate(mut text: &str, range: Range<usize>) -> Result<Vec<Capability>, Cap
     Ok(allowed)
 }
 
+/// An explicitly selected JavaScript name and its Mikasa implementation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsExport {
+    pub function: String,
+    pub name: String,
+    pub span: Span,
+}
+
+pub fn portable_export_name(name: &str) -> bool {
+    name.len() <= 80
+        && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        && !name.contains("__")
+        && !name.ends_with('_')
+}
+
+fn js_marker(text: &str) -> Option<&str> {
+    let rest = text
+        .strip_prefix("#[")?
+        .trim_start()
+        .strip_prefix("js")?
+        .trim_start();
+    rest.strip_prefix('.').map(str::trim_start)
+}
+
+fn js_name(text: &str, range: Range<usize>) -> Result<Option<String>, CapabilityError> {
+    let invalid = || {
+        CapabilityError::at(
+            range.clone(),
+            "expected #[js.export] or #[js.export(\"name\")]",
+        )
+    };
+    let rest = text.strip_prefix("export").ok_or_else(&invalid)?.trim();
+    let rest = rest.strip_suffix(']').ok_or_else(&invalid)?.trim();
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let alias = rest
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .and_then(|s| s.trim().strip_prefix('"'))
+        .and_then(|s| s.strip_suffix('"'))
+        .ok_or_else(&invalid)?;
+    if !portable_export_name(alias) || alias == "default" {
+        return Err(CapabilityError::at(
+            range,
+            format!("invalid JavaScript export name `{alias}` (default is reserved)"),
+        ));
+    }
+    Ok(Some(alias.to_owned()))
+}
+
+/// Validate and mask Node-API metadata, preserving source offsets for check/LSP.
+pub fn strip_js_exports(source: &str) -> Result<(Cow<'_, str>, Vec<JsExport>), CapabilityError> {
+    if !source.contains('#') || !source.contains("js") {
+        return Ok((Cow::Borrowed(source), Vec::new()));
+    }
+    let tokens: Vec<_> = source_tokens(source).collect();
+    let mut scopes = Vec::new();
+    let mut exports = Vec::new();
+    let mut masks = Vec::new();
+    let mut seen = HashSet::new();
+    let mut at_start = true;
+    let mut i = 0;
+    while let Some(t) = tokens.get(i) {
+        if at_start && scopes.is_empty() && attribute(t).is_some() {
+            let mut anno = None;
+            let mut has_needs = false;
+            while let Some(t) = tokens.get(i).filter(|t| attribute(t).is_some()) {
+                if let Some(marker) = attribute(t).and_then(js_marker) {
+                    if anno.is_some() {
+                        return Err(CapabilityError::at(
+                            t.1.clone(),
+                            "only one #[js.export] per function",
+                        ));
+                    }
+                    anno = Some((js_name(marker, t.1.clone())?, t.1.clone()));
+                }
+                has_needs |= attribute(t).and_then(needs_attribute).is_some();
+                i = skip_newlines(&tokens, i + 1);
+            }
+            if let Some((alias, range)) = anno {
+                let head = if matches!(
+                    tokens.get(i).map(|t| t.0.value.as_str()),
+                    Some("pub" | "public")
+                ) {
+                    i + 1
+                } else {
+                    i
+                };
+                if tokens.get(head).is_none_or(|t| t.0.value != "func") {
+                    return Err(CapabilityError::at(
+                        range,
+                        "js.export must annotate a safe top-level Mikasa func",
+                    ));
+                }
+                if !has_needs {
+                    return Err(CapabilityError::at(
+                        range,
+                        "js.export requires an explicit #[needs(...)] contract",
+                    ));
+                }
+                let end = item_end(&tokens, i, range.clone())
+                    .map_err(|e| CapabilityError::at(range.clone(), e.message))?;
+                let header = &tokens[head + 1..end];
+                let function = header
+                    .iter()
+                    .position(|t| opener(t) == Some(')'))
+                    .and_then(|p| p.checked_sub(1))
+                    .and_then(|p| header.get(p))
+                    .filter(|t| t.0.kind == TokenKind::Identifier)
+                    .map(|t| t.0.value.clone())
+                    .ok_or_else(|| {
+                        CapabilityError::at(
+                            range.clone(),
+                            "expected a named function after #[js.export]",
+                        )
+                    })?;
+                let head_words: Vec<_> = tokens[head..end]
+                    .iter()
+                    .take_while(|t| t.0.kind != TokenKind::BraceStart)
+                    .filter(|t| t.0.kind != TokenKind::Newline)
+                    .map(|t| t.0.value.as_str())
+                    .collect();
+                let signature_error = || {
+                    CapabilityError::at(range.clone(), "js.export requires a fixed scalar signature (owned strings, integers, floats, bool, or void return)")
+                };
+                let open = head_words
+                    .iter()
+                    .position(|&word| word == "(")
+                    .ok_or_else(&signature_error)?;
+                let close = head_words
+                    .iter()
+                    .position(|&word| word == ")")
+                    .ok_or_else(&signature_error)?;
+                if close <= open {
+                    return Err(signature_error());
+                }
+                let result = match (&head_words[..open], &head_words[close + 1..]) {
+                    (["func", function_name], []) if *function_name == function => "void",
+                    (["func", ty, function_name], []) if *function_name == function => ty,
+                    (["func", function_name], ["-", ">", ty]) if *function_name == function => ty,
+                    _ => return Err(signature_error()),
+                };
+                let scalar =
+                    |ty: &str, result: bool| match crate::lexicon::convert_type(ty).as_str() {
+                        "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32"
+                        | "f64" | "bool" | "String" => true,
+                        "()" => result,
+                        _ => false,
+                    };
+                let args = &head_words[open + 1..close];
+                let args = args.strip_suffix(&[","]).unwrap_or(args);
+                if !scalar(result, true)
+                    || (!args.is_empty()
+                        && (args.split(|&word| word == ",").count() > 32
+                            || args
+                                .split(|&word| word == ",")
+                                .any(|param| !matches!(param, [_, ":", ty] if scalar(ty, false)))))
+                {
+                    return Err(signature_error());
+                }
+                let name = alias.unwrap_or_else(|| function.clone());
+                if function == "main"
+                    || !portable_export_name(&function)
+                    || !portable_export_name(&name)
+                    || name == "default"
+                {
+                    return Err(CapabilityError::at(
+                        range,
+                        "invalid Node-API export function or JavaScript name",
+                    ));
+                }
+                if !seen.insert(name.clone()) {
+                    return Err(CapabilityError::at(
+                        range,
+                        format!("duplicate JavaScript export name `{name}`"),
+                    ));
+                }
+                exports.push(JsExport {
+                    function,
+                    name,
+                    span: span(range.clone()),
+                });
+                masks.push(range);
+            }
+            continue;
+        }
+        if attribute(t).and_then(js_marker).is_some()
+            || (t.0.value == "#"
+                && tokens.get(i + 1).is_some_and(|t| opener(t) == Some(']'))
+                && tokens
+                    .get(skip_newlines(&tokens, i + 2))
+                    .is_some_and(|t| t.0.value == "js"))
+        {
+            return Err(CapabilityError::at(
+                t.1.clone(),
+                "expected a complete #[js.export] before a top-level function",
+            ));
+        }
+        if let Some(end) = opener(t) {
+            scopes.push(end);
+            at_start = false;
+        } else if let Some(end) = closer(t) {
+            if scopes.last() == Some(&end) {
+                scopes.pop();
+            }
+            at_start = scopes.is_empty() && end == '}';
+        } else if t.0.kind == TokenKind::Semicolon
+            || (t.0.kind == TokenKind::Newline && t.0.value.contains(';'))
+        {
+            at_start = scopes.is_empty();
+        } else if t.0.kind != TokenKind::Newline {
+            at_start = false;
+        }
+        i += 1;
+    }
+    if masks.is_empty() {
+        return Ok((Cow::Borrowed(source), exports));
+    }
+    let mut out = source.as_bytes().to_vec();
+    for range in masks {
+        for b in &mut out[range] {
+            if !matches!(*b, b'\r' | b'\n') {
+                *b = b' ';
+            }
+        }
+    }
+    Ok((
+        Cow::Owned(String::from_utf8(out).expect("whole UTF-8 annotation masked")),
+        exports,
+    ))
+}
+
 /// Strip only recognized free-function annotations (keeping byte length and
 /// line endings). This does not resolve imports or prove effects.
 pub fn strip_declarations(
     source: &str,
 ) -> Result<(Cow<'_, str>, Vec<CapabilityDecl>), CapabilityError> {
+    match strip_js_exports(source)?.0 {
+        Cow::Borrowed(source) => strip_needs(source),
+        Cow::Owned(source) => {
+            let (stripped, decls) = strip_needs(&source)?;
+            Ok((Cow::Owned(stripped.into_owned()), decls))
+        }
+    }
+}
+
+fn strip_needs(source: &str) -> Result<(Cow<'_, str>, Vec<CapabilityDecl>), CapabilityError> {
     if !source.contains('#') || !source.contains("needs") {
         return Ok((Cow::Borrowed(source), Vec::new()));
     }

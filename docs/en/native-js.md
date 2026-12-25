@@ -293,13 +293,15 @@ and load it from JavaScript, TypeScript, Node, Bun or a compatible Deno host.
 Save the following as `math.mika`:
 
 ```mikasa
+#[js.export]
 #[needs()]
 func int add(a: int, b: int) {
     return a + b
 }
 
+#[js.export("greet")]
 #[needs()]
-func string greet(name: string) {
+func string sayHello(name: string) {
     return "Hello ${name}"
 }
 ```
@@ -307,7 +309,20 @@ func string greet(name: string) {
 Build a real `.node` shared library using the CLI:
 
 ```sh
-mikasa js-lib math.mika --export add,greet
+mikasa js-lib math.mika
+```
+
+The annotation selects exports directly in the source. Use `#[js.export]`
+for the original function name or `#[js.export("greet")]` for a JavaScript
+alias. Unannotated helpers stay private. A checked `--export add,sayHello`
+list remains available for manual/AI-generated commands; it adds unannotated
+functions and preserves any annotated aliases. Duplicate public names are errors.
+
+An annotated file without `main` also builds automatically:
+
+```sh
+mikasa build math.mika
+mikasa build math.mika --target napi
 ```
 
 The output is `dist/js/math/math.node`, `math.mjs` (ES module bridge)

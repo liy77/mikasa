@@ -291,13 +291,15 @@ o mesmo módulo no JavaScript ou TypeScript, pelo Node, Bun ou um runtime Deno
 compatível. Salve como `math.mika`:
 
 ```mikasa
+#[js.export]
 #[needs()]
 func int add(a: int, b: int) {
     return a + b
 }
 
+#[js.export("greet")]
 #[needs()]
-func string greet(name: string) {
+func string sayHello(name: string) {
     return "Hello ${name}"
 }
 ```
@@ -305,7 +307,21 @@ func string greet(name: string) {
 Gere uma biblioteca compartilhada `.node` real com a CLI:
 
 ```sh
-mikasa js-lib math.mika --export add,greet
+mikasa js-lib math.mika
+```
+
+A anotação seleciona as exportações no próprio código. Use `#[js.export]`
+para manter o nome da função ou `#[js.export("greet")]` para dar um nome
+no JavaScript. Funções auxiliares sem anotação ficam privadas. A lista
+`--export add,sayHello` continua disponível para comandos manuais ou feitos por
+IA; acrescenta funções sem anotação e preserva os aliases já declarados.
+Nomes públicos duplicados são erros.
+
+Um arquivo anotado sem `main` também gera o addon automaticamente:
+
+```sh
+mikasa build math.mika
+mikasa build math.mika --target napi
 ```
 
 A saída contém `dist/js/math/math.node`, `math.mjs` (interface ES)

@@ -5,7 +5,7 @@
 use crate::parser::Parser;
 use mikasa_syntax::{
     ast::Span,
-    capabilities::{check_program, parse_for_check, strip_declarations},
+    capabilities::{check_program, parse_for_check, strip_declarations, strip_js_exports},
     comptime::lower_source,
     config::{filter_source, ConfigTarget},
     lexicon::convert_type,
@@ -84,21 +84,18 @@ impl AbiType {
     }
 }
 
-pub(super) struct Export<'a> {
-    pub(super) name: &'a str,
+pub(super) struct Export {
+    pub(super) function: String,
+    pub(super) name: String,
     pub(super) args: Vec<AbiType>,
     pub(super) result: AbiType,
 }
 
 pub(super) fn portable_name(name: &str) -> bool {
-    name.len() <= 80
-        && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-        && !name.contains("__")
-        && !name.ends_with('_')
+    mikasa_syntax::capabilities::portable_export_name(name)
 }
 
-fn signature<'a>(name: &'a str, header: &[&str], node: bool) -> Result<Export<'a>, String> {
+fn signature(name: &str, alias: &str, header: &[&str], node: bool) -> Result<Export, String> {
     let kind = if node { "Node-API" } else { "C" };
     let invalid = || format!("expected a fixed scalar signature for {kind} export `{name}`");
     let open = header.iter().position(|&t| t == "(").ok_or_else(invalid)?;
@@ -130,20 +127,29 @@ fn signature<'a>(name: &'a str, header: &[&str], node: bool) -> Result<Export<'a
             })
             .collect::<Result<_, _>>()?
     };
-    Ok(Export { name, args, result })
+    Ok(Export {
+        function: name.into(),
+        name: alias.into(),
+        args,
+        result,
+    })
 }
 
-pub(super) fn prepare<'a>(
+pub(super) fn prepare(
     source: &str,
-    names: &[&'a str],
+    names: &[&str],
     node: bool,
-) -> Result<(String, Vec<Export<'a>>), String> {
+) -> Result<(String, Vec<Export>), String> {
     let kind = if node { "Node-API" } else { "C" };
     let enabled = filter_source(source, ConfigTarget::host("rust")).map_err(|e| e.to_string())?;
     let expansion = mikasa_syntax::macros::expand_source(&enabled).map_err(|e| e.to_string())?;
     let enabled =
         filter_source(&expansion.source, ConfigTarget::host("rust")).map_err(|e| e.to_string())?;
     let lowered = lower_source(&enabled).map_err(|e| e.to_string())?;
+    let (lowered, annotated) = strip_js_exports(&lowered).map_err(|e| e.to_string())?;
+    if !node && !annotated.is_empty() {
+        return Err("use js-lib for #[js.export] functions, not c-lib".into());
+    }
     let (source, contracts) = strip_declarations(&lowered).map_err(|e| e.to_string())?;
     let (tokens, errors) = Tokenizer::new(source.as_ref().to_owned()).into_parts();
     if let Some(e) = errors.first() {
@@ -192,15 +198,36 @@ pub(super) fn prepare<'a>(
                 )
         })
         .collect();
-    let mut selected = HashSet::new();
-    let exports = names
+    let mut requested: Vec<(&str, &str)> = annotated
         .iter()
-        .map(|&name| {
+        .map(|a| (a.function.as_str(), a.name.as_str()))
+        .collect();
+    let mut explicit = HashSet::new();
+    for &name in names {
+        if !explicit.insert(name) {
+            return Err(format!("duplicate {kind} export `{name}`"));
+        }
+        // Repeating an annotated function with its original name is harmless;
+        // explicitly selecting an aliased function keeps the declared alias.
+        if !requested.iter().any(|(function, _)| *function == name) {
+            requested.push((name, name));
+        }
+    }
+    if node && (requested.is_empty() || requested.len() > 128) {
+        return Err("select 1..128 Node-API functions using #[js.export] or --export".into());
+    }
+    let mut selected = HashSet::new();
+    let exports = requested
+        .into_iter()
+        .map(|(name, alias)| {
             if !portable_name(name) || name == "main" {
                 return Err(format!("invalid {kind} export name `{name}`"));
             }
-            if !selected.insert(name) {
-                return Err(format!("duplicate {kind} export `{name}`"));
+            if !portable_name(alias) || (node && alias == "default") {
+                return Err(format!("invalid {kind} export name `{alias}`"));
+            }
+            if !selected.insert(alias) {
+                return Err(format!("duplicate {kind} export `{alias}`"));
             }
             let span = functions
                 .get(name)
@@ -219,7 +246,7 @@ pub(super) fn prepare<'a>(
                 })
                 .map(|(token, _)| token.value.as_str())
                 .collect();
-            signature(name, &header, node)
+            signature(name, alias, &header, node)
         })
         .collect::<Result<Vec<_>, _>>()?;
     check_program(&program, &contracts).map_err(|e| e.to_string())?;
@@ -231,7 +258,7 @@ pub(super) fn prepare<'a>(
     Ok((implementation, exports))
 }
 
-fn generate(name: &str, implementation: &str, exports: &[Export<'_>]) -> (String, String) {
+fn generate(name: &str, implementation: &str, exports: &[Export]) -> (String, String) {
     let guard = format!("MIKA_{}_H", name.to_ascii_uppercase());
     let mut header = format!(
         "/* Generated by Mikasa. Boolean inputs: zero is false; outputs: 0 or 1. */\n\
@@ -284,7 +311,7 @@ fn generate(name: &str, implementation: &str, exports: &[Export<'_>]) -> (String
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let function = export.name;
+        let function = &export.function;
         let result = export.result.rust();
         writeln!(implementation,
             "pub(super) fn __mika_c_call_{index}({normal}) -> {result} {{ {function}({normal_args}) }}"
