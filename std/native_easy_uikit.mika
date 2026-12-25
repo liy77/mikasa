@@ -413,6 +413,60 @@ class Window {
         return result
     }
     int close() { return native_service(837,self.handle,0,0,0) }
+    static Window open_mui(path: &str) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return Window { handle: -3 } }
+        buf = Buffer::from(path)
+        h = native_service(1239,__mika_buffer_base(buf,n),n,0,0)
+        buf.free()
+        return Window { handle: h }
+    }
+    SignalRead get_named_i32(name: &str) {
+        n = name.byte_len()
+        if n == 0 || n > 64 { return SignalRead { code: -3, number: 0 } }
+        buf = Buffer::from(name)
+        raw = native_service(1240,self.handle,__mika_buffer_base(buf,n),n,0)
+        buf.free()
+        if raw > 0 && raw <= 4294967296 {
+            return SignalRead { code: 0, number: raw-2147483649 }
+        }
+        if raw < 0 { return SignalRead { code: raw, number: 0 } }
+        return SignalRead { code: -1, number: 0 }
+    }
+    int set_named_i32(name: &str, value: int) {
+        n = name.byte_len()
+        if n == 0 || n > 64 { return -3 }
+        buf = Buffer::from(name)
+        res = native_service(1241,self.handle,__mika_buffer_base(buf,n),n,value)
+        buf.free()
+        return res
+    }
+    int get_named_string_into(name: &str, out: Buffer) {
+        n = name.byte_len()
+        if n == 0 || n > 64 { return -3 }
+        if !out.valid() { return -7 }
+        cap = __mika_buffer_size(out)
+        if cap <= 0 { return -3 }
+        nbuf = Buffer::from(name)
+        desc = __mika_buffer_words([__mika_buffer_base(nbuf,n), n, __mika_buffer_base(out,cap), cap])
+        res = native_service(1242,self.handle,__mika_buffer_base(desc,32),0,0)
+        desc.free()
+        nbuf.free()
+        return res
+    }
+    int set_named_string(name: &str, value: &str) {
+        n = name.byte_len()
+        vn = value.byte_len()
+        if n == 0 || n > 64 || vn > 4096 { return -3 }
+        nbuf = Buffer::from(name)
+        vbuf = Buffer::from(value)
+        desc = __mika_buffer_words([__mika_buffer_base(nbuf,n), n, __mika_buffer_base(vbuf,vn), vn])
+        res = native_service(1243,self.handle,__mika_buffer_base(desc,32),0,0)
+        desc.free()
+        vbuf.free()
+        nbuf.free()
+        return res
+    }
 }
 
 // Typed acknowledged values from the running native renderer. A failed

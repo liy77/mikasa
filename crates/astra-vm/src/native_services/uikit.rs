@@ -103,6 +103,28 @@ pub(crate) fn invoke(
         1236 => state.signal_set(id, a, b),
         1237 => state.signal_get_string(id, a, range_mut(bank, b, c)?),
         1238 => state.signal_set_string(id, a, text(bank, b, c)?),
+        1239 => state.open_mui(text(bank, id, a)?),
+        1240 => state.signal_get_named(id, text(bank, a, b)?),
+        1241 => state.signal_set_named(id, text(bank, a, b)?, c),
+        1242 => {
+            let bytes = range(bank, a, 32)?;
+            let mut words = [0i64; 4];
+            for (slot, chunk) in words.iter_mut().zip(bytes.chunks_exact(8)) {
+                *slot = i64::from_le_bytes(chunk.try_into().unwrap());
+            }
+            let name = text(bank, words[0], words[1])?.to_string();
+            state.signal_get_named_string(id, &name, range_mut(bank, words[2], words[3])?)
+        }
+        1243 => {
+            let bytes = range(bank, a, 32)?;
+            let mut words = [0i64; 4];
+            for (slot, chunk) in words.iter_mut().zip(bytes.chunks_exact(8)) {
+                *slot = i64::from_le_bytes(chunk.try_into().unwrap());
+            }
+            let name = text(bank, words[0], words[1])?;
+            let value = text(bank, words[2], words[3])?;
+            state.signal_set_named_string(id, name, value)
+        }
         _ => return Err("unknown UIKit operation".into()),
     })
 }

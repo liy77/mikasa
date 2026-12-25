@@ -1110,6 +1110,112 @@ impl Renderer {
             Err(IO)
         }
     }
+    fn request_named_signal(&mut self, name: &str, value: Option<i32>) -> Result<i32, i64> {
+        let Some(pipe) = self.signals.as_mut() else {
+            return Err(STATE);
+        };
+        let Some(seq) = pipe.next.checked_add(1) else {
+            return Err(LIMIT);
+        };
+        pipe.next = seq;
+        let line = if let Some(value) = value {
+            format!("SETN {seq} {name} {value}\n")
+        } else {
+            format!("GETN {seq} {name}\n")
+        };
+        let reply = if pipe
+            .stdin
+            .write_all(line.as_bytes())
+            .and_then(|_| pipe.stdin.flush())
+            .is_ok()
+        {
+            pipe.replies.recv_timeout(Duration::from_secs(3))
+        } else {
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        };
+        match reply {
+            Ok(SignalMessage::Reply {
+                seq: actual,
+                status,
+                value: actual_value,
+            }) if actual == seq => {
+                if status != 0 {
+                    return Err(status);
+                }
+                if let Some(wanted) = value {
+                    if actual_value == wanted {
+                        return Ok(actual_value);
+                    }
+                } else {
+                    return Ok(actual_value);
+                }
+            }
+            _ => {}
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.signals = None;
+        if matches!(reply, Err(mpsc::RecvTimeoutError::Timeout)) {
+            Err(TIMEOUT)
+        } else {
+            Err(IO)
+        }
+    }
+    fn request_named_string_signal(
+        &mut self,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<String, i64> {
+        let Some(pipe) = self.signals.as_mut() else {
+            return Err(STATE);
+        };
+        let Some(seq) = pipe.next.checked_add(1) else {
+            return Err(LIMIT);
+        };
+        pipe.next = seq;
+        let line = if let Some(value) = value {
+            format!("SETSN {seq} {name} {}\n", encode_hex(value.as_bytes()))
+        } else {
+            format!("GETSN {seq} {name}\n")
+        };
+        let reply = if pipe
+            .stdin
+            .write_all(line.as_bytes())
+            .and_then(|_| pipe.stdin.flush())
+            .is_ok()
+        {
+            pipe.replies.recv_timeout(Duration::from_secs(3))
+        } else {
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        };
+        match reply {
+            Ok(SignalMessage::StringReply {
+                seq: actual,
+                status,
+                value: ref actual_value,
+            }) if actual == seq => {
+                if status != 0 {
+                    return Err(status);
+                }
+                if let Some(wanted) = value {
+                    if actual_value == wanted {
+                        return Ok(actual_value.clone());
+                    }
+                } else {
+                    return Ok(actual_value.clone());
+                }
+            }
+            _ => {}
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.signals = None;
+        if matches!(reply, Err(mpsc::RecvTimeoutError::Timeout)) {
+            Err(TIMEOUT)
+        } else {
+            Err(IO)
+        }
+    }
 }
 impl Drop for Renderer {
     fn drop(&mut self) {
@@ -1137,6 +1243,7 @@ struct Tree {
     event_ids: BTreeSet<i64>,
     signal_ids: BTreeMap<i64, (i64, i64)>,
     string_signal_ids: BTreeSet<i64>,
+    external_mui: Option<PathBuf>,
     last_event: i64,
     count: usize,
     depth: usize,
@@ -1148,7 +1255,7 @@ impl Tree {
                 quote(&self.title),self.width,self.height,self.background,self.declarations,self.timers,self.root,self.body)
     }
     fn ready(&self) -> bool {
-        self.depth == 0 && self.count > 0
+        self.external_mui.is_some() || (self.depth == 0 && self.count > 0)
     }
     fn editable(&self) -> bool {
         self.renderer.is_none()
@@ -1210,7 +1317,9 @@ fn signal_binary() -> Option<PathBuf> {
     })
 }
 fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
-    let bridge = !tree.signal_ids.is_empty() || !tree.string_signal_ids.is_empty();
+    let bridge = tree.external_mui.is_some()
+        || !tree.signal_ids.is_empty()
+        || !tree.string_signal_ids.is_empty();
     if bridge && shot {
         return Err(std::io::Error::other(
             "signal bridge does not support capture",
@@ -1227,8 +1336,13 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
         )
     })?;
     let dir = WorkDir::new()?;
-    let source = dir.0.join("app.mika");
-    fs::write(&source, tree.source())?;
+    let source = if let Some(ext) = &tree.external_mui {
+        ext.clone()
+    } else {
+        let s = dir.0.join("app.mika");
+        fs::write(&s, tree.source())?;
+        s
+    };
     let mut cmd = Command::new(host);
     if bridge {
         cmd.arg("--signal-bridge-v1");
@@ -1385,6 +1499,7 @@ impl UiState {
                 event_ids: BTreeSet::new(),
                 signal_ids: BTreeMap::new(),
                 string_signal_ids: BTreeSet::new(),
+                external_mui: None,
                 last_event: 0,
                 count: 0,
                 depth: 0,
@@ -2015,6 +2130,116 @@ impl UiState {
             return STATE;
         };
         match renderer.request_string_signal(id, Some(value)) {
+            Ok(_) => 0,
+            Err(code) => code,
+        }
+    }
+    pub(crate) fn open_mui(&mut self, path: &str) -> i64 {
+        if path.is_empty() || path.len() > 4096 || path.contains('\0') {
+            return INVALID;
+        }
+        let p = PathBuf::from(path);
+        if !p.is_file() {
+            return IO;
+        }
+        let id = self.next;
+        self.next += 1;
+        self.windows.insert(
+            id,
+            Tree {
+                title: String::new(),
+                width: 800,
+                height: 600,
+                background: 0x0c0e14,
+                body: String::new(),
+                root: String::new(),
+                declarations: String::new(),
+                timers: String::new(),
+                parents: Vec::new(),
+                ids: BTreeSet::new(),
+                event_ids: BTreeSet::new(),
+                signal_ids: BTreeMap::new(),
+                string_signal_ids: BTreeSet::new(),
+                external_mui: Some(p),
+                last_event: 0,
+                count: 0,
+                depth: 0,
+                renderer: None,
+            },
+        );
+        id
+    }
+    pub(crate) fn signal_get_named(&mut self, window: i64, name: &str) -> i64 {
+        if name.is_empty() || name.len() > 64 {
+            return INVALID;
+        }
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        match renderer.request_named_signal(name, None) {
+            Ok(v) => i64::from(v) + 2_147_483_649,
+            Err(code) => code,
+        }
+    }
+    pub(crate) fn signal_set_named(&mut self, window: i64, name: &str, value: i64) -> i64 {
+        if name.is_empty() || name.len() > 64 {
+            return INVALID;
+        }
+        let Ok(v) = i32::try_from(value) else {
+            return INVALID;
+        };
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        match renderer.request_named_signal(name, Some(v)) {
+            Ok(_) => 0,
+            Err(code) => code,
+        }
+    }
+    pub(crate) fn signal_get_named_string(
+        &mut self,
+        window: i64,
+        name: &str,
+        out: &mut [u8],
+    ) -> i64 {
+        if name.is_empty() || name.len() > 64 {
+            return INVALID;
+        }
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        match renderer.request_named_string_signal(name, None) {
+            Ok(value) => {
+                let bytes = value.as_bytes();
+                if bytes.len() > out.len() {
+                    return LIMIT;
+                }
+                out[..bytes.len()].copy_from_slice(bytes);
+                bytes.len() as i64
+            }
+            Err(code) => code,
+        }
+    }
+    pub(crate) fn signal_set_named_string(&mut self, window: i64, name: &str, value: &str) -> i64 {
+        if name.is_empty() || name.len() > 64 || value.len() > 4096 {
+            return INVALID;
+        }
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        match renderer.request_named_string_signal(name, Some(value)) {
             Ok(_) => 0,
             Err(code) => code,
         }
