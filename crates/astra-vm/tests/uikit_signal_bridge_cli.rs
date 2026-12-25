@@ -132,4 +132,72 @@ func main() {
             expected
         );
     }
+    // Named IPC has distinct opcodes from @terminal paint/box/table/progress.
+    // Exercise every operation, invalid names, pre-show/closed handles and
+    // the maximum string frame using the same real VM and hosted broker.
+    fs::write(
+        tmp.0.join("named.mui"),
+        "mut count = signal(4)\nmut caption = signal(\"hello\")\n",
+    )
+    .unwrap();
+    let named = r#"import { Window, SignalRead } from @uikit
+import { Buffer } from @buffer
+func main() {
+    missing=Window::open_mui("absent.mui")
+    println(!missing.valid())
+    w=Window::open_mui("named.mui")
+    println(w.valid())
+    before=w.get_named_i32("count")
+    println(before.status() == -7)
+    println(w.show() == 0)
+    start=w.get_named_i32("count")
+    println(start.ok() && start.value() == 4)
+    println(w.set_named_i32("count",-2147483648) == 0)
+    next=w.get_named_i32("count")
+    println(next.ok() && next.value() == -2147483648)
+    println(w.set_named_i32("count",2147483648) == -3)
+    bad=w.get_named_i32("count\nGETN")
+    println(bad.status() == -3)
+    println(w.set_named_string("caption","hello") == 0)
+    out=Buffer::alloc(4096)
+    println(w.get_named_string_into("caption",out) == 5)
+    out.truncate(5)
+    println(out.length() == 5)
+    println(out.toString() == "hello")
+    out.free()
+    println(w.set_named_string("caption","LONG_PAYLOAD") == 0)
+    full=Buffer::alloc(4096)
+    println(w.get_named_string_into("caption",full) == 4096)
+    println(full.toString() == "LONG_PAYLOAD")
+    full.free()
+    println(w.set_named_string("caption","") == 0)
+    empty=Buffer::alloc(1)
+    println(w.get_named_string_into("caption",empty) == 0)
+    empty.free()
+    println(w.close() == 0)
+    closed=w.get_named_i32("count")
+    println(closed.status() == -2)
+}
+"#
+    .replace("LONG_PAYLOAD", &"a".repeat(4096));
+    fs::write(&main, named).unwrap();
+    for mode in [
+        vec!["run"],
+        vec!["native-services", "--timeout-seconds", "20"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&tmp.0)
+            .args(&mode)
+            .arg(&main)
+            .env("MUI_SIGNAL_HOST_BIN", &binary)
+            .env("MIKASA_SIGNAL_TEST_PROTOCOL", "named")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(20),
+            "{mode:?}"
+        );
+    }
 }

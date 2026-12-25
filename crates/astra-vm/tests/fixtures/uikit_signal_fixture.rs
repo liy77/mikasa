@@ -8,11 +8,16 @@ fn main() {
     assert_eq!(args.next().unwrap(), "--signal-bridge-v1");
     let source = std::fs::read_to_string(args.next().unwrap()).unwrap();
     assert!(args.next().is_none());
-    assert!(source.contains("mut mika_bridge_1 = signal(4)"));
-    assert!(source.contains("Text(\"${mika_bridge_1}\")"));
-    assert!(source.contains("Slider(bind: mika_bridge_1, min: -8, max: 8)"));
-    assert!(source.contains("mut mika_bridge_2 = signal(-2147483648)"));
     let mode = std::env::var("MIKASA_SIGNAL_TEST_PROTOCOL").unwrap_or_default();
+    if mode == "named" {
+        assert!(source.contains("mut count = signal(4)"));
+        assert!(source.contains("mut caption = signal("));
+    } else {
+        assert!(source.contains("mut mika_bridge_1 = signal(4)"));
+        assert!(source.contains("Text(\"${mika_bridge_1}\")"));
+        assert!(source.contains("Slider(bind: mika_bridge_1, min: -8, max: 8)"));
+        assert!(source.contains("mut mika_bridge_2 = signal(-2147483648)"));
+    }
     let backend = if cfg!(windows) {
         "win32"
     } else if cfg!(target_os = "macos") {
@@ -34,12 +39,22 @@ fn main() {
         let line = line.unwrap();
         let args: Vec<_> = line.split_ascii_whitespace().collect();
         let seq = args[1].parse::<i64>().unwrap();
-        let id = args[2].parse::<i32>().unwrap();
-        if matches!(args[0], "GETS" | "SETS") {
-            assert!(source.contains("mut mika_bridge_4 = signal(\"é\")"));
+        let id = if mode == "named" {
+            match args[2] {
+                "count" => 1,
+                "caption" => 4,
+                _ => -1,
+            }
+        } else {
+            args[2].parse::<i32>().unwrap()
+        };
+        if matches!(args[0], "GETS" | "SETS" | "GETSN" | "SETSN") {
+            if mode != "named" {
+                assert!(source.contains("mut mika_bridge_4 = signal(\"é\")"));
+            }
             let (status, value) = match (args[0], strings.get_mut(&id)) {
-                ("GETS", Some(value)) => (0, value.clone()),
-                ("SETS", Some(value)) => {
+                ("GETS" | "GETSN", Some(value)) => (0, value.clone()),
+                ("SETS" | "SETSN", Some(value)) => {
                     *value = args.get(3).copied().unwrap_or("").to_owned();
                     (0, value.clone())
                 }
@@ -50,8 +65,8 @@ fn main() {
             continue;
         }
         let (status, value) = match (args[0], state.get_mut(&id)) {
-            ("GET", Some(v)) => (0, *v),
-            ("SET", Some(v)) => {
+            ("GET" | "GETN", Some(v)) => (0, *v),
+            ("SET" | "SETN", Some(v)) => {
                 let new = args[3].parse::<i32>().unwrap();
                 *v = new;
                 (0, *v)

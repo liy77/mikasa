@@ -109,8 +109,8 @@ pub(crate) fn invoke(
         1272 => {
             let bytes = range(bank, a, 32)?;
             let mut words = [0i64; 4];
-            for (slot, chunk) in words.iter_mut().zip(bytes.chunks_exact(8)) {
-                *slot = i64::from_le_bytes(chunk.try_into().unwrap());
+            for (slot, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+                *slot = i64::from_le_bytes(*chunk);
             }
             let name = text(bank, words[0], words[1])?.to_string();
             state.signal_get_named_string(id, &name, range_mut(bank, words[2], words[3])?)
@@ -118,8 +118,8 @@ pub(crate) fn invoke(
         1273 => {
             let bytes = range(bank, a, 32)?;
             let mut words = [0i64; 4];
-            for (slot, chunk) in words.iter_mut().zip(bytes.chunks_exact(8)) {
-                *slot = i64::from_le_bytes(chunk.try_into().unwrap());
+            for (slot, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+                *slot = i64::from_le_bytes(*chunk);
             }
             let name = text(bank, words[0], words[1])?;
             let value = text(bank, words[2], words[3])?;

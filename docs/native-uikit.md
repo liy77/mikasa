@@ -356,7 +356,7 @@ Use `Window::open_mui("panel.mui")`, check `valid()`, then call `show()`. The re
 | `get_named_string_into(name: &str, out: Buffer) -> int` | Read UTF-8 into a caller-owned Buffer; returns bytes written or a negative error. |
 | `set_named_string(name: &str, value: &str) -> int` | Send up to 4096 UTF-8 bytes; zero after acknowledgement. |
 
-Names must be 1–64 bytes with no whitespace or control characters. Check return codes and call `close()` when finished. Named operations require a compatible renderer; independent real-GUI validation of all these methods remains outstanding.
+Names must be 1–64 bytes with no whitespace or control characters. Check return codes and call `close()` when finished. Named operations require a compatible renderer. The VM and hosted native AOT support these methods; the generated Rust builder does not yet expose them. The protocol fixture verifies acknowledged integer and UTF-8 operations, including a 4096-byte payload; independent real-GUI validation remains outstanding.
 
 ## In-process Mocida integration (Precise projects only)
 

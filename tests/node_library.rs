@@ -274,7 +274,17 @@ func int private_fn(){return 7}
         }
     }
     fs::write(fixture.0.join("ordinary.mika"), "#[js.export]\n#[needs()]\nfunc int add(a:int,b:int){return a+b}\nfunc main(){println(add(20,22))}").unwrap();
-    let output = success(fixture.mikasa(&["run", "ordinary.mika"]));
+    // A normal entry point should execute rather than emit a Node addon.
+    // The ordinary native executable backend currently targets Linux/Windows x86-64.
+    // Other hosts can execute the exact same source using the explicit VM.
+    let output = if cfg!(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", windows)
+    )) {
+        success(fixture.mikasa(&["run", "ordinary.mika"]))
+    } else {
+        success(fixture.mikasa(&["run", "--backend", "vm", "ordinary.mika"]))
+    };
     assert!(output.contains("42"));
 }
 

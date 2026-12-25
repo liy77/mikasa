@@ -216,9 +216,13 @@ fn rust_codegen_refuses_default_private_and_cross_project_crate_private_imports(
     );
     let out = project.run(&["build", "--backend", "rust", "."]);
     assert!(!out.status.success(), "{out:?}");
+    let diagnostic = String::from_utf8_lossy(&out.stderr);
+    // The rejection can occur at import resolution or at the crate merge
+    // boundary, depending on the platform's normalized path spelling.
     assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("cannot merge a separate Mikasa crate with pub(crate) declarations"),
+        diagnostic.contains("cannot merge a separate Mikasa crate with pub(crate) declarations")
+            || diagnostic
+                .contains("does not export crate-private declarations across Mikasa projects"),
         "{out:?}"
     );
 }

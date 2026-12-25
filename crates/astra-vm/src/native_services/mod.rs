@@ -150,7 +150,12 @@ mod tests {
         assert_eq!(state.invoke(1270, [0, 0, 2, 0], &mut bank).unwrap(), -3);
         assert_eq!(state.invoke(1271, [0, 0, 2, 1], &mut bank).unwrap(), -3);
         // String operations use a descriptor containing name and output/value ranges.
-        for (slot, word) in bank[8..40].chunks_exact_mut(8).zip([0i64, 2, 40, 1]) {
+        for (slot, word) in bank[8..40]
+            .as_chunks_mut::<8>()
+            .0
+            .iter_mut()
+            .zip([0i64, 2, 40, 1])
+        {
             slot.copy_from_slice(&word.to_le_bytes());
         }
         assert_eq!(state.invoke(1272, [0, 8, 0, 0], &mut bank).unwrap(), -3);

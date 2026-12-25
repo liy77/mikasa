@@ -947,7 +947,7 @@ fn decode_hex_utf8(hex: &str) -> Option<String> {
         b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
     };
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         out.push((nib(pair[0])? << 4) | nib(pair[1])?);
     }
     String::from_utf8(out).ok()
@@ -1379,16 +1379,21 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
         let reader = thread::spawn(move || {
             let mut input = BufReader::new(stdout);
             let mut oversized = false;
+            // A 4096-byte UTF-8 signal is encoded as 8192 hex bytes plus framing.
+            let line_limit = if bridge { 8320 } else { 4096 };
             loop {
                 let mut line = Vec::new();
-                let Ok(size) = (&mut input).take(4097).read_until(b'\n', &mut line) else {
+                let Ok(size) = (&mut input)
+                    .take(line_limit + 1)
+                    .read_until(b'\n', &mut line)
+                else {
                     break;
                 };
                 if size == 0 {
                     break;
                 }
                 let complete = line.last() == Some(&b'\n');
-                if oversized || !complete || size > 4096 {
+                if oversized || !complete || size as u64 > line_limit {
                     oversized = !complete;
                     continue;
                 }

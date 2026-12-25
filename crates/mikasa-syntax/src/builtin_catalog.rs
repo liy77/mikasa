@@ -468,15 +468,14 @@ fn add_mika(lib: &mut Library, code: &str, allowed: Option<&[&str]>, description
                     && allowed.is_none_or(|names| names.contains(&name.as_str()))
                 {
                     let methods = managed_class_methods(code, span);
-                    if !methods.is_empty() {
-                        lib.classes.insert(
-                            name.clone(),
-                            ManagedClass {
-                                methods,
-                                description: doc_comment(code, span.start as usize, description),
-                            },
-                        );
-                    }
+                    // Data-only classes (e.g. Layout) are real exported types.
+                    lib.classes.insert(
+                        name.clone(),
+                        ManagedClass {
+                            methods,
+                            description: doc_comment(code, span.start as usize, description),
+                        },
+                    );
                 }
                 Symbol {
                     name: name.clone(),
@@ -928,7 +927,6 @@ mod tests {
                             let class = lib.classes.get(&name).unwrap_or_else(|| {
                                 panic!("{}: missing methods for {name}", contract.name)
                             });
-                            assert!(!class.methods.is_empty());
                             for method in class.methods.values() {
                                 assert!(method.signature.contains(&method.name));
                             }

@@ -7,6 +7,18 @@ const LIMIT: i64 = -9;
 const ENCODING: i64 = -10;
 const UNSUPPORTED: i64 = -11;
 
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+))]
+fn checked_i64<T: TryInto<i64>>(value: T) -> Result<i64, i64> {
+    // libc ABI integer widths vary by architecture and operating system.
+    value.try_into().map_err(|_| LIMIT)
+}
+
 pub(crate) const fn abi_id() -> i64 {
     if cfg!(windows) {
         1
@@ -54,7 +66,7 @@ fn page_size() -> Result<i64, i64> {
     // SAFETY: sysconf takes a platform-defined integer selector.
     let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     if value > 0 {
-        i64::try_from(value).map_err(|_| LIMIT)
+        checked_i64(value)
     } else {
         Err(OS_ERROR)
     }
@@ -82,7 +94,7 @@ fn thread_id() -> Result<i64, i64> {
     // wrapper receives exactly the architecture's gettid syscall identifier.
     let value = unsafe { libc::syscall(libc::SYS_gettid) };
     if value > 0 {
-        i64::try_from(value).map_err(|_| LIMIT)
+        checked_i64(value)
     } else {
         Err(OS_ERROR)
     }
@@ -94,7 +106,7 @@ fn thread_id() -> Result<i64, i64> {
     // writable uint64_t for the duration of the call.
     let status = unsafe { libc::pthread_threadid_np(libc::pthread_self(), &mut value) };
     if status == 0 && value > 0 {
-        i64::try_from(value).map_err(|_| LIMIT)
+        checked_i64(value)
     } else {
         Err(OS_ERROR)
     }
@@ -232,7 +244,7 @@ fn win32_advanced(op: i64) -> Result<i64, i64> {
             } else {
                 info.ullAvailPhys
             };
-            i64::try_from(value).map_err(|_| LIMIT)
+            checked_i64(value)
         }
         _ => Err(INVALID),
     }
@@ -255,8 +267,8 @@ fn clock_ns(clock: libc::clockid_t) -> Result<i64, i64> {
     if unsafe { libc::clock_gettime(clock, &mut ts) } != 0 {
         return Err(OS_ERROR);
     }
-    let secs = i64::try_from(ts.tv_sec).map_err(|_| LIMIT)?;
-    let nanos = i64::try_from(ts.tv_nsec).map_err(|_| LIMIT)?;
+    let secs = checked_i64(ts.tv_sec)?;
+    let nanos = checked_i64(ts.tv_nsec)?;
     if secs < 0 || !(0..1_000_000_000).contains(&nanos) {
         return Err(OS_ERROR);
     }

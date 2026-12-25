@@ -356,7 +356,7 @@ Use `Window::open_mui("panel.mui")`, confira `valid()` e chame `show()`. A árvo
 | `get_named_string_into(name: &str, out: Buffer) -> int` | Lê UTF-8 para um Buffer do chamador; retorna bytes escritos ou erro negativo. |
 | `set_named_string(name: &str, value: &str) -> int` | Envia texto UTF-8 de até 4096 bytes; zero após confirmação. |
 
-Os nomes têm de 1 a 64 bytes, sem espaços ou caracteres de controle. Verifique os códigos de retorno e finalize com `close()`. O protocolo nomeado requer um renderer compatível; ainda não há validação independente de GUI real para todos esses métodos.
+Os nomes têm de 1 a 64 bytes, sem espaços ou caracteres de controle. Verifique os códigos de retorno e finalize com `close()`. O protocolo nomeado requer um renderer compatível. A VM e o AOT nativo hospedado têm esses métodos; o construtor Rust gerado ainda não os expõe. O teste de protocolo verifica operações de inteiro e UTF-8 confirmadas, inclusive uma mensagem de 4096 bytes; a validação independente de GUI real continua pendente.
 
 ## Integração Mocida no mesmo processo (somente projetos Precise)
 

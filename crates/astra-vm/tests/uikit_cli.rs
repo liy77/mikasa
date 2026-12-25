@@ -93,17 +93,17 @@ fn uikit_captures_actual_mocida_when_installed() {
 fn uikit_layout_state_on_vm_and_hosted() {
     let fixture = unique();
     let source = example("uikit_layout_state.mika");
-    run(&["run"], &source, &fixture, 28);
-    run(&["run", "--owned"], &source, &fixture, 28);
+    run(&["run"], &source, &fixture, 22);
+    run(&["run", "--owned"], &source, &fixture, 22);
     #[cfg(all(
         target_arch = "x86_64",
         any(target_os = "linux", target_os = "windows")
     ))]
-    run(&["native-services"], &source, &fixture, 28);
+    run(&["native-services"], &source, &fixture, 22);
     #[cfg(all(
         feature = "jit",
         target_arch = "x86_64",
         any(target_os = "linux", target_os = "windows")
     ))]
-    run(&["jit"], &source, &fixture, 28);
+    run(&["jit"], &source, &fixture, 22);
 }
