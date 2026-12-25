@@ -1,88 +1,149 @@
-# Mikasa GUI Installer
+# Mikasa Installer — native AOT + MocidaUI
 
-A graphical installer for the Mikasa toolchain, built with **MUI** (Mikasa's
-own declarative UI over the mocida toolkit) — no web stack, no Tauri. A
-clickable alternative to `scripts/install.py`: pick install scope, install
-directory, hit Install. Windows-first.
+The installer's interface, input decisions, verification, SDK copying and
+uninstall decisions are written in ordinary **Mikasa** (`.mika`). It uses
+`@uikit` to build real native MocidaUI controls and `@fs`, `@io`, `@data`,
+`@process` and `@system` for checked host operations. There is no custom Rust
+installer host, embedded foreign source import or Cargo/Rust compilation
+during installation. There is no automatic VM/Rust fallback.
 
-## Layout
+This is the **hosted native AOT** profile: the bundled Astra SDK executable
+compiles the source into actual x86-64 PE (Windows) or ELF (Linux) machine
+code, and brokers its OS services. The GUI uses the separate native Mocida
+`mui-dev` renderer. It is not a single freestanding executable, nor a
+claim that the compiler or graphics toolkit itself is written in Mikasa.
+macOS/ARM do not currently support this AOT route.
 
-```
-installer-gui/
-├── installer.mui       The entire UI/design (declarative MUI). Mikasa renders
-│                       this directly — edit it and re-run to see changes.
-├── backend.rs          Install logic (prereq probes, cargo build, file copies,
-│                       PATH/registry writes). Imported by installer.mui and
-│                       linked by the native host. std-only, no extra crates.
-├── app.bundle          App name/id + the logo asset (mocida://icon-128.png).
-├── mikasa-installer/   Native host crate that renders installer.mui through the
-│                       MUI runtime AND links backend.rs (the part the generic
-│                       mui-dev can't do: real install on a worker thread).
-│   ├── Cargo.toml
-│   ├── build.rs        Embeds the .exe icon + an asInvoker manifest (winresource).
-│   ├── assets/         installer.png / installer.ico (the app icon).
-│   └── src/main.rs     Seeds prereqs, drives the install, streams the log.
-└── README.md
-```
+## Run the packaged installer (Windows x64 / Linux x64)
 
-The UI lives **entirely** in `installer.mui`. The `mikasa-installer` crate is
-just the host that supplies a real backend and runs the multi-minute build off
-the UI thread — the same MUI runtime the dev preview uses, so both draw the
-identical tree.
+Extract the official package to an ordinary local directory. The platform
+package contains the five built SDK binaries, `std/`, metadata, the installer
+source, an exact generated SHA-256 payload manifest, and a small launcher.
+Keep the package intact and trust its source (e.g. the matching official
+GitHub Release/Actions artifact); the manifest detects corruption but is
+not a replacement for an authentic release or signature. A modified
+installer source/manifest or untrusted renderer is executable code.
 
-## Running
+- Windows: open `install.cmd` (or run it from PowerShell).
+- Linux: run `./install.sh` from a terminal.
+- A package staged with `--renderer-dir` includes an explicitly provided
+  compatible Mocida renderer distribution. Other packages require you to
+  have the compatible native `mui-dev` and its native dependencies installed:
+  set `MUI_DEV_BIN` to its absolute path. The renderer must implement the
+  `@uikit` native window/event protocol (see
+  [MocidaUI](https://liy77.github.io/mikasa/docs/native-uikit/)). Missing renderer is an error, never a
+  silent headless install or VM fallback.
 
-```powershell
-# Dev: render + hot-reload the .mui through the native host (it links backend.rs,
-# so prereqs + the real install work in the loop too).
-mikasa run installer-gui/installer.mui
+The GUI displays the SDK source and destination, and requires the real
+**Install** button's event before writing anything. Cancel, closing the
+confirmation window, or renderer failure before installation leave the
+destination untouched. A separate native progress window remains open during
+verification and copying; it is indeterminate, not a live per-file log.
+The terminal reports detailed errors. The final success/failure is separate.
 
-# Or run the host directly.
-cargo run --release --manifest-path installer-gui/mikasa-installer/Cargo.toml
-```
-
-Because `installer.mui`'s `App() { … host: "mikasa-installer" }` names a native
-host, `mikasa run` launches that crate instead of the generic `mui-dev`.
-
-### Headless install (no window)
-
-The host also runs the same pipeline with no UI — handy for CI:
+The default is a per-user SDK at `%USERPROFILE%/.mikasa` (Windows) or
+`$HOME/.mikasa` (Linux). The target directory must not exist; its parent
+must already exist. Explicitly choose a different absolute directory or
+a system-wide default before launching:
 
 ```powershell
-mikasa-installer --install [--global] [--source <mikasa dir>] [--dir <install dir>]
+$env:MIKASA_INSTALL_DIR = 'D:\SDKs\Mikasa'
+.\install.cmd
+# Or, from an elevated terminal, set MIKASA_INSTALL_SCOPE=global and leave
+# MIKASA_INSTALL_DIR unset for the Program Files/Mikasa default.
 ```
 
-## Building a release
+```sh
+MIKASA_INSTALL_DIR="$HOME/mikasa-sdk" ./install.sh
+# MIKASA_INSTALL_SCOPE=global selects /usr/local/lib/mikasa; requires rights.
+```
+
+Unlike the legacy source-build installer, this package never overwrites
+an existing SDK. A copy failure can leave the new directory partially
+populated; inspect that exact directory and retry to a new destination.
+Use the existing documented SDK updater for in-place updates of an installed
+SDK, not this fresh-install operation.
+
+### PATH registration
+
+The new GUI installer does **not** modify the registry, global PATH or shell
+startup files. Do not use `setx PATH`: it can truncate or expand entries.
+On Windows, open the Environment Variables dialog, add `MIKASA_PATH` pointing
+to the installed root, and append `%MIKASA_PATH%\bin` to the appropriate
+User or System Path without replacing its existing entries. Start a new
+terminal. On Linux, add these exports to the profile you actually use:
+
+```sh
+export MIKASA_PATH="$HOME/.mikasa"
+export PATH="$MIKASA_PATH/bin:$PATH"
+```
+
+Adjust the directory if you selected a different root. Running the installed
+`bin/mikasa` or `bin/astra` by its full path also works.
+
+### Explicit headless operations and uninstall
+
+Set these variables only for an intentional command in a terminal. The
+headless path uses the same AOT installation code, not a separate script.
 
 ```powershell
-cargo build --release --manifest-path installer-gui/mikasa-installer/Cargo.toml
+$env:MIKASA_INSTALL_MODE = 'verify'
+.\install.cmd
+$env:MIKASA_INSTALL_MODE = 'install'
+$env:MIKASA_INSTALL_DIR = 'D:\SDKs\Mikasa'
+.\install.cmd
+$env:MIKASA_INSTALL_MODE = 'uninstall'
+.\install.cmd
+Remove-Item Env:MIKASA_INSTALL_MODE
 ```
 
-Produces `mikasa-installer/target/release/mikasa-installer.exe` — a GUI-subsystem
-binary (no console window) with the installer icon baked in. Stage `mocida.dll`
-next to it (the mocida-rs build does this; re-copy after any C rebuild).
+```sh
+MIKASA_INSTALL_MODE=verify ./install.sh
+MIKASA_INSTALL_MODE=install MIKASA_INSTALL_DIR="$HOME/mikasa-sdk" ./install.sh
+MIKASA_INSTALL_MODE=uninstall MIKASA_INSTALL_DIR="$HOME/mikasa-sdk" ./install.sh
+```
 
-## How it works
+Keep the original package if you want its native uninstall operation.
+It requires an explicit destination, the matching install receipt, every
+manifest file unchanged, and exactly the expected directory entries.
+It refuses unexpected or changed files and redirected directories, never
+recursively deletes, and cannot uninstall its unpacked source payload.
+If you have updated your SDK or edited its files, this version-specific
+uninstaller will intentionally refuse; review the installed files manually.
+If you registered PATH yourself, remove only the entry/variable you added.
+The small launcher and the separate Astra process are retained in the
+original package so Windows does not have to delete a running executable.
 
-- **`prereqs_quick()` / `prereqs_check()`** (backend.rs) — detect the mikasa
-  source tree (a folder with `Cargo.toml`, `src/main.rs`, and `crates/mikasa-parser/Cargo.toml`), the default
-  install dirs, whether `cargo` is on PATH, and whether the process is elevated.
-  The host seeds these into the view's signals so the form opens pre-filled.
-- The **Install button** only flips `phase = "installing"`. The host sees that,
-  runs `install_mikasa()` on a background thread, and streams each log line into
-  the `log_lines` signal (the installing screen shows it live, colour-coded).
-- **`install_mikasa()`** runs a locked release build of Mikasa and LSON in the source tree, copies
-  `target/release/mikasa.exe`, `Cargo.toml`, `std/`, `lson/`, and the uninstaller
-  into the install dir, then sets `MIKASA_PATH` and appends `%MIKASA_PATH%\bin`
-  to `PATH` (HKLM `…\Session Manager\Environment` if global, HKCU otherwise) and
-  broadcasts `WM_SETTINGCHANGE` — the same layout `scripts/install.py` writes.
-- On failure the host fills `err` + `err_lines`; the done screen shows the full
-  reason (the cargo stderr), wrapped and scrollable.
+## Build / reproduce (developer or CI only)
 
-## Trade-offs vs. install.py
+From the Mikasa repository root, with submodules and SDK toolchain installed:
 
-- **Identical install layout.** Same registry keys, same dir structure, same
-  uninstaller — `python scripts/uninstall.py` cleanly removes installs done
-  through this GUI.
-- **Cargo build runs as a subprocess** — reuses the user's Rust toolchain rather
-  than bundling rustc, on a worker thread so the UI stays responsive.
+```sh
+cargo build --locked --release -p mikasa --bin mikasa -p astra-vm --bin astra \
+  -p mikasa-lsp --bin mikasa-lsp -p mui-lsp --bin mui-lsp -p lson --bin lson
+python3 installer-gui/stage.py --target linux-x86_64 --bin-dir target/release \
+  --out installer-gui/dist
+python3 installer-gui/smoke.py installer-gui/dist
+```
+
+On Windows use `--target windows-x86_64` with the corresponding release
+directory and `python`. To create a package with a verified compatible
+renderer distribution, also provide `--renderer-dir /absolute/path/to/dist`.
+That distribution must contain `mui-dev` (or `mui-dev.exe` and `mocida.dll`)
+and the libraries required by that renderer. No machine-specific paths
+are encoded into the application. The staging script refuses an existing
+output directory or architecture mismatch. The smoke test builds/runs
+actual hosted AOT, installs only into a disposable directory and checks
+byte integrity, collision protection, explicit uninstall, rejection of
+mutated/extra files, symlink refusal on Linux and no-install on renderer
+failure. A Linux fake-renderer fixture tests only event protocol, not real UI.
+
+The runtime uses normal host filesystem permissions. The directory/type
+checks and exclusive creates protect against ordinary mistakes and static
+redirections, not an adversarial process swapping filesystem entries
+concurrently. Do not install from or into a directory concurrently modified
+by an untrusted process. Package staging should only use a trusted source
+checkout and verified build artifacts. Large-file SHA-256 uses the OS's
+`certutil.exe` (Windows) or `/usr/bin/sha256sum` (Linux), and Linux SDK
+executables receive their mode with the explicit OS `chmod` utility; none
+of those calls uses a shell or interpolates commands.

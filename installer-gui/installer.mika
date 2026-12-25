@@ -1,0 +1,185 @@
+import { Window } from @uikit
+import { Fs } from @fs
+import { System } from @system
+import { environment, prepare_destination, write_receipt, valid_destination } from "./installer_core.mika"
+import { payload_ready, payload_id, verify_payload, install_payload, uninstall_payload } from "./payload.mika"
+
+func bool install(source: string, destination: string) {
+    if !payload_ready() || !verify_payload(source,false) { return false }
+    if !prepare_destination(destination) { return false }
+    if !install_payload(source,destination) || !write_receipt(destination,payload_id()) {
+        eprintln("Installation incomplete. Nothing at the previous install path was overwritten.")
+        return false
+    }
+    println("Installation complete: " + destination)
+    return true
+}
+
+func int show_confirmation(source: string, destination: string) {
+    app = Window::new("Mikasa Installer",720,540)
+    if !app.valid() { return -1 }
+    return show_confirmation_window(app,source,destination)
+}
+
+func int show_confirmation_window(app: Window, source: string, destination: string) {
+    if app.background(1973790) != 0 ||
+        app.widget("Text","MIKASA","{\"size\":36,\"weight\":\"bold\",\"color\":\"#f8fafc\"}") != 0 {
+        app.close()
+        return -1
+    }
+    icon = System::currentDirectory() + "/assets/mikasa-128.png"
+    if Fs::stat(icon).isFile() { app.image(icon,56,56) }
+    if app.text("Install the Mikasa toolchain",20,16777215) != 0 ||
+        app.text("Checked native AOT installer · MocidaUI",14,12632256) != 0 ||
+        app.spacer(20) != 0 ||
+        app.text("SDK source:",14,11184810) != 0 ||
+        app.text(source,14,16777215) != 0 ||
+        app.text("Destination (must not already exist):",14,11184810) != 0 ||
+        app.text(destination,14,16777215) != 0 ||
+        app.text("The package is verified before copying. Existing installations are not overwritten.",12,12632256) != 0 ||
+        app.beginStack(true,16,16) != 0 ||
+        app.buttonEvent("Install",210,48,1) != 0 ||
+        app.buttonEvent("Cancel",210,48,2) != 0 ||
+        app.endStack() != 0 {
+        app.close()
+        return -1
+    }
+    if app.show() != 0 {
+        app.close()
+        return -1
+    }
+    mut action = 0
+    while action == 0 && app.status() == 1 {
+        action = app.pollEvent(500)
+        if action < 0 { break }
+    }
+    if action == 1 && (app.eventValue() != 1 || app.droppedEvents() != 0) { action = -1 }
+    if action == 0 && app.status() < 0 { action = -1 }
+    app.close()
+    return action
+}
+
+func bool install_with_progress(source: string, destination: string) {
+    app = Window::new("Mikasa Installer · Installing",720,240)
+    if !app.valid() { return false }
+    app.background(1973790)
+    app.text("Verifying and installing Mikasa...",26,16777215)
+    app.text("Keep the package and destination connected until this finishes.",14,12632256)
+    app.spinner(28,14251863)
+    if app.show() != 0 {
+        app.close()
+        eprintln("MocidaUI progress window unavailable; no installation performed.")
+        return false
+    }
+    ok = install(source,destination)
+    app.close()
+    return ok
+}
+
+func void show_result(ok: bool, destination: string) {
+    app = Window::new("Mikasa Installer",720,300)
+    if !app.valid() { return }
+    app.background(1973790)
+    if ok {
+        app.text("Installation complete!",26,7258766)
+        app.text(destination,14,16777215)
+        app.text("See the installer guide for PATH registration.",14,12632256)
+    } else {
+        app.text("Installation failed",26,16737894)
+        app.text("See the console for the exact error. No existing installation was overwritten.",14,16777215)
+    }
+    app.buttonEvent("Close",160,44,2)
+    if app.show() == 0 {
+        mut action = 0
+        while action == 0 && app.status() == 1 {
+            action = app.pollEvent(500)
+            if action < 0 { break }
+        }
+    }
+    app.close()
+    return
+}
+
+func main() {
+    source = System::currentDirectory() + "/payload"
+    mut destination = environment("MIKASA_INSTALL_DIR")
+    scope = environment("MIKASA_INSTALL_SCOPE")
+    if scope != "" && scope != "local" && scope != "global" {
+        eprintln("MIKASA_INSTALL_SCOPE must be local or global.")
+        native_exit(2)
+    }
+    if destination == "" {
+        if scope == "global" {
+            destination = "/usr/local/lib/mikasa"
+            if System::platform() == "windows" {
+                programs = environment("ProgramFiles")
+                if programs == "" { eprintln("ProgramFiles unavailable."); native_exit(2) }
+                destination = programs + "/Mikasa"
+            }
+        } else {
+            mut home = environment("HOME")
+            if System::platform() == "windows" { home = environment("USERPROFILE") }
+            if home == "" {
+                eprintln("Home is unavailable; set MIKASA_INSTALL_DIR explicitly.")
+                native_exit(2)
+            }
+            destination = home + "/.mikasa"
+        }
+    }
+    mode = environment("MIKASA_INSTALL_MODE")
+    if mode == "verify" {
+        if payload_ready() && verify_payload(source,false) {
+            println("Payload verified")
+            return
+        }
+        native_exit(1)
+    }
+    if mode == "uninstall" {
+        if environment("MIKASA_INSTALL_DIR") == "" {
+            eprintln("Uninstall requires explicit MIKASA_INSTALL_DIR and the original verified package.")
+            native_exit(2)
+        }
+        if !valid_destination(destination) { native_exit(2) }
+        if destination == source {
+            eprintln("Refusing to uninstall the source package.")
+            native_exit(2)
+        }
+        if !payload_ready() || !verify_payload(destination,true) {
+            eprintln("Installed payload is missing or changed; nothing removed.")
+            native_exit(1)
+        }
+        if !uninstall_payload(destination) {
+            eprintln("Uninstall incomplete; unknown or locked files are preserved.")
+            native_exit(1)
+        }
+        println("Uninstall complete: " + destination)
+        return
+    }
+    if mode == "install" {
+        if environment("MIKASA_INSTALL_DIR") == "" {
+            eprintln("Headless install requires explicit MIKASA_INSTALL_DIR.")
+            native_exit(2)
+        }
+        if !valid_destination(destination) { native_exit(2) }
+        if !install(source,destination) { native_exit(1) }
+        return
+    }
+    if mode != "" {
+        eprintln("Unknown MIKASA_INSTALL_MODE.")
+        native_exit(2)
+    }
+    if !payload_ready() {
+        eprintln("No staged SDK package; see installer-gui/README.md.")
+        native_exit(2)
+    }
+    if !valid_destination(destination) { native_exit(2) }
+    action = show_confirmation(source,destination)
+    if action < 0 {
+        eprintln("MocidaUI failed; no installation performed.")
+        native_exit(1)
+    }
+    if action != 1 { return }
+    ok = install_with_progress(source,destination)
+    show_result(ok,destination)
+    if !ok { native_exit(1) }
+}

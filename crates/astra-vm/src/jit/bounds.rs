@@ -146,7 +146,7 @@ fn expr(e: &Expr<'_>, l: &[Bounds], out: &mut [Bounds]) {
             expr(a, l, out);
             expr(b, l, out);
         }
-        E::Neg(a) | E::Not(a) | E::MathBits(_, a) => expr(a, l, out),
+        E::Neg(a) | E::Not(a) | E::MathBits(_, a) | E::NativeExit(a) => expr(a, l, out),
         E::Utf8(a, b) => {
             expr(a, l, out);
             if let Some(b) = b {

@@ -1,7 +1,0 @@
-{
-  "name": "Mikasa Installer",
-  "id": "net.liy77.mikasa-installer",
-  "assets": {
-    "icon-128.png": "assets/mikasa-128.png"
-  }
-}

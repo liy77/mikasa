@@ -26,9 +26,7 @@ __pycache__/
 /editors/vscode/node_modules/
 /editors/vscode/out/
 
-# Installer GUI — the MUI installer SOURCE (installer.mui, backend.rs,
-# app.bundle, assets) is committed; the mikasa-installer host crate is
-# NOT tracked (local-only / generated).
+# Installer GUI — generated release packages and historical local host output.
 /installer-gui/dist/
 /installer-gui/mikasa-installer/
 

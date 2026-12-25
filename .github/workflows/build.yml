@@ -66,6 +66,40 @@ jobs:
           name: ${{ matrix.asset }}
           path: target/${{ matrix.target }}/release/${{ matrix.bin }}
 
+      - name: Build native installer SDK payload
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p astra-vm --bin astra -p mikasa-lsp --bin mikasa-lsp -p mui-lsp --bin mui-lsp -p lson --bin lson
+
+      - uses: actions/setup-python@v5
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
+        with:
+          python-version: '3.12'
+
+      - name: Stage and smoke-test Mikasa AOT installer
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUF=linux-x86_64
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then SUF=windows-x86_64; fi
+          NAME=mikasa-installer-${SUF}
+          python installer-gui/stage.py --target "$SUF" --bin-dir "target/${{ matrix.target }}/release" --out "$NAME"
+          python installer-gui/smoke.py "$NAME"
+          mkdir -p installer-artifacts
+          if [ "$SUF" = "windows-x86_64" ]; then
+            python -m zipfile -c "installer-artifacts/$NAME.zip" "$NAME"
+          else
+            tar -czf "installer-artifacts/$NAME.tar.gz" "$NAME"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
+        with:
+          name: installer-${{ matrix.asset }}
+          path: installer-artifacts/*
+          if-no-files-found: error
+
   test:
     name: Test Suite
     runs-on: ubuntu-latest

@@ -90,12 +90,21 @@ fn key(bank: &[u8], off: i64, len: i64) -> Result<String, i64> {
 }
 
 fn metadata_bytes(m: fs::Metadata) -> Result<[u8; 24], i64> {
-    let kind: i64 = if m.is_file() {
+    // Windows junctions and other reparse points are redirections even if
+    // std's file type exposes them as directories rather than symlinks.
+    #[cfg(windows)]
+    let redirected = {
+        use std::os::windows::fs::MetadataExt;
+        m.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let redirected = m.file_type().is_symlink();
+    let kind: i64 = if redirected {
+        3
+    } else if m.is_file() {
         1
     } else if m.is_dir() {
         2
-    } else if m.file_type().is_symlink() {
-        3
     } else {
         0
     };

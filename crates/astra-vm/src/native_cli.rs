@@ -323,3 +323,24 @@ pub fn run_source(
         .map_err(|error| format!("native run: launch failed: {error}"))?;
     Ok(status.code().unwrap_or(1))
 }
+
+#[cfg(test)]
+mod installer_tests {
+    use super::*;
+
+    #[test]
+    fn installer_source_emits_real_service_images_for_both_targets() {
+        let source =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../installer-gui/installer.mika");
+        for (target, magic) in [
+            (Target::LinuxX64, b"\x7fELF".as_slice()),
+            (Target::WindowsX64, b"MZ".as_slice()),
+        ] {
+            let bytes = service_artifact(&source, target, 64 * 1024 * 1024).unwrap();
+            assert!(bytes.starts_with(magic));
+            // The service_artifact call itself requires generated broker
+            // instructions; a freestanding image cannot pass this test.
+            assert!(bytes.len() > 1024);
+        }
+    }
+}

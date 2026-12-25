@@ -1,0 +1,9 @@
+// Packaging replaces this deliberately non-installable development manifest.
+func bool payload_ready() { return false }
+func string payload_id() { return "" }
+func bool verify_payload(source: string, installed: bool) {
+    eprintln("No staged SDK. Run installer-gui/stage.py first.")
+    return false
+}
+func bool install_payload(source: string, destination: string) { return false }
+func bool uninstall_payload(destination: string) { return false }

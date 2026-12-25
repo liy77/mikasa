@@ -54,12 +54,19 @@ impl Fs {
             Ok(m) => m,
             Err(e) => return err(fs_status(e)),
         };
-        let kind = if m.is_file() {
+        #[cfg(windows)]
+        let redirected = {
+            use std::os::windows::fs::MetadataExt;
+            m.file_attributes() & 0x400 != 0
+        };
+        #[cfg(not(windows))]
+        let redirected = m.file_type().is_symlink();
+        let kind = if redirected {
+            3
+        } else if m.is_file() {
             1
         } else if m.is_dir() {
             2
-        } else if m.file_type().is_symlink() {
-            3
         } else {
             0
         };

@@ -71,6 +71,11 @@ jobs:
           cargo build --release --target "${{ matrix.target }}" -p astra-vm --bin astra
           cargo build --release --target "${{ matrix.target }}" -p mikasa-lsp --bin mikasa-lsp
 
+      - name: Build additional installer SDK tools (x86-64 native AOT)
+        if: matrix.suffix == 'windows-x86_64' || matrix.suffix == 'linux-x86_64'
+        shell: bash
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p mui-lsp --bin mui-lsp -p lson --bin lson
+
       - name: Stage named assets
         shell: bash
         run: |
@@ -100,6 +105,26 @@ jobs:
             chmod +x "$OUT"/*
           fi
           ls -la "$OUT"
+
+      - uses: actions/setup-python@v5
+        if: matrix.suffix == 'windows-x86_64' || matrix.suffix == 'linux-x86_64'
+        with:
+          python-version: '3.12'
+
+      - name: Package and test the native installer (requires compatible Mocida renderer)
+        if: matrix.suffix == 'windows-x86_64' || matrix.suffix == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUF="${{ matrix.suffix }}"
+          NAME="mikasa-installer-${SUF}"
+          python installer-gui/stage.py --target "$SUF" --bin-dir "target/${{ matrix.target }}/release" --out "$NAME"
+          python installer-gui/smoke.py "$NAME"
+          if [ "$SUF" = "windows-x86_64" ]; then
+            python -m zipfile -c "dist-assets/$NAME.zip" "$NAME"
+          else
+            tar -czf "dist-assets/$NAME.tar.gz" "$NAME"
+          fi
 
       - name: Upload platform artifacts
         uses: actions/upload-artifact@v4
@@ -158,6 +183,7 @@ jobs:
             | `cforge-*` | Legacy alias of `mikasa` (same binary) |
             | `astra-*` | Astra interpreter (instant `.mika` run) |
             | `mikasa-lsp-*` | Language server |
+            | `mikasa-installer-*` | Windows/Linux x86-64 hosted AOT installer; requires compatible Mocida mui-dev for GUI; includes SDK payload |
 
             ### Platforms
             - **Linux x86_64** — `*-linux-x86_64`

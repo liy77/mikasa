@@ -358,6 +358,7 @@ impl<'a> Lower<'a> {
         use ExprNode as N;
         match &expr.kind {
             N::NativeText(_) => return Err("direct native text operation cannot enter JIT".into()),
+            N::NativeExit(_) => return Err("direct native exit cannot enter JIT".into()),
             N::Int(n) => self.emit(I::I64Const(*n)),
             N::FloatBits(bits) => self.emit(I::I64Const(*bits as i64)),
             N::Bool(b) => self.emit(I::I64Const(i64::from(*b))),

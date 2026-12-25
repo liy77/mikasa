@@ -84,6 +84,8 @@ pub(crate) enum ExprNode<'ast> {
     MathBits(super::math_bits::Op, Box<Expr<'ast>>),
     /// Direct-native private calls have typed arguments and cannot enter Wasm.
     NativeText(Vec<Expr<'ast>>),
+    /// The direct AOT compiler emits its existing checked OS exit syscall.
+    NativeExit(Box<Expr<'ast>>),
     Output(Emission<'ast>),
     Choice(Box<Expr<'ast>>, Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
     Block(Block<'ast>),
@@ -917,6 +919,18 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         .collect::<Check<_>>()?;
                     self.has_service = true;
                     (op.result(), N::Service(op, args))
+                } else if name == "native_exit" && !self.layout.is_jit() {
+                    let [status] = args.as_slice() else {
+                        return Err("native_exit expects one status argument".into());
+                    };
+                    (
+                        T::Unit,
+                        N::NativeExit(Box::new(self.expect(
+                            status,
+                            T::Int,
+                            "native_exit status",
+                        )?)),
+                    )
                 } else {
                     if crate::native::StreamOp::named(name).is_some() {
                         return Err(format!(

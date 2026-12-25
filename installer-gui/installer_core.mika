@@ -1,0 +1,276 @@
+// All installation decisions and file copies execute in checked Mikasa AOT.
+// OS utilities are invoked directly with literal arguments, never via a shell.
+import { Buffer } from @buffer
+import { Fs } from @fs
+import { Crypto, Binary } from @data
+import { Command } from @process
+import { System } from @system
+import { File, env_get_into } from @io
+
+func string environment(name: string) {
+    data = Buffer::alloc(32768)
+    n = env_get_into(name,data)
+    mut value = ""
+    if n >= 0 {
+        data.truncate(n)
+        if data.isUtf8() { value = data.toString() }
+    }
+    data.free()
+    return value
+}
+
+// Only compare a complete checksum record, never any path or diagnostic text.
+func bool checksum_output(text: Buffer, digest: string, windows: bool) {
+    d = Buffer::from(digest)
+    bytes = text.toBytes()
+    expected = d.toBytes()
+    d.free()
+    if expected.len() != 64 { return false }
+    if !windows {
+        if bytes.len() < 66 { return false }
+        for i in 0..64 { if bytes[i] != expected[i] { return false } }
+        return bytes[64] == 32 && (bytes[65] == 32 || bytes[65] == 42)
+    }
+    // certutil's digest line can contain ASCII spaces; ignore case, but
+    // accept only a line containing exactly the 64 expected hex digits.
+    mut count = 0
+    mut good = true
+    for i in 0..bytes.len() {
+        mut b = bytes[i]
+        if b == 10 {
+            if good && count == 64 { return true }
+            count = 0
+            good = true
+        } else if b != 32 && b != 9 && b != 13 {
+            if b >= 65 && b <= 70 { b += 32 }
+            if count >= 64 { good = false }
+            else if expected[count] != b { good = false }
+            count += 1
+        }
+    }
+    return good && count == 64
+}
+
+func bool digest_matches(path: string, size: int, digest: string) {
+    info = Fs::stat(path)
+    if !info.isFile() || info.size != size { return false }
+    if size <= 262144 {
+        data = Fs::readBytes(path,262144)
+        if !data.valid() { return false }
+        hash = Crypto::sha256(data)
+        encoded = Binary::hexEncode(hash)
+        matched = encoded.toString() == digest
+        encoded.free()
+        hash.free()
+        data.free()
+        return matched
+    }
+    windows = System::platform() == "windows"
+    mut tool = "/usr/bin/sha256sum"
+    if windows {
+        root = environment("SystemRoot")
+        if root == "" { return false }
+        tool = root + "/System32/certutil.exe"
+    }
+    cmd = Command::new(tool)
+    if windows { _configured = cmd.arg("-hashfile").arg(path).arg("SHA256") }
+    else { _configured = cmd.arg("--").arg(path) }
+    child = cmd.output(60000)
+    mut matched = false
+    if child.valid() {
+        if child.status() == 0 && child.stdoutLen() > 0 && child.stdoutLen() <= 65536 {
+            // certutil's filename/heading may use a Windows console code
+            // page. Compare the ASCII digest record as raw bytes instead
+            // of assuming the surrounding output is UTF-8.
+            raw = Buffer::fromBytes(child.stdoutChunk(0,child.stdoutLen()))
+            matched = checksum_output(raw,digest,windows)
+            raw.free()
+        }
+        child.close()
+    }
+    cmd.close()
+    return matched
+}
+
+func bool verify_file(root: string, relative: string, size: int, digest: string) {
+    if !digest_matches(root + "/" + relative,size,digest) {
+        eprintln("Invalid or missing payload: " + relative)
+        return false
+    }
+    return true
+}
+
+func bool ensure_dir(root: string, relative: string) {
+    if Fs::mkdir(root + "/" + relative,false) != 0 {
+        eprintln("Cannot create: " + relative)
+        return false
+    }
+    return true
+}
+
+func bool copy_verified_file(source: string, destination: string, relative: string, size: int, digest: string, executable: bool) {
+    output = destination + "/" + relative
+    if Fs::copy(source + "/" + relative,output) != size {
+        eprintln("Copy failed: " + relative)
+        return false
+    }
+    if !digest_matches(output,size,digest) {
+        eprintln("Copied file failed integrity verification: " + relative)
+        return false
+    }
+    if executable && System::platform() == "linux" {
+        chmod = Command::new("/usr/bin/chmod").arg("755").arg("--").arg(output)
+        result = chmod.output(5000)
+        mut ok = false
+        if result.valid() {
+            ok = result.status() == 0
+            result.close()
+        }
+        chmod.close()
+        if !ok {
+            eprintln("Cannot make installed SDK executable: " + relative)
+            return false
+        }
+    }
+    return true
+}
+
+// A fresh install is deliberately exclusive: no file or directory already
+// present at the selected install root is overwritten or removed.
+func bool prepare_destination(destination: string) {
+    if destination == "" { return false }
+    info = Fs::stat(destination)
+    if info.code != -2 {
+        eprintln("Destination already exists or cannot be inspected; no files were changed.")
+        return false
+    }
+    if Fs::mkdir(destination,false) != 0 {
+        eprintln("Cannot create installation destination; select an existing parent directory.")
+        return false
+    }
+    return true
+}
+
+// The package itself does not contain a receipt. A verified installation
+// creates one exclusively in its new root; uninstall requires that receipt.
+func bool write_receipt(destination: string, id: string) {
+    file = File::openExclusive(destination + "/.mikasa-install-receipt")
+    if !file.valid() { return false }
+    data = Buffer::from(id)
+    size = data.length()
+    n = file.writeFrom(data)
+    synced = file.sync() == 0
+    closed = file.close() == 0
+    data.free()
+    return n == size && synced && closed
+}
+
+func bool receipt_matches(destination: string, id: string) {
+    path = destination + "/.mikasa-install-receipt"
+    info = Fs::stat(path)
+    if !info.isFile() || info.size != 64 { return false }
+    data = Fs::readBytes(path,64)
+    if !data.valid() { return false }
+    mut ok = false
+    if data.isUtf8() { ok = data.toString() == id }
+    data.free()
+    return ok
+}
+
+// Verify directory shape before following any manifest member path. A
+// redirected component (symlink/reparse point) is not a regular directory.
+func bool verify_directory(path: string, count: int) {
+    if !Fs::stat(path).isDirectory() {
+        eprintln("Not a regular directory: " + path)
+        return false
+    }
+    data = Buffer::alloc(65536)
+    n = Fs::listInto(path,data)
+    if n < 0 {
+        data.free()
+        return false
+    }
+    data.truncate(n)
+    bytes = data.toBytes()
+    data.free()
+    mut entries = 0
+    for i in 0..bytes.len() { if bytes[i] == 0 { entries += 1 } }
+    if entries != count {
+        eprintln("Unexpected directory entries: " + path)
+        return false
+    }
+    return true
+}
+
+// Reject relative paths, device/UNC prefixes, parent traversal, trailing
+// separators and redirected parent components. There is no canonicalizing
+// away symlinks before a potentially destructive operation.
+func bool valid_destination(path: string) {
+    data = Buffer::from(path)
+    bytes = data.toBytes()
+    windows = System::platform() == "windows"
+    n = bytes.len()
+    mut start = 1
+    mut ok = n >= 2 && n <= 4096
+    if ok {
+        if windows {
+            ok = n >= 4
+            if ok {
+                drive = bytes[0]
+                sep = bytes[2]
+                ok = ((drive >= 65 && drive <= 90) || (drive >= 97 && drive <= 122)) && bytes[1] == 58 && (sep == 47 || sep == 92)
+            }
+            start = 3
+        } else { ok = bytes[0] == 47 }
+    }
+    if ok {
+        mut component = start
+        for i in start..n {
+            b = bytes[i]
+            sep = b == 47 || (windows && b == 92)
+            if b == 0 || (windows && (b == 58 || b == 34 || b == 60 || b == 62 || b == 124 || b == 63 || b == 42)) {
+                ok = false
+                break
+            }
+            if sep || i == n - 1 {
+                mut end = i
+                if !sep { end += 1 }
+                length = end - component
+                if length <= 0 {
+                    ok = false
+                    break
+                }
+                if length == 1 && bytes[component] == 46 {
+                    ok = false
+                    break
+                }
+                if length == 2 && bytes[component] == 46 && bytes[component + 1] == 46 {
+                    ok = false
+                    break
+                }
+                if windows && (bytes[end - 1] == 46 || bytes[end - 1] == 32) {
+                    ok = false
+                    break
+                }
+                if sep {
+                    if i == n - 1 {
+                        ok = false
+                        break
+                    }
+                    prefix = data.slice(0,i)
+                    info = Fs::stat(prefix.toString())
+                    regular = info.isDirectory()
+                    prefix.free()
+                    if !regular {
+                        ok = false
+                        break
+                    }
+                }
+                component = i + 1
+            }
+        }
+    }
+    data.free()
+    if !ok { eprintln("Use an absolute install destination with existing, non-redirected parent directories.") }
+    return ok
+}

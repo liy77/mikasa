@@ -1,6 +1,2 @@
-# Build artifacts of the native host crate.
-mikasa-installer/target/
-mikasa-installer/dist/
-mikasa-installer/Cargo.lock
-# cforge codegen output (`cforge -c installer.mui` writes here).
-dist/
+# Release-only generated package (the sources are ordinary Mikasa).
+/dist/
