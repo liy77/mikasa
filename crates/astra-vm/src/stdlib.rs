@@ -249,7 +249,17 @@ pub fn handles(module: &str) -> bool {
     mikasa_syntax::ext::is_stdlib(module)
         || matches!(
             module,
-            "fs" | "time" | "url" | "net" | "ws" | "reflect" | "kv" | "pqc"
+            "fs" | "time"
+                | "url"
+                | "net"
+                | "ws"
+                | "wss"
+                | "qr"
+                | "tlsock"
+                | "psock"
+                | "reflect"
+                | "kv"
+                | "pqc"
         )
 }
 

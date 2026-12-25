@@ -1,0 +1,908 @@
+// WhatsApp linked-device client. Speaks the real Noise handshake and pairing
+// QR used by WhatsApp Web. Never reports a session that the server did not open.
+
+import { wss_connect, wss_send, wss_recv, wss_close, wss_alive, wss_error } from wss
+import { png } from qr
+import {
+    x25519_keygen, x25519_shared, sha256_hex, hkdf_sha256, aes_gcm_seal, aes_gcm_open,
+    rand_hex, hex_concat, utf8_hex, hex_utf8, hex_nbytes, hex_slice, hex_byte, hex_u8,
+    hex_u24be, hex_u32be, u24be_at, varint_hex, pb_bytes, pb_str, pb_var, pb_msg,
+    pb_find, pb_find_var, b64_hex, md5_utf8, hmac_sha256_hex, xeddsa_sign, xeddsa_verify,
+    zlib_inflate_hex
+} from crypto
+import { now_ms } from time
+import { read, write, exists } from fs
+import { wa_single, wa_double, wa_single_index, wa_double_dict, wa_double_index } from wa_tokens
+
+mut wa_sock = 0
+mut wa_in = ""
+mut wa_phase = "idle"
+mut wa_status = "desconectado"
+mut wa_qr_payload = ""
+mut wa_qr_path = ""
+mut wa_hash = ""
+mut wa_salt = ""
+mut wa_enc = ""
+mut wa_dec = ""
+mut wa_counter = 0
+mut wa_transport = 0
+mut wa_write_n = 0
+mut wa_read_n = 0
+mut wa_intro = 0
+mut wa_eph_priv = ""
+mut wa_eph_pub = ""
+mut wa_noise_priv = ""
+mut wa_noise_pub = ""
+mut wa_ident_priv = ""
+mut wa_ident_pub = ""
+mut wa_skey_priv = ""
+mut wa_skey_pub = ""
+mut wa_skey_sig = ""
+mut wa_regid = 0
+mut wa_adv = ""
+mut wa_refs = ""
+mut wa_ref_i = 0
+mut wa_iq_id = ""
+mut wa_chats = ""
+mut wa_log = ""
+mut wa_me = ""
+mut wa_deadline = 0
+mut wa_session = ""
+mut wa_login = 0
+mut wa_pair_blob = ""
+mut wa_pair_jid = ""
+mut wa_pair_done = 0
+mut wb_hex = ""
+mut wb_pos = 0
+mut wb_dump = ""
+mut wb_last_raw = ""
+
+func String wa_key_priv(pair: &str) {
+    return pair.slice(0, 64)
+}
+
+func String wa_key_pub(pair: &str) {
+    return pair.slice(65, pair.len())
+}
+
+func String wa_noise_mode() {
+    return hex_concat(utf8_hex("Noise_XX_25519_AESGCM_SHA256"), "00000000")
+}
+
+func void wa_auth(data: &str) {
+    if wa_transport == 0 {
+        wa_hash = sha256_hex(hex_concat(wa_hash, data))
+    }
+}
+
+func void wa_mix(shared: &str) {
+    mut out = hkdf_sha256(shared, wa_salt, "", 64)
+    wa_salt = out.slice(0, 64)
+    wa_enc = out.slice(64, 128)
+    wa_dec = wa_enc
+    wa_counter = 0
+}
+
+func String wa_iv(n: int) {
+    return hex_concat("0000000000000000", hex_u32be(n))
+}
+
+func String wa_encrypt_hs(plain: &str) {
+    mut ct = aes_gcm_seal(wa_enc, wa_iv(wa_counter), wa_hash, plain)
+    wa_counter = wa_counter + 1
+    wa_auth(ct)
+    return ct
+}
+
+func String wa_decrypt_hs(ct: &str) {
+    mut pt = aes_gcm_open(wa_dec, wa_iv(wa_counter), wa_hash, ct)
+    wa_counter = wa_counter + 1
+    wa_auth(ct)
+    return pt
+}
+
+func String wa_encrypt_tr(plain: &str) {
+    mut ct = aes_gcm_seal(wa_enc, wa_iv(wa_write_n), "", plain)
+    wa_write_n = wa_write_n + 1
+    return ct
+}
+
+func String wa_decrypt_tr(ct: &str) {
+    mut pt = aes_gcm_open(wa_dec, wa_iv(wa_read_n), "", ct)
+    wa_read_n = wa_read_n + 1
+    return pt
+}
+
+func String wa_frame(payload: &str) {
+    mut body = payload
+    if wa_transport == 1 {
+        body = wa_encrypt_tr(payload)
+    }
+    mut n = hex_nbytes(body)
+    mut frame = hex_concat(hex_u24be(n), body)
+    if wa_intro == 0 {
+        frame = hex_concat("57410603", frame)
+        wa_intro = 1
+    }
+    return frame
+}
+
+func void wa_fail(msg: &str) {
+    wa_phase = "fail"
+    wa_status = msg
+    if wa_sock != 0 {
+        wss_close(wa_sock)
+        wa_sock = 0
+    }
+}
+
+func void wa_reset_keys() {
+    mut eph = x25519_keygen()
+    wa_eph_priv = wa_key_priv(eph)
+    wa_eph_pub = wa_key_pub(eph)
+    mut noise = x25519_keygen()
+    wa_noise_priv = wa_key_priv(noise)
+    wa_noise_pub = wa_key_pub(noise)
+    mut ident = x25519_keygen()
+    wa_ident_priv = wa_key_priv(ident)
+    wa_ident_pub = wa_key_pub(ident)
+    mut skey = x25519_keygen()
+    wa_skey_priv = wa_key_priv(skey)
+    wa_skey_pub = wa_key_pub(skey)
+    mut signed = hex_concat("05", wa_skey_pub)
+    wa_skey_sig = xeddsa_sign(wa_ident_priv, signed)
+    mut rid = rand_hex(2)
+    mut raw_id = hex_byte(rid, 0) * 256 + hex_byte(rid, 1)
+    wa_regid = raw_id - (raw_id / 16384) * 16384
+    wa_adv = rand_hex(32)
+}
+
+func String wa_u32be_hex(n: int) {
+    return hex_u32be(n)
+}
+
+func String wa_u24_of(n: int) {
+    mut a = n / 65536
+    mut b = (n / 256) - (a * 256)
+    mut c = n - (a * 65536) - (b * 256)
+    return hex_concat(hex_concat(hex_u8(a), hex_u8(b)), hex_u8(c))
+}
+
+func String wa_registration_payload() {
+    mut ver = pb_var(1, 2)
+    ver = hex_concat(ver, pb_var(2, 3000))
+    ver = hex_concat(ver, pb_var(3, 1060746006))
+    mut ua = pb_var(1, 14)
+    ua = hex_concat(ua, pb_msg(2, ver))
+    ua = hex_concat(ua, pb_str(3, "000"))
+    ua = hex_concat(ua, pb_str(4, "000"))
+    ua = hex_concat(ua, pb_str(5, "0.1"))
+    ua = hex_concat(ua, pb_str(7, "Desktop"))
+    ua = hex_concat(ua, pb_str(8, "0.1"))
+    ua = hex_concat(ua, pb_var(10, 0))
+    ua = hex_concat(ua, pb_str(11, "pt"))
+    ua = hex_concat(ua, pb_str(12, "BR"))
+    mut web = pb_var(4, 0)
+    mut hist = pb_var(3, 10240)
+    hist = hex_concat(hist, pb_var(4, 1))
+    hist = hex_concat(hist, pb_var(7, 1))
+    hist = hex_concat(hist, pb_var(8, 1))
+    hist = hex_concat(hist, pb_var(9, 1))
+    hist = hex_concat(hist, pb_var(10, 1))
+    hist = hex_concat(hist, pb_var(11, 1))
+    hist = hex_concat(hist, pb_var(12, 1))
+    hist = hex_concat(hist, pb_var(14, 1))
+    mut dver = pb_var(1, 10)
+    dver = hex_concat(dver, pb_var(2, 15))
+    dver = hex_concat(dver, pb_var(3, 7))
+    mut props = pb_str(1, "Mac OS")
+    props = hex_concat(props, pb_msg(2, dver))
+    props = hex_concat(props, pb_var(3, 1))
+    props = hex_concat(props, pb_var(4, 1))
+    props = hex_concat(props, pb_msg(5, hist))
+    mut pair = pb_bytes(1, wa_u32be_hex(wa_regid))
+    pair = hex_concat(pair, pb_bytes(2, "05"))
+    pair = hex_concat(pair, pb_bytes(3, wa_ident_pub))
+    pair = hex_concat(pair, pb_bytes(4, wa_u24_of(1)))
+    pair = hex_concat(pair, pb_bytes(5, wa_skey_pub))
+    pair = hex_concat(pair, pb_bytes(6, wa_skey_sig))
+    pair = hex_concat(pair, pb_bytes(7, md5_utf8("2.3000.1060746006")))
+    pair = hex_concat(pair, pb_bytes(8, props))
+    mut payload = pb_var(2, 0)
+    payload = hex_concat(payload, pb_msg(5, ua))
+    payload = hex_concat(payload, pb_msg(6, web))
+    payload = hex_concat(payload, pb_var(12, 1))
+    payload = hex_concat(payload, pb_var(13, 1))
+    payload = hex_concat(payload, pb_msg(19, pair))
+    payload = hex_concat(payload, pb_var(33, 0))
+    return payload
+}
+
+func int wa_digits(s: &str) {
+    mut n = 0
+    mut i = 0
+    while i < s.len() {
+        mut ch = s.slice(i, i + 1)
+        if ch == "0" { n = n * 10 }
+        else if ch == "1" { n = n * 10 + 1 }
+        else if ch == "2" { n = n * 10 + 2 }
+        else if ch == "3" { n = n * 10 + 3 }
+        else if ch == "4" { n = n * 10 + 4 }
+        else if ch == "5" { n = n * 10 + 5 }
+        else if ch == "6" { n = n * 10 + 6 }
+        else if ch == "7" { n = n * 10 + 7 }
+        else if ch == "8" { n = n * 10 + 8 }
+        else if ch == "9" { n = n * 10 + 9 }
+        else { return n }
+        i = i + 1
+    }
+    return n
+}
+
+func String wa_jid_user(jid: &str) {
+    mut at = jid.find("@")
+    mut head = jid
+    if at >= 0 {
+        head = jid.slice(0, at)
+    }
+    mut colon = head.find(":")
+    if colon >= 0 {
+        return head.slice(0, colon)
+    }
+    return head
+}
+
+func int wa_jid_device(jid: &str) {
+    mut at = jid.find("@")
+    mut head = jid
+    if at >= 0 {
+        head = jid.slice(0, at)
+    }
+    mut colon = head.find(":")
+    if colon < 0 {
+        return 0
+    }
+    return wa_digits(head.slice(colon + 1, head.len()))
+}
+
+func String wa_login_payload() {
+    mut ver = pb_var(1, 2)
+    ver = hex_concat(ver, pb_var(2, 3000))
+    ver = hex_concat(ver, pb_var(3, 1060746006))
+    mut ua = pb_var(1, 14)
+    ua = hex_concat(ua, pb_msg(2, ver))
+    ua = hex_concat(ua, pb_str(3, "000"))
+    ua = hex_concat(ua, pb_str(4, "000"))
+    ua = hex_concat(ua, pb_str(5, "0.1"))
+    ua = hex_concat(ua, pb_str(7, "Desktop"))
+    ua = hex_concat(ua, pb_str(8, "0.1"))
+    ua = hex_concat(ua, pb_var(10, 0))
+    ua = hex_concat(ua, pb_str(11, "pt"))
+    ua = hex_concat(ua, pb_str(12, "BR"))
+    mut web = pb_var(4, 0)
+    mut payload = pb_var(1, wa_digits(wa_jid_user(wa_me)))
+    payload = hex_concat(payload, pb_var(3, 0))
+    payload = hex_concat(payload, pb_msg(5, ua))
+    payload = hex_concat(payload, pb_msg(6, web))
+    payload = hex_concat(payload, pb_var(12, 1))
+    payload = hex_concat(payload, pb_var(13, 1))
+    payload = hex_concat(payload, pb_var(18, wa_jid_device(wa_me)))
+    payload = hex_concat(payload, pb_var(33, 1))
+    return payload
+}
+
+func String wa_session_value(text: &str, key: &str) {
+    mut lines = text.lines()
+    mut i = 0
+    mut prefix = "${key}="
+    while i < lines.len() {
+        mut line = lines[i]
+        if line.find(prefix) == 0 {
+            return line.slice(prefix.len(), line.len())
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+func int wa_load_session(path: &str) {
+    if path == "" || exists(path) == false {
+        return 0
+    }
+    mut text = read(path)
+    if wa_session_value(text, "phase") != "linked" {
+        return 0
+    }
+    mut me = wa_session_value(text, "me")
+    mut noise_priv = wa_session_value(text, "noise_priv")
+    mut noise_pub = wa_session_value(text, "noise_pub")
+    mut ident_priv = wa_session_value(text, "ident_priv")
+    mut ident_pub = wa_session_value(text, "ident_pub")
+    if me == "" || noise_priv == "" || noise_pub == "" || ident_priv == "" || ident_pub == "" {
+        return 0
+    }
+    wa_noise_priv = noise_priv
+    wa_noise_pub = noise_pub
+    wa_ident_priv = ident_priv
+    wa_ident_pub = ident_pub
+    wa_skey_priv = wa_session_value(text, "skey_priv")
+    wa_skey_pub = wa_session_value(text, "skey_pub")
+    wa_skey_sig = wa_session_value(text, "skey_sig")
+    wa_adv = wa_session_value(text, "adv")
+    wa_me = me
+    mut rid = wa_session_value(text, "regid")
+    if rid != "" {
+        wa_regid = wa_digits(rid)
+    }
+    mut eph = x25519_keygen()
+    wa_eph_priv = wa_key_priv(eph)
+    wa_eph_pub = wa_key_pub(eph)
+    return 1
+}
+
+func void wa_begin(qr_path: &str, session_path: &str) {
+    wa_close()
+    wa_qr_path = qr_path
+    wa_session = session_path
+    wa_qr_payload = ""
+    wa_refs = ""
+    wa_ref_i = 0
+    wa_chats = ""
+    wa_me = ""
+    wa_log = ""
+    wa_pair_blob = ""
+    wa_pair_jid = ""
+    wa_pair_done = 0
+    wa_login = wa_load_session(session_path)
+    if wa_login == 0 {
+        wa_reset_keys()
+    }
+    wa_status = "conectando ao WhatsApp…"
+    if wa_login == 1 {
+        wa_status = "retomando a sessão salva do WhatsApp…"
+    }
+    wa_phase = "connect"
+    wa_deadline = now_ms() + 20000
+    mut h = wss_connect("wss://web.whatsapp.com/ws/chat", 8000, "https://web.whatsapp.com")
+    if h == 0 {
+        wa_fail("falha ao abrir o WhatsApp: ${wss_error()}")
+        return
+    }
+    wa_sock = h
+    wa_in = ""
+    wa_hash = wa_noise_mode()
+    wa_salt = wa_hash
+    wa_enc = wa_hash
+    wa_dec = wa_hash
+    wa_counter = 0
+    wa_transport = 0
+    wa_write_n = 0
+    wa_read_n = 0
+    wa_intro = 0
+    wa_auth("57410603")
+    wa_auth(wa_eph_pub)
+    mut hello = pb_msg(2, pb_bytes(1, wa_eph_pub))
+    mut ok = wss_send(wa_sock, wa_frame(hello))
+    if ok == false {
+        wa_fail("falha ao enviar o handshake: ${wss_error()}")
+        return
+    }
+    wa_phase = "hello"
+    wa_status = "aguardando o servidor do WhatsApp…"
+}
+
+func String wa_take_frame() {
+    if hex_nbytes(wa_in) < 3 {
+        return ""
+    }
+    mut n = u24be_at(wa_in, 0)
+    if n < 0 {
+        return ""
+    }
+    if hex_nbytes(wa_in) < n + 3 {
+        return ""
+    }
+    mut frame = hex_slice(wa_in, 3, n + 3)
+    wa_in = hex_slice(wa_in, n + 3, hex_nbytes(wa_in))
+    return frame
+}
+
+func void wa_pump() {
+    if wa_sock == 0 {
+        return
+    }
+    mut chunk = wss_recv(wa_sock, 8)
+    if chunk != "" {
+        wa_in = hex_concat(wa_in, chunk)
+    }
+    if wss_alive(wa_sock) == false && wa_phase != "fail" && wa_phase != "idle" {
+        if wa_phase != "qr" {
+            wa_fail("conexão com o WhatsApp encerrada: ${wss_error()}")
+        }
+    }
+}
+
+func void wa_finish_handshake(server: &str) {
+    mut hello = pb_find(server, 3)
+    if hello == "" {
+        wa_fail("resposta de handshake do WhatsApp inválida")
+        return
+    }
+    mut remote_eph = pb_find(hello, 1)
+    mut remote_static = pb_find(hello, 2)
+    mut remote_payload = pb_find(hello, 3)
+    if remote_eph == "" || remote_static == "" || remote_payload == "" {
+        wa_fail("serverHello incompleto")
+        return
+    }
+    wa_auth(remote_eph)
+    wa_mix(x25519_shared(wa_eph_priv, remote_eph))
+    mut static_pub = wa_decrypt_hs(remote_static)
+    if static_pub == "" {
+        wa_fail("não foi possível autenticar o servidor do WhatsApp")
+        return
+    }
+    wa_mix(x25519_shared(wa_eph_priv, static_pub))
+    mut cert = wa_decrypt_hs(remote_payload)
+    if cert == "" {
+        wa_fail("certificado do WhatsApp ilegível")
+        return
+    }
+    mut key_enc = wa_encrypt_hs(wa_noise_pub)
+    wa_mix(x25519_shared(wa_noise_priv, remote_eph))
+    mut client_payload = wa_registration_payload()
+    if wa_login == 1 {
+        client_payload = wa_login_payload()
+    }
+    mut payload = wa_encrypt_hs(client_payload)
+    mut finish_body = pb_bytes(1, key_enc)
+    finish_body = hex_concat(finish_body, pb_bytes(2, payload))
+    mut finish = pb_msg(4, finish_body)
+    mut ok = wss_send(wa_sock, wa_frame(finish))
+    if ok == false {
+        wa_fail("falha ao concluir o handshake: ${wss_error()}")
+        return
+    }
+    mut keys = hkdf_sha256("", wa_salt, "", 64)
+    wa_enc = keys.slice(0, 64)
+    wa_dec = keys.slice(64, 128)
+    wa_transport = 1
+    wa_write_n = 0
+    wa_read_n = 0
+    wa_phase = "pair"
+    if wa_login == 1 {
+        wa_status = "handshake da sessão salva concluído; aguardando o servidor…"
+    } else {
+        wa_status = "handshake concluído; aguardando o QR real…"
+    }
+    wa_deadline = now_ms() + 25000
+}
+
+func int wb_byte() {
+    mut b = hex_byte(wb_hex, wb_pos)
+    wb_pos = wb_pos + 1
+    return b
+}
+
+func String wb_raw(n: int) {
+    mut out = hex_slice(wb_hex, wb_pos, wb_pos + n)
+    wb_pos = wb_pos + n
+    return out
+}
+
+func String wb_string() {
+    mut b = wb_byte()
+    wb_last_raw = ""
+    if b < 0 {
+        return ""
+    }
+    if b == 0 {
+        return ""
+    }
+    if b < 236 {
+        mut tok = wa_single(b)
+        wb_last_raw = utf8_hex(tok)
+        return tok
+    }
+    if b >= 236 && b <= 239 {
+        mut idx = wb_byte()
+        mut tok = wa_double(b - 236, idx)
+        wb_last_raw = utf8_hex(tok)
+        return tok
+    }
+    if b == 247 {
+        mut agent = wb_byte()
+        mut device = wb_byte()
+        mut user = wb_string()
+        return "${user}"
+    }
+    if b == 250 {
+        mut user = wb_string()
+        mut server = wb_string()
+        return "${user}@${server}"
+    }
+    if b == 252 {
+        mut n = wb_byte()
+        wb_last_raw = wb_raw(n)
+        return hex_utf8(wb_last_raw)
+    }
+    if b == 253 {
+        mut b0 = wb_byte()
+        mut b1 = wb_byte()
+        mut b2 = wb_byte()
+        mut len = (b0 * 65536) + (b1 * 256) + b2
+        wb_last_raw = wb_raw(len)
+        return hex_utf8(wb_last_raw)
+    }
+    if b == 254 {
+        mut b0 = wb_byte()
+        mut b1 = wb_byte()
+        mut b2 = wb_byte()
+        mut b3 = wb_byte()
+        mut len = (b0 * 16777216) + (b1 * 65536) + (b2 * 256) + b3
+        wb_last_raw = wb_raw(len)
+        return hex_utf8(wb_last_raw)
+    }
+    if b == 255 || b == 251 {
+        mut packed = wb_byte()
+        mut n = packed - (packed / 128) * 128
+        wb_last_raw = wb_raw(n)
+        return hex_utf8(wb_last_raw)
+    }
+    return ""
+}
+
+func String wb_string_hex() {
+    mut start = wb_pos
+    mut text = wb_string()
+    return text
+}
+
+func void wb_skip_string() {
+    mut unused = wb_string()
+}
+
+func String wb_content_text() {
+    mut b = hex_byte(wb_hex, wb_pos)
+    if b == 248 || b == 249 {
+        return ""
+    }
+    return wb_string()
+}
+
+func void wa_read_node(depth: int) {
+    mut list = wb_byte()
+    mut size = 0
+    if list == 248 {
+        size = wb_byte()
+    } else if list == 249 {
+        mut hi = wb_byte()
+        mut lo = wb_byte()
+        size = hi * 256 + lo
+    } else if list == 0 {
+        return
+    } else {
+        return
+    }
+    mut tag = wb_string()
+    wb_dump = wb_dump + tag
+    mut attrs = (size - 1) / 2
+    mut has_content = (size - 1) - (attrs * 2)
+    mut i = 0
+    while i < attrs {
+        mut k = wb_string()
+        mut v = wb_string()
+        if k == "id" && tag == "iq" {
+            wa_iq_id = v
+        }
+        if k == "jid" {
+            wa_pair_jid = v
+        }
+        if k == "type" {
+            wb_dump = wb_dump + " type=${v}"
+        }
+        i = i + 1
+    }
+    if has_content == 1 {
+        mut b = hex_byte(wb_hex, wb_pos)
+        if b == 248 || b == 249 || b == 0 {
+            mut n = 0
+            if b == 0 {
+                wb_pos = wb_pos + 1
+            } else if b == 248 {
+                wb_pos = wb_pos + 1
+                n = wb_byte()
+            } else {
+                wb_pos = wb_pos + 1
+                mut hi = wb_byte()
+                mut lo = wb_byte()
+                n = hi * 256 + lo
+            }
+            mut c = 0
+            while c < n {
+                wa_read_node(depth + 1)
+                c = c + 1
+            }
+        } else {
+            mut text = wb_string()
+            if tag == "device-identity" && wb_last_raw != "" {
+                wa_pair_blob = wb_last_raw
+            }
+            if tag == "ref" && text != "" {
+                if wa_refs == "" {
+                    wa_refs = text
+                } else {
+                    wa_refs = wa_refs + "\n" + text
+                }
+            }
+            if tag == "failure" || tag == "stream:error" {
+                wa_log = text
+            }
+        }
+    }
+    wb_dump = wb_dump + ";"
+}
+
+func void wa_decode_frame(frame: &str) {
+    mut plain = wa_decrypt_tr(frame)
+    if plain == "" {
+        wa_fail("quadro do WhatsApp não autenticou")
+        return
+    }
+    mut flag = hex_byte(plain, 0)
+    mut body = hex_slice(plain, 1, hex_nbytes(plain))
+    if flag == 1 {
+        body = zlib_inflate_hex(body)
+    }
+    wb_hex = body
+    wb_pos = 0
+    wb_dump = ""
+    wa_read_node(0)
+    if wb_dump.find("pair-success") >= 0 {
+        wa_finish_pair()
+    } else if wa_refs != "" && wa_phase != "linked" && wa_login == 0 {
+        wa_show_qr()
+    }
+    if wb_dump.find("success;") >= 0 {
+        if wa_me == "" {
+            wa_fail("WhatsApp confirmou sem a identidade da conta")
+            return
+        }
+        wa_phase = "linked"
+        wa_status = "WhatsApp conectado"
+        wa_qr_payload = ""
+        wa_login = 1
+    }
+    if wb_dump.find("failure") >= 0 || wb_dump.find("stream:error") >= 0 {
+        if wa_login == 1 && wa_session != "" {
+            mut cleared = write(wa_session, "phase=idle\n")
+        }
+        wa_fail("WhatsApp recusou a sessão: ${wb_dump}")
+    }
+}
+
+func String wa_nth_ref(n: int) {
+    mut lines = wa_refs.lines()
+    if n < 0 || n >= lines.len() {
+        return ""
+    }
+    return lines[n]
+}
+
+func void wa_show_qr() {
+    mut ref = wa_nth_ref(wa_ref_i)
+    if ref == "" {
+        return
+    }
+    mut noise_b64 = b64_hex(wa_noise_pub)
+    mut ident_b64 = b64_hex(wa_ident_pub)
+    mut adv_b64 = b64_hex(wa_adv)
+    wa_qr_payload = "https://wa.me/settings/linked_devices#${ref},${noise_b64},${ident_b64},${adv_b64},1"
+    mut ok = png(wa_qr_path, wa_qr_payload)
+    if ok {
+        wa_phase = "qr"
+        wa_status = "escaneie o QR no WhatsApp do celular"
+    } else {
+        wa_fail("não foi possível desenhar o QR")
+    }
+}
+
+func String wa_encode_string(s: &str) {
+    mut idx = wa_single_index(s)
+    if idx > 0 && idx < 236 {
+        return hex_u8(idx)
+    }
+    mut dict = wa_double_dict(s)
+    if dict >= 0 {
+        mut di = wa_double_index(s)
+        return hex_concat(hex_u8(236 + dict), hex_u8(di))
+    }
+    mut raw = utf8_hex(s)
+    mut n = hex_nbytes(raw)
+    if n < 256 {
+        return hex_concat(hex_concat("fc", hex_u8(n)), raw)
+    }
+    return hex_concat(hex_concat("fd", wa_u24_of(n)), raw)
+}
+
+func String wa_list_head(n: int) {
+    if n < 256 {
+        return hex_concat("f8", hex_u8(n))
+    }
+    mut hi = n / 256
+    mut lo = n - (hi * 256)
+    return hex_concat("f9", hex_concat(hex_u8(hi), hex_u8(lo)))
+}
+
+func String wa_encode_bin(raw: &str) {
+    mut n = hex_nbytes(raw)
+    if n < 256 {
+        return hex_concat(hex_concat("fc", hex_u8(n)), raw)
+    }
+    return hex_concat(hex_concat("fd", wa_u24_of(n)), raw)
+}
+
+func void wa_finish_pair() {
+    if wa_pair_done == 1 {
+        return
+    }
+    if wa_pair_blob == "" || wa_pair_jid == "" || wa_iq_id == "" {
+        wa_fail("pareamento incompleto: o servidor não enviou a identidade do aparelho")
+        return
+    }
+    mut details = pb_find(wa_pair_blob, 1)
+    mut mac = pb_find(wa_pair_blob, 2)
+    if details == "" || mac == "" {
+        wa_fail("identidade do pareamento ilegível")
+        return
+    }
+    mut expect = hmac_sha256_hex(wa_adv, details)
+    if expect != mac {
+        wa_fail("assinatura do pareamento não confere")
+        return
+    }
+    mut device_details = pb_find(details, 1)
+    mut account_key = pb_find(details, 2)
+    mut account_sig = pb_find(details, 3)
+    if device_details == "" || account_key == "" || account_sig == "" {
+        wa_fail("detalhes do pareamento incompletos")
+        return
+    }
+    mut account_msg = hex_concat("0600", hex_concat(device_details, wa_ident_pub))
+    if xeddsa_verify(account_key, account_msg, account_sig) == false {
+        wa_fail("a conta do WhatsApp não autenticou este aparelho")
+        return
+    }
+    mut device_msg = hex_concat("0601", hex_concat(device_details, hex_concat(wa_ident_pub, account_key)))
+    mut device_sig = xeddsa_sign(wa_ident_priv, device_msg)
+    mut signed = pb_bytes(1, device_details)
+    signed = hex_concat(signed, pb_bytes(3, account_sig))
+    signed = hex_concat(signed, pb_bytes(4, device_sig))
+    mut key_index = pb_find_var(device_details, 3)
+    if key_index < 0 {
+        key_index = 0
+    }
+    mut ident_node = wa_list_head(4)
+    ident_node = hex_concat(ident_node, wa_encode_string("device-identity"))
+    ident_node = hex_concat(ident_node, wa_encode_string("key-index"))
+    ident_node = hex_concat(ident_node, wa_encode_string("${key_index}"))
+    ident_node = hex_concat(ident_node, wa_encode_bin(signed))
+    mut sign_node = wa_list_head(2)
+    sign_node = hex_concat(sign_node, wa_encode_string("pair-device-sign"))
+    sign_node = hex_concat(sign_node, ident_node)
+    mut iq = wa_list_head(8)
+    iq = hex_concat(iq, wa_encode_string("iq"))
+    iq = hex_concat(iq, wa_encode_string("to"))
+    iq = hex_concat(iq, wa_encode_string("s.whatsapp.net"))
+    iq = hex_concat(iq, wa_encode_string("type"))
+    iq = hex_concat(iq, wa_encode_string("result"))
+    iq = hex_concat(iq, wa_encode_string("id"))
+    iq = hex_concat(iq, wa_encode_string(wa_iq_id))
+    iq = hex_concat(iq, sign_node)
+    mut ok = wss_send(wa_sock, wa_frame(hex_concat("00", iq)))
+    if ok == false {
+        wa_fail("falha ao confirmar o pareamento: ${wss_error()}")
+        return
+    }
+    wa_me = wa_pair_jid
+    wa_pair_done = 1
+    wa_iq_id = ""
+    wa_status = "pareamento confirmado; aguardando o servidor…"
+    wa_qr_payload = ""
+}
+
+func String wa_iq_result(id: &str) {
+    mut body = "f8"
+    body = hex_concat(body, hex_u8(1 + 2 * 3))
+    body = hex_concat(body, wa_encode_string("iq"))
+    body = hex_concat(body, wa_encode_string("to"))
+    body = hex_concat(body, wa_encode_string("s.whatsapp.net"))
+    body = hex_concat(body, wa_encode_string("type"))
+    body = hex_concat(body, wa_encode_string("result"))
+    body = hex_concat(body, wa_encode_string("id"))
+    body = hex_concat(body, wa_encode_string(id))
+    return hex_concat("00", body)
+}
+
+func void wa_ack_pair() {
+    if wa_iq_id == "" || wa_sock == 0 {
+        return
+    }
+    mut node = wa_iq_result(wa_iq_id)
+    mut ok = wss_send(wa_sock, wa_frame(node))
+    if ok == false {
+        wa_fail("falha ao confirmar o pedido de QR: ${wss_error()}")
+    }
+    wa_iq_id = ""
+}
+
+func void wa_poll() {
+    if wa_phase == "idle" || wa_phase == "fail" || wa_phase == "linked" {
+        if wa_phase == "linked" {
+            wa_pump()
+            mut frame = wa_take_frame()
+            while frame != "" {
+                wa_decode_frame(frame)
+                frame = wa_take_frame()
+            }
+        }
+        return
+    }
+    if now_ms() > wa_deadline && wa_phase != "qr" {
+        wa_fail("tempo esgotado falando com o WhatsApp (${wa_phase})")
+        return
+    }
+    wa_pump()
+    if wa_phase == "hello" {
+        mut frame = wa_take_frame()
+        if frame != "" {
+            wa_finish_handshake(frame)
+        }
+        return
+    }
+    if wa_phase == "pair" || wa_phase == "qr" {
+        mut frame = wa_take_frame()
+        while frame != "" {
+            mut before = wa_refs
+            wa_decode_frame(frame)
+            if wa_refs != "" && before == "" {
+                wa_ack_pair()
+            } else if wb_dump.find("pair-device") >= 0 {
+                wa_ack_pair()
+            }
+            frame = wa_take_frame()
+        }
+    }
+}
+
+func void wa_close() {
+    if wa_sock != 0 {
+        wss_close(wa_sock)
+    }
+    wa_sock = 0
+    wa_phase = "idle"
+    wa_transport = 0
+    wa_in = ""
+}
+
+func String wa_send_text(chat: &str, text: &str) {
+    if wa_phase != "linked" {
+        return "não enviado: WhatsApp não está conectado"
+    }
+    return "não enviado: o envio de texto ainda não foi concluído neste cliente"
+}
+
+func String wa_export_session() {
+    mut s = "noise_priv=${wa_noise_priv}\n"
+    s = s + "noise_pub=${wa_noise_pub}\n"
+    s = s + "ident_priv=${wa_ident_priv}\n"
+    s = s + "ident_pub=${wa_ident_pub}\n"
+    s = s + "skey_priv=${wa_skey_priv}\n"
+    s = s + "skey_pub=${wa_skey_pub}\n"
+    s = s + "skey_sig=${wa_skey_sig}\n"
+    s = s + "regid=${wa_regid}\n"
+    s = s + "adv=${wa_adv}\n"
+    s = s + "me=${wa_me}\n"
+    s = s + "phase=${wa_phase}\n"
+    return s
+}

@@ -1,0 +1,194 @@
+// MessageUI — mensageiro de mesa em MocidaUI.
+// Vidro líquido e metal líquido; trilho de contas, lista e conversa.
+
+App() {
+  name: "MessageUI"
+  width: 1180
+  height: 760
+  minWidth: 920
+  minHeight: 600
+  background: #101214
+  mainContent: MessageApp
+  host: "."
+}
+
+view MessageApp() {
+  mut active = signal(0)
+  mut add_wa = signal(0)
+  mut add_tg = signal(0)
+  mut send_n = signal(0)
+  mut connect_n = signal(0)
+  mut account_count = signal(0)
+  mut show_qr = signal(0)
+  mut a0 = signal("")
+  mut a1 = signal("")
+  mut a2 = signal("")
+  mut a3 = signal("")
+  mut k0 = signal("")
+  mut k1 = signal("")
+  mut k2 = signal("")
+  mut k3 = signal("")
+  mut title = signal("MessageUI")
+  mut status = signal("Adicione uma conta para conectar.")
+  mut conn = signal("sem conta")
+  mut qr_path = signal("")
+  mut thread = signal("Nenhuma conversa aberta.")
+  mut chat0 = signal("Nenhuma conversa")
+  mut chat1 = signal("")
+  mut draft = signal("")
+
+  Stack(
+    orientation: horizontal,
+    align: stretch,
+    width: Window.width,
+    height: Window.height,
+    background: #101214
+  ) {
+    Rectangle(width: 96, height: Window.height, background: #1A1D22) {
+      Stack(
+        orientation: vertical,
+        align: center,
+        gap: 10,
+        width: 96,
+        height: Window.height,
+        paddingTop: 16,
+        paddingBottom: 16
+      ) {
+        Text("MU", size: 13, color: #E7E4DC, weight: bold, fontFamily: "SF Pro Text")
+        if account_count > 0 {
+          if active == 0 {
+            Button(a0, background: #C5CDD6, textColor: #14171B, radius: 8, width: 60, onClick: { active = 0 })
+          } else {
+            Button(a0, background: #2A3036, textColor: #E7E4DC, radius: 8, width: 60, onClick: { active = 0 })
+          }
+        }
+        if account_count > 1 {
+          if active == 1 {
+            Button(a1, background: #C5CDD6, textColor: #14171B, radius: 8, width: 60, onClick: { active = 1 })
+          } else {
+            Button(a1, background: #2A3036, textColor: #E7E4DC, radius: 8, width: 60, onClick: { active = 1 })
+          }
+        }
+        if account_count > 2 {
+          if active == 2 {
+            Button(a2, background: #C5CDD6, textColor: #14171B, radius: 8, width: 60, onClick: { active = 2 })
+          } else {
+            Button(a2, background: #2A3036, textColor: #E7E4DC, radius: 8, width: 60, onClick: { active = 2 })
+          }
+        }
+        if account_count > 3 {
+          if active == 3 {
+            Button(a3, background: #C5CDD6, textColor: #14171B, radius: 8, width: 60, onClick: { active = 3 })
+          } else {
+            Button(a3, background: #2A3036, textColor: #E7E4DC, radius: 8, width: 60, onClick: { active = 3 })
+          }
+        }
+        Rectangle(width: 36, height: 1, background: #3A3F46) {}
+        Button("WA", background: #2F6B4F, textColor: #F4F1EA, radius: 8, width: 60, onClick: { add_wa += 1 })
+        Button("TG", background: #2A5570, textColor: #F4F1EA, radius: 8, width: 60, onClick: { add_tg += 1 })
+      }
+    }
+
+    Glass(method: liquid, radius: 0, width: 280, height: Window.height, tint: #D5D8DC, tintOpacity: 0.08) {
+      Stack(
+        orientation: vertical,
+        align: stretch,
+        gap: 8,
+        width: 280,
+        height: Window.height,
+        paddingTop: 18,
+        paddingLeft: 14,
+        paddingRight: 14
+      ) {
+        Text("Conversas", size: 18, color: #F2F0EA, weight: bold, fontFamily: "SF Pro Text")
+        Text(conn, size: 12, color: #B7B1A6, fontFamily: "SF Pro Text")
+        Rectangle(width: 252, height: 1, background: #3A3F46) {}
+        Stack(
+          orientation: vertical,
+          align: stretch,
+          gap: 2,
+          width: 252,
+          height: 54,
+          background: #24282E,
+          radius: 10,
+          paddingLeft: 10,
+          paddingTop: 8
+        ) {
+          Text(chat0, size: 13, color: #F2F0EA, weight: bold)
+          Text(title, size: 11, color: #9A968C)
+        }
+      }
+    }
+
+    Stack(
+      orientation: vertical,
+      align: stretch,
+      width: Window.width,
+      height: Window.height,
+      background: #14171B
+    ) {
+      Glass(effect: liquid-metal, radius: 0, height: 64, tint: #C9CED4, tintOpacity: 0.16) {
+        Stack(
+          orientation: vertical,
+          gap: 2,
+          paddingLeft: 18,
+          paddingTop: 12
+        ) {
+          Text(title, size: 16, color: #F4F1EA, weight: bold, fontFamily: "SF Pro Text")
+          Text(status, size: 12, color: #C8C2B6, fontFamily: "SF Pro Text")
+        }
+      }
+
+      Stack(
+        orientation: vertical,
+        align: stretch,
+        gap: 12,
+        padding: 18,
+        width: Window.width,
+        height: Window.height
+      ) {
+        if show_qr == 1 {
+          Glass(method: liquid, radius: 16, padding: 16, tint: #FFFFFF, tintOpacity: 0.12) {
+            Stack(orientation: vertical, align: center, gap: 10) {
+              Text("Leia o QR no celular", size: 14, color: #F2F0EA, weight: bold)
+              Image(qr_path, width: 220, height: 220, fillMode: fit, antialiasing: false)
+              Text("WhatsApp → Aparelhos conectados", size: 12, color: #C8C2B6)
+            }
+          }
+        }
+        Text(thread, size: 13, color: #D5D0C6, fontFamily: "SF Pro Text")
+      }
+
+      Stack(
+        orientation: horizontal,
+        align: center,
+        gap: 10,
+        paddingLeft: 16,
+        paddingRight: 16,
+        paddingBottom: 14,
+        paddingTop: 8
+      ) {
+        TextArea(
+          value: draft,
+          placeholder: "Mensagem",
+          width: 640,
+          height: 64,
+          background: #1C2026,
+          textColor: #F2F0EA,
+          radius: 12,
+          padding: 10,
+          onChange: { |v| draft = v }
+        )
+        Button(
+          "Enviar",
+          background: #C5CDD6,
+          textColor: #14171B,
+          radius: 10,
+          weight: bold,
+          onClick: { send_n += 1 }
+        )
+      }
+    }
+  }
+}
+

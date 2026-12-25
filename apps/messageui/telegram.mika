@@ -1,0 +1,66 @@
+// Telegram user login. Credentials come only from the environment.
+// A missing api_id / api_hash is reported; nothing is invented.
+
+import { env } from mika
+import { psock_connect, psock_close, psock_error } from psock
+
+mut tg_status = "desconectado"
+mut tg_phase = "idle"
+mut tg_sock = 0
+
+func String tg_api_id() {
+    mut id = env("TELEGRAM_API_ID")
+    if id == "" {
+        id = env("TG_API_ID")
+    }
+    return id
+}
+
+func String tg_api_hash() {
+    mut hash = env("TELEGRAM_API_HASH")
+    if hash == "" {
+        hash = env("TG_API_HASH")
+    }
+    return hash
+}
+
+func void tg_begin() {
+    tg_close()
+    mut id = tg_api_id()
+    mut hash = tg_api_hash()
+    if id == "" || hash == "" {
+        tg_phase = "fail"
+        tg_status = "Faltam TELEGRAM_API_ID e TELEGRAM_API_HASH no ambiente. O Telegram exige essas credenciais de aplicativo para o login por QR."
+        return
+    }
+    tg_phase = "connect"
+    tg_status = "conectando ao Telegram…"
+    mut h = psock_connect("149.154.167.51", 443, 8000)
+    if h == 0 {
+        tg_phase = "fail"
+        tg_status = "não foi possível abrir o datacenter do Telegram: ${psock_error()}"
+        return
+    }
+    tg_sock = h
+    tg_phase = "fail"
+    tg_status = "Datacenter do Telegram alcançado, mas o login por QR (MTProto) não foi concluído. Nenhuma sessão foi criada."
+    psock_close(h)
+    tg_sock = 0
+}
+
+func void tg_poll() {
+}
+
+func void tg_close() {
+    if tg_sock != 0 {
+        psock_close(tg_sock)
+    }
+    tg_sock = 0
+    if tg_phase != "fail" {
+        tg_phase = "idle"
+    }
+}
+
+func String tg_send_text(chat: &str, text: &str) {
+    return "não enviado: Telegram não está conectado"
+}
