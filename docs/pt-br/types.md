@@ -97,3 +97,5 @@ Um `struct` cria um tipo nomeado; um `enum` define variantes alternativas. Class
 ## Qual tipo usar?
 
 Prefira `int` para índices e contadores dentro do intervalo, `f64` para cálculo geral, `f32` para dados numéricos que economizam memória quando a precisão basta, `bool` para flags, `string` para texto e `Option`/`Result` em vez de valores sentinela. Use tipos explícitos nas APIs e `auto` para cálculos locais óbvios. Teste o backend alvo com `mikasa check --backend native` e execução real.
+
+[Representação de tipos (repr)](repr.md).

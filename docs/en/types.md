@@ -97,3 +97,5 @@ A `struct` creates a named type; an `enum` defines alternative variants. Classes
 ## Choose the right type
 
 Prefer `int` for ordinary counters and indices within its range, `f64` for general computation, `f32` for memory-efficient numeric data when precision suffices, `bool` for flags, `string` for text, and `Option`/`Result` rather than sentinel values. Use explicit types for library boundaries and `auto` for obvious local calculations. Test the target backend with `mikasa check --backend native` and a real run.
+
+[Type representations (repr)](repr.md).
