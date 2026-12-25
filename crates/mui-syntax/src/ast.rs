@@ -119,6 +119,9 @@ pub struct AppConfig {
     pub min_height: Option<i32>,
     pub max_width: Option<i32>,
     pub max_height: Option<i32>,
+    /// How far the content may grow with the window past `width`/`height`
+    /// (`1.6` = up to 160%). `None` = content keeps its size.
+    pub max_zoom: Option<f32>,
     /// Render tuning (desktop). `renderer` = SDL backend
     /// (`d3d11`/`opengl`/`vulkan`/`d3d12`/`d3d9`/`metal`/`software`/`gpu`);
     /// `msaa` = coverage samples (1/2/4/8); `aa` = pipeline

@@ -365,6 +365,7 @@ impl Parser {
             "minHeight" => cfg.min_height = prop_int(&value),
             "maxWidth" => cfg.max_width = prop_int(&value),
             "maxHeight" => cfg.max_height = prop_int(&value),
+            "maxZoom" => cfg.max_zoom = prop_float(&value).or_else(|| prop_int(&value).map(|i| i as f32)),
             "renderer" => cfg.renderer = prop_ident_or_string(&value),
             "rendererWindows" | "rendererWin" => {
                 cfg.renderer_windows = prop_ident_or_string(&value)
