@@ -1,0 +1,1057 @@
+{
+  "source": "3681fc9dded1672d5271bac2b28a1608da41e019",
+  "working_tree_modified": true,
+  "host": "Linux x86_64",
+  "mikasa_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)",
+  "results": {
+    "mikasa": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa --version",
+          "exit": 0,
+          "stdout": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa run": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa run main.mika",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa run-guarded-rust": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa run-guarded-rust guarded.mika --allow-http-origin http://127.0.0.1:18080",
+          "exit": 0,
+          "stdout": "200 Mikasa local fixture",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa jit-guarded": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa jit-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080",
+          "exit": 0,
+          "stdout": "200 Mikasa local fixture",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa aot-guarded": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa aot-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080",
+          "exit": 0,
+          "stdout": "200 Mikasa local fixture",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa config": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa config",
+          "exit": 0,
+          "stdout": "Config: not found (use `mikasa config init` to create mikasa.toml)\nWorking directory: .\nEntry: main.mika\nOutput directory: ./dist\nRelease: false\nRust target: host\nAstra native target: host\nAstra watch interval: default",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa config init": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa config init",
+          "exit": 0,
+          "stdout": "Created ./mikasa.toml",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "mikasa.toml",
+          "bytes": 320,
+          "sha256": "29ba0733e5e523c2a982b94870cbe5493f05e25d4dd7a126bc0c429fd0a33e80"
+        }
+      ]
+    },
+    "mikasa jit": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa jit main.mika --repeat 2",
+          "exit": 0,
+          "stdout": "42\n42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa verify": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa verify contracts.mika --function damage_at --format compact",
+          "exit": 0,
+          "stdout": "[\"mv1\",\"contracts.mika\",\"damage_at\",\"proved\",\"all_selected_obligations_proved\",[3,0,0,0],[]]",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa proof": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa proof proof.mproof",
+          "exit": 0,
+          "stdout": "proved self_eq\nproved three_eq",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa fix": {
+      "state": "expected-diagnostic",
+      "steps": [
+        {
+          "command": "mikasa fix --explain borrow-error.mika",
+          "exit": 1,
+          "stdout": "{\"diagnostic\":{\"code\":\"borrow.conflict\",\"conflict\":{\"column\":5,\"line\":4,\"snippet\":\"score\",\"span_bytes\":[55,60]},\"live_loan\":\"shown\",\"live_use\":{\"column\":13,\"line\":5,\"snippet\":\"*shown\",\"span_bytes\":[78,84]},\"loan\":\"shown\",\"message\":\"native contract @ 55..60: cannot access `score` while borrowed by `shown`\",\"origin\":{\"column\":5,\"line\":3,\"snippet\":\"shown = &score\",\"span_bytes\":[36,50]},\"owner\":\"score\"},\"recheck\":\"astra check --native FILE.mika\",\"schema\":\"mikasa.fix.explain.v1\",\"scope\":\"standalone_astra_loan_check\",\"status\":\"borrow_conflict\",\"suggestions\":[{\"id\":\"shorten_loan\",\"text\":\"Move the loan's use before the conflict if behavior stays the same.\"},{\"id\":\"separate_owners\",\"text\":\"Use distinct owners if the operations need independent state.\"}]}",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa inspect": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa inspect main.mika --function answer --format compact",
+          "exit": 0,
+          "stdout": "[\"mi1\",[[\"answer\",\"func int answer()\",1,1,[]]]]",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa doctor": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa doctor",
+          "exit": 0,
+          "stdout": "Mikasa v0.26.12 (2026-12-25, 3681fc9)\nConfig: not found (use `mikasa config init` to create mikasa.toml)\nWorking directory: .\nEntry: main.mika\nOutput directory: ./dist\nRelease: false\nRust target: host\n[… 4 lines omitted …]\nAstra VM: built in\nAstra native targets: linux-x86_64, windows-x86_64",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa js-lib": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa js-lib addon.mika --name math -o js-out",
+          "exit": 0,
+          "stdout": "Node-API addon: js-out/math.node\nES module: js-out/math.mjs\nTypeScript declarations: js-out/math.d.mts",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "js-out/math.node",
+          "bytes": 441584,
+          "sha256": "2dda25f16570755c6abbeca7810c52c1d241c3224e2c34c5a326f946a92e473b"
+        }
+      ]
+    },
+    "mikasa c-lib": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa c-lib ffi.mika --export triangular,even --name maths -o c-out",
+          "exit": 0,
+          "stdout": "Library: c-out/libmaths.a\nHeader: c-out/maths.h\nLinker flags: c-out/maths.link.txt",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "c-out/libmaths.a",
+          "bytes": 24048176,
+          "sha256": "fe85ac79e3060328ddce79683c1fe15af36494e324334beeeb846f662a9af53c"
+        }
+      ]
+    },
+    "mikasa port-rust": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa port-rust helper.rs --check",
+          "exit": 0,
+          "stdout": "ok   helper.rs\n1 ported, 0 failed",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa package": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa package --help",
+          "exit": 0,
+          "stdout": "Manage pinned Mikasa source packages (shared cache)\n\nUsage: mikasa package <COMMAND>\n\nCommands:\n  add      Register a pinned public GitHub source package\n  install  Restore packages from mikasa-packages.lock\n[… 4 lines omitted …]\nOptions:\n  -h, --help  Print help",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa package add": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+          "exit": 0,
+          "stdout": "Pinned Mikasa source package math",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa package install": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+          "exit": 0,
+          "stdout": "Pinned Mikasa source package math",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa package install",
+          "exit": 0,
+          "stdout": "Restored 1 Mikasa source packages",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa package list": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+          "exit": 0,
+          "stdout": "Pinned Mikasa source package math",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa package list",
+          "exit": 0,
+          "stdout": "math https://github.com/liy77/mikasa 3681fc9dded1672d5271bac2b28a1608da41e019 examples/mikasa/multifile/math.mika",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa package remove": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+          "exit": 0,
+          "stdout": "Pinned Mikasa source package math",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa package remove math",
+          "exit": 0,
+          "stdout": "Removed package lock entry (shared cache retained)",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa init": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa init",
+          "exit": 0,
+          "stdout": "✅ Created properties.kson\n✅ Created main.mika\n✅ Updated .gitignore\n\n🎉 Project mikasa-init ready. Try astra run (VM) or mikasa run (Native AOT; Rust is available with --backend rust).\nSave project defaults in properties.kson ($runtime); declare packages under $cargo and Rust sources under $rust_adapters. Review, then use mikasa prepare --trust. The old mikasa.toml is optional.",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "properties.kson",
+          "bytes": 329,
+          "sha256": "69b834e92a97cae6571dbcf155fec145286810d6dd786dc903d3f8794e0e18d5"
+        },
+        {
+          "path": "main.mika",
+          "bytes": 74,
+          "sha256": "1a4533c5daba65089b15bb15f82e6235ba66bc2d90c119eeb4039f5182d1fe00"
+        },
+        {
+          "path": ".gitignore",
+          "bytes": 14,
+          "sha256": "7518491a7d910baf174ace3f13c2d8ecd59e3960ee2e445b4736f5577ac2ef55"
+        }
+      ]
+    },
+    "mikasa install": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa install @cargo/libm@0.2.16 --offline",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": "Locking 1 package to highest compatible version"
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa rust": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa rust --help",
+          "exit": 0,
+          "stdout": "Prepare local Rust sources for ordinary imports in Native AOT\n\nUsage: mikasa rust <COMMAND>\n\nCommands:\n  bind  Compile a trusted .rs file or local Cargo library into a cached native scalar adapter\n  help  Print this message or the help of the given subcommand(s)\n\nOptions:\n  -h, --help  Print help",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa rust bind": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa rust bind ./helper.rs --trust",
+          "exit": 0,
+          "stdout": "Prepared native Rust import: ./.mikasa/cargo/rs-920aefa72fb6ad41e548a3ac15b75b4d391f459338a68686805125f1fc48b/adapter-linux-x86_64.mika",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa run --backend native --services rust-main.mika",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "Rust adapter 1",
+          "bytes": 413352,
+          "sha256": "20d5fae72ab01421a35fc2ede8f8666260fe102791e71284862c36f90aabd3ed"
+        }
+      ]
+    },
+    "mikasa cargo": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa cargo --help",
+          "exit": 0,
+          "stdout": "Fetch Rust registry crates and manage explicit native adapters\n\nUsage: mikasa cargo <COMMAND>\n\nCommands:\n  fetch   Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock\n  remove  Remove an @cargo dependency from the project graph offline; keep the shared cache\n[… 4 lines omitted …]\nOptions:\n  -h, --help  Print help",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa cargo fetch": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa cargo fetch @cargo/libm@0.2.16 --offline",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": "Locking 1 package to highest compatible version"
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa cargo remove": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa install @cargo/libm@0.2.16 --offline",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": "Locking 1 package to highest compatible version"
+        },
+        {
+          "command": "mikasa cargo remove @cargo/libm",
+          "exit": 0,
+          "stdout": "Removed @cargo/libm from project lock; shared Cargo cache retained.\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa cargo unbind": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa install @cargo/libm@0.2.16 --offline",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": "Locking 1 package to highest compatible version"
+        },
+        {
+          "command": "mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust",
+          "exit": 0,
+          "stdout": "Native Cargo adapter: ./.mikasa/cargo/libm/adapter-linux-x86_64.mika",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa cargo unbind @cargo/libm",
+          "exit": 0,
+          "stdout": "Removed native Cargo adapter wrapper for @cargo/libm; shared cache retained.",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "Rust adapter 1",
+          "bytes": 416872,
+          "sha256": "2826358c1c1897d794aeefabd690a26b973764d6b1429d0d4f0865d3a98488aa"
+        }
+      ]
+    },
+    "mikasa cargo bind": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa install @cargo/libm@0.2.16 --offline",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": "Locking 1 package to highest compatible version"
+        },
+        {
+          "command": "mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust",
+          "exit": 0,
+          "stdout": "Native Cargo adapter: ./.mikasa/cargo/libm/adapter-linux-x86_64.mika",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa run --backend native --services cargo-main.mika",
+          "exit": 0,
+          "stdout": "true\ntrue",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "Rust adapter 1",
+          "bytes": 416872,
+          "sha256": "2826358c1c1897d794aeefabd690a26b973764d6b1429d0d4f0865d3a98488aa"
+        }
+      ]
+    },
+    "mikasa remove": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa install @cargo/libm@0.2.16 --offline",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": "Locking 1 package to highest compatible version"
+        },
+        {
+          "command": "mikasa remove @cargo/libm",
+          "exit": 0,
+          "stdout": "Removed @cargo/libm from project lock; shared Cargo cache retained.\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa list": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa list",
+          "exit": 0,
+          "stdout": "> Dependencies in properties.kson\n  (no dependencies declared)",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa cache": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa cache status",
+          "exit": 0,
+          "stdout": "> Mikasa Cache Status\n  Registry cache: <home>/.mikasa/cache/registry.json (0 cached packages)\n  Transpile cache: ./dist/.cforge_cache.json (0 cached modules)",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa build": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa build main.mika --backend native --target linux-x86_64 -o hello.elf",
+          "exit": 0,
+          "stdout": "compiled: hello.elf",
+          "stderr": ""
+        },
+        {
+          "command": "./hello.elf",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "hello.elf",
+          "bytes": 619,
+          "sha256": "d8318e3cb87d70be68fed79acd8157bcaef9d166f126ccc24fca70bcfb4817ad"
+        }
+      ]
+    },
+    "mikasa format": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa format --stdout main.mika",
+          "exit": 0,
+          "stdout": "func int answer() { return 42 }\nfunc main() { println(answer()) }",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa lock": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa lock main.mika --target linux-x86_64 -o native.lock",
+          "exit": 0,
+          "stdout": "locked: native.lock",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa build main.mika --locked --lockfile native.lock --target linux-x86_64 -o locked.elf",
+          "exit": 0,
+          "stdout": "compiled: locked.elf",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "native.lock",
+          "bytes": 188,
+          "sha256": "020a65ef409ad3675fd5b5e16d8c2369cf5d6ddd0161150e2b3f0ecebda2579e"
+        },
+        {
+          "path": "locked.elf",
+          "bytes": 619,
+          "sha256": "d8318e3cb87d70be68fed79acd8157bcaef9d166f126ccc24fca70bcfb4817ad"
+        }
+      ]
+    },
+    "mikasa update": {
+      "state": "not-run",
+      "reason": "updates-installation"
+    },
+    "mikasa test": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa test named-tests.mika",
+          "exit": 0,
+          "stdout": "test adds two integers ... ok\ntest mutable borrow writes back ... ok\ntest a seed stays positive ... ok (16 cases)\n\n3 passed; 0 failed",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa check": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa check --backend native main.mika",
+          "exit": 0,
+          "stdout": "checked: main.mika",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa jq": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa jq .score data.json",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa fd": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa fd records . --max-depth 1",
+          "exit": 0,
+          "stdout": "./records.txt",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa du": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa du records.txt",
+          "exit": 0,
+          "stdout": "21\trecords.txt",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa grep": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa grep -n Ada records.txt",
+          "exit": 0,
+          "stdout": "1:Ada 42\n3:Ada 8",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa awk": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa awk '{print $2}' records.txt",
+          "exit": 0,
+          "stdout": "42\n17\n8",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra jq": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra jq .score data.json",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra fd": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra fd records . --max-depth 1",
+          "exit": 0,
+          "stdout": "./records.txt",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra du": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra du records.txt",
+          "exit": 0,
+          "stdout": "21\trecords.txt",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra grep": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra grep -n Ada records.txt",
+          "exit": 0,
+          "stdout": "1:Ada 42\n3:Ada 8",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra awk": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra awk '{print $2}' records.txt",
+          "exit": 0,
+          "stdout": "42\n17\n8",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra --version",
+          "exit": 0,
+          "stdout": "astra 0.1.0",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra property": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra property property.mika --radius 4",
+          "exit": 0,
+          "stdout": "PASS property: 9 native case(s)",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra run": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra run main.mika",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra build": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra build main.mika -o hello.ast",
+          "exit": 0,
+          "stdout": "compiled: hello.ast",
+          "stderr": ""
+        },
+        {
+          "command": "astra run hello.ast",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "hello.ast",
+          "bytes": 284,
+          "sha256": "eae8f47cdcb1fb540169edf94ac807844789c2a1c5bd6485a5cd7298cf016785"
+        }
+      ]
+    },
+    "astra check": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra check --native main.mika",
+          "exit": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native main.mika --target linux-x86_64 -o hello.elf",
+          "exit": 0,
+          "stdout": "compiled: hello.elf",
+          "stderr": ""
+        },
+        {
+          "command": "./hello.elf",
+          "exit": 0,
+          "stdout": "42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "hello.elf",
+          "bytes": 619,
+          "sha256": "d8318e3cb87d70be68fed79acd8157bcaef9d166f126ccc24fca70bcfb4817ad"
+        }
+      ]
+    },
+    "astra jit": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra jit main.mika --repeat 2",
+          "exit": 0,
+          "stdout": "42\n42",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra watch": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra watch main.mika --once",
+          "exit": 0,
+          "stdout": "astra watch: ok (0 function proofs reused, 2 checked)",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra test": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra test named-tests.mika",
+          "exit": 0,
+          "stdout": "test adds two integers ... ok\ntest mutable borrow writes back ... ok\ntest a seed stays positive ... ok (16 cases)\n\n3 passed; 0 failed",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra lock": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra lock main.mika --target linux-x86_64 -o native.lock",
+          "exit": 0,
+          "stdout": "locked: native.lock",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "native.lock",
+          "bytes": 188,
+          "sha256": "020a65ef409ad3675fd5b5e16d8c2369cf5d6ddd0161150e2b3f0ecebda2579e"
+        }
+      ]
+    },
+    "astra native-services": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-services service.mika",
+          "exit": 0,
+          "stdout": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\ntrue",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native-hosted-json": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-hosted-json hosted-json.mika --trace",
+          "exit": 0,
+          "stdout": "guest computed 71\nguest branch true\nnull kind 0\nabsent -2\ntype -3\ninput -1\nindex -4\npointer -5\nrange -7\ni64 min -9223372036854775808",
+          "stderr": "astra native-hosted-json: target=linux-x86_64 execution=elf-child broker=json-scalar requests=10"
+        }
+      ],
+      "artifacts": []
+    },
+    "astra targets": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra targets",
+          "exit": 0,
+          "stdout": "Native executable targets (use --target NAME):\n  linux-x86_64     Linux ELF (.native) [host default]\n  windows-x86_64   Windows PE (.exe)\nPlain 'astra build' emits portable .ast bytecode instead.",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native-hosted-pqc": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-hosted-pqc pqc.mika --allow-ml-kem768 --trace",
+          "exit": 0,
+          "stdout": "Hosted ML-KEM-768 exchange complete",
+          "stderr": "astra native-hosted-pqc: target=linux-x86_64 execution=elf-child broker=pqc-handles-v1 steps=12"
+        }
+      ],
+      "artifacts": []
+    },
+    "astra jit-pqc": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra jit-pqc pqc-jit.mika --allow-ml-kem768",
+          "exit": 0,
+          "stdout": "JIT ML-KEM-768 exchange complete",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra run-guarded": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra run-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080",
+          "exit": 0,
+          "stdout": "200 Mikasa local fixture",
+          "stderr": ""
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native-hosted-file": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-hosted-file read.mika --allow-read \"$PWD/approved.txt\" --trace",
+          "exit": 0,
+          "stdout": "hello from Mikasa",
+          "stderr": "astra native-hosted-file: target=linux-x86_64 execution=elf-child access=single-read host-filesystem=linux"
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native-hosted-list": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-hosted-list list.mika --allow-list \"$PWD/directory\" --trace",
+          "exit": 0,
+          "stdout": "a.txt\nz.txt",
+          "stderr": "astra native-hosted-list: target=linux-x86_64 execution=elf-child access=single-list host-filesystem=linux"
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native-hosted-write": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-hosted-write write.mika --allow-write \"$PWD/approved.txt\" --trace",
+          "exit": 0,
+          "stdout": "wrote",
+          "stderr": "astra native-hosted-write: target=linux-x86_64 execution=elf-child access=single-atomic-write host-filesystem=linux"
+        }
+      ],
+      "artifacts": []
+    },
+    "astra jit-hosted-file": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra jit-hosted-file read-jit.mika --allow-read \"$PWD/jit-granted.txt\" --trace",
+          "exit": 0,
+          "stdout": "4 3 195 90 -1 true false",
+          "stderr": "astra jit-hosted-file: execution=cranelift access=single-read"
+        }
+      ],
+      "artifacts": []
+    },
+    "astra native-hosted-csv": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "astra native-hosted-csv hosted-csv.mika --trace",
+          "exit": 0,
+          "stdout": "7 3 195 44 true",
+          "stderr": "astra native-hosted-csv: target=linux-x86_64 execution=elf-child access=literal-csv-cell"
+        }
+      ],
+      "artifacts": []
+    },
+    "mikasa prepare": {
+      "state": "passed",
+      "steps": [
+        {
+          "command": "mikasa prepare --offline --trust",
+          "exit": 0,
+          "stdout": "@cargo/libm 0.2.16\nCargo registry cache: <cargo-cache>\nLocked transitive graph: .mikasa/cargo/Cargo.lock\nDownload only; no Rust build, Cargo install, or build script execution.\nPrepared Rust adapter helper: ./.mikasa/cargo/rs-e83c9719582406e9c56c3e4e39176e43bb2917b2c0d623fc2d005f86aa6a9/adapter-linux-x86_64.mika\nPrepared Rust adapter math: ./.mikasa/cargo/rs-b072db1602bcc37f367a4abbb0705348c306f0d7d4f47b3e657eb7c1a07b2/adapter-linux-x86_64.mika",
+          "stderr": "Locking 1 package to highest compatible version"
+        },
+        {
+          "command": "mikasa run",
+          "exit": 0,
+          "stdout": "42\ntrue",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa run namespace.mika",
+          "exit": 0,
+          "stdout": "42\ntrue",
+          "stderr": ""
+        },
+        {
+          "command": "mikasa build main.mika --backend native --target linux-x86_64 -o guest.elf",
+          "exit": 0,
+          "stdout": "compiled: ./guest.elf",
+          "stderr": ""
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "Rust adapter 1",
+          "bytes": 413360,
+          "sha256": "ed91d0059c855aa3e8c32dbd42816e5377a20c1d536b3d8d74b77c5df83090ae"
+        },
+        {
+          "path": "Rust adapter 2",
+          "bytes": 413352,
+          "sha256": "051b0e1217565308faa679a860f89be4e92ed7088c4cb04416569309803e96bf"
+        },
+        {
+          "path": "guest.elf",
+          "bytes": 7485,
+          "sha256": "75a275f61a34a12f50508f8b88d86c241af4e60a95d7093681307126a234b83d"
+        }
+      ]
+    }
+  }
+}

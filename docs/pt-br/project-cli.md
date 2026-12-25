@@ -2,22 +2,19 @@
 
 [English](../en/project-cli.md)
 
-O arquivo opcional `mikasa.toml` guarda os padrões de execução e build que você
-não quer repetir no terminal. Ele não substitui `properties.kson`, que continua
-declarando o projeto e as dependências Cargo do transpilador.
+Declare os padrões de execução e preparação de pacotes diretamente no `properties.kson`. O `mikasa.toml` opcional permanece como alternativa compatível para projetos existentes.
 
 ## Comece sem decorar flags
 
 ```sh
 mikasa init
-mikasa config init
 mikasa run
 mikasa check
 mikasa check --backend native
 mikasa build
 ```
 
-Use `mikasa config` para ver o arquivo encontrado e seus padrões. Use
+Edite a seção comentada $runtime no properties.kson quando precisar. O antigo comando mikasa config init cria configurações TOML opcionais. Use `mikasa config` para ver o arquivo encontrado e seus padrões. Use
 `mikasa doctor` para verificar o ambiente antes de tentar provisionar uma
 toolchain. Os comandos de inspeção não instalam dependências.
 
@@ -39,6 +36,77 @@ O padrão de código-fonte é AOT nativo. Escolha a VM ou Rust explicitamente; R
 ## Dependências
 
 Use o [gerenciador de pacotes para AOT nativo](native-packages.md) para instalar fontes Mikasa do GitHub, baixar crates Cargo com cache compartilhado e conectar adaptadores nativos confiáveis.
+
+## Configuração declarativa pelo properties.kson
+
+Declare os pacotes do registro, os arquivos Rust locais e as opções de execução em um único arquivo.
+
+```kson
+name = "native_rust_imports"
+version = "0.1.0"
+edition = 2021
+
+$cargo
+    libm = "0.2.16"
+
+$rust_adapters
+    helper = "./helper.rs"
+    math = "./math-crate"
+
+$runtime
+    entry = "main.mika"
+    backend = "native"
+    services = true
+    timeout_seconds = 120
+```
+
+Depois de revisar o código Rust e as dependências com lock:
+
+```sh
+mikasa prepare --trust
+mikasa run
+```
+
+`prepare --offline --trust` usa somente o cache Cargo compartilhado existente.
+Se houver apenas pacotes do registro, não precisa de `--trust`. Qualquer adaptador
+Rust declarado exige `--trust` explícito antes do início da preparação; baixar
+um crate não executa scripts de build. Os nomes dos adaptadores são apenas
+rótulos: o import no código continua apontando para o arquivo ou crate local.
+Crates Cargo locais precisam de lock existente.
+
+Os requisitos de `$cargo` são restaurados em um único grafo de fetch Cargo,
+com manifesto e lock transitivo gerenciados em `.mikasa/cargo`. A preparação
+declarativa não reescreve o arquivo properties. Pacotes Cargo registrados
+manualmente são mantidos; remova-os explicitamente com
+`mikasa cargo remove @cargo/NOME`.
+
+| Campo runtime | Finalidade |
+| --- | --- |
+| entry | Caminho da fonte relativo à raiz |
+| backend | native, vm, rust ou jit; padrão de run/build |
+| services | Autoriza serviços do host somente no run nativo |
+| wsl | Usa WSL para serviços nativos; requer services = true |
+| timeout_seconds | Limite da execução hospedada, 1–3600 s (padrão 120) |
+| native_target | Alvo de compilação/execução nativa direta |
+| rust_target | Alvo Rust/Cargo |
+| output_dir | Saída relativa à raiz do projeto |
+| release | Padrão de compilação release |
+| watch_interval_ms | 25–60000 milissegundos |
+
+O properties.kson mais próximo contendo essas seções define a raiz.
+Os argumentos CLI prevalecem sobre KSON; o mikasa.toml da mesma raiz
+preenche campos ausentes. Um backend não nativo explicitamente escolhido
+na CLI desativa a autorização de serviços nativos herdada. Use
+`mikasa run --no-services` ou `mikasa run --no-wsl` para desativá-los
+em uma execução. O timeout explícito da CLI prevalece.
+`services = true` concede acesso ao host pela configuração; use somente
+em projetos revisados. Não é um sandbox.
+
+Run, check e build não chamam prepare automaticamente. Adaptadores nativos
+ausentes ou desatualizados causam erro, sem compilar Rust implicitamente.
+Build e check estático não herdam a autorização de serviços de run.
+Check rápido continua sendo o padrão, salvo verificação de backend
+explicitamente solicitada.
 
 ## Exemplo de mikasa.toml
 

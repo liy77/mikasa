@@ -33,21 +33,40 @@ representativos, nos dois formatos:
 scripts/benchmarks/native/check-size.sh "$(command -v astra)"
 ```
 
-## Comparação inicial de tamanho
+## Comparação atual de tamanho e tempo
 
-Em Linux x86-64, dois programas equivalentes da suíte de aritmética com
-checagem produziram os seguintes arquivos (em bytes):
+Em Linux x86-64 (AMD EPYC 9V74, overlayfs, afinidade na CPU 2), a revisão
+`3681fc9` do Mikasa e os três concorrentes geraram e executaram as mesmas
+cargas de aritmética verificada. Cada tamanho vem dos executáveis reais
+usados nas 12 compilações e execuções medidas, após quatro aquecimentos.
+A carga de 512 funções verifica a saída, mas mede apenas a compilação.
+Os tamanhos foram constantes nas amostras medidas desta rodada.
 
-| Programa | Mikasa | Blood 0.0.22 | C | Rust |
+| Programa | Mikasa | Blood 0.0.22 | C23 | Rust |
 | --- | ---: | ---: | ---: | ---: |
-| branch | 935 | 204.168 | 16.128 | 4.486.784 |
-| signed | 838 | 204.168 | 16.128 | 4.487.032 |
+| Recorrência | 723 B | 119,41 KiB | 15,77 KiB | 4,39 MiB |
+| Adição / subtração | 695 B | 119,35 KiB | 15,76 KiB | 4,39 MiB |
+| Desvios | 935 B | 119,35 KiB | 15,76 KiB | 4,39 MiB |
+| Chamadas de função | 817 B | 119,41 KiB | 15,76 KiB | 4,39 MiB |
+| Resto com sinal | 838 B | 119,35 KiB | 15,76 KiB | 4,39 MiB |
+| Percurso de vetor | 1,78 KiB | 129,98 KiB | 15,90 KiB | 4,39 MiB |
+| 512 funções (só compilação) | 27,83 KiB | 171,23 KiB | 15,58 KiB | 4,39 MiB |
 
-Os executáveis foram validados pela saída, sem uma etapa extra de strip ou
-compressão. A medida é do arquivo e não inclui dependências externas; as
-opções de compilação, hashes e amostras estão nos [dados da medição](../benchmarks/native-size-pilot-2026-12-25.json).
-São apenas dois programas, não uma garantia para todos os binários. A rodada
-teve duas amostras e serve para avaliar tamanho; não é confirmação de velocidade.
+O Mikasa gerou arquivos menores que Blood nas sete cargas e os menores
+entre os quatro em seis; o C gerou um arquivo menor na carga de 512 funções.
+Não houve etapa adicional de strip ou compressão. Os tamanhos não incluem
+bibliotecas externas. Nas medições de tempo correspondentes, o Mikasa teve
+a menor mediana nas sete compilações e nas seis execuções cronometradas.
+Isso não garante liderança em todo programa ou em latências de cauda.
+
+O SHA-256 de cada executável foi conferido novamente antes da execução;
+a saída, o status e o stderr vazio foram verificados em todos os aquecimentos
+e amostras medidas. Veja os [dados completos de tempo e tamanho](../benchmarks/native-four-sized-3681fc9-2026-12-25.json),
+os [benchmarks publicados](https://liy77.github.io/mikasa/docs/pt-br/benchmarks/#checked)
+e o [harness para reprodução](../../scripts/benchmarks/native/README-four.md).
+O [piloto de tamanho de duas cargas](../benchmarks/native-size-pilot-2026-12-25.json)
+e os [tempos históricos do WSL2](../benchmarks/native-four-2858a6b.json)
+continuam disponíveis como referência separada, sem misturar os dados.
 
 [O primeiro estágio escrito em Mikasa](../../bootstrap/README.md) cria
 executáveis Linux pequenos para um subconjunto aritmético. O Astra atual

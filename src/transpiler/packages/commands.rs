@@ -38,7 +38,7 @@ pub fn init() {
         );
     } else {
         let properties = format!(
-            "name = \"{name}\"\nversion = \"0.1.0\"\nedition = 2021\n\n$dependencies\n",
+            "name = \"{name}\"\nversion = \"0.1.0\"\nedition = 2021\n\n# Optional project settings (uncomment to activate).\n# $runtime\n#     entry = \"main.mika\"\n#     backend = \"native\"\n#     services = true # grants host access; reviewed projects only\n# $cargo\n#     libm = \"0.2.16\"\n# $rust_adapters\n#     helper = \"./helper.rs\"\n\n$dependencies\n",
             name = project_name
         );
         if let Err(e) = fs::write(PROPERTIES_FILE, properties) {
@@ -75,8 +75,9 @@ pub fn init() {
         "mikasa run".cyan()
     );
     println!(
-        "Save project defaults with {}.",
-        "mikasa config init".cyan()
+        "Save project defaults in {} ($runtime); declare packages under $cargo and Rust sources under $rust_adapters. Review, then use {}. The old mikasa.toml is optional.",
+        PROPERTIES_FILE.cyan(),
+        "mikasa prepare --trust".cyan()
     );
 }
 

@@ -6,6 +6,10 @@ Start with mikasa init, check the project with mikasa check, and run it with mik
 
 Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]` is optional. Defaults, public aliases and allowed values appear beside each option. Append --help to any command. The help subcommand also navigates the tree; it does not run your program.
 
+**70/71 commands with recorded execution** · 1 not executed · 1 expected diagnostic(s).
+
+Examples use public fixtures and recorded Linux x86-64 output. Images render actual recorded results; paths and long output are normalized or excerpted. Optional commands not executed are labeled. [Reproduce the examples](../../examples/cli-reference/) · [Raw results, exit codes and sizes](https://github.com/liy77/mikasa/blob/main/docs/cli-example-results.json). Run the commands in a prepared disposable directory as shown in the guide; use PE/.exe on Windows instead of ELF.
+
 ## Command index
 
 - [`mikasa`](#mikasa)
@@ -15,6 +19,7 @@ Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]
 - [`mikasa aot-guarded`](#mikasa-aot-guarded)
 - [`mikasa config`](#mikasa-config)
 - [`mikasa config init`](#mikasa-config-init)
+- [`mikasa prepare`](#mikasa-prepare)
 - [`mikasa jit`](#mikasa-jit)
 - [`mikasa verify`](#mikasa-verify)
 - [`mikasa proof`](#mikasa-proof)
@@ -83,6 +88,22 @@ Each entry includes the binary’s literal help: `<VALUE>` is required, `[VALUE]
 
 Mikasa native language toolchain. Start with mikasa init, then mikasa run.
 
+**Practical example**
+
+Check the installed version.
+
+```sh
+mikasa --version
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)
+Mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)
+```
+
+<!-- cli-help:start -->
 ```text
 Mikasa native language toolchain. Start with mikasa init, then mikasa run.
 
@@ -94,6 +115,7 @@ Commands:
   jit-guarded       Run the guarded HTTP expression subset as native Cranelift code (optional jit feature)
   aot-guarded       Run the guarded HTTP expression subset as hosted Windows or Linux x86-64 machine code
   config            Show the current project settings
+  prepare           Explicitly restore Cargo packages and trusted Rust adapters declared in properties.kson
   jit               Run with the optional Astra JIT (default: project entry or main.mika)
   verify            Prove selected straight-line integer checks without executing the program
   proof             Type-check a bounded proof file without executing Mikasa
@@ -131,11 +153,27 @@ Options:
 
 Run/build default to native machine code. Use --backend vm or --backend rust explicitly. Tools: mikasa jq, awk, grep, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.
 ```
+<!-- cli-help:end -->
 
 ## mikasa run
 
 Run native machine code (default: project entry or main.mika)
 
+**Practical example**
+
+Compile and run the answer 42 on default AOT.
+
+```sh
+mikasa run main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+```
+
+<!-- cli-help:start -->
 ```text
 Run native machine code (default: project entry or main.mika)
 
@@ -160,8 +198,12 @@ Options:
           Check local heap ownership with --backend vm
       --services
           Grant host service access to checked native source (network, filesystem, processes)
+      --no-services
+          Disable host services for this run, overriding properties.kson
       --wsl
           Run checked native services in Ubuntu WSL on Windows
+      --no-wsl
+          Disable configured WSL for this run
       --timeout-seconds <timeout-seconds>
           Native service execution timeout (default: 120 seconds)
       --listen [<PORT>]
@@ -169,11 +211,27 @@ Options:
   -h, --help
           Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa run-guarded-rust
 
 Compile and run one guarded HTTP expression as native Rust (restricted subset)
 
+**Practical example**
+
+Request only the authorized local server; requires Rust and its dependencies.
+
+```sh
+mikasa run-guarded-rust guarded.mika --allow-http-origin http://127.0.0.1:18080
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+200 Mikasa local fixture
+```
+
+<!-- cli-help:start -->
 ```text
 Compile and run one guarded HTTP expression as native Rust (restricted subset)
 
@@ -187,11 +245,27 @@ Options:
       --http-connect-ip <IP>
   -h, --help                        Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa jit-guarded
 
 Run the guarded HTTP expression subset as native Cranelift code (optional jit feature)
 
+**Practical example**
+
+Same request with optional JIT; requires a jit-enabled build.
+
+```sh
+mikasa jit-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+200 Mikasa local fixture
+```
+
+<!-- cli-help:start -->
 ```text
 Run the guarded HTTP expression subset as native Cranelift code (optional jit feature)
 
@@ -205,11 +279,27 @@ Options:
       --http-connect-ip <IP>
   -h, --help                        Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa aot-guarded
 
 Run the guarded HTTP expression subset as hosted Windows or Linux x86-64 machine code
 
+**Practical example**
+
+Run the request in hosted AOT with explicit limit and origin.
+
+```sh
+mikasa aot-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+200 Mikasa local fixture
+```
+
+<!-- cli-help:start -->
 ```text
 Run the guarded HTTP expression subset as hosted Windows or Linux x86-64 machine code
 
@@ -224,11 +314,34 @@ Options:
       --http-connect-ip <IP>
   -h, --help                        Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa config
 
 Show the current project settings
 
+**Practical example**
+
+Show effective project settings.
+
+```sh
+mikasa config
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Config: not found (use `mikasa config init` to create mikasa.toml)
+Working directory: .
+Entry: main.mika
+Output directory: ./dist
+Release: false
+Rust target: host
+Astra native target: host
+Astra watch interval: default
+```
+
+<!-- cli-help:start -->
 ```text
 Show the current project settings
 
@@ -241,11 +354,29 @@ Commands:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa config init
 
 Create a sample mikasa.toml without overwriting a file
 
+**Practical example**
+
+Create example mikasa.toml without overwriting an existing file.
+
+```sh
+mikasa config init
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Created ./mikasa.toml
+```
+
+**Generated artifacts:** `mikasa.toml` (320 B).
+
+<!-- cli-help:start -->
 ```text
 Create a sample mikasa.toml without overwriting a file
 
@@ -254,11 +385,104 @@ Usage: mikasa config init
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
+
+## mikasa prepare
+
+Explicitly restore Cargo packages and trusted Rust adapters declared in properties.kson
+
+**Practical example**
+
+In the rust-imports example, properties.kson declares the Cargo dependency, Rust adapters and hosted Native AOT route. Review the code, prepare once, then run without flags. The third command confirms crate::helper namespace. The ELF also requires the adapters and Astra broker.
+
+```text
+name = "native_rust_imports"
+version = "0.1.0"
+edition = 2021
+$dependencies
+
+$cargo
+    libm = "0.2.16"
+
+$rust_adapters
+    helper = "./helper.rs"
+    math = "./math-crate"
+
+$runtime
+    entry = "main.mika"
+    backend = "native"
+    services = true
+```
+
+```sh
+mikasa prepare --offline --trust
+mikasa run
+mikasa run namespace.mika
+mikasa build main.mika --backend native --target linux-x86_64 -o guest.elf
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0, 0, 0
+
+```text
+$ mikasa prepare --offline --trust
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+Prepared Rust adapter helper: ./.mikasa/cargo/rs-e83c9719582406e9c56c3e4e39176e43bb2917b2c0d623fc2d005f86aa6a9/adapter-linux-x86_64.mika
+Prepared Rust adapter math: ./.mikasa/cargo/rs-b072db1602bcc37f367a4abbb0705348c306f0d7d4f47b3e657eb7c1a07b2/adapter-linux-x86_64.mika
+[diagnostic]
+Locking 1 package to highest compatible version
+
+$ mikasa run
+42
+true
+
+$ mikasa run namespace.mika
+42
+true
+
+$ mikasa build main.mika --backend native --target linux-x86_64 -o guest.elf
+compiled: ./guest.elf
+```
+
+**Generated artifacts:** `Rust adapter 1` (403.67 KiB) · `Rust adapter 2` (403.66 KiB) · `guest.elf` (7.31 KiB).
+
+![Real output of mikasa prepare](https://liy77.github.io/mikasa/assets/cli-mikasa-prepare.png)
+
+<!-- cli-help:start -->
+```text
+Explicitly restore Cargo packages and trusted Rust adapters declared in properties.kson
+
+Usage: mikasa prepare [OPTIONS]
+
+Options:
+      --offline  Resolve Cargo packages from the existing shared cache only
+      --trust    Authorize compilation of reviewed Rust adapters and their Cargo build scripts
+  -h, --help     Print help
+```
+<!-- cli-help:end -->
 
 ## mikasa jit
 
 Run with the optional Astra JIT (default: project entry or main.mika)
 
+**Practical example**
+
+Run twice with optional JIT.
+
+```sh
+mikasa jit main.mika --repeat 2
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+42
+```
+
+<!-- cli-help:start -->
 ```text
 Run with the optional Astra JIT (default: project entry or main.mika)
 
@@ -273,11 +497,27 @@ Options:
       --timings         Print preparation and execution time to stderr
   -h, --help            Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa verify
 
 Prove selected straight-line integer checks without executing the program
 
+**Practical example**
+
+Check index and divisor safety without executing the application.
+
+```sh
+mikasa verify contracts.mika --function damage_at --format compact
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+["mv1","contracts.mika","damage_at","proved","all_selected_obligations_proved",[3,0,0,0],[]]
+```
+
+<!-- cli-help:start -->
 ```text
 Prove selected straight-line integer checks without executing the program
 
@@ -293,11 +533,28 @@ Options:
       --show-proved       Include proved goals after open findings in JSON
   -h, --help              Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa proof
 
 Type-check a bounded proof file without executing Mikasa
 
+**Practical example**
+
+Type-check an equality proof term.
+
+```sh
+mikasa proof proof.mproof
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+proved self_eq
+proved three_eq
+```
+
+<!-- cli-help:start -->
 ```text
 Type-check a bounded proof file without executing Mikasa
 
@@ -310,11 +567,27 @@ Options:
       --format <format>  Human text or versioned JSON report [default: text] [possible values: text, json]
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa fix
 
 Explain a checked Astra borrow conflict without editing source
 
+**Practical example**
+
+Explain the conflicting borrow; intentional refusal without editing the file.
+
+```sh
+mikasa fix --explain borrow-error.mika
+```
+
+**Expected diagnostic, verified** · Linux x86-64 · exit code(s) 1
+
+```text
+{"diagnostic":{"code":"borrow.conflict","conflict":{"column":5,"line":4,"snippet":"score","span_bytes":[55,60]},"live_loan":"shown","live_use":{"column":13,"line":5,"snippet":"*shown","span_bytes":[78,84]},"loan":"shown","message":"native contract @ 55..60: cannot access `score` while borrowed by `shown`","origin":{"column":5,"line":3,"snippet":"shown = &score","span_bytes":[36,50]},"owner":"score"},"recheck":"astra check --native FILE.mika","schema":"mikasa.fix.explain.v1","scope":"standalone_astra_loan_check","status":"borrow_conflict","suggestions":[{"id":"shorten_loan","text":"Move the loan's use before the conflict if behavior stays the same."},{"id":"separate_owners","text":"Use distinct owners if the operations need independent state."}]}
+```
+
+<!-- cli-help:start -->
 ```text
 Explain a checked Astra borrow conflict without editing source
 
@@ -327,11 +600,27 @@ Options:
       --explain  Emit a compact JSON diagnostic
   -h, --help     Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa inspect
 
 Summarize one Mikasa source file without executing or resolving imports
 
+**Practical example**
+
+Extract signature and structure without executing code.
+
+```sh
+mikasa inspect main.mika --function answer --format compact
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+["mi1",[["answer","func int answer()",1,1,[]]]]
+```
+
+<!-- cli-help:start -->
 ```text
 Summarize one Mikasa source file without executing or resolving imports
 
@@ -345,11 +634,36 @@ Options:
       --format <format>  Output format [default: text] [possible values: text, json, compact]
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa doctor
 
 Check the project, Cargo and rustc without changing files
 
+**Practical example**
+
+Show project status and available tools.
+
+```sh
+mikasa doctor
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Mikasa v0.26.12 (2026-12-25, 3681fc9)
+Config: not found (use `mikasa config init` to create mikasa.toml)
+Working directory: .
+Entry: main.mika
+Output directory: ./dist
+Release: false
+Rust target: host
+[… 4 lines omitted …]
+Astra VM: built in
+Astra native targets: linux-x86_64, windows-x86_64
+```
+
+<!-- cli-help:start -->
 ```text
 Check the project, Cargo and rustc without changing files
 
@@ -358,11 +672,31 @@ Usage: mikasa doctor
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa js-lib
 
 Build a real native Node-API addon from Mikasa functions
 
+**Practical example**
+
+Generate a Node-API addon and declarations; requires supported Node/SDK.
+
+```sh
+mikasa js-lib addon.mika --name math -o js-out
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Node-API addon: js-out/math.node
+ES module: js-out/math.mjs
+TypeScript declarations: js-out/math.d.mts
+```
+
+**Generated artifacts:** `js-out/math.node` (431.23 KiB).
+
+<!-- cli-help:start -->
 ```text
 Build a real native Node-API addon from Mikasa functions
 
@@ -377,11 +711,31 @@ Options:
   -o, --output <DIR>             Output directory (default: dist/js/<addon>)
   -h, --help                     Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa c-lib
 
 Build a host C static library and header from Mikasa functions
 
+**Practical example**
+
+Generate a static library and C header for the host target.
+
+```sh
+mikasa c-lib ffi.mika --export triangular,even --name maths -o c-out
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Library: c-out/libmaths.a
+Header: c-out/maths.h
+Linker flags: c-out/maths.link.txt
+```
+
+**Generated artifacts:** `c-out/libmaths.a` (22.93 MiB).
+
+<!-- cli-help:start -->
 ```text
 Build a host C static library and header from Mikasa functions
 
@@ -396,11 +750,28 @@ Options:
   -o, --output <DIR>             Output directory (default: dist/c/<library>)
   -h, --help                     Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa port-rust
 
 Port Rust sources to precise Mikasa, proving each port lossless by a round trip
 
+**Practical example**
+
+Check Rust → Mikasa Precise conversion without writing files.
+
+```sh
+mikasa port-rust helper.rs --check
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+ok   helper.rs
+1 ported, 0 failed
+```
+
+<!-- cli-help:start -->
 ```text
 Port Rust sources to precise Mikasa, proving each port lossless by a round trip
 
@@ -414,11 +785,36 @@ Options:
       --check         Only verify the round trip; write nothing
   -h, --help          Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa package
 
 Manage pinned Mikasa source packages (shared cache)
 
+**Practical example**
+
+List pinned source-package operations.
+
+```sh
+mikasa package --help
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Manage pinned Mikasa source packages (shared cache)
+
+Usage: mikasa package <COMMAND>
+
+Commands:
+  add      Register a pinned public GitHub source package
+  install  Restore packages from mikasa-packages.lock
+[… 4 lines omitted …]
+Options:
+  -h, --help  Print help
+```
+
+<!-- cli-help:start -->
 ```text
 Manage pinned Mikasa source packages (shared cache)
 
@@ -434,11 +830,27 @@ Commands:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa package add
 
 Register a pinned public GitHub source package
 
+**Practical example**
+
+Pin a GitHub source package revision; needs network the first time.
+
+```sh
+mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Pinned Mikasa source package math
+```
+
+<!-- cli-help:start -->
 ```text
 Register a pinned public GitHub source package
 
@@ -453,11 +865,32 @@ Options:
       --entry <FILE>      [default: lib.mika]
   -h, --help              Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa package install
 
 Restore packages from mikasa-packages.lock
 
+**Practical example**
+
+Restore exactly the locked sources; reuse the cache.
+
+```sh
+mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+mikasa package install
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+Pinned Mikasa source package math
+
+$ mikasa package install
+Restored 1 Mikasa source packages
+```
+
+<!-- cli-help:start -->
 ```text
 Restore packages from mikasa-packages.lock
 
@@ -466,11 +899,32 @@ Usage: mikasa package install
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa package list
 
 List locked source packages
 
+**Practical example**
+
+List the package and pinned revision.
+
+```sh
+mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+mikasa package list
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+Pinned Mikasa source package math
+
+$ mikasa package list
+math https://github.com/liy77/mikasa 3681fc9dded1672d5271bac2b28a1608da41e019 examples/mikasa/multifile/math.mika
+```
+
+<!-- cli-help:start -->
 ```text
 List locked source packages
 
@@ -479,11 +933,32 @@ Usage: mikasa package list
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa package remove
 
 Remove a project package pin; keep the shared cache
 
+**Practical example**
+
+Remove the project pin without deleting the cache.
+
+```sh
+mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+mikasa package remove math
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika
+Pinned Mikasa source package math
+
+$ mikasa package remove math
+Removed package lock entry (shared cache retained)
+```
+
+<!-- cli-help:start -->
 ```text
 Remove a project package pin; keep the shared cache
 
@@ -495,11 +970,36 @@ Arguments:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa init
 
 Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
 
+**Practical example**
+
+Create the project in an empty directory.
+
+```sh
+mikasa init
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+✅ Created properties.kson
+✅ Created main.mika
+✅ Updated .gitignore
+
+🎉 Project mikasa-init ready. Try astra run (VM) or mikasa run (Native AOT; Rust is available with --backend rust).
+Save project defaults in properties.kson ($runtime); declare packages under $cargo and Rust sources under $rust_adapters. Review, then use mikasa prepare --trust. The old mikasa.toml is optional.
+```
+
+**Generated artifacts:** `properties.kson` (329 B) · `main.mika` (74 B) · `.gitignore` (14 B).
+
+![Real output of mikasa init](https://liy77.github.io/mikasa/assets/cli-mikasa-init.png)
+
+<!-- cli-help:start -->
 ```text
 Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
 
@@ -508,11 +1008,34 @@ Usage: mikasa init
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa install
 
 Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
 
+**Practical example**
+
+Use only the warmed Cargo cache; without --offline it may download from the registry, but does not compile.
+
+```sh
+mikasa install @cargo/libm@0.2.16 --offline
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+[diagnostic]
+Locking 1 package to highest compatible version
+```
+
+![Real output of mikasa install](https://liy77.github.io/mikasa/assets/cli-mikasa-install.png)
+
+<!-- cli-help:start -->
 ```text
 Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
 
@@ -525,10 +1048,21 @@ Options:
       --offline  For @cargo packages, use only the existing global Cargo cache
   -h, --help     Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa rust
 
 Prepare local Rust sources for ordinary imports in Native AOT
+
+**Practical example**
+
+Show explicit preparation of local Rust.
+
+```sh
+mikasa rust --help
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
 
 ```text
 Prepare local Rust sources for ordinary imports in Native AOT
@@ -543,10 +1077,49 @@ Options:
   -h, --help  Print help
 ```
 
+<!-- cli-help:start -->
+```text
+Prepare local Rust sources for ordinary imports in Native AOT
+
+Usage: mikasa rust <COMMAND>
+
+Commands:
+  bind  Compile a trusted .rs file or local Cargo library into a cached native scalar adapter
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+<!-- cli-help:end -->
+
 ## mikasa rust bind
 
 Compile a trusted .rs file or local Cargo library into a cached native scalar adapter
 
+**Practical example**
+
+After reviewing the file, prepare the adapter and print 42 in hosted AOT.
+
+```sh
+mikasa rust bind ./helper.rs --trust
+mikasa run --backend native --services rust-main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa rust bind ./helper.rs --trust
+Prepared native Rust import: ./.mikasa/cargo/rs-920aefa72fb6ad41e548a3ac15b75b4d391f459338a68686805125f1fc48b/adapter-linux-x86_64.mika
+
+$ mikasa run --backend native --services rust-main.mika
+42
+```
+
+**Generated artifacts:** `Rust adapter 1` (403.66 KiB).
+
+![Real output of mikasa rust bind](https://liy77.github.io/mikasa/assets/cli-mikasa-rust-bind.png)
+
+<!-- cli-help:start -->
 ```text
 Compile a trusted .rs file or local Cargo library into a cached native scalar adapter
 
@@ -559,11 +1132,36 @@ Options:
       --trust  Authorize compilation and any build scripts for the reviewed local Rust source
   -h, --help   Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa cargo
 
 Fetch Rust registry crates and manage explicit native adapters
 
+**Practical example**
+
+Show Cargo cache and adapter operations.
+
+```sh
+mikasa cargo --help
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Fetch Rust registry crates and manage explicit native adapters
+
+Usage: mikasa cargo <COMMAND>
+
+Commands:
+  fetch   Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock
+  remove  Remove an @cargo dependency from the project graph offline; keep the shared cache
+[… 4 lines omitted …]
+Options:
+  -h, --help  Print help
+```
+
+<!-- cli-help:start -->
 ```text
 Fetch Rust registry crates and manage explicit native adapters
 
@@ -579,11 +1177,32 @@ Commands:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa cargo fetch
 
 Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock
 
+**Practical example**
+
+Restore the crate from existing cache without running build.rs.
+
+```sh
+mikasa cargo fetch @cargo/libm@0.2.16 --offline
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+[diagnostic]
+Locking 1 package to highest compatible version
+```
+
+<!-- cli-help:start -->
 ```text
 Fetch @cargo/NAME[@VERSION], or restore the recorded Cargo lock
 
@@ -596,11 +1215,40 @@ Options:
       --offline
   -h, --help     Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa cargo remove
 
 Remove an @cargo dependency from the project graph offline; keep the shared cache
 
+**Practical example**
+
+Remove the project dependency while retaining the cache.
+
+```sh
+mikasa install @cargo/libm@0.2.16 --offline
+mikasa cargo remove @cargo/libm
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa install @cargo/libm@0.2.16 --offline
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+[diagnostic]
+Locking 1 package to highest compatible version
+
+$ mikasa cargo remove @cargo/libm
+Removed @cargo/libm from project lock; shared Cargo cache retained.
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+```
+
+<!-- cli-help:start -->
 ```text
 Remove an @cargo dependency from the project graph offline; keep the shared cache
 
@@ -612,11 +1260,43 @@ Arguments:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa cargo unbind
 
 Remove this host's generated project adapter wrapper; keep the shared binary and cache
 
+**Practical example**
+
+Remove the generated wrapper for this target; the cache remains.
+
+```sh
+mikasa install @cargo/libm@0.2.16 --offline
+mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust
+mikasa cargo unbind @cargo/libm
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0, 0
+
+```text
+$ mikasa install @cargo/libm@0.2.16 --offline
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+[diagnostic]
+Locking 1 package to highest compatible version
+
+$ mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust
+Native Cargo adapter: ./.mikasa/cargo/libm/adapter-linux-x86_64.mika
+
+$ mikasa cargo unbind @cargo/libm
+Removed native Cargo adapter wrapper for @cargo/libm; shared cache retained.
+```
+
+**Generated artifacts:** `Rust adapter 1` (407.1 KiB).
+
+<!-- cli-help:start -->
 ```text
 Remove this host's generated project adapter wrapper; keep the shared binary and cache
 
@@ -628,11 +1308,44 @@ Arguments:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa cargo bind
 
 Explicitly compile a trusted locked Rust cdylib with declared C ABI exports (not a download)
 
+**Practical example**
+
+Compile only the reviewed Rust adapter; the AOT program confirms two libm operations.
+
+```sh
+mikasa install @cargo/libm@0.2.16 --offline
+mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust
+mikasa run --backend native --services cargo-main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0, 0
+
+```text
+$ mikasa install @cargo/libm@0.2.16 --offline
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+[diagnostic]
+Locking 1 package to highest compatible version
+
+$ mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust
+Native Cargo adapter: ./.mikasa/cargo/libm/adapter-linux-x86_64.mika
+
+$ mikasa run --backend native --services cargo-main.mika
+true
+true
+```
+
+**Generated artifacts:** `Rust adapter 1` (407.1 KiB).
+
+<!-- cli-help:start -->
 ```text
 Explicitly compile a trusted locked Rust cdylib with declared C ABI exports (not a download)
 
@@ -647,11 +1360,40 @@ Options:
       --trust                  Authorize compilation and execution of the selected Rust crate's build scripts
   -h, --help                   Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa remove
 
 Remove a dependency from properties.kson and properties.lock
 
+**Practical example**
+
+Shortcut to remove the declared Cargo dependency.
+
+```sh
+mikasa install @cargo/libm@0.2.16 --offline
+mikasa remove @cargo/libm
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa install @cargo/libm@0.2.16 --offline
+@cargo/libm 0.2.16
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+[diagnostic]
+Locking 1 package to highest compatible version
+
+$ mikasa remove @cargo/libm
+Removed @cargo/libm from project lock; shared Cargo cache retained.
+Cargo registry cache: <cargo-cache>
+Locked transitive graph: .mikasa/cargo/Cargo.lock
+Download only; no Rust build, Cargo install, or build script execution.
+```
+
+<!-- cli-help:start -->
 ```text
 Remove a dependency from properties.kson and properties.lock
 
@@ -663,11 +1405,28 @@ Arguments:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa list
 
 List dependencies declared in properties.kson
 
+**Practical example**
+
+List declared project dependencies.
+
+```sh
+mikasa list
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+> Dependencies in properties.kson
+  (no dependencies declared)
+```
+
+<!-- cli-help:start -->
 ```text
 List dependencies declared in properties.kson
 
@@ -676,11 +1435,29 @@ Usage: mikasa list
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa cache
 
 Inspect or clean Mikasa transpilation and registry caches
 
+**Practical example**
+
+Inspect the cache without deleting data.
+
+```sh
+mikasa cache status
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+> Mikasa Cache Status
+  Registry cache: <home>/.mikasa/cache/registry.json (0 cached packages)
+  Transpile cache: ./dist/.cforge_cache.json (0 cached modules)
+```
+
+<!-- cli-help:start -->
 ```text
 Inspect or clean Mikasa transpilation and registry caches
 
@@ -692,11 +1469,36 @@ Arguments:
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa build
 
 Build a native executable or explicitly annotated Node-API addon
 
+**Practical example**
+
+Generate and run a freestanding ELF on Linux; on Windows use windows-x86_64 and .exe.
+
+```sh
+mikasa build main.mika --backend native --target linux-x86_64 -o hello.elf
+./hello.elf
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa build main.mika --backend native --target linux-x86_64 -o hello.elf
+compiled: hello.elf
+
+$ ./hello.elf
+42
+```
+
+**Generated artifacts:** `hello.elf` (619 B).
+
+![Real output of mikasa build](https://liy77.github.io/mikasa/assets/cli-mikasa-build.png)
+
+<!-- cli-help:start -->
 ```text
 Build a native executable or explicitly annotated Node-API addon
 
@@ -721,11 +1523,28 @@ Options:
   -V, --verbose            Enable verbose output
   -h, --help               Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa format
 
 Pretty-print Mikasa (.mika/.crs) and MocidaUI (.mui / .mika with a view): indentation, spacing, blank lines (comments preserved).
 
+**Practical example**
+
+Format to stdout without editing source.
+
+```sh
+mikasa format --stdout main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+func int answer() { return 42 }
+func main() { println(answer()) }
+```
+
+<!-- cli-help:start -->
 ```text
 Pretty-print Mikasa (.mika/.crs) and MocidaUI (.mui / .mika with a view): indentation, spacing, blank lines (comments preserved).
 
@@ -739,11 +1558,34 @@ Options:
       --stdout  Write the formatted result to stdout instead of editing files
   -h, --help    Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa lock
 
 Record exact project-local inputs for a direct native build
 
+**Practical example**
+
+Create a source lock and compile only with matching inputs.
+
+```sh
+mikasa lock main.mika --target linux-x86_64 -o native.lock
+mikasa build main.mika --locked --lockfile native.lock --target linux-x86_64 -o locked.elf
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ mikasa lock main.mika --target linux-x86_64 -o native.lock
+locked: native.lock
+
+$ mikasa build main.mika --locked --lockfile native.lock --target linux-x86_64 -o locked.elf
+compiled: locked.elf
+```
+
+**Generated artifacts:** `native.lock` (188 B) · `locked.elf` (619 B).
+
+<!-- cli-help:start -->
 ```text
 Record exact project-local inputs for a direct native build
 
@@ -758,11 +1600,23 @@ Options:
       --update           Update an existing lock for the same target
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa update
 
 Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed)
 
+**Practical example**
+
+Update the active installation to nightly; review the version and prefer a test installation.
+
+```sh
+mikasa update
+```
+
+**Not executed** · Not executed automatically: replaces the active installation.
+
+<!-- cli-help:start -->
 ```text
 Download the latest Mikasa nightly from GitHub and replace this install (no cargo needed)
 
@@ -771,11 +1625,33 @@ Usage: mikasa update
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa test
 
 Run named test blocks in a Mikasa file
 
+**Practical example**
+
+Run named tests with deterministic seeds.
+
+```sh
+mikasa test named-tests.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+test adds two integers ... ok
+test mutable borrow writes back ... ok
+test a seed stays positive ... ok (16 cases)
+
+3 passed; 0 failed
+```
+
+![Real output of mikasa test](https://liy77.github.io/mikasa/assets/cli-mikasa-test.png)
+
+<!-- cli-help:start -->
 ```text
 Run named test blocks in a Mikasa file
 
@@ -790,11 +1666,27 @@ Options:
       --cases <N>  Number of seeds for a property test [default: 16]
   -h, --help       Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa check
 
 Check source syntax, imports, and warnings without compiling
 
+**Practical example**
+
+Check the AOT subset without executing code.
+
+```sh
+mikasa check --backend native main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+checked: main.mika
+```
+
+<!-- cli-help:start -->
 ```text
 Check source syntax, imports, and warnings without compiling
 
@@ -811,11 +1703,27 @@ Options:
       --backend <backend>  Check the selected backend, instead of fast source diagnostics [possible values: native, rust, vm]
   -h, --help               Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa jq
 
 Query JSON from stdin or files with a bounded jq-compatible subset
 
+**Practical example**
+
+Extract score from JSON.
+
+```sh
+mikasa jq .score data.json
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+```
+
+<!-- cli-help:start -->
 ```text
 Query JSON from stdin or files with a bounded jq-compatible subset
 
@@ -841,11 +1749,27 @@ Options:
   -h, --help
           Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa fd
 
 Find regular files by literal names in a directory tree
 
+**Practical example**
+
+Find the file by literal name.
+
+```sh
+mikasa fd records . --max-depth 1
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+./records.txt
+```
+
+<!-- cli-help:start -->
 ```text
 Find regular files by literal names in a directory tree
 
@@ -863,11 +1787,27 @@ Options:
   -0, --print0                 Terminate paths with NUL instead of LF
   -h, --help                   Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa du
 
 Measure regular files in a directory tree
 
+**Practical example**
+
+Measure the file's logical bytes.
+
+```sh
+mikasa du records.txt
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+21	records.txt
+```
+
+<!-- cli-help:start -->
 ```text
 Measure regular files in a directory tree
 
@@ -882,11 +1822,28 @@ Options:
   -0, --print0       Terminate records with NUL instead of LF
   -h, --help         Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa grep
 
 Search text in files or stdin (literal by default; regex with -E)
 
+**Practical example**
+
+Show lines containing Ada.
+
+```sh
+mikasa grep -n Ada records.txt
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+1:Ada 42
+3:Ada 8
+```
+
+<!-- cli-help:start -->
 ```text
 Search text in files or stdin (literal by default; regex with -E)
 
@@ -909,11 +1866,29 @@ Options:
       --hidden         Include dot-prefixed files when traversing directories
   -h, --help           Print help
 ```
+<!-- cli-help:end -->
 
 ## mikasa awk
 
 Project fields of text records from files or stdin
 
+**Practical example**
+
+Select the second field of each record.
+
+```sh
+mikasa awk '{print $2}' records.txt
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+17
+8
+```
+
+<!-- cli-help:start -->
 ```text
 Project fields of text records from files or stdin
 
@@ -927,11 +1902,27 @@ Options:
   -F, --separator <SEPARATOR>  Literal field separator. A space collapses runs of space and tab [default: " "]
   -h, --help                   Print help
 ```
+<!-- cli-help:end -->
 
 ## astra
 
 Run, verify, and compile Mikasa programs
 
+**Practical example**
+
+Check the Astra version.
+
+```sh
+astra --version
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+astra 0.1.0
+```
+
+<!-- cli-help:start -->
 ```text
 Run, verify, and compile Mikasa programs
 
@@ -976,11 +1967,27 @@ Examples:
   astra native main.mika               Build a standalone executable
   astra jq '.name' input.json           Query JSON without an external jq
 ```
+<!-- cli-help:end -->
 
 ## astra property
 
 Exhaustively test a pure integer predicate using a real host-native executable
 
+**Practical example**
+
+Test all nine integers from -4 to 4 on the native target.
+
+```sh
+astra property property.mika --radius 4
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+PASS property: 9 native case(s)
+```
+
+<!-- cli-help:start -->
 ```text
 Exhaustively test a pure integer predicate using a real host-native executable
 
@@ -996,11 +2003,27 @@ Options:
       --timeout-ms <TIMEOUT_MS>  Wall-clock limit for the complete native run, excluding compilation [default: 5000]
   -h, --help                     Print help
 ```
+<!-- cli-help:end -->
 
 ## astra run
 
 Run Mikasa source or a portable Astra artifact.
 
+**Practical example**
+
+Run the program in the Astra VM.
+
+```sh
+astra run main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+```
+
+<!-- cli-help:start -->
 ```text
 Run Mikasa source or a portable Astra artifact.
 
@@ -1026,11 +2049,34 @@ Examples:
   astra run main.mika -- arg1 arg2
   astra run --owned main.ast
 ```
+<!-- cli-help:end -->
 
 ## astra build
 
 Build a portable .ast package or a native executable
 
+**Practical example**
+
+Generate and run a portable VM artifact.
+
+```sh
+astra build main.mika -o hello.ast
+astra run hello.ast
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ astra build main.mika -o hello.ast
+compiled: hello.ast
+
+$ astra run hello.ast
+42
+```
+
+**Generated artifacts:** `hello.ast` (284 B).
+
+<!-- cli-help:start -->
 ```text
 Build a portable .ast package or a native executable
 
@@ -1054,11 +2100,27 @@ Examples:
   astra build --owned main.mika
   astra build --native main.mika --target linux-x86_64
 ```
+<!-- cli-help:end -->
 
 ## astra jq
 
 Query JSON from stdin or files with a bounded jq-compatible subset
 
+**Practical example**
+
+Extract score from JSON.
+
+```sh
+astra jq .score data.json
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+```
+
+<!-- cli-help:start -->
 ```text
 Query JSON from stdin or files with a bounded jq-compatible subset
 
@@ -1084,11 +2146,27 @@ Options:
   -h, --help
           Print help
 ```
+<!-- cli-help:end -->
 
 ## astra check
 
 Check source with Mikasa, or use --owned or --native to check an Astra subset
 
+**Practical example**
+
+Validate source for AOT without running it.
+
+```sh
+astra check --native main.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+(no output)
+```
+
+<!-- cli-help:start -->
 ```text
 Check source with Mikasa, or use --owned or --native to check an Astra subset
 
@@ -1111,11 +2189,27 @@ Examples:
   astra check --native main.mika
   astra check --no-miri main.mika
 ```
+<!-- cli-help:end -->
 
 ## astra fd
 
 Find regular files by literal names in a directory tree
 
+**Practical example**
+
+Find the file by literal name.
+
+```sh
+astra fd records . --max-depth 1
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+./records.txt
+```
+
+<!-- cli-help:start -->
 ```text
 Find regular files by literal names in a directory tree
 
@@ -1133,11 +2227,27 @@ Options:
   -0, --print0                 Terminate paths with NUL instead of LF
   -h, --help                   Print help
 ```
+<!-- cli-help:end -->
 
 ## astra du
 
 Measure regular files in a directory tree
 
+**Practical example**
+
+Measure the file's logical bytes.
+
+```sh
+astra du records.txt
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+21	records.txt
+```
+
+<!-- cli-help:start -->
 ```text
 Measure regular files in a directory tree
 
@@ -1152,11 +2262,34 @@ Options:
   -0, --print0       Terminate records with NUL instead of LF
   -h, --help         Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native
 
 Build a standalone executable. Short for 'astra build --native'
 
+**Practical example**
+
+Generate a freestanding native ELF and run directly on Linux.
+
+```sh
+astra native main.mika --target linux-x86_64 -o hello.elf
+./hello.elf
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0, 0
+
+```text
+$ astra native main.mika --target linux-x86_64 -o hello.elf
+compiled: hello.elf
+
+$ ./hello.elf
+42
+```
+
+**Generated artifacts:** `hello.elf` (619 B).
+
+<!-- cli-help:start -->
 ```text
 Build a standalone executable. Short for 'astra build --native'
 
@@ -1173,11 +2306,28 @@ Options:
       --lockfile <FILE>    Override the default astra.<target>.lock path
   -h, --help               Print help
 ```
+<!-- cli-help:end -->
 
 ## astra grep
 
 Search text in files or stdin (literal by default; regex with -E)
 
+**Practical example**
+
+Show lines containing Ada.
+
+```sh
+astra grep -n Ada records.txt
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+1:Ada 42
+3:Ada 8
+```
+
+<!-- cli-help:start -->
 ```text
 Search text in files or stdin (literal by default; regex with -E)
 
@@ -1200,11 +2350,28 @@ Options:
       --hidden         Include dot-prefixed files when traversing directories
   -h, --help           Print help
 ```
+<!-- cli-help:end -->
 
 ## astra jit
 
 Compile and execute checked scalar Mikasa in process with Cranelift
 
+**Practical example**
+
+Optional Cranelift JIT; requires a jit-enabled build.
+
+```sh
+astra jit main.mika --repeat 2
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+42
+```
+
+<!-- cli-help:start -->
 ```text
 Compile and execute checked scalar Mikasa in process with Cranelift
 
@@ -1219,11 +2386,29 @@ Options:
       --timings          Report compilation and total execution time on stderr
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## astra awk
 
 Project fields of text records from files or stdin
 
+**Practical example**
+
+Select the second field of each record.
+
+```sh
+astra awk '{print $2}' records.txt
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+42
+17
+8
+```
+
+<!-- cli-help:start -->
 ```text
 Project fields of text records from files or stdin
 
@@ -1237,11 +2422,27 @@ Options:
   -F, --separator <SEPARATOR>  Literal field separator. A space collapses runs of space and tab [default: " "]
   -h, --help                   Print help
 ```
+<!-- cli-help:end -->
 
 ## astra watch
 
 Recheck native Mikasa on source changes, reusing verified contracts
 
+**Practical example**
+
+Check once and report statistics without executing.
+
+```sh
+astra watch main.mika --once
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+astra watch: ok (0 function proofs reused, 2 checked)
+```
+
+<!-- cli-help:start -->
 ```text
 Recheck native Mikasa on source changes, reusing verified contracts
 
@@ -1256,11 +2457,31 @@ Options:
       --once                       Perform one check and exit (useful in CI)
   -h, --help                       Print help
 ```
+<!-- cli-help:end -->
 
 ## astra test
 
 Run named `test` blocks, or a program with virtual files and a deterministic clock
 
+**Practical example**
+
+Run named VM tests.
+
+```sh
+astra test named-tests.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+test adds two integers ... ok
+test mutable borrow writes back ... ok
+test a seed stays positive ... ok (16 cases)
+
+3 passed; 0 failed
+```
+
+<!-- cli-help:start -->
 ```text
 Run named `test` blocks, or a program with virtual files and a deterministic clock
 
@@ -1282,11 +2503,29 @@ Options:
   -h, --help
           Print help
 ```
+<!-- cli-help:end -->
 
 ## astra lock
 
 Record exact project-local inputs for a direct native build
 
+**Practical example**
+
+Record native executable inputs.
+
+```sh
+astra lock main.mika --target linux-x86_64 -o native.lock
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+locked: native.lock
+```
+
+**Generated artifacts:** `native.lock` (188 B).
+
+<!-- cli-help:start -->
 ```text
 Record exact project-local inputs for a direct native build
 
@@ -1301,11 +2540,28 @@ Options:
       --target <TARGET>  Native target (defaults to configuration or host) [possible values: linux-x86_64, windows-x86_64]
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-services
 
 Compile genuine native PE/ELF from checked source and launch its host service companion
 
+**Practical example**
+
+Compute SHA-256 of abc and confirm the Base64 round trip using native services.
+
+```sh
+astra native-services service.mika
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+true
+```
+
+<!-- cli-help:start -->
 ```text
 Compile genuine native PE/ELF from checked source and launch its host service companion
 
@@ -1319,11 +2575,40 @@ Options:
       --timeout-seconds <TIMEOUT_SECONDS>  Maximum child execution time in seconds [default: 120]
   -h, --help                               Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-hosted-json
 
 Execute checked JSON on Windows PE or Linux ELF with a typed broker
 
+**Practical example**
+
+Execute hosted JSON profile and identify the PE/ELF route.
+
+```sh
+astra native-hosted-json hosted-json.mika --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+guest computed 71
+guest branch true
+null kind 0
+absent -2
+type -3
+input -1
+index -4
+pointer -5
+range -7
+i64 min -9223372036854775808
+[diagnostic]
+astra native-hosted-json: target=linux-x86_64 execution=elf-child broker=json-scalar requests=10
+```
+
+![Real output of astra native-hosted-json](https://liy77.github.io/mikasa/assets/cli-astra-native-hosted-json.png)
+
+<!-- cli-help:start -->
 ```text
 Execute checked JSON on Windows PE or Linux ELF with a typed broker
 
@@ -1337,11 +2622,30 @@ Options:
       --trace  Report the machine-code route and number of broker calls on stderr
   -h, --help   Print help
 ```
+<!-- cli-help:end -->
 
 ## astra targets
 
 List the native targets and the host default
 
+**Practical example**
+
+List supported native targets.
+
+```sh
+astra targets
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Native executable targets (use --target NAME):
+  linux-x86_64     Linux ELF (.native) [host default]
+  windows-x86_64   Windows PE (.exe)
+Plain 'astra build' emits portable .ast bytecode instead.
+```
+
+<!-- cli-help:start -->
 ```text
 List the native targets and the host default
 
@@ -1350,11 +2654,29 @@ Usage: astra targets
 Options:
   -h, --help  Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-hosted-pqc
 
 Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF
 
+**Practical example**
+
+Perform local ML-KEM-768 exchange without printing private keys.
+
+```sh
+astra native-hosted-pqc pqc.mika --allow-ml-kem768 --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+Hosted ML-KEM-768 exchange complete
+[diagnostic]
+astra native-hosted-pqc: target=linux-x86_64 execution=elf-child broker=pqc-handles-v1 steps=12
+```
+
+<!-- cli-help:start -->
 ```text
 Run a closed ML-KEM-768 source profile as brokered Windows PE or Linux ELF
 
@@ -1369,11 +2691,27 @@ Options:
       --trace            Report the executed target and protocol after a successful run
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## astra jit-pqc
 
 Compile a closed ML-KEM-768 source profile with the Cranelift JIT
 
+**Practical example**
+
+Run ML-KEM-768 profile using optional JIT.
+
+```sh
+astra jit-pqc pqc-jit.mika --allow-ml-kem768
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+JIT ML-KEM-768 exchange complete
+```
+
+<!-- cli-help:start -->
 ```text
 Compile a closed ML-KEM-768 source profile with the Cranelift JIT
 
@@ -1387,11 +2725,27 @@ Options:
       --fuel <FUEL>      Native JIT fuel for this single bounded invocation [default: 10000]
   -h, --help             Print help
 ```
+<!-- cli-help:end -->
 
 ## astra run-guarded
 
 Run explicit .mika source without legacy host network or process calls
 
+**Practical example**
+
+Authorize only the local test server, inside the VM.
+
+```sh
+astra run-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+200 Mikasa local fixture
+```
+
+<!-- cli-help:start -->
 ```text
 Run explicit .mika source without legacy host network or process calls
 
@@ -1408,11 +2762,29 @@ Options:
   -h, --help
           Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-hosted-file
 
 Execute a checked native PE/ELF file profile with one read grant
 
+**Practical example**
+
+Grant read access to exactly one file by absolute path.
+
+```sh
+astra native-hosted-file read.mika --allow-read "$PWD/approved.txt" --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+hello from Mikasa
+[diagnostic]
+astra native-hosted-file: target=linux-x86_64 execution=elf-child access=single-read host-filesystem=linux
+```
+
+<!-- cli-help:start -->
 ```text
 Execute a checked native PE/ELF file profile with one read grant
 
@@ -1427,11 +2799,30 @@ Options:
       --trace                    Report the machine-code route on stderr, without paths or contents
   -h, --help                     Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-hosted-list
 
 List one explicitly granted directory from a checked native PE/ELF profile
 
+**Practical example**
+
+List the two names in the granted directory.
+
+```sh
+astra native-hosted-list list.mika --allow-list "$PWD/directory" --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+a.txt
+z.txt
+[diagnostic]
+astra native-hosted-list: target=linux-x86_64 execution=elf-child access=single-list host-filesystem=linux
+```
+
+<!-- cli-help:start -->
 ```text
 List one explicitly granted directory from a checked native PE/ELF profile
 
@@ -1446,11 +2837,29 @@ Options:
       --trace
   -h, --help                     Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-hosted-write
 
 Replace exactly one explicitly granted file from a checked native PE/ELF profile
 
+**Practical example**
+
+Replace only the granted test file; do not run on important data.
+
+```sh
+astra native-hosted-write write.mika --allow-write "$PWD/approved.txt" --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+wrote
+[diagnostic]
+astra native-hosted-write: target=linux-x86_64 execution=elf-child access=single-atomic-write host-filesystem=linux
+```
+
+<!-- cli-help:start -->
 ```text
 Replace exactly one explicitly granted file from a checked native PE/ELF profile
 
@@ -1465,11 +2874,29 @@ Options:
       --trace
   -h, --help                       Print help
 ```
+<!-- cli-help:end -->
 
 ## astra jit-hosted-file
 
 Execute the closed hosted file profile as Cranelift machine code (optional JIT)
 
+**Practical example**
+
+Optional JIT profile with explicit read grant for one file.
+
+```sh
+astra jit-hosted-file read-jit.mika --allow-read "$PWD/jit-granted.txt" --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+4 3 195 90 -1 true false
+[diagnostic]
+astra jit-hosted-file: execution=cranelift access=single-read
+```
+
+<!-- cli-help:start -->
 ```text
 Execute the closed hosted file profile as Cranelift machine code (optional JIT)
 
@@ -1483,11 +2910,29 @@ Options:
       --trace                    Report the execution route on stderr without paths or contents
   -h, --help                     Print help
 ```
+<!-- cli-help:end -->
 
 ## astra native-hosted-csv
 
 Parse, edit and serialize a bounded CSV table in a native PE or ELF
 
+**Practical example**
+
+Query a UTF-8 cell in hosted CSV profile.
+
+```sh
+astra native-hosted-csv hosted-csv.mika --trace
+```
+
+**Verified actual output** · Linux x86-64 · exit code(s) 0
+
+```text
+7 3 195 44 true
+[diagnostic]
+astra native-hosted-csv: target=linux-x86_64 execution=elf-child access=literal-csv-cell
+```
+
+<!-- cli-help:start -->
 ```text
 Parse, edit and serialize a bounded CSV table in a native PE or ELF
 
@@ -1501,3 +2946,4 @@ Options:
       --trace  Report the machine-code route on stderr, without text
   -h, --help   Print help
 ```
+<!-- cli-help:end -->

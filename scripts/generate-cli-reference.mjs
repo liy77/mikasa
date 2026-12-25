@@ -6,6 +6,48 @@ import {dirname, resolve, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const examples = JSON.parse(readFileSync(join(root,'scripts','cli-examples.json'),'utf8'));
+const receipt = JSON.parse(readFileSync(join(root,'docs','cli-example-results.json'),'utf8'));
+const imageExamples = new Set(['mikasa init','mikasa install','mikasa build','mikasa test','mikasa rust bind','mikasa prepare','astra native-hosted-json']);
+const notices = {
+  'jit': ['Requer o SDK compilado com JIT; este comando não foi executado nesta coleta.','Requires a JIT-enabled SDK; this command was not executed in this capture.'],
+  'rust-backend': ['Requer o backend Rust e suas dependências; não executado nesta coleta.','Requires the Rust backend and its dependencies; not executed in this capture.'],
+  'updates-installation': ['Não executado automaticamente: substitui a instalação ativa.','Not executed automatically: replaces the active installation.'],
+};
+function sizeLabel(bytes,pt) {
+  const unit = bytes >= 1024**2 ? 'MiB' : bytes >= 1024 ? 'KiB' : 'B';
+  const number = unit==='MiB' ? bytes/1024**2 : unit==='KiB' ? bytes/1024 : bytes;
+  return new Intl.NumberFormat(pt?'pt-BR':'en-US',{maximumFractionDigits:2}).format(number)+' '+unit;
+}
+export function renderExample(cmd,pt) {
+  const e=examples[cmd], r=receipt.results[cmd];
+  if(!e || !r)throw Error('Missing CLI example or receipt for '+cmd);
+  if(r.state==='failed')throw Error('Unresolved CLI example failure: '+cmd);
+  if(r.steps && JSON.stringify(r.steps.map(s=>s.command))!==JSON.stringify(e.commands))throw Error('Stale CLI capture: '+cmd);
+  let result='';
+  if(r.state==='not-run'){
+    const note=notices[r.reason];if(!note)throw Error('Unknown untested reason: '+r.reason);
+    result='**'+(pt?'Não executado':'Not executed')+'** · '+note[pt?0:1];
+  }else{
+    const parts=r.steps.map(s=>{
+      const lines=[];
+      if(r.steps.length>1)lines.push('$ '+s.command);
+      if(s.stdout)lines.push(s.stdout);
+      if(s.stderr)lines.push((pt?'[diagnóstico]':'[diagnostic]')+'\n'+s.stderr);
+      if(!s.stdout&&!s.stderr)lines.push(pt?'(sem saída)':'(no output)');
+      return lines.join('\n');
+    });
+    const label=r.state==='expected-diagnostic'?(pt?'Diagnóstico esperado, verificado':'Expected diagnostic, verified'):(pt?'Saída real verificada':'Verified actual output');
+    result='**'+label+'** · Linux x86-64 · '+(pt?'código(s) de saída':'exit code(s)')+' '+r.steps.map(s=>s.exit).join(', ')+'\n\n```text\n'+parts.join('\n\n')+'\n```';
+    if(r.artifacts?.length)result+='\n\n'+(pt?'**Artefatos gerados:**':'**Generated artifacts:**')+' '+r.artifacts.map(a=>'`'+a.path+'` ('+sizeLabel(a.bytes,pt)+')').join(' · ')+'.';
+    if(imageExamples.has(cmd)){
+      const asset='cli-'+cmd.replaceAll(' ','-')+'.png';
+      result+='\n\n!['+(pt?'Saída real de ':'Real output of ')+cmd+'](https://liy77.github.io/mikasa/assets/'+asset+')';
+    }
+  }
+  const config=cmd==='mikasa prepare' ? '\n\n```text\n'+readFileSync(join(root,'examples','native','rust-imports','properties.kson'),'utf8').trim()+'\n```' : '';
+  return '**'+(pt?'Exemplo prático':'Practical example')+'**\n\n'+e[pt?'pt':'en']+config+'\n\n```sh\n'+e.commands.join('\n')+'\n```\n\n'+result;
+}
 export function children(help) {
   const lines = help.split('\n'), start = lines.indexOf('Commands:');
   if (start < 0) return [];
@@ -44,6 +86,7 @@ const ptDescriptions = {
 'js-lib':'Gera addon nativo Node-API (.node), módulo ES e declarações TypeScript a partir de funções Mikasa.',
 'c-lib':'Gera biblioteca estática e cabeçalho para uso por C no sistema anfitrião.',
 'init':'Cria um projeto Mikasa sem depender de Cargo.',
+'prepare':'Restaura explicitamente dependências Cargo e adaptadores Rust confiáveis declarados em properties.kson.',
 'port-rust':'Converte fontes Rust para Mikasa Precise com verificação de ida e volta.',
 'package':'Gerencia fontes Mikasa com revisão fixa e cache compartilhado.',
 'package add':'Registra um pacote-fonte GitHub com commit imutável.',
@@ -115,13 +158,20 @@ export function render(entries, pt) {
     return {cmd,help,desc,id:cmd.replaceAll(' ','-')};
   });
   const toc = pt ? 'Índice' : 'Command index';
-  const md = '# '+title+'\n\n['+other+'](../'+(pt?'en':'pt-br')+'/cli-reference.md)\n\n'+intro+'\n\n'+guide.replace(/(<[A-Z]+>|\[[A-Z]+\])/g,'`$1`')+'\n\n## '+toc+'\n\n'+items.map(x=>'- [`'+x.cmd+'`](#'+x.id+')').join('\n')+'\n\n'+items.map(x=>'## '+x.cmd+'\n\n'+x.desc+'\n\n```text\n'+x.help+'\n```').join('\n\n')+'\n';
+  const counts=entries.reduce((a,x)=>{const state=receipt.results[x.cmd]?.state;a[state]=(a[state]||0)+1;return a;},{});
+  const measured=(counts.passed||0)+(counts['expected-diagnostic']||0);
+  const status=pt?('**'+measured+'/'+entries.length+' comandos com execução registrada** · '+(counts['not-run']||0)+' não executado(s) · '+(counts['expected-diagnostic']||0)+' diagnóstico(s) esperado(s).'):('**'+measured+'/'+entries.length+' commands with recorded execution** · '+(counts['not-run']||0)+' not executed · '+(counts['expected-diagnostic']||0)+' expected diagnostic(s).');
+  const summary = pt ? 'Os exemplos usam arquivos de teste públicos e resultados registrados de uma execução Linux x86-64. Imagens mostram os dados reais renderizados; caminhos e saídas longas foram normalizados ou recortados. Comandos opcionais não executados são identificados. [Reproduza os exemplos](../../examples/cli-reference/) · [Resultados, códigos de saída e tamanhos brutos](https://github.com/liy77/mikasa/blob/main/docs/cli-example-results.json). Execute os comandos em uma cópia de teste preparada conforme o guia; use PE/.exe no Windows em vez de ELF.' : 'Examples use public fixtures and recorded Linux x86-64 output. Images render actual recorded results; paths and long output are normalized or excerpted. Optional commands not executed are labeled. [Reproduce the examples](../../examples/cli-reference/) · [Raw results, exit codes and sizes](https://github.com/liy77/mikasa/blob/main/docs/cli-example-results.json). Run the commands in a prepared disposable directory as shown in the guide; use PE/.exe on Windows instead of ELF.';
+  const md = '# '+title+'\n\n['+other+'](../'+(pt?'en':'pt-br')+'/cli-reference.md)\n\n'+intro+'\n\n'+guide.replace(/(<[A-Z]+>|\[[A-Z]+\])/g,'`$1`')+'\n\n'+status+'\n\n'+summary+'\n\n## '+toc+'\n\n'+items.map(x=>'- [`'+x.cmd+'`](#'+x.id+')').join('\n')+'\n\n'+items.map(x=>'## '+x.cmd+'\n\n'+x.desc+'\n\n'+renderExample(x.cmd,pt)+'\n\n<!-- cli-help:start -->\n```text\n'+x.help+'\n```\n<!-- cli-help:end -->').join('\n\n')+'\n';
   return md;
 }
 function main(args) {
   const check = args[0] === '--check'; if(check) args.shift();
   if (args.length !== 2) throw Error('Usage: node scripts/generate-cli-reference.mjs [--check] PATH_TO_MIKASA PATH_TO_ASTRA');
   const entries = args.flatMap((p,i) => collect(i?'astra':'mikasa', path=>execFileSync(resolve(p), [...path,'--help'], {encoding:'utf8',env:{...process.env,LANG:'C',LC_ALL:'C',COLUMNS:'100',NO_COLOR:'1',CLICOLOR_FORCE:'0'}})));
+  const actual = new Set(entries.map(e=>e.cmd));
+  for(const key of Object.keys(examples))if(!actual.has(key))throw Error('Stale CLI example: '+key);
+  for(const key of Object.keys(receipt.results))if(!actual.has(key))throw Error('Stale CLI receipt: '+key);
   for (const pt of [false,true]) {
     const data = render(entries,pt);
     const path = join(root,'docs',pt?'pt-br':'en','cli-reference.md');

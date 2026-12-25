@@ -112,9 +112,60 @@ Automatic adaptation covers safe public functions with 0–3 homogeneous argumen
 
 On supported x86-64 hosts, a Mikasa binary built with the optional JIT feature can run the same prepared source via `mikasa run --backend jit main.mika`. The JIT loads the checked C-ABI wrapper through its native service gateway; it does not execute Cargo or compile Rust on import. Before preparation, or after a source/dependency/lock change, resolution fails without executing the application. Direct Rust/Wasm bridge imports remain unsupported by the JIT. The native adapter is trusted host code, not sandboxed by JIT fuel.
 
+### Configure the project once
+
+The same example now includes these declarations in properties.kson:
+
+```kson
+$cargo
+    libm = "0.2.16"
+
+$rust_adapters
+    helper = "./helper.rs"
+    math = "./math-crate"
+
+$runtime
+    entry = "main.mika"
+    backend = "native"
+    services = true
+```
+
+After reviewing both Rust inputs and their locks, run:
+
+```sh
+mikasa prepare --trust
+mikasa run
+```
+
+The explicit preparation command restores the registry graph using the shared Cargo cache and binds the declared local Rust libraries; add `--offline` when dependencies are already cached. It does not rewrite the declarative requirements. The configured runtime selects hosted native AOT without repeated flags. A plain run, check or build never automatically prepares adapters. If a local Rust source changes, run prepare again explicitly. With any declared adapter, prepare without `--trust` refuses before downloading packages or compiling code. Review the project before enabling host services, and override the grant with `mikasa run --no-services` if needed. See [project configuration](project-cli.md) for all settings and precedence.
+
 ### Custom adapters
 
 For manually declared C-ABI interfaces, the optional `mikasa cargo bind @cargo/NAME --manifest adapter/Cargo.toml --exports exports.json --trust` route remains available. See the [advanced libm example](../examples/native/cargo-libm/), with a 7.25 KiB ELF (7,422 bytes) and 407.10 KiB adapter (416,872 bytes), plus the Astra broker. This route is not required for the supported natural imports above. `mikasa cargo unbind @cargo/NAME` removes only the target wrapper without clearing the cache. Adapters are reused in the global cache and verified by SHA-256 before loading.
+
+## Project namespace imports
+
+Alongside direct paths, `crate::` resolves modules from the project root
+(the nearest `properties.kson`; without a manifest, the entry file's directory).
+
+```mikasa
+import { total } from crate::math::operations
+import { calculate } from crate::native::helper
+import { score } from crate::native::score
+```
+
+The first may resolve to `math/operations.mika`, the second to `native/helper.rs`, and
+the third to a local crate at `native/score/Cargo.toml`. Module directories with
+`mod.mika` (or matching .crs and .rs forms) are also recognized. Prepare Rust explicitly
+before execution; importing does not invoke Cargo. Keep paths with hyphens quoted,
+such as `"./math-crate"`. Namespace segments must be identifiers, imports named, and
+the target unambiguous; conflicting candidates or paths outside the project are errors.
+`pub(crate)` remains crate-restricted and private functions are not exported.
+This is not the full Rust `use` grammar. Frozen owned artifacts still reject this
+form; use direct imports where necessary.
+
+In `native/rust-imports`, after `mikasa prepare --trust`, run
+`mikasa run namespace.mika` to test `crate::helper` alongside the direct path.
 
 ## Storage and reproducibility
 

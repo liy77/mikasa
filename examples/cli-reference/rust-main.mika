@@ -1,0 +1,2 @@
+import { twice } from "./helper.rs"
+func main() { println(twice(21)) }

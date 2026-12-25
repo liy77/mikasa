@@ -126,3 +126,10 @@ test('all public raw service wrappers are covered by their canonical ABI guides'
  }
  assert.ok(count>=166,'native service catalogue regressed');
 });
+
+test('CLI help is a native expandable detail; localized labels and escaped output',()=>{
+ const md='<!-- cli-help:start -->\n\x60\x60\x60text\nUsage: mikasa <FILE>\n\x60\x60\x60\n<!-- cli-help:end -->';
+ assert.match(markdown(md,'pt-br'),/<details class="cli-help"><summary>Opções completas \(--help\)<\/summary>.*Usage: mikasa &lt;FILE&gt;/s);
+ assert.match(markdown(md,'en'),/Full options \(--help\)/);
+ assert.throws(()=>markdown('<!-- cli-help:start -->','en'),/Unclosed CLI help block/);
+});

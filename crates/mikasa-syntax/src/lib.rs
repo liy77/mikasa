@@ -26,6 +26,7 @@ pub mod capabilities;
 pub mod comptime;
 pub mod config;
 pub mod contracts;
+pub mod crate_namespace;
 pub mod derives;
 pub mod expr;
 pub mod ext;

@@ -1,0 +1,2459 @@
+{
+  "schema_version": 2,
+  "recorded_at": "2026-12-25T18:41:51.237269+00:00",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    2
+  ],
+  "warmup": 4,
+  "samples": 12,
+  "versions": {
+    "mikasa": {
+      "version": "mikasa v0.26.12 (build 2026-12-25, commit unknown)\nMikasa v0.26.12 (build 2026-12-25, commit unknown)",
+      "sha256": "fd3889788bae67a07d9060340d2ab2fa69ccca5c7fe78fa11dbf9ca7a6d57a39",
+      "command": "mikasa",
+      "source_revision": "3681fc9dded1672d5271bac2b28a1608da41e019",
+      "build": "cargo build --locked --offline --release -p mikasa --bin mikasa -j4 (archived exact source and pinned lson submodule)",
+      "lson_source_revision": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3"
+    },
+    "rust": {
+      "version": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0\nLLVM version: 23.1.8",
+      "sha256": "f7e796f38a878f4be6f05a8cea03f77e5eee535c0a0746589d6f93d1a534526b",
+      "command": "rustc",
+      "compiler_sha256": "f7e796f38a878f4be6f05a8cea03f77e5eee535c0a0746589d6f93d1a534526b",
+      "compiler_path": "stable-x86_64-unknown-linux-gnu/bin/rustc"
+    },
+    "c": {
+      "version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+      "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
+      "command": "gcc"
+    },
+    "blood": {
+      "version": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+      "sha256": "00ef5d447d5caaf6ee633e00cf645aeb4904c7fd9f0e381145721d99067bfc88",
+      "command": "blood",
+      "release_archive": "mikasa-blood-0.0.22.tar.gz",
+      "release_archive_sha256": "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b",
+      "linker_driver": {
+        "version": "Debian clang version 19.1.7 (3+b1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix",
+        "sha256": "0a3c55936ac43954fbe4914e6e73b577ca9e35e75d89ef13d3e28c187f41ca1a",
+        "command": "clang"
+      },
+      "lld": {
+        "version": "Debian LLD 19.1.7 (compatible with GNU linkers)",
+        "sha256": "7a2fd87d82662beac4371a1a21067b37cd4b7d43777aa61c089d85c45f772f6e",
+        "command": "ld.lld"
+      },
+      "release_archive_url": "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz"
+    }
+  },
+  "commands": {
+    "mikasa": "build SOURCE --backend native --target linux-x86_64 -o OUT",
+    "rust": "--edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort SOURCE -o OUT",
+    "c": "-std=c23 -O3 SOURCE -o OUT",
+    "blood": "BLOOD_OBJ_CACHE=0 blood build --release --opt 3 --lto off -o OUT (warm project store)"
+  },
+  "cases": {
+    "recurrence": {
+      "checksum": 1766709249,
+      "source_sha256": {
+        "mikasa": "63f7896a7ab08086434bf7e5ebe7904fc435f6740e6cf01b3d2fc4365c175d2a",
+        "rust": "cb47a2a66ff74241762a63ab400d050b4de15106cce015550858bcb7cdcb135d",
+        "c": "68f9214fee4b20ec6c1fb90870bae54dc3d1acd5327bab71dd1d83f624815919",
+        "blood": "f918bc216dc58616a9a4b4a8d450e651c377f9a4a490a7f2d615daed187eb374"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 4016.912,
+            "p90_us": 22986.224,
+            "raw_ns": [
+              3561410,
+              3531536,
+              7589435,
+              3556243,
+              3659428,
+              5613105,
+              3546888,
+              3537685,
+              5074833,
+              22986224,
+              25564572,
+              4374396
+            ]
+          },
+          "rust": {
+            "median_us": 52850.665,
+            "p90_us": 70399.924,
+            "raw_ns": [
+              50868030,
+              51903181,
+              70399924,
+              53981265,
+              51287882,
+              54370541,
+              75071438,
+              52241361,
+              51638172,
+              53459969,
+              58174388,
+              51343847
+            ]
+          },
+          "c": {
+            "median_us": 36230.761,
+            "p90_us": 42498.708,
+            "raw_ns": [
+              34228858,
+              36730259,
+              39989785,
+              35731263,
+              33303112,
+              39351353,
+              50439443,
+              33577256,
+              39632276,
+              42498708,
+              33878510,
+              35045304
+            ]
+          },
+          "blood": {
+            "median_us": 179381.7,
+            "p90_us": 246284.029,
+            "raw_ns": [
+              183091264,
+              156412462,
+              337188846,
+              175672136,
+              164909536,
+              208722447,
+              193035180,
+              153338326,
+              160296299,
+              246284029,
+              161583485,
+              187831431
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 46027.2155,
+            "p90_us": 51842.619,
+            "raw_ns": [
+              51842619,
+              44237772,
+              79791016,
+              47538579,
+              45276397,
+              46358128,
+              45548148,
+              45456088,
+              45343850,
+              46992244,
+              47093446,
+              45696303
+            ]
+          },
+          "rust": {
+            "median_us": 51322.785,
+            "p90_us": 58531.877,
+            "raw_ns": [
+              58531877,
+              58889607,
+              51646123,
+              54312870,
+              50999447,
+              49825108,
+              50444891,
+              50236537,
+              50518187,
+              50021955,
+              53551989,
+              51982547
+            ]
+          },
+          "c": {
+            "median_us": 49779.8485,
+            "p90_us": 53013.224,
+            "raw_ns": [
+              49418614,
+              47593942,
+              48518347,
+              50313413,
+              49963796,
+              49733979,
+              49559507,
+              49825718,
+              53013224,
+              49165791,
+              52552995,
+              55321037
+            ]
+          },
+          "blood": {
+            "median_us": 48835.9645,
+            "p90_us": 64730.484,
+            "raw_ns": [
+              46390827,
+              46188672,
+              74134856,
+              64730484,
+              48452567,
+              47620412,
+              48143752,
+              48249821,
+              49334099,
+              49219362,
+              51257906,
+              51241290
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            723,
+            723,
+            723,
+            723,
+            723,
+            723,
+            723,
+            723,
+            723,
+            723,
+            723,
+            723
+          ],
+          "sha256": [
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce"
+          ],
+          "sample_sha256": [
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce",
+            "ac43199820aca4f6d95530f7bb258fa2a592a6106be45ab2c3d3d43e483742ce"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336,
+            4601336
+          ],
+          "sha256": [
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc"
+          ],
+          "sample_sha256": [
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc",
+            "1c2e2215c6a8534c4308506bf2c86945775017d941626a240590cceef5a356bc"
+          ]
+        },
+        "c": {
+          "samples": [
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144,
+            16144
+          ],
+          "sha256": [
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027"
+          ],
+          "sample_sha256": [
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027",
+            "843450ad58ee318dcf3d2331c15745a6c4df4341a4739d5e9d6b6f436d526027"
+          ]
+        },
+        "blood": {
+          "samples": [
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280
+          ],
+          "sha256": [
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301"
+          ],
+          "sample_sha256": [
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301",
+            "92b007f7604100c4a78830871fedb181de26ea4264897dabc759af20bab9a301"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "2df5190ed392a57da74499514db6caef5eeb40de14ce70f0150248e1ac7255c7",
+        "stdout_bytes": 11,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 48.0000495
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 31.422964
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 175.8228735
+            }
+          }
+        },
+        "run": {
+          "wins_against_all": 10,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 11,
+              "paired_median_gain_ms": 5.4486935
+            },
+            "c": {
+              "mikasa_faster_pairs": 10,
+              "paired_median_gain_ms": 3.693605
+            },
+            "blood": {
+              "mikasa_faster_pairs": 10,
+              "paired_median_gain_ms": 2.6946685
+            }
+          }
+        }
+      }
+    },
+    "addsub": {
+      "checksum": 6340620445103,
+      "source_sha256": {
+        "mikasa": "630e6ac53c0443388748c44c4e322d49feb6bdc04b2db4f17791d55e054237d3",
+        "rust": "a6bcd6cb6c07cc396b7138c3d7709f68a8b69ce5e4acb0c15cae09017b9f7ab0",
+        "c": "2ffe10b5e699408334a6e13998bdfc21707594f8f6ef7eb5b24ccfd51a7b91b3",
+        "blood": "47173e2b3b6071d4179e4308e3bab512af71f6917b3baa8292b4276c394612d9"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 5245.2775,
+            "p90_us": 26491.825,
+            "raw_ns": [
+              33966896,
+              5128258,
+              5493254,
+              4409953,
+              4061408,
+              3925994,
+              26491825,
+              5362297,
+              8146462,
+              3885663,
+              6203444,
+              3829378
+            ]
+          },
+          "rust": {
+            "median_us": 75215.2645,
+            "p90_us": 79725.113,
+            "raw_ns": [
+              73274453,
+              82212934,
+              75749403,
+              75342251,
+              63574553,
+              75599077,
+              78973971,
+              75088278,
+              79725113,
+              61915035,
+              57767263,
+              58234937
+            ]
+          },
+          "c": {
+            "median_us": 46179.4845,
+            "p90_us": 51570.582,
+            "raw_ns": [
+              45005755,
+              52865951,
+              50641700,
+              38869750,
+              38089695,
+              51570582,
+              48374267,
+              50035120,
+              46289047,
+              46069922,
+              36260230,
+              35549369
+            ]
+          },
+          "blood": {
+            "median_us": 208295.8965,
+            "p90_us": 218945.446,
+            "raw_ns": [
+              208808080,
+              215556021,
+              214249393,
+              171702509,
+              207783713,
+              421856807,
+              212281166,
+              172471791,
+              218945446,
+              159729256,
+              177453726,
+              193754835
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 7390.057,
+            "p90_us": 13630.622,
+            "raw_ns": [
+              7161958,
+              7229580,
+              7581781,
+              7281248,
+              7277412,
+              7396562,
+              7383552,
+              7495340,
+              7325986,
+              13630622,
+              14030925,
+              13568739
+            ]
+          },
+          "rust": {
+            "median_us": 11776.364,
+            "p90_us": 12154.539,
+            "raw_ns": [
+              11871543,
+              11784501,
+              11600295,
+              11999445,
+              11733996,
+              11554795,
+              12154539,
+              11854817,
+              11768227,
+              27962640,
+              11318429,
+              10951046
+            ]
+          },
+          "c": {
+            "median_us": 11330.853,
+            "p90_us": 11914.548,
+            "raw_ns": [
+              11216385,
+              11470679,
+              11007281,
+              11588807,
+              11301714,
+              11346622,
+              11405741,
+              11291580,
+              11914548,
+              13236348,
+              11149134,
+              11315084
+            ]
+          },
+          "blood": {
+            "median_us": 9988.566,
+            "p90_us": 10542.019,
+            "raw_ns": [
+              10542019,
+              9751520,
+              10139774,
+              9929618,
+              10084781,
+              10525325,
+              9922827,
+              10629481,
+              9784819,
+              9988015,
+              9860673,
+              9989117
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            695,
+            695,
+            695,
+            695,
+            695,
+            695,
+            695,
+            695,
+            695,
+            695,
+            695,
+            695
+          ],
+          "sha256": [
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca"
+          ],
+          "sample_sha256": [
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca",
+            "05728e687272c27974bd1e4f516e3932c22ed460682cee39095fc5c29b6f46ca"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504,
+            4601504
+          ],
+          "sha256": [
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3"
+          ],
+          "sample_sha256": [
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3",
+            "3499dd39a70742aebf2ad4ff9320c75010bb32ecf5b8928ab14f5544047cadb3"
+          ]
+        },
+        "c": {
+          "samples": [
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136
+          ],
+          "sha256": [
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324"
+          ],
+          "sample_sha256": [
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324",
+            "115bc7e923b340ec41d79fdcfdffe2b97fb53ac2c6028374c7c7d541336c8324"
+          ]
+        },
+        "blood": {
+          "samples": [
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216
+          ],
+          "sha256": [
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a"
+          ],
+          "sample_sha256": [
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a",
+            "d66b4dd88310f418c1479e19dad3b3d91a0dbaeb32f03e050e90c699e0c6665a"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "f1e4b2f81a05009caf3847409e349dd72304f483fdfd6449c408fcbc6d4bce8b",
+        "stdout_bytes": 14,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 64.619563
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 36.301191
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 187.857399
+            }
+          }
+        },
+        "run": {
+          "wins_against_all": 9,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 10,
+              "paired_median_gain_ms": 4.4494125
+            },
+            "c": {
+              "mikasa_faster_pairs": 9,
+              "paired_median_gain_ms": 3.9861245
+            },
+            "blood": {
+              "mikasa_faster_pairs": 9,
+              "paired_median_gain_ms": 2.548634
+            }
+          }
+        }
+      }
+    },
+    "branch": {
+      "checksum": 743708,
+      "source_sha256": {
+        "mikasa": "6954bdbd541e070df489b99681bf6083944abc36db72c152c02cbfec4a923bdb",
+        "rust": "7d2db352735995636d4bd917e46745bd4e1177d1e81af8a72783e930df5da05a",
+        "c": "97fd556d8c37614b1a589df5530c0fe7a797a2f8cf461694aa721c3f1c49250a",
+        "blood": "a1499045936784102e3db04054380d3f3fbda25a59b1f6cb3828368d77a1ed1f"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 4120.348,
+            "p90_us": 33979.226,
+            "raw_ns": [
+              4204332,
+              3936115,
+              34221370,
+              3928412,
+              6104662,
+              3755641,
+              4498139,
+              3732246,
+              4028782,
+              33979226,
+              4036364,
+              4347573
+            ]
+          },
+          "rust": {
+            "median_us": 64576.1685,
+            "p90_us": 77778.294,
+            "raw_ns": [
+              77427155,
+              66025067,
+              77130996,
+              59088303,
+              63127270,
+              57434519,
+              59338650,
+              56483516,
+              58844315,
+              203085387,
+              70546004,
+              77778294
+            ]
+          },
+          "c": {
+            "median_us": 39091.1505,
+            "p90_us": 66658.253,
+            "raw_ns": [
+              53130706,
+              38560607,
+              39621694,
+              45543887,
+              37390699,
+              38019256,
+              37695777,
+              37815088,
+              99933408,
+              66658253,
+              37765022,
+              46055895
+            ]
+          },
+          "blood": {
+            "median_us": 175837.2405,
+            "p90_us": 213589.211,
+            "raw_ns": [
+              213589211,
+              166694495,
+              508700954,
+              181116082,
+              197444714,
+              162518801,
+              166266241,
+              163646582,
+              187079692,
+              185035230,
+              164500909,
+              170558399
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 69520.2195,
+            "p90_us": 75545.669,
+            "raw_ns": [
+              73233664,
+              68613520,
+              68740448,
+              70168114,
+              68567539,
+              91778712,
+              67250348,
+              67242566,
+              73581315,
+              75545669,
+              74784514,
+              68872325
+            ]
+          },
+          "rust": {
+            "median_us": 87290.0335,
+            "p90_us": 103451.52,
+            "raw_ns": [
+              87815874,
+              103451520,
+              86944624,
+              85941507,
+              87478617,
+              88221985,
+              87101450,
+              87506119,
+              86120000,
+              86992617,
+              86924745,
+              108737376
+            ]
+          },
+          "c": {
+            "median_us": 87488.47,
+            "p90_us": 106428.548,
+            "raw_ns": [
+              89893996,
+              106428548,
+              87879946,
+              90470455,
+              93204655,
+              118408970,
+              86643192,
+              85420984,
+              86573947,
+              86413566,
+              87096994,
+              86228508
+            ]
+          },
+          "blood": {
+            "median_us": 72511.632,
+            "p90_us": 86409.456,
+            "raw_ns": [
+              82414892,
+              71732141,
+              72857557,
+              72165707,
+              72969325,
+              91680134,
+              71469280,
+              74426526,
+              86409456,
+              70984152,
+              70690440,
+              70363575
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            935,
+            935,
+            935,
+            935,
+            935,
+            935,
+            935,
+            935,
+            935,
+            935,
+            935,
+            935
+          ],
+          "sha256": [
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59"
+          ],
+          "sample_sha256": [
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59",
+            "c6fd66fd30a8baa15eed3ceb6f6a20e881f8c348b860f0418ffa6f0801675f59"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296,
+            4601296
+          ],
+          "sha256": [
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136"
+          ],
+          "sample_sha256": [
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136",
+            "eb75dea0273004c9d8c9dc1c3772e6d47806839bfd8f0cd82b6a1a9b072a2136"
+          ]
+        },
+        "c": {
+          "samples": [
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136
+          ],
+          "sha256": [
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf"
+          ],
+          "sample_sha256": [
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf",
+            "b1ea684223ed2349e1240605c10ab7ed2ffe4ac073748230611cb9e5c4f44adf"
+          ]
+        },
+        "blood": {
+          "samples": [
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216
+          ],
+          "sha256": [
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29"
+          ],
+          "sample_sha256": [
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29",
+            "dc2c34b95e7e070d2569569f73e8f45e4022310ad684b3beff7ea552c9fe6d29"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "8862f2f5635a691a734bbac9a7f7cd65f111d342bf8b86360e3355374712c56b",
+        "stdout_bytes": 7,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 56.0912495
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 34.1732285
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 164.484603
+            }
+          }
+        },
+        "run": {
+          "wins_against_all": 9,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 11,
+              "paired_median_gain_ms": 16.9887845
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 18.658958
+            },
+            "blood": {
+              "mikasa_faster_pairs": 9,
+              "paired_median_gain_ms": 3.617865
+            }
+          }
+        }
+      }
+    },
+    "calls": {
+      "checksum": 28712,
+      "source_sha256": {
+        "mikasa": "ad2cf557bb4f2bb372879dba0bf26490a5c84e4642fe705158d55747b4d5cda3",
+        "rust": "f13b915d516bfa882fbf32cf4ab2540bb32b079e4f1284fc1ba06ea38512545b",
+        "c": "3b8c8407b62cfae172917c2b1f21072d99e7c8d971c57f2f8bfb9bdc86514547",
+        "blood": "5003b7be35d4de20037a680cd6f61edcc21fb93ee3175b4bcebcc9de52cfb2ba"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 4033.049,
+            "p90_us": 25851.793,
+            "raw_ns": [
+              36727125,
+              3997284,
+              3878475,
+              3809761,
+              3961900,
+              3933658,
+              25851793,
+              4068814,
+              4202526,
+              5565137,
+              3878408,
+              5321049
+            ]
+          },
+          "rust": {
+            "median_us": 60757.279,
+            "p90_us": 93394.857,
+            "raw_ns": [
+              93394857,
+              72028040,
+              56117534,
+              58006039,
+              59845241,
+              68093500,
+              182622446,
+              58287616,
+              61106780,
+              83303657,
+              59563066,
+              60407778
+            ]
+          },
+          "c": {
+            "median_us": 38069.2615,
+            "p90_us": 49557.865,
+            "raw_ns": [
+              38772997,
+              37380699,
+              37186617,
+              36806244,
+              38260585,
+              42197658,
+              37877938,
+              37291642,
+              36947715,
+              47702453,
+              49557865,
+              50451822
+            ]
+          },
+          "blood": {
+            "median_us": 167803.1135,
+            "p90_us": 181286.38,
+            "raw_ns": [
+              181286380,
+              160899570,
+              158146391,
+              162146279,
+              166919651,
+              168635347,
+              172865647,
+              166970880,
+              179771298,
+              225038966,
+              160843598,
+              176533734
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 75110.9535,
+            "p90_us": 86404.439,
+            "raw_ns": [
+              83182588,
+              86404439,
+              76039803,
+              74874517,
+              101867525,
+              85116379,
+              73522471,
+              74333132,
+              74677992,
+              75042461,
+              75094429,
+              75127478
+            ]
+          },
+          "rust": {
+            "median_us": 103424.655,
+            "p90_us": 116345.659,
+            "raw_ns": [
+              103374803,
+              102871064,
+              110589035,
+              103661119,
+              102673870,
+              123370808,
+              101774395,
+              116345659,
+              103474507,
+              104516147,
+              102662634,
+              102838839
+            ]
+          },
+          "c": {
+            "median_us": 97205.2865,
+            "p90_us": 102720.271,
+            "raw_ns": [
+              95132387,
+              101940514,
+              94105993,
+              96654672,
+              102720271,
+              95618120,
+              96222811,
+              123826399,
+              97755901,
+              100582635,
+              95684741,
+              98607445
+            ]
+          },
+          "blood": {
+            "median_us": 113799.92,
+            "p90_us": 133132.14,
+            "raw_ns": [
+              113564051,
+              111159082,
+              133132140,
+              115416128,
+              111992391,
+              122709862,
+              112976002,
+              110694704,
+              114035789,
+              144861636,
+              112529229,
+              114925290
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            817,
+            817,
+            817,
+            817,
+            817,
+            817,
+            817,
+            817,
+            817,
+            817,
+            817,
+            817
+          ],
+          "sha256": [
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5"
+          ],
+          "sample_sha256": [
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5",
+            "91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384,
+            4601384
+          ],
+          "sha256": [
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc"
+          ],
+          "sample_sha256": [
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc",
+            "774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc"
+          ]
+        },
+        "c": {
+          "samples": [
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136
+          ],
+          "sha256": [
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e"
+          ],
+          "sample_sha256": [
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e",
+            "5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e"
+          ]
+        },
+        "blood": {
+          "samples": [
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280,
+            122280
+          ],
+          "sha256": [
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584"
+          ],
+          "sample_sha256": [
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584",
+            "d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "e3bba69430778a530ae5a1884cc77cb50bb8d02509ba6a48517c045c1d9dff66",
+        "stdout_bytes": 6,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 56.2755365
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 33.3457785
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 160.619292
+            }
+          }
+        },
+        "run": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 28.519263
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 21.1852335
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 38.47564
+            }
+          }
+        }
+      }
+    },
+    "signed": {
+      "checksum": 66813327,
+      "source_sha256": {
+        "mikasa": "4bccc19b03e4f6554bff491eb1252142bf3b398cd276a8ae3eb1604764188c9e",
+        "rust": "a5fae1177abfad56a65a6fcc5331b0b75285f695625e8c44ddcde5c9f901b59c",
+        "c": "aca2daee74d05bfa888e7ab1620efb576af7135ecfbb1402515c450ffb6c5c9a",
+        "blood": "f0905b9ab66c5633c2755673d557d6fb66ead8bbe21611fa97299eaa389cd2d5"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 3929.214,
+            "p90_us": 23039.047,
+            "raw_ns": [
+              44072236,
+              6069776,
+              3920446,
+              3883601,
+              4318705,
+              3923140,
+              23039047,
+              3890081,
+              3935288,
+              3987162,
+              3885543,
+              3797390
+            ]
+          },
+          "rust": {
+            "median_us": 60803.8485,
+            "p90_us": 75888.973,
+            "raw_ns": [
+              86290411,
+              58401273,
+              57030124,
+              64634299,
+              75888973,
+              62482067,
+              62045448,
+              60759612,
+              59493264,
+              60848085,
+              58348559,
+              60506320
+            ]
+          },
+          "c": {
+            "median_us": 37902.479,
+            "p90_us": 43671.864,
+            "raw_ns": [
+              39383279,
+              43671864,
+              37905443,
+              37834556,
+              36461948,
+              37899515,
+              45632018,
+              38170222,
+              39125115,
+              37865824,
+              37151096,
+              37497738
+            ]
+          },
+          "blood": {
+            "median_us": 175280.8105,
+            "p90_us": 216293.878,
+            "raw_ns": [
+              216293878,
+              184135610,
+              166954389,
+              163360876,
+              168797481,
+              331461622,
+              174347017,
+              177460667,
+              178775252,
+              176214604,
+              160292113,
+              161891303
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 46963.488,
+            "p90_us": 49379.89,
+            "raw_ns": [
+              47717203,
+              49379890,
+              46930639,
+              46252549,
+              47423093,
+              57107063,
+              46684168,
+              46899853,
+              46996507,
+              46535304,
+              46138748,
+              46996337
+            ]
+          },
+          "rust": {
+            "median_us": 55943.33,
+            "p90_us": 63483.313,
+            "raw_ns": [
+              57881981,
+              64400146,
+              56359891,
+              56556787,
+              63483313,
+              55124824,
+              54624954,
+              62041051,
+              55046266,
+              54712024,
+              54259333,
+              55526769
+            ]
+          },
+          "c": {
+            "median_us": 61179.8305,
+            "p90_us": 66162.936,
+            "raw_ns": [
+              63905703,
+              66162936,
+              61528119,
+              60831542,
+              60608036,
+              59543867,
+              96273292,
+              61658715,
+              59522414,
+              60721477,
+              61892576,
+              60004118
+            ]
+          },
+          "blood": {
+            "median_us": 57502.388,
+            "p90_us": 65040.974,
+            "raw_ns": [
+              65040974,
+              59949146,
+              57548126,
+              57456650,
+              61019805,
+              82836747,
+              58952829,
+              56184197,
+              56337657,
+              56548374,
+              56572862,
+              56006680
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            838,
+            838,
+            838,
+            838,
+            838,
+            838,
+            838,
+            838,
+            838,
+            838,
+            838,
+            838
+          ],
+          "sha256": [
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12"
+          ],
+          "sample_sha256": [
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12",
+            "e3b01e87f31d213f4714ecde061ac389d54ecaeb6b05b959d3713e55028bee12"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536,
+            4601536
+          ],
+          "sha256": [
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4"
+          ],
+          "sample_sha256": [
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4",
+            "106b34bcba0310c6f212905c4889cfef6e537183b8079a3fe071fa458debb1c4"
+          ]
+        },
+        "c": {
+          "samples": [
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136,
+            16136
+          ],
+          "sha256": [
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b"
+          ],
+          "sample_sha256": [
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b",
+            "8e9aa350f791ea908c40fe73b5ee54547806d61cb18228fd830ae571f5a0253b"
+          ]
+        },
+        "blood": {
+          "samples": [
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216,
+            122216
+          ],
+          "sha256": [
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56"
+          ],
+          "sample_sha256": [
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56",
+            "e515ff46eee0533a927d08658e9aa643a9aaf3ba83840bf7a183fdc1222fef56"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "6d69fe810caa11d85e26392511befc7a48cd09d7b4273523a93db116939c3ba9",
+        "stdout_bytes": 9,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 11,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 56.133453
+            },
+            "c": {
+              "mikasa_faster_pairs": 11,
+              "paired_median_gain_ms": 33.9148085
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 168.350209
+            }
+          }
+        },
+        "run": {
+          "wins_against_all": 11,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 11,
+              "paired_median_gain_ms": 8.979842
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 14.5882365
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 10.5933715
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "checksum": 131068846558,
+      "source_sha256": {
+        "mikasa": "9925d15dbe1dc368023869d4b6d40d2add8815a694e3068777008295b97a4904",
+        "rust": "7dc86660e4af72f0a75d23d9c80da9c3d87b1c0171995940da48113c750b5831",
+        "c": "6641265c831eeafe22c539823862a016efffe6546700b41c161a64dd14c2e8ad",
+        "blood": "8f7b332e35fa5967386ab589ef7448bbcc8d708297e224a6efa81c6abfc8bcdb"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 4479.1085,
+            "p90_us": 6785.285,
+            "raw_ns": [
+              4421460,
+              7062017,
+              5565422,
+              4648111,
+              5559594,
+              4108979,
+              4203311,
+              6785285,
+              4479675,
+              4227965,
+              4478542,
+              4246193
+            ]
+          },
+          "rust": {
+            "median_us": 82721.967,
+            "p90_us": 99007.642,
+            "raw_ns": [
+              82081923,
+              187642799,
+              79444199,
+              97512825,
+              83362011,
+              79442097,
+              74477508,
+              84200578,
+              80746389,
+              95187681,
+              76380736,
+              99007642
+            ]
+          },
+          "c": {
+            "median_us": 49770.073,
+            "p90_us": 65649.071,
+            "raw_ns": [
+              45791401,
+              65649071,
+              46762284,
+              57423011,
+              48459179,
+              48279329,
+              49885558,
+              53578640,
+              49654588,
+              49202918,
+              61384678,
+              66923758
+            ]
+          },
+          "blood": {
+            "median_us": 174829.554,
+            "p90_us": 248981.677,
+            "raw_ns": [
+              170812945,
+              177301860,
+              168368879,
+              169052619,
+              180326746,
+              168992027,
+              183069637,
+              248981677,
+              260412057,
+              174854524,
+              174804584,
+              174373675
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 22953.933,
+            "p90_us": 27572.181,
+            "raw_ns": [
+              23381943,
+              22468668,
+              27572181,
+              26050240,
+              22866347,
+              22955100,
+              28114728,
+              22952766,
+              24666306,
+              21896697,
+              22095115,
+              21879271
+            ]
+          },
+          "rust": {
+            "median_us": 24424.1075,
+            "p90_us": 45016.33,
+            "raw_ns": [
+              55782779,
+              29089686,
+              24227576,
+              24620639,
+              25259279,
+              23943137,
+              35228198,
+              45016330,
+              23468974,
+              22653797,
+              22347385,
+              22603541
+            ]
+          },
+          "c": {
+            "median_us": 23489.7705,
+            "p90_us": 27823.049,
+            "raw_ns": [
+              27823049,
+              27583709,
+              30987784,
+              22671123,
+              25005207,
+              23504338,
+              23813703,
+              22326845,
+              22904384,
+              23475203,
+              22050879,
+              22331290
+            ]
+          },
+          "blood": {
+            "median_us": 23668.169,
+            "p90_us": 27759.454,
+            "raw_ns": [
+              38624993,
+              22812536,
+              23367200,
+              27759454,
+              23970479,
+              25780224,
+              25878562,
+              23437476,
+              22931986,
+              22627927,
+              23898862,
+              22387105
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826,
+            1826
+          ],
+          "sha256": [
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868"
+          ],
+          "sample_sha256": [
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868",
+            "0e5998eb233edda2ee5792f3dab6ce433d8fe66978527519b4a7b44f52253868"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760,
+            4602760
+          ],
+          "sha256": [
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6"
+          ],
+          "sample_sha256": [
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6",
+            "6e83c4910d746c58642064b62efe65695fbdd08ceae69c138b678ca192031bb6"
+          ]
+        },
+        "c": {
+          "samples": [
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280,
+            16280
+          ],
+          "sha256": [
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243"
+          ],
+          "sample_sha256": [
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243",
+            "498b6d1517f94de5d83d16b8f99a3f0fd75a249824fb9ac88bc074971ccd5243"
+          ]
+        },
+        "blood": {
+          "samples": [
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096,
+            133096
+          ],
+          "sha256": [
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105"
+          ],
+          "sample_sha256": [
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105",
+            "0b6aeb9510139218c8d1310b0135437d888242f334e4aada06938a03cd5c4105"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "606eeefc698cbe41d69e828dc2137fe8194ad2465813a4b6f8a2ed52ca53ec28",
+        "stdout_bytes": 13,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 77.537878
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 45.42858
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 170.2829425
+            }
+          }
+        },
+        "run": {
+          "wins_against_all": 6,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 9,
+              "paired_median_gain_ms": 0.8725685
+            },
+            "c": {
+              "mikasa_faster_pairs": 7,
+              "paired_median_gain_ms": 0.5006285
+            },
+            "blood": {
+              "mikasa_faster_pairs": 9,
+              "paired_median_gain_ms": 0.619532
+            }
+          }
+        }
+      }
+    },
+    "scale": {
+      "checksum": 130816,
+      "source_sha256": {
+        "mikasa": "df2437ef4a3d2d9016fee3fe951ab7cecc461fb43aa811faaf1a8975d18df6da",
+        "rust": "dacd603a6eed1cf53e2656893c0fd7f58e27e7d59130f65f14775c7a66b3efed",
+        "c": "c4d112851cbf4aaae25236d4ebceb6afcb80d2059c2b90ab6fe11cae3b3d112c",
+        "blood": "a6c6024c7b5e5d3785f19fdf160fbc9839f46e4034fb610a2cc2ce33f3857054"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 24869.7905,
+            "p90_us": 35220.154,
+            "raw_ns": [
+              28870494,
+              23520193,
+              24575352,
+              22924486,
+              23252060,
+              22596512,
+              33974198,
+              47872179,
+              35220154,
+              23695057,
+              25164229,
+              25240694
+            ]
+          },
+          "rust": {
+            "median_us": 96208.3115,
+            "p90_us": 145877.992,
+            "raw_ns": [
+              124591398,
+              101834014,
+              93274077,
+              93110110,
+              95703386,
+              91180403,
+              95950388,
+              145877992,
+              131548161,
+              96466235,
+              179129106,
+              95029732
+            ]
+          },
+          "c": {
+            "median_us": 119365.077,
+            "p90_us": 131272.821,
+            "raw_ns": [
+              111493607,
+              130088737,
+              161187480,
+              103867832,
+              102081592,
+              105811991,
+              100388382,
+              127236547,
+              101827469,
+              127569017,
+              131272821,
+              130360683
+            ]
+          },
+          "blood": {
+            "median_us": 205145.631,
+            "p90_us": 227942.763,
+            "raw_ns": [
+              208608172,
+              217951590,
+              186371057,
+              187103972,
+              185760348,
+              177337492,
+              175982382,
+              368893419,
+              202902325,
+              207388937,
+              210287128,
+              227942763
+            ]
+          }
+        }
+      },
+      "executable_size_bytes": {
+        "mikasa": {
+          "samples": [
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502,
+            28502
+          ],
+          "sha256": [
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018"
+          ],
+          "sample_sha256": [
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018",
+            "9da02645602df2d2e88b374030690e2d88b56ebb91db85358302dc2e4394a018"
+          ]
+        },
+        "rust": {
+          "samples": [
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128,
+            4601128
+          ],
+          "sha256": [
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58"
+          ],
+          "sample_sha256": [
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58",
+            "718327e457330946bb7908dfba8713a984f7997ced47b67c31e92faf5113cf58"
+          ]
+        },
+        "c": {
+          "samples": [
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952,
+            15952
+          ],
+          "sha256": [
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2"
+          ],
+          "sample_sha256": [
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2",
+            "b9ab4715a311a536236e8f17fd111ff865b24777c4cc7ffd464a92e3743b74b2"
+          ]
+        },
+        "blood": {
+          "samples": [
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336,
+            175336
+          ],
+          "sha256": [
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f"
+          ],
+          "sample_sha256": [
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f",
+            "2379c18445955f9aead56ebdbb98f4ccd0eae5c511b99083092701f104d9863f"
+          ]
+        }
+      },
+      "output_verification": {
+        "stdout_sha256": "f81b81ad35b14c5d8069694612246a47c5dc4094571981518c0db93587212bab",
+        "stdout_bytes": 7,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "verified_runs": {
+          "mikasa": 16,
+          "rust": 16,
+          "c": 16,
+          "blood": 16
+        }
+      },
+      "paired_summary": {
+        "compile": {
+          "wins_against_all": 12,
+          "comparisons": {
+            "rust": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 72.611252
+            },
+            "c": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 82.919296
+            },
+            "blood": {
+              "mikasa_faster_pairs": 12,
+              "paired_median_gain_ms": 173.7099245
+            }
+          }
+        }
+      }
+    }
+  },
+  "filesystem": "overlayfs",
+  "checked_header_sha256": "28fbfe8097d114c6f4ed0fffdcb34bbb520e457b476ed026aa7bf1d9757d3021",
+  "methodology": {
+    "process_timing": "blocking subprocess.run, includes startup and output capture",
+    "order": "balanced Latin orders",
+    "artifact_sizes": "actual unstripped outputs, per measured compilation; SHA-256 checked again before execution",
+    "output_verification": "exact expected stdout bytes, empty stderr, successful exit for every warmup and measured run",
+    "scale_run": "checksum verified, runtime deliberately omitted",
+    "host_load": "CPU affinity pinned to one logical CPU; other host activity not system-wide isolated. Balanced Latin per-phase repetitions; no separate independent run.",
+    "publication": "Local executable paths normalized to names for portability; measured SHA-256, byte sizes, commands, source hashes, outputs and raw timings unchanged.",
+    "historical_comparison": "All seven sets of source hashes match the older native-four-2858a6b receipt. Different Linux host/filesystem, compiler versions and linker driver; do not combine old timing or size data."
+  },
+  "probes": {
+    "add_max": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (33) panicked at add_max.rs:1:30:\nattempt to add with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x55b8007a021f\n  #1 0x55b8007a03bd\n  #2 0x7f5a9c130ca7\n"
+      }
+    },
+    "sub_min": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (69) panicked at sub_min.rs:1:30:\nattempt to subtract with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x55a66e85b21f\n  #1 0x55a66e85b3bd\n  #2 0x7fb8a81fbca7\n"
+      }
+    },
+    "mul_max": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (104) panicked at mul_max.rs:1:30:\nattempt to multiply with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x55cfa3bf121f\n  #1 0x55cfa3bf13bd\n  #2 0x7f2755204ca7\n"
+      }
+    },
+    "rem_min": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (139) panicked at rem_min.rs:1:30:\nattempt to calculate the remainder with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x557ac9ef721f\n  #1 0x557ac9ef73bd\n  #2 0x7f8319376ca7\n"
+      }
+    },
+    "rem_zero": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (174) panicked at rem_zero.rs:1:30:\nattempt to calculate the remainder with a divisor of zero\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: division_by_zero in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x55bda743621f\n  #1 0x55bda74363bd\n  #2 0x7fa8d340cca7\n"
+      }
+    }
+  }
+}

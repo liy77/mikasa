@@ -19,6 +19,7 @@
 
 mod cargo_native_adapter;
 mod cli_project;
+mod cli_project_kson;
 mod mikasa_guarded_rust;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReportFormat {
@@ -135,10 +136,17 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 backend_flag(),
                 Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue).help("Check local heap ownership with --backend vm"),
                 Arg::new("services").long("services").action(clap::ArgAction::SetTrue)
+                    .conflicts_with("no-services")
                     .help("Grant host service access to checked native source (network, filesystem, processes)"),
-                Arg::new("wsl").long("wsl").requires("services").action(clap::ArgAction::SetTrue)
+                Arg::new("no-services").long("no-services").action(clap::ArgAction::SetTrue)
+                    .conflicts_with_all(["services","wsl","timeout-seconds"])
+                    .help("Disable host services for this run, overriding properties.kson"),
+                Arg::new("wsl").long("wsl").action(clap::ArgAction::SetTrue)
+                    .conflicts_with("no-wsl")
                     .help("Run checked native services in Ubuntu WSL on Windows"),
-                Arg::new("timeout-seconds").long("timeout-seconds").requires("services")
+                Arg::new("no-wsl").long("no-wsl").action(clap::ArgAction::SetTrue)
+                    .help("Disable configured WSL for this run"),
+                Arg::new("timeout-seconds").long("timeout-seconds")
                     .value_parser(clap::value_parser!(u64).range(1..=3600))
                     .help("Native service execution timeout (default: 120 seconds)"),
                 Arg::new("listen")
@@ -177,6 +185,12 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .about("Show the current project settings")
             .subcommand(ClapCommand::new("init")
                 .about("Create a sample mikasa.toml without overwriting a file")))
+        .subcommand(ClapCommand::new("prepare")
+            .about("Explicitly restore Cargo packages and trusted Rust adapters declared in properties.kson")
+            .arg(Arg::new("offline").long("offline").action(clap::ArgAction::SetTrue)
+                .help("Resolve Cargo packages from the existing shared cache only"))
+            .arg(Arg::new("trust").long("trust").action(clap::ArgAction::SetTrue)
+                .help("Authorize compilation of reviewed Rust adapters and their Cargo build scripts")))
         .subcommand(ClapCommand::new("jit")
             .about("Run with the optional Astra JIT (default: project entry or main.mika)")
             .arg(Arg::new("input").value_name("FILE").index(1))
@@ -1245,6 +1259,13 @@ async fn compiler_main(matches: clap::ArgMatches) {
 
     // Project management, static checks, and the Astra VM work without Rust.
     match matches.subcommand() {
+        Some(("prepare", args)) => {
+            let project = project(None);
+            let config = project.declarative.as_ref().unwrap_or_else(|| fail("No declarative $cargo, $rust_adapters or $runtime sections found in properties.kson"));
+            cli_project_kson::prepare(config, args.get_flag("offline"), args.get_flag("trust"))
+                .unwrap_or_else(|error| fail(error));
+            return;
+        }
         Some(("config", args)) => {
             let project = project(None);
             if args.subcommand_name() == Some("init") {
@@ -1667,9 +1688,51 @@ async fn compiler_main(matches: clap::ArgMatches) {
     let explicit_input = option(&matches, sub, "input").map(path::Path::new);
     let explicit_output = option(&matches, sub, "output").map(path::Path::new);
     let project = project(explicit_input);
-    let requested_backend = sub
+    let explicit_backend = sub
         .and_then(|sub| sub.try_get_one::<String>("backend").ok().flatten())
         .map(String::as_str);
+    let runtime = project.runtime();
+    // A CLI backend choice beats a configured service-enabled native run.
+    // Check/build never restore packages or inherit the run-only services grant.
+    let configured_services = run
+        && explicit_backend.is_none_or(|backend| backend == "native")
+        && runtime.and_then(|cfg| cfg.services).unwrap_or(false);
+    let services = run
+        && sub.is_some_and(|sub| {
+            !flag(sub, "no-services") && (flag(sub, "services") || configured_services)
+        });
+    let requested_backend = explicit_backend
+        .or_else(|| {
+            (services || run && sub.is_some_and(|sub| flag(sub, "wsl"))).then_some("native")
+        })
+        .or_else(|| sub.and_then(|_| runtime.and_then(|runtime| runtime.backend.as_deref())));
+    let wsl = services
+        && sub.is_some_and(|sub| {
+            !flag(sub, "no-wsl")
+                && (flag(sub, "wsl") || runtime.and_then(|cfg| cfg.wsl).unwrap_or(false))
+        });
+    let timeout = sub
+        .and_then(|sub| {
+            sub.try_get_one::<u64>("timeout-seconds")
+                .ok()
+                .flatten()
+                .copied()
+        })
+        .or_else(|| runtime.and_then(|cfg| cfg.timeout_seconds))
+        .unwrap_or(120);
+    if run
+        && !services
+        && sub.is_some_and(|sub| {
+            flag(sub, "wsl")
+                || sub
+                    .try_get_one::<u64>("timeout-seconds")
+                    .ok()
+                    .flatten()
+                    .is_some()
+        })
+    {
+        fail("--wsl and --timeout-seconds require native host services (--services or runtime.services = true)");
+    }
     let default_entry =
         if (matches.subcommand_name().is_some() && requested_backend != Some("rust")) || run {
             "main.mika"
@@ -1704,7 +1767,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
 
     if !input.is_file() && !input.is_dir() {
         fail(format!(
-            "input does not exist: {} (pass FILE or set project.entry in mikasa.toml)",
+            "input does not exist: {} (pass FILE or set runtime.entry in properties.kson or project.entry in mikasa.toml)",
             input.display()
         ));
     }
@@ -1799,7 +1862,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
         let native_build_flags =
             flag(sub, "locked") || sub.try_get_one::<u64>("max-bytes").ok().flatten().is_some();
         if backend == "vm" {
-            if explicit_target.is_some() || flag(sub, "services") || native_build_flags {
+            if explicit_target.is_some() || services || native_build_flags {
                 fail("VM execution does not accept native targets or service flags");
             }
             if run {
@@ -1829,7 +1892,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
             if !run
                 || explicit_target.is_some()
                 || !args.is_empty()
-                || flag(sub, "services")
+                || services
                 || native_build_flags
             {
                 fail("JIT supports host run only, without native target or guest arguments");
@@ -1851,18 +1914,13 @@ async fn compiler_main(matches: clap::ArgMatches) {
             if explicit_output.is_some() {
                 fail("native run uses a temporary executable; use mikasa build -o EXECUTABLE");
             }
-            if flag(sub, "services") {
+            if services {
                 if !args.is_empty() || explicit_target.is_some() {
                     fail("native services do not currently accept program arguments or target; use --wsl explicitly");
                 }
-                let timeout = sub
-                    .get_one::<u64>("timeout-seconds")
-                    .copied()
-                    .unwrap_or(120);
                 project.enter_root().unwrap_or_else(|error| fail(error));
-                let code =
-                    astra_vm::hosted_native_services::run(&input, sub.get_flag("wsl"), timeout)
-                        .unwrap_or_else(|error| fail(error));
+                let code = astra_vm::hosted_native_services::run(&input, wsl, timeout)
+                    .unwrap_or_else(|error| fail(error));
                 std::process::exit(i32::from(code));
             }
             let cwd = project.root().unwrap_or(&project.cwd);
@@ -1912,7 +1970,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
         fail("--owned requires --backend vm");
     }
     if sub.is_some_and(|sub| {
-        flag(sub, "services")
+        services
             || flag(sub, "locked")
             || sub.try_get_one::<u64>("max-bytes").ok().flatten().is_some()
     }) {

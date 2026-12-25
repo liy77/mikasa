@@ -11,6 +11,7 @@ import { renderCliBenchmarkPages } from './cli-benchmarks.mjs';
 import { renderImagePlayground } from './image-playground.mjs';
 import { renderEffectPlayground } from './effect-playground.mjs';
 import { renderUIKitPlayground } from './uikit-playground.mjs';
+import { renderSocialPreviews, englishAliases } from './social-preview.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const project = 'https://liy77.github.io/mikasa/';
@@ -236,11 +237,12 @@ try {
   if (hasViews) {
     compilePages(stage);
     execFileSync(python, [join(source, 'document', 'search_index.py'), stage], { stdio: 'inherit' });
+    await renderSocialPreviews(stage);
   }
   await stampAssetGraph(stage);
   await writeFile(join(stage, '.nojekyll'), '');
   const { pages, checked, paths } = await htmlLinks(stage);
-  const urls = paths.filter(path => path !== "404.html").map(path =>
+  const urls = paths.filter(path => path !== "404.html" && !englishAliases.some(([alias])=>path===alias)).map(path =>
     `  <url><loc>${new URL(path.replace(/(^|\/)index\.html$/, "$1"), project)}</loc></url>`);
   await writeFile(join(stage, "sitemap.xml"), [
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",

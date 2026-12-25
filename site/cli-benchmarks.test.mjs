@@ -29,12 +29,16 @@ test('benchmark cards have one-shot motion targets, marks and no old inline medi
  assert.match(html,/mark-mikasa/);assert.match(html,/mark-jq/);assert.match(html,/mark-blood/);
  assert.doesNotMatch(html,/Mikasa anterior/);
 });
-test('native table uses tool marks and an explicit unmeasured Blood cell',()=>{
+test('native tables decorate only actual columns, never append a blank or duplicate Blood series',()=>{
  const source='<table class="results"><thead><tr><th scope="col">Workload</th><th scope="col">Mikasa</th><th scope="col">Rust</th><th scope="col">C23</th></tr></thead><tbody><tr><th scope="row">Test</th><td>1</td><td>2</td><td>3</td></tr></tbody></table>';
  const out=decorateNativeBenchmarks(source);
- assert.match(out,/mark-mikasa/);assert.match(out,/mark-rust/);assert.match(out,/mark-c/);assert.match(out,/mark-blood/);
- assert.match(out,/No comparable measurement/);
- assert.equal((out.match(/class="bench-unmeasured"/g)||[]).length,1);
+ assert.match(out,/mark-mikasa/);assert.match(out,/mark-rust/);assert.match(out,/mark-c/);assert.doesNotMatch(out,/mark-blood|bench-unmeasured|No comparable measurement/);
+ assert.equal((out.match(/<td>/g)||[]).length,3);
+ const four=source.replace('<th scope="col">C23</th>','<th scope="col">C23</th><th scope="col">Blood</th>').replace('<td>3</td>','<td>3</td><td>4</td>');
+ const decorated=decorateNativeBenchmarks(four);
+ assert.equal((decorated.match(/mark-blood/g)||[]).length,1);
+ assert.equal((decorated.match(/<td>/g)||[]).length,4);
+ assert.doesNotMatch(decorated,/bench-unmeasured|No comparable measurement/);
 });
 test('four compiler tables use one complete raw checked receipt and scale chart honestly',()=>{
  const tools=['mikasa','rust','c','blood'];
@@ -203,6 +207,9 @@ test('binary sizes follow measured identity, not version labels, and missing val
  const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
  const pilot=await read('native-size-pilot-2026-12-25');
  assert.match(renderCompilerSizePilot(pilot),/Binary: 935 bytes/);
+ const decoratedPilot=decorateNativeBenchmarks(renderCompilerSizePilot(pilot));
+ assert.equal((decoratedPilot.match(/mark-blood/g)||[]).length,1);
+ assert.doesNotMatch(decoratedPilot,/bench-unmeasured/);
  const original=await read('native-four-2858a6b');
  assert.match(renderCompilerReceipt(original),/Binary: not recorded/);
  assert.doesNotMatch(renderCompilerReceipt(original),/Binary: 935 bytes/);
@@ -426,6 +433,14 @@ test('generated dashboard and grep guide expose only current grep by default; ol
   const compact=active.match(/<section id="compact-grep"[\s\S]*?<\/section>/)?.[0]??'';
   for(const size of name.includes('pt-br')?['3,96 MiB','4,25 MiB','5,19 MiB']:['3.96 MiB','4.25 MiB','5.19 MiB'])assert.ok(compact.includes(size),name+' '+size);
   assert.doesNotMatch(compact,/not recorded|não registrado/,name);
+  if(name.includes('/benchmarks/')){
+   const checked=active.match(/<h2 id="checked">[\s\S]*?(?=<h2 id="jit">)/)?.[0]??'';
+   assert.match(checked,/native-four-sized-3681fc9-2026-12-25\.json/,name);
+   assert.doesNotMatch(checked,/not recorded|não registrado|bench-unmeasured|data-compiler-size-pilot/,name);
+   assert.equal((checked.match(/mark-blood/g)||[]).length,2,name);
+   assert.match(html,/<details class="cli-bench-method" data-compiler-history>/,name);
+   assert.match(html,/native-size-pilot-2026-12-25\.json/,name);
+  }
  }
  const home=await readFile(join(stage,'index.html'),'utf8');
  assert.match(home,/data-current-grep-summary/);
@@ -456,4 +471,39 @@ test('latest full ordinary and installed SDK pair remains distinct from compact-
  const filename='grep-paired-73a72e6-provenance.json',provenance=await read(filename),manifest=await read(provenance.build.sdk_manifest),runs=await Promise.all(provenance.runs.map(async r=>({...r,data:await read(r.file),entry:await read(r.startup)})));
  const paired={...validatePairedGrepDiagnostics(provenance,manifest,runs),filename,current:true};
  for(const pt of [false,true]){const html=renderPairedGrepDiagnostics(paired,pt);assert.match(html,/id="paired-grep-current"/);assert.doesNotMatch(html,/id="paired-grep-experiment"/);assert.ok(html.includes(pt?'convencional 4/13 contra Blood':'standalone 4/13 vs Blood'));assert.ok(html.includes(pt?'SDK 12/13 contra Blood':'SDK 12/13 vs Blood'));assert.equal([...html.matchAll(/data-paired-profile=/g)].length,2);assert.ok(html.includes(filename));}
+});
+
+test('current checked compiler timings and sizes use exactly the same verified binaries',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {formatBytes}=await import('./cli-benchmarks.mjs');
+ const current=JSON.parse(await readFile(new URL('../docs/benchmarks/native-four-sized-3681fc9-2026-12-25.json',import.meta.url),'utf8'));
+ assert.equal(validateCompilerReceipt(current,{requireExecutableSizes:true}),current);
+ assert.equal(Object.keys(current.cases).length,7);
+ for(const pt of [false,true]){
+  const html=renderCompilerReceipt(current,pt);
+  const tables=[...html.matchAll(/<table class="results four-compiler-table">([\s\S]*?)<\/table>/g)];
+  assert.equal(tables.length,2);
+  assert.equal((tables[0][1].match(/<th scope="row">/g)||[]).length,7);
+  assert.equal((tables[1][1].match(/<th scope="row">/g)||[]).length,6);
+  for(const table of tables){
+   assert.equal((table[1].match(/mark-blood/g)||[]).length,1);
+   for(const row of table[1].matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)){
+    assert.equal((row[0].match(/<td(?:\s|>)/g)||[]).length,4);
+    assert.equal((row[0].match(pt?/Binário: /g:/Binary: /g)||[]).length,4);
+   }
+  }
+  assert.doesNotMatch(html,/not recorded|não registrado|bench-unmeasured/);
+  assert.match(html,/native-four-sized-3681fc9-2026-12-25\.json/);
+  for(const c of Object.values(current.cases))for(const tool of ['mikasa','rust','c','blood']){
+   const size=c.executable_size_bytes[tool].samples;
+   assert.ok(html.includes(formatBytes(Math.min(...size),pt)),tool);
+  }
+ }
+ const home=renderCompilerHome(current);assert.doesNotMatch(home,/Binary: not recorded/);
+ const invalid=structuredClone(current);invalid.cases.links.executable_size_bytes.blood.samples.pop();
+ assert.throws(()=>validateCompilerReceipt(invalid),/Missing measured executable size or hash/);
+ const invalidHash=structuredClone(current);invalidHash.cases.recurrence.executable_size_bytes.rust.sample_sha256[0]='not a sha';
+ assert.throws(()=>validateCompilerReceipt(invalidHash),/Missing measured executable size or hash/);
+ const invalidOutput=structuredClone(current);invalidOutput.cases.signed.output_verification.stdout_sha256=h;
+ assert.throws(()=>validateCompilerReceipt(invalidOutput),/Missing exact compiler output verification/);
 });

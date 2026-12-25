@@ -1,0 +1,561 @@
+{
+  "mikasa": {
+    "commands": [
+      "mikasa --version"
+    ],
+    "pt": "Confere a versão instalada.",
+    "en": "Check the installed version."
+  },
+  "mikasa run": {
+    "commands": [
+      "mikasa run main.mika"
+    ],
+    "pt": "Compila e executa a resposta 42 no AOT padrão.",
+    "en": "Compile and run the answer 42 on default AOT."
+  },
+  "mikasa run-guarded-rust": {
+    "commands": [
+      "mikasa run-guarded-rust guarded.mika --allow-http-origin http://127.0.0.1:18080"
+    ],
+    "pt": "Requisição somente ao servidor local autorizado; requer Rust e suas dependências.",
+    "en": "Request only the authorized local server; requires Rust and its dependencies.",
+    "skip": "rust-backend",
+    "local_http": true
+  },
+  "mikasa jit-guarded": {
+    "commands": [
+      "mikasa jit-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080"
+    ],
+    "pt": "A mesma requisição com JIT opcional; requer build com feature jit.",
+    "en": "Same request with optional JIT; requires a jit-enabled build.",
+    "skip": "jit",
+    "local_http": true
+  },
+  "mikasa aot-guarded": {
+    "commands": [
+      "mikasa aot-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080"
+    ],
+    "pt": "Executa a requisição no perfil AOT hospedado, com limite e origem explícitos.",
+    "en": "Run the request in hosted AOT with explicit limit and origin.",
+    "local_http": true
+  },
+  "mikasa config": {
+    "commands": [
+      "mikasa config"
+    ],
+    "pt": "Mostra os valores efetivos do projeto.",
+    "en": "Show effective project settings."
+  },
+  "mikasa config init": {
+    "commands": [
+      "mikasa config init"
+    ],
+    "pt": "Cria mikasa.toml de exemplo sem sobrescrever arquivo existente.",
+    "en": "Create example mikasa.toml without overwriting an existing file.",
+    "artifacts": [
+      "mikasa.toml"
+    ]
+  },
+  "mikasa jit": {
+    "commands": [
+      "mikasa jit main.mika --repeat 2"
+    ],
+    "pt": "Executa duas vezes com JIT opcional.",
+    "en": "Run twice with optional JIT.",
+    "skip": "jit"
+  },
+  "mikasa verify": {
+    "commands": [
+      "mikasa verify contracts.mika --function damage_at --format compact"
+    ],
+    "pt": "Verifica limites de índice e divisor sem executar a aplicação.",
+    "en": "Check index and divisor safety without executing the application."
+  },
+  "mikasa proof": {
+    "commands": [
+      "mikasa proof proof.mproof"
+    ],
+    "pt": "Valida um termo de prova de igualdade.",
+    "en": "Type-check an equality proof term."
+  },
+  "mikasa fix": {
+    "commands": [
+      "mikasa fix --explain borrow-error.mika"
+    ],
+    "pt": "Explica o empréstimo conflitante; a recusa é intencional e não edita o arquivo.",
+    "en": "Explain the conflicting borrow; intentional refusal without editing the file."
+  },
+  "mikasa inspect": {
+    "commands": [
+      "mikasa inspect main.mika --function answer --format compact"
+    ],
+    "pt": "Extrai assinatura e estrutura sem executar o código.",
+    "en": "Extract signature and structure without executing code."
+  },
+  "mikasa doctor": {
+    "commands": [
+      "mikasa doctor"
+    ],
+    "pt": "Mostra estado do projeto e ferramentas disponíveis.",
+    "en": "Show project status and available tools."
+  },
+  "mikasa js-lib": {
+    "commands": [
+      "mikasa js-lib addon.mika --name math -o js-out"
+    ],
+    "pt": "Gera addon Node-API e declarações; requer Node/SDK suportado.",
+    "en": "Generate a Node-API addon and declarations; requires supported Node/SDK.",
+    "artifacts": [
+      "js-out/math.node"
+    ]
+  },
+  "mikasa c-lib": {
+    "commands": [
+      "mikasa c-lib ffi.mika --export triangular,even --name maths -o c-out"
+    ],
+    "pt": "Gera biblioteca estática e cabeçalho C do alvo hospedeiro.",
+    "en": "Generate a static library and C header for the host target.",
+    "artifacts": [
+      "c-out/libmaths.a"
+    ]
+  },
+  "mikasa port-rust": {
+    "commands": [
+      "mikasa port-rust helper.rs --check"
+    ],
+    "pt": "Verifica a conversão Rust → Mikasa Precise sem gravar arquivos.",
+    "en": "Check Rust → Mikasa Precise conversion without writing files."
+  },
+  "mikasa package": {
+    "commands": [
+      "mikasa package --help"
+    ],
+    "pt": "Mostra as operações de pacote com revisões travadas.",
+    "en": "List pinned source-package operations."
+  },
+  "mikasa package add": {
+    "commands": [
+      "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika"
+    ],
+    "pt": "Registra uma revisão fixa de um pacote-fonte GitHub; requer acesso à rede na primeira vez.",
+    "en": "Pin a GitHub source package revision; needs network the first time."
+  },
+  "mikasa package install": {
+    "commands": [
+      "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+      "mikasa package install"
+    ],
+    "pt": "Restaura exatamente as fontes do lock; reaproveita o cache.",
+    "en": "Restore exactly the locked sources; reuse the cache."
+  },
+  "mikasa package list": {
+    "commands": [
+      "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+      "mikasa package list"
+    ],
+    "pt": "Lista o pacote e a revisão travada.",
+    "en": "List the package and pinned revision."
+  },
+  "mikasa package remove": {
+    "commands": [
+      "mikasa package add math https://github.com/liy77/mikasa --rev 3681fc9dded1672d5271bac2b28a1608da41e019 --entry examples/mikasa/multifile/math.mika",
+      "mikasa package remove math"
+    ],
+    "pt": "Remove o registro do projeto, sem apagar o cache.",
+    "en": "Remove the project pin without deleting the cache."
+  },
+  "mikasa init": {
+    "commands": [
+      "mikasa init"
+    ],
+    "pt": "Cria o projeto em uma pasta vazia.",
+    "en": "Create the project in an empty directory.",
+    "init": false,
+    "artifacts": [
+      "properties.kson",
+      "main.mika",
+      ".gitignore"
+    ]
+  },
+  "mikasa install": {
+    "commands": [
+      "mikasa install @cargo/libm@0.2.16 --offline"
+    ],
+    "pt": "Usa apenas o cache Cargo já aquecido; sem --offline pode baixar do registro, mas não compila.",
+    "en": "Use only the warmed Cargo cache; without --offline it may download from the registry, but does not compile."
+  },
+  "mikasa rust": {
+    "commands": [
+      "mikasa rust --help"
+    ],
+    "pt": "Mostra a preparação explícita de Rust local.",
+    "en": "Show explicit preparation of local Rust."
+  },
+  "mikasa rust bind": {
+    "commands": [
+      "mikasa rust bind ./helper.rs --trust",
+      "mikasa run --backend native --services rust-main.mika"
+    ],
+    "pt": "Após revisar o arquivo, prepara o adaptador e imprime 42 no AOT hospedado.",
+    "en": "After reviewing the file, prepare the adapter and print 42 in hosted AOT."
+  },
+  "mikasa cargo": {
+    "commands": [
+      "mikasa cargo --help"
+    ],
+    "pt": "Mostra operações de cache e adaptadores Cargo.",
+    "en": "Show Cargo cache and adapter operations."
+  },
+  "mikasa cargo fetch": {
+    "commands": [
+      "mikasa cargo fetch @cargo/libm@0.2.16 --offline"
+    ],
+    "pt": "Restaura a crate do cache existente, sem executar build.rs.",
+    "en": "Restore the crate from existing cache without running build.rs."
+  },
+  "mikasa cargo remove": {
+    "commands": [
+      "mikasa install @cargo/libm@0.2.16 --offline",
+      "mikasa cargo remove @cargo/libm"
+    ],
+    "pt": "Remove a dependência do projeto, preservando o cache.",
+    "en": "Remove the project dependency while retaining the cache."
+  },
+  "mikasa cargo unbind": {
+    "commands": [
+      "mikasa install @cargo/libm@0.2.16 --offline",
+      "mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust",
+      "mikasa cargo unbind @cargo/libm"
+    ],
+    "pt": "Remove o wrapper gerado do alvo atual; o cache permanece.",
+    "en": "Remove the generated wrapper for this target; the cache remains."
+  },
+  "mikasa cargo bind": {
+    "commands": [
+      "mikasa install @cargo/libm@0.2.16 --offline",
+      "mikasa cargo bind @cargo/libm --manifest adapter/Cargo.toml --exports exports.json --trust",
+      "mikasa run --backend native --services cargo-main.mika"
+    ],
+    "pt": "Compila só o adaptador Rust revisado; o programa AOT confirma duas operações libm.",
+    "en": "Compile only the reviewed Rust adapter; the AOT program confirms two libm operations."
+  },
+  "mikasa remove": {
+    "commands": [
+      "mikasa install @cargo/libm@0.2.16 --offline",
+      "mikasa remove @cargo/libm"
+    ],
+    "pt": "Atalho para remover a dependência Cargo declarada.",
+    "en": "Shortcut to remove the declared Cargo dependency."
+  },
+  "mikasa list": {
+    "commands": [
+      "mikasa list"
+    ],
+    "pt": "Lista dependências declaradas no projeto.",
+    "en": "List declared project dependencies."
+  },
+  "mikasa cache": {
+    "commands": [
+      "mikasa cache status"
+    ],
+    "pt": "Consulta o cache, sem apagar dados.",
+    "en": "Inspect the cache without deleting data."
+  },
+  "mikasa build": {
+    "commands": [
+      "mikasa build main.mika --backend native --target linux-x86_64 -o hello.elf",
+      "./hello.elf"
+    ],
+    "pt": "Gera e executa ELF independente no Linux; no Windows use windows-x86_64 e .exe.",
+    "en": "Generate and run a freestanding ELF on Linux; on Windows use windows-x86_64 and .exe.",
+    "artifacts": [
+      "hello.elf"
+    ]
+  },
+  "mikasa format": {
+    "commands": [
+      "mikasa format --stdout main.mika"
+    ],
+    "pt": "Formata para stdout sem editar a fonte.",
+    "en": "Format to stdout without editing source."
+  },
+  "mikasa lock": {
+    "commands": [
+      "mikasa lock main.mika --target linux-x86_64 -o native.lock",
+      "mikasa build main.mika --locked --lockfile native.lock --target linux-x86_64 -o locked.elf"
+    ],
+    "pt": "Gera lock das fontes e compila somente com as entradas correspondentes.",
+    "en": "Create a source lock and compile only with matching inputs.",
+    "artifacts": [
+      "native.lock",
+      "locked.elf"
+    ]
+  },
+  "mikasa update": {
+    "commands": [
+      "mikasa update"
+    ],
+    "pt": "Atualiza a instalação ativa para a nightly; revise a versão e prefira uma instalação de teste.",
+    "en": "Update the active installation to nightly; review the version and prefer a test installation.",
+    "skip": "updates-installation"
+  },
+  "mikasa test": {
+    "commands": [
+      "mikasa test named-tests.mika"
+    ],
+    "pt": "Executa testes nomeados com sementes determinísticas.",
+    "en": "Run named tests with deterministic seeds."
+  },
+  "mikasa check": {
+    "commands": [
+      "mikasa check --backend native main.mika"
+    ],
+    "pt": "Verifica o subconjunto AOT sem executar código.",
+    "en": "Check the AOT subset without executing code."
+  },
+  "mikasa jq": {
+    "commands": [
+      "mikasa jq .score data.json"
+    ],
+    "pt": "Extrai score de JSON.",
+    "en": "Extract score from JSON."
+  },
+  "mikasa fd": {
+    "commands": [
+      "mikasa fd records . --max-depth 1"
+    ],
+    "pt": "Encontra o arquivo por nome literal.",
+    "en": "Find the file by literal name."
+  },
+  "mikasa du": {
+    "commands": [
+      "mikasa du records.txt"
+    ],
+    "pt": "Mede bytes lógicos do arquivo.",
+    "en": "Measure the file's logical bytes."
+  },
+  "mikasa grep": {
+    "commands": [
+      "mikasa grep -n Ada records.txt"
+    ],
+    "pt": "Mostra as linhas que contêm Ada.",
+    "en": "Show lines containing Ada."
+  },
+  "mikasa awk": {
+    "commands": [
+      "mikasa awk '{print $2}' records.txt"
+    ],
+    "pt": "Seleciona o segundo campo de cada registro.",
+    "en": "Select the second field of each record."
+  },
+  "astra jq": {
+    "commands": [
+      "astra jq .score data.json"
+    ],
+    "pt": "Extrai score de JSON.",
+    "en": "Extract score from JSON."
+  },
+  "astra fd": {
+    "commands": [
+      "astra fd records . --max-depth 1"
+    ],
+    "pt": "Encontra o arquivo por nome literal.",
+    "en": "Find the file by literal name."
+  },
+  "astra du": {
+    "commands": [
+      "astra du records.txt"
+    ],
+    "pt": "Mede bytes lógicos do arquivo.",
+    "en": "Measure the file's logical bytes."
+  },
+  "astra grep": {
+    "commands": [
+      "astra grep -n Ada records.txt"
+    ],
+    "pt": "Mostra as linhas que contêm Ada.",
+    "en": "Show lines containing Ada."
+  },
+  "astra awk": {
+    "commands": [
+      "astra awk '{print $2}' records.txt"
+    ],
+    "pt": "Seleciona o segundo campo de cada registro.",
+    "en": "Select the second field of each record."
+  },
+  "astra": {
+    "commands": [
+      "astra --version"
+    ],
+    "pt": "Confere a versão do Astra.",
+    "en": "Check the Astra version."
+  },
+  "astra property": {
+    "commands": [
+      "astra property property.mika --radius 4"
+    ],
+    "pt": "Testa todos os nove inteiros de -4 a 4 no alvo nativo.",
+    "en": "Test all nine integers from -4 to 4 on the native target."
+  },
+  "astra run": {
+    "commands": [
+      "astra run main.mika"
+    ],
+    "pt": "Executa o programa pela VM Astra.",
+    "en": "Run the program in the Astra VM."
+  },
+  "astra build": {
+    "commands": [
+      "astra build main.mika -o hello.ast",
+      "astra run hello.ast"
+    ],
+    "pt": "Gera e executa um artefato portátil da VM.",
+    "en": "Generate and run a portable VM artifact.",
+    "artifacts": [
+      "hello.ast"
+    ]
+  },
+  "astra check": {
+    "commands": [
+      "astra check --native main.mika"
+    ],
+    "pt": "Valida a fonte para AOT sem executar.",
+    "en": "Validate source for AOT without running it."
+  },
+  "astra native": {
+    "commands": [
+      "astra native main.mika --target linux-x86_64 -o hello.elf",
+      "./hello.elf"
+    ],
+    "pt": "Gera ELF nativo independente e executa diretamente no Linux.",
+    "en": "Generate a freestanding native ELF and run directly on Linux.",
+    "artifacts": [
+      "hello.elf"
+    ]
+  },
+  "astra jit": {
+    "commands": [
+      "astra jit main.mika --repeat 2"
+    ],
+    "pt": "JIT Cranelift opcional. Requer build com feature jit.",
+    "en": "Optional Cranelift JIT; requires a jit-enabled build.",
+    "skip": "jit"
+  },
+  "astra watch": {
+    "commands": [
+      "astra watch main.mika --once"
+    ],
+    "pt": "Verifica uma vez e imprime estatísticas sem executar.",
+    "en": "Check once and report statistics without executing."
+  },
+  "astra test": {
+    "commands": [
+      "astra test named-tests.mika"
+    ],
+    "pt": "Roda os testes nomeados da VM.",
+    "en": "Run named VM tests."
+  },
+  "astra lock": {
+    "commands": [
+      "astra lock main.mika --target linux-x86_64 -o native.lock"
+    ],
+    "pt": "Registra as entradas do executável nativo.",
+    "en": "Record native executable inputs.",
+    "artifacts": [
+      "native.lock"
+    ]
+  },
+  "astra native-services": {
+    "commands": [
+      "astra native-services service.mika"
+    ],
+    "pt": "Calcula SHA-256 de abc e confirma o round-trip Base64 usando o serviço nativo.",
+    "en": "Compute SHA-256 of abc and confirm the Base64 round trip using native services."
+  },
+  "astra native-hosted-json": {
+    "commands": [
+      "astra native-hosted-json hosted-json.mika --trace"
+    ],
+    "pt": "Executa perfil JSON hospedado e identifica a rota PE/ELF.",
+    "en": "Execute hosted JSON profile and identify the PE/ELF route."
+  },
+  "astra targets": {
+    "commands": [
+      "astra targets"
+    ],
+    "pt": "Lista alvos nativos com suporte.",
+    "en": "List supported native targets."
+  },
+  "astra native-hosted-pqc": {
+    "commands": [
+      "astra native-hosted-pqc pqc.mika --allow-ml-kem768 --trace"
+    ],
+    "pt": "Executa troca local ML-KEM-768 sem imprimir chaves privadas.",
+    "en": "Perform local ML-KEM-768 exchange without printing private keys."
+  },
+  "astra jit-pqc": {
+    "commands": [
+      "astra jit-pqc pqc-jit.mika --allow-ml-kem768"
+    ],
+    "pt": "Executa o perfil ML-KEM-768 pelo JIT opcional.",
+    "en": "Run ML-KEM-768 profile using optional JIT.",
+    "skip": "jit"
+  },
+  "astra run-guarded": {
+    "commands": [
+      "astra run-guarded guarded.mika --allow-http-origin http://127.0.0.1:18080"
+    ],
+    "pt": "Autoriza apenas o servidor de teste local, dentro da VM.",
+    "en": "Authorize only the local test server, inside the VM.",
+    "local_http": true
+  },
+  "astra native-hosted-file": {
+    "commands": [
+      "astra native-hosted-file read.mika --allow-read \"$PWD/approved.txt\" --trace"
+    ],
+    "pt": "Concede leitura de um único arquivo por caminho absoluto.",
+    "en": "Grant read access to exactly one file by absolute path."
+  },
+  "astra native-hosted-list": {
+    "commands": [
+      "astra native-hosted-list list.mika --allow-list \"$PWD/directory\" --trace"
+    ],
+    "pt": "Lista os dois nomes do diretório autorizado.",
+    "en": "List the two names in the granted directory."
+  },
+  "astra native-hosted-write": {
+    "commands": [
+      "astra native-hosted-write write.mika --allow-write \"$PWD/approved.txt\" --trace"
+    ],
+    "pt": "Substitui apenas o arquivo de teste autorizado; não execute sobre dados importantes.",
+    "en": "Replace only the granted test file; do not run on important data."
+  },
+  "astra jit-hosted-file": {
+    "commands": [
+      "astra jit-hosted-file read-jit.mika --allow-read \"$PWD/jit-granted.txt\" --trace"
+    ],
+    "pt": "Perfil JIT opcional, com leitura explícita de um único arquivo.",
+    "en": "Optional JIT profile with explicit read grant for one file.",
+    "skip": "jit"
+  },
+  "astra native-hosted-csv": {
+    "commands": [
+      "astra native-hosted-csv hosted-csv.mika --trace"
+    ],
+    "pt": "Consulta uma célula UTF-8 no perfil CSV hospedado.",
+    "en": "Query a UTF-8 cell in hosted CSV profile."
+  },
+  "mikasa prepare": {
+    "commands": [
+      "mikasa prepare --offline --trust",
+      "mikasa run",
+      "mikasa run namespace.mika",
+      "mikasa build main.mika --backend native --target linux-x86_64 -o guest.elf"
+    ],
+    "pt": "No exemplo rust-imports, properties.kson declara a crate Cargo, adaptadores Rust e a rota Native AOT hospedada. Após revisar o código, prepare uma vez e execute sem flags. O terceiro comando confirma o namespace crate::helper. O ELF precisa também dos adaptadores e do broker Astra.",
+    "en": "In the rust-imports example, properties.kson declares the Cargo dependency, Rust adapters and hosted Native AOT route. Review the code, prepare once, then run without flags. The third command confirms crate::helper namespace. The ELF also requires the adapters and Astra broker.",
+    "artifacts": [
+      "guest.elf"
+    ]
+  }
+}

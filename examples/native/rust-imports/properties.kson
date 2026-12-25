@@ -2,3 +2,15 @@ name = "native_rust_imports"
 version = "0.1.0"
 edition = 2021
 $dependencies
+
+$cargo
+    libm = "0.2.16"
+
+$rust_adapters
+    helper = "./helper.rs"
+    math = "./math-crate"
+
+$runtime
+    entry = "main.mika"
+    backend = "native"
+    services = true

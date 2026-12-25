@@ -79,6 +79,9 @@ impl Resolution {
             Resolution::Crate(ver) => {
                 format!("**`{module}`** — external crate, version `{ver}` (from properties.kson).")
             }
+            Resolution::Unknown if module.starts_with("crate::") => {
+                format!("**`{module}`** — no unique module inside this project's crate namespace.")
+            }
             Resolution::Unknown if module.starts_with('@') => {
                 format!("**`{module}`** - unknown Mikasa built-in library.")
             }
@@ -232,6 +235,18 @@ fn resolve_inner(
             None => Resolution::Unknown,
         };
     }
+    // Ordinary projects share the same exact root-anchored resolver as the
+    // compiler. Keep Precise Rust inline-module behavior unchanged.
+    if m.starts_with("crate::")
+        && doc_dir.is_some_and(|dir| namespace_root(dir).is_some())
+        && !precise_project(doc_dir)
+    {
+        return doc_dir
+            .and_then(|dir| ordinary_namespace(m, dir))
+            .map_or(Resolution::Unknown, |candidate| {
+                Resolution::Local(candidate.path.display().to_string())
+            });
+    }
     let root = m.split("::").next().unwrap_or(m);
     match root {
         "std" | "core" | "alloc" | "crate" | "self" | "super" => {
@@ -278,12 +293,47 @@ fn resolve_inner(
     Resolution::Unknown
 }
 
+fn namespace_root(dir: &Path) -> Option<PathBuf> {
+    dir.canonicalize()
+        .ok()?
+        .ancestors()
+        .find(|p| p.join("properties.kson").is_file())
+        .map(Path::to_path_buf)
+}
+fn ordinary_namespace(
+    module: &str,
+    dir: &Path,
+) -> Option<mikasa_syntax::crate_namespace::Candidate> {
+    let root = namespace_root(dir)?;
+    let mut candidate =
+        mikasa_syntax::crate_namespace::select(&root, module, Path::is_file).ok()??;
+    let canonical = candidate.path.canonicalize().ok()?;
+    if !canonical.starts_with(&root)
+        || canonical
+            .parent()?
+            .ancestors()
+            .take_while(|p| *p != root.as_path())
+            .any(|p| p.join("properties.kson").is_file())
+    {
+        return None;
+    }
+    candidate.path = canonical;
+    Some(candidate)
+}
+
 /// Find an actual local Mikasa source using the Astra loader's sibling
 /// precedence. Unlike the hover resolver this never invents a missing path
 /// or guesses a Rust module. Bound the subsequent editor read.
 fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf, String)> {
     let dir = dir?;
     let spelling = module.trim().trim_matches('"');
+    if spelling.starts_with("crate::") && !precise_project(Some(dir)) {
+        let candidate = ordinary_namespace(spelling, dir)?;
+        if candidate.kind != mikasa_syntax::crate_namespace::Kind::Mikasa {
+            return None;
+        }
+        return read_local_mikasa(candidate.path);
+    }
     let module = spelling.trim_start_matches("./");
     if module.is_empty() || module.starts_with('@') || module.contains("::") {
         return None;
@@ -313,6 +363,10 @@ fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf, Str
         };
         p.is_file().then_some(p)
     })?;
+    read_local_mikasa(path)
+}
+
+fn read_local_mikasa(path: PathBuf) -> Option<(PathBuf, String)> {
     // No unbounded allocation from diagnostics/interactive completion.
     // Oversized or unreadable sources remain compiler responsibility.
     use std::io::Read;
@@ -454,6 +508,42 @@ pub fn dir_of_uri(uri: &tower_lsp::lsp_types::Url) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn crate_namespace_matches_project_root_and_visibility() {
+        let root =
+            std::env::temp_dir().join(format!("mikasa-lsp-crate-namespace-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("math")).unwrap();
+        std::fs::write(root.join("properties.kson"), "name='test'\n").unwrap();
+        std::fs::write(
+            root.join("math/ops.mika"),
+            "pub(crate) func int inside(){return 1}\nprivate func int secret(){return 2}\n",
+        )
+        .unwrap();
+        let importer = root.join("src/main.mika");
+        std::fs::write(&importer, "func main(){}\n").unwrap();
+        let (vis, same) = local_module_visibility(
+            "crate::math::ops",
+            &importer,
+            mikasa_syntax::config::ConfigTarget::host("native"),
+        )
+        .unwrap();
+        assert!(same && vis.is_exported("inside", same) && !vis.is_exported("secret", same));
+        let dir = root.join("src");
+        assert!(
+            matches!(Resolver::new(Some(&dir)).lookup("crate::math::ops"),Resolution::Local(p) if p.ends_with("ops.mika"))
+        );
+        std::fs::write(root.join("math/ops.rs"), "pub fn inside()->i64{1}").unwrap();
+        assert!(!Resolver::new(Some(&dir))
+            .lookup("crate::math::ops")
+            .is_found());
+        std::fs::write(root.join("properties.kson"), "syntax = 'precise'\n").unwrap();
+        assert!(Resolver::new(Some(&dir))
+            .lookup("crate::inline_module")
+            .is_found());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn manifest_snapshot_is_reused_but_next_request_observes_disk_changes() {

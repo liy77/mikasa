@@ -122,6 +122,15 @@ export function markdown(text,locale){
       if(i===lines.length)throw Error('Unclosed @js runtime tabs');
       i++;out.push(renderJsRuntimeTabs(block,locale));continue;
     }
+    if(l==='<!-- cli-help:start -->'){
+      const block=[];
+      while(i<lines.length&&lines[i]!=='<!-- cli-help:end -->')block.push(lines[i++]);
+      if(i===lines.length)throw Error('Unclosed CLI help block');
+      i++;
+      const title=locale==='pt-br'?'Opções completas (--help)':'Full options (--help)';
+      out.push('<details class="cli-help"><summary>'+esc(title)+'</summary>'+markdown(block.join('\n'),locale)+'</details>');
+      continue;
+    }
     const fence=/^```([\w-]*)\s*$/.exec(l);
     if(fence){const code=[];while(i<lines.length&&lines[i]!=='```')code.push(lines[i++]);
       if(i===lines.length)throw Error('Unclosed reference code fence');i++;

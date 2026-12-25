@@ -6,7 +6,10 @@
 - **Install agent skills:** [`install-skills.mjs`](install-skills.mjs). See
   the [skills guide](../skills/README.md).
 - **Regenerate references:** `generate-cli-reference.mjs` reads help from
-  the built `mikasa` and `astra` binaries. `stdlib-reference.mjs --check`
+  the built `mikasa` and `astra` binaries. `capture-cli-examples.py` runs the
+  executable witness catalogue in disposable projects and records outputs,
+  exit codes, and artifact sizes/hashes; `render-cli-captures.py` renders the
+  real outputs as terminal images. See [the fixture guide](../examples/cli-reference/README.md). `stdlib-reference.mjs --check`
   validates the bilingual library catalogue against the registered modules,
   public raw-service declarations, guide links and examples. Running it
   without flags also validates; it never rewrites the manual descriptions.

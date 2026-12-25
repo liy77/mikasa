@@ -57,7 +57,7 @@ fn native_routes(p: &Project, expected: &str) {
         assert_eq!(success(p.run(args)), expected, "{args:?}");
     }
     if cfg!(feature = "jit") {
-        assert_eq!(success(p.run(&["vm", "jit", "main.mika"])), expected);
+        assert_eq!(success(p.run(&["jit", "main.mika"])), expected);
     }
 }
 fn rust_route(p: &Project, expected: &str) {

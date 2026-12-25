@@ -2497,6 +2497,92 @@ fn merge_prepared_rust(
     Ok(())
 }
 
+/// Resolve an explicit `crate::...` import using the current crate root. The
+/// loader probes all candidate files (including missing files for live watch),
+/// so a second possible module cannot silently change backend or resolution.
+fn project_namespace(
+    base: &Path,
+    module: &str,
+    kind: &ImportKind,
+    visited: &mut Visited<'_>,
+) -> Result<Option<mikasa_syntax::crate_namespace::Candidate>, String> {
+    use mikasa_syntax::crate_namespace::{self, Kind};
+    if crate_namespace::parse(module)?.is_none() {
+        return Ok(None);
+    }
+    let ImportKind::Items(names) = kind else {
+        return Err(format!(
+            "{module}: crate:: imports require explicit named exports"
+        ));
+    };
+    if names.is_empty() {
+        return Err(format!("{module}: crate:: imports require named exports"));
+    }
+    // A frozen source package does not encode the manifest root. Never infer
+    // it from the replay machine's ambient filesystem.
+    if visited.owned_files.is_some() {
+        return Err("crate:: imports in frozen owned source artifacts require explicit file paths until crate-root metadata is encoded".into());
+    }
+    let dir = if base.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base
+    }
+    .canonicalize()
+    .map_err(|e| format!("crate:: importer directory: {e}"))?;
+    let root = if let Some(root) = &visited.package_root {
+        root.clone()
+    } else if let Some(root) = dir
+        .ancestors()
+        .find(|p| visited.is_file(&p.join("properties.kson")))
+    {
+        root.to_path_buf()
+    } else {
+        let entry_parent = visited
+            .entry_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let root = entry_parent
+            .canonicalize()
+            .map_err(|e| format!("crate:: entry directory: {e}"))?;
+        if !dir.starts_with(&root) {
+            return Err(
+                "crate:: importer outside the entry project requires its own properties.kson"
+                    .into(),
+            );
+        }
+        root
+    };
+    let mut chosen = crate_namespace::select(&root, module, |p| visited.is_file(p))?
+        .ok_or("crate:: target unavailable")?;
+    let canonical = visited
+        .canonical(&chosen.path)
+        .ok_or("crate:: target unavailable")?;
+    if !canonical.starts_with(&root) {
+        return Err(format!("{module}: crate:: target escapes project root"));
+    }
+    if visited.package_root.is_some()
+        && (chosen.kind != Kind::Mikasa
+            || canonical.extension().and_then(|s| s.to_str()) != Some("mika"))
+    {
+        return Err(
+            "pinned Mikasa package crate:: imports require .mika sources inside the package".into(),
+        );
+    }
+    // Do not flatten a nested Mikasa crate into this namespace. Explicit
+    // cross-project file imports retain their existing visibility boundary.
+    if canonical.parent().is_some_and(|p| {
+        p.ancestors()
+            .take_while(|p| *p != root.as_path())
+            .any(|p| visited.is_file(&p.join("properties.kson")))
+    }) {
+        return Err(format!("{module}: crate:: target crosses a nested Mikasa crate boundary; use an explicit import"));
+    }
+    chosen.path = canonical;
+    Ok(Some(chosen))
+}
+
 fn collect(
     items: Vec<Item>,
     base: &Path,
@@ -2526,6 +2612,8 @@ fn collect(
                     "native source lock requires a relative import path: {module:?}"
                 ));
             }
+
+            let namespace = project_namespace(base, module, kind, visited)?;
 
             // `import("file.mika")` — merge that source file (dynamic file import).
             if matches!(kind, ImportKind::File) {
@@ -2969,7 +3057,10 @@ fn collect(
             }
             // An explicit crate directory wins over a same-stem standalone
             // file. A bare module or `./foo.rs` never selects a Cargo package.
-            if let Some(manifest) = if visited.package_root.is_none() {
+            if let Some(manifest) = if let Some(candidate) = &namespace {
+                (candidate.kind == mikasa_syntax::crate_namespace::Kind::Cargo)
+                    .then(|| candidate.path.clone())
+            } else if visited.package_root.is_none() {
                 cargo_manifest(base, module, visited)
             } else {
                 None
@@ -3026,7 +3117,10 @@ fn collect(
                 continue;
             }
             // `import ... from "./foo.rs"` / `from foo` with sibling `foo.rs`.
-            let rs_candidate = if visited.package_root.is_none() {
+            let rs_candidate = if let Some(candidate) = &namespace {
+                (candidate.kind == mikasa_syntax::crate_namespace::Kind::Rust)
+                    .then(|| candidate.path.clone())
+            } else if visited.package_root.is_none() {
                 sibling(base, module, "rs")
             } else {
                 None
@@ -3081,9 +3175,14 @@ fn collect(
                 }
             }
             // `.mika` first (recommended), then the legacy `.crs`.
-            let crs_candidate = mikasa_syntax::ext::SOURCE_EXTS
-                .iter()
-                .find_map(|ext| sibling(base, module, ext).filter(|path| visited.is_file(path)));
+            let crs_candidate = if let Some(candidate) = &namespace {
+                (candidate.kind == mikasa_syntax::crate_namespace::Kind::Mikasa)
+                    .then(|| candidate.path.clone())
+            } else {
+                mikasa_syntax::ext::SOURCE_EXTS
+                    .iter()
+                    .find_map(|ext| sibling(base, module, ext).filter(|path| visited.is_file(path)))
+            };
             if let Some(crs) = crs_candidate {
                 if let Some(root) = &visited.package_root {
                     if crs.extension().and_then(|x| x.to_str()) != Some("mika")
@@ -3163,6 +3262,9 @@ fn collect(
                 }
                 out.push(item);
                 continue;
+            }
+            if namespace.is_some() {
+                return Err(format!("{module}: resolved crate:: target disappeared"));
             }
             if visited.owned_files.is_some() {
                 return Err(format!("owned artifact import {module:?} must resolve to an embedded project-local .mika/.crs source"));

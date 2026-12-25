@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 const FILE: &str = "mikasa.toml";
-const TEMPLATE: &str = r#"# Optional defaults for Mikasa and Astra. CLI options always win.
+const TEMPLATE: &str = r#"# Optional legacy defaults for Mikasa and Astra.
+# In Mikasa CLI, properties.kson $runtime overrides same-root TOML.
+# CLI arguments always win.
 # Uncomment and edit a setting to change it.
 [project]
 # entry = "main.mika"
@@ -26,13 +28,34 @@ const TEMPLATE: &str = r#"# Optional defaults for Mikasa and Astra. CLI options 
 pub(crate) struct Project {
     pub(crate) cwd: PathBuf,
     pub(crate) config: Option<ProjectConfig>,
+    pub(crate) declarative: Option<crate::cli_project_kson::DeclarativeProject>,
 }
 
 impl Project {
     pub(crate) fn locate(input: Option<&Path>) -> Result<Self, String> {
         let cwd = env::current_dir().map_err(|e| format!("cannot find working directory: {e}"))?;
-        let config = discover(input.unwrap_or(&cwd))?;
-        Ok(Self { cwd, config })
+        let start = input.unwrap_or(&cwd);
+        let declarative = crate::cli_project_kson::discover(start)?;
+        let config = if let Some(declarative) = &declarative {
+            // Same-root TOML remains a fallback, never an ancestor config.
+            let fallback = if std::fs::symlink_metadata(declarative.root.join(FILE)).is_ok() {
+                discover(&declarative.root)?
+            } else {
+                None
+            };
+            Some(
+                declarative
+                    .runtime
+                    .project_config(&declarative.root, fallback),
+            )
+        } else {
+            discover(start)?
+        };
+        Ok(Self {
+            cwd,
+            config,
+            declarative,
+        })
     }
 
     /// Use explicit paths relative to the user's working directory even when a
@@ -74,6 +97,10 @@ impl Project {
             })
     }
 
+    pub(crate) fn runtime(&self) -> Option<&crate::cli_project_kson::Runtime> {
+        self.declarative.as_ref().map(|config| &config.runtime)
+    }
+
     pub(crate) fn rust_target(&self) -> Option<&str> {
         self.config.as_ref()?.rust_target.as_deref()
     }
@@ -91,7 +118,12 @@ impl Project {
 
 pub(crate) fn show(project: &Project) {
     if let Some(config) = &project.config {
-        field("Config", config.root.join(FILE).display());
+        let path = if project.declarative.is_some() {
+            config.root.join("properties.kson")
+        } else {
+            config.root.join(FILE)
+        };
+        field("Config", path.display());
         field("Project root", config.root.display());
     } else {
         field(
@@ -114,6 +146,23 @@ pub(crate) fn show(project: &Project) {
             .and_then(|config| config.native_target.as_deref())
             .unwrap_or("host"),
     );
+    if let Some(declarative) = &project.declarative {
+        field(
+            "Backend",
+            declarative.runtime.backend.as_deref().unwrap_or("auto"),
+        );
+        field(
+            "Native services",
+            declarative.runtime.services.unwrap_or(false),
+        );
+        field("WSL", declarative.runtime.wsl.unwrap_or(false));
+        field(
+            "Service timeout (s)",
+            declarative.runtime.timeout_seconds.unwrap_or(120),
+        );
+        field("Cargo packages", declarative.cargo.len());
+        field("Rust adapters", declarative.rust_adapters.len());
+    }
     match config.and_then(|config| config.watch_interval_ms) {
         Some(interval) => field("Astra watch interval", format_args!("{interval} ms")),
         None => field("Astra watch interval", "default"),

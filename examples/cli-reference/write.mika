@@ -1,0 +1,7 @@
+import { write_text_atomic } from fs
+func main() {
+    match write_text_atomic("approved.txt", "Mikasa wrote this") {
+        Ok(_) => println("wrote"),
+        Err(code) => println(code),
+    }
+}

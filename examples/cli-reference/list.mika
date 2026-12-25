@@ -1,0 +1,10 @@
+import { list_sorted } from fs
+func main() {
+    match list_sorted("directory", 2) {
+        Ok(names) => {
+            println(names[0])
+            println(names[1])
+        },
+        Err(code) => println(code),
+    }
+}

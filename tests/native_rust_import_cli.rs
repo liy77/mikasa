@@ -175,3 +175,89 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
         "external modules/includes",
     );
 }
+
+#[test]
+fn declarative_runtime_and_prepare_require_explicit_trust_and_respect_cli_overrides() {
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("mikasa-kson-rust-prep-{}", std::process::id())));
+    fs::create_dir(&scratch.0).unwrap();
+    let root = &scratch.0;
+    let config = r#"name = "configured"
+version = "0.1.0"
+$rust_adapters
+    helper = "./helper.rs"
+    internal = "./local-crate"
+$runtime
+    entry = "main.mika"
+    backend = "native"
+    services = true
+    timeout_seconds = 30
+"#;
+    write(root, "properties.kson", config);
+    write(root, "mikasa.toml", "[project]\nentry = 'wrong.mika'\n");
+    write(root, "helper.rs", "pub fn twice(a:i64)->i64{a*2}\n");
+    write(
+        root,
+        "local-crate/Cargo.toml",
+        "[package]\nname='configured-local'\nversion='0.1.0'\nedition='2021'\n[workspace]\n",
+    );
+    write(root, "local-crate/src/lib.rs", "pub fn answer()->i64{42}\n");
+    write(root,"local-crate/build.rs","fn main(){std::fs::write(std::env::var(\"MIKASA_PREPARE_TEST_MARKER\").unwrap(),b\"trusted\").unwrap();}\n");
+    write(root,"main.mika","import { twice } from \"./helper.rs\"\nimport { answer } from \"./local-crate\"\nfunc main(){println(twice(21));println(answer())}\n");
+    write(root, "simple.mika", "func main(){println(7)}\n");
+    fs::create_dir(root.join("sub")).unwrap();
+    // The adapter manager already uses its dedicated shared Cargo cache.
+    // This fixture has no registry packages, so a local isolated home is
+    // enough for the locked Rust build path.
+    let home = root.join("cargo-home");
+    fs::create_dir(&home).unwrap();
+    let marker = root.join("trusted-build-marker");
+    let cli = |cwd: &Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mikasa"))
+            .current_dir(cwd)
+            .env("CARGO_HOME", &home)
+            .env("MIKASA_PREPARE_TEST_MARKER", &marker)
+            .env_remove("CARGO_TARGET_DIR")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fail(cli(root, &["run"]), "not prepared");
+    let _ = cli(root, &["check"]);
+    let _ = cli(root, &["build"]);
+    fail(cli(root, &["prepare", "--offline"]), "--trust");
+    assert!(!marker.exists());
+    assert!(!root.join(".mikasa/cargo").exists());
+    ok(Command::new("cargo")
+        .current_dir(root)
+        .env("CARGO_HOME", &home)
+        .args([
+            "generate-lockfile",
+            "--offline",
+            "--manifest-path",
+            "local-crate/Cargo.toml",
+        ])
+        .output()
+        .unwrap());
+    let lock = fs::read(root.join("local-crate/Cargo.lock")).unwrap();
+    ok(cli(root, &["prepare", "--offline", "--trust"]));
+    assert!(marker.is_file(), "trusted build script did not execute");
+    assert_eq!(
+        fs::read_to_string(root.join("properties.kson")).unwrap(),
+        config
+    );
+    assert_eq!(fs::read(root.join("local-crate/Cargo.lock")).unwrap(), lock);
+    assert_eq!(ok(cli(&root.join("sub"), &["run"])).trim(), "42\n42");
+    assert_eq!(
+        ok(cli(root, &["run", "--backend", "vm", "simple.mika"])).trim(),
+        "7"
+    );
+    assert!(
+        !cli(root, &["run", "--no-services"]).status.success(),
+        "adapter should require explicit effective services"
+    );
+    write(root, "helper.rs", "pub fn twice(a:i64)->i64{a*3}\n");
+    fail(cli(root, &["run"]), "stale");
+    ok(cli(root, &["prepare", "--offline", "--trust"]));
+    assert_eq!(ok(cli(root, &["run"])).trim(), "63\n42");
+}

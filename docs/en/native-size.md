@@ -34,21 +34,40 @@ size ceiling on three representative programs in both formats:
 scripts/benchmarks/native/check-size.sh "$(command -v astra)"
 ```
 
-## Initial size comparison
+## Current matched size and timing comparison
 
-On Linux x86-64, two equivalent checked-arithmetic suite programs produced
-the following executable file sizes in bytes:
+On Linux x86-64 (AMD EPYC 9V74, overlayfs, CPU affinity 2), the current
+Mikasa revision `3681fc9` and the three rival compilers generated and ran
+the same checked-arithmetic fixtures. Each displayed size comes from the
+actual binaries used for the 12 measured compilations and runs, after four
+warmups. The 512-function fixture verifies its output but measures only
+compile time. Sizes were constant across measured samples in this run.
 
-| Program | Mikasa | Blood 0.0.22 | C | Rust |
+| Program | Mikasa | Blood 0.0.22 | C23 | Rust |
 | --- | ---: | ---: | ---: | ---: |
-| branch | 935 | 204,168 | 16,128 | 4,486,784 |
-| signed | 838 | 204,168 | 16,128 | 4,487,032 |
+| Recurrence | 723 B | 119.41 KiB | 15.77 KiB | 4.39 MiB |
+| Add / subtract | 695 B | 119.35 KiB | 15.76 KiB | 4.39 MiB |
+| Branching | 935 B | 119.35 KiB | 15.76 KiB | 4.39 MiB |
+| Function calls | 817 B | 119.41 KiB | 15.76 KiB | 4.39 MiB |
+| Signed remainder | 838 B | 119.35 KiB | 15.76 KiB | 4.39 MiB |
+| Vector traversal | 1.78 KiB | 129.98 KiB | 15.90 KiB | 4.39 MiB |
+| 512 functions (compile only) | 27.83 KiB | 171.23 KiB | 15.58 KiB | 4.39 MiB |
 
-The executables were checked against their expected output, with no separate
-stripping or compression step. File sizes exclude external dependencies;
-compiler options, hashes and samples are in the [measurement receipt](../benchmarks/native-size-pilot-2026-12-25.json).
-These two programs do not guarantee a size ordering for every binary. This
-two-sample pilot measures size and does not confirm runtime performance.
+Mikasa produced smaller files than Blood in all seven workloads and the
+smallest files among all four in six; C generated a smaller file for the
+512-function fixture. There is no separate strip or compression step.
+File sizes exclude external libraries. The matching time measurements
+had the lowest Mikasa median for all seven compilations and all six timed
+runs. This is not a guarantee for all programs or tail latencies.
+
+Each executable's SHA-256 was checked again before execution; stdout,
+exit status and empty stderr were verified for every warmup and measured
+run. See the [complete matched timing and size receipt](../benchmarks/native-four-sized-3681fc9-2026-12-25.json),
+[benchmark dashboard](https://liy77.github.io/mikasa/docs/benchmarks/#checked),
+and [reproduction harness](../../scripts/benchmarks/native/README-four.md).
+The earlier [two-case size pilot](../benchmarks/native-size-pilot-2026-12-25.json)
+and [WSL2 timing receipt](../benchmarks/native-four-2858a6b.json) are preserved
+as separate historical evidence, not mixed into this measurement.
 
 [The first Mikasa-written stage](../../bootstrap/README.md) creates tiny
 Linux executables for a limited arithmetic subset. The existing Astra builds

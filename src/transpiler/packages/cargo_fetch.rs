@@ -270,16 +270,46 @@ fn locked_versions(
 
 pub fn fetch(spec: Option<&str>, offline: bool) -> Result<(), String> {
     // Validate before making files or spawning Cargo (including malformed URL/path injection).
-    update(spec.map(parse_spec).transpose()?, None, offline)
+    update(
+        spec.map(parse_spec).transpose()?.into_iter().collect(),
+        None,
+        offline,
+        true,
+    )
 }
 pub fn remove(spec: &str) -> Result<(), String> {
     let spec = parse_spec(spec)?;
     if spec.requirement.is_some() {
         return Err("Remove expects @cargo/NAME without a version.".into());
     }
-    update(None, Some(spec.name), true)
+    update(Vec::new(), Some(spec.name), true, true)
 }
-fn update(spec: Option<Spec>, removed: Option<String>, offline: bool) -> Result<(), String> {
+pub fn validate_declared(deps: &BTreeMap<String, String>) -> Result<(), String> {
+    for (name, requirement) in deps {
+        if requirement.trim().is_empty() {
+            return Err(format!("cargo.{name} version must not be empty"));
+        }
+        parse_spec(&format!("{PREFIX}{name}@{requirement}"))
+            .map_err(|e| format!("cargo.{name}: {e}"))?;
+    }
+    Ok(())
+}
+pub fn fetch_declared(deps: &BTreeMap<String, String>, offline: bool) -> Result<(), String> {
+    validate_declared(deps)?;
+    let specs = deps
+        .iter()
+        .map(|(name, requirement)| parse_spec(&format!("{PREFIX}{name}@{requirement}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Declarative properties remain user-authored; Cargo's real managed
+    // lock records exact resolution without rewriting the source config.
+    update(specs, None, offline, false)
+}
+fn update(
+    specs: Vec<Spec>,
+    removed: Option<String>,
+    offline: bool,
+    register_properties: bool,
+) -> Result<(), String> {
     let project = env::current_dir()
         .map_err(|e| e.to_string())?
         .canonicalize()
@@ -307,12 +337,13 @@ fn update(spec: Option<Spec>, removed: Option<String>, offline: bool) -> Result<
         .transpose()?
         .unwrap_or_default();
     let existing = super::commands::read_dependencies().map_err(|e| e.to_string())?;
-    let explicit_name = spec
-        .as_ref()
-        .map(|value| value.name.clone())
-        .or_else(|| removed.clone());
+    let explicit_names: std::collections::BTreeSet<_> = specs
+        .iter()
+        .map(|spec| spec.name.clone())
+        .chain(removed.iter().cloned())
+        .collect();
     // Restore is locked, not an implicit dependency update.
-    if spec.is_none() && old_manifest.is_some() && old_lock.is_none() {
+    if specs.is_empty() && removed.is_none() && old_manifest.is_some() && old_lock.is_none() {
         return Err("Managed Cargo.lock is missing; re-add an explicit @cargo package to resolve a new graph.".into());
     }
     let prior_resolved = old_lock
@@ -320,7 +351,7 @@ fn update(spec: Option<Spec>, removed: Option<String>, offline: bool) -> Result<
         .map(|bytes| locked_versions(bytes, &deps))
         .transpose()?;
     for name in deps.keys() {
-        if explicit_name.as_deref() == Some(name) {
+        if explicit_names.contains(name) {
             continue;
         }
         if let Some((_, value)) = existing.iter().find(|(declared, _)| declared == name) {
@@ -338,7 +369,7 @@ fn update(spec: Option<Spec>, removed: Option<String>, offline: bool) -> Result<
             }
         }
     }
-    if let Some(spec) = spec {
+    for spec in specs {
         let declared = existing
             .iter()
             .find(|(name, _)| name == &spec.name)
@@ -410,12 +441,14 @@ fn update(spec: Option<Spec>, removed: Option<String>, offline: bool) -> Result<
         {
             return Err("Project dependency metadata changed during fetch; retry without overwriting user edits.".into());
         }
-        properties_changed = true;
-        super::commands::record_fetched(&resolved)
-            .map_err(|e| format!("Could not update project dependency records: {e}"))?;
-        if let Some(name) = &removed {
-            super::commands::forget_fetched(name)
-                .map_err(|e| format!("Could not remove project dependency records: {e}"))?;
+        if register_properties {
+            properties_changed = true;
+            super::commands::record_fetched(&resolved)
+                .map_err(|e| format!("Could not update project dependency records: {e}"))?;
+            if let Some(name) = &removed {
+                super::commands::forget_fetched(name)
+                    .map_err(|e| format!("Could not remove project dependency records: {e}"))?;
+            }
         }
         Ok(resolved)
     })();

@@ -221,3 +221,35 @@ fn remove_updates_project_graph_but_retains_shared_registry_source() {
     assert_eq!(extracted(&f.0.join("cargo-home")).len(), 1);
     ok(f.run("two", &["cargo", "fetch", "--offline"]));
 }
+
+#[test]
+fn kson_prepare_downloads_declared_graph_without_rewriting_properties_or_implicit_fetch() {
+    let f = Fixture::new();
+    let root = f.0.join("one");
+    let config = "name = \"configured\"\nversion = \"0.1.0\"\n$cargo\n    mikasa-fetch-fixture = \"0.1.0\"\n$runtime\n    backend = \"vm\"\n    entry = \"main.mika\"\n";
+    fs::write(root.join("properties.kson"), config).unwrap();
+    fs::write(root.join("main.mika"), "func main() { println(42) }").unwrap();
+    let shown = ok(f.run("one", &["config"]));
+    assert!(shown.contains("vm"), "{shown}");
+    assert_eq!(ok(f.run("one", &["run"])).trim(), "42");
+    assert!(!root.join(".mikasa").exists(), "run auto-prepared packages");
+    ok(f.run("one", &["prepare", "--offline"]));
+    let lock = f.read("one", ".mikasa/cargo/Cargo.lock");
+    assert!(String::from_utf8_lossy(&lock).contains(NAME));
+    assert_eq!(
+        fs::read_to_string(root.join("properties.kson")).unwrap(),
+        config
+    );
+    assert!(
+        !root.join("properties.lock").exists(),
+        "declarative restore should not rewrite project declarations"
+    );
+    assert!(!root.join("dist").exists());
+    assert_eq!(extracted(&f.0.join("cargo-home")).len(), 1);
+    ok(f.run("one", &["prepare", "--offline"]));
+    assert_eq!(lock, f.read("one", ".mikasa/cargo/Cargo.lock"));
+    // An invalid second requirement must fail before any fetch/manifest writes.
+    fs::write(f.0.join("two/properties.kson"),"name = \"invalid\"\n$cargo\n    mikasa-fetch-fixture = \"0.1.0\"\n    invalid = \"https://example.com\"\n").unwrap();
+    assert!(!f.run("two", &["prepare", "--offline"]).status.success());
+    assert!(!f.0.join("two/.mikasa").exists());
+}

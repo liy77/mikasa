@@ -110,7 +110,7 @@ fn routes(project: &Project, expected: &str, owned: bool) {
         );
     }
     if cfg!(feature = "jit") {
-        assert_eq!(stdout(project.run(&["vm", "jit", "main.mika"])), expected);
+        assert_eq!(stdout(project.run(&["jit", "main.mika"])), expected);
     }
 }
 #[test]

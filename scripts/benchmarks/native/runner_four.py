@@ -6,6 +6,7 @@ is warm during samples (like the OS page cache for the other compilers), but its
 compiled-object cache is explicitly disabled. Unique output on every compile.
 """
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -140,6 +141,10 @@ def main():
     parser.add_argument('--samples', type=int, default=12)
     parser.add_argument('--case', choices=CASES, action='append')
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--workspace', type=Path, help='Existing local workspace for temporary fixtures and executables')
+    parser.add_argument('--mikasa-source-revision', help='Exact source commit used to build the Mikasa executable')
+    parser.add_argument('--mikasa-build', help='Mikasa compiler build command and profile, for provenance')
+    parser.add_argument('--blood-archive', type=Path, help='Optional official archive to hash for provenance')
     parser.add_argument('--wait-before-measurement', action='store_true', help='Wait for Enter after untimed probes so other builds can finish')
     args = parser.parse_args()
     if platform.system() != 'Linux' or platform.machine() != 'x86_64':
@@ -162,14 +167,39 @@ def main():
             actual = Path(sysroot.stdout.decode().strip()) / 'bin' / 'rustc'
             versions[label]['compiler_sha256'] = sha(actual)
             versions[label]['compiler_path'] = str(actual)
+    if args.mikasa_source_revision:
+        versions['mikasa']['source_revision'] = args.mikasa_source_revision
+    if args.mikasa_build:
+        versions['mikasa']['build'] = args.mikasa_build
+    if args.blood_archive:
+        versions['blood']['release_archive'] = args.blood_archive.name
+        versions['blood']['release_archive_sha256'] = sha(args.blood_archive)
+    # Blood invokes a native Clang linker driver; record the actual driver
+    # and lld when present, rather than implying its compiler hash alone
+    # captures every dependency involved in creating a native executable.
+    blood_cc = os.environ.get('BLOOD_CC') or shutil.which('clang')
+    if blood_cc:
+        driver = executable(blood_cc)
+        _, result = run([driver, '--version'])
+        checked(result, 'Blood linker driver version')
+        versions['blood']['linker_driver'] = {'version': result.stdout.decode(errors='replace').strip(), 'sha256': sha(driver), 'command': driver}
+    lld = shutil.which('ld.lld')
+    if lld:
+        _, result = run([lld, '--version'])
+        checked(result, 'lld version')
+        versions['blood']['lld'] = {'version': result.stdout.decode(errors='replace').strip(), 'sha256': sha(lld), 'command': lld}
     cpus = sorted(os.sched_getaffinity(0))
-    receipt = {'platform': platform.platform(), 'cpu': next((x.partition(':')[2].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name')), 'unknown'), 'affinity': cpus, 'warmup': args.warmup, 'samples': args.samples, 'versions': versions,
+    receipt = {'schema_version': 2, 'recorded_at': datetime.now(timezone.utc).isoformat(), 'platform': platform.platform(), 'cpu': next((x.partition(':')[2].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name')), 'unknown'), 'affinity': cpus, 'warmup': args.warmup, 'samples': args.samples, 'versions': versions,
                'commands': {'mikasa': 'build SOURCE --backend native --target linux-x86_64 -o OUT', 'rust': '--edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort SOURCE -o OUT', 'c': '-std=c23 -O3 SOURCE -o OUT', 'blood': 'BLOOD_OBJ_CACHE=0 blood build --release --opt 3 --lto off -o OUT (warm project store)'}, 'cases': {}}
     output = args.out.absolute()
     def save():
         output.write_text(json.dumps(receipt, indent=2) + '\n')
-    with tempfile.TemporaryDirectory(prefix='mikasa-native-four-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='mikasa-native-four-', dir=args.workspace) as tmp:
         directory = Path(tmp)
+        filesystem = subprocess.run(['stat', '-f', '-c', '%T', str(directory)], capture_output=True, text=True, check=True)
+        receipt['filesystem'] = filesystem.stdout.strip()
+        receipt['checked_header_sha256'] = sha(FIXTURES / 'checked.h')
+        receipt['methodology'] = {'process_timing': 'blocking subprocess.run, includes startup and output capture', 'order': 'balanced Latin orders', 'artifact_sizes': 'actual unstripped outputs, per measured compilation; SHA-256 checked again before execution', 'output_verification': 'exact expected stdout bytes, empty stderr, successful exit for every warmup and measured run', 'scale_run': 'checksum verified, runtime deliberately omitted'}
         shutil.copy(FIXTURES / 'checked.h', directory)
         scale_sources(directory)
         for name in args.case or CASES:
@@ -185,7 +215,7 @@ def main():
         for name in args.case or CASES:
             measurements = {phase: {label: [] for label in LABELS} for phase in ('compile', 'run')}
             sizes = {label: [] for label in LABELS}
-            binary_hashes = {label: set() for label in LABELS}
+            binary_hashes = {label: [] for label in LABELS}
             expected = f'{CASES[name]}\n'.encode()
             for phase in measurements:
                 for index in range(args.warmup + args.samples):
@@ -196,6 +226,10 @@ def main():
                         if phase == 'compile':
                             elapsed, result = build(directory, name, tool, tools[tool], path)
                         else:
+                            if index >= args.warmup:
+                                sample_index = index - args.warmup
+                                if path.stat().st_size != sizes[tool][sample_index] or sha(path) != binary_hashes[tool][sample_index]:
+                                    raise RuntimeError(f'{name}/{tool}: measured executable changed before execution')
                             elapsed, result = run([str(path)], cwd=directory)
                             if result.stdout != expected or result.stderr:
                                 raise RuntimeError(f'{name}/{tool}: expected {expected!r}, got {result.stdout!r}, {result.stderr!r}')
@@ -205,12 +239,12 @@ def main():
                             measurements[phase][tool].append(elapsed)
                             if phase == 'compile':
                                 sizes[tool].append(path.stat().st_size)
-                                binary_hashes[tool].add(sha(path))
+                                binary_hashes[tool].append(sha(path))
             # Runtime of the scale case is not a meaningful comparison: every
             # compiler may fold all 512 calls, but we still verify the checksum.
             if name == 'scale':
                 del measurements['run']
-            receipt['cases'][name] = {'checksum': CASES[name], 'source_sha256': {tool: sha(directory / f'{name}.{ext}') for tool, ext in zip(LABELS, ('mika', 'rs', 'c', 'blood'))}, 'timings': {phase: {tool: summary(samples) for tool, samples in values.items()} for phase, values in measurements.items()}, 'executable_size_bytes': {tool: {'samples': sizes[tool], 'sha256': sorted(binary_hashes[tool])} for tool in LABELS}}
+            receipt['cases'][name] = {'checksum': CASES[name], 'source_sha256': {tool: sha(directory / f'{name}.{ext}') for tool, ext in zip(LABELS, ('mika', 'rs', 'c', 'blood'))}, 'timings': {phase: {tool: summary(samples) for tool, samples in values.items()} for phase, values in measurements.items()}, 'executable_size_bytes': {tool: {'samples': sizes[tool], 'sha256': sorted(set(binary_hashes[tool])), 'sample_sha256': binary_hashes[tool]} for tool in LABELS}, 'output_verification': {'stdout_sha256': hashlib.sha256(expected).hexdigest(), 'stdout_bytes': len(expected), 'exit_status': 0, 'stderr_bytes': 0, 'verified_runs': {tool: args.warmup + args.samples for tool in LABELS}}}
             save()
             print(name, json.dumps({phase: {tool: round(statistics.median(samples) / 1000, 3) for tool, samples in values.items()} for phase, values in measurements.items()}), flush=True)
 

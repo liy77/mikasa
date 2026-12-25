@@ -720,6 +720,11 @@ impl ItemParser {
             }
         }
         let span = Span::merge(start, self.prev_end_span());
+        if let Err(message) =
+            crate::crate_namespace::parse(path.trim_matches('"').trim_matches('\''))
+        {
+            self.errors.push(ProgramError { span, message });
+        }
         if path.starts_with('@') && crate::builtin_imports::cargo_adapter_alias(&path).is_none() {
             if let Some(module) = crate::builtin_imports::resolve(&path) {
                 // Explicit built-in utilities must bypass the legacy sibling

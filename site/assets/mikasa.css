@@ -1715,3 +1715,10 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
   .docs-page .page-toc .docs-toc { display:grid;grid-template-columns:minmax(0,1fr); }
   .docs-page .page-toc .docs-toc a { min-block-size:2.75rem; }
 }
+
+/* The CLI guide leads with a runnable example, then offers the full help on demand. */
+.prose .cli-help {margin:1rem 0 2rem;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.prose .cli-help>summary {cursor:pointer;padding:.85rem 1rem;font-weight:600;color:var(--ink);list-style-position:inside;font-size:.9rem}
+.prose .cli-help>summary:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-3px}
+.prose .cli-help[open]>summary {border-bottom:1px solid var(--line)}
+.prose .cli-help pre {margin:0;border:0;border-radius:0}

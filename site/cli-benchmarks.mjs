@@ -103,18 +103,18 @@ export function renderBufferBenchmark(data,pt=false){
  return '<div class="cli-bench-content"><h2 id="buffer-kernel">'+(pt?'Alocador nativo de Buffer':'Native Buffer allocator')+'</h2><p>'+(pt?'Microbenchmark do alocador interno do Mikasa, não uma comparação com Rust ou o tempo total de um programa.':'Mikasa internal allocator microbenchmark, not Rust or whole-program execution.')+'</p><div class="cli-bench-grid">'+cards+'</div><p class="cli-bench-note">'+esc(data.cpu)+' · '+esc(data.platform)+' · '+data.samples+' '+(pt?'amostras alternadas, checksums idênticos.':'alternating samples, identical checksums.')+' <a href="https://github.com/liy77/mikasa/blob/main/docs/native-buffer-allocator-performance.md">'+(pt?'Reprodução e metodologia':'Reproduction and methodology')+'</a>.</p></div>';
 }
 
-// Decorate the existing checked build/run tables. Until a comparable Blood
-// compiler receipt exists, a placeholder is explicit rather than inventing
-// a duration or borrowing the unrelated CLI tool timings.
+// Decorate only actual measured columns. Older three-way tables have no
+// comparable Blood result; a blank extra column is misleading. In a real
+// four-way table (including a size-only historical pilot), mark the existing
+// Blood heading once, never append a duplicate.
 export function decorateNativeBenchmarks(html,pt=false) {
  const heading=(name,tool)=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool)+esc(name)+'</span></th>';
  html=html.replace(/<table class="results">[\s\S]*?<\/table>/g, table=>{
   if(!table.includes('<th scope="col">Mikasa</th>')||!table.includes('<th scope="col">C23</th>'))return table;
-  const unavailable=pt?'Sem medição comparável':'No comparable measurement';
   return table.replace('<th scope="col">Mikasa</th>',heading('Mikasa','mikasa'))
    .replace('<th scope="col">Rust</th>',heading('Rust','rust'))
-   .replace('<th scope="col">C23</th>',heading('C23','c')+heading('Blood','blood'))
-   .replace(/(<tbody>[\s\S]*?<\/tbody>)/,body=>body.replace(/<\/tr>/g,'<td class="bench-unmeasured" title="'+unavailable+'" aria-label="'+unavailable+'">—</td></tr>'));
+   .replace('<th scope="col">C23</th>',heading('C23','c'))
+   .replace('<th scope="col">Blood</th>',heading('Blood','blood'));
  });
  return html.replace(/<table class="bar-table">[\s\S]*?<\/table>/g,table=>table
   .replace('<table class="bar-table">','<table class="bar-table" data-benchmark-motion>')
@@ -138,17 +138,25 @@ const fourCases={
 const fourLabels={mikasa:'Mikasa',rust:'Rust',c:'C23',blood:'Blood'};
 // The four-compiler table is replaced only by a complete, internally
 // consistent receipt. Never combine older three-way timings with new Blood.
-export function validateCompilerReceipt(receipt) {
+export function validateCompilerReceipt(receipt,{requireExecutableSizes=false}={}) {
  if(!receipt || !Number.isSafeInteger(receipt.samples)||receipt.samples<1 || !Number.isSafeInteger(receipt.warmup)||receipt.warmup<1 || !receipt.cases||!receipt.versions||!receipt.probes)throw Error('Incomplete four-compiler receipt');
  for(const tool of fourTools){if(!hash.test(receipt.versions[tool]?.sha256)||!receipt.versions[tool]?.version)throw Error('Missing compiler provenance: '+tool);}
  for(const probe of ['add_max','sub_min','mul_max','rem_min','rem_zero']){
   for(const tool of fourTools){if(!receipt.probes[probe]?.[tool]?.returncode||!receipt.probes[probe]?.[tool]?.stderr)throw Error('Unchecked compiler failure probe: '+probe+'/'+tool);}
  }
+ const sized=requireExecutableSizes||receipt.schema_version===2;
+ if(sized&&(!hash.test(receipt.checked_header_sha256??'')||!receipt.filesystem||!receipt.recorded_at||!receipt.methodology?.artifact_sizes))throw Error('Missing compiler artifact provenance');
  for(const [name,[checksum]] of Object.entries(fourCases)){
   const result=receipt.cases[name];
   if(result?.checksum!==checksum)throw Error('Incorrect native checksum '+name);
+  const expected=String(checksum)+'\n';
+  if(sized&&(result.output_verification?.stdout_sha256!==createHash('sha256').update(expected).digest('hex')||result.output_verification?.stdout_bytes!==Buffer.byteLength(expected)||result.output_verification?.exit_status!==0||result.output_verification?.stderr_bytes!==0))throw Error('Missing exact compiler output verification '+name);
   for(const tool of fourTools){
    if(!hash.test(result.source_sha256?.[tool]))throw Error('Missing source hash '+name+'/'+tool);
+   if(sized){
+    const artifact=result.executable_size_bytes?.[tool];
+    if(!Array.isArray(artifact?.samples)||artifact.samples.length!==receipt.samples||!artifact.samples.every(validSize)||!Array.isArray(artifact.sample_sha256)||artifact.sample_sha256.length!==receipt.samples||!artifact.sample_sha256.every(n=>hash.test(n))||!Array.isArray(artifact.sha256)||artifact.sha256.join(',')!==[...new Set(artifact.sample_sha256)].sort().join(',')||result.output_verification.verified_runs?.[tool]!==receipt.samples+receipt.warmup)throw Error('Missing measured executable size or hash '+name+'/'+tool);
+   }
    for(const phase of name==='scale'?['compile']:['compile','run']){
     const sample=result.timings?.[phase]?.[tool];
     if(!sample||!Array.isArray(sample.raw_ns)||sample.raw_ns.length!==receipt.samples||sample.raw_ns.some(n=>!Number.isSafeInteger(n)||n<=0))throw Error('Unverified timing '+name+'/'+phase+'/'+tool);
@@ -161,8 +169,11 @@ export function validateCompilerReceipt(receipt) {
  }
  return receipt;
 }
-export function renderCompilerReceipt(receipt,pt=false) {
+const currentCompilerReceiptFile='native-four-sized-3681fc9-2026-12-25.json';
+const historicalCompilerReceiptFile='native-four-2858a6b.json';
+export function renderCompilerReceipt(receipt,pt=false,sourceFile=receipt?.schema_version===2?currentCompilerReceiptFile:historicalCompilerReceiptFile) {
  validateCompilerReceipt(receipt);
+ if(!/^[a-z0-9_.-]+\.json$/.test(sourceFile))throw Error('Invalid compiler receipt filename');
  const headings='<th scope="col">'+(pt?'Carga':'Workload')+'</th>'+fourTools.map(tool=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool)+fourLabels[tool]+'</span></th>').join('');
  const table=phase=>{
   const cap=phase==='compile'?(pt?'Compilação · mediana (p90), duração':'Compilation · median (p90), duration'):(pt?'Execução · mediana (p90), duração':'Execution · median (p90), duration');
@@ -176,8 +187,14 @@ export function renderCompilerReceipt(receipt,pt=false) {
   }).join('')+'</tbody></table></div>';
  };
  const intro=pt?'Quatro compiladores na mesma execução, com aritmética i64 verificada, checksums idênticos e cinco testes de falha por compilador. O cache de objetos do Blood foi desabilitado. A carga de 512 funções mede apenas compilação.':'Four compilers in the same run, with checked i64 arithmetic, identical checksums and five failure probes per compiler. Blood object caching was disabled. The 512-function workload measures compilation only.';
- const metadata=esc(receipt.cpu)+' · '+esc(receipt.platform)+' · CPU '+esc(receipt.affinity?.join(',')??'')+' · '+receipt.samples+(pt?' amostras após ':' samples after ')+receipt.warmup+(pt?' aquecimentos.':' warm-ups.');
- return '<h2 id="checked">'+(pt?'Compilação e execução com verificações':'Building and running with checks')+'</h2><p>'+intro+'</p><p class="bench-note">'+metadata+' '+(pt?'1 s = 1.000 ms. Menor duração é melhor.':'1 s = 1,000 ms. Shorter duration is better.')+'</p>'+table('compile')+table('run')+'<p><a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/native-four-2858a6b.json">'+(pt?'Dados brutos e comandos':'Raw receipt and commands')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/scripts/benchmarks/native/README-four.md">'+(pt?'Reprodução':'Reproduction')+'</a>.</p>';
+ const metadata=esc(receipt.cpu)+' · '+esc(receipt.platform)+(receipt.filesystem?' · '+esc(receipt.filesystem):'')+' · CPU '+esc(receipt.affinity?.join(',')??'')+' · '+receipt.samples+(pt?' amostras após ':' samples after ')+receipt.warmup+(pt?' aquecimentos.':' warm-ups.');
+ const sizes=receipt.schema_version===2?(pt?'Os tamanhos são dos executáveis reais desta mesma rodada, sem etapa extra de strip ou compressão, e não incluem bibliotecas externas. Cada amostra tem SHA-256 e saída verificada.':'Sizes are the actual executable files from this same run, without separate stripping or compression, excluding external libraries. Every sample has a SHA-256 and verified output.'):'';
+ const results=Object.values(receipt.cases);
+ const wins=phase=>results.filter(c=>c.timings[phase]&&fourTools.slice(1).every(t=>c.timings[phase].mikasa.median_us<c.timings[phase][t].median_us)).length;
+ const smaller=(c,t)=>Math.max(...c.executable_size_bytes.mikasa.samples)<Math.min(...c.executable_size_bytes[t].samples);
+ const summary=receipt.schema_version===2?(pt?'Nesta suíte medida, Mikasa teve a menor mediana em '+wins('compile')+'/7 compilações e '+wins('run')+'/6 execuções. Gerou os menores arquivos entre os quatro em '+results.filter(c=>fourTools.slice(1).every(t=>smaller(c,t))).length+'/7 cargas, e arquivos menores que Blood em '+results.filter(c=>smaller(c,'blood')).length+'/7. Isso não garante liderança em todos os programas ou em p90.':'In this measured suite, Mikasa had the lowest median in '+wins('compile')+'/7 compilations and '+wins('run')+'/6 executions. It produced the smallest files among all four in '+results.filter(c=>fourTools.slice(1).every(t=>smaller(c,t))).length+'/7 workloads, and smaller files than Blood in '+results.filter(c=>smaller(c,'blood')).length+'/7. This does not guarantee leadership for every program or p90.'):'';
+
+ return '<h2 id="checked">'+(pt?'Compilação e execução com verificações':'Building and running with checks')+'</h2><p>'+intro+'</p><p class="bench-note">'+metadata+' '+(pt?'1 s = 1.000 ms. Menor duração é melhor.':'1 s = 1,000 ms. Shorter duration is better.')+'</p>'+(sizes?'<p class="bench-note">'+esc(sizes)+'</p>':'')+(summary?'<p class="bench-note">'+esc(summary)+'</p>':'')+table('compile')+table('run')+'<p><a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/'+esc(sourceFile)+'">'+(pt?'Dados brutos e comandos':'Raw receipt and commands')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/scripts/benchmarks/native/README-four.md">'+(pt?'Reprodução':'Reproduction')+'</a>.</p>';
 }
 export function renderCompilerSizePilot(receipt,pt=false){
  if(!receipt)return '';
@@ -640,8 +657,10 @@ export async function renderCliBenchmarkPages(source,stage){
  try{baseline=JSON.parse(await readFile(join(source,'..','docs','benchmarks','cli-tools-initial.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  let buffer;
  try{buffer=JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-buffer-allocator.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
- let compiler;
- try{compiler=validateCompilerReceipt(JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-four-2858a6b.json'),'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}
+ let compiler,compilerReceiptFile=historicalCompilerReceiptFile;
+ const compilerDir=join(source,'..','docs','benchmarks');
+ try{compiler=validateCompilerReceipt(JSON.parse(await readFile(join(compilerDir,currentCompilerReceiptFile),'utf8')),{requireExecutableSizes:true});compilerReceiptFile=currentCompilerReceiptFile;}catch(e){if(e.code!=='ENOENT')throw e;}
+ if(!compiler)try{compiler=validateCompilerReceipt(JSON.parse(await readFile(join(compilerDir,historicalCompilerReceiptFile),'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}
  const verification=await loadGrepVerification(source,data);
  const dir=join(source,'..','docs','benchmarks');
  const optional=async name=>{try{return JSON.parse(await readFile(join(dir,name),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
@@ -682,7 +701,8 @@ export async function renderCliBenchmarkPages(source,stage){
    if(compiler){
     const checked=/<h2 id="checked">[\s\S]*?(?=<h2 id="jit">)/;
     if(!checked.test(html))throw Error('Missing checked compiler section '+name);
-    html=html.replace(checked,renderCompilerReceipt(compiler,pt)+renderCompilerSizePilot(pilot,pt));
+    const past=compilerReceiptFile===currentCompilerReceiptFile?'<details class="cli-bench-method" data-compiler-history><summary>'+(pt?'Histórico: outros hosts e piloto de tamanho (somente referência)':'History: other hosts and size pilot (reference only)')+'</summary><p>'+(pt?'Os dados históricos são independentes; não preenchem tamanhos ou tempos da medição atual.':'Historical receipts are independent; they do not fill sizes or timings of the current run.')+'</p><p><a href="'+grepVerificationSource+historicalCompilerReceiptFile+'">'+(pt?'Tempos anteriores (WSL2)':'Earlier timings (WSL2)')+'</a> · <a href="'+grepVerificationSource+'native-size-pilot-2026-12-25.json">'+(pt?'Piloto de tamanho':'Size pilot')+'</a></p></details>':renderCompilerSizePilot(pilot,pt);
+    html=html.replace(checked,renderCompilerReceipt(compiler,pt,compilerReceiptFile)+past);
    }
    html=decorateNativeBenchmarks(html,pt);
    if(allSections){if(!/<h2 id="reproduce">/.test(html))throw Error('Missing benchmark history mount '+name);html=html.replace(/<h2 id="reproduce">/,allSections+'<h2 id="reproduce">');}
@@ -691,7 +711,7 @@ export async function renderCliBenchmarkPages(source,stage){
    const top=toc.filter(([id])=>['cli-tools','compact-grep','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
    html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1'+headings(top));
    html=html.replace(/(<nav class="docs-toc"[^>]*>[\s\S]*?)(<a href="#reproduce">)/,'$1'+headings(extra)+'$2');
-   if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
+   if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood não aparece nesta tabela histórica sem uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is not included in this historical table without comparable compilation and execution timings. The measured Blood CLI results appear above.')+'</p>');
   }
   if(!home)html=html.replace(/<nav\b[^>]*class="docs-pager"/,match=>reproductionLink(pt)+match);
   await writeFile(p,html);

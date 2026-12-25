@@ -10,3 +10,12 @@ test('walk nested commands without invoking a mutating entry point', () => {
   assert.deepEqual(collect('tool', path=>f.get(path.join(' '))).map(x=>x.cmd),['tool','tool init','tool cfg','tool cfg set']);
   assert.throws(()=>collect('tool',()=> 'not a help message'),/Unexpected help/);
 });
+
+test('real CLI examples distinguish actual outputs, artifact sizes, and untested commands', async()=>{
+ const {renderExample}=await import('./generate-cli-reference.mjs');
+ assert.match(renderExample('mikasa build',true),/Exemplo prático.*619 B/s);
+ assert.match(renderExample('mikasa init',false),/Verified actual output/);
+ assert.match(renderExample('mikasa update',true),/Não executado/);
+ assert.match(renderExample('mikasa fix',false),/Expected diagnostic, verified/);
+ assert.throws(()=>renderExample('mikasa unknown',false),/Missing CLI example/);
+});

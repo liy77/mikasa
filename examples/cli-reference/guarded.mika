@@ -1,0 +1,7 @@
+import { get_text } from @http_guarded
+func main() {
+    match get_text("http://127.0.0.1:18080/fixture", 1000, 4096) {
+        Ok(response) => println(response.status, response.body),
+        Err(reason) => println(reason)
+    }
+}
