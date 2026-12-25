@@ -68,6 +68,8 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 | `toggle(text: &str, checked: bool) -> int` | Interruptor local. |
 | `slider(min: int, max: int, value: int) -> int` | Slider local, min < max e min <= value <= max. |
 | `signalInt(signal: int, initial: int) -> int` | Declara um sinal inteiro e texto ao vivo; renderer nativo dedicado. |
+| `signalBool(signal: int, initial: bool) -> int` | Declara sinal 0/1 e texto atualizado; renderer compatível. |
+| `signalString(signal: int, initial: &str) -> int` | Declara sinal UTF-8, limitado a 4096 bytes; requer protocolo de string no renderer. |
 | `signalSlider(signal: int, min: int, max: int, value: int) -> int` | Declara slider e texto ligados ao mesmo sinal inteiro nativo. |
 | `checkbox(label: &str, checked: bool) -> int` | Caixa de seleção com valor booleano inicial. |
 | `progress(value: int, max: int, width: int, height: int) -> int` | Indicador de progresso; max > 0, value em 0..max. |
@@ -332,6 +334,8 @@ A API MUI completa também possui árvores dinâmicas, views e imports, reativid
 ## SignalBridge hospedado (VM, Rust e Native AOT)
 
 Com o renderer compatível **mui-signal-host**, declare sinais com os métodos acima. `bind(window,id)` seleciona um sinal; `get_i32()` retorna SignalRead com `ok()`, `status()` e `value()`; `set_i32(value)` retorna status 0 apenas após o renderer confirmar a atualização real. A ponte usa IPC tipado, não um valor local simulado ou ponteiro Rust emprestado. [Configuração, protocolo e limites](native-uikit-signal.md).
+
+Também estão disponíveis `get_bool()` e `set_bool(value)` para sinais 0/1. false pode representar falha: para distingui-la, confira `get_i32().ok()`. `get_string_into(out: Buffer)` retorna bytes UTF-8 escritos ou status negativo; `set_string(value: &str)` envia até 4096 bytes. O protocolo de string exige renderer compatível; a fixture de IPC não comprova a execução real da GUI.
 
 ## Integração Mocida no mesmo processo (somente projetos Precise)
 

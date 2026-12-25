@@ -1,4 +1,4 @@
-# SignalBridge nativo do UIKit (sinais inteiros reais)
+# SignalBridge nativo do UIKit (sinais tipados reais)
 
 [English](../en/native-uikit-signal.md)
 
@@ -64,3 +64,15 @@ sem abrir outro backend.
 O teste de protocolo valida IPC entre processos, mas não é um teste de
 GUI; a compilação do renderer nativo correspondente e a interação com a
 janela real precisam ser testadas separadamente.
+
+## Sinais booleanos e strings
+
+As APIs de janela também oferecem sinais booleanos como inteiros 0/1 e sinais UTF-8. O cliente de protocolo e a fixture de IPC dão suporte aos pedidos; o renderer desktop precisa implementar essas mensagens de string. A execução real da GUI com essa extensão ainda deve ser validada.
+
+| API | Comportamento |
+|---|---|
+| Window.signalBool(id, initial) | Declara sinal booleano como 0/1. |
+| Window.signalString(id, initial) | Declara sinal UTF-8, até 4096 bytes. |
+| get_bool() / set_bool(value) | Leitura simplificada: false também representa falha. Use get_i32().ok() para distinguir. A escrita retorna status. |
+| get_string_into(out: Buffer) | Retorna o número de bytes UTF-8 escritos ou status negativo; não presume terminador NUL. |
+| set_string(value: &str) | Envia até 4096 bytes e retorna status da confirmação. |

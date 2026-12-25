@@ -1,4 +1,4 @@
-# Native UIKit SignalBridge (typed live integer signals)
+# Native UIKit SignalBridge (typed live signals)
 
 [Português (Brasil)](../pt-br/native-uikit-signal.md)
 
@@ -64,3 +64,15 @@ otherwise unsupported controls/layouts without opening a different backend.
 The protocol fixture validates actual process IPC but is not a GUI test;
 the matching native renderer build and real window interaction must be
 tested separately.
+
+## Boolean and string signals
+
+The window API also exposes booleans as 0/1 integers and UTF-8 string signals. The protocol client and IPC fixture support these requests; the desktop renderer must implement the string messages. Actual GUI execution with the extension still needs validation.
+
+| API | Behavior |
+|---|---|
+| Window.signalBool(id, initial) | Declare a boolean as 0/1. |
+| Window.signalString(id, initial) | Declare a UTF-8 signal, up to 4096 bytes. |
+| get_bool() / set_bool(value) | Convenience read: false also means failure. Use get_i32().ok() to distinguish. The write returns a status. |
+| get_string_into(out: Buffer) | Returns bytes of UTF-8 written or a negative status; no NUL terminator is assumed. |
+| set_string(value: &str) | Sends up to 4096 bytes and returns acknowledgement status. |

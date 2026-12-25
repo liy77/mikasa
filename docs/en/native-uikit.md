@@ -68,6 +68,8 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | `toggle(text: &str, checked: bool) -> int` | Local switch. |
 | `slider(min: int, max: int, value: int) -> int` | Local slider, min < max and min <= value <= max. |
 | `signalInt(signal: int, initial: int) -> int` | Declare an integer signal and live label; dedicated native renderer. |
+| `signalBool(signal: int, initial: bool) -> int` | Declares a 0/1 signal and live label; compatible renderer. |
+| `signalString(signal: int, initial: &str) -> int` | Declares a UTF-8 signal, limited to 4096 bytes; requires the renderer string protocol. |
 | `signalSlider(signal: int, min: int, max: int, value: int) -> int` | Declare a slider and label bound to one live native integer signal. |
 | `checkbox(label: &str, checked: bool) -> int` | Checkbox with initial boolean value. |
 | `progress(value: int, max: int, width: int, height: int) -> int` | Progress indicator; max > 0, value in 0..max. |
@@ -332,6 +334,8 @@ The full MUI surface also supports dynamic trees, views/imports, reactivity, com
 ## Hosted SignalBridge (VM, Rust and Native AOT)
 
 With the compatible **mui-signal-host** renderer, declare signals with the methods above. `bind(window,id)` selects a signal; `get_i32()` returns a SignalRead with `ok()`, `status()` and `value()`; `set_i32(value)` returns status 0 only after the renderer acknowledges the live update. This bridge uses typed IPC, not a simulated local value or a Rust borrowed pointer. [Full configuration, protocol and limits](native-uikit-signal.md).
+
+Also available are `get_bool()` and `set_bool(value)` for 0/1 signals. False may indicate failure: check `get_i32().ok()` to distinguish it. `get_string_into(out: Buffer)` returns bytes of UTF-8 written or a negative status; `set_string(value: &str)` sends up to 4096 bytes. String IPC requires a compatible renderer; the IPC fixture does not prove real GUI execution.
 
 ## In-process Mocida integration (Precise projects only)
 
