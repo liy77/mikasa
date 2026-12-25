@@ -16,12 +16,13 @@ use mikasa_syntax::capabilities::{
     check_program_with_builtins, parse_for_check, strip_declarations, CapabilityDecl,
 };
 use mikasa_syntax::config::{filter_source, ConfigTarget};
+use mikasa_syntax::visibility::{self, ModuleVisibility};
 use mikasa_syntax::{
     portable_data, portable_std,
     program::{parse_native_program, parse_program, ImportKind, Item, Program},
 };
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +30,15 @@ struct Visited<'target> {
     root: Option<&'target Path>,
     files: HashSet<PathBuf>,
     generic_exports: HashMap<PathBuf, Vec<String>>,
-    local_exports: HashMap<PathBuf, HashSet<String>>,
+    local_exports: HashMap<PathBuf, ModuleVisibility>,
+    entry_path: PathBuf,
+    next_private_module: usize,
+    module_modes: HashMap<PathBuf, bool>,
+    textual_owners: HashMap<PathBuf, Option<usize>>,
+    active_private_scope: Option<usize>,
+    scope_names: HashMap<usize, BTreeMap<String, String>>,
+    scope_items: HashMap<usize, Vec<usize>>,
+    crate_private_names: HashMap<(PathBuf, String), String>,
     alias_targets: HashSet<String>,
     builtin_alias_targets: HashSet<String>,
     user_declarations: HashMap<String, u32>,
@@ -59,6 +68,14 @@ impl<'target> Visited<'target> {
             files: HashSet::new(),
             generic_exports: HashMap::new(),
             local_exports: HashMap::new(),
+            entry_path: root.to_path_buf(),
+            next_private_module: 0,
+            module_modes: HashMap::new(),
+            textual_owners: HashMap::new(),
+            active_private_scope: None,
+            scope_names: HashMap::new(),
+            scope_items: HashMap::new(),
+            crate_private_names: HashMap::new(),
             alias_targets: HashSet::new(),
             builtin_alias_targets: HashSet::new(),
             user_declarations: HashMap::new(),
@@ -151,10 +168,28 @@ impl<'target> Visited<'target> {
         path: &Path,
         record_user: bool,
     ) -> Result<Program, String> {
+        if record_user
+            && mikasa_syntax::tokenizer::tokenizer::Tokenizer::source_tokens(source)
+                .any(|(token, _)| token.value.starts_with("__mika_private_"))
+        {
+            return Err(format!(
+                "{}: reserved compiler private declaration prefix",
+                path.display()
+            ));
+        }
         mikasa_syntax::property_wrappers::validate_original(source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let expansion = mikasa_syntax::macros::expand_source(source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
+        if record_user
+            && mikasa_syntax::tokenizer::tokenizer::Tokenizer::source_tokens(&expansion.source)
+                .any(|(token, _)| token.value.starts_with("__mika_private_"))
+        {
+            return Err(format!(
+                "{}: reserved compiler private declaration prefix",
+                path.display()
+            ));
+        }
         mikasa_syntax::property_wrappers::validate_original(&expansion.source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let selected = filter_source(&expansion.source, self.target)
@@ -2442,7 +2477,8 @@ fn collect(
                     module,
                     |path| visited.is_file(path),
                 )?;
-                if let (Some(rs), _) = collect_file(&path, out, visited, rs_imports.as_deref_mut())?
+                if let (Some(rs), _) =
+                    collect_file(&path, out, visited, rs_imports.as_deref_mut(), false)?
                 {
                     return Ok(Some(rs));
                 }
@@ -2869,50 +2905,54 @@ fn collect(
                 .find_map(|ext| sibling(base, module, ext).filter(|path| visited.is_file(path)));
             if let Some(crs) = crs_candidate {
                 let (outcome, generic_exports) =
-                    collect_file(&crs, out, visited, rs_imports.as_deref_mut())?;
+                    collect_file(&crs, out, visited, rs_imports.as_deref_mut(), true)?;
                 if let Some(rs) = outcome {
                     return Ok(Some(rs));
                 }
+                let canonical = visited.canonical(&crs).unwrap_or_else(|| crs.clone());
+                let same_crate = visibility::same_crate(&base.join("__mika_importer.mika"), &crs);
                 if let Item::Import {
                     kind: ImportKind::Items(names),
                     ..
                 } = &item
                 {
-                    if let Some(canonical) = visited.canonical(&crs) {
-                        if let Some(exports) = visited.local_exports.get(&canonical) {
-                            for name in names
-                                .iter()
-                                .filter(|name| visited.alias_targets.contains(*name))
-                            {
-                                if !exports.contains(name) {
-                                    return Err(format!(
-                                        "{} does not export aliased name {name:?}",
-                                        crs.display()
-                                    ));
+                    if let Some(exports) = visited.local_exports.get(&canonical) {
+                        for name in names {
+                            if !exports.declarations.contains_key(name) {
+                                return Err(format!(
+                                    "{} does not export imported name {name:?}",
+                                    crs.display()
+                                ));
+                            }
+                            if !exports.is_exported(name, same_crate) {
+                                return Err(format!(
+                                    "{}: declaration {name:?} is private to its module or crate",
+                                    crs.display()
+                                ));
+                            }
+                        }
+                        // Crate-private names of external dependency crates
+                        // remain hidden from the entry module. Sibling modules
+                        // in that dependency's crate rewrite their own references.
+                        if let Some(scope) = visited.active_private_scope {
+                            for name in names {
+                                if let Some(internal) = visited
+                                    .crate_private_names
+                                    .get(&(canonical.clone(), name.clone()))
+                                {
+                                    let bindings = visited.scope_names.entry(scope).or_default();
+                                    if bindings.get(name).is_some_and(|prior| prior != internal) {
+                                        return Err(format!(
+                                            "conflicting private module binding {name:?}"
+                                        ));
+                                    }
+                                    bindings.insert(name.clone(), internal.clone());
                                 }
                             }
                         }
-                    }
-                }
-                // A project-local named import is already resolved when every
-                // requested declaration is present in the exact loaded source.
-                // Native type/class lowering may erase the original declaration
-                // names (e.g. class methods become functions), so carrying that
-                // resolved import into native IR's unresolved-import check would
-                // reject a correctly loaded module. Never strip unknown names.
-                if let Item::Import {
-                    kind: ImportKind::Items(names),
-                    ..
-                } = &item
-                {
-                    let canonical = visited.canonical(&crs).unwrap_or_else(|| crs.clone());
-                    if !names.is_empty()
-                        && visited
-                            .local_exports
-                            .get(&canonical)
-                            .is_some_and(|exports| names.iter().all(|name| exports.contains(name)))
-                    {
-                        continue;
+                        if !names.is_empty() {
+                            continue;
+                        }
                     }
                 }
                 if !generic_exports.is_empty() {
@@ -2945,6 +2985,13 @@ fn collect(
             // unknown module (e.g. Rust path in a signature) — preserve it.
             out.push(item);
         } else {
+            if let Some(scope) = visited.active_private_scope {
+                visited
+                    .scope_items
+                    .entry(scope)
+                    .or_default()
+                    .push(out.len());
+            }
             out.push(item);
         }
     }
@@ -2971,9 +3018,39 @@ fn collect_file(
     out: &mut Vec<Item>,
     visited: &mut Visited<'_>,
     rs_imports: Option<&mut Vec<RsImport>>,
+    strict_module: bool,
 ) -> Result<(Option<LoadOutcome>, Vec<String>), String> {
     let (canonical, is_new) = visited.visit_file(path);
+    if let Some(prior) = visited.module_modes.get(&canonical) {
+        if *prior != strict_module {
+            return Err(format!(
+                "{} cannot be both a textual include and a named module",
+                path.display()
+            ));
+        }
+    } else {
+        visited
+            .module_modes
+            .insert(canonical.clone(), strict_module);
+    }
+    if !strict_module {
+        let owner = visited.active_private_scope;
+        if let Some(prior) = visited.textual_owners.insert(canonical.clone(), owner) {
+            if prior != owner {
+                return Err(format!(
+                    "{}: one textual include cannot belong to different module scopes",
+                    path.display()
+                ));
+            }
+        }
+    }
     if !is_new {
+        if strict_module && !visited.local_exports.contains_key(&canonical) {
+            return Err(format!(
+                "{}: cyclic module import has no verified export contract",
+                path.display()
+            ));
+        }
         let exports = visited
             .generic_exports
             .get(&canonical)
@@ -2984,23 +3061,82 @@ fn collect_file(
     let source = source_utf8(path, visited.read_file(path)?)?;
     let src = configured(&source, path.display(), visited.target)?;
     let prog = visited.parse_user_source(&src, path, true)?;
+    let info = visibility::scan_program(&prog);
+    if strict_module
+        && (visited.owned_files.is_some() || visited.source_trace.is_some())
+        && info
+            .declarations
+            .values()
+            .any(|declaration| declaration.visibility == visibility::Visibility::Crate)
+    {
+        return Err(format!("{}: pub(crate) module declarations require a live verified crate boundary; frozen source packages do not yet encode crate metadata",path.display()));
+    }
+    let same_crate = visibility::same_crate(&visited.entry_path, path);
+    let exports = generic_exports(&prog.items)
+        .into_iter()
+        .filter(|name| info.is_exported(name, same_crate))
+        .collect::<Vec<_>>();
+    visited
+        .local_exports
+        .insert(canonical.clone(), info.clone());
+    let prior_scope = visited.active_private_scope;
+    if strict_module {
+        let id = visited.next_private_module;
+        visited.next_private_module += 1;
+        visited.active_private_scope = Some(id);
+    }
+    let scope = visited.active_private_scope;
+    if let Some(id) = scope {
+        let names = visited.scope_names.entry(id).or_default();
+        for (name, declaration) in &info.declarations {
+            // Textual includes within a named imported module share its
+            // lexical scope, but do not silently add to its named export API.
+            if !strict_module || !info.is_exported(name, same_crate) {
+                let internal = format!("__mika_private_{id}_{name}");
+                if names.insert(name.clone(), internal.clone()).is_some() {
+                    return Err(format!(
+                        "duplicate private module declaration {name:?} in {}",
+                        path.display()
+                    ));
+                }
+                if strict_module && declaration.visibility == visibility::Visibility::Crate {
+                    visited
+                        .crate_private_names
+                        .insert((canonical.clone(), name.clone()), internal);
+                }
+                if let Some(count) = visited.user_declarations.get_mut(name) {
+                    *count = count.saturating_sub(1);
+                }
+            }
+        }
+    }
     visited
         .imported_sources
         .push((path.to_path_buf(), prog.source));
     let base = path.parent().unwrap_or_else(|| Path::new("."));
-    let exports = generic_exports(&prog.items);
-    visited.local_exports.insert(
-        canonical.clone(),
-        prog.items
-            .iter()
-            .filter_map(mikasa_syntax::import_aliases::declaration_name)
-            .map(|(name, _)| name.to_owned())
-            .collect(),
-    );
     if !exports.is_empty() {
         visited.generic_exports.insert(canonical, exports.clone());
     }
-    collect(prog.items, base, out, visited, rs_imports).map(|outcome| (outcome, exports))
+    let outcome = collect(prog.items, base, out, visited, rs_imports)?;
+    if strict_module {
+        let id = scope.expect("strict module assigned its own scope");
+        let names = visited.scope_names.remove(&id).unwrap_or_default();
+        let indices = visited.scope_items.remove(&id).unwrap_or_default();
+        let mut scoped = Program {
+            items: indices.iter().map(|&index| out[index].clone()).collect(),
+            errors: vec![],
+            source: String::new(),
+        };
+        mikasa_syntax::import_aliases::lower_module_privates(&mut scoped, &names);
+        if let Some(error) = scoped.errors.first() {
+            return Err(format!("{}: {}", path.display(), error.message));
+        }
+        for (index, item) in indices.into_iter().zip(scoped.items) {
+            out[index] = item;
+        }
+        visited.active_private_scope = prior_scope;
+    }
+    Ok((outcome, exports))
 }
 
 fn generic_exports(items: &[Item]) -> Vec<String> {

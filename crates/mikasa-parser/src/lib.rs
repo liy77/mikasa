@@ -45,6 +45,12 @@ pub fn transpile_source_with_paths(
     source_path: Option<PathBuf>,
     project_root: Option<PathBuf>,
 ) -> String {
+    if mikasa_syntax::visibility::unsupported_member_visibility(src).is_some() {
+        return format!(
+            "compile_error!({:?});",
+            mikasa_syntax::visibility::MEMBER_VISIBILITY_ERROR
+        );
+    }
     if let Err(error) = mikasa_syntax::property_wrappers::validate_original(src) {
         return format!("compile_error!({:?});", error.to_string());
     }
@@ -56,14 +62,15 @@ pub fn transpile_source_with_paths(
         Ok(lowered) => lowered.source,
         Err(error) => return format!("compile_error!({:?});", error.to_string()),
     };
-    let mut tokenizer = Tokenizer::new(src.to_string());
+    let mut tokenizer = Tokenizer::new(mikasa_syntax::visibility::normalize_rust_source(&src));
     let tokens = tokenizer.tokenize();
-    Parser::new(tokens)
+    let rust = Parser::new(tokens)
         .with_paths(source_path, project_root)
-        .parse()
+        .parse();
+    mikasa_syntax::visibility::enforce_rust_exports(&src, &rust)
 }
 
-/// Expand `import("…")`, transpile, and promote top-level items to `pub`
+/// Expand `import("…")`, transpile, and preserve explicit visibility
 /// so the result can be pasted into a Rust module (used by `mika_import!`).
 pub fn transpile_as_module(src: &str, source_path: &Path) -> Result<String, String> {
     let base = source_path.parent().unwrap_or_else(|| Path::new("."));
@@ -73,7 +80,7 @@ pub fn transpile_as_module(src: &str, source_path: &Path) -> Result<String, Stri
         Some(source_path.to_path_buf()),
         Some(base.to_path_buf()),
     );
-    Ok(polish_for_include(&promote_top_level_pub(&rust)))
+    Ok(polish_for_include(&rust))
 }
 
 /// Prefix column-0 `fn`/`struct`/`enum`/`trait` with `pub` (skips `fn main`).

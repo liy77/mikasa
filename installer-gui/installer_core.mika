@@ -7,7 +7,7 @@ import { Command } from @process
 import { System } from @system
 import { File, env_get_into } from @io
 
-func string environment(name: string) {
+pub func string environment(name: string) {
     data = Buffer::alloc(32768)
     n = env_get_into(name,data)
     mut value = ""
@@ -92,7 +92,7 @@ func bool digest_matches(path: string, size: int, digest: string) {
     return matched
 }
 
-func bool verify_file(root: string, relative: string, size: int, digest: string) {
+pub func bool verify_file(root: string, relative: string, size: int, digest: string) {
     if !digest_matches(root + "/" + relative,size,digest) {
         eprintln("Invalid or missing payload: " + relative)
         return false
@@ -100,7 +100,7 @@ func bool verify_file(root: string, relative: string, size: int, digest: string)
     return true
 }
 
-func bool ensure_dir(root: string, relative: string) {
+pub func bool ensure_dir(root: string, relative: string) {
     if Fs::mkdir(root + "/" + relative,false) != 0 {
         eprintln("Cannot create: " + relative)
         return false
@@ -108,7 +108,7 @@ func bool ensure_dir(root: string, relative: string) {
     return true
 }
 
-func bool copy_verified_file(source: string, destination: string, relative: string, size: int, digest: string, executable: bool) {
+pub func bool copy_verified_file(source: string, destination: string, relative: string, size: int, digest: string, executable: bool) {
     output = destination + "/" + relative
     if Fs::copy(source + "/" + relative,output) != size {
         eprintln("Copy failed: " + relative)
@@ -137,7 +137,7 @@ func bool copy_verified_file(source: string, destination: string, relative: stri
 
 // A fresh install is deliberately exclusive: no file or directory already
 // present at the selected install root is overwritten or removed.
-func bool prepare_destination(destination: string) {
+pub func bool prepare_destination(destination: string) {
     if destination == "" { return false }
     info = Fs::stat(destination)
     if info.code != -2 {
@@ -153,7 +153,7 @@ func bool prepare_destination(destination: string) {
 
 // The package itself does not contain a receipt. A verified installation
 // creates one exclusively in its new root; uninstall requires that receipt.
-func bool write_receipt(destination: string, id: string) {
+pub func bool write_receipt(destination: string, id: string) {
     file = File::openExclusive(destination + "/.mikasa-install-receipt")
     if !file.valid() { return false }
     data = Buffer::from(id)
@@ -165,7 +165,7 @@ func bool write_receipt(destination: string, id: string) {
     return n == size && synced && closed
 }
 
-func bool receipt_matches(destination: string, id: string) {
+pub func bool receipt_matches(destination: string, id: string) {
     path = destination + "/.mikasa-install-receipt"
     info = Fs::stat(path)
     if !info.isFile() || info.size != 64 { return false }
@@ -179,7 +179,7 @@ func bool receipt_matches(destination: string, id: string) {
 
 // Verify directory shape before following any manifest member path. A
 // redirected component (symlink/reparse point) is not a regular directory.
-func bool verify_directory(path: string, count: int) {
+pub func bool verify_directory(path: string, count: int) {
     if !Fs::stat(path).isDirectory() {
         eprintln("Not a regular directory: " + path)
         return false
@@ -205,7 +205,7 @@ func bool verify_directory(path: string, count: int) {
 // Reject relative paths, device/UNC prefixes, parent traversal, trailing
 // separators and redirected parent components. There is no canonicalizing
 // away symlinks before a potentially destructive operation.
-func bool valid_destination(path: string) {
+pub func bool valid_destination(path: string) {
     data = Buffer::from(path)
     bytes = data.toBytes()
     windows = System::platform() == "windows"

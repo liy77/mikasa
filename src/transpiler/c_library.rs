@@ -151,7 +151,11 @@ pub(super) fn prepare(
         return Err("use js-lib for #[js.export] functions, not c-lib".into());
     }
     let (source, contracts) = strip_declarations(&lowered).map_err(|e| e.to_string())?;
-    let (tokens, errors) = Tokenizer::new(source.as_ref().to_owned()).into_parts();
+    // Keep source/check spans intact; normalize only the Rust stream passed
+    // to the legacy emitter. Export selection is the explicit wrapper list,
+    // never the source module's visibility.
+    let normalized = mikasa_syntax::visibility::normalize_rust_source(&source);
+    let (tokens, errors) = Tokenizer::new(normalized).into_parts();
     if let Some(e) = errors.first() {
         return Err(e.to_string());
     }
@@ -251,7 +255,8 @@ pub(super) fn prepare(
         .collect::<Result<Vec<_>, _>>()?;
     check_program(&program, &contracts).map_err(|e| e.to_string())?;
     let mut parser = Parser::new(tokens);
-    let implementation = parser.parse_unformatted();
+    let implementation =
+        mikasa_syntax::visibility::enforce_rust_exports(&source, &parser.parse_unformatted());
     if !parser.get_required_dependencies().is_empty() || !parser.std_lib_crates().is_empty() {
         return Err(format!("{kind} libraries currently cannot depend on Cargo packages or separately compiled Mikasa modules"));
     }

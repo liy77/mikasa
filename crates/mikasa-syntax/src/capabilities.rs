@@ -274,14 +274,7 @@ pub fn strip_js_exports(source: &str) -> Result<(Cow<'_, str>, Vec<JsExport>), C
                 i = skip_newlines(&tokens, i + 1);
             }
             if let Some((alias, range)) = anno {
-                let head = if matches!(
-                    tokens.get(i).map(|t| t.0.value.as_str()),
-                    Some("pub" | "public")
-                ) {
-                    i + 1
-                } else {
-                    i
-                };
+                let head = crate::config::after_visibility(&tokens, i);
                 if tokens.get(head).is_none_or(|t| t.0.value != "func") {
                     return Err(CapabilityError::at(
                         range,
@@ -475,14 +468,7 @@ fn strip_needs(source: &str) -> Result<(Cow<'_, str>, Vec<CapabilityDecl>), Capa
                         "other attributes on a #[needs] function are not checked",
                     ));
                 }
-                let head = if matches!(
-                    tokens.get(i).map(|t| t.0.value.as_str()),
-                    Some("pub" | "public")
-                ) {
-                    i + 1
-                } else {
-                    i
-                };
+                let head = crate::config::after_visibility(&tokens, i);
                 if tokens.get(head).is_none_or(|t| t.0.value != "func") {
                     return Err(CapabilityError::at(
                         range,

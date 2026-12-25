@@ -304,3 +304,37 @@ fn invalid_export_annotations_fail_check_and_build() {
     );
     assert!(!fixture.0.join("dist").exists());
 }
+
+#[test]
+fn explicit_js_exports_can_wrap_restricted_module_visibility_without_exporting_helpers() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.0.join("visibility.mika"),
+        r#"#[js.export("sum")]
+#[needs()]
+private func int add(a:int,b:int){return a+b+helper()}
+#[js.export]
+#[needs()]
+pub(crate) func int fortyTwo(){return 42}
+#[needs()]
+private func int helper(){return 0}
+#[needs()]
+pub func int notSelected(){return 7}
+"#,
+    )
+    .unwrap();
+    success(fixture.mikasa(&["check", "visibility.mika"]));
+    success(fixture.mikasa(&["js-lib", "visibility.mika"]));
+    let dir = fixture.0.join("dist/js/visibility");
+    let module = fs::read_to_string(dir.join("visibility.mjs")).unwrap();
+    assert!(module.contains(" as sum") && module.contains(" as fortyTwo"));
+    assert!(
+        !module.contains(" as add")
+            && !module.contains(" as helper")
+            && !module.contains(" as notSelected")
+    );
+    if installed("node") {
+        fs::write(dir.join("verify.cjs"),"const a=require('./visibility.node'); if(a.sum(20,22)!==42 || a.fortyTwo()!==42 || Object.keys(a).sort().join(',')!=='fortyTwo,sum') throw Error('wrong exports'); console.log('42');").unwrap();
+        assert_eq!(run("node", &dir, "verify.cjs"), "42\n");
+    }
+}

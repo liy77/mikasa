@@ -44,6 +44,7 @@ pub mod property_wrappers;
 pub mod repr;
 pub mod tokenizer;
 pub mod utils;
+pub mod visibility;
 
 // Re-exports so existing tokenizer code that wrote `crate::ConsumedTrait`
 // (originally from the cforge crate root) keeps compiling.

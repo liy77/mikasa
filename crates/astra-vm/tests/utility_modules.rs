@@ -107,8 +107,8 @@ func main() {
 #[test]
 fn local_source_still_wins_over_new_bundled_names() {
     let f = Fixture::new();
-    f.put("grep.mika", "func int grep() { return 42 }");
-    f.put("grep.crs", "func int grep() { return 43 }");
+    f.put("grep.mika", "pub func int grep() { return 42 }");
+    f.put("grep.crs", "pub func int grep() { return 43 }");
     f.put("main.mika", "import { grep } from grep\nprintln(grep())");
     assert_eq!(f.success(&["run", "main.mika"]), "42\n");
     fs::remove_file(f.0.join("grep.mika")).unwrap();

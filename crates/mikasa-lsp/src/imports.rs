@@ -278,6 +278,70 @@ fn resolve_inner(
     Resolution::Unknown
 }
 
+/// Find an actual local Mikasa source using the Astra loader's sibling
+/// precedence. Unlike the hover resolver this never invents a missing path
+/// or guesses a Rust module. Bound the subsequent editor read.
+fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf, String)> {
+    let dir = dir?;
+    let spelling = module.trim().trim_matches('"');
+    let module = spelling.trim_start_matches("./");
+    if module.is_empty() || module.starts_with('@') || module.contains("::") {
+        return None;
+    }
+    let base = dir.join(module);
+    // The Astra loader prefers an explicit Cargo directory, then a Rust
+    // sibling, then a Mikasa sibling; do not advise on the wrong module.
+    if ((spelling.starts_with("./") || spelling.starts_with("../"))
+        && !matches!(
+            base.extension().and_then(|s| s.to_str()),
+            Some("rs" | "mika" | "crs")
+        )
+        && base.join("Cargo.toml").is_file())
+        || base.with_extension("rs").is_file()
+        || matches!(
+            base.extension().and_then(|s| s.to_str()),
+            Some("rs" | "mui" | "crm")
+        )
+    {
+        return None;
+    }
+    let path = mikasa_syntax::ext::SOURCE_EXTS.iter().find_map(|ext| {
+        let p = if base.extension().and_then(|e| e.to_str()) == Some(*ext) {
+            base.clone()
+        } else {
+            base.with_extension(ext)
+        };
+        p.is_file().then_some(p)
+    })?;
+    // No unbounded allocation from diagnostics/interactive completion.
+    // Oversized or unreadable sources remain compiler responsibility.
+    use std::io::Read;
+    const MAX_SOURCE: u64 = 2 * 1024 * 1024;
+    let file = std::fs::File::open(&path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_SOURCE {
+        return None;
+    }
+    Some((path, String::from_utf8(bytes).ok()?))
+}
+
+pub fn local_module_visibility(
+    module: &str,
+    importer: &Path,
+    target: mikasa_syntax::config::ConfigTarget<'_>,
+) -> Option<(mikasa_syntax::visibility::ModuleVisibility, bool)> {
+    let (path, source) = local_mikasa_source(module, importer.parent())?;
+    // Match module loader selection: inactive items aren't visible, macro
+    // expansions can introduce declarations, and comptime may lower source.
+    let selected = mikasa_syntax::config::filter_source(&source, target).ok()?;
+    let expanded = mikasa_syntax::macros::expand_source(&selected).ok()?;
+    let selected = mikasa_syntax::config::filter_source(&expanded.source, target).ok()?;
+    let lowered = mikasa_syntax::comptime::lower_source(&selected).ok()?;
+    let same = mikasa_syntax::visibility::same_crate(importer, &path);
+    Some((mikasa_syntax::visibility::scan(&lowered), same))
+}
+
 /// Map `crate::math::vec2` / `./math/vec2.crs` / `math::vec2` to a file under `dir`.
 fn resolve_path_local(module: &str, dir: &Path) -> Option<String> {
     let mut p = module.trim().trim_matches('"').to_string();
@@ -348,6 +412,35 @@ fn manifest_deps(text: &str, deps: &mut HashMap<String, String>) {
                 .or_insert_with(|| v.trim().trim_matches('"').to_owned());
         }
     }
+}
+
+/// The ordinary editor should not impose Astra-only member restrictions
+/// on a project explicitly choosing the Rust-backed Precise frontend.
+pub fn precise_project(dir: Option<&Path>) -> bool {
+    let Some(dir) = dir else {
+        return false;
+    };
+    let Some(root) = dir
+        .ancestors()
+        .find(|p| p.join("properties.kson").is_file())
+    else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(root.join("properties.kson")) else {
+        return false;
+    };
+    text.lines()
+        .filter(|line| !line.starts_with(char::is_whitespace))
+        .any(|line| {
+            let Some((key, value)) = line.split_once('=') else {
+                return false;
+            };
+            if key.trim() != "syntax" {
+                return false;
+            }
+            let value = value.split('#').next().unwrap_or("").trim();
+            matches!(value, "\"precise\"" | "'precise'")
+        })
 }
 
 /// Directory of a `file://` document URI.

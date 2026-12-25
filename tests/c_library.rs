@@ -308,3 +308,52 @@ fn rejects_unsafe_or_unchecked_interfaces_before_publishing() {
         assert!(!fixture.0.join("dist").exists(), "{code}");
     }
 }
+
+#[test]
+fn explicit_c_export_can_wrap_module_private_and_crate_visible_functions() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "visibility.mika",
+        r#"
+#[needs()]
+private func int sum(a:int,b:int){return a+b+helper()}
+#[needs()]
+pub(crate) func int fortyTwo(){return 42}
+#[needs()]
+private func int helper(){return 0}
+#[needs()]
+pub func int notSelected(){return 7}
+"#,
+    );
+    success(fixture.mikasa(&["c-lib", "visibility.mika", "--export", "sum,fortyTwo"]));
+    let dir = fixture.0.join("dist/c/visibility");
+    let header = fs::read_to_string(dir.join("visibility.h")).unwrap();
+    assert!(
+        header.contains("mika_visibility_sum(") && header.contains("mika_visibility_fortyTwo(")
+    );
+    assert!(
+        !header.contains("mika_visibility_helper")
+            && !header.contains("mika_visibility_notSelected")
+    );
+    #[cfg(unix)]
+    {
+        fixture.write("client.c", "#include <assert.h>\n#include \"visibility.h\"\nint main(void){assert(mika_visibility_sum(20,22)==42);assert(mika_visibility_fortyTwo()==42);return 0;}\n");
+        let flags = fs::read_to_string(dir.join("visibility.link.txt")).unwrap();
+        success(
+            Command::new("cc")
+                .current_dir(&fixture.0)
+                .args([
+                    "-std=c11",
+                    "-I",
+                    "dist/c/visibility",
+                    "client.c",
+                    "dist/c/visibility/libvisibility.a",
+                ])
+                .args(flags.split_whitespace())
+                .args(["-o", "client"])
+                .output()
+                .unwrap(),
+        );
+        success(Command::new(fixture.0.join("client")).output().unwrap());
+    }
+}

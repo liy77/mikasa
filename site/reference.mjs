@@ -15,6 +15,7 @@ export const guides=[
   {key:'frontend-sdk', file:'frontend-sdk.md', en:'Lightweight CLI SDK (optional)', pt:'SDK CLI leve (opcional)', after:'native-cli'},
   {key:'stdlib-reference', file:'stdlib-reference.md', en:'Standard library API', pt:'API da biblioteca padrão'},
   {key:'precise-stdlib', file:'precise-stdlib.md', en:'Rust standard library in Precise', pt:'Biblioteca padrão Rust no Precise', after:'stdlib-reference'},
+  {key:'module-visibility', file:'module-visibility.md', en:'Explicit module visibility', pt:'Visibilidade explícita de módulos', after:'generics'},
   {key:'portable-std', file:'portable-std.md', en:'Portable array, vector and value helpers', pt:'Arrays, vetores e valores portáteis', after:'stdlib-reference'},
   {key:'stdlib-numeric', file:'stdlib-numeric.md', en:'Numbers and collections', pt:'Números e coleções', after:'stdlib-reference'},
   {key:'portable-text', file:'portable-text.md', en:'Portable text and checksums', pt:'Texto portátil e somas de verificação', after:'stdlib-reference'},

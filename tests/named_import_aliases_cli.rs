@@ -143,7 +143,7 @@ func main() {
     project.write(
         "calc.mika",
         r#"pub func int double(x: int) { return x * 2 }
-class Counter {
+pub class Counter {
     value: int
     Counter(value: int) { self.value = value }
     int twice() { return self.value * 2 }
@@ -163,7 +163,74 @@ fn unknown_export_alias_cannot_bind_to_unrelated_module() {
     let out = project.run(&["vm", "run", "main.mika"]);
     assert!(!out.status.success(), "{out:?}");
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("does not export aliased name"),
+        String::from_utf8_lossy(&out.stderr).contains("does not export imported name"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn explicit_visibility_matches_generated_rust_vm_and_native() {
+    let project = Project::new(
+        "import { exposed as answer, crate_only } from helpers\nfunc main() { println(answer()); println(crate_only()) }\n",
+    );
+    project.write(
+        "helpers.mika",
+        r#"
+pub func int exposed() { return hidden() + implicit() }
+pub(crate) func int crate_only() { return 40 }
+private func int hidden() { return 20 }
+func int implicit() { return 22 }
+"#,
+    );
+    routes(&project, "42\n40\n", true);
+
+    let generated = fs::read_to_string(project.0.join("dist/rust/src/helpers.rs")).unwrap();
+    assert!(generated.contains("pub fn exposed"));
+    assert!(generated.contains("pub(crate) fn crate_only"));
+    assert!(!generated.contains("pub fn hidden"));
+    assert!(!generated.contains("pub fn implicit"));
+}
+
+#[test]
+fn rust_codegen_refuses_default_private_and_cross_project_crate_private_imports() {
+    let project = Project::new("import { hidden } from helpers\nfunc main() { println(hidden()) }");
+    project.write("helpers.mika", "func int hidden() { return 7 }");
+    let out = project.run(&["build", "--backend", "rust", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("does not export"),
+        "{out:?}"
+    );
+    fs::create_dir(project.0.join("other")).unwrap();
+    project.write(
+        "other/properties.kson",
+        "name = 'other'\nversion = '0.1.0'\n",
+    );
+    project.write(
+        "other/helper.mika",
+        "pub(crate) func int internal() { return 7 }",
+    );
+    project.write(
+        "main.mika",
+        "import { internal } from other/helper\nfunc main() { println(internal()) }",
+    );
+    let out = project.run(&["build", "--backend", "rust", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("cannot merge a separate Mikasa crate with pub(crate) declarations"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn ordinary_rust_codegen_rejects_unsupported_restricted_members() {
+    let project = Project::new("pub class Item { value:int\n private int hidden() { return self.value }\n }\nfunc main() {}");
+    let out = project.run(&["build", "--backend", "rust", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("private/pub(crate) member visibility is not supported"),
         "{out:?}"
     );
 }

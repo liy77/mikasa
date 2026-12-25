@@ -202,3 +202,33 @@ fn debug_output_requires_io_in_both_spellings() {
         );
     }
 }
+
+#[test]
+fn visibility_modifiers_compose_with_checked_and_js_attributes() {
+    use mikasa_syntax::{
+        capabilities::strip_js_exports,
+        config::{filter_source, ConfigTarget},
+    };
+    for modifier in ["private", "pub(crate)", "pub", ""] {
+        let source = format!("#[config(target_os = \"linux\")]\n#[js.export(\"sum\")]\n#[needs()]\n{modifier} func int add(a:int,b:int) {{ return a+b }}\n");
+        let linux = ConfigTarget::new("linux", "x86_64", "unix", "rust");
+        let windows = ConfigTarget::new("windows", "x86_64", "windows", "rust");
+        let selected = filter_source(&source, linux).unwrap();
+        assert_eq!(source.len(), selected.len());
+        let (stripped, exports) = strip_js_exports(&selected).unwrap();
+        assert_eq!(stripped.len(), source.len());
+        assert_eq!(exports.len(), 1);
+        assert_eq!(exports[0].function, "add");
+        assert_eq!(exports[0].name, "sum");
+        let (checked, decls) = strip_declarations(&stripped).unwrap();
+        assert_eq!(checked.len(), source.len());
+        assert_eq!(decls[0].function, "add");
+        check_source(&selected).unwrap();
+        let disabled = filter_source(&source, windows).unwrap();
+        assert!(strip_js_exports(&disabled).unwrap().1.is_empty());
+    }
+    for invalid in ["pub(other)", "private(crate)", "pub(crate"] {
+        let source = format!("#[needs()]\n{invalid} func int add(a:int,b:int) {{ return a+b }}");
+        assert!(strip_declarations(&source).is_err(), "{source}");
+    }
+}

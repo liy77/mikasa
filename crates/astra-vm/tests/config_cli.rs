@@ -86,7 +86,7 @@ import { read } from fs
 import { grep } from grep
 #[config(backend = "native")]
 import * from "./../nope.rs"
-func loaded() -> string { return grep(label(), "system")[0] }
+pub func loaded() -> string { return grep(label(), "system")[0] }
 "#,
     );
     work.put(
@@ -142,7 +142,7 @@ import("./linux.mika")
 import("./windows.mika")
 #[config(not(backend = "native"))]
 import("native-build-should-not-find-this.mika")
-func frontend() { selected() }
+pub func frontend() { selected() }
 "#,
     );
     work.put(

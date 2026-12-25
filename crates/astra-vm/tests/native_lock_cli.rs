@@ -23,7 +23,7 @@ import("linux.mika")
 import("windows.mika")
 #[config(not(backend = "native"))]
 import("missing-for-native.mika")
-func int answer() { return selected(); }
+pub func int answer() { return selected(); }
 "#;
 const LINUX_LIB: &str = r#"
 import("../common")
@@ -327,7 +327,7 @@ fn a_symlink_cannot_hide_an_external_or_changed_source() {
     use std::os::unix::fs::symlink;
     let project = Project::new();
     let outside = Project::new();
-    let source = "func int answer() { return 42; }";
+    let source = "pub func int answer() { return 42; }";
     outside.put("outside.mika", source);
     project.put(
         "main.mika",

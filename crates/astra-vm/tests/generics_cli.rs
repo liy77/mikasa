@@ -58,7 +58,7 @@ fn fixture() -> Project {
     let p = Project::new(SOURCE);
     fs::write(
         p.0.join("lib.mika"),
-        "func<A,B> A first(value: A, other: B) { return value }",
+        "pub func<A,B> A first(value: A, other: B) { return value }",
     )
     .unwrap();
     p
@@ -262,7 +262,7 @@ func main() {
     );
     fs::write(
         p.0.join("aliases.mika"),
-        "type Buffer<T> = Vec<T>\ntype Word<T> = T\n",
+        "pub type Buffer<T> = Vec<T>\npub type Word<T> = T\n",
     )
     .unwrap();
     let result = p.run(&["run", "main.mika"]);

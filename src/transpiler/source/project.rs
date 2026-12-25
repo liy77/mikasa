@@ -182,6 +182,11 @@ fn transpile_selected(
         // already part of the hashed bytes; unchanged Rust is left untouched.
         let source =
             crate::transpiler::build::configuration::source_file(target, path, &mut cargo_imports)?;
+        crate::transpiler::build::configuration::enforce_generated_crate_boundary(
+            &project_dir,
+            path,
+            &source,
+        )?;
         let key = path.to_string_lossy().replace('\\', "/");
         let hash = hash_source(&source, &compiler_ver);
         if is_bin || cache.get_valid(&key, &hash).is_none() {
@@ -970,7 +975,8 @@ fn transpile(module: &str, src: &str) -> String {
     if matches!(module, "graph_view" | "scene_view" | "main") {
         return convert_crs_host_to_rust(src);
     }
-    let tokens = Tokenizer::new(src.to_string()).into_tokens();
+    let tokens =
+        Tokenizer::new(mikasa_syntax::visibility::normalize_rust_source(src)).into_tokens();
     let mut rust = parse(tokens);
 
     // Pre-fix: clean up Mikasa artifacts before hoisting
@@ -989,7 +995,7 @@ fn transpile(module: &str, src: &str) -> String {
     rust = post_fix_mikasa_bugs(&rust);
     rust = promote_all_fns(&rust);
     rust = cleanup_blank_lines(&rust);
-    rust
+    mikasa_syntax::visibility::enforce_rust_exports(src, &rust)
 }
 
 /// Drop only Mikasa's trailing empty `fn main() {}` or `pub fn main() {}` stub,

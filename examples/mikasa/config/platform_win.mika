@@ -1,3 +1,3 @@
-func string config_platform() {
+pub func string config_platform() {
     return "windows"
 }

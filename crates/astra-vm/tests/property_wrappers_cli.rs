@@ -70,10 +70,10 @@ fn wrappers_transform_initializers_and_every_supported_assignment() {
 fn dynamic_vm_cannot_add_a_fake_wrapped_field_from_another_source() {
     let dir = std::env::temp_dir().join(format!("mikasa-wrapper-cross-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("wrapped.mika"),"struct T { @Clamped(0,10) value: int }\nfunc T make(v: int) { return T { value:v } }\nfunc int show(t:T) { return t.value }\n").unwrap();
+    fs::write(dir.join("wrapped.mika"),"pub struct T { @Clamped(0,10) value: int }\npub func T make(v: int) { return T { value:v } }\npub func int show(t:T) { return t.value }\n").unwrap();
     let cli = env!("CARGO_BIN_EXE_astra");
     for src in ["import { T, make, show } from \"./wrapped.mika\"\nfunc main() {\n mut t = make(7)\n t.value = 999\n println(show(t))\n}","import { T, show } from \"./wrapped.mika\"\nfunc main() {\n t = T { value:999 }\n println(show(t))\n}","import { T, make, show } from \"./wrapped.mika\"\nfunc main() {\n mut t = make(7)\n t.__mika_wrapped_T_value = 999\n println(show(t))\n}", "import { T, show } from \"./wrapped.mika\"\nstruct Fake { value: int }\nfunc main() {\n t = Fake { value:999 }\n println(show(t))\n}"]{
-        fs::write(dir.join("main.mika"),src).unwrap();let out=Command::new(cli).current_dir(&dir).args(["run","main.mika"]).output().unwrap();assert!(!out.status.success(),"bypass accepted: {src}\n{out:?}");assert!(String::from_utf8_lossy(&out.stderr).contains("wrapped")||String::from_utf8_lossy(&out.stderr).contains("wrapper"),"{out:?}");
+        fs::write(dir.join("main.mika"),src).unwrap();let out=Command::new(cli).current_dir(&dir).args(["run","main.mika"]).output().unwrap();assert!(!out.status.success(),"bypass accepted: {src}\n{out:?}");assert!(!String::from_utf8_lossy(&out.stderr).contains("private to its module"),"privacy did not reach wrapper validation: {out:?}");assert!(String::from_utf8_lossy(&out.stderr).contains("wrapped")||String::from_utf8_lossy(&out.stderr).contains("wrapper"),"{out:?}");
     }
     let _ = fs::remove_dir_all(dir);
 }

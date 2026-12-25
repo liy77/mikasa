@@ -106,9 +106,9 @@ def manifest(payload: Path, output: Path) -> None:
         "// Generated release-local payload manifest; do not hand edit.",
         'import { Fs } from @fs',
         'import { verify_file, ensure_dir, copy_verified_file, verify_directory, receipt_matches } from "./installer_core.mika"',
-        "func bool payload_ready() { return true }",
-        f'func string payload_id() {{ return "{package_id}" }}',
-        "func bool verify_payload(source: string, installed: bool) {",
+        "pub func bool payload_ready() { return true }",
+        f'pub func string payload_id() {{ return "{package_id}" }}',
+        "pub func bool verify_payload(source: string, installed: bool) {",
         "    mut root_count = " + str(counts[""]),
         "    if installed { root_count += 1 }",
         "    if !verify_directory(source,root_count) { return false }",
@@ -119,12 +119,12 @@ def manifest(payload: Path, output: Path) -> None:
         lines.append("    if installed && !receipt_matches(source,payload_id()) { return false }")
     for name, size, sha, executable in files:
         lines.append(f'    if !verify_file(source,{literal(name)},{size},"{sha}") {{ return false }}')
-    lines += ["    return true", "}", "func bool install_payload(source: string, destination: string) {"]
+    lines += ["    return true", "}", "pub func bool install_payload(source: string, destination: string) {"]
     for name in sorted(dirs, key=lambda d: (d.count("/"), d)):
         lines.append(f"    if !ensure_dir(destination,{literal(name)}) {{ return false }}")
     for name, size, sha, executable in files:
         lines.append(f'    if !copy_verified_file(source,destination,{literal(name)},{size},"{sha}",{str(executable).lower()}) {{ return false }}')
-    lines += ["    return true", "}", "func bool uninstall_payload(destination: string) {"]
+    lines += ["    return true", "}", "pub func bool uninstall_payload(destination: string) {"]
     for name, size, sha, executable in reversed(files):
         lines.append(f'    if !verify_file(destination,{literal(name)},{size},"{sha}") {{ return false }}')
         lines.append(f"    if Fs::removeFile(destination + {literal('/' + name)}) != 0 {{ return false }}")

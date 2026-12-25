@@ -375,6 +375,31 @@ pub(crate) fn closer(t: &Lexeme) -> Option<char> {
     }
 }
 
+/// Skip one supported top-level visibility modifier without changing source
+/// ranges. Attribute scanners use this same prefix as the ordinary parser.
+pub(crate) fn after_visibility(tokens: &[Lexeme], start: usize) -> usize {
+    let value = |i: usize| tokens.get(i).map(|t| t.0.value.as_str());
+    match value(start) {
+        Some("private") => skip_newlines(tokens, start + 1),
+        Some("pub" | "public") => {
+            let head = skip_newlines(tokens, start + 1);
+            if value(head) != Some("(") {
+                return head;
+            }
+            let crate_name = skip_newlines(tokens, head + 1);
+            let close = skip_newlines(tokens, crate_name + 1);
+            if value(crate_name) == Some("crate") && value(close) == Some(")") {
+                skip_newlines(tokens, close + 1)
+            } else {
+                // Leave a malformed prefix visible to the caller's ordinary
+                // diagnostic; never silently mask an unsupported declaration.
+                start
+            }
+        }
+        _ => start,
+    }
+}
+
 /// Find where the guarded declaration ends, skipping balanced type/argument
 /// delimiters. This is deliberately not an expression or declaration parser.
 pub(crate) fn item_end(
@@ -384,14 +409,17 @@ pub(crate) fn item_end(
 ) -> Result<usize, ConfigError> {
     let err = |m| ConfigError::at(guard.clone(), m);
     let mut head = start;
-    while tokens
-        .get(head)
-        .is_some_and(|t| matches!(t.0.value.as_str(), "pub" | "public" | "unsafe" | "async"))
-    {
-        head = skip_newlines(tokens, head + 1);
-        if tokens.get(head).is_some_and(|t| opener(t) == Some(')')) {
-            // pub(crate) in the Rust-compatible surface.
-            head = skip_newlines(tokens, balanced(tokens, head, &guard)?);
+    loop {
+        let next = after_visibility(tokens, head);
+        if next != head {
+            head = next;
+        } else if tokens
+            .get(head)
+            .is_some_and(|t| matches!(t.0.value.as_str(), "unsafe" | "async"))
+        {
+            head = skip_newlines(tokens, head + 1);
+        } else {
+            break;
         }
     }
     let kind = tokens

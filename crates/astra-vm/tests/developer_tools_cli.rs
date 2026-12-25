@@ -141,7 +141,7 @@ fn watch_process_rechecks_a_changed_import_and_reuses_other_proofs() {
     }
 
     let f = Fixture::new();
-    f.put("dep.mika", "func int edited() { return 1 }\n");
+    f.put("dep.mika", "pub func int edited() { return 1 }\n");
     f.put(
         "main.mika",
         "import { edited } from dep\nfunc int other() { return 5 }\nfunc main() { println(edited() + other()) }\n",
@@ -183,7 +183,7 @@ fn watch_process_rechecks_a_changed_import_and_reuses_other_proofs() {
         }
     };
     wait_for("0 function proofs reused, 3 checked");
-    f.put("dep.mika", "func int edited() { return 2 }\n");
+    f.put("dep.mika", "pub func int edited() { return 2 }\n");
     wait_for("2 function proofs reused, 1 checked");
     assert!(!f.0.join("main.native").exists());
 }

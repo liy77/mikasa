@@ -86,9 +86,14 @@
           "match": "\\b(if|else|guard|defer|match|loop|while|for|in|break|continue|return|yield|test|assert|requires|ensures|ghost|invariant)\\b"
         },
         {
+          "comment": "Crate-local visibility modifier.",
+          "name": "storage.modifier.mikasa",
+          "match": "\\bpub\\s*\\(\\s*crate\\s*\\)"
+        },
+        {
           "comment": "Visibility / memory / safety / linkage / async modifiers.",
           "name": "storage.modifier.mikasa",
-          "match": "\\b(pub|public|unsafe|extern|async|await|static|const|dyn|where|mut|ref|move|own|auto|phantom)\\b"
+          "match": "\\b(pub|public|private|unsafe|extern|async|await|static|const|dyn|where|mut|ref|move|own|auto|phantom)\\b"
         },
         {
           "name": "keyword.declaration.mikasa",

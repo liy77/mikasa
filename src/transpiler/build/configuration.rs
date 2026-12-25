@@ -357,6 +357,192 @@ pub(crate) fn source_text<'a>(
     }
 }
 
+/// Resolve a real local Mikasa module before Rust codegen. External Cargo
+/// imports and Rust siblings retain their own Rust visibility semantics.
+fn visibility_source(importer: &Path, spelling: &str) -> Option<PathBuf> {
+    let spelling = spelling.trim_matches('"').trim_matches('\'');
+    if spelling.is_empty() || spelling.starts_with('@') {
+        return None;
+    }
+    let dir = importer.parent().unwrap_or_else(|| Path::new("."));
+    let mut root = dir;
+    for ancestor in dir.ancestors() {
+        if ancestor.join("properties.kson").is_file() {
+            root = ancestor;
+            break;
+        }
+    }
+    let candidates = if let Some(path) = spelling.strip_prefix("crate::") {
+        let path = path.replace("::", "/");
+        vec![
+            root.join("src").join(&path),
+            root.join("crs").join(&path),
+            root.join(&path),
+        ]
+    } else if let Some(path) = spelling.strip_prefix("self::") {
+        vec![dir.join(path.replace("::", "/"))]
+    } else if spelling.starts_with("super::") {
+        let mut parent = dir;
+        let mut rest = spelling;
+        while let Some(next) = rest.strip_prefix("super::") {
+            parent = parent.parent()?;
+            rest = next;
+        }
+        vec![parent.join(rest.replace("::", "/"))]
+    } else if spelling.contains("::") {
+        if matches!(spelling.split("::").next(), Some("std" | "core" | "alloc")) {
+            return None;
+        }
+        let path = spelling.replace("::", "/");
+        vec![
+            dir.join(&path),
+            root.join("src").join(&path),
+            root.join("crs").join(&path),
+            root.join(&path),
+        ]
+    } else {
+        vec![dir.join(spelling)]
+    };
+    let candidate = candidates.into_iter().find(|p| {
+        p.is_file()
+            || p.join("Cargo.toml").is_file()
+            || p.with_extension("rs").is_file()
+            || mikasa_syntax::ext::SOURCE_EXTS
+                .iter()
+                .any(|ext| p.with_extension(ext).is_file())
+    })?;
+    if ((spelling.starts_with("./") || spelling.starts_with("../"))
+        && !matches!(
+            candidate.extension().and_then(|s| s.to_str()),
+            Some("rs" | "mika" | "crs")
+        )
+        && candidate.join("Cargo.toml").is_file())
+        || candidate.with_extension("rs").is_file()
+        || matches!(
+            candidate.extension().and_then(|s| s.to_str()),
+            Some("rs" | "mui" | "crm")
+        )
+    {
+        return None;
+    }
+    mikasa_syntax::ext::SOURCE_EXTS.iter().find_map(|ext| {
+        let path = if candidate.extension().and_then(|e| e.to_str()) == Some(*ext) {
+            candidate.clone()
+        } else {
+            candidate.with_extension(ext)
+        };
+        path.is_file().then_some(path)
+    })
+}
+
+fn validate_local_visibility(
+    target: &RustTarget,
+    importer: &Path,
+    source: &str,
+) -> Result<(), String> {
+    use mikasa_syntax::{
+        program::{self, ImportKind, Item},
+        visibility::{self, Visibility},
+    };
+    if visibility::unsupported_member_visibility(source).is_some() {
+        return Err(format!(
+            "{}: {}",
+            importer.display(),
+            visibility::MEMBER_VISIBILITY_ERROR
+        ));
+    }
+    if !source.contains("import") && !source.contains("use") {
+        return Ok(());
+    }
+    let parsed = program::parse_program(source);
+    for item in parsed.items {
+        let Item::Import {
+            path: spelling,
+            kind,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        if matches!(kind, ImportKind::File) {
+            continue;
+        }
+        let Some(path) = visibility_source(importer, &spelling) else {
+            continue;
+        };
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let selected = target.select_mikasa(&path, &text)?;
+        let info = visibility::scan(&selected);
+        let same = visibility::same_crate(importer, &path);
+        if !same
+            && info
+                .declarations
+                .values()
+                .any(|decl| decl.visibility == Visibility::Crate)
+        {
+            return Err(format!("{}: {} does not export crate-private declarations across Mikasa projects; compile separate crates instead of merging them into one generated Rust crate",importer.display(),path.display()));
+        }
+        match kind {
+            ImportKind::Items(names) => {
+                for name in names {
+                    if !info.is_exported(&name, same) {
+                        return Err(format!(
+                            "{}: {} does not export {name:?} to this module or crate",
+                            importer.display(),
+                            path.display()
+                        ));
+                    }
+                }
+            }
+            ImportKind::AliasedItems(bindings) => {
+                for binding in bindings {
+                    if !info.is_exported(&binding.name, same) {
+                        return Err(format!(
+                            "{}: {} does not export {:?} to this module or crate",
+                            importer.display(),
+                            path.display(),
+                            binding.name
+                        ));
+                    }
+                }
+            }
+            ImportKind::Glob | ImportKind::Alias(_)
+                if !same
+                    && info
+                        .declarations
+                        .values()
+                        .any(|decl| decl.visibility == Visibility::Crate) =>
+            {
+                return Err(format!(
+                    "{}: use named public imports across crates; {} has pub(crate) declarations",
+                    importer.display(),
+                    path.display()
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+pub(crate) fn enforce_generated_crate_boundary(
+    root: &Path,
+    file: &Path,
+    source: &str,
+) -> Result<(), String> {
+    use mikasa_syntax::visibility::{self, Visibility};
+    if visibility::same_crate(&root.join("__mika_project_root.mika"), file) {
+        return Ok(());
+    }
+    if visibility::scan(source)
+        .declarations
+        .values()
+        .any(|decl| decl.visibility == Visibility::Crate)
+    {
+        return Err(format!("{}: cannot merge a separate Mikasa crate with pub(crate) declarations into a generated Rust crate; build the projects separately",file.display()));
+    }
+    Ok(())
+}
+
 fn prepare_file<'a>(
     target: &RustTarget,
     file: &Path,
@@ -364,10 +550,16 @@ fn prepare_file<'a>(
     cargo_imports: &mut crate::transpiler::source::interop::CargoImports,
 ) -> Result<Cow<'a, str>, String> {
     match target.select_mikasa(file, source)? {
-        Cow::Borrowed(source) => cargo_imports.rewrite(file, source),
-        Cow::Owned(selected) => match cargo_imports.rewrite(file, &selected)? {
-            Cow::Borrowed(_) => Ok(Cow::Owned(selected)),
-            Cow::Owned(mapped) => Ok(Cow::Owned(mapped)),
-        },
+        Cow::Borrowed(source) => {
+            validate_local_visibility(target, file, source)?;
+            cargo_imports.rewrite(file, source)
+        }
+        Cow::Owned(selected) => {
+            validate_local_visibility(target, file, &selected)?;
+            match cargo_imports.rewrite(file, &selected)? {
+                Cow::Borrowed(_) => Ok(Cow::Owned(selected)),
+                Cow::Owned(mapped) => Ok(Cow::Owned(mapped)),
+            }
+        }
     }
 }

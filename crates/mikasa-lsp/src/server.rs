@@ -78,6 +78,7 @@ impl Backend {
                 tokio::task::yield_now().await;
             }
             let dir = imports::dir_of_uri(&uri);
+            let importer = uri.to_file_path().ok();
             loop {
                 let Ok(permit) = slots.acquire().await else {
                     break;
@@ -90,8 +91,14 @@ impl Backend {
                 };
                 let work = snapshot.clone();
                 let dir = dir.clone();
+                let importer = importer.clone();
                 let result = tokio::task::spawn_blocking(move || {
-                    source_diagnostics_for_target(&work, dir.as_deref(), target)
+                    source_diagnostics_with_importer(
+                        &work,
+                        dir.as_deref(),
+                        importer.as_deref(),
+                        target,
+                    )
                 })
                 .await;
                 drop(permit);
@@ -128,9 +135,19 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
     source_diagnostics_for_target(doc, dir, ConfigTarget::host("rust"))
 }
 
+#[cfg(test)]
 fn source_diagnostics_for_target(
     doc: &Document,
     dir: Option<&Path>,
+    target: ConfigTarget<'_>,
+) -> Vec<Diagnostic> {
+    source_diagnostics_with_importer(doc, dir, None, target)
+}
+
+fn source_diagnostics_with_importer(
+    doc: &Document,
+    dir: Option<&Path>,
+    importer: Option<&Path>,
     target: ConfigTarget<'_>,
 ) -> Vec<Diagnostic> {
     let selected = match filter_source(doc.source(), target) {
@@ -188,6 +205,21 @@ fn source_diagnostics_for_target(
         .as_ref()
         .and_then(|selected| mikasa_syntax::comptime::lower_source_mapped(selected).ok());
     let prog = mikasa_syntax::program::parse_diagnostics_for_target(&without_needs, target);
+    let member_error = mikasa_syntax::visibility::MEMBER_VISIBILITY_ERROR;
+    let member_span = mikasa_syntax::visibility::unsupported_member_visibility(&without_needs);
+    let precise = (member_span.is_some() || prog.errors.iter().any(|e| e.message == member_error))
+        && imports::precise_project(dir);
+    if !precise {
+        if let Some(span) = member_span {
+            diagnostics.push(Diagnostic {
+                range: doc.span_to_range(span),
+                severity: Some(DiagnosticSeverity::ERROR),
+                source: Some("mikasa".into()),
+                message: member_error.into(),
+                ..Default::default()
+            });
+        }
+    }
     if without_needs.contains("macro")
         || without_needs.contains("comptime")
         || prog.items.iter().any(|item| {
@@ -201,6 +233,9 @@ fn source_diagnostics_for_target(
         })
     {
         for error in &prog.errors {
+            if error.message == member_error && (precise || member_span.is_some()) {
+                continue;
+            }
             let range = doc.span_to_range(error.span);
             if !diagnostics
                 .iter()
@@ -250,6 +285,7 @@ fn source_diagnostics_for_target(
         &selected_imports
     };
     let mut resolver = imports::Resolver::new(dir);
+    let mut local_visibility = std::collections::HashMap::new();
     for imp in imports {
         // A deprecated module still resolves, so say so without calling it
         // an error. `cstd` is the one today; `mika` is the name.
@@ -282,6 +318,55 @@ fn source_diagnostics_for_target(
                 message,
                 ..Default::default()
             });
+        } else if matches!(resolution, imports::Resolution::Local(_)) && imp.named {
+            if let Some(importer) = importer {
+                let visibility = local_visibility
+                    .entry(imp.module.clone())
+                    .or_insert_with(|| {
+                        imports::local_module_visibility(&imp.module, importer, target)
+                    });
+                if let Some((module, same_crate)) = visibility {
+                    for (name, span) in &imp.names {
+                        if let Some(decl) = module.declarations.get(name) {
+                            if !module.is_exported(name, *same_crate) {
+                                let reason = match decl.visibility {
+                                    mikasa_syntax::visibility::Visibility::Crate => {
+                                        "crate-local (pub(crate))"
+                                    }
+                                    mikasa_syntax::visibility::Visibility::Private => {
+                                        "explicitly private"
+                                    }
+                                    mikasa_syntax::visibility::Visibility::Default => {
+                                        "private by default"
+                                    }
+                                    mikasa_syntax::visibility::Visibility::Public => continue,
+                                };
+                                diagnostics.push(Diagnostic {
+                                    range: doc.span_to_range(*span),
+                                    severity: Some(DiagnosticSeverity::ERROR),
+                                    source: Some("mikasa".into()),
+                                    message: format!(
+                                        "`{name}` is {reason} in `{}` and cannot be imported here",
+                                        imp.module
+                                    ),
+                                    ..Default::default()
+                                });
+                            }
+                        } else {
+                            diagnostics.push(Diagnostic {
+                                range: doc.span_to_range(*span),
+                                severity: Some(DiagnosticSeverity::ERROR),
+                                source: Some("mikasa".into()),
+                                message: format!(
+                                    "module `{}` does not declare imported name `{name}`",
+                                    imp.module
+                                ),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+            }
         } else if imp.module.starts_with('@') && imp.named {
             if let Some(lib) = builtin_catalog::get(&imp.module) {
                 for (name, span) in &imp.names {
@@ -849,7 +934,9 @@ impl LanguageServer for Backend {
         };
 
         let target = *self.target.read().unwrap();
-        if let Some(items) = import_completions(&doc, pos, target) {
+        if let Some(items) =
+            import_completions(&doc, pos, target, uri.to_file_path().ok().as_deref())
+        {
             return Ok(Some(CompletionResponse::Array(items)));
         }
 
@@ -1413,6 +1500,7 @@ fn import_completions(
     doc: &Document,
     pos: Position,
     target: ConfigTarget<'_>,
+    importer: Option<&Path>,
 ) -> Option<Vec<CompletionItem>> {
     let byte = position_to_byte(&doc.text, pos)?;
     let input = doc.source();
@@ -1424,6 +1512,40 @@ fn import_completions(
     for imp in doc.imports() {
         if let Some(list) = imp.list_span {
             if byte >= list.start as usize && byte <= list.end as usize {
+                if let Some((module, same)) = importer
+                    .filter(|path| {
+                        matches!(
+                            imports::resolve(&imp.module, path.parent()),
+                            imports::Resolution::Local(_)
+                        )
+                    })
+                    .and_then(|path| imports::local_module_visibility(&imp.module, path, target))
+                {
+                    return Some(
+                        module
+                            .declarations
+                            .iter()
+                            .filter(|(name, _)| module.is_exported(name, same))
+                            .map(|(name, decl)| CompletionItem {
+                                label: name.clone(),
+                                kind: Some(CompletionItemKind::REFERENCE),
+                                detail: Some(
+                                    match decl.visibility {
+                                        mikasa_syntax::visibility::Visibility::Public => {
+                                            "pub declaration"
+                                        }
+                                        mikasa_syntax::visibility::Visibility::Crate => {
+                                            "pub(crate) declaration"
+                                        }
+                                        _ => "module declaration",
+                                    }
+                                    .into(),
+                                ),
+                                ..Default::default()
+                            })
+                            .collect(),
+                    );
+                }
                 let lib = builtin_catalog::get(&imp.module)?;
                 return Some(
                     lib.symbols
@@ -3063,6 +3185,19 @@ fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
         if line != end_line || end_col <= col {
             continue;
         }
+        // private is contextual in the parser (not a globally reserved
+        // identifier). Only mark it as a keyword before a declaration.
+        if token.value == "private"
+            && ty == ST_VARIABLE
+            && next_significant(tokens, i).is_some_and(|next| {
+                matches!(
+                    next.value.as_str(),
+                    "func" | "async" | "unsafe" | "type" | "struct" | "class" | "enum" | "trait"
+                )
+            })
+        {
+            ty = ST_KEYWORD;
+        }
         if token.kind == mikasa_syntax::tokenizer::kind::TokenKind::Identifier
             && ty == ST_VARIABLE
             && contract_introducer(&token.value)
@@ -3497,5 +3632,135 @@ mod system_target_tests {
         assert!(!windows
             .iter()
             .any(|d| d.message.contains("selected target is windows")));
+    }
+}
+
+#[cfg(test)]
+mod visibility_editor_tests {
+    use super::*;
+    #[test]
+    fn unsupported_member_visibility_is_reported_in_ordinary_but_not_precise() {
+        let docs = DocumentMap::default();
+        let root = std::env::temp_dir().join(format!(
+            "mikasa-visibility-member-lsp-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let path = root.join("main.mika");
+        let source = "pub class Counter {\n  private int hidden() { return 9 }\n}\n";
+        std::fs::write(&path, source).unwrap();
+        let uri = Url::from_file_path(&path).unwrap();
+        let doc = docs.open(uri, source.into(), 1);
+        let target = ConfigTarget::host("rust");
+        let message = mikasa_syntax::visibility::MEMBER_VISIBILITY_ERROR;
+        let ds = source_diagnostics_with_importer(&doc, Some(&root), Some(&path), target);
+        assert!(
+            ds.iter()
+                .any(|d| d.message == message && d.range.start == Position::new(1, 2)),
+            "{ds:?}"
+        );
+        std::fs::write(root.join("properties.kson"), "syntax = \"precise\"\n").unwrap();
+        let ds = source_diagnostics_with_importer(&doc, Some(&root), Some(&path), target);
+        assert!(!ds.iter().any(|d| d.message == message), "{ds:?}");
+    }
+    #[test]
+    fn private_is_highlighted_only_as_declaration_modifier() {
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///visibility.mika").unwrap();
+        let doc = docs.open(
+            uri,
+            "private func hidden() {}\nfunc f() { private = 1 }\n".into(),
+            1,
+        );
+        let tokens = semantic_tokens(&doc);
+        let mut line = 0;
+        let mut column = 0;
+        let mut declaration = None;
+        let mut variable = None;
+        for token in tokens {
+            if token.delta_line > 0 {
+                line += token.delta_line;
+                column = token.delta_start;
+            } else {
+                column += token.delta_start;
+            }
+            if line == 0 && column == 0 {
+                declaration = Some(token.token_type);
+            }
+            if line == 1 && column == 11 {
+                variable = Some(token.token_type);
+            }
+        }
+        assert_eq!(declaration, Some(ST_KEYWORD));
+        assert_eq!(variable, Some(ST_VARIABLE));
+    }
+    #[test]
+    fn local_private_and_crate_visibility_diagnostics_and_completion() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "mikasa-lsp-visibility-{}-{unique}",
+            std::process::id()
+        ));
+        let other = root.join("foreign");
+        std::fs::create_dir_all(&other).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        std::fs::write(root.join("properties.kson"), "").unwrap();
+        std::fs::write(other.join("properties.kson"), "").unwrap();
+        let source = "pub func int exposed() { return 1 }\npub(crate) func int internal() { return 2 }\nprivate func int hidden() { return 3 }\nfunc int defaulted() { return 4 }\n";
+        std::fs::write(root.join("helpers.mika"), source).unwrap();
+        std::fs::write(other.join("helpers.mika"), source).unwrap();
+        let entry = root.join("entry.mika");
+        let input = "import { exposed, internal, hidden, defaulted, missing } from helpers\nimport { internal as foreign } from \"./foreign/helpers.mika\"\nfunc main() {}\n";
+        std::fs::write(&entry, input).unwrap();
+        let docs = DocumentMap::default();
+        let uri = Url::from_file_path(&entry).unwrap();
+        let doc = docs.open(uri, input.into(), 1);
+        let target = ConfigTarget::host("vm");
+        let ds = source_diagnostics_with_importer(&doc, Some(&root), Some(&entry), target);
+        assert!(
+            ds.iter()
+                .any(|d| d.message.contains("`hidden` is explicitly private")),
+            "{ds:?}"
+        );
+        assert!(
+            ds.iter()
+                .any(|d| d.message.contains("`defaulted` is private by default")),
+            "{ds:?}"
+        );
+        assert!(ds.iter().any(|d| d.message.contains("`internal` is crate-local") && d.range.start.line == 1), "{ds:?}");
+        assert!(!ds
+            .iter()
+            .any(|d| d.message.contains("cannot be imported here")
+                && d.message.contains("`exposed`")));
+        assert!(
+            ds.iter().any(|d| d
+                .message
+                .contains("does not declare imported name `missing`")),
+            "{ds:?}"
+        );
+        let items = import_completions(&doc, Position::new(0, 10), target, Some(&entry)).unwrap();
+        let names: Vec<_> = items.iter().map(|it| it.label.as_str()).collect();
+        assert_eq!(names, vec!["exposed", "internal"]);
+        let items = import_completions(&doc, Position::new(1, 10), target, Some(&entry)).unwrap();
+        assert_eq!(
+            items.iter().map(|it| it.label.as_str()).collect::<Vec<_>>(),
+            vec!["exposed"]
+        );
     }
 }

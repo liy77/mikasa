@@ -252,7 +252,7 @@ mod enabled {
         )
         .unwrap();
         let helper = project.0.join("helper.mika");
-        fs::write(&helper, "func int twice(n: int) { return n + n }").unwrap();
+        fs::write(&helper, "pub func int twice(n: int) { return n + n }").unwrap();
         let out = project.run(&[]);
         assert!(out.status.success(), "{out:?}");
         assert_eq!(out.stdout, b"42\n42\n");

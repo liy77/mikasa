@@ -427,6 +427,12 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
     if let Some(error) = crate::repr::diagnostic(source) {
         p.errors.push(error);
     }
+    if let Some(span) = crate::visibility::unsupported_member_visibility(source) {
+        p.errors.push(ProgramError {
+            span,
+            message: crate::visibility::MEMBER_VISIBILITY_ERROR.into(),
+        });
+    }
     let mut program = Program {
         items,
         errors: p.errors,
@@ -570,52 +576,47 @@ impl ItemParser {
                     self.bump();
                 }
             }
-            if let Some(span) = derive_span.or(repr_span) {
-                while matches!(self.peek_val(), Some("pub" | "public" | "codable")) {
-                    self.bump();
-                }
-                if !matches!(self.peek_val(), Some("struct" | "class" | "enum")) {
-                    self.errors.push(ProgramError {
-                        span,
-                        message: "derive/repr is allowed on a struct, class or enum".into(),
-                    });
+        }
+        // The loader retains visibility separately from the execution AST.
+        // Accept one explicit modifier only on a named declaration.
+        let visibility = if matches!(self.peek_val(), Some("pub" | "public" | "private")) {
+            let token = self.bump().unwrap();
+            if token.value != "private" && self.eat("(") {
+                if !self.eat("crate") || !self.eat(")") {
+                    self.err("expected pub(crate) visibility");
+                    return;
                 }
             }
-            if matches!(self.peek_val(), Some("pub" | "public"))
-                && self.at(self.pos + 1).is_some_and(|t| t.value == "func")
-            {
+            Some(span_of(&token))
+        } else {
+            None
+        };
+        if let Some(span) = derive_span.or(repr_span) {
+            while self.peek_val() == Some("codable") {
                 self.bump();
             }
+            if !matches!(self.peek_val(), Some("struct" | "class" | "enum")) {
+                self.errors.push(ProgramError {
+                    span,
+                    message: "derive/repr is allowed on a struct, class or enum".into(),
+                });
+            }
         }
-        // Astra flattens resolved local imports, so visibility is handled
-        // by the loader; a Rust-compatible module may spell `pub type`.
-        if matches!(self.peek_val(), Some("pub" | "public"))
-            && self.at(self.pos + 1).is_some_and(|t| t.value == "type")
-        {
-            self.bump();
+        if let Some(span) = visibility {
+            if !matches!(
+                self.peek_val(),
+                Some("func" | "async" | "unsafe" | "type" | "struct" | "class" | "enum" | "trait")
+            ) {
+                self.errors.push(ProgramError {
+                    span,
+                    message: "visibility modifier must precede a named declaration".into(),
+                });
+            }
         }
         let item = match self.peek_val() {
             Some("import") | Some("use") => self.parse_import(),
             Some("async") => self.parse_async_function(),
-            Some("pub" | "public") if self.at(self.pos + 1).is_some_and(|t| t.value == "async") => {
-                self.bump();
-                self.parse_async_function()
-            }
             Some("func") => self.parse_function(false),
-            // Visibility has no runtime meaning in the current Astra AST,
-            // but a public function still owns its declaration and clauses.
-            Some("pub") if self.at(self.pos + 1).is_some_and(|t| t.value == "func") => {
-                self.bump();
-                self.parse_function(false)
-            }
-            Some("pub")
-                if self.at(self.pos + 1).is_some_and(|t| t.value == "unsafe")
-                    && self.at(self.pos + 2).is_some_and(|t| t.value == "func") =>
-            {
-                self.bump();
-                self.bump();
-                self.parse_function(true)
-            }
             Some("unsafe") if self.at(self.pos + 1).map(|t| t.value.as_str()) == Some("func") => {
                 self.bump(); // unsafe
                 self.parse_function(true)

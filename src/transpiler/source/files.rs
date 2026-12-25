@@ -105,6 +105,15 @@ pub fn compile(
             }
         };
 
+        if let Some(root) = input_dir.as_ref() {
+            if let Err(e) =
+                config::enforce_generated_crate_boundary(path::Path::new(root), &source_path, &c)
+            {
+                eprintln!("Error: {e}");
+                std::process::exit(1);
+            }
+        }
+
         let repr_methods = match mikasa_syntax::repr::rust_methods(&c) {
             Ok(code) => code,
             Err(e) => {
@@ -115,7 +124,8 @@ pub fn compile(
                 std::process::exit(1);
             }
         };
-        let (tokens, errors) = Tokenizer::new(c).into_parts();
+        let (tokens, errors) =
+            Tokenizer::new(mikasa_syntax::visibility::normalize_rust_source(&c)).into_parts();
         if !errors.is_empty() {
             // The tokenizer no longer aborts the process directly (so the
             // LSP can keep running across malformed edits). Mirror the
@@ -140,13 +150,7 @@ pub fn compile(
         }
         let mut result_code = parser.parse();
         result_code.push_str(&repr_methods);
-        // Non-entry modules must export their types/fns so
-        // `use crate::math::vec2::{Vec2}` resolves.
-        let is_entry = single_file_entry
-            || path::Path::new(&file).file_stem().and_then(|s| s.to_str()) == Some("main");
-        if !is_entry {
-            result_code = promote_module_pub(&result_code);
-        }
+        result_code = mikasa_syntax::visibility::enforce_rust_exports(&c, &result_code);
 
         // Collect detected dependencies
         let dependencies = parser.get_required_dependencies();
@@ -367,41 +371,6 @@ fn rust_module_name(file: &str) -> String {
         name.insert(0, '_');
     }
     name
-}
-
-/// Prefix top-level items with `pub` so sibling modules can `use` them.
-fn promote_module_pub(code: &str) -> String {
-    let mut out = String::with_capacity(code.len() + 64);
-    for line in code.lines() {
-        let trimmed = line.trim_start();
-        let promote = (trimmed.starts_with("fn ")
-            || trimmed.starts_with("async fn ")
-            || trimmed.starts_with("struct ")
-            || trimmed.starts_with("enum ")
-            || trimmed.starts_with("trait ")
-            || trimmed.starts_with("type ")
-            || trimmed.starts_with("const ")
-            || trimmed.starts_with("static "))
-            && !trimmed.starts_with("fn main(")
-            && !trimmed.starts_with("async fn main(")
-            && !trimmed.starts_with("pub ");
-        // Also promote `#[derive…]`-preceded structs: the attribute line is
-        // left alone; the next `struct` line gets `pub`.
-        if promote && line.starts_with(trimmed) {
-            out.push_str("pub ");
-            out.push_str(line);
-        } else if promote {
-            // Indented top-level shouldn't happen; still promote carefully.
-            let indent_len = line.len() - trimmed.len();
-            out.push_str(&line[..indent_len]);
-            out.push_str("pub ");
-            out.push_str(trimmed);
-        } else {
-            out.push_str(line);
-        }
-        out.push('\n');
-    }
-    out
 }
 
 /// Ensure nested transpiled Mikasa files are reachable via `crate::a::b`.

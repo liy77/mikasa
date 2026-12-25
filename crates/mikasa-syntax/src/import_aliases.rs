@@ -239,6 +239,40 @@ pub fn lower_flat(program: &mut Program) {
     program.errors.extend(walker.errors);
 }
 
+/// Rename private declarations and their local references before Astra merges
+/// an imported module into the flat execution namespace. Reuse the same
+/// scope-aware AST walker as named aliases; never rewrite arbitrary text.
+pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, String>) {
+    if names.is_empty() {
+        return;
+    }
+    let mut walker = Walker {
+        aliases: names,
+        errors: Vec::new(),
+    };
+    let mut globals = BTreeSet::new();
+    for item in &mut program.items {
+        walker.item(item, &mut globals);
+        let name = match item {
+            Item::Function { name, .. }
+            | Item::GenericFunction { name, .. }
+            | Item::TypeAlias { name, .. }
+            | Item::Struct { name, .. }
+            | Item::Class { name, .. }
+            | Item::Enum { name, .. }
+            | Item::Trait { name, .. } => Some(name),
+            Item::InvariantStruct(spec) => Some(&mut spec.name),
+            _ => None,
+        };
+        if let Some(name) = name {
+            if let Some(internal) = names.get(name) {
+                *name = internal.clone();
+            }
+        }
+    }
+    program.errors.extend(walker.errors);
+}
+
 type Scope = BTreeSet<String>;
 struct Walker<'a> {
     aliases: &'a BTreeMap<String, String>,
