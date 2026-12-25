@@ -131,6 +131,7 @@ def options():
     parser.add_argument("--baseline-mikasa", help="optional prior Mikasa executable measured in the same randomized rounds")
     parser.add_argument("--baseline-revision", help="source commit of the prior binary (required with --baseline-mikasa)")
     parser.add_argument("--mikasa-grep-adaptive", action="store_true", help="record online worker-width adaptation in candidate metadata")
+    parser.add_argument("--mikasa-grep-hybrid", action="store_true", help="record sequential-block/dense-worker transitions and direct literal dispatch in candidate metadata")
     parser.add_argument("--mikasa-label", default="Mikasa", help="label for a historical binary (e.g. Astra baseline)")
     parser.add_argument("--revision", default=None, help="source commit of measured Mikasa binary (default: current repository HEAD)")
     parser.add_argument("--rows", type=int, default=400000)
@@ -152,6 +153,8 @@ def options():
         parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
     if bool(args.baseline_mikasa) != bool(args.baseline_revision):
         parser.error("--baseline-mikasa and --baseline-revision must be supplied together")
+    if args.mikasa_grep_hybrid and not args.mikasa_grep_adaptive:
+        parser.error("--mikasa-grep-hybrid requires --mikasa-grep-adaptive")
     if args.mikasa_grep_adaptive and args.mikasa_grep_available_parallelism is None:
         parser.error("--mikasa-grep-adaptive requires --mikasa-grep-available-parallelism")
     if args.mikasa_jq_available_parallelism is not None and args.mikasa_jq_available_parallelism < 1:
@@ -232,6 +235,14 @@ def main():
                     adaptive_min_file_bytes=16 * 1024 * 1024, adaptive_min_worker_cap=3,
                     adaptive_initial_workers=2 if grep["max_workers"] >= 3 else grep["max_workers"],
                     adaptive_low_output_block_bytes=512 * 1024, adaptive_widen_output_fraction=0.5)
+    if args.mikasa_grep_hybrid:
+        grep = report["methodology"]["mikasa_grep_parallelism"]
+        grep.update(mode="sequential literal blocks with adaptive ordered workers for dense output",
+                    sequential_block_bytes=128 * 1024, sequential_min_block_bytes=4096,
+                    parallel_entry_output_fraction=1/8, parallel_leave_output_fraction=1/32,
+                    parallel_leave_streak=4, parallel_session_cap=2,
+                    direct_simple_literal_dispatch=True)
+        grep["sequential_routes"].append("low-output regular-file sections")
     if args.mikasa_awk_available_parallelism is not None:
         workers = min(4, args.mikasa_awk_available_parallelism - 1)
         report["methodology"]["mikasa_awk_parallelism"] = {

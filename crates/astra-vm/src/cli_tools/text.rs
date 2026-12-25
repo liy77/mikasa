@@ -17,7 +17,7 @@ const BLOCK_SIZE: usize = 128 * 1024;
 #[path = "awk_parallel.rs"]
 mod awk_parallel;
 
-#[derive(Args)]
+#[derive(Args, Debug, PartialEq, Eq)]
 pub struct Grep {
     /// Pattern, interpreted literally unless -E is supplied.
     pattern: String,
@@ -223,6 +223,11 @@ const PIPE_MEDIUM_BLOCK: usize = 256 * 1024;
 const PIPE_LARGE_FILE: u64 = 64 * 1024 * 1024;
 const PIPE_WORKERS: usize = 4;
 const PIPE_ADAPTIVE_FILE: u64 = 16 * 1024 * 1024;
+const RAW_LITERAL_BLOCK: usize = 128 * 1024;
+const PIPE_ENTER_DIVISOR: usize = 8;
+const PIPE_LEAVE_DIVISOR: usize = 32;
+const PIPE_LEAVE_STREAK: usize = 4;
+const PIPE_MAX_SESSIONS: usize = 2;
 
 struct GrepWork {
     input: Vec<u8>,
@@ -366,28 +371,130 @@ fn queue_grep_chunk(
     }
 }
 
-fn pipelined_literal_file(
+#[derive(Clone, Copy)]
+enum PipelineProgress {
+    Complete(bool),
+    Resume(bool),
+}
+
+fn stream_literal_tail(
+    file: &mut File,
+    prefix: Vec<u8>,
+    finder: &memmem::Finder<'_>,
+    out: &mut impl Write,
+    mut selected: bool,
+) -> io::Result<bool> {
+    let source = std::io::Cursor::new(prefix).chain(file);
+    each_literal_match(
+        &mut BufReader::with_capacity(BLOCK_SIZE, source),
+        finder,
+        |record, _| {
+            out.write_all(record)?;
+            out.write_all(b"\n")?;
+            selected = true;
+            Ok(true)
+        },
+    )?;
+    Ok(selected)
+}
+
+// All positive, unprefixed regular-file literal searches use one reusable
+// sequential block first. Sparse searches and small files avoid thread and
+// channel overhead. Dense output can benefit from the ordered worker pipeline;
+// several consecutive sparse chunks drain it and return to sequential I/O.
+// Both modes share the same scanner, descriptor and pending record bytes.
+fn literal_regular_file(
     file: &mut File,
     finder: &memmem::Finder<'_>,
     out: &mut BufWriter<impl Write>,
 ) -> Option<io::Result<bool>> {
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() < PIPE_MIN_FILE {
+    if !metadata.is_file() {
         return None;
     }
+    let size = metadata.len();
+    let block = (size.saturating_add(1).min(RAW_LITERAL_BLOCK as u64) as usize).max(4096);
+    let mut work = GrepWork::new(block)?;
+    let mut pending = Vec::new();
+    pending.try_reserve_exact(block).ok()?;
     let max_threads = std::thread::available_parallelism()
-        .ok()?
-        .get()
+        .map_or(1, usize::from)
         .saturating_sub(1)
         .min(PIPE_WORKERS);
-    if max_threads < 2 {
-        return None;
-    }
+    let mut parallel_allowed = size >= PIPE_MIN_FILE && max_threads >= 2;
+    let mut sessions = 0;
+    let mut selected = false;
+    Some(loop {
+        let enter_parallel = match read_grep_chunk(file, &mut pending, work) {
+            Err(err) => break Err(err),
+            Ok(GrepNext::End) => break Ok(selected),
+            Ok(GrepNext::Ready(mut next, last)) => {
+                next.scan(finder);
+                if !next.output.is_empty() {
+                    selected = true;
+                    if let Err(err) = out.write_all(&next.output) {
+                        break Err(err);
+                    }
+                }
+                if last {
+                    break Ok(selected);
+                }
+                let dense = next.output.len() >= next.length.div_ceil(PIPE_ENTER_DIVISOR);
+                work = next;
+                parallel_allowed && dense
+            }
+            Ok(GrepNext::LongRecord(prefix)) => {
+                // The sequential block is smaller than worker blocks. Give a
+                // larger pipeline slot the chance to finish the same record.
+                if !parallel_allowed {
+                    break stream_literal_tail(file, prefix, finder, out, selected);
+                }
+                pending = prefix;
+                let Some(next) = GrepWork::new(block) else {
+                    break stream_literal_tail(file, pending, finder, out, selected);
+                };
+                work = next;
+                true
+            }
+        };
+        if enter_parallel {
+            sessions += 1;
+            // At most two transitions per file avoid unbounded thread churn
+            // when an input alternates between sparse and dense sections.
+            let allow_resume = sessions < PIPE_MAX_SESSIONS;
+            match pipelined_literal_file(
+                file,
+                finder,
+                out,
+                size,
+                &mut pending,
+                max_threads,
+                allow_resume,
+            ) {
+                Some(Ok(PipelineProgress::Complete(hit))) => break Ok(selected || hit),
+                Some(Ok(PipelineProgress::Resume(hit))) => selected |= hit,
+                Some(Err(err)) => break Err(err),
+                None => parallel_allowed = false,
+            }
+            parallel_allowed &= allow_resume;
+        }
+    })
+}
+
+fn pipelined_literal_file(
+    file: &mut File,
+    finder: &memmem::Finder<'_>,
+    out: &mut BufWriter<impl Write>,
+    size: u64,
+    pending: &mut Vec<u8>,
+    max_threads: usize,
+    allow_resume: bool,
+) -> Option<io::Result<PipelineProgress>> {
     // Allocate and spawn the initial slots before reading; failure leaves
     // the original handle untouched for fallback.
     // Smaller chunks reduce coordination latency and keep medium-file
     // workers cache-local; larger chunks amortize I/O on long streams.
-    let usual_block = if metadata.len() < PIPE_LARGE_FILE {
+    let usual_block = if size < PIPE_LARGE_FILE {
         PIPE_MEDIUM_BLOCK
     } else {
         PIPE_BLOCK
@@ -396,16 +503,16 @@ fn pipelined_literal_file(
     // as an actual chunk produces dense output. Lower-output scans tend to
     // be I/O-bound and benefit from fewer, larger reusable slots. This is a
     // scheduling decision only: every byte follows the original scanner.
-    let adaptive = max_threads >= 3 && metadata.len() >= PIPE_ADAPTIVE_FILE;
+    let adaptive = max_threads >= 3 && size >= PIPE_ADAPTIVE_FILE;
     let threads = if adaptive { 2 } else { max_threads };
-    let mut block = usual_block;
+    let mut block = usual_block.max(pending.len().saturating_add(1));
     let buffers = (0..threads)
         .map(|_| GrepWork::new(block))
         .collect::<Option<Vec<_>>>()?;
-    let mut pending = Vec::new();
     pending
-        .try_reserve_exact(if adaptive { PIPE_BLOCK } else { usual_block })
+        .try_reserve_exact(PIPE_BLOCK.saturating_sub(pending.len()))
         .ok()?;
+
     std::thread::scope(|scope| {
         let mut workers = Vec::with_capacity(max_threads);
         let spawn_worker = || {
@@ -426,19 +533,21 @@ fn pipelined_literal_file(
         for _ in 0..threads {
             workers.push(spawn_worker()?);
         }
-        Some((|| -> io::Result<bool> {
+        Some((|| -> io::Result<PipelineProgress> {
             out.flush()?;
             let out = out.get_mut();
             let mut active = std::collections::VecDeque::with_capacity(max_threads);
             let mut stop = None;
             for (index, work) in buffers.into_iter().enumerate() {
-                stop = queue_grep_chunk(file, &mut pending, work, &workers, &mut active, index);
+                stop = queue_grep_chunk(file, pending, work, &workers, &mut active, index);
                 if stop.is_some() {
                     break;
                 }
             }
             let mut selected = false;
             let mut widened = !adaptive;
+            let mut low_streak = 0;
+            let mut paused = false;
             while let Some(index) = active.pop_front() {
                 let mut work = workers[index]
                     .1
@@ -448,7 +557,19 @@ fn pipelined_literal_file(
                     selected = true;
                     out.write_all(&work.output)?;
                 }
-                if stop.is_none() {
+                if stop.is_none() && !paused {
+                    if allow_resume && work.output.len() < work.length / PIPE_LEAVE_DIVISOR {
+                        low_streak += 1;
+                        if low_streak >= PIPE_LEAVE_STREAK {
+                            // Drain all previously dispatched records in order.
+                            // The pending prefix and file cursor are then ready
+                            // for the same sequential scanner to resume.
+                            paused = true;
+                            continue;
+                        }
+                    } else {
+                        low_streak = 0;
+                    }
                     let widen = !widened && work.output.len() >= work.length / 2;
                     if widen {
                         widened = true;
@@ -461,7 +582,7 @@ fn pipelined_literal_file(
                     if adaptive {
                         work.resize_input(block.max(pending.len().saturating_add(1)));
                     }
-                    stop = queue_grep_chunk(file, &mut pending, work, &workers, &mut active, index);
+                    stop = queue_grep_chunk(file, pending, work, &workers, &mut active, index);
                     if widen {
                         // Extra workers are optional; resource limits leave
                         // the existing pipeline running, without replaying
@@ -475,14 +596,8 @@ fn pipelined_literal_file(
                             let Some(worker) = spawn_worker() else { break };
                             let index = workers.len();
                             workers.push(worker);
-                            stop = queue_grep_chunk(
-                                file,
-                                &mut pending,
-                                work,
-                                &workers,
-                                &mut active,
-                                index,
-                            );
+                            stop =
+                                queue_grep_chunk(file, pending, work, &workers, &mut active, index);
                         }
                     }
                 }
@@ -490,20 +605,11 @@ fn pipelined_literal_file(
             match stop {
                 Some(GrepStop::Error(err)) => Err(err),
                 Some(GrepStop::LongRecord(prefix)) => {
-                    let source = std::io::Cursor::new(prefix).chain(file);
-                    each_literal_match(
-                        &mut BufReader::with_capacity(BLOCK_SIZE, source),
-                        finder,
-                        |record, _| {
-                            out.write_all(record)?;
-                            out.write_all(b"\n")?;
-                            selected = true;
-                            Ok(true)
-                        },
-                    )?;
-                    Ok(selected)
+                    stream_literal_tail(file, prefix, finder, out, selected)
+                        .map(PipelineProgress::Complete)
                 }
-                _ => Ok(selected),
+                _ if paused => Ok(PipelineProgress::Resume(selected)),
+                _ => Ok(PipelineProgress::Complete(selected)),
             }
         })())
     })
@@ -592,6 +698,47 @@ fn pattern(options: &Grep) -> Result<Match<'_>, regex::Error> {
 }
 
 impl Grep {
+    // A narrow, unambiguous literal invocation has no compiler or Clap
+    // options to resolve. Any other shape (including --, bundled flags,
+    // help, invalid pattern encodings or option-looking paths) goes through
+    // the canonical parser unchanged. The engine and errors stay shared.
+    pub(super) fn simple_args(args: &[std::ffi::OsString]) -> Option<Self> {
+        let (fixed_strings, pattern, tail) = match args {
+            [flag, pattern, tail @ ..] if flag == "-F" || flag == "--fixed-strings" => {
+                (true, pattern, tail)
+            }
+            [pattern, tail @ ..] => (false, pattern, tail),
+            [] => return None,
+        };
+        if tail.len() > 1 || pattern.as_encoded_bytes().starts_with(b"-") {
+            return None;
+        }
+        let pattern = pattern.to_str()?.to_owned();
+        let paths = match tail {
+            [] => Vec::new(),
+            [path]
+                if !path.is_empty()
+                    && (path == "-" || !path.as_encoded_bytes().starts_with(b"-")) =>
+            {
+                vec![PathBuf::from(path)]
+            }
+            _ => return None,
+        };
+        Some(Self {
+            pattern,
+            paths,
+            fixed_strings,
+            regex: false,
+            ignore_case: false,
+            invert_match: false,
+            line_number: false,
+            count: false,
+            quiet: false,
+            with_filename: false,
+            no_filename: false,
+            hidden: false,
+        })
+    }
     pub fn run(self) -> ExitCode {
         if self.pattern.contains('\n') {
             eprintln!("grep: pattern must fit one record");
@@ -620,12 +767,11 @@ impl Grep {
                     && !self.quiet
                     && !self.pattern.is_empty()
                     && !self.pattern.contains('\r')
-                    && size.is_some_and(|bytes| bytes >= PIPE_MIN_FILE)
+                    && size.is_some()
                 {
                     if let Match::Literal(finder) = &matcher {
                         let mut handle = File::open(file)?;
-                        if let Some(result) = pipelined_literal_file(&mut handle, finder, &mut out)
-                        {
+                        if let Some(result) = literal_regular_file(&mut handle, finder, &mut out) {
                             selected |= result?;
                             return Ok(true);
                         }
@@ -1018,7 +1164,7 @@ mod tests {
             )
             .unwrap();
             let mut actual = BufWriter::new(Vec::new());
-            assert!(pipelined_literal_file(
+            assert!(literal_regular_file(
                 &mut File::open(&fixture.0).unwrap(),
                 &finder,
                 &mut actual
@@ -1027,6 +1173,99 @@ mod tests {
             .unwrap());
             assert_eq!(actual.into_inner().unwrap(), expected, "long={long}");
             bytes.truncate(bytes.len() - b"final\xffWARN\r".len());
+        }
+    }
+    #[test]
+    fn simple_literal_args_match_the_canonical_parser() {
+        use clap::FromArgMatches;
+        use std::ffi::OsString;
+        let canonical = |args: &[OsString]| {
+            let argv = std::iter::once(OsString::from("grep")).chain(args.iter().cloned());
+            let matches = Grep::augment_args(clap::Command::new("grep"))
+                .try_get_matches_from(argv)
+                .unwrap();
+            Grep::from_arg_matches(&matches).unwrap()
+        };
+        for args in [
+            vec!["WARN"],
+            vec!["-F", "WARN"],
+            vec!["--fixed-strings", "WARN", "file with spaces.log"],
+            vec!["-F", "", "file.log"],
+            vec!["a b", "-"],
+            vec!["olá", "日志.txt"],
+            vec!["line\nbreak", "file.log"],
+        ] {
+            let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
+            assert_eq!(Grep::simple_args(&args).unwrap(), canonical(&args));
+        }
+        for args in [
+            vec![],
+            vec!["--help"],
+            vec!["-F"],
+            vec!["--", "WARN"],
+            vec!["-F", "-WARN", "file"],
+            vec!["WARN", "-file"],
+            vec!["WARN", ""],
+            vec!["WARN", "one", "two"],
+            vec!["-E", "WARN"],
+            vec!["-Fin", "WARN"],
+        ] {
+            let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
+            assert!(Grep::simple_args(&args).is_none(), "{args:?}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let args = vec![
+                OsString::from("WARN"),
+                OsString::from_vec(b"file\xff".to_vec()),
+            ];
+            assert_eq!(Grep::simple_args(&args).unwrap(), canonical(&args));
+            let args = vec![OsString::from_vec(b"bad\xff".to_vec())];
+            assert!(Grep::simple_args(&args).is_none());
+        }
+    }
+
+    #[test]
+    fn sequential_literal_file_preserves_small_and_overlong_records() {
+        let path =
+            std::env::temp_dir().join(format!("mikasa-grep-small-test-{}", std::process::id()));
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+        let fixture = Scratch(path);
+        let finder = memmem::Finder::new("WARN");
+        let mut overlong = vec![b'x'; RAW_LITERAL_BLOCK + 17];
+        overlong.extend_from_slice(b"WARN\r\nmiss\nlast\xffWARN\r");
+        for (bytes, matched) in [
+            (b"miss\r\n\xffWARN\0\r\nfinalWARN\r".to_vec(), true),
+            (overlong, true),
+            (b"miss\r\n\xff\0\n".to_vec(), false),
+            (vec![], false),
+        ] {
+            fs::write(&fixture.0, &bytes).unwrap();
+            let mut expected = Vec::new();
+            each_literal_match(
+                &mut BufReader::with_capacity(BLOCK_SIZE, bytes.as_slice()),
+                &finder,
+                |line, _| {
+                    expected.extend_from_slice(line);
+                    expected.push(b'\n');
+                    Ok(true)
+                },
+            )
+            .unwrap();
+            let mut actual = BufWriter::new(Vec::new());
+            assert_eq!(
+                literal_regular_file(&mut File::open(&fixture.0).unwrap(), &finder, &mut actual)
+                    .expect("sequential literal file available")
+                    .unwrap(),
+                matched
+            );
+            assert_eq!(actual.into_inner().unwrap(), expected);
         }
     }
     #[test]
@@ -1052,7 +1291,14 @@ mod tests {
         bytes.extend(dense.repeat(PIPE_ADAPTIVE_FILE as usize / dense.len()));
         bytes.extend(std::iter::repeat_n(b'x', PIPE_BLOCK + 73));
         bytes.extend_from_slice(b"WARN\nfinalWARN\r");
+        // Force a parallel -> sequential -> parallel transition, not merely
+        // growth from two to four workers in a single dense region.
+        let mut alternating = dense.repeat(4 * 1024 * 1024 / dense.len());
+        alternating.extend(miss.repeat(8 * 1024 * 1024 / miss.len()));
+        alternating.extend(dense.repeat(8 * 1024 * 1024 / dense.len()));
+        alternating.extend_from_slice(b"lastWARN\r");
         for (data, should_select) in [
+            (alternating, true),
             (bytes, true),
             (
                 miss.repeat(PIPE_ADAPTIVE_FILE as usize / miss.len() + 1),
@@ -1073,7 +1319,7 @@ mod tests {
             .unwrap();
             let mut actual = BufWriter::new(Vec::new());
             assert_eq!(
-                pipelined_literal_file(&mut File::open(&fixture.0).unwrap(), &finder, &mut actual)
+                literal_regular_file(&mut File::open(&fixture.0).unwrap(), &finder, &mut actual)
                     .expect("adaptive file pipeline available")
                     .unwrap(),
                 should_select

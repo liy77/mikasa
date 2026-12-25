@@ -30,6 +30,13 @@ impl Tool {
         matches!(name, "jq" | "fd" | "du" | "grep" | "rg" | "awk")
     }
 
+    pub fn simple_direct(args: &[std::ffi::OsString]) -> Option<Self> {
+        if matches!(args.get(1)?.to_str()?, "grep" | "rg") {
+            cli_text::Grep::simple_args(&args[2..]).map(Self::Grep)
+        } else {
+            None
+        }
+    }
     pub fn selected(matches: &clap::ArgMatches) -> Option<Self> {
         if Self::is_name(matches.subcommand_name()?) {
             Some(Self::from_arg_matches(matches).unwrap_or_else(|error| error.exit()))
