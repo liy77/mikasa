@@ -10,7 +10,7 @@ const hash = /^[a-f0-9]{64}$/;
 export function benchmarkMark(tool) {
  const mark=({mikasa:'mikasa',bjq:'blood',bgrep:'blood',bawk:'blood',blood:'blood',jq:'jq',ripgrep:'rg',gawk:'awk',rust:'rust',c:'c'})[tool];
  if(!mark)return '';
- const text=({rg:'rg',awk:'awk',c:'C'})[mark]??'';
+ const text=({rg:'rg',awk:'awk'})[mark]??'';
  return '<span class="benchmark-mark mark-'+mark+'" aria-hidden="true">'+text+'</span>';
 }
 function benchmarkName(r) {
@@ -98,6 +98,68 @@ export function decorateNativeBenchmarks(html,pt=false) {
   .replace(/<th scope="col">(C · GCC -O3)<\/th>/g,(_,name)=>heading(name,'c')));
 }
 
+const fourTools=['mikasa','rust','c','blood'];
+const fourCases={
+ recurrence:[1766709249,'Recurrence','Recorrência'],addsub:[6340620445103,'Add / subtract','Adição e subtração'],
+ branch:[743708,'Branching','Desvios'],calls:[28712,'Function calls','Chamadas de função'],
+ signed:[66813327,'Signed remainder','Resto com sinal'],links:[131068846558,'Vector traversal','Percurso de vetor'],
+ scale:[130816,'512 functions','512 funções']
+};
+const fourLabels={mikasa:'Mikasa',rust:'Rust',c:'C23',blood:'Blood'};
+// The four-compiler table is replaced only by a complete, internally
+// consistent receipt. Never combine older three-way timings with new Blood.
+export function validateCompilerReceipt(receipt) {
+ if(!receipt || !Number.isSafeInteger(receipt.samples)||receipt.samples<1 || !Number.isSafeInteger(receipt.warmup)||receipt.warmup<1 || !receipt.cases||!receipt.versions||!receipt.probes)throw Error('Incomplete four-compiler receipt');
+ for(const tool of fourTools){if(!hash.test(receipt.versions[tool]?.sha256)||!receipt.versions[tool]?.version)throw Error('Missing compiler provenance: '+tool);}
+ for(const probe of ['add_max','sub_min','mul_max','rem_min','rem_zero']){
+  for(const tool of fourTools){if(!receipt.probes[probe]?.[tool]?.returncode||!receipt.probes[probe]?.[tool]?.stderr)throw Error('Unchecked compiler failure probe: '+probe+'/'+tool);}
+ }
+ for(const [name,[checksum]] of Object.entries(fourCases)){
+  const result=receipt.cases[name];
+  if(result?.checksum!==checksum)throw Error('Incorrect native checksum '+name);
+  for(const tool of fourTools){
+   if(!hash.test(result.source_sha256?.[tool]))throw Error('Missing source hash '+name+'/'+tool);
+   for(const phase of name==='scale'?['compile']:['compile','run']){
+    const sample=result.timings?.[phase]?.[tool];
+    if(!sample||!Array.isArray(sample.raw_ns)||sample.raw_ns.length!==receipt.samples||sample.raw_ns.some(n=>!Number.isSafeInteger(n)||n<=0))throw Error('Unverified timing '+name+'/'+phase+'/'+tool);
+    const sorted=[...sample.raw_ns].sort((a,b)=>a-b),middle=(sorted.length-1)/2;
+    const median=(sorted[Math.floor(middle)]+sorted[Math.ceil(middle)])/2000;
+    const p90=sorted[Math.ceil(sorted.length*.9)-1]/1000;
+    if(!Number.isFinite(sample.median_us)||Math.abs(sample.median_us-median)>1e-6||!Number.isFinite(sample.p90_us)||Math.abs(sample.p90_us-p90)>1e-6)throw Error('Timing aggregate mismatch '+name+'/'+phase+'/'+tool);
+   }
+  }
+ }
+ return receipt;
+}
+export function renderCompilerReceipt(receipt,pt=false) {
+ validateCompilerReceipt(receipt);
+ const headings='<th scope="col">'+(pt?'Carga':'Workload')+'</th>'+fourTools.map(tool=>'<th scope="col"><span class="bench-heading">'+benchmarkMark(tool)+fourLabels[tool]+'</span></th>').join('');
+ const table=phase=>{
+  const cap=phase==='compile'?(pt?'Compilação · mediana (p90), ms':'Compilation · median (p90), ms'):(pt?'Execução · mediana (p90), ms':'Execution · median (p90), ms');
+  return '<div class="table-scroll" role="region" tabindex="0" aria-label="'+cap+'"><table class="results four-compiler-table"><caption>'+cap+'</caption><thead><tr>'+headings+'</tr></thead><tbody>'+Object.entries(fourCases).filter(([name])=>phase==='compile'||name!=='scale').map(([name,[,en,br]])=>{
+   const sample=receipt.cases[name].timings[phase];
+   const best=Math.min(...fourTools.map(tool=>sample[tool].median_us));
+   return '<tr><th scope="row">'+(pt?br:en)+'</th>'+fourTools.map(tool=>{
+    const elapsed=sample[tool].median_us;
+    return '<td'+(elapsed===best?' class="bench-fastest"':'')+'>'+fmt(elapsed/1000,pt)+' <small>('+fmt(sample[tool].p90_us/1000,pt)+')</small>'+(elapsed===best?'<span class="bench-delta">'+(pt?'Menor mediana':'Lowest median')+'</span>':'')+'</td>';
+   }).join('')+'</tr>';
+  }).join('')+'</tbody></table></div>';
+ };
+ const intro=pt?'Quatro compiladores na mesma execução, com aritmética i64 verificada, checksums idênticos e cinco testes de falha por compilador. O cache de objetos do Blood foi desabilitado. A carga de 512 funções mede apenas compilação.':'Four compilers in the same run, with checked i64 arithmetic, identical checksums and five failure probes per compiler. Blood object caching was disabled. The 512-function workload measures compilation only.';
+ const metadata=esc(receipt.cpu)+' · '+esc(receipt.platform)+' · CPU '+esc(receipt.affinity?.join(',')??'')+' · '+receipt.samples+(pt?' amostras após ':' samples after ')+receipt.warmup+(pt?' aquecimentos.':' warm-ups.');
+ return '<h2 id="checked">'+(pt?'Compilação e execução com verificações':'Building and running with checks')+'</h2><p>'+intro+'</p><p class="bench-note">'+metadata+'</p>'+table('compile')+table('run')+'<p><a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/native-four-2858a6b.json">'+(pt?'Dados brutos e comandos':'Raw receipt and commands')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/scripts/benchmarks/native/README-four.md">'+(pt?'Reprodução':'Reproduction')+'</a>.</p>';
+}
+export function renderCompilerHome(receipt) {
+ validateCompilerReceipt(receipt);
+ const values=receipt.cases.scale.timings.compile;
+ const max=Math.max(...fourTools.map(tool=>values[tool].median_us))/1000;
+ const scale=Math.ceil(max/Math.pow(10,Math.floor(Math.log10(max))))*Math.pow(10,Math.floor(Math.log10(max)));
+ return '<figure class="benchmark-figure" data-benchmark-motion><figcaption>Median, lower is better <span>0–'+fmt(scale,false)+' ms</span></figcaption><ul class="benchmark-rows" role="list">'+fourTools.map(tool=>{
+  const value=values[tool].median_us/1000;
+  return '<li class="benchmark-'+(tool==='mikasa'?'astra':tool)+'" style="--bench-width: '+(100*value/scale).toFixed(4)+'%"><span class="bench-heading">'+benchmarkMark(tool)+fourLabels[tool]+'</span><strong>'+fmt(value,false)+' ms</strong><span aria-hidden="true" class="benchmark-track"></span></li>';
+ }).join('')+'</ul><div aria-hidden="true" class="benchmark-scale"><span>0 ms</span><span>'+fmt(scale/2,false)+' ms</span><span>'+fmt(scale,false)+' ms</span></div></figure>';
+}
+
 export async function renderCliBenchmarkPages(source,stage){
  let data;
  try{data=JSON.parse(await readFile(join(source,'..','docs','benchmarks','cli-tools.json'),'utf8'));}
@@ -106,6 +168,8 @@ export async function renderCliBenchmarkPages(source,stage){
  try{baseline=JSON.parse(await readFile(join(source,'..','docs','benchmarks','cli-tools-initial.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  let buffer;
  try{buffer=JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-buffer-allocator.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
+ let compiler;
+ try{compiler=validateCompilerReceipt(JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-four-2858a6b.json'),'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}
  const pages=[['index.html',false,true],['docs/benchmarks/index.html',false,false],['docs/pt-br/benchmarks/index.html',true,false]];
  for(const [name,pt,home] of pages){
   const p=join(stage,name);let html=await readFile(p,'utf8');
@@ -113,10 +177,19 @@ export async function renderCliBenchmarkPages(source,stage){
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
   html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+(buffer?renderBufferBenchmark(buffer,pt):''));
   // The article outline/navigation must link to the actual results.
+  if(home&&compiler){
+   html=html.replace(/<figure class="benchmark-figure"[\s\S]*?<\/figure>/,renderCompilerHome(compiler));
+   html=html.replace(/Median time to compile a 512-function program into an executable, with arithmetic checks enabled\. Measured on Linux x86-64 with an AMD EPYC 9V45\. This is compile time, not runtime\./,'Median time to compile 512 checked functions into an executable. Four compilers, same Linux x86-64 host and workload. Compilation, not runtime.');
+  }
   if(!home){
+   if(compiler){
+    const checked=/<h2 id="checked">[\s\S]*?(?=<h2 id="jit">)/;
+    if(!checked.test(html))throw Error('Missing checked compiler section '+name);
+    html=html.replace(checked,renderCompilerReceipt(compiler,pt));
+   }
    html=decorateNativeBenchmarks(html,pt);
    html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1<a href="#cli-tools">'+(pt?'Ferramentas CLI':'CLI tools')+'</a> ');
-   html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
+   if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood aparece nesta série sem valores enquanto não houver uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is shown without values in this series until comparable compilation and execution timings are available. The measured Blood CLI results appear above.')+'</p>');
   }
   await writeFile(p,html);
  }

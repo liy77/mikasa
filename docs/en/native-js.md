@@ -1,5 +1,7 @@
 # JavaScript, TypeScript and native Node-API modules
 
+[Português (Brasil)](../pt-br/native-js.md)
+
 Use `@js` to execute trusted JavaScript/TypeScript using an installed Node.js,
 Bun or Deno runtime, or to load a local module once and call its exports
 repeatedly from Mikasa. The same Mikasa API is used in the VM, checked VM,

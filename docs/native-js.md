@@ -1,41 +1,43 @@
-# JavaScript integration
+# JavaScript, TypeScript and native Node-API modules
 
 [Português (Brasil)](pt-br/native-js.md)
 
-Import the Node.js integration with `@js`. The same Mikasa source works with the
-Astra VM, checked VM, service-backed native machine code and Rust transpilation.
-JavaScript executes in the real, separately installed Node.js runtime; this is
-not an embedded JavaScript engine, a sandbox, or conversion to Rust.
+Use `@js` to execute trusted JavaScript/TypeScript using an installed Node.js,
+Bun or Deno runtime, or to load a local module once and call its exports
+repeatedly from Mikasa. The same Mikasa API is used in the VM, checked VM,
+service-backed native AOT, optional JIT and Rust transpilation. The JavaScript
+engine runs in a real child process; this is a typed JSON IPC boundary, not an
+embedded JS VM or a shared native-pointer ABI.
 
-## Getting started
-
-Give the class the **absolute path of your installed Node.js executable**. On
-Windows use a drive-qualified path such as
-`C:/Program Files/nodejs/node.exe`; on Unix use an absolute path such as
-`/usr/bin/node`. The executable is not looked up via PATH. You can independently
-create multiple runtime objects and close them when done.
+## Choose a runtime
 
 ```mikasa
-import { JavaScript, JsResult } from @js
+import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("/usr/bin/node")
-    result = js.evalJson(
-        "({ total: input.price * input.quantity })",
-        "{\"price\":15,\"quantity\":3}",
-        5000
-    )
-    if result.valid() && result.status() == 0 && result.stdoutTextStatus() == 0 {
-        println(result.stdoutText()) // {"total":45}
-    } else {
-        println(result.status())
+    js = JavaScript::withExecutable("node") // or "bun", "deno"
+    if !js.valid() {
+        println(js.status())
+        return
+    }
+    println(js.runtimeName())
+    println(js.executablePath())
+    result = js.eval("process.stdout.write('hello')", 5000)
+    if result.valid() && result.status() == 0 {
+        println(result.stdoutText())
     }
     result.close()
     js.close()
 }
 ```
 
-Run the same program with the selected backend:
+The three names are resolved from absolute entries in PATH, with no shell,
+alias evaluation, current-directory search, package install or executable
+download. On Windows only actual .exe files are accepted, never batch
+wrappers. You can also pass an absolute executable path with a recognized
+basename, or `JavaScript::withRuntime("node", "/absolute/custom-name")` to
+choose an engine explicitly for a renamed executable. `valid()` checks the
+runtime executable; a missing runtime returns status -2.
 
 ```sh
 mikasa run --services main.mika
@@ -44,76 +46,188 @@ mikasa run --backend vm --owned main.mika
 mikasa run --backend rust main.mika
 ```
 
-The native service route uses the checked Process companion. Direct standalone
-PE/ELF files cannot execute this service without its host. Optional JIT can
-also use host services where enabled. Node must be installed on the host that
-executes the subprocess, not necessarily inside the guest.
+The native route is checked AOT machine code with the host-service companion;
+a freestanding executable cannot invoke the host service alone.
 
-## Runtime API
+## Import a local module and keep its state
+
+```js
+// counter.js (CommonJS)
+let count = 0;
+module.exports = {
+  increment(n) { count += n; return count; },
+  current() { return count; },
+  async double(n) { return n * 2; }
+};
+```
+
+```mikasa
+import { require as JsRequire, JsModule, JsValue } from @js
+
+func main() {
+    module = JsRequire("counter.js")
+    if !module.valid() {
+        println(module.status())
+        println(module.error())
+        return
+    }
+    first = module.callInt("increment", "[40]", 5000)
+    second = module.callInt("increment", "[2]", 5000)
+    if first.valid() && second.valid() {
+        println(first.asInt().unwrap()) // 40
+        println(second.asInt().unwrap()) // 42
+    }
+    first.close()
+    second.close()
+    module.close()
+}
+```
+
+`require(path)` chooses the first installed runtime in Node → Bun → Deno order
+for JavaScript files, and Bun → Deno → Node for TypeScript. It does not retry a
+module with another engine after executing it. Use `requireWithTimeout(path,
+timeoutMs)` or `runtime.require(path, timeoutMs)` to override the startup
+deadline or select a particular engine. Each require creates its own persistent
+module session; export state survives multiple calls in that session and other
+sessions are isolated.
+
+For ESM JavaScript/TypeScript, use normal exports:
+
+```typescript
+// calc.ts
+export function multiply(a: number, b: number): number {
+  return a * b;
+}
+export default (name: string) => "Hello " + name;
+```
+
+```mikasa
+import { require as JsRequire } from @js
+
+func main() {
+    mod = JsRequire("calc.ts")
+    answer = mod.callInt("multiply", "[6,7]", 5000)
+    if answer.valid() { println(answer.asInt().unwrap()) }
+    greeting = mod.callString("default", "[\"Mikasa\"]", 5000)
+    if greeting.valid() { println(greeting.asString()) }
+    answer.close()
+    greeting.close()
+    mod.close()
+}
+```
+
+Local CommonJS, ESM, JSON and TypeScript module behavior follows the chosen
+runtime. Bun and Deno implement TypeScript directly; Node requires a version
+and erasable type syntax supported by its native type-stripping loader (modern Node 22+). Use Bun or Deno for TypeScript transformations beyond Node type stripping. The Mikasa require waits for module startup, including top-level await in ESM; it is not a synchronous Node require ABI. ESM is loaded via import when the runtime cannot require it, without repeating application exceptions.
+Module paths can contain spaces; relative paths are resolved against the
+launcher working directory, including the original project cwd when Mikasa invokes generated Rust through Cargo. The host does not implicitly install dependencies:
+Bun automatic installation is disabled and Deno uses cached-only/no-remote
+module loading. Use a trusted local dependency tree.
+
+## Module API (FFI-style checked value calls)
 
 | Method | Behavior |
 | --- | --- |
-| `JavaScript::withExecutable(path)` | Create a runtime configuration. An absolute path is required; syntax/length are checked. |
-| `valid()` | Configuration is usable and not closed (does not check file existence). |
-| `eval(script, timeoutMs)` | Execute a trusted CommonJS JavaScript program with empty stdin. |
-| `evalWithArg(script, arg, timeoutMs)` | Execute with one opaque argv value, available as `process.argv[1]`. |
-| `runFile(path, arg, timeoutMs)` | Execute a trusted .js, .cjs or .mjs file with one opaque argv value, available as `process.argv[2]`. |
-| `evalJson(expression, inputJson, timeoutMs)` | Parse JSON data from stdin into `input`, evaluate the trusted expression, and serialize the result as JSON to stdout. |
-| `evalBytes(script, bytes, timeoutMs)` | Send a vector of byte values (0..255) to stdin. |
-| `close()` | Release the runtime configuration. Returns 0 on success. |
+| `valid()`, `status()`, `error()`, `runtimeName()` | Module availability, status, diagnostics, engine. |
+| `call(name, argsJson, timeoutMs)` | Invoke an exported function; args must be a JSON array. Await promises. |
+| `callInt(name,argsJson,timeoutMs)` | Require a safe JS integer or an i64-representable BigInt result. |
+| `callNumber(name,argsJson,timeoutMs)` | Require a finite JS Number. |
+| `callBool(name,argsJson,timeoutMs)` | Require a boolean. |
+| `callString(name,argsJson,timeoutMs)` | Require a string. |
+| `get(name,timeoutMs)` | Read an own export, with `default` supported. |
+| `exports(timeoutMs)` | JSON array of export names and types; getters are identified without invoking them. |
+| `setJson(name,valueJson,timeoutMs)` | Set an existing writable CommonJS export; ESM namespace exports are read-only. |
+| `close()` | Close the session and direct runtime child. |
 
-A JavaScript program or expression is executable code, not data. Treat it as
-trusted source. JSON and byte inputs are provided separately over stdin instead
-of interpolating them into the source. All subprocess arguments are distinct;
-a shell never parses them. An explicit file path may contain spaces, and
-options after the script do not become Node flags.
+Every call returns a `JsValue`. Inspect `valid()/status()/error()` first.
+The declared type checks apply to the **returned** value; a JS function may
+have mutated module state before a type mismatch is reported.
+
+| Value method | Meaning |
+| --- | --- |
+| `status()`, `valid()`, `error()` | 0 for success; negative error or exception status and diagnostic. |
+| `kind()` | 0 undefined, 1 null, 2 bool, 3 safe integer, 4 finite number, 5 string, 6 array, 7 object, 8 BigInt, 9 Uint8Array/Buffer. |
+| `asInt()` | `Result<int,str>`, checked signed i64 from safe Number or representable BigInt. |
+| `asBool()` | `Result<bool,str>`, checked boolean. |
+| `asFloat()` | f64 for a numeric value; NaN for a non-number. |
+| `asString()` | String or decimal BigInt text, empty for other kinds. |
+| `json()` | Serialized JSON value; BigInt is a quoted decimal string, undefined is null with kind 0, top-level Uint8Array/Buffer is a byte array. |
+| `close()` | Release the captured value handle. |
+
+JSON is the portable boundary. Functions, symbols, cyclic values and
+unsupported nested values are errors; non-finite numbers are not silently
+serialized. There are no implicit foreign pointers or dynamic arbitrary
+Mikasa VM values. Bind the result to a local before selecting typed methods.
+
+## Actual Node-API native addons
+
+An installed Node runtime can load a real compiled native `.node` addon
+through its normal native addon loader. Bun can load supported Node-API addons
+as well; runtime addon compatibility depends on the engine and addon ABI.
+Deno native addon support depends on its permissions/compatibility and is not
+guaranteed by this bridge.
 
 ```mikasa
-import { JavaScript, JsResult } from @js
+import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("/usr/bin/node")
-    result = js.evalBytes(
-        "process.stdout.write(require('node:fs').readFileSync(0))",
-        [0, 255, 42],
-        5000
-    )
-    if result.valid() && result.status() == 0 {
-        bytes = result.stdoutBytes(0, 3).unwrap()
-        println(bytes[1]) // 255
+    js = JavaScript::withExecutable("node")
+    addon = js.require("/absolute/path/my_addon.node", 5000)
+    if addon.valid() {
+        value = addon.callInt("add", "[20,22]", 5000)
+        if value.valid() { println(value.asInt().unwrap()) }
+        value.close()
     }
-    result.close()
+    addon.close()
     js.close()
 }
 ```
 
-## Result API
+The addon uses the chosen runtime's actual Node-API implementation. Mikasa
+does not reimplement `napi_env`, expose raw handles to native addon memory or
+offer a binary N-API provider inside the Astra guest. Values cross the checked
+JSON IPC boundary. The addon is trusted machine code running with the child
+process's privileges.
 
-Each invocation creates a completed `JsResult`. A positive result handle means
-the process finished; a nonzero exit code is still a completed process. Use
-`valid()` and `status()` together.
+## One-shot programs and binary I/O
 
-| Method | Behavior |
+| Runtime method | Behavior |
 | --- | --- |
-| `valid()` | True when the result is live and a process completed. |
-| `status()` | Child exit code, negative host error, or -256 for termination without an ordinary exit code. |
-| `stdoutLen()`, `stderrLen()` | Captured byte count, or negative error. |
-| `stdoutText()`, `stderrText()` | Exact UTF-8 text up to 32,768 bytes; empty on invalid/unavailable input. |
-| `stdoutTextStatus()`, `stderrTextStatus()` | 0 for valid text, -9 for size limit, -10 for invalid UTF-8; other negative errors as applicable. |
-| `stdoutBytes(offset,max)`, `stderrBytes(offset,max)` | `Result<Vec<int>,str>`; binary slice, up to 32,768 bytes per read. |
-| `close()` | Release captured output. Returns 0 on success. |
+| `eval(script,timeoutMs)` | Execute trusted JS and capture output. |
+| `evalWithArg(script,arg,timeoutMs)` | One opaque argument at `process.argv[1]` for eval. |
+| `runFile(path,arg,timeoutMs)` | Run a local JS/TS program with one opaque argv value. |
+| `evalJson(expression,inputJson,timeoutMs)` | Parse JSON stdin into `input` and serialize the result to stdout. |
+| `evalBytes(script,bytes,timeoutMs)` | Supply bytes as stdin. |
+| `close()` | Release the runtime configuration; already-created module sessions remain independent. |
 
-For binary streams or larger text, read chunks using the byte API. Invalid ranges yield a Result error. Check the text status to distinguish empty text from unavailable, oversized or invalid UTF-8; text is never truncated or lossy-decoded.
+For Deno eval the adapter provides Node-compatible `require` and normalizes
+`process.argv`; Deno eval follows the runtime eval permissions; local file/module execution is launched with read permission, no interactive prompts, cached-only/no-remote resolution and no added write, network or FFI permission. Bun and Node use their runtime CommonJS eval convention.
 
-Typical host status codes are -1 (invalid input), -2 (file not found), -3
-(permission denied), -5 (I/O error), -7 (closed/invalid handle), -8 (timeout),
--9 (resource limit), and -10 (encoding). Other platform-specific error
-conditions are surfaced by the process service. Timeout kills and reaps the
-direct child; this does not sandbox or control every descendant a trusted JS
-script might spawn.
+One-shot `JsResult` methods: `valid()`, `status()`, `stdoutLen()`,
+`stderrLen()`, `stdoutText()`, `stderrText()`, `stdoutTextStatus()`,
+`stderrTextStatus()`, `stdoutBytes(offset,max)`, `stderrBytes(offset,max)`,
+and `close()`. Binary methods return `Result<Vec<int>,str>`.
+Text is strict UTF-8, up to 32 KiB; text status distinguishes empty output
+from invalid or excessive output. A completed process may have nonzero exit
+status.
 
-Limits: 1..60,000 ms per execution, 4,096-byte executable path, 32,768-byte
-script and argument (32,000-byte JSON expression), 65,536-byte aggregate argv
-manifest and stdin. The process service captures at most 8 MiB combined
-stdout/stderr per invocation, with bounded live captures on Astra. Paths and
-argv cannot contain NUL bytes. UTF-8 and binary output remain separate.
+## Limits, errors, and trust
+
+The adapter accepts trusted source and modules only; it is not a sandbox.
+All argv fields are passed directly to the executable, never through shell
+interpolation. Data is serialized separately from executable code. Persistent
+module stdout used by ordinary JS logging is redirected to stderr; the IPC
+protocol owns stdin/stdout (modules should not use those streams directly).
+A timeout closes the module session; it kills and reaps the direct child, not
+all descendants of arbitrary trusted code.
+
+Default module startup deadline: 5 seconds. Per call timeout: 1..60,000 ms.
+Module path: 4 KiB, JSON request/response: 64 KiB, at most 32 live sessions and
+1,024 live handles per host registry. One-shot script/argument: 32 KiB,
+JSON/byte stdin: 64 KiB, capture: 8 MiB combined per invocation. The registry
+bounds accumulated result memory.
+
+Status -1 invalid argument, -2 path/runtime unavailable, -5 host/protocol I/O,
+-7 closed handle, -8 timeout, -9 capacity/limit, -10 encoding, -12 JavaScript
+exception, -13 requested type mismatch. One-shot status also preserves the
+actual child exit code.

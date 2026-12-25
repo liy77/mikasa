@@ -1,5 +1,7 @@
 # Efeitos explícitos: @effect
 
+[English](../en/native-effect.md)
+
 Inspirada nos conceitos de erros explícitos, retentativas e ciclo de vida do [Effect](https://effect.website/docs/). Esta primeira biblioteca Mikasa representa resultados inteiros e políticas explícitas, não o runtime de fibers do Effect TypeScript.
 
 ```mikasa

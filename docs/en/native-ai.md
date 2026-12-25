@@ -1,5 +1,7 @@
 # Native AI model clients (`@ai`)
 
+[Português (Brasil)](../pt-br/native-ai.md)
+
 The built-in `@ai` library provides an AI SDK-style native client for OpenAI-compatible Chat Completions and Embeddings endpoints. It uses native HTTP/SSE, not Node.js or shell commands. The same host core is used by VM, checked VM, JIT, service-backed PE/ELF AOT and generated Rust.
 
 ```mikasa

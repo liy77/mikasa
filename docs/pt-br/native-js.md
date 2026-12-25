@@ -1,5 +1,7 @@
 # JavaScript, TypeScript e módulos nativos Node-API
 
+[English](../en/native-js.md)
+
 Use `@js` para executar JavaScript/TypeScript confiável em Node.js, Bun ou Deno
 instalados, ou carregar um módulo local uma vez e chamar seus exports repetidas
 vezes. A mesma API Mikasa funciona na VM, VM verificada, AOT nativo com serviços,

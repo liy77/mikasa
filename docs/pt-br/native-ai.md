@@ -9,7 +9,7 @@ import { AiClient } from @ai
 
 func main() {
     ai = AiClient::create("http://127.0.0.1:8080/v1", "local-model")
-    answer = ai.generateText("Explique ownership em uma frase.")
+    answer = ai.generateText("Explain ownership in one sentence.")
     if answer.ok() { println(answer.text()) }
     else { println(answer.error()) }
     _closed = answer.close()
@@ -50,7 +50,7 @@ import { AiClient } from @ai
 
 func main() {
     ai = AiClient::create("http://127.0.0.1:8080/v1", "local-model")
-    stream = ai.streamText("Diga olá.")
+    stream = ai.streamText("Say hello.")
     while !stream.done() {
         text = stream.nextText()
         if text != "" { println(text) }

@@ -1,5 +1,7 @@
 # JSON validation: @schema / @zod
 
+[Português (Brasil)](../pt-br/native-schema.md)
+
 ```mikasa
 import { Schema } from @schema
 

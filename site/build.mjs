@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { renderDocumentationCode } from './highlight.mjs';
 import { renderReferences } from './reference.mjs';
 import { renderCliBenchmarkPages } from './cli-benchmarks.mjs';
+import { renderImagePlayground } from './image-playground.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const project = 'https://liy77.github.io/mikasa/';
@@ -225,6 +226,7 @@ try {
   const hasViews = (await readdir(source)).includes('views');
   if (hasViews) compilePages(stage, '--home');
   await renderCliBenchmarkPages(source, stage);
+  await renderImagePlayground(stage);
   await highlightDocs(stage);
   await renderWebBrand(stage);
   if (hasViews) compilePages(stage);

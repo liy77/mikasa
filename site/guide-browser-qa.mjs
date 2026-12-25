@@ -186,12 +186,35 @@ try {
  if(process.env.MIKASA_BENCHMARK_QA_SCREENSHOT){
   const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_BENCHMARK_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));
  }
+ const four=await js('(()=>{const tables=[...document.querySelectorAll(".four-compiler-table")],mark=tables[0]?.querySelector(".mark-c");return {rows:tables.map(t=>t.tBodies[0].rows.length),blood:tables.every(t=>t.querySelector(".mark-blood")),c:mark&&getComputedStyle(mark).maskImage,unmeasured:tables.some(t=>t.querySelector(".bench-unmeasured"))}})()');
+ assert.deepEqual(four.rows,[7,6],'all compile and runtime rows in new matched receipt');
+ assert.ok(four.blood&&four.c.includes('c-mark.svg')&&!four.unmeasured,'four genuine compiler columns and C logo');
+ if(process.env.MIKASA_COMPILER_QA_SCREENSHOT){
+  await js('document.querySelector(".four-compiler-table").scrollIntoView({block:"center"})');await sleep(200);
+  const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_COMPILER_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));
+ }
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'},{name:'prefers-reduced-motion',value:'reduce'}]});
  const beforeReload=await js('performance.timeOrigin');await call('Page.reload');await eventually(async()=>await js('performance.timeOrigin')!==beforeReload&&await ready(),'reduced motion reload');
  await js('document.querySelector(".cli-bench-card").scrollIntoView({block:"center"})');await sleep(250);
  assert.ok(await js('!document.querySelector(".cli-bench-card").hasAttribute("data-animated")&&getComputedStyle(document.querySelector(".cli-bench-track i")).animationName==="none"'),'reduced motion leaves chart static');
  await metrics(390,844,true);await visible('benchmark mobile');
- console.log('Guide and benchmark regression passed: desktop 1440, mobile 390/320, themes, reload, locale, search, scrolling, navigation, chart motion.');
+ // The actual Image playground must invoke its native WASM, not a CSS filter.
+ await metrics(1440,900,false);await navigate(base+'pt-br/native-image/');
+ await eventually(()=>js('document.querySelector("[data-image-playground]")?.dataset.ready==="true"'),'native WASM image engine and sample ready');
+ const original=await js('(()=>{const c=document.querySelector("[data-image-original]");return {w:c.width,h:c.height}})()');
+ assert.ok(original.w>1&&original.h>1,'sample image has real dimensions');
+ await js('document.querySelector("[data-image-playground]").scrollIntoView({block:"start"});document.querySelector("[data-image-method]").value="grayscale";document.querySelector("[data-image-method]").dispatchEvent(new Event("change"));document.querySelector("[data-image-run]").click()');
+ await eventually(()=>js('document.querySelector("[data-image-status]").textContent.includes("grayscale executado")'),'real grayscale operation');
+ assert.ok(await js('(()=>{const c=document.querySelector("[data-image-canvas]"),p=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let visible=0;for(let n=0;n<p.length;n+=4){if(p[n+3]>0){visible++;if(Math.abs(p[n]-p[n+1])>1||Math.abs(p[n+1]-p[n+2])>1)return false}}return visible>0})()'),'all actual visible pixels are grayscale');
+ if(process.env.MIKASA_IMAGE_QA_SCREENSHOT){const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_IMAGE_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));}
+ await js('document.querySelector("[data-image-method]").value="rotate90";document.querySelector("[data-image-method]").dispatchEvent(new Event("change"));document.querySelector("[data-image-run]").click()');
+ await eventually(()=>js('document.querySelector("[data-image-status]").textContent.includes("rotate90 executado")'),'real rotation');
+ const rotated=await js('(()=>{const c=document.querySelector("[data-image-canvas]");return {w:c.width,h:c.height}})()');
+ assert.deepEqual(rotated,{w:original.h,h:original.w});
+ await js('document.querySelector("[data-image-reset]").click()');
+ await eventually(()=>js('document.querySelector("[data-image-status]").textContent.includes("Original restaurada")'),'image reset');
+ await metrics(390,844,true);await visible('image playground mobile');
+ console.log('Guide, compiler benchmarks and native image playground passed: desktop 1440, mobile 390/320, themes, scrolling, motion, real pixel transforms.');
 } finally {
  socket?.close();server.close();browser.kill();
  await sleep(300);try{await fs.rm(profile,{recursive:true,force:true});}catch{}

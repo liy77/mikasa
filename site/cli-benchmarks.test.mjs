@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
@@ -35,4 +35,18 @@ test('native table uses tool marks and an explicit unmeasured Blood cell',()=>{
  assert.match(out,/mark-mikasa/);assert.match(out,/mark-rust/);assert.match(out,/mark-c/);assert.match(out,/mark-blood/);
  assert.match(out,/No comparable measurement/);
  assert.equal((out.match(/class="bench-unmeasured"/g)||[]).length,1);
+});
+test('four compiler tables use one complete raw checked receipt and scale chart honestly',()=>{
+ const tools=['mikasa','rust','c','blood'];
+ const perTool=fn=>Object.fromEntries(tools.map((tool,index)=>[tool,fn(index)]));
+ const sample=perTool(index=>({raw_ns:[(index+1)*1000000,(index+1)*2000000],median_us:(index+1)*1500,p90_us:(index+1)*2000}));
+ const checks={recurrence:1766709249,addsub:6340620445103,branch:743708,calls:28712,signed:66813327,links:131068846558,scale:130816};
+ const data={samples:2,warmup:1,cpu:'Fixture CPU',platform:'Linux',affinity:[2],versions:perTool(()=>({version:'test',sha256:h})),probes:Object.fromEntries(['add_max','sub_min','mul_max','rem_min','rem_zero'].map(probe=>[probe,perTool(()=>({returncode:1,stderr:'checked failure'}))])),cases:Object.fromEntries(Object.entries(checks).map(([name,checksum])=>[name,{checksum,source_sha256:perTool(()=>h),timings:{compile:sample,...(name==='scale'?{}:{run:sample})}}]))};
+ assert.equal(validateCompilerReceipt(data),data);
+ const html=renderCompilerReceipt(data,true),home=renderCompilerHome(data);
+ assert.match(html,/mark-blood/);assert.match(html,/6,00/);assert.match(html,/1,50/);
+ assert.equal((html.match(/<th scope="row">512 funções<\/th>/g)||[]).length,1);
+ assert.match(home,/mark-blood/);assert.match(home,/--bench-width:/);
+ const bad=structuredClone(data);bad.cases.scale.timings.compile.blood.raw_ns=[1,2];
+ assert.throws(()=>validateCompilerReceipt(bad),/aggregate mismatch/);
 });

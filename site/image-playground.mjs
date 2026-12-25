@@ -1,0 +1,47 @@
+import {readFile,writeFile,access,copyFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
+export async function renderImagePlayground(stage) {
+ for(const pt of [false,true]){
+  const path=join(stage,'docs',...(pt?['pt-br']:[]),'native-image','index.html');
+  let html;try{html=await readFile(path,'utf8');}catch(error){if(error.code==='ENOENT')continue;throw error;}
+  const t=(en,br)=>pt?br:en;
+  await access(join(stage,'assets','image-playground.wasm'));
+  // Reuse the escaping and syntax lexer from the static examples in the live
+  // snippet; the build emits a browser-safe copy, not a second lexer.
+  await copyFile(new URL('./highlight.mjs',import.meta.url),join(stage,'assets','image-playground-highlight.js'));
+  const markup=`<section class="image-playground" id="image-playground" data-image-playground data-language="${pt?'pt':'en'}" aria-labelledby="image-playground-title">
+    <h2 id="image-playground-title">${t('Interactive image playground','Playground de imagem interativo')}</h2>
+    <p>${t('Every effect and codec runs through the same native @image engine, compiled to WebAssembly. Your files stay in this browser.','Cada efeito e codec usa o mesmo motor nativo de @image, compilado para WebAssembly. Seus arquivos ficam no próprio navegador.')}</p>
+    <div class="image-playground-frame">
+      <div class="image-playground-toolbar">
+        <label class="image-upload-button">${t('Open / decode image','Abrir / decodificar imagem')}<input data-image-upload type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp" aria-label="${t('Open an image','Abrir uma imagem')}"></label>
+        <button type="button" data-image-reset disabled>${t('Reset','Restaurar')}</button>
+        <button type="button" data-image-download disabled>${t('Download PNG','Baixar PNG')}</button>
+      </div>
+      <div class="image-playground-preview">
+        <figure><figcaption>${t('Original','Original')}</figcaption><div class="image-preview-surface"><canvas data-image-original width="1" height="1" aria-label="${t('Original image','Imagem original')}"></canvas></div></figure>
+        <figure><figcaption>${t('Result','Resultado')}</figcaption><div class="image-preview-surface"><canvas data-image-canvas width="1" height="1" aria-label="${t('Edited image','Imagem editada')}"></canvas></div></figure>
+      </div>
+      <p class="image-playground-details" data-image-details></p>
+      <div class="image-playground-controls">
+        <label class="image-playground-method"><span>${t('Image method','Método de Image')}</span><select data-image-method aria-label="${t('Select image method','Selecione o método de imagem')}"></select></label>
+        <div class="image-playground-options" data-image-options></div>
+        <details class="image-extra-inputs"><summary>${t('Optional overlay, mask or raw RGBA input','Entrada opcional de camada, máscara ou RGBA bruto')}</summary>
+          <label>${t('Overlay / mask image','Imagem de camada / máscara')}<input data-image-layer type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp"></label>
+          <label>${t('Raw RGBA bytes for fromRgba','Bytes RGBA para fromRgba')}<input data-image-raw type="file" accept=".rgba,.raw,application/octet-stream"></label>
+        </details>
+        <button class="image-playground-run" type="button" data-image-run disabled>${t('Run method','Executar método')}</button>
+        <p class="image-playground-status" role="status" aria-live="polite" data-image-status>${t('Loading native image engine…','Carregando motor nativo de imagem…')}</p>
+      </div>
+      <div class="image-playground-code"><strong>${t('Corresponding Mikasa code','Código correspondente no Mikasa')}</strong><pre><code data-lang="mikasa" data-image-code>import { Image } from @image</code></pre></div>
+    </div>
+    <p class="bench-note">${t('Browser file selection replaces native filesystem paths; saving downloads the actual encoded bytes. JPEG and GIF retain their format limitations.','A seleção local de arquivos substitui caminhos do filesystem nativo; salvar baixa os bytes realmente codificados. JPEG e GIF mantêm as limitações de seus formatos.')}</p>
+  </section>`;
+  const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;
+  if(!heading.test(html))throw Error('Image guide heading missing '+path);
+  html=html.replace(heading,header=>header+markup);
+  html=html.replace('</head>','<script type="module" src="/mikasa/assets/image-playground.js"></script>\n</head>');
+  await writeFile(path,html);
+ }
+}

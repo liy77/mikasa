@@ -94,7 +94,7 @@ export function increment(x:number):number { n+=x; return n; }
 export default (s:string):string => "hello "+s;
 "#;
 const SOURCE: &str = r#"
-import { JavaScript, JsModule, JsValue, require } from @js
+import { JavaScript, JsModule, JsValue, require as JsRequire } from @js
 
 func main() {
     js=JavaScript::withExecutable(__RUNTIME__)
@@ -163,13 +163,13 @@ func main() {
     module.close()
     js.close()
 
-    automatic_module= require(__MODULE__)
+    automatic_module= JsRequire(__MODULE__)
     autoValue=automatic_module.callInt("current","[]",5000)
     println(automatic_module.valid() && autoValue.asInt().unwrap()==0)
     autoValue.close()
     automatic_module.close()
 
-    ts= require(__TS__)
+    ts= JsRequire(__TS__)
     tsFirst=ts.callInt("increment","[20]",5000)
     tsSecond=ts.callInt("increment","[22]",5000)
     println(ts.valid() && tsFirst.asInt().unwrap()==20 && tsSecond.asInt().unwrap()==42)
@@ -211,7 +211,7 @@ fn real_runtime_module_protocol_across_backends() {
             format!(
                 "{}    return\n}}\n",
                 &SOURCE[..SOURCE
-                    .find("    ts= require(__TS__)")
+                    .find("    ts= JsRequire(__TS__)")
                     .expect("TS fixture marker")]
             )
         };
@@ -322,9 +322,9 @@ fn relative_module_path_and_child_cwd_are_the_same_through_rust_launcher() {
     fs::write(
         dir.0.join("main.mika"),
         r#"
-import { require } from @js
+import { require as JsRequire } from @js
 func main() {
-    module = require("arquivo.js")
+    module = JsRequire("arquivo.js")
     result = module.callInt("value","[]",5000)
     println(result.asInt().unwrap())
     result.close()

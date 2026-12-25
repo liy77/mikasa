@@ -232,7 +232,7 @@ fn main() {
     if color {
         use std::io::Write;
         let mut out = anstream::AutoStream::always(stream.lock());
-        let _ = writeln!(out, "\x1b[1;38;5;46mReady\x1b[0m");
+        let _ = writeln!(out, "\\x1b[1;38;5;46mReady\\x1b[0m");
     } else {
         println!("Ready");
     }
