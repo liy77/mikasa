@@ -11,7 +11,12 @@ thread_local! {
     static COMPRESSOR: RefCell<Option<(i32, Compressor)>> = const { RefCell::new(None) };
     static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
-fn compress_libdeflate(input: &[u8], level: i32, header: bool, out: &mut Vec<u8>) -> Result<usize, CodecError> {
+fn compress_libdeflate(
+    input: &[u8],
+    level: i32,
+    header: bool,
+    out: &mut Vec<u8>,
+) -> Result<usize, CodecError> {
     let level_config = CompressionLvl::new(level).map_err(|_| CodecError::Invalid)?;
     COMPRESSOR.with_borrow_mut(|slot| {
         if slot.as_ref().is_none_or(|(current, _)| *current != level) {
@@ -24,7 +29,9 @@ fn compress_libdeflate(input: &[u8], level: i32, header: bool, out: &mut Vec<u8>
         } else {
             compressor.deflate_compress_bound(input.len())
         };
-        if out.len() < bound { out.resize(bound,0); }
+        if out.len() < bound {
+            out.resize(bound, 0);
+        }
         let len = if header {
             compressor.zlib_compress(input, &mut out[..bound])
         } else {
@@ -40,7 +47,7 @@ fn compress_libdeflate(input: &[u8], level: i32, header: bool, out: &mut Vec<u8>
 // engine choice. All encoders produce the same standard wire format.
 pub(super) fn compress(input: &[u8], level: i32, header: bool) -> Result<Vec<u8>, CodecError> {
     let mut out = Vec::new();
-    let n = compress_libdeflate(input,level,header,&mut out)?;
+    let n = compress_libdeflate(input, level, header, &mut out)?;
     out.truncate(n);
     Ok(out)
 }
@@ -51,11 +58,13 @@ pub(super) fn compress(input: &[u8], level: i32, header: bool) -> Result<Vec<u8>
 // Small inputs skip sampling. A hash hit must match all four bytes.
 fn highly_repetitive(input: &[u8]) -> bool {
     const WINDOW: usize = 1024;
-    if input.len() < 65536 { return false; }
-    for start in [0, (input.len()-WINDOW)/2, input.len()-WINDOW] {
+    if input.len() < 65536 {
+        return false;
+    }
+    for start in [0, (input.len() - WINDOW) / 2, input.len() - WINDOW] {
         let mut slots = [None; 1024];
         let mut novel = 0;
-        for chunk in input[start..start+WINDOW].chunks_exact(4) {
+        for chunk in input[start..start + WINDOW].chunks_exact(4) {
             let word = u32::from_le_bytes(chunk.try_into().unwrap());
             let mut slot = (word.wrapping_mul(0x9e3779b1) >> 22) as usize;
             loop {
@@ -66,7 +75,9 @@ fn highly_repetitive(input: &[u8]) -> bool {
                         // Stop after 43 distinct groups. The table remains
                         // sparsely occupied, so probing is strictly bounded.
                         novel += 1;
-                        if novel > WINDOW / 24 { return false; }
+                        if novel > WINDOW / 24 {
+                            return false;
+                        }
                         slots[slot] = Some(word);
                         break;
                     }
@@ -78,24 +89,34 @@ fn highly_repetitive(input: &[u8]) -> bool {
 }
 
 pub(super) fn compress_fast_into(
-    input: &[u8], level: i32, header: bool, capacity: usize, output: &mut Vec<u8>,
-) -> Result<usize,CodecError> {
+    input: &[u8],
+    level: i32,
+    header: bool,
+    capacity: usize,
+    output: &mut Vec<u8>,
+) -> Result<usize, CodecError> {
     if level == 1 && highly_repetitive(input) {
         let bytes = if header {
-            miniz_oxide::deflate::compress_to_vec_zlib(input,1)
+            miniz_oxide::deflate::compress_to_vec_zlib(input, 1)
         } else {
-            miniz_oxide::deflate::compress_to_vec(input,1)
+            miniz_oxide::deflate::compress_to_vec(input, 1)
         };
         if bytes.len() <= capacity {
-            if output.len() < bytes.len() { output.resize(bytes.len(),0); }
+            if output.len() < bytes.len() {
+                output.resize(bytes.len(), 0);
+            }
             output[..bytes.len()].copy_from_slice(&bytes);
             return Ok(bytes.len());
         }
         // Level-1 miniz can have less dense output. If the destination
         // is tight, retry the original libdeflate encoder before -2.
     }
-    let n = compress_libdeflate(input,level,header,output)?;
-    if n > capacity { Err(CodecError::TooSmall) } else { Ok(n) }
+    let n = compress_libdeflate(input, level, header, output)?;
+    if n > capacity {
+        Err(CodecError::TooSmall)
+    } else {
+        Ok(n)
+    }
 }
 
 const LIMIT: usize = 884736;
@@ -148,13 +169,15 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
     // streams nor insufficient capacity can change the destination bank.
     SCRATCH.with_borrow_mut(|scratch| {
         let result = match op {
-            810 | 812 | 813 | 815 => compress_fast_into(&bank[src],level as i32,header,dst.len(),scratch),
-            811 | 814 => decompress_into(&bank[src],dst.len(),header,scratch),
+            810 | 812 | 813 | 815 => {
+                compress_fast_into(&bank[src], level as i32, header, dst.len(), scratch)
+            }
+            811 | 814 => decompress_into(&bank[src], dst.len(), header, scratch),
             _ => return Err("native compression: unknown operation".into()),
         };
         match result {
             Ok(n) if n <= dst.len() => {
-                bank[dst.start..dst.start+n].copy_from_slice(&scratch[..n]);
+                bank[dst.start..dst.start + n].copy_from_slice(&scratch[..n]);
                 Ok(n as i64)
             }
             Ok(_) | Err(CodecError::TooSmall) => Ok(-2),
@@ -187,7 +210,8 @@ mod tests {
             let n = compress_fast_into(&repeated, 1, header, dense.len(), &mut scratch).unwrap();
             assert!(n <= dense.len());
             let mut decoded = Vec::new();
-            let size = decompress_into(&scratch[..n], repeated.len(), header, &mut decoded).unwrap();
+            let size =
+                decompress_into(&scratch[..n], repeated.len(), header, &mut decoded).unwrap();
             assert_eq!(&decoded[..size], repeated);
         }
     }
@@ -200,34 +224,62 @@ mod tests {
         let packed_at = 16_384;
         let n = invoke(810, [0, raw.len() as i64, packed_at, 8192], &mut bank).unwrap();
         assert!(n > 0);
-        let packed = bank[packed_at as usize..packed_at as usize+n as usize].to_vec();
+        let packed = bank[packed_at as usize..packed_at as usize + n as usize].to_vec();
         let dst = 900_000;
         let cap = raw.len() as i64;
         let span = dst as usize..(dst + cap) as usize;
 
         // Managed alias accepts the upper bank; raw ABI retains its old limit.
-        assert_eq!(invoke(811, [packed_at,n,dst,cap],&mut bank).unwrap(),-4);
-        assert_eq!(invoke(817, [packed_at,n,dst,cap],&mut bank).unwrap(),cap);
+        assert_eq!(
+            invoke(811, [packed_at, n, dst, cap], &mut bank).unwrap(),
+            -4
+        );
+        assert_eq!(
+            invoke(817, [packed_at, n, dst, cap], &mut bank).unwrap(),
+            cap
+        );
         assert_eq!(&bank[span.clone()], &raw);
         for (input, status, capacity) in [
-            (packed.clone(), -2, cap-1),
+            (packed.clone(), -2, cap - 1),
             ([packed.clone(), vec![7]].concat(), -1, cap),
-            ({ let mut p=packed.clone(); *p.last_mut().unwrap()^=1; p }, -1, cap),
-            (vec![0x78,0x20,0,0,0,0,0,0], -3, cap),
+            (
+                {
+                    let mut p = packed.clone();
+                    *p.last_mut().unwrap() ^= 1;
+                    p
+                },
+                -1,
+                cap,
+            ),
+            (vec![0x78, 0x20, 0, 0, 0, 0, 0, 0], -3, cap),
         ] {
-            bank[packed_at as usize..packed_at as usize+input.len()].copy_from_slice(&input);
+            bank[packed_at as usize..packed_at as usize + input.len()].copy_from_slice(&input);
             bank[span.clone()].fill(0xa5);
-            assert_eq!(invoke(817,[packed_at,input.len() as i64,dst,capacity],&mut bank).unwrap(),status);
-            assert!(bank[span.clone()].iter().all(|&b|b==0xa5));
+            assert_eq!(
+                invoke(
+                    817,
+                    [packed_at, input.len() as i64, dst, capacity],
+                    &mut bank
+                )
+                .unwrap(),
+                status
+            );
+            assert!(bank[span.clone()].iter().all(|&b| b == 0xa5));
             // A malformed, truncated or excessive stream must not poison the
             // thread-local inflater or scratch used by the next call.
-            bank[packed_at as usize..packed_at as usize+packed.len()].copy_from_slice(&packed);
-            assert_eq!(invoke(817,[packed_at,n,dst,cap],&mut bank).unwrap(),cap);
-            assert_eq!(&bank[span.clone()],&raw);
+            bank[packed_at as usize..packed_at as usize + packed.len()].copy_from_slice(&packed);
+            assert_eq!(
+                invoke(817, [packed_at, n, dst, cap], &mut bank).unwrap(),
+                cap
+            );
+            assert_eq!(&bank[span.clone()], &raw);
         }
         // A compress failure is equally atomic.
         bank[span.clone()].fill(0xa5);
-        assert_eq!(invoke(816,[0,raw.len() as i64,dst,1],&mut bank).unwrap(),-2);
-        assert!(bank[span].iter().all(|&b|b==0xa5));
+        assert_eq!(
+            invoke(816, [0, raw.len() as i64, dst, 1], &mut bank).unwrap(),
+            -2
+        );
+        assert!(bank[span].iter().all(|&b| b == 0xa5));
     }
 }
