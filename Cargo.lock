@@ -2161,6 +2161,7 @@ dependencies = [
  "colored 3.1.1",
  "lson",
  "mikasa-parser",
+ "mikasa-precise",
  "mikasa-syntax",
  "mui-codegen",
  "mui-syntax",
@@ -2201,6 +2202,15 @@ name = "mikasa-parser"
 version = "0.0.1-pre-alpha"
 dependencies = [
  "mikasa-syntax",
+]
+
+[[package]]
+name = "mikasa-precise"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.118",
 ]
 
 [[package]]

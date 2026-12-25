@@ -1,0 +1,11 @@
+[package]
+name = "mikasa-precise"
+version = "0.1.0"
+edition = "2021"
+description = "Structure-aware Mikasa <-> Rust translation for systems code: the precise Mikasa dialect, the Rust porter, and round-trip verification."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+syn = { version = "2", features = ["full", "visit", "visit-mut", "extra-traits", "printing", "parsing"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
