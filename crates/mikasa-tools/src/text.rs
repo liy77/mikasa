@@ -544,7 +544,7 @@ fn literal_stream(
                     max_threads,
                     allow_resume,
                     leave_streak: if scout.is_some() {
-                        2
+                        1
                     } else {
                         PIPE_LEAVE_STREAK
                     },

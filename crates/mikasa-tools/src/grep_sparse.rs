@@ -150,7 +150,12 @@ pub(super) fn scout(
     let before = file.metadata().ok()?;
     let end = before.len();
     let remaining = end.checked_sub(start)?;
-    let cores = std::thread::available_parallelism().ok()?.get().min(8);
+    // Bound thread startup and private buffers on medium-sized files.
+    let max_cores = if remaining >= LARGE_FILE { 8 } else { 4 };
+    let cores = std::thread::available_parallelism()
+        .ok()?
+        .get()
+        .min(max_cores);
     if remaining < 8 * 1024 * 1024 || cores < 3 {
         return None;
     }
