@@ -126,7 +126,7 @@ A release dashboard with an RGB header, status, table, progress bar, framed noti
 
 ![Mikasa release dashboard with a 75% progress bar, four-stage table, framed next action and Enter-key confirmation](https://liy77.github.io/mikasa/assets/terminal-dashboard.png)
 
-*Actual capture: ANSI output from an isolated 76 × 24-cell Linux PTY, produced by Mikasa's generated Rust backend and faithfully rendered to PNG. Enter was injected into that PTY; the program confirmed its exit and restored the original terminal mode. Default terminal background may vary with your theme.*
+**Actual capture:** ANSI output from an isolated 76 × 24-cell Linux PTY, produced by Mikasa's generated Rust backend and faithfully rendered to PNG. Enter was injected into that PTY; the program confirmed its exit and restored the original terminal mode. Default terminal background may vary with your theme. Select the image to open the full-size capture.
 
 Run [terminal_dashboard.mika](../examples/native/terminal_dashboard.mika):
 

@@ -120,7 +120,7 @@ export function markdown(text,locale){
     // Render only explicitly local, static raster captures. Do not turn
     // arbitrary author HTML or external Markdown image URLs into embeds.
     const screenshot=/^!\[([^\]\r\n]+)\]\(https:\/\/liy77\.github\.io\/mikasa\/assets\/([a-z0-9][a-z0-9._-]*\.(?:png|webp|jpe?g))\)$/i.exec(l);
-    if(screenshot){out.push('<figure class="doc-screenshot"><img src="/mikasa/assets/'+esc(screenshot[2])+'" alt="'+esc(screenshot[1])+'" loading="lazy" decoding="async"></figure>');continue;}
+    if(screenshot){const src='/mikasa/assets/'+esc(screenshot[2]);out.push('<figure class="doc-screenshot"><a class="doc-screenshot-link" href="'+src+'"><img src="'+src+'" alt="'+esc(screenshot[1])+'" loading="lazy" decoding="async"></a></figure>');continue;}
     const h=/^(#{1,6}) (.+)$/.exec(l); if(h){
       const stem=h[2].toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu,'').trim().replace(/\s+/g,'-') || 'section';
       let id=stem,k=1;while(ids.has(id))id=stem+'-'+k++;ids.add(id);

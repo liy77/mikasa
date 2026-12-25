@@ -125,7 +125,7 @@ Um painel de release com cabeçalho RGB, estado, tabela, barra de progresso, avi
 
 ![Dashboard de release Mikasa, com barra de progresso de 75%, tabela de quatro etapas, moldura de próxima ação e confirmação da tecla Enter](https://liy77.github.io/mikasa/assets/terminal-dashboard.png)
 
-*Captura real: saída ANSI de 76 × 24 células de uma PTY Linux isolada, gerada pelo backend Rust do Mikasa e reproduzida fielmente em PNG. A tecla Enter foi injetada na PTY; o programa confirmou o encerramento e restaurou o modo original do terminal. O fundo padrão do terminal pode variar conforme o tema.*
+**Captura real:** saída ANSI de 76 × 24 células de uma PTY Linux isolada, gerada pelo backend Rust do Mikasa e reproduzida fielmente em PNG. A tecla Enter foi injetada na PTY; o programa confirmou o encerramento e restaurou o modo original do terminal. O fundo padrão do terminal pode variar conforme o tema. Toque ou clique na imagem para abrir a captura em tamanho original.
 
 Execute [terminal_dashboard.mika](../../examples/native/terminal_dashboard.mika):
 
