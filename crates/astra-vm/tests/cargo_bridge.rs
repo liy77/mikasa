@@ -232,3 +232,40 @@ func main() { println("no cargo") }
     assert!(!native.status.success());
     assert!(String::from_utf8_lossy(&native.stderr).contains("Rust and WebAssembly imports"));
 }
+
+#[cfg(unix)]
+#[test]
+fn standalone_wasm_fallback_explicitly_requests_rust_backend() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Project::new();
+    p.put("math.rs", "pub fn double(x: i64) -> i64 { x * 2 }");
+    p.put(
+        "main.mika",
+        "import { double } from math\nfunc main() { println(double(21)) }",
+    );
+    // Isolate Astra from any real installation beside it or on PATH. Force
+    // the standalone Wasm compiler error, then observe the delegation and
+    // exit status with a local stand-in for the Mikasa command.
+    let astra = p.0.join("astra");
+    let real = env!("CARGO_BIN_EXE_astra");
+    if fs::hard_link(real, &astra).is_err() {
+        fs::copy(real, &astra).unwrap();
+    }
+    p.put("mikasa", "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 23\n");
+    fs::set_permissions(p.0.join("mikasa"), fs::Permissions::from_mode(0o755)).unwrap();
+    let input = p.0.join("main.mika");
+    let out = Command::new(astra)
+        .current_dir(&p.0)
+        .env("PATH", "")
+        .env("RUSTC", p.0.join("missing-rustc"))
+        .env("ASTRA_CACHE_DIR", p.0.join("cache"))
+        .arg("run")
+        .arg(&input)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(23), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("run\n--backend\nrust\n{}\n", input.display())
+    );
+}

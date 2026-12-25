@@ -1,4 +1,4 @@
-// Class syntax targets generated Rust. Run with Cargo available: mikasa run examples/mikasa/classes.mika
+// Class syntax targets generated Rust. Run with Cargo available: mikasa run --backend rust examples/mikasa/classes.mika
 class Counter {
     value: i32
 

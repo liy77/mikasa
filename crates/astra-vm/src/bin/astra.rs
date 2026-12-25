@@ -1251,12 +1251,16 @@ fn build(file: &Path, output: Option<&Path>) -> ExitCode {
     }
 }
 
-/// Locates the `cforge` binary and runs `cforge run <file>`, propagating the
+/// Locates Mikasa and explicitly selects the Rust transpiler, propagating the
 /// exit code. Looks beside the `astra` binary itself, then in PATH.
 fn delegate_to_cforge(file: &Path) -> ExitCode {
     let candidates = cforge_candidates();
     for cf in &candidates {
-        match Command::new(cf).arg("run").arg(file).status() {
+        match Command::new(cf)
+            .args(["run", "--backend", "rust"])
+            .arg(file)
+            .status()
+        {
             Ok(status) => {
                 return ExitCode::from(status.code().unwrap_or(1) as u8);
             }
@@ -1267,7 +1271,7 @@ fn delegate_to_cforge(file: &Path) -> ExitCode {
         "astra",
         format_args!(
             "could not find `mikasa` to compile the Rust. \
-             Install mikasa and run: mikasa run {}",
+             Install mikasa and run: mikasa run --backend rust {}",
             file.display(),
         ),
     );

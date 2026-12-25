@@ -1,4 +1,4 @@
-// Both astra run and mikasa run can link this explicit local Cargo package.
+// Both astra run and mikasa run --backend rust can link this explicit local Cargo package.
 import { score, total } from "./bridge"
 
 func main() {

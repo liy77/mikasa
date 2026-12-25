@@ -86,7 +86,7 @@ def main():
             encoding="utf-8",
         )
         for exe in (mikasa, astra):
-            rejected(run(exe, folder, "run", src.name), "invariant-bearing")
+            rejected(run(exe, folder, "run", *(["--backend", "rust"] if exe == mikasa else []), src.name), "invariant-bearing")
 
         proof = run(mikasa, folder, "verify", EXAMPLES / "verify_damage.mika", "--function", "damage_at")
         successful(proof)

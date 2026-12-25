@@ -51,7 +51,8 @@ def main():
     print()
     print(c("  You can now", DIM))
     info("Install it:   python scripts/install.py")
-    info(f"Try an example from the repository root: {exe} run examples/mikasa/astra-hello.mika")
+    backend = "" if SYS in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64") else " --backend vm"
+    info(f"Try an example from the repository root: {exe} run{backend} examples/mikasa/astra-hello.mika")
     print()
 
 

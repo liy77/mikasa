@@ -4,7 +4,7 @@
 //   phantom T
 //   phantom T, U
 // Literals do not need PhantomData — mikasa fills `_phantom_*` for you.
-// If you forget the mark, `mikasa run` warns before compiling.
+// If you forget the mark, `mikasa run --backend rust` warns before compiling.
 
 struct Token<T> {
     phantom T

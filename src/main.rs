@@ -583,7 +583,7 @@ fn run_vm(sub: &str, p: &path::Path, output: Option<&path::Path>, args: Vec<Stri
                 Err(e) => {
                     eprintln!(
                         "mikasa vm: could not run {} via wasm ({e}). \
-                             Use the native transpile: mikasa run {file}",
+                             Use the Rust transpiler: mikasa run --backend rust {file}",
                         imp.path().display()
                     );
                     return 1;
@@ -592,7 +592,7 @@ fn run_vm(sub: &str, p: &path::Path, output: Option<&path::Path>, args: Vec<Stri
             if let Some(missing) = imp.names.iter().find(|n| !rt.exports(n)) {
                 eprintln!(
                     "mikasa vm: `{missing}` from {} isn't exported after wrap. \
-                     Use: mikasa run {file}",
+                     Use: mikasa run --backend rust {file}",
                     imp.path().display()
                 );
                 return 1;

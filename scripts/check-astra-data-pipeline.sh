@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
-# Exercise real files through Astra host jq and a freestanding Mikasa grep.
-# Usage (Linux x86-64): bash scripts/check-astra-data-pipeline.sh target/release/astra [ROWS]
+# Exercise real files through the selected CLI and a freestanding Mikasa grep.
+# Usage (Linux x86-64): bash scripts/check-astra-data-pipeline.sh BINARY [ROWS] [astra|mikasa]
 set -euo pipefail
 export LC_ALL=C
+unset CFORGE_TARGET
 [[ $(uname -sm) == 'Linux x86_64' ]] || { echo 'Linux x86-64 required' >&2; exit 2; }
-astra=$(realpath -- "${1:?pass a compiled Astra binary}")
+tool=$(realpath -- "${1:?pass a compiled Astra or Mikasa binary}")
 rows=${2:-240000}
+driver=${3:-astra}
+case "$driver" in
+    astra) build=(native) ;;
+    mikasa) build=(build) ;;
+    *) echo 'driver must be astra or mikasa' >&2; exit 2 ;;
+esac
 [[ $rows =~ ^[1-9][0-9]{0,5}$ ]] || { echo 'ROWS must be 1..999999' >&2; exit 2; }
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 d=$(mktemp -d)
-trap 'rm -f -- "$d"/{filter,filter.mika,inputs.lock,events.jsonl,messages.txt,selected.txt,stdin.txt,expected.txt}; rmdir -- "$d"' EXIT
+trap 'rm -f -- "$d"/{filter,filter.mika,inputs.lock,events.jsonl,messages.txt,selected.txt,stdin.txt,expected.txt,direct.txt,native-run.txt,levels.txt,expected-levels.txt}; rmdir -- "$d"' EXIT
 cp -- "$root/examples/native/grep.mika" "$d/filter.mika"
 
 # Time compilation separately. A fresh scratch tree keeps this fixture
 # independent of the current repository's project configuration.
-PATH="" "$astra" lock "$d/filter.mika" --target linux-x86_64 -o "$d/inputs.lock" >/dev/null
+PATH="" "$tool" lock "$d/filter.mika" --target linux-x86_64 -o "$d/inputs.lock" >/dev/null
 start=${EPOCHREALTIME/./}
-PATH="" "$astra" native "$d/filter.mika" --target linux-x86_64 \
+PATH="" "$tool" "${build[@]}" "$d/filter.mika" --target linux-x86_64 \
     --locked --lockfile "$d/inputs.lock" -o "$d/filter" >/dev/null
 stop=${EPOCHREALTIME/./}
 compile_us=$((stop - start))
@@ -43,7 +50,7 @@ awk -v n="$rows" -v expected="$d/expected.txt" '
 ' > "$d/events.jsonl"
 
 start=${EPOCHREALTIME/./}
-PATH="" "$astra" jq -r '.message' "$d/events.jsonl" > "$d/messages.txt"
+PATH="" "$tool" jq -r '.message' "$d/events.jsonl" > "$d/messages.txt"
 mid=${EPOCHREALTIME/./}
 status=0
 PATH="" "$d/filter" WARN "$d/messages.txt" > "$d/selected.txt" || status=$?
@@ -56,13 +63,28 @@ status=0
 PATH="" "$d/filter" WARN < "$d/messages.txt" > "$d/stdin.txt" || status=$?
 [[ $status == "$expected_status" ]] || { echo "unexpected stdin filter status: $status" >&2; exit 1; }
 cmp "$d/expected.txt" "$d/stdin.txt"
-PATH="" "$astra" jq -r 'select(.level == "WARN") | .message' "$d/events.jsonl" |
+PATH="" "$tool" jq -r 'select(.level == "WARN") | .message' "$d/events.jsonl" |
     cmp "$d/expected.txt" -
 
-actual_file=$(PATH="" "$astra" fd selected "$d")
+actual_file=$(PATH="" "$tool" fd selected "$d")
 [[ $actual_file == "$d/selected.txt" ]]
+if [[ $driver == mikasa ]]; then
+    # Exercise the public direct tools and default source execution without
+    # placing jq, grep, awk, Astra, Cargo or rustc on the child's PATH.
+    status=0
+    PATH="" "$tool" grep -F WARN "$d/messages.txt" > "$d/direct.txt" || status=$?
+    [[ $status == "$expected_status" ]]
+    cmp "$d/expected.txt" "$d/direct.txt"
+    status=0
+    PATH="" "$tool" run "$d/filter.mika" -- WARN "$d/messages.txt" > "$d/native-run.txt" || status=$?
+    [[ $status == "$expected_status" ]]
+    cmp "$d/expected.txt" "$d/native-run.txt"
+    PATH="" "$tool" awk '{print $1}' "$d/selected.txt" > "$d/levels.txt"
+    awk '{print $1}' "$d/expected.txt" > "$d/expected-levels.txt"
+    cmp "$d/expected-levels.txt" "$d/levels.txt"
+fi
 json_size=$(wc -c < "$d/events.jsonl")
-read -r reported _ < <(PATH="" "$astra" du "$d/events.jsonl")
+read -r reported _ < <(PATH="" "$tool" du "$d/events.jsonl")
 [[ $reported == "$json_size" ]]
 printf 'rows=%d json_bytes=%d matched=%d native_compile_us=%d jq_us=%d grep_file_us=%d\n' \
     "$rows" "$json_size" "$((rows / 4))" "$compile_us" "$((mid - start))" "$((stop - mid))"

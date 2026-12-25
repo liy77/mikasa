@@ -41,7 +41,7 @@ func main() {
 """
 
 
-def run_case(exe, case, source, expected, failure, *, release=False):
+def run_case(exe, case, source, expected, failure, *, rust=False, release=False):
     with tempfile.TemporaryDirectory(prefix=f"mikasa-contract-{case}-") as tmp:
         path = Path(tmp) / "main.mika"
         path.write_text(source.lstrip(), encoding="utf-8")
@@ -50,7 +50,7 @@ def run_case(exe, case, source, expected, failure, *, release=False):
             encoding="utf-8",
         )
         p = subprocess.run(
-            [str(exe), *(["--release"] if release else []), "run", "main.mika"],
+            [str(exe), *(["--release"] if release else []), "run", *(["--backend", "rust"] if rust else []), "main.mika"],
             cwd=tmp, capture_output=True,
             encoding="utf-8", errors="replace", timeout=180,
         )
@@ -81,12 +81,12 @@ def main():
     parser.add_argument("--mikasa", required=True, type=Path)
     parser.add_argument("--astra", required=True, type=Path)
     args = parser.parse_args()
-    assert shutil.which("cargo") and shutil.which("rustc"), "native CLI test requires Cargo and rustc"
+    assert shutil.which("cargo") and shutil.which("rustc"), "Rust transpiler regression requires Cargo and rustc"
     for kind, exe in (("mikasa", args.mikasa), ("astra", args.astra)):
         for case, (source, expected, failure) in CASES.items():
-            run_case(exe.resolve(strict=True), case, source, expected, failure)
+            run_case(exe.resolve(strict=True), case, source, expected, failure, rust=kind == "mikasa")
             print(f"ok {kind}: {case}", flush=True)
-        run_case(exe.resolve(strict=True), "overflow", OVERFLOW, None, None, release=kind == "mikasa")
+        run_case(exe.resolve(strict=True), "overflow", OVERFLOW, None, None, rust=kind == "mikasa", release=kind == "mikasa")
         print(f"ok {kind}: overflow", flush=True)
 
 

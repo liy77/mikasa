@@ -1,6 +1,6 @@
 // Mixing Rust + Mikasa. `import { fib } from math` resolves to the sibling
 // `math.rs`. Astra compiles it to wasm (plain `pub fn` is auto-wrapped);
-// `mikasa run` also links it natively via the transpile path.
+// `mikasa run --backend rust` links it via the Rust transpiler.
 //
 //   astra run examples/mikasa/rust-interop/main.mika
 //   mikasa vm run examples/mikasa/rust-interop/main.mika

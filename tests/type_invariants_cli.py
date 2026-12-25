@@ -37,7 +37,7 @@ def main():
                                   ("constructor", BASE.replace("Inventory { quantity: 3, capacity: 5 }", "Inventory::new(3, 5)"))):
             source.write_text(replacement, encoding="utf-8")
             for tool in [mikasa, astra]:
-                output = run(tool, directory, "run", "main.mika")
+                output = run(tool, directory, "run", *(["--backend", "rust"] if tool == mikasa else []), "main.mika")
                 assert [x for x in output if x in EXPECTED] == EXPECTED, (spec, tool, output)
         source.write_text(BASE, encoding="utf-8")
         run(astra, directory, "build", "main.mika", "-o", "public.ast")
@@ -53,7 +53,8 @@ def main():
         source.write_text(BASE.replace("inventory.quantity = 4", "inventory.quantity = 40"), encoding="utf-8")
         for tool in [mikasa, astra]:
             run(tool, directory, *(["--release"] if tool == mikasa else []),
-                "run", "main.mika", failure="type invariant failed for Inventory")
+                "run", *(["--backend", "rust"] if tool == mikasa else []),
+                "main.mika", failure="type invariant failed for Inventory")
         print("type invariants: literal and constructor; transactional setter/write; Astra v5 and strict backends")
 
 

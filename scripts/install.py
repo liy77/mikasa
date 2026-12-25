@@ -372,9 +372,15 @@ def main():
     info("Check the installation from any directory:")
     print(c("      mikasa --version", DIM))
     info("Then run these commands from a Mikasa project containing main.mika:")
-    print(c("      mikasa run main.mika", DIM))
-    print(c("      mikasa build main.mika", DIM))
-    print(c("      astra run main.mika", DIM))
+    if SYS in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"):
+        print(c("      mikasa run main.mika", DIM))
+        print(c("      mikasa build main.mika", DIM))
+    else:
+        info("Direct AOT execution is available on Linux/Windows x86-64; use an explicit backend on this host.")
+        print(c("      mikasa run --backend vm main.mika", DIM))
+        print(c("      mikasa build --backend vm main.mika", DIM))
+    print(c("      mikasa run --backend rust main.mika", DIM))
+    print(c("      mikasa jq --help", DIM))
     uninst = install_dir / ("uninstall.bat" if SYS == "Windows" else "uninstall.py")
     info(f"Uninstall   : {uninst}" + ("  (run as Administrator)" if scope == "global" else ""))
     print()
