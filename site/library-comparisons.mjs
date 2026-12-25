@@ -113,6 +113,32 @@ async fn echo(peer: SocketAddr, ca: Vec<u8>) -> Result<bool, Box<dyn Error>> {
   'examples/native/easy_quic_class_loopback.mika');
 
 export const libraryComparisons = new Map([
+  ['container',pair(
+    'Read the installed container-engine client version','Consultar a versão do cliente de containers',
+    `import { ContainerEngine } from @container
+
+func main() {
+    engine = ContainerEngine::open("docker")
+    result = engine.version(5000)
+    println(result.status())
+    if result.valid() && result.stdoutLen() <= 65536 {
+        println(result.stdoutText())
+    }
+    result.close()
+    engine.close()
+}`,
+    `use std::process::Command;
+fn main() -> std::io::Result<()> {
+    let result = Command::new("docker")
+        .arg("--version").output()?;
+    println!("{:?}", result.status.code());
+    if result.stdout.len() <= 65536 {
+        println!("{}", String::from_utf8_lossy(&result.stdout));
+    }
+    Ok(())
+}`,
+    'Both read the actual Docker client version; the Mikasa wrapper adds bounded capture and a timeout. The external engine remains required.','Ambos consultam o cliente Docker real; o wrapper Mikasa limita a saída e o tempo. O engine externo continua necessário.','Rust std; Docker/Podman CLI',null)],
+
   ['native-fs-classes',pair(
     'Write and append a file, then inspect its byte length','Escrever, anexar e conferir tamanho em bytes',
     `import { Fs } from @fs
