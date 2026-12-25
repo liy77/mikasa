@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "revision": "0dffda75ee3a10bc51bac808ad43bfb967442b3d",
+  "target": "x86_64-unknown-linux-gnu",
+  "core": "mikasa-core-e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
+  "core_sha256": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
+  "files": {
+    "mikasa": "4939332373f9dd2e528259234808255250a48f6ad661b7a17aa1110385addfdb",
+    "cforge": "4939332373f9dd2e528259234808255250a48f6ad661b7a17aa1110385addfdb",
+    "astra": "7a796955d76c649a4eef9a6f7320f5f608ae120de69c455bae4a4565aace08cb",
+    "mikasa-core-e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520"
+  },
+  "frontend_source_revision": "0dffda75ee3a10bc51bac808ad43bfb967442b3d",
+  "core_source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+  "astra_source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+  "scope": "Derived benchmark package: real new frontend paired with the unchanged previously published core/Astra; NOT a complete rebuild of compiler at frontend revision."
+}

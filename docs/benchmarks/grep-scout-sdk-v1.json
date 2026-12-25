@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "revision": "5074c95d55e631f6a588f4cba91aae54d527e07e",
+  "target": "x86_64-unknown-linux-gnu",
+  "core": "mikasa-core-e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
+  "core_sha256": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520",
+  "files": {
+    "mikasa": "309831d53a88615a6f0da4e630ca06f7602af6b778a63b15c67b4bca63abb3e6",
+    "cforge": "309831d53a88615a6f0da4e630ca06f7602af6b778a63b15c67b4bca63abb3e6",
+    "astra": "7a796955d76c649a4eef9a6f7320f5f608ae120de69c455bae4a4565aace08cb",
+    "mikasa-core-e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520"
+  },
+  "frontend_source_revision": "5074c95d55e631f6a588f4cba91aae54d527e07e",
+  "core_source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+  "astra_source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+  "scope": "Derived benchmark package: real new frontend paired with the unchanged previously published core/Astra; NOT a complete rebuild of compiler at frontend revision."
+}

@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "chosen_frontend_source_revision": "0dffda75ee3a10bc51bac808ad43bfb967442b3d",
+  "scope": "Real Linux SDK host-tool frontend derived from exact isolated source; previously installed compiler/Astra core pinned and unchanged. All grep cases use direct frontend code and do not launch the core. Compiler command delegation compares the new frontend plus old core against that exact old core alone. The derived packages are not complete same-revision compiler rebuilds.",
+  "method": "Fresh process execution, warm files, randomized interleaved opponents, independent exact expected output and exit status verified before and after timings. All recorded runs retained. Medians and p95 reported separately. External work was not interrupted.",
+  "baseline_sdk": {
+    "source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+    "frontend_sha256": "c2fd946dff6feef90ab0ce587168123cf687ea021671a45d5da572fb72c9788b",
+    "core_sha256": "e2ad6372c49c7073c644592585a8957d248e26858cd60f92795ed842f2f24520"
+  },
+  "candidates": [
+    {
+      "frontend_source_revision": "5074c95d55e631f6a588f4cba91aae54d527e07e",
+      "core_source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+      "frontend_sha256": "309831d53a88615a6f0da4e630ca06f7602af6b778a63b15c67b4bca63abb3e6",
+      "manifest": "grep-scout-sdk-v1.json",
+      "runs": [
+        {
+          "receipt": "grep-scout-exploratory-v1-concurrent.json",
+          "samples_per_case": 6,
+          "context": "Exploratory concurrent compilation, not ranking",
+          "median_wins_blood": 10,
+          "median_wins_ripgrep": 12
+        },
+        {
+          "receipt": "grep-scout-formal-v1.json",
+          "samples_per_case": 20,
+          "context": "Quiet window; tracked compiler jobs exited at start",
+          "median_wins_blood": 13,
+          "median_wins_ripgrep": 13,
+          "p95_wins_blood": 11,
+          "shift_to_dense_old_sdk": "13.643 vs 10.603 ms"
+        }
+      ]
+    },
+    {
+      "frontend_source_revision": "0dffda75ee3a10bc51bac808ad43bfb967442b3d",
+      "core_source_revision": "d1a7db3ba1c983002f162455f96feb62bb709aac",
+      "frontend_sha256": "4939332373f9dd2e528259234808255250a48f6ad661b7a17aa1110385addfdb",
+      "manifest": "grep-scout-sdk-v2.json",
+      "selection": "Preferred engineering change: require sustained low output before speculative parallel read. Avoids early sparse to dense unnecessary scan; all runs retained, no universal superiority claim.",
+      "runs": [
+        {
+          "receipt": "grep-scout-formal-v2-concurrent.json",
+          "samples_per_case": 20,
+          "context": "External Versailles fat-LTO compile observed restarted during run",
+          "median_wins_blood": 13,
+          "median_wins_ripgrep": 13,
+          "p95_wins_blood": 11,
+          "shift_to_dense_old_sdk": "11.023 vs 9.991 ms"
+        },
+        {
+          "receipt": "grep-scout-confirm-v2-concurrent.json",
+          "samples_per_case": 40,
+          "seed": 20261225,
+          "context": "Independent full rerun; external Versailles fat-LTO compile restarted during run",
+          "median_wins_blood": 12,
+          "median_wins_ripgrep": 13,
+          "p95_wins_blood": 10,
+          "lost_case": "large-no-match 9.408 vs bgrep 8.933 ms; old SDK 12.476 ms",
+          "shift_to_dense_old_sdk": "10.423 vs 10.092 ms"
+        },
+        {
+          "receipt": "grep-scout-primary-v2-concurrent.json",
+          "samples_per_case": 20,
+          "context": "Four primary CLI workloads amid external build; all four median wins vs respective Blood and GNU tools, exact outputs"
+        },
+        {
+          "receipt": "grep-scout-delegation-v2-concurrent.json",
+          "samples_per_case": 20,
+          "context": "Six compiler startup/delegation workloads amid external build; output and native executable checks passed; same old pinned core alone as baseline"
+        }
+      ]
+    }
+  ],
+  "raw_sha256": {
+    "grep-scout-formal-v1.json": "9775622458a43aae9f9d6da0eb023ff9fed3402dff78192bdb8376e811a2b12b",
+    "grep-scout-primary-v2-concurrent.json": "c822a63dc94cd2bf6357e363055c923c51f941b5c9f2402a14fcc11a375cebc2",
+    "grep-scout-exploratory-v1-concurrent.json": "3d363f0054d07408ee4fb23088a9d42c4eb991e05b638ceaa87b6f103ba7a46f",
+    "grep-scout-sdk-v1.json": "551e830d7fbc820ba4658845ea85be2ae10de7542c22ecd32f61d2d8bf3d5660",
+    "grep-scout-formal-v2-concurrent.json": "9280268e49a661f87380045d11b88ff159202dc19027eb49bc4d7bd3f3f1f3b7",
+    "grep-scout-confirm-v2-concurrent.json": "2b81ca2131897580d939301e28f34dade226bd348860f6941bfc10e48559aa50",
+    "grep-scout-delegation-v2-concurrent.json": "e7604c548903e3fc81f073ecad77d533c8270a598dd8fec51afed53deff21435",
+    "grep-scout-sdk-v2.json": "0a72db25c9d1b081355b752e3ee36d67d64c42cd38359345532e10dd897b9702"
+  }
+}
