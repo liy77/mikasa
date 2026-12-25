@@ -219,6 +219,8 @@ fn each_literal_match(
 // No mmap, unsafe, repeated thread creation, or file-sized allocations.
 const PIPE_MIN_FILE: u64 = 8 * 1024 * 1024;
 const PIPE_BLOCK: usize = 512 * 1024;
+const PIPE_MEDIUM_BLOCK: usize = 256 * 1024;
+const PIPE_LARGE_FILE: u64 = 64 * 1024 * 1024;
 const PIPE_WORKERS: usize = 4;
 
 struct GrepWork {
@@ -227,12 +229,12 @@ struct GrepWork {
     output: Vec<u8>,
 }
 impl GrepWork {
-    fn new() -> Option<Self> {
+    fn new(block: usize) -> Option<Self> {
         let mut input = Vec::new();
         let mut output = Vec::new();
-        input.try_reserve_exact(PIPE_BLOCK).ok()?;
-        output.try_reserve_exact(PIPE_BLOCK + 1).ok()?;
-        input.resize(PIPE_BLOCK, 0);
+        input.try_reserve_exact(block).ok()?;
+        output.try_reserve_exact(block + 1).ok()?;
+        input.resize(block, 0);
         Some(Self {
             input,
             length: 0,
@@ -365,11 +367,18 @@ fn pipelined_literal_file(
     }
     // Allocate every fixed slot before reading; inability to allocate or
     // spawn a worker leaves the original handle untouched for fallback.
+    // Smaller chunks reduce coordination latency and keep medium-file
+    // workers cache-local; larger chunks amortize I/O on long streams.
+    let block = if metadata.len() < PIPE_LARGE_FILE {
+        PIPE_MEDIUM_BLOCK
+    } else {
+        PIPE_BLOCK
+    };
     let buffers = (0..threads)
-        .map(|_| GrepWork::new())
+        .map(|_| GrepWork::new(block))
         .collect::<Option<Vec<_>>>()?;
     let mut pending = Vec::new();
-    pending.try_reserve_exact(PIPE_BLOCK).ok()?;
+    pending.try_reserve_exact(block).ok()?;
     std::thread::scope(|scope| {
         let mut workers = Vec::with_capacity(threads);
         for _ in 0..threads {
