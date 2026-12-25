@@ -1230,11 +1230,19 @@ async fn compiler_main(matches: clap::ArgMatches) {
             let input = project.input(explicit, "main.mika");
             let output = args.get_one::<String>("output").map(path::Path::new);
             let explicit_output = output.map(|path| project.invocation_path(path));
-            let exports: Vec<_> = args.get_many::<String>("exports").unwrap().map(String::as_str).collect();
+            let exports: Vec<_> = args
+                .get_many::<String>("exports")
+                .unwrap()
+                .map(String::as_str)
+                .collect();
             let artifacts = transpiler::node_library::build(
-                &input, args.get_one::<String>("name").map(String::as_str), &exports,
-                explicit_output.as_deref(), &project.output(None),
-            ).unwrap_or_else(|error| fail(error));
+                &input,
+                args.get_one::<String>("name").map(String::as_str),
+                &exports,
+                explicit_output.as_deref(),
+                &project.output(None),
+            )
+            .unwrap_or_else(|error| fail(error));
             println!("Node-API addon: {}", artifacts.addon.display());
             println!("ES module: {}", artifacts.module.display());
             println!("TypeScript declarations: {}", artifacts.types.display());

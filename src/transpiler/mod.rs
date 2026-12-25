@@ -3,9 +3,9 @@
 
 pub mod build;
 pub(crate) mod c_library;
-pub(crate) mod node_library;
 pub mod cache;
 pub mod diagnostics;
+pub(crate) mod node_library;
 pub mod packages;
 pub mod source;
 pub mod ui;
