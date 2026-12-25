@@ -14,11 +14,11 @@ use std::{
 };
 use tungstenite::{
     client::IntoClientRequest,
-    http::{HeaderName, HeaderValue},
     handshake::{
         server::{Request, Response},
         HandshakeError, HandshakeRole,
     },
+    http::{HeaderName, HeaderValue},
     protocol::{frame::coding::CloseCode, CloseFrame, WebSocketConfig},
     Error, Message, WebSocket,
 };
@@ -449,11 +449,18 @@ fn server_config(chain: &[u8], private: &[u8]) -> Result<Arc<ServerConfig>, i64>
         .map_err(|_| TLS)
 }
 /// `Name: value` lines become request headers; the handshake keys stay tungstenite's.
-fn add_headers(request: &mut tungstenite::handshake::client::Request, lines: &str) -> Result<(), i64> {
+fn add_headers(
+    request: &mut tungstenite::handshake::client::Request,
+    lines: &str,
+) -> Result<(), i64> {
     for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let (name, value) = line.split_once(':').ok_or(INVALID)?;
         let name = HeaderName::from_bytes(name.trim().as_bytes()).map_err(|_| INVALID)?;
-        if name.as_str().starts_with("sec-websocket-") || name == "host" || name == "upgrade" || name == "connection" {
+        if name.as_str().starts_with("sec-websocket-")
+            || name == "host"
+            || name == "upgrade"
+            || name == "connection"
+        {
             return Err(INVALID);
         }
         let value = HeaderValue::from_str(value.trim()).map_err(|_| INVALID)?;
@@ -571,11 +578,7 @@ impl WsState {
                     return Ok(LIMIT);
                 }
                 let transport = v!(client_transport(&url, custom, deadline));
-                match tungstenite::client::client_with_config(
-                    request,
-                    transport,
-                    Some(config()),
-                ) {
+                match tungstenite::client::client_with_config(request, transport, Some(config())) {
                     Ok((ws, _)) => self.insert(Handle::Stream(Box::new(Stream::new(
                         ws,
                         if let Some(query) = url.query() {

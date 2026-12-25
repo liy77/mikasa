@@ -976,8 +976,8 @@ impl Parser {
                 continue;
             }
             // The lexer splits `&&` / `||` into single-char tokens; keep them whole.
-            let glued = matches!(tok.as_str(), "&" | "|")
-                && cond_parts.last().is_some_and(|p| p == &tok);
+            let glued =
+                matches!(tok.as_str(), "&" | "|") && cond_parts.last().is_some_and(|p| p == &tok);
             if glued {
                 cond_parts.last_mut().unwrap().push_str(&tok);
             } else {
@@ -1459,8 +1459,12 @@ view Hello(name: string = "world") {
     fn if_condition_keeps_logical_operators_whole() {
         let doc = parse("view V() { Stack() { if a == 1 && b != 2 || c { Text(\"x\") } } }");
         assert!(doc.errors.is_empty(), "errors: {:?}", doc.errors);
-        let Node::Element(stack) = &doc.views[0].body[0] else { panic!("expected Stack") };
-        let Node::If { cond_raw, .. } = &stack.children[0] else { panic!("expected if") };
+        let Node::Element(stack) = &doc.views[0].body[0] else {
+            panic!("expected Stack")
+        };
+        let Node::If { cond_raw, .. } = &stack.children[0] else {
+            panic!("expected if")
+        };
         assert_eq!(cond_raw, "a == 1 && b != 2 || c");
     }
 

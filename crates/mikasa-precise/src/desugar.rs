@@ -65,6 +65,8 @@ pub fn to_rust(src: &str) -> Result<String, Error> {
 }
 
 /// The Rust path behind a Mikasa library name (`@atomic` -> `std::sync::atomic`).
+// Used once the `import` handler lands.
+#[allow(dead_code)]
 fn library(name: &str) -> Option<&'static str> {
     Some(match name {
         "atomic" => "std::sync::atomic",
@@ -108,6 +110,8 @@ fn library(name: &str) -> Option<&'static str> {
 }
 
 /// A string literal holding `text`, for assertion messages.
+// Used once the contract handlers land.
+#[allow(dead_code)]
 fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -123,6 +127,8 @@ fn quoted(text: &str) -> String {
 }
 
 /// `old(expr)` in an `ensures` clause: each becomes a value captured on entry.
+// Used once the `ensures` handler lands.
+#[allow(dead_code)]
 fn take_olds(cond: &str, olds: &mut Vec<String>) -> String {
     let mut out = String::with_capacity(cond.len());
     let mut rest = cond;
@@ -165,6 +171,8 @@ fn take_olds(cond: &str, olds: &mut Vec<String>) -> String {
     out
 }
 
+// Used once the `test` handler lands.
+#[allow(dead_code)]
 fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
@@ -258,6 +266,8 @@ const ITEM_HEADS: &[&str] = &[
 ];
 
 /// Contract clauses between a function's signature and its body.
+// Used once the contract handlers land.
+#[allow(dead_code)]
 const CLAUSES: &[&str] = &["requires", "ghost", "ensures"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -276,6 +286,7 @@ struct Translator<'a> {
     edits: Vec<(usize, usize, String)>,
     errors: Vec<Error>,
     /// Function names already given to `test "..."` blocks.
+    #[allow(dead_code)]
     tests: HashSet<String>,
 }
 

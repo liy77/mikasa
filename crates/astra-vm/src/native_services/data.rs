@@ -139,7 +139,8 @@ fn aes_ige(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>>
             (x, y) = (c.clone(), block.to_vec());
             out.extend_from_slice(&c);
         } else {
-            dec.decrypt(&mut b, aws_lc_rs::cipher::DecryptionContext::None).ok()?;
+            dec.decrypt(&mut b, aws_lc_rs::cipher::DecryptionContext::None)
+                .ok()?;
             let p: Vec<u8> = b.iter().zip(&x).map(|(a, b)| a ^ b).collect();
             (x, y) = (block.to_vec(), p.clone());
             out.extend_from_slice(&p);
@@ -273,13 +274,21 @@ fn gunzip(input: &[u8], limit: usize) -> Result<Vec<u8>, i64> {
     }
     for bit in [8u8, 16] {
         if flags & bit != 0 {
-            at += input.get(at..).ok_or(BAD_DATA)?.iter().position(|&b| b == 0).ok_or(BAD_DATA)? + 1;
+            at += input
+                .get(at..)
+                .ok_or(BAD_DATA)?
+                .iter()
+                .position(|&b| b == 0)
+                .ok_or(BAD_DATA)?
+                + 1;
         }
     }
     if flags & 2 != 0 {
         at += 2;
     }
-    let body = input.get(at..input.len().saturating_sub(8)).ok_or(BAD_DATA)?;
+    let body = input
+        .get(at..input.len().saturating_sub(8))
+        .ok_or(BAD_DATA)?;
     miniz_oxide::inflate::decompress_to_vec_with_limit(body, limit).map_err(|e| {
         if matches!(e.status, miniz_oxide::inflate::TINFLStatus::HasMoreOutput) {
             TOO_SMALL
@@ -300,10 +309,14 @@ fn aes_gcm(seal: bool, key: &[u8], nonce: &[u8], aad: &[u8], data: &[u8]) -> Opt
     let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
     let mut buf = data.to_vec();
     if seal {
-        key.seal_in_place_append_tag(nonce, Aad::from(aad), &mut buf).ok()?;
+        key.seal_in_place_append_tag(nonce, Aad::from(aad), &mut buf)
+            .ok()?;
         Some(buf)
     } else {
-        let n = key.open_in_place(nonce, Aad::from(aad), &mut buf).ok()?.len();
+        let n = key
+            .open_in_place(nonce, Aad::from(aad), &mut buf)
+            .ok()?
+            .len();
         buf.truncate(n);
         Some(buf)
     }
@@ -614,13 +627,21 @@ mod tests {
             unhex(b"6aae711cd54b8bfdf5117012335ad8fa02b336942dad02ef319aa8b2ea6efcf55c0d0b97ee1180d4b0ba927015c7eda6").unwrap()
         );
         assert_eq!(
-            modpow(&unhex(b"1234567890abcdef1234567890abcdef").unwrap(), &[1, 0, 1], &p).unwrap(),
+            modpow(
+                &unhex(b"1234567890abcdef1234567890abcdef").unwrap(),
+                &[1, 0, 1],
+                &p
+            )
+            .unwrap(),
             unhex(b"764238a3820867ffc293674e99088dad").unwrap()
         );
         assert_eq!(aes_ige(false, &key, &iv, &sealed).unwrap(), plain);
         assert!(aes_ige(true, &key, &iv, &plain[..20]).is_none());
         let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
-        gz.extend(miniz_oxide::deflate::compress_to_vec(b"hello hello hello", 6));
+        gz.extend(miniz_oxide::deflate::compress_to_vec(
+            b"hello hello hello",
+            6,
+        ));
         gz.extend([0; 8]);
         assert_eq!(gunzip(&gz, 64).unwrap(), b"hello hello hello");
         assert_eq!(gunzip(&gz, 4), Err(TOO_SMALL));
@@ -665,7 +686,10 @@ mod tests {
         assert_eq!(invoke(512, [900, n, 1000, 64], &mut bank).unwrap(), 5);
         assert_eq!(&bank[1000..1005], b"hello");
         bank[820] ^= 1;
-        assert_eq!(invoke(512, [900, n, 1000, 64], &mut bank).unwrap(), BAD_DATA);
+        assert_eq!(
+            invoke(512, [900, n, 1000, 64], &mut bank).unwrap(),
+            BAD_DATA
+        );
 
         // XEdDSA: sign with a Curve25519 private key, verify with its public key.
         bank[1100..1132].fill(3);
