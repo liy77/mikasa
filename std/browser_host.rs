@@ -738,20 +738,81 @@ mod __mikasa_browser_host {
                 json!({"nodeId":node}),
                 deadline,
             )?;
-            self.call(Some(session), "DOM.focus", json!({"nodeId":node}), deadline)?;
-            if fill {
-                let modifiers = if cfg!(target_os = "macos") { 4 } else { 2 };
-                // Select all inside the focused editable element, then insert
-                // via CDP input rather than rewriting its value through script.
+            // Select the editable control through the DOM rather than synthesizing
+            // platform-dependent Ctrl/Command+A. On macOS a CDP raw key event
+            // need not execute the system editing shortcut. Never assign a value
+            // here: CDP Input.insertText/Backspace still performs the real edit
+            // and dispatches trusted beforeinput/input events to the page.
+            let resolved = self.call(
+                Some(session),
+                "DOM.resolveNode",
+                json!({"nodeId":node}),
+                deadline,
+            )?;
+            let object = resolved["object"]["objectId"]
+                .as_str()
+                .ok_or(err(PROTOCOL, "Missing editable DOM object ID"))?
+                .to_owned();
+            let prepare = self.call(
+                Some(session),
+                "Runtime.callFunctionOn",
+                json!({
+                    "objectId":object,
+                    "functionDeclaration":r#"function(fill) {
+                        const doc = this.ownerDocument;
+                        const win = doc.defaultView;
+                        const root = this.getRootNode();
+                        const isInput = this instanceof win.HTMLInputElement;
+                        const isTextArea = this instanceof win.HTMLTextAreaElement;
+                        const isControl = isInput || isTextArea;
+                        const isText = isTextArea || isInput && ['text','search','tel','url','password','email','number'].includes(this.type);
+                        const content = this.isContentEditable;
+                        if ((!isText && !content) || (isControl && (this.matches(':disabled') || this.readOnly))) return 'not editable';
+                        // Focusing an already focused element can reset its caret or
+                        // selection on some Chromium/OS combinations. Keep it intact.
+                        let active = root.activeElement || doc.activeElement;
+                        if (active !== this && !(content && this.contains(active))) {
+                            win.HTMLElement.prototype.focus.call(this);
+                            active = root.activeElement || doc.activeElement;
+                        }
+                        if (active !== this && !(content && this.contains(active))) return 'focus failed';
+                        if (!fill) return 'ok';
+                        if (isControl) {
+                            // Number/email input types lack selectionStart in the
+                            // DOM; select() still invokes Blink's text selection.
+                            if (isInput) win.HTMLInputElement.prototype.select.call(this);
+                            else win.HTMLTextAreaElement.prototype.select.call(this);
+                            if (this.selectionStart !== null && (this.selectionStart !== 0 || this.selectionEnd !== this.value.length)) return 'selection failed';
+                        } else {
+                            const selection = typeof root.getSelection === 'function' ? root.getSelection() : doc.getSelection();
+                            if (!selection) return 'selection failed';
+                            const range = doc.createRange();
+                            range.selectNodeContents(this);
+                            selection.removeAllRanges();
+                            selection.addRange(range);
+                        }
+                        return 'ok';
+                    }"#,
+                    "arguments":[{"value":fill}],
+                    "returnByValue":true
+                }),
+                deadline,
+            );
+            let _ = self.call(
+                Some(session),
+                "Runtime.releaseObject",
+                json!({"objectId":object}),
+                deadline,
+            );
+            let prepare = prepare?;
+            if prepare.get("exceptionDetails").is_some() || prepare["result"]["value"] != "ok" {
+                return Err(err(PROTOCOL, "Cannot focus or select an editable element"));
+            }
+            if fill && text.is_empty() {
                 for kind in ["rawKeyDown", "keyUp"] {
-                    self.call(Some(session),"Input.dispatchKeyEvent",json!({"type":kind,"modifiers":modifiers,"key":"a","code":"KeyA","windowsVirtualKeyCode":65}),deadline)?;
+                    self.call(Some(session),"Input.dispatchKeyEvent",json!({"type":kind,"key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}),deadline)?;
                 }
-                if text.is_empty() {
-                    for kind in ["rawKeyDown", "keyUp"] {
-                        self.call(Some(session),"Input.dispatchKeyEvent",json!({"type":kind,"key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}),deadline)?;
-                    }
-                    return Ok(());
-                }
+                return Ok(());
             }
             self.call(
                 Some(session),

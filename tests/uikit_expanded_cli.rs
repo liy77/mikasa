@@ -1,4 +1,6 @@
 //! Real optional renderer parity test plus ordinary VM builder checks.
+#[path = "common/hosted_native.rs"]
+mod hosted_native;
 use std::{fs, path::PathBuf, process::Command};
 struct Scratch(PathBuf);
 impl Drop for Scratch {
@@ -51,16 +53,35 @@ func main() {
 }
 "##;
     fs::write(root.0.join("main.mika"), src).unwrap();
+    fs::write(
+        root.0.join("properties.kson"),
+        "name='mikasa_uikit_builder_fixture'\nversion='0.1.0'\nedition=2021\n",
+    )
+    .unwrap();
     for mode in [
         vec!["run", "--backend", "vm"],
         vec!["run", "--backend", "vm", "--owned"],
         vec!["run", "--services"],
+        vec!["build", "--backend", "rust"],
     ] {
-        let out = command(&root.0)
+        let mut out = command(&root.0)
             .args(&mode)
             .arg("main.mika")
             .output()
             .unwrap();
+        if mode.as_slice() == ["run", "--services"] && !hosted_native::supported() {
+            hosted_native::assert_unavailable(&out);
+            continue;
+        }
+        if mode[0] == "build" && out.status.success() {
+            out = Command::new("cargo")
+                .current_dir(root.0.join("dist/rust"))
+                .args(["run", "--offline", "--quiet"])
+                .env_remove("CARGO_BUILD_TARGET")
+                .env("CARGO_TARGET_DIR", root.0.join("cargo-target"))
+                .output()
+                .unwrap();
+        }
         assert!(out.status.success(), "{mode:?}: {out:?}");
         assert_eq!(
             String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
@@ -97,6 +118,11 @@ fn real_native_mocida_dashboard_parity_when_renderer_configured() {
         )
         .unwrap();
         let mut out = command(&dir).args(&mode).arg("main.mika").output().unwrap();
+        if name == "native" && !hosted_native::supported() {
+            hosted_native::assert_unavailable(&out);
+            assert!(!dir.join("uikit-dashboard.png").exists());
+            continue;
+        }
         let mut screenshot = dir.join("uikit-dashboard.png");
         if name == "rust" && out.status.success() {
             out = Command::new("cargo")

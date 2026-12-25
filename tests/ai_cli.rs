@@ -1,3 +1,5 @@
+#[path = "common/hosted_native.rs"]
+mod hosted_native;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -138,6 +140,11 @@ fn real_loopback_ai_http_and_sse_on_public_backends() {
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let count = server.join().unwrap();
+        if mode.as_slice() == ["run", "--services"] && !hosted_native::supported() {
+            hosted_native::assert_unavailable(&output);
+            assert_eq!(count, 0, "unsupported host performed network I/O");
+            continue;
+        }
         assert!(output.status.success(), "{mode:?}: {output:?}");
         assert_eq!(count, 5, "{mode:?}");
         assert_eq!(

@@ -46,7 +46,7 @@ impl Server {
                                 }
                                 req.extend_from_slice(&chunk[..n]);
                             }
-                            let body = r#"<!doctype html><title>Mikasa browser QA</title><button id="btn" onclick="document.querySelector('#status').textContent='clicked'">Click</button><span id="status">start</span><input id="input" value="before" oninput="document.querySelector('#out').textContent=this.value"><span id="out"></span><script>setTimeout(()=>{let x=document.createElement('div');x.id='later';x.textContent='ready';document.body.append(x)},350)</script>"#;
+                            let body = r#"<!doctype html><title>Mikasa browser QA</title><button id="btn" onclick="document.querySelector('#status').textContent='clicked'">Click</button><span id="status">start</span><input id="input" value="before" oninput="document.querySelector('#out').textContent=this.value;this.dataset.trusted=String(event.isTrusted)"><span id="out"></span><textarea id="area">before</textarea><div id="editable" contenteditable="true">before</div><input id="readonly" readonly value="unchanged"><script>setTimeout(()=>{let x=document.createElement('div');x.id='later';x.textContent='ready';document.body.append(x)},350)</script>"#;
                             let _=write!(s,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
                         });
                     }
@@ -164,10 +164,44 @@ func main() {
     status.close()
     input = page.locator("#input")
     println(input.fill("Mikasa",5000)==0)
+    filled = page.text("#out",5000)
+    if !filled.valid() || filled.text()!="Mikasa" { println(filled.text()); println(filled.error()) }
+    println(filled.valid() && filled.text()=="Mikasa")
+    filled.close()
     println(input.typeText("!",5000)==0)
     result = page.text("#out",5000)
+    if !result.valid() || result.text()!="Mikasa!" { println(result.text()); println(result.error()) }
     println(result.valid() && result.text()=="Mikasa!")
     result.close()
+    trusted = input.attribute("data-trusted",5000)
+    println(trusted.valid() && trusted.text()=="true")
+    trusted.close()
+    caret = page.evaluate("(document.querySelector('#input').setSelectionRange(2,4), true)",5000)
+    println(caret.valid() && caret.json()=="true")
+    caret.close()
+    println(input.typeText("XX",5000)==0)
+    inserted = page.text("#out",5000)
+    println(inserted.valid() && inserted.text()=="MiXXsa!")
+    inserted.close()
+    println(input.fill("",5000)==0)
+    empty = page.text("#out",5000)
+    println(empty.valid() && empty.text()=="")
+    empty.close()
+    area = page.locator("#area")
+    println(area.fill("text",5000)==0 && area.typeText("!",5000)==0)
+    areaValue = page.evaluate("document.querySelector('#area').value",5000)
+    println(areaValue.valid() && areaValue.text()=="text!")
+    areaValue.close()
+    area.close()
+    edit = page.locator("#editable")
+    println(edit.fill("hello",5000)==0 && edit.typeText("!",5000)==0)
+    editValue = page.text("#editable",5000)
+    println(editValue.valid() && editValue.text()=="hello!")
+    editValue.close()
+    edit.close()
+    readonly = page.locator("#readonly")
+    println(readonly.fill("wrong",5000)<0)
+    readonly.close()
     attr = input.attribute("id",5000)
     println(attr.valid() && attr.text()=="input")
     attr.close()
@@ -233,7 +267,7 @@ fn browser_cdp_real_across_backends() {
         } else {
             output.as_str()
         };
-        assert_eq!(actual, "true\n".repeat(18), "backend {name}");
+        assert_eq!(actual, "true\n".repeat(30), "backend {name}");
         let image = fs::read(png).unwrap();
         assert!(
             image.starts_with(b"\x89PNG\r\n\x1a\n") && image.len() > 1000,
