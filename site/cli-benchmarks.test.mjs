@@ -194,7 +194,7 @@ test('binary sizes follow measured identity, not version labels, and missing val
  data.workloads[0].results[1].binary_sha256='e'.repeat(64);
  attachKnownBinarySizes(data,new Map([[h,11279]]));
  const html=renderCliBenchmarks(data,{pt:true});
- assert.match(html,/Binário: 11\.279 bytes/);
+ assert.match(html,/Binário: 11,01 KiB/);
  assert.match(html,/Binário: não registrado/);
  const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
  const pilot=await read('native-size-pilot-2026-12-25');
@@ -204,14 +204,24 @@ test('binary sizes follow measured identity, not version labels, and missing val
  assert.doesNotMatch(renderCompilerReceipt(original),/Binary: 935 bytes/);
  const libs=await read('library-recorded');
  const base=renderRecordedLibraryBenchmark(libs,'lib-native-base64');
- assert.match(base,/Binary: 11,279 bytes/);
- assert.match(base,/Binary: 228,744 bytes/);
+ assert.match(base,/Binary: 11\.01 KiB/);
+ assert.match(base,/Binary: 223\.38 KiB/);
  const fs=renderRecordedLibraryBenchmark(libs,'lib-fs');
- assert.match(fs,/Binary: 12,483 bytes/);
+ assert.match(fs,/Binary: 12\.19 KiB/);
  const library=renderLibraryBenchmarkSection({key:'lib-fs'},receipt,null,libs);
  assert.match(library,/Don’t trust\? Test yourself/);
  const portuguese=renderLibraryBenchmarkSection({key:'lib-fs'},receipt,null,libs,true);
  assert.match(portuguese,/Não confia\? Teste você mesmo/);
  assert.doesNotMatch(portuguese,/Don’t trust\? Test yourself/);
  assert.match(library,/github\.com\/liy77\/mikasa\/tree\/main\/scripts\/benchmarks/);
+});
+
+test('file size units scale automatically and localize decimals',async()=>{
+ const {formatBytes}=await import('./cli-benchmarks.mjs');
+ assert.equal(formatBytes(935),'935 bytes');
+ assert.equal(formatBytes(1024),'1.00 KiB');
+ assert.equal(formatBytes(12690,true),'12,39 KiB');
+ assert.equal(formatBytes(4504568,true),'4,30 MiB');
+ assert.equal(formatBytes(1073741824),'1.00 GiB');
+ assert.equal(formatBytes(1048575),'1.00 MiB');
 });
