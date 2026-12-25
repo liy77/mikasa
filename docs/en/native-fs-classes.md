@@ -66,4 +66,3 @@ func main() {
 ```
 
 On Astra, [binary round trip](../../examples/native/fs_bytes.mika) demonstrates bounded reads, overflow rejection, and sorted names. [Scalar fixture](../../examples/native/fs_classes.mika) uses the same source on native/VM/Rust. See [full I/O API](native_services_io.md) for independent stream handles, read/write/seek/flush/sync, processes and standard streams. These APIs have normal host authority; they are not a sandbox.
-

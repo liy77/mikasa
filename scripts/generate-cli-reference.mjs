@@ -20,7 +20,7 @@ export function children(help) {
 export function collect(name, read) {
   const entries = [];
   function visit(path) {
-    const help = read(path).replaceAll('\r\n','\n').replace(/[ \t]+$/gm, '').trimEnd();
+    const help = read(path).replaceAll('\r\n','\n').replace(/(Usage: (?:mikasa|astra))\.exe\b/g,'$1').replace(/[ \t]+$/gm, '').trimEnd();
     if (!help.includes('Usage: ' + [name,...path].join(' '))) throw Error('Unexpected help for ' + [name,...path].join(' '));
     entries.push({cmd:[name,...path].join(' '), help});
     for (const child of children(help)) visit([...path,child]);
@@ -55,7 +55,14 @@ const ptDescriptions = {
 'vm build':'Gera um pacote Astra ou executável nativo.',
 'vm lock':'Registra as entradas locais exatas da compilação nativa.',
 'update':'Baixa a nightly mais recente e substitui a instalação atual.',
-'check':'Verifica sintaxe, imports e avisos sem compilar.',
+'check':'Verifica sintaxe, imports e avisos; selecione um backend para validação específica.',
+'lock':'Registra as fontes exatas da compilação nativa.',
+'jq':'Seleciona e filtra JSON em fluxo, sem jq externo.',
+'grep':'Busca texto literal ou expressão regular em arquivos e stdin.',
+'awk':'Projeta campos de registros de texto.',
+'fd':'Busca arquivos por nome literal.',
+'du':'Mede bytes de arquivos regulares.',
+'astra native-services':'Compila PE/ELF real e executa com host de serviços explícito.',
 'astra':'Interface dos backends: VM, artefatos portáteis, AOT e JIT.',
 'astra property':'Testa uma propriedade inteira pura de forma exaustiva no domínio indicado usando um executável nativo.',
 'astra run':'Executa código-fonte ou um artefato Astra portátil.',
@@ -83,7 +90,7 @@ const ptDescriptions = {
 };
 function render(entries, pt) {
   const title = pt ? 'Referência da linha de comando' : 'Command-line reference';
-  const intro = pt ? 'Comece com mikasa init, confira o projeto com mikasa check e use mikasa run para executá-lo. Para produzir um executável independente do subconjunto nativo, use astra native. Um teste que passa na VM não garante compatibilidade com AOT ou JIT.' : 'Start with mikasa init, check the project with mikasa check, and run it with mikasa run. Use astra native to produce a standalone executable of the native subset. A passing VM test does not guarantee AOT or JIT compatibility.';
+  const intro = pt ? 'Comece com mikasa init, confira o projeto com mikasa check e use mikasa run para executá-lo. O padrão de run/build é AOT nativo; use --backend vm/rust explicitamente. Para gerar executável independente, use mikasa build. Um teste que passa na VM não garante compatibilidade com AOT ou JIT.' : 'Start with mikasa init, check the project with mikasa check, and run it with mikasa run. Run/build default to native AOT; select --backend vm or rust explicitly. Use mikasa build for standalone executables. A passing VM test does not guarantee AOT or JIT compatibility.';
   const guide = pt ? 'Cada entrada inclui a ajuda literal do binário: <VALOR> é obrigatório, [VALOR] é opcional. Defaults, aliases públicos e valores aceitos aparecem junto da opção. Use --help depois de qualquer comando. O subcomando help também navega pela ajuda; não executa seu programa.' : 'Each entry includes the binary’s literal help: <VALUE> is required, [VALUE] is optional. Defaults, public aliases and allowed values appear beside each option. Append --help to any command. The help subcommand also navigates the tree; it does not run your program.';
   const other = pt ? 'English' : 'Português';
   const items = entries.map(({cmd,help}) => {

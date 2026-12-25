@@ -17,4 +17,3 @@ func main() {
     println(Fs::removeDir("fs-example") == 0)
     println(!Fs::exists("fs-example"))
 }
-

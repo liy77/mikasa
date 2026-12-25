@@ -42,7 +42,7 @@ mikasa jq -r '.message' events.jsonl | mikasa grep -F 'timeout'
 ```
 
 - JSON: entrada em fluxo, identidade, campos, índices, expansão, length, filtros de igualdade/desigualdade e pipelines. `-c` compacto; `-r` strings cruas. Programas jq completos e módulos não são suportados.
-- Busca: filtro de texto literal. O alias `mikasa rg` executa a mesma ferramenta, não toda a sintaxe regex e travessia do ripgrep.
+- Busca: filtro de texto literal por padrão; use -E para regex. O alias `mikasa rg` executa a mesma ferramenta, não toda a sintaxe regex e travessia do ripgrep.
 - AWK: projeção de colunas, não linguagem de programação AWK completa; aspas CSV não são interpretadas.
 - FD: busca literal de nomes de arquivo, opções de tipo/profundidade/ocultos.
 - DU: bytes lógicos de arquivos regulares por raiz; consulte a ajuda para blocos alocados e hard links.

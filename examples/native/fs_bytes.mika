@@ -18,4 +18,3 @@ func main() {
     println(Fs::removeFile("fs-bytes/data.bin") == 0)
     println(Fs::removeDir("fs-bytes") == 0)
 }
-

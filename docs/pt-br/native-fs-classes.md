@@ -66,4 +66,3 @@ func main() {
 ```
 
 [Teste binário](../../examples/native/fs_bytes.mika) mostra leitura limitada, recusa de overflow e listagem ordenada no Astra. O [exemplo escalar](../../examples/native/fs_classes.mika) usa o mesmo fonte no nativo/VM/Rust. Consulte a [API de I/O completa](native_services_io.md) para handles independentes, leitura/escrita/seek/flush/sync, processos e streams padrão. As APIs têm autoridade normal do host; não são sandbox.
-
