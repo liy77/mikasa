@@ -6,7 +6,9 @@ test('playground exposes every public Image class method',async()=>{
  const source=await readFile(new URL('../std/native_easy_image.mika',import.meta.url),'utf8');
  const editor=await readFile(new URL('./assets/image-playground.js',import.meta.url),'utf8');
  const expected=[...source.matchAll(/^    (?:static )?(?:Image|int|bool|str|Buffer|void) (\w+)\(/gm)].map(match=>match[1]);
- const actual=new Set([...editor.matchAll(/\['(\w+)','(?:input|effect|layer|inspect|mutate|binary|export)'/g)].map(match=>match[1]));
+ const registry=editor.match(/export const methods = \[([\s\S]*?)^\];/m)?.[1];
+ assert.ok(registry,'method registry exists');
+ const actual=new Set([...registry.matchAll(/\['(\w+)','(?:input|effect|layer|inspect|mutate|binary|export)'/g)].map(match=>match[1]));
  for(const method of expected)assert.ok(actual.has(method),`missing Image.${method}`);
  assert.equal(actual.size,expected.length,'no phantom image methods');
 });

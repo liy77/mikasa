@@ -16,7 +16,9 @@ export async function renderImagePlayground(stage) {
     <div class="image-playground-frame">
       <div class="image-playground-toolbar">
         <label class="image-upload-button">${t('Open / decode image','Abrir / decodificar imagem')}<input data-image-upload type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp" aria-label="${t('Open an image','Abrir uma imagem')}"></label>
-        <button type="button" data-image-reset disabled>${t('Reset','Restaurar')}</button>
+        <button type="button" data-image-undo disabled title="${t('Undo (Ctrl+Z)','Desfazer (Ctrl+Z)')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 14-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-2"/></svg>${t('Undo','Desfazer')}</button>
+        <button type="button" data-image-redo disabled title="${t('Redo (Ctrl+Shift+Z)','Refazer (Ctrl+Shift+Z)')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5m5 5H10a6 6 0 0 0 0 12h2"/></svg>${t('Redo','Refazer')}</button>
+        <button type="button" data-image-reset disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg>${t('Restore original','Restaurar original')}</button>
         <button type="button" data-image-download disabled>${t('Download PNG','Baixar PNG')}</button>
       </div>
       <div class="image-playground-preview">
@@ -25,18 +27,18 @@ export async function renderImagePlayground(stage) {
       </div>
       <p class="image-playground-details" data-image-details></p>
       <div class="image-playground-controls">
-        <label class="image-playground-method"><span>${t('Image method','Método de Image')}</span><select data-image-method aria-label="${t('Select image method','Selecione o método de imagem')}"></select></label>
+        <div class="image-playground-method"><span id="image-method-label">${t('Image method','Método de Image')}</span><div class="image-method-picker" data-image-picker><select data-image-method aria-labelledby="image-method-label"></select><button type="button" data-image-picker-button class="image-method-trigger" aria-labelledby="image-method-label image-method-value" aria-haspopup="listbox" aria-expanded="false" aria-controls="image-method-list" hidden><span data-image-picker-icon></span><span id="image-method-value" data-image-picker-value></span><svg viewBox="0 0 24 24" class="image-method-chevron" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div data-image-picker-list id="image-method-list" role="listbox" aria-labelledby="image-method-label" class="image-method-list" hidden></div></div></div>
         <div class="image-playground-options" data-image-options></div>
         <details class="image-extra-inputs"><summary>${t('Optional overlay, mask or raw RGBA input','Entrada opcional de camada, máscara ou RGBA bruto')}</summary>
           <label>${t('Overlay / mask image','Imagem de camada / máscara')}<input data-image-layer type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp"></label>
           <label>${t('Raw RGBA bytes for fromRgba','Bytes RGBA para fromRgba')}<input data-image-raw type="file" accept=".rgba,.raw,application/octet-stream"></label>
         </details>
-        <button class="image-playground-run" type="button" data-image-run disabled>${t('Run method','Executar método')}</button>
+        <div class="image-playground-actions"><span class="image-live-badge" data-image-live><span aria-hidden="true"></span>${t('Live preview','Prévia em tempo real')}</span><button class="image-playground-run" type="button" data-image-run disabled hidden>${t('Run method','Executar método')}</button><span class="image-history-count" data-image-history></span></div>
         <p class="image-playground-status" role="status" aria-live="polite" data-image-status>${t('Loading native image engine…','Carregando motor nativo de imagem…')}</p>
       </div>
       <div class="image-playground-code"><strong>${t('Corresponding Mikasa code','Código correspondente no Mikasa')}</strong><pre><code data-lang="mikasa" data-image-code>import { Image } from @image</code></pre></div>
     </div>
-    <p class="bench-note">${t('Browser file selection replaces native filesystem paths; saving downloads the actual encoded bytes. JPEG and GIF retain their format limitations.','A seleção local de arquivos substitui caminhos do filesystem nativo; salvar baixa os bytes realmente codificados. JPEG e GIF mantêm as limitações de seus formatos.')}</p>
+    <p class="bench-note">${t('Effects update automatically without stacking each slider movement; selecting another method keeps the current edit. Undo, redo and restore are local. File selection and downloads are explicit. JPEG and GIF retain their format limitations.','Os efeitos atualizam automaticamente sem acumular cada movimento do controle; escolher outro método mantém a edição atual. Desfazer, refazer e restaurar são locais. Abrir e baixar arquivos são ações explícitas. JPEG e GIF mantêm as limitações de seus formatos.')}</p>
   </section>`;
   const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;
   if(!heading.test(html))throw Error('Image guide heading missing '+path);

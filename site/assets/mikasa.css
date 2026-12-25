@@ -1416,3 +1416,33 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
   .docs-page .prose :is(h2,h3,h4)[id] { scroll-margin-block-start: calc(var(--docs-header-height, 6.6rem) + var(--guide-summary-height, 3.65rem) + 1rem); }
 }
 .cli-bench-winner {display:inline-block;font-size:.65rem;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:.12rem .32rem;margin-inline-start:.3rem;white-space:nowrap}
+/* Live playground: bounded edit history and accessible illustrated method menu. */
+.image-playground [hidden]{display:none!important}
+.image-playground-frame{overflow:visible}
+.image-playground-toolbar{border-radius:18px 18px 0 0}
+.image-playground-toolbar button{gap:.4rem}
+.image-playground-toolbar button:disabled,.image-playground-run:disabled{cursor:not-allowed;opacity:.42}
+.image-playground :is(button,.image-upload-button):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.image-playground-toolbar svg,.image-method-picker svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.image-playground-toolbar button:not(:disabled):hover,.image-method-trigger:hover{border-color:var(--accent);background:var(--surface)}
+.image-playground-method{display:grid;gap:.3rem;min-inline-size:0;color:var(--muted);font:600 .8rem/1.4 var(--sans)}
+.image-method-picker{position:relative;min-inline-size:0}
+.image-method-trigger{display:flex;align-items:center;gap:.65rem;inline-size:100%;min-block-size:2.65rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:11px;color:var(--ink);background:var(--paper);font:600 .88rem/1.4 var(--sans);text-align:start;cursor:pointer}
+.image-method-trigger [data-image-picker-icon]{display:grid;place-items:center;color:var(--accent-strong);inline-size:1.6rem;block-size:1.6rem;border-radius:7px;background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.image-method-trigger .image-method-chevron{margin-inline-start:auto;color:var(--muted)}
+.image-method-trigger[aria-expanded=true] .image-method-chevron{transform:rotate(180deg)}
+.image-method-list{position:absolute;z-index:45;inset-inline:0;inset-block-start:calc(100% + 6px);max-block-size:min(22rem,55vh);overflow:auto;overscroll-behavior:contain;padding:.4rem;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 12px 30px #0003;scrollbar-width:thin}
+.image-method-group{padding:.65rem .65rem .35rem;color:var(--muted);font:700 .68rem/1.3 var(--sans);letter-spacing:.045em;text-transform:uppercase}
+.image-method-option{display:flex;align-items:center;gap:.65rem;min-block-size:2.3rem;width:100%;border:1px solid transparent;border-radius:8px;padding:.4rem .65rem;background:transparent;color:var(--ink);font:500 .86rem/1.35 var(--sans);text-align:start;cursor:pointer}
+.image-method-option svg{color:var(--muted)}
+.image-method-option:hover,.image-method-option:focus-visible{background:var(--surface-muted);border-color:var(--line);outline:none}
+.image-method-option[aria-selected=true]{background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-color:color-mix(in srgb,var(--accent) 48%,var(--line));font-weight:700}
+.image-method-option[aria-selected=true] svg{color:var(--accent-strong)}
+.image-method-tick{margin-inline-start:auto;color:var(--accent-strong);visibility:hidden}
+.image-method-option[aria-selected=true] .image-method-tick{visibility:visible}
+.image-playground-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem}
+.image-live-badge{display:inline-flex;align-items:center;gap:.42rem;padding:.35rem .6rem;border:1px solid color-mix(in srgb,#32875b 45%,var(--line));border-radius:999px;background:color-mix(in srgb,#32875b 10%,var(--surface));color:var(--ink);font:600 .76rem/1.3 var(--sans)}
+.image-live-badge>span{width:7px;height:7px;background:#32875b;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,#32875b 22%,transparent)}
+.image-history-count{color:var(--muted);font:.73rem/1.35 var(--mono)}
+.image-playground-code{border-radius:0 0 18px 18px}
+@media(max-width:37rem){.image-method-option{min-block-size:2.65rem}.image-playground-toolbar button,.image-upload-button{min-block-size:2.5rem;white-space:normal}.image-method-list{max-block-size:45vh}}
