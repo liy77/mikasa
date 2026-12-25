@@ -30,7 +30,6 @@ struct Visited<'target> {
     files: HashSet<PathBuf>,
     generic_exports: HashMap<PathBuf, Vec<String>>,
     local_exports: HashMap<PathBuf, HashSet<String>>,
-    local_type_exports: HashMap<PathBuf, HashSet<String>>,
     alias_targets: HashSet<String>,
     builtin_alias_targets: HashSet<String>,
     user_declarations: HashMap<String, u32>,
@@ -60,7 +59,6 @@ impl<'target> Visited<'target> {
             files: HashSet::new(),
             generic_exports: HashMap::new(),
             local_exports: HashMap::new(),
-            local_type_exports: HashMap::new(),
             alias_targets: HashSet::new(),
             builtin_alias_targets: HashSet::new(),
             user_declarations: HashMap::new(),
@@ -2699,19 +2697,25 @@ fn collect(
                         }
                     }
                 }
-                if visited.target.backend == "native" {
-                    // The class/record declaration has been read from this exact
-                    // project-local source. Its canonical name will disappear when
-                    // native type/method lowering runs. Only remove those confirmed
-                    // imports; native IR still validates unresolved function imports.
-                    if let Some(canonical) = visited.canonical(&crs) {
-                        if let Some(types) = visited.local_type_exports.get(&canonical) {
-                            if let Item::Import { kind: ImportKind::Items(names), .. } = &mut item {
-                                let old_len = names.len();
-                                names.retain(|name| !types.contains(name) || !visited.alias_targets.contains(name));
-                                if old_len != 0 && names.is_empty() { continue; }
-                            }
-                        }
+                // A project-local named import is already resolved when every
+                // requested declaration is present in the exact loaded source.
+                // Native type/class lowering may erase the original declaration
+                // names (e.g. class methods become functions), so carrying that
+                // resolved import into native IR's unresolved-import check would
+                // reject a correctly loaded module. Never strip unknown names.
+                if let Item::Import {
+                    kind: ImportKind::Items(names),
+                    ..
+                } = &item
+                {
+                    let canonical = visited.canonical(&crs).unwrap_or_else(|| crs.clone());
+                    if !names.is_empty()
+                        && visited
+                            .local_exports
+                            .get(&canonical)
+                            .is_some_and(|exports| names.iter().all(|name| exports.contains(name)))
+                    {
+                        continue;
                     }
                 }
                 if !generic_exports.is_empty() {
@@ -2788,11 +2792,6 @@ fn collect_file(
         .push((path.to_path_buf(), prog.source));
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let exports = generic_exports(&prog.items);
-    visited.local_type_exports.insert(canonical.clone(), prog.items.iter().filter_map(|item| match item {
-        Item::Class { name, .. } | Item::Struct { name, .. } | Item::Enum { name, .. } | Item::Trait { name, .. } => Some(name.clone()),
-        Item::InvariantStruct(spec) => Some(spec.name.clone()),
-        _ => None,
-    }).collect());
     visited.local_exports.insert(
         canonical.clone(),
         prog.items

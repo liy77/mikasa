@@ -135,7 +135,7 @@ fn project_local_named_alias_uses_real_declaration() {
 import { double as twice, Counter as Tally } from "./calc"
 func main() {
     println(twice(21))
-    counter: Tally = Tally::new(21)
+    counter = Tally::new(21)
     println(counter.twice())
 }
 "#,
