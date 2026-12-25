@@ -14,6 +14,9 @@ use std::{
 
 const BLOCK_SIZE: usize = 128 * 1024;
 
+#[path = "awk_parallel.rs"]
+mod awk_parallel;
+
 #[derive(Args)]
 pub struct Grep {
     /// Pattern, interpreted literally unless -E is supplied.
@@ -776,12 +779,17 @@ impl Awk {
         let stdin = io::stdin();
         let mut out = BufWriter::with_capacity(BLOCK_SIZE, io::stdout().lock());
         let mut number = 0;
+        let parallel_plan = awk_parallel::Plan::new(&self.separator, &projections);
         for path in default_stdin(self.files) {
-            let result = open_records(&path, &stdin, |reader| {
-                each_text_record(reader, |text, _| {
-                    number += 1;
-                    write_record(&mut out, text, number, &self.separator, &projections)?;
-                    Ok(true)
+            let parallel =
+                parallel_plan.and_then(|plan| awk_parallel::try_file(&path, plan, &mut out));
+            let result = parallel.unwrap_or_else(|| {
+                open_records(&path, &stdin, |reader| {
+                    each_text_record(reader, |text, _| {
+                        number += 1;
+                        write_record(&mut out, text, number, &self.separator, &projections)?;
+                        Ok(true)
+                    })
                 })
             });
             if let Err(err) = result {
