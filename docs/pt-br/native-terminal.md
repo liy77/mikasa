@@ -52,13 +52,13 @@ func main() {
     accent = Color::rgb(77,180,255)
     background = Color::palette(236)
     style = Style::of(accent,background,1)
-    term.paint(" Pronto ",style)
+    term.paint(" Ready ",style)
     term.writeLine("")
     saved = Style::success()
-    term.paint("Salvo!",saved)
+    term.paint("Saved!",saved)
     term.writeLine("")
-    term.boxText("Mikasa\nTerminal nativo",24)
-    term.table("Nome\tStatus\nMikasa\tPronto",28)
+    term.boxText("Mikasa\nNative terminal",24)
+    term.table("Name\tStatus\nMikasa\tReady",28)
     term.progress(7,10,20)
 }
 ```
@@ -87,14 +87,14 @@ import { Terminal, Color, Style, Key } from @terminal
 func main() {
     term = Terminal::stdout()
     if term.isTTY() {
-        index = term.menu("Compilar\nTestar\nSair",0,30000)
+        index = term.menu("Build\nTest\nQuit",0,30000)
         println(index)
         initial = Color::rgb(90,160,255)
         selected = term.pickColor(initial,30000)
         if selected.valid() {
             base = Style::plain()
             style = base.bg(selected)
-            term.paint("Cor escolhida",style)
+            term.paint("Selected color",style)
             term.writeLine("")
         }
         key = term.readKey(1000)
