@@ -103,6 +103,8 @@ def main():
     for name in ['mikasa', 'baseline-mikasa', 'ripgrep', 'bgrep', 'revision', 'baseline-revision']:
         parser.add_argument('--'+name, required=True)
     parser.add_argument('--sdk-manifest', type=Path, help='verify complete installed frontend SDK')
+    parser.add_argument('--baseline-sdk-manifest', type=Path, help='verify a complete SDK used as the paired reference, not as an external rival')
+    parser.add_argument('--startup-output', type=Path, help='separate receipt for an empty regular file (process-entry proxy; not one of the 13 scan workloads)')
     parser.add_argument('--frontend-core', type=Path, help='record pinned sibling core for a derived frontend; grep never launches it')
     parser.add_argument('--workspace', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
@@ -133,6 +135,8 @@ def main():
               'tools': {name: {'version': version, 'binary_sha256': sha, 'binary_size_bytes': Path(path).stat().st_size} for name, (path, version, sha) in tools.items()}, 'workloads': []}
     if args.sdk_manifest:
         report["methodology"]["sdk_frontend"] = verify_sdk_manifest(args.sdk_manifest, tools["mikasa"][0], args.revision)
+    if args.baseline_sdk_manifest:
+        report['methodology']['paired_sdk_reference'] = verify_sdk_manifest(args.baseline_sdk_manifest, tools['baseline_mikasa'][0], args.baseline_revision)
     if args.frontend_core:
         core = args.frontend_core.resolve()
         report['methodology']['derived_frontend'] = {'core_sha256': digest(core), 'core_size_bytes': core.stat().st_size, 'scope': 'only directly executed grep frontend measured; compiler core is a separate sibling for other commands'}
@@ -140,7 +144,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='mikasa-grep-variants-', dir=args.workspace) as tmp:
         cwd = Path(tmp)
         report['environment'] = environment(cwd)
-        for label, (count, kind) in CASES.items():
+        cases = {'empty-file': (0, 'none'), **CASES} if args.startup_output else CASES
+        for label, (count, kind) in cases.items():
             path, expected, actual = (cwd / x for x in ('input.log', 'expected.log', 'actual.log'))
             matched = create_fixture(path, expected, count, kind, args.seed)
             expected_size, expected_sha = expected.stat().st_size, digest(expected)
@@ -167,8 +172,16 @@ def main():
             result = {'id': label, 'rows': count, 'matches': matched, 'input_bytes': path.stat().st_size,
                       'input_sha256': digest(path), 'output_bytes': expected_size, 'output_sha256': expected_sha,
                       'exit_status': status, 'input_mode': 'stdin' if stdin_path else 'file', 'results': {name: {'median_ms': statistics.median(v), 'p95_ms': finite_p95(v), 'samples_ms': v} for name, v in samples.items()}}
-            report['workloads'].append(result)
-            args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+            if label == 'empty-file':
+                startup = {**report, 'workloads': [result]}
+                startup['methodology'] = {
+                    **report['methodology'],
+                    'description': 'Empty regular input, same command and blocking wait as scan workloads. Process-entry proxy includes file open/check/close and process shutdown; not a direct internal scan measurement.',
+                }
+                args.startup_output.write_text(json.dumps(startup, indent=2) + '\n', encoding='utf-8')
+            else:
+                report['workloads'].append(result)
+                args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
             print(label, {name: round(values['median_ms'], 3) for name, values in result['results'].items()}, flush=True)
 
 
