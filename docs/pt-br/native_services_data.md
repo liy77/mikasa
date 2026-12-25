@@ -38,12 +38,17 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro; vazio se a autenticação falhar |
 | `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | Buffer próprio com a assinatura XEdDSA de 64 bytes |
 | `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` apenas para assinatura válida |
+| `Crypto::sha1(input: Buffer) -> Buffer` | Buffer próprio com o digest SHA-1 de 20 bytes (só para protocolos legados) |
+| `Crypto::aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-IGE (MTProto) |
+| `Crypto::aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro AES-256-IGE |
+| `Crypto::modPow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | Buffer próprio big-endian com `base^exponent mod modulus`, no tamanho do módulo |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
 | `Binary::base64DecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
 | `Binary::zlibCompressInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes zlib portátil nível 1 ou status negativo |
 | `Binary::zlibDecompressInto(input: Buffer, output: Buffer) -> int` | bytes zlib descompactados estritamente ou status negativo |
+| `Binary::gunzipInto(input: Buffer, output: Buffer) -> int` | bytes decodificados de gzip (RFC 1952) ou status negativo |
 
 Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o chamador deve liberar. Os utilitários Into gravam apenas no Buffer de saída existente e mantêm sua capacidade; trunque após sucesso quando necessário. Entradas pertencem ao chamador. O wrapper gerenciado HMAC `hmac_sha256_into(key,message,output)` também está disponível diretamente. As regras de erros e capacidade abaixo continuam válidas; falhas de alocação e handles de Buffer inválidos são diagnósticos de execução. Hashes e HMAC não são criptografia de dados nem hash de senha. Para níveis de compactação selecionáveis e DEFLATE bruto, veja as [classes Zlib/Deflate](native_services_zlib_fast.md).
 
@@ -67,8 +72,13 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 513 | `hkdf_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
 | 514 | `xeddsa_sign(descriptor: int, length: int, output: int, capacity: int) -> int` | 64 bytes de assinatura |
 | 515 | `xeddsa_verify(descriptor: int, length: int) -> int` | 1 válida, 0 inválida |
+| 516 | `sha1(offset: int, length: int, output: int, capacity: int) -> int` | 20 bytes de digest |
+| 517 | `aes_ige_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
+| 518 | `aes_ige_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
+| 519 | `mod_pow(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do módulo |
+| 520 | `gunzip(offset: int, length: int, output: int, capacity: int) -> int` | bytes descompactados |
 
-Exceto para geração aleatória, HMAC e as operações com descritor 510–515, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
+Exceto para geração aleatória, HMAC e as operações com descritor 510–515 e 517–519, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
 
 ## Hashes, HMAC e aleatoriedade segura
 
@@ -89,7 +99,7 @@ Os quatro campos descrevem intervalos não negativos e verificados dentro do ban
 
 ## Acordo de chaves, derivação, AEAD e assinaturas
 
-As operações 510–515 recebem um descritor de pares `(offset, length)` em i64 little-endian, na ordem listada abaixo; `length` deve ser exatamente 16 bytes por par. Todo intervalo é verificado contra o banco antes do uso.
+As operações 510–515 e 517–519 recebem um descritor de pares `(offset, length)` em i64 little-endian, na ordem listada abaixo; `length` deve ser exatamente 16 bytes por par. Todo intervalo é verificado contra o banco antes do uso.
 
 | Op | Pares do descritor | Regras |
 | --- | --- | --- |
@@ -99,6 +109,10 @@ As operações 510–515 recebem um descritor de pares `(offset, length)` em i64
 | 513 `hkdf_sha256` | salt, ikm, info | Extract-and-expand da RFC 5869; preenche todo o intervalo de saída (1..8160 bytes). |
 | 514 `xeddsa_sign` | chave privada (32), mensagem | XEdDSA sobre uma chave privada Curve25519 (Montgomery), com 64 bytes aleatórios novos por assinatura. |
 | 515 `xeddsa_verify` | chave pública (32), mensagem, assinatura (64) | Retorna 1 ou 0; chaves ou assinaturas malformadas retornam 0. |
+| 517/518 `aes_ige_encrypt`/`aes_ige_decrypt` | key (32), iv (32), data | AES-256 em modo IGE, como no MTProto do Telegram. `data` precisa ter blocos inteiros de 16 bytes; nenhum padding é adicionado. |
+| 519 `mod_pow` | base, exponent, modulus | Inteiros sem sinal big-endian; o módulo precisa ser ímpar (RSA, Diffie-Hellman) e ter até 1024 bytes. O resultado é preenchido à esquerda até o tamanho do módulo. |
+
+SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `modPow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 
 XEdDSA permite que uma mesma chave de identidade X25519 faça acordo de chaves e assine (a construção "XEdDSA" do Signal), então `xeddsaVerify` recebe a mesma chave pública Montgomery de 32 bytes devolvida por `x25519Public`. Nunca reutilize um nonce AES-GCM com a mesma chave; derive nonces por mensagem a partir de um contador ou use 12 bytes aleatórios novos.
 
@@ -203,6 +217,11 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 - `aes_gcm_open_buffer(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer`
 - `xeddsa_sign_buffer(private_key: Buffer, message: Buffer) -> Buffer`
 - `xeddsa_verify_buffer(public_key: Buffer, message: Buffer, signature: Buffer) -> bool`
+- `sha1_buffer(data: Buffer) -> Buffer`
+- `aes_ige_encrypt_buffer(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer`
+- `aes_ige_decrypt_buffer(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer`
+- `mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer`
+- `gunzip_into(input: Buffer, output: Buffer) -> int`
 
 ```mika
 import { Buffer } from @buffer

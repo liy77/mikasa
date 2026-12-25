@@ -38,12 +38,17 @@ Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
 | `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | owned plaintext; empty when authentication fails |
 | `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | owned 64-byte XEdDSA signature |
 | `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` only for a valid signature |
+| `Crypto::sha1(input: Buffer) -> Buffer` | owned 20-byte SHA-1 digest (legacy protocols only) |
+| `Crypto::aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | owned AES-256-IGE ciphertext (MTProto) |
+| `Crypto::aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer` | owned AES-256-IGE plaintext |
+| `Crypto::modPow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | owned big-endian `base^exponent mod modulus`, modulus-length |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | owned lowercase hex Buffer |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | owned canonical padded Base64 Buffer |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
 | `Binary::base64DecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
 | `Binary::zlibCompressInto(input: Buffer, output: Buffer) -> int` | portable level-1 zlib byte count or negative status |
 | `Binary::zlibDecompressInto(input: Buffer, output: Buffer) -> int` | strict zlib decoded bytes or negative status |
+| `Binary::gunzipInto(input: Buffer, output: Buffer) -> int` | gzip (RFC 1952) decoded bytes or negative status |
 
 Static helpers returning Buffer allocate a new independent Buffer, which the caller must free. Into helpers write only within an existing output Buffer and retain its capacity; truncate after success as needed. Inputs remain caller-owned. The HMAC managed wrapper `hmac_sha256_into(key,message,output)` is also available directly. Error and capacity rules below remain in effect; allocation and invalid Buffer handle failures are execution diagnostics. These hashes and HMAC are not encryption or password hashing. For configurable compression levels and raw DEFLATE see [Zlib/Deflate classes](native_services_zlib_fast.md).
 
@@ -67,8 +72,13 @@ Static helpers returning Buffer allocate a new independent Buffer, which the cal
 | 513 | `hkdf_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` derived bytes |
 | 514 | `xeddsa_sign(descriptor: int, length: int, output: int, capacity: int) -> int` | 64 signature bytes |
 | 515 | `xeddsa_verify(descriptor: int, length: int) -> int` | 1 valid, 0 invalid |
+| 516 | `sha1(offset: int, length: int, output: int, capacity: int) -> int` | 20 digest bytes |
+| 517 | `aes_ige_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | data length |
+| 518 | `aes_ige_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | data length |
+| 519 | `mod_pow(descriptor: int, length: int, output: int, capacity: int) -> int` | modulus length |
+| 520 | `gunzip(offset: int, length: int, output: int, capacity: int) -> int` | decompressed bytes |
 
-Except random generation, HMAC and the descriptor ops 510–515, the arguments describe the input byte range (offset, length) and output byte range (output, capacity). The result is the actual number of bytes written, or a negative status. It can be zero for an empty decoded payload. Input and output ranges are checked before use; output is first computed independently and overlapping input/output ranges are safe. Only the returned number of bytes is written; bytes after that are unchanged.
+Except random generation, HMAC and the descriptor ops 510–515 and 517–519, the arguments describe the input byte range (offset, length) and output byte range (output, capacity). The result is the actual number of bytes written, or a negative status. It can be zero for an empty decoded payload. Input and output ranges are checked before use; output is first computed independently and overlapping input/output ranges are safe. Only the returned number of bytes is written; bytes after that are unchanged.
 
 ## Hashes, HMAC and secure randomness
 
@@ -89,7 +99,7 @@ All four fields describe nonnegative, checked ranges within the bank. The key an
 
 ## Key agreement, key derivation, AEAD and signatures
 
-Ops 510–515 take a descriptor of little-endian i64 `(offset, length)` pairs, in the order listed below; `length` must be exactly 16 bytes per pair. Every range is checked against the bank before use.
+Ops 510–515 and 517–519 take a descriptor of little-endian i64 `(offset, length)` pairs, in the order listed below; `length` must be exactly 16 bytes per pair. Every range is checked against the bank before use.
 
 | Op | Descriptor pairs | Rules |
 | --- | --- | --- |
@@ -99,6 +109,10 @@ Ops 510–515 take a descriptor of little-endian i64 `(offset, length)` pairs, i
 | 513 `hkdf_sha256` | salt, ikm, info | RFC 5869 extract-and-expand; fills the whole output range (1..8160 bytes). |
 | 514 `xeddsa_sign` | private key (32), message | XEdDSA over a Curve25519 (Montgomery) private key, with 64 fresh random bytes per signature. |
 | 515 `xeddsa_verify` | public key (32), message, signature (64) | Returns 1 or 0; malformed keys or signatures return 0. |
+| 517/518 `aes_ige_encrypt`/`aes_ige_decrypt` | key (32), iv (32), data | AES-256 in IGE mode as used by Telegram MTProto. `data` must be whole 16-byte blocks; no padding is added. |
+| 519 `mod_pow` | base, exponent, modulus | Unsigned big-endian integers; the modulus must be odd (RSA, Diffie-Hellman) and at most 1024 bytes. The result is left-padded to the modulus length. |
+
+SHA-1 and AES-IGE exist for protocols that require them, such as MTProto; do not choose them for new designs. `modPow` is not constant-time, so use it only on public values or protocol exponents generated for one session.
 
 XEdDSA lets one X25519 identity key both agree keys and sign (the Signal "XEdDSA" construction), so `xeddsaVerify` takes the same 32-byte Montgomery public key returned by `x25519Public`. Never reuse an AES-GCM nonce with the same key; derive per-message nonces from a counter or use 12 fresh random bytes.
 
@@ -203,6 +217,11 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `aes_gcm_open_buffer(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer`
 - `xeddsa_sign_buffer(private_key: Buffer, message: Buffer) -> Buffer`
 - `xeddsa_verify_buffer(public_key: Buffer, message: Buffer, signature: Buffer) -> bool`
+- `sha1_buffer(data: Buffer) -> Buffer`
+- `aes_ige_encrypt_buffer(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer`
+- `aes_ige_decrypt_buffer(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer`
+- `mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer`
+- `gunzip_into(input: Buffer, output: Buffer) -> int`
 
 ```mika
 import { Buffer } from @buffer

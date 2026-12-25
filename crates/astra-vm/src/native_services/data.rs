@@ -117,6 +117,178 @@ fn descriptor<const N: usize>(bank: &[u8], input: &[u8]) -> Result<Option<[Vec<u
     Ok(Some(out))
 }
 
+/// AES-256 in IGE mode (MTProto): `iv` is 32 bytes, `data` whole 16-byte blocks.
+fn aes_ige(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::cipher::{DecryptingKey, EncryptingKey, UnboundCipherKey, AES_256};
+    if key.len() != 32 || iv.len() != 32 || !data.len().is_multiple_of(16) {
+        return None;
+    }
+    let enc = EncryptingKey::ecb(UnboundCipherKey::new(&AES_256, key).ok()?).ok()?;
+    let dec = DecryptingKey::ecb(UnboundCipherKey::new(&AES_256, key).ok()?).ok()?;
+    let (mut x, mut y) = (iv[..16].to_vec(), iv[16..].to_vec());
+    let mut out = Vec::with_capacity(data.len());
+    for block in data.chunks(16) {
+        let mut b: Vec<u8> = if encrypt {
+            block.iter().zip(&x).map(|(a, b)| a ^ b).collect()
+        } else {
+            block.iter().zip(&y).map(|(a, b)| a ^ b).collect()
+        };
+        if encrypt {
+            enc.encrypt(&mut b).ok()?;
+            let c: Vec<u8> = b.iter().zip(&y).map(|(a, b)| a ^ b).collect();
+            (x, y) = (c.clone(), block.to_vec());
+            out.extend_from_slice(&c);
+        } else {
+            dec.decrypt(&mut b, aws_lc_rs::cipher::DecryptionContext::None).ok()?;
+            let p: Vec<u8> = b.iter().zip(&x).map(|(a, b)| a ^ b).collect();
+            (x, y) = (block.to_vec(), p.clone());
+            out.extend_from_slice(&p);
+        }
+    }
+    Some(out)
+}
+
+/// `base^exp mod m` on big-endian unsigned integers with an odd modulus
+/// (RSA and Diffie-Hellman). Montgomery multiplication over 32-bit limbs;
+/// the result is left-padded to the modulus length.
+fn modpow(base: &[u8], exp: &[u8], m: &[u8]) -> Option<Vec<u8>> {
+    let m_start = m.iter().position(|&b| b != 0)?;
+    let m = &m[m_start..];
+    if m.last()? & 1 == 0 || m.len() > 1024 {
+        return None;
+    }
+    let limbs = |bytes: &[u8], n: usize| -> Vec<u32> {
+        let mut out = vec![0u32; n];
+        for (i, &b) in bytes.iter().rev().enumerate() {
+            out[i / 4] |= u32::from(b) << (8 * (i % 4));
+        }
+        out
+    };
+    let s = m.len().div_ceil(4);
+    let n = limbs(m, s);
+    let geq = |a: &[u32]| -> bool {
+        for i in (0..s).rev() {
+            if a[i] != n[i] {
+                return a[i] > n[i];
+            }
+        }
+        true
+    };
+    let sub = |a: &mut [u32]| {
+        let mut borrow = 0i64;
+        for i in 0..s {
+            let v = i64::from(a[i]) - i64::from(n[i]) - borrow;
+            a[i] = v as u32;
+            borrow = i64::from(v < 0);
+        }
+    };
+    // r = 2r + bit (mod n), r < n
+    let shift_in = |r: &mut Vec<u32>, bit: u32| {
+        let mut carry = bit;
+        for limb in r.iter_mut() {
+            let next = *limb >> 31;
+            *limb = (*limb << 1) | carry;
+            carry = next;
+        }
+        if carry != 0 || geq(r) {
+            sub(r);
+        }
+    };
+    let mut inv: u32 = 1;
+    for _ in 0..5 {
+        inv = inv.wrapping_mul(2u32.wrapping_sub(n[0].wrapping_mul(inv)));
+    }
+    let n0 = inv.wrapping_neg();
+    let mont = |a: &[u32], b: &[u32]| -> Vec<u32> {
+        let mut t = vec![0u32; s + 2];
+        for &bi in b.iter().take(s) {
+            let mut c = 0u64;
+            for j in 0..s {
+                let v = u64::from(t[j]) + u64::from(a[j]) * u64::from(bi) + c;
+                t[j] = v as u32;
+                c = v >> 32;
+            }
+            let v = u64::from(t[s]) + c;
+            t[s] = v as u32;
+            t[s + 1] = (v >> 32) as u32;
+            let q = t[0].wrapping_mul(n0);
+            let mut c = (u64::from(t[0]) + u64::from(q) * u64::from(n[0])) >> 32;
+            for j in 1..s {
+                let v = u64::from(t[j]) + u64::from(q) * u64::from(n[j]) + c;
+                t[j - 1] = v as u32;
+                c = v >> 32;
+            }
+            let v = u64::from(t[s]) + c;
+            t[s - 1] = v as u32;
+            t[s] = t[s + 1] + (v >> 32) as u32;
+        }
+        let mut r = t[..s].to_vec();
+        if t[s] != 0 || geq(&r) {
+            sub(&mut r);
+        }
+        r
+    };
+    let mut r2 = vec![0u32; s];
+    r2[0] = 1;
+    for _ in 0..(64 * s) {
+        shift_in(&mut r2, 0);
+    }
+    let mut a = vec![0u32; s];
+    for &byte in base {
+        for k in (0..8).rev() {
+            shift_in(&mut a, u32::from(byte >> k & 1));
+        }
+    }
+    let a = mont(&a, &r2);
+    let mut one = vec![0u32; s];
+    one[0] = 1;
+    let mut x = mont(&one, &r2);
+    for &byte in exp {
+        for k in (0..8).rev() {
+            x = mont(&x, &x);
+            if byte >> k & 1 == 1 {
+                x = mont(&x, &a);
+            }
+        }
+    }
+    let x = mont(&x, &one);
+    let mut out = vec![0u8; m.len()];
+    for (i, slot) in out.iter_mut().rev().enumerate() {
+        *slot = (x[i / 4] >> (8 * (i % 4))) as u8;
+    }
+    Some(out)
+}
+
+/// Inflates a gzip member (RFC 1952), bounded by `limit` output bytes.
+fn gunzip(input: &[u8], limit: usize) -> Result<Vec<u8>, i64> {
+    if input.len() < 18 || input[0] != 0x1f || input[1] != 0x8b || input[2] != 8 {
+        return Err(BAD_DATA);
+    }
+    let flags = input[3];
+    let mut at = 10;
+    if flags & 4 != 0 {
+        let extra = usize::from(*input.get(at).ok_or(BAD_DATA)?)
+            | usize::from(*input.get(at + 1).ok_or(BAD_DATA)?) << 8;
+        at += 2 + extra;
+    }
+    for bit in [8u8, 16] {
+        if flags & bit != 0 {
+            at += input.get(at..).ok_or(BAD_DATA)?.iter().position(|&b| b == 0).ok_or(BAD_DATA)? + 1;
+        }
+    }
+    if flags & 2 != 0 {
+        at += 2;
+    }
+    let body = input.get(at..input.len().saturating_sub(8)).ok_or(BAD_DATA)?;
+    miniz_oxide::inflate::decompress_to_vec_with_limit(body, limit).map_err(|e| {
+        if matches!(e.status, miniz_oxide::inflate::TINFLStatus::HasMoreOutput) {
+            TOO_SMALL
+        } else {
+            BAD_DATA
+        }
+    })
+}
+
 fn aes_gcm(seal: bool, key: &[u8], nonce: &[u8], aad: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_128_GCM, AES_256_GCM};
     let alg = match key.len() {
@@ -229,6 +401,9 @@ fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
 /// [key, nonce, aad, data]; 513 HKDF-SHA256 [salt, ikm, info] fills the whole
 /// output range; 514 XEdDSA sign [private, message] -> 64 bytes; 515 XEdDSA
 /// verify [public, message, signature] -> 1 valid / 0 invalid.
+/// 516 SHA-1 and 520 gunzip use the four-range form. 517/518 AES-256-IGE
+/// encrypt/decrypt [key, iv, data]; 519 modpow [base, exponent, odd modulus]
+/// -> modulus-length big-endian bytes.
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     if op == 502 {
         if args[2] != 0 || args[3] != 0 {
@@ -342,6 +517,31 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             };
             return Ok(i64::from(xeddsa_verify(&public, &msg, &sig)));
         }
+        516 => aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, input)
+            .as_ref()
+            .to_vec(),
+        517 | 518 => {
+            let Some([key, iv, data]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match aes_ige(op == 517, &key, &iv, &data) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        519 => {
+            let Some([base, exp, modulus]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match modpow(&base, &exp, &modulus) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        520 => match gunzip(input, dest.len()) {
+            Ok(v) => v,
+            Err(code) => return Ok(code),
+        },
         _ => return Err("native data: unknown operation".into()),
     };
     Ok(write(bank, dest, &output))
@@ -384,6 +584,47 @@ mod tests {
             bank[at + i * 16 + 8..at + i * 16 + 16].copy_from_slice(&l.to_le_bytes());
         }
         (pairs.len() * 16) as i64
+    }
+
+    #[test]
+    fn sha1_ige_modpow_and_gunzip() {
+        let mut bank = vec![0; 4096];
+        bank[..3].copy_from_slice(b"abc");
+        assert_eq!(invoke(516, [0, 3, 16, 20], &mut bank).unwrap(), 20);
+        assert_eq!(
+            bank[16..36].to_vec(),
+            unhex(b"a9993e364706816aba3e25717850c26c9cd0d89d").unwrap()
+        );
+        assert_eq!(modpow(&[4], &[13], &[1, 241]).unwrap(), vec![1, 189]);
+        let mut p = vec![0xffu8; 16];
+        p[0] = 0x7f;
+        let mut e = p.clone();
+        e[15] = 0xfe;
+        let mut one = vec![0u8; 16];
+        one[15] = 1;
+        assert_eq!(modpow(&[3], &e, &p).unwrap(), one);
+        assert!(modpow(&[3], &[2], &[10]).is_none());
+        let key: Vec<u8> = (0..32).collect();
+        let iv: Vec<u8> = (100..132).collect();
+        let plain: Vec<u8> = (0..48u8).map(|i| i.wrapping_mul(7)).collect();
+        let sealed = aes_ige(true, &key, &iv, &plain).unwrap();
+        // Reference: Telethon's IGE over AES-256-ECB (Python `cryptography`).
+        assert_eq!(
+            sealed,
+            unhex(b"6aae711cd54b8bfdf5117012335ad8fa02b336942dad02ef319aa8b2ea6efcf55c0d0b97ee1180d4b0ba927015c7eda6").unwrap()
+        );
+        assert_eq!(
+            modpow(&unhex(b"1234567890abcdef1234567890abcdef").unwrap(), &[1, 0, 1], &p).unwrap(),
+            unhex(b"764238a3820867ffc293674e99088dad").unwrap()
+        );
+        assert_eq!(aes_ige(false, &key, &iv, &sealed).unwrap(), plain);
+        assert!(aes_ige(true, &key, &iv, &plain[..20]).is_none());
+        let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+        gz.extend(miniz_oxide::deflate::compress_to_vec(b"hello hello hello", 6));
+        gz.extend([0; 8]);
+        assert_eq!(gunzip(&gz, 64).unwrap(), b"hello hello hello");
+        assert_eq!(gunzip(&gz, 4), Err(TOO_SMALL));
+        assert_eq!(gunzip(b"not gzip at all!!!", 64), Err(BAD_DATA));
     }
 
     #[test]

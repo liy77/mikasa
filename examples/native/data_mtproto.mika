@@ -1,0 +1,24 @@
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
+
+func main() {
+    digest = Crypto::sha1(Buffer::from("abc"))
+    println(Binary::hexEncode(digest).toString())
+
+    key = Crypto::random(32)
+    iv = Crypto::random(32)
+    plain = Buffer::from("sixteen byte blk")
+    sealed = Crypto::aesIgeEncrypt(key,iv,plain)
+    opened = Crypto::aesIgeDecrypt(key,iv,sealed)
+    println(opened.toString())
+
+    base = Buffer::alloc(1)
+    base.set(0,4)
+    exponent = Buffer::alloc(1)
+    exponent.set(0,13)
+    modulus = Buffer::alloc(2)
+    modulus.set(0,1)
+    modulus.set(1,241)
+    power = Crypto::modPow(base,exponent,modulus)
+    println(power.get(0) * 256 + power.get(1))
+}

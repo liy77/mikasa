@@ -148,6 +148,40 @@ func bool xeddsa_verify_buffer(public_key: Buffer, message: Buffer, signature: B
     return ok == 1
 }
 
+func Buffer sha1_buffer(data: Buffer) {
+    return __mika_data_transform(516,data,20)
+}
+
+func Buffer aes_ige_buffer(op: int, key: Buffer, iv: Buffer, data: Buffer) {
+    k_n = __mika_buffer_size(key)
+    v_n = __mika_buffer_size(iv)
+    d_n = __mika_buffer_size(data)
+    return __mika_data_desc(op,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(iv,v_n),v_n,__mika_buffer_base(data,d_n),d_n]),d_n)
+}
+
+func Buffer aes_ige_encrypt_buffer(key: Buffer, iv: Buffer, plain: Buffer) {
+    return aes_ige_buffer(517,key,iv,plain)
+}
+
+func Buffer aes_ige_decrypt_buffer(key: Buffer, iv: Buffer, sealed: Buffer) {
+    return aes_ige_buffer(518,key,iv,sealed)
+}
+
+func Buffer mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) {
+    b_n = __mika_buffer_size(base)
+    e_n = __mika_buffer_size(exponent)
+    m_n = __mika_buffer_size(modulus)
+    return __mika_data_desc(519,__mika_buffer_words([__mika_buffer_base(base,b_n),b_n,__mika_buffer_base(exponent,e_n),e_n,__mika_buffer_base(modulus,m_n),m_n]),m_n)
+}
+
+func int gunzip_into(input: Buffer, output: Buffer) {
+    input_n = __mika_buffer_size(input)
+    input_at = __mika_buffer_base(input,input_n)
+    output_n = __mika_buffer_size(output)
+    output_at = __mika_buffer_base(output,output_n)
+    return native_service(520,input_at,input_n,output_at,output_n)
+}
+
 // Static namespaces delegate to the same procedural wrappers.
 class Crypto {
     marker: int
@@ -176,6 +210,16 @@ class Crypto {
     static bool xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) {
         return xeddsa_verify_buffer(publicKey,message,signature)
     }
+    static Buffer sha1(input: Buffer) { return sha1_buffer(input) }
+    static Buffer aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) {
+        return aes_ige_encrypt_buffer(key,iv,plain)
+    }
+    static Buffer aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) {
+        return aes_ige_decrypt_buffer(key,iv,sealed)
+    }
+    static Buffer modPow(base: Buffer, exponent: Buffer, modulus: Buffer) {
+        return mod_pow_buffer(base,exponent,modulus)
+    }
 }
 
 class Binary {
@@ -193,5 +237,8 @@ class Binary {
     }
     static int zlibDecompressInto(input: Buffer, output: Buffer) {
         return zlib_decompress_into(input,output)
+    }
+    static int gunzipInto(input: Buffer, output: Buffer) {
+        return gunzip_into(input,output)
     }
 }
