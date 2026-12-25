@@ -144,3 +144,16 @@ Para comparar com a VM, execute-a a partir do diretório do arquivo. O adaptador
 ## File: API gerenciada
 
 O módulo @fs também disponibiliza File para os serviços nativos de I/O compartilhados. Use File::openRead(path), File::open(path, flags), os métodos readInto(Buffer), writeFrom(Buffer), seek, sync e close sem offsets brutos. Essa é a mesma classe de @io, não uma mudança nos retornos das funções legadas de @fs. Consulte a [API da classe File, códigos de erro e exemplo de duas instâncias](native_services_io.md).
+
+### Substituição atômica com sincronização (2026-12-25)
+
+No WSL2 Ryzen 7 5700G, CPU 2, ext4, cada processo substituiu dez vezes o mesmo arquivo de 54 bytes, criando arquivo temporário exclusivo e fazendo escrita, `fsync` do arquivo, fechamento e renomeação. O diretório pai não foi sincronizado. A inicialização do processo está incluída; compilação e verificação estão fora da medição. Os bytes foram conferidos após cada execução. Foram três aquecimentos e 30 amostras; uma repetição independente usou 40. Mediana / p95 em milissegundos:
+
+| Programa | Principal | Repetição | Bytes do executável |
+|---|---:|---:|---:|
+| Mikasa | 22.6915 / 60.9580 | 22.0751 / 26.6427 | 12483 |
+| Blood | 23.0479 / 34.5499 | 22.2161 / 29.6582 | 220552 |
+| Rust | 22.9269 / 31.3447 | 22.3723 / 27.2039 | 4503800 |
+| C | 21.8690 / 30.3387 | 20.9171 / 25.7813 | 16216 |
+
+C teve a menor mediana nas duas rodadas; as diferenças entre Mikasa e Blood são pequenas diante da variação entre execuções. Mikasa usa sua biblioteca nativa; os demais programas fazem as operações diretamente e diferem em permissões, tratamento de erros, limpeza, tentativas e durabilidade. Não é um teste de consistência após falha nem um resultado universal. [Dados completos](../benchmarks/fs-write-synced-2026-12-25.json), [repetição](../benchmarks/fs-write-synced-repeat-2026-12-25.json), [método e reprodução](../../scripts/benchmarks/fs/README.md).

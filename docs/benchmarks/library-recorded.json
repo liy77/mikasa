@@ -1070,8 +1070,8 @@
     "lib-fs": {
       "source": "docs/en/portable-files.md",
       "note": {
-        "en": "Direct native AOT read_text_bounded, 101 reads of one warm-cache 4 KiB regular ASCII file on WSL2 Ryzen 7 5700G. Thirty interleaved samples and three warmups; compilation excluded, process startup and output capture included. Full output checked every run. C validates ASCII only; see methodology for API differences. Not the broker-backed Fs class. A second 30-sample run is shown separately because timings varied.",
-        "pt": "AOT nativo direto read_text_bounded, 101 leituras de arquivo ASCII regular de 4 KiB em cache no WSL2 Ryzen 7 5700G. Trinta amostras intercaladas e três aquecimentos; sem compilação, com inicialização e captura de saída. Saída completa conferida em cada execução. C valida apenas ASCII; veja diferenças das APIs na metodologia. Não representa a classe Fs com serviço hospedado. Uma segunda rodada de 30 amostras aparece separadamente porque os tempos variaram."
+        "en": "Direct native AOT read_text_bounded, 101 reads of one warm-cache 4 KiB regular ASCII file on WSL2 Ryzen 7 5700G. Thirty interleaved samples and three warmups; compilation excluded, process startup and output capture included. Full output checked every run. C validates ASCII only; see methodology for API differences. Not the broker-backed Fs class. A second 30-sample run is shown separately because timings varied. The separate synced-write test uses 10 atomic replacements of 54 bytes on ext4: 30 and 40 samples; APIs differ on errors, modes and durability. The Linux ext4 filesystem runs inside WSL2; do not generalize the result to other storage.",
+        "pt": "AOT nativo direto read_text_bounded, 101 leituras de arquivo ASCII regular de 4 KiB em cache no WSL2 Ryzen 7 5700G. Trinta amostras intercaladas e três aquecimentos; sem compilação, com inicialização e captura de saída. Saída completa conferida em cada execução. C valida apenas ASCII; veja diferenças das APIs na metodologia. Não representa a classe Fs com serviço hospedado. Uma segunda rodada de 30 amostras aparece separadamente porque os tempos variaram. O teste separado de escrita sincronizada faz 10 substituições atômicas de 54 bytes em ext4: 30 e 40 amostras; as APIs diferem em erros, permissões e durabilidade. O ext4 Linux roda no WSL2; não generalize o resultado para outros armazenamentos."
       },
       "cards": [
         {
@@ -1106,6 +1106,107 @@
               "tool": "c",
               "value": 1.3699370000000002,
               "p95": 2.016975
+            }
+          ]
+        },
+        {
+          "id": "fs-write-synced",
+          "title": {
+            "en": "Synced replacement · 10 operations",
+            "pt": "Substituição sincronizada · 10 operações"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 22.6914615,
+              "p95": 60.957967
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 23.0479475,
+              "p95": 34.549861
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 22.926886500000002,
+              "p95": 31.344743
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 21.8689835,
+              "p95": 30.338705
+            }
+          ]
+        },
+        {
+          "id": "fs-write-synced-repeat",
+          "title": {
+            "en": "Synced replacement · repeat",
+            "pt": "Substituição sincronizada · repetição"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 22.075118000000003,
+              "p95": 26.642684
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 22.216076,
+              "p95": 29.658215
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 22.372303,
+              "p95": 27.203886
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 20.917074,
+              "p95": 25.78133
+            }
+          ]
+        },
+        {
+          "id": "fs-write-size",
+          "title": {
+            "en": "Write executable file size",
+            "pt": "Tamanho do executável de escrita"
+          },
+          "unit": "bytes",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 12483
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 220552
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 4503800
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 16216
             }
           ]
         },

@@ -202,3 +202,16 @@ AOT and JIT are not supported by this spelling adapter.
 ## File: managed API
 
 The @fs module also provides File for the shared native I/O service. Use File::openRead(path), File::open(path, flags), and readInto(Buffer), writeFrom(Buffer), seek, sync and close without raw offsets. This is the same File class as @io, not a change in the legacy @fs function return types. See the [File class API, error codes and two-instance example](native_services_io.md).
+
+### Synced atomic replacement (2026-12-25)
+
+On WSL2 Ryzen 7 5700G, CPU 2, ext4, each process replaced the same 54-byte file ten times via exclusive temporary file, write, file `fsync`, close and rename. The parent directory was not synced. Process startup is included; compilation and output checking are excluded. Output bytes were verified after every run. Three warmups preceded 30 samples; an independent repeat used 40 samples. Median / p95 in milliseconds:
+
+| Program | Main | Repeat | Executable bytes |
+|---|---:|---:|---:|
+| Mikasa | 22.6915 / 60.9580 | 22.0751 / 26.6427 | 12483 |
+| Blood | 23.0479 / 34.5499 | 22.2161 / 29.6582 | 220552 |
+| Rust | 22.9269 / 31.3447 | 22.3723 / 27.2039 | 4503800 |
+| C | 21.8690 / 30.3387 | 20.9171 / 25.7813 | 16216 |
+
+C had the lowest median in both runs; the Mikasa/Blood differences are small relative to run-to-run variation. Mikasa calls its native library; the other fixtures perform the successful operations directly and differ in permissions, error handling, cleanup, retries and durability. This is not a crash-consistency test or a universal result. [Raw measurements](../benchmarks/fs-write-synced-2026-12-25.json), [repeat](../benchmarks/fs-write-synced-repeat-2026-12-25.json), [method and reproduction](../../scripts/benchmarks/fs/README.md).

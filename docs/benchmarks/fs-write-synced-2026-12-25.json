@@ -1,0 +1,246 @@
+{
+  "description": "10 sequential atomic replacements of a 54-byte file; exclusive sibling temp, write, file fsync, close and rename; no parent directory fsync. Process wall time includes startup; compilation and verification are excluded.",
+  "limitations": "Successful isolated writes only. Mikasa uses its library with generated temp names, mode 0600 and a single write; other programs implement the operations directly with a fixed temp name. Blood uses mode 0644, Rust uses 0666 and C uses 0600, all subject to umask. Differences in collision handling, partial writes, cleanup, error handling and durability guarantees preclude full API equivalence.",
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "filesystem_magic": "ext2/ext3",
+  "filesystem_type": "ext4",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "cpu_affinity": [
+    2
+  ],
+  "warmup": 3,
+  "samples": 30,
+  "payload_bytes": 54,
+  "payload_sha256": "456f3b4cbd3bc8335f0c3acd34e6017803c781e6d8ad1bbbbb98b301487dd62e",
+  "source_sha256": {
+    "mikasa": "7ebcf09c2165863513a6a001b7f0698cc672676802dc424f7c1096aef704ec37",
+    "blood": "782e29aeb5c518c1503534aa746c6c0fbe174e4e460abaadbb862f8862a8fbfc",
+    "rust": "0db6864c0a9c7e3ebf2982135850763011b79f8f9d52827a87c4db85d396b76d",
+    "c": "0f09d364497ecc83df946f968e77b87e6dce7c5a8f9d94f112f8a07481f2c957"
+  },
+  "versions": {
+    "mikasa": {
+      "description": "Run, verify, and compile Mikasa programs",
+      "sha256": "2b6a7690143cef4589e6551721c3007efeb4ee8470f0e5be6baab859c2a9a1b0"
+    },
+    "blood": {
+      "description": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+      "sha256": "00ef5d447d5caaf6ee633e00cf645aeb4904c7fd9f0e381145721d99067bfc88"
+    },
+    "rust": {
+      "description": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "sha256": "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
+      "compiler_sha256": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df"
+    },
+    "c": {
+      "description": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "sha256": "b5f1b773a7c733738352000c92a077dc5852a1a2fc6d836b1e411be1e9ec5f88"
+    }
+  },
+  "executables": {
+    "mikasa": {
+      "size": 12483,
+      "sha256": "9b4ffbb057c3caa9c87bb52a7572b3aba8dd4a4a8ba3f81bc07cf065c62ec03f"
+    },
+    "blood": {
+      "size": 220552,
+      "sha256": "bcdce4c19a1c607bb8aeeb074b53b498c72c5a9814cc3075f209c048ef638b4a"
+    },
+    "rust": {
+      "size": 4503800,
+      "sha256": "d73541d807c04ad9bdb00ef39604c373d6005267626fa061548917d98d503359"
+    },
+    "c": {
+      "size": 16216,
+      "sha256": "283ce2dc911e70d583170ec86d4f1b7bddf3d89d0d14699a40141eb912ef2756"
+    }
+  },
+  "commands": {
+    "mikasa": [
+      "astra",
+      "build",
+      "--native",
+      "--target",
+      "linux-x86_64",
+      "write.mika",
+      "-o",
+      "mikasa"
+    ],
+    "blood": [
+      "blood",
+      "build",
+      "--release",
+      "--opt",
+      "3",
+      "--lto",
+      "off",
+      "-o",
+      "blood"
+    ],
+    "rust": [
+      "rustc",
+      "--edition=2021",
+      "-C",
+      "opt-level=3",
+      "write.rs",
+      "-o",
+      "rust"
+    ],
+    "c": [
+      "cc",
+      "-std=c11",
+      "-O3",
+      "write.c",
+      "-o",
+      "c"
+    ]
+  },
+  "timings": {
+    "mikasa": {
+      "median_ms": 22.6914615,
+      "p95_ms": 60.957967,
+      "samples_ms": [
+        22.691957,
+        18.465169,
+        41.311334,
+        22.661502,
+        34.670828,
+        17.862029,
+        21.520816,
+        21.487242,
+        19.784294,
+        21.909781,
+        20.933019,
+        18.062005,
+        21.446641,
+        25.774332,
+        21.49764,
+        23.472365,
+        171.641452,
+        31.862156,
+        22.690966,
+        19.375607,
+        25.61375,
+        24.937622,
+        60.957967,
+        26.528519,
+        23.542182,
+        22.979236,
+        18.325327,
+        24.393353,
+        30.158771,
+        21.675106
+      ]
+    },
+    "blood": {
+      "median_ms": 23.0479475,
+      "p95_ms": 34.549861,
+      "samples_ms": [
+        21.811789,
+        21.971788,
+        19.287392,
+        34.549861,
+        24.126133,
+        21.998199,
+        20.930401,
+        18.542133,
+        18.612579,
+        21.023049,
+        22.157948,
+        22.438647,
+        18.982296,
+        22.56014,
+        25.911309,
+        24.755043,
+        130.416454,
+        23.596013,
+        25.427551,
+        19.262403,
+        24.251704,
+        20.314972,
+        24.321403,
+        33.270061,
+        28.268217,
+        25.904931,
+        19.459845,
+        23.535755,
+        28.982512,
+        26.81021
+      ]
+    },
+    "rust": {
+      "median_ms": 22.926886500000002,
+      "p95_ms": 31.344743,
+      "samples_ms": [
+        20.451665,
+        19.011437,
+        20.189716,
+        24.855709,
+        25.53858,
+        22.720937,
+        20.699225,
+        19.23922,
+        23.425062,
+        22.360901,
+        21.72381,
+        21.914252,
+        23.216784,
+        28.103794,
+        31.344743,
+        22.61359,
+        20.904048,
+        24.301583,
+        21.559401,
+        22.211868,
+        26.576258,
+        23.565526,
+        28.324884,
+        37.163203,
+        25.487119,
+        24.317943,
+        19.263984,
+        23.132836,
+        28.405733,
+        20.916848
+      ]
+    },
+    "c": {
+      "median_ms": 21.8689835,
+      "p95_ms": 30.338705,
+      "samples_ms": [
+        19.192862,
+        22.330124,
+        18.355889,
+        21.158205,
+        20.270133,
+        22.202278,
+        20.2545,
+        17.432867,
+        25.234661,
+        23.875904,
+        19.038667,
+        21.23902,
+        20.612973,
+        30.338705,
+        26.188519,
+        23.252227,
+        23.885644,
+        27.556457,
+        21.535689,
+        25.205841,
+        19.705234,
+        19.576954,
+        22.224028,
+        37.847082,
+        19.872286,
+        24.868811,
+        25.722469,
+        21.00392,
+        25.638638,
+        20.906933
+      ]
+    }
+  },
+  "benchmark_source_revision": "eacce77b674ebd7347f181b5a37e2ec8524597a8",
+  "mikasa_compiler_source_revision": "018f3d24bd6c0e8fe111deacdcb1a89c348e4dca"
+}

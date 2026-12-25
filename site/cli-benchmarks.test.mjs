@@ -78,6 +78,10 @@ test('historical documented throughput ranks larger and capacity ranks smaller; 
  const fs=renderRecordedLibraryBenchmark(data,'lib-fs',false);
  assert.match(fs,/Bounded read · 101 operations/);assert.match(fs,/Blood/);
  assert.match(fs,/C validates ASCII only/);assert.match(fs,/fs-read-native-2026-12-25\.json/);
+ const write=JSON.parse(await readFile(new URL('../docs/benchmarks/fs-write-synced-2026-12-25.json',import.meta.url),'utf8'));
+ const writeCard=data.libraries['lib-fs'].cards.find(card=>card.id==='fs-write-synced');
+ for(const result of writeCard.results) assert.equal(result.value,write.timings[result.tool].median_ms);
+ assert.match(fs,/fs-write-synced-repeat-2026-12-25\.json/);
  assert.doesNotMatch(renderRecordedLibraryBenchmark(data,'native-math',true),/class="cli-bench-row is-winner"/);
 });
 test('published compiler receipt disambiguates milliseconds and seconds from original raw timings',async()=>{
