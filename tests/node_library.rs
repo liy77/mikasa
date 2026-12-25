@@ -83,6 +83,8 @@ fn node_api_addon_is_a_real_library_and_calls_compiled_mikasa() {
         assert!(binary.starts_with(b"\x7fELF"));
         assert_eq!(&binary[16..18], &3u16.to_le_bytes());
     }
+    let esm = fs::read_to_string(dir.join("math.mjs")).unwrap();
+    assert!(esm.contains("@ts-self-types=\"./math.d.mts\""));
     let types = fs::read_to_string(dir.join("math.d.mts")).unwrap();
     assert!(
         types.contains("number | bigint") && types.contains("string") && types.contains("boolean")
@@ -135,6 +137,37 @@ fn node_api_addon_is_a_real_library_and_calls_compiled_mikasa() {
             assert!(
                 run(runtime, &dir, "client.ts").contains("3 checks passed"),
                 "{runtime} TypeScript"
+            );
+        }
+
+        if runtime == "deno" {
+            fs::write(dir.join("typed-valid.ts"),"import {add,greet} from './math.mjs'; const n: number|bigint=add(20,22); const text: string=greet('Mikasa'); console.log(n,text);").unwrap();
+            fs::write(
+                dir.join("typed-invalid.ts"),
+                "import {add,greet} from './math.mjs'; const n: string=add(20,22); greet(123);",
+            )
+            .unwrap();
+            let check = |file: &str| {
+                Command::new("deno")
+                    .current_dir(&dir)
+                    .args([
+                        "check",
+                        "--no-npm",
+                        "--no-remote",
+                        "--no-config",
+                        "--no-lock",
+                        file,
+                    ])
+                    .output()
+                    .unwrap()
+            };
+            success(check("typed-valid.ts"));
+            let invalid = check("typed-invalid.ts");
+            assert!(!invalid.status.success());
+            let error = String::from_utf8_lossy(&invalid.stderr);
+            assert!(
+                error.contains("TS2322") && error.contains("TS2345"),
+                "{error}"
             );
         }
     }
