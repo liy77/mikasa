@@ -369,19 +369,24 @@ function createGuideSearchIndex(data) {
       }
       ordered.sort((a,b)=>b.matched-a.matched||b.exact-a.exact||b.score-a.score||a.id-b.id);
       const complete=ordered.some(rank=>rank.matched===terms.length);
-      const items=[],seen=new Set(),perPage=new Map();
+      const items=[],seen=new Set(),seenSnippets=new Set(),perPage=new Map();
       for(const rank of ordered){
         if(complete&&rank.matched!==terms.length)continue;
         const [pageId,anchor,heading,body]=sections[rank.id];
         const [path,title]=pages[pageId];
         const href=path+(anchor?'#'+encodeURIComponent(anchor):'');
         if(seen.has(href)||(perPage.get(pageId)||0)>=3)continue;
-        seen.add(href);perPage.set(pageId,(perPage.get(pageId)||0)+1);
         // A title-only landing section can show the first substantial,
         // real paragraph of that same guide. Never synthesize an excerpt
         // or take text from a different page.
         const excerpt=body||((!heading||heading===title)?pageSummaries.get(pageId):'')||'';
-        items.push({href,title,heading,snippet:guideSnippet(excerpt,terms),exact:rank.exact===terms.length});
+        const snippet=guideSnippet(excerpt,terms),signature=pageId+'\0'+snippet;
+        // The page overview can reuse the first real section's text. Show
+        // that excerpt once per guide, without suppressing distinct sections.
+        if(snippet&&seenSnippets.has(signature))continue;
+        seen.add(href);if(snippet)seenSnippets.add(signature);
+        perPage.set(pageId,(perPage.get(pageId)||0)+1);
+        items.push({href,title,heading,snippet,exact:rank.exact===terms.length});
         if(items.length>=Math.min(Math.max(1,limit),48))break;
       }
       return {items,related:items.length>0&&(!complete||!items.some(item=>item.exact)),terms};

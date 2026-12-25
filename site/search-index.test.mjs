@@ -33,6 +33,9 @@ test('lexical body quotations and code outrank mere prefix matches, with accent/
  assert.equal(engine.search('phantom inexistente').related,true);
  assert.equal(engine.search('abcdefg').items.length,0);
  assert.equal(engine.search('&&&').items.length,0);
+ const duplicate=createGuideSearchIndex({version:1,pages:[['/mikasa/docs/type/','Phantom','phantom']],sections:[[0,'title','Phantom',''],[0,'quote','First quote','The real phantom paragraph is long enough to summarize this guide.'],[0,'different','Other','A separate phantom section has a different real description.']]});
+ const unique=duplicate.search('phantom').items;assert.equal(unique.length,2);assert.equal(unique[0].href,'/mikasa/docs/type/#title');assert.ok(unique.some(x=>x.href.endsWith('#different')));
+
  const distant='Introdução: '+('uma frase bem longa. '.repeat(30))+'phantom marca o tipo real e não o título.';
  const snippet=guideSnippet(distant,['phantom']);assert.ok(snippet.startsWith('…'));assert.ok(snippet.includes('phantom marca o tipo real'));assert.ok(snippet.length<220);
 });
