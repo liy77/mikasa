@@ -219,7 +219,23 @@ Mikasa had the lowest median in both rounds. The native runtime checks 64 ASCII 
 
 [First receipt](../benchmarks/fs-read-blocking-first-2026-12-25.json) · [Repeat](../benchmarks/fs-read-blocking-repeat-2026-12-25.json) · [Polling controls](../benchmarks/fs-read-polling-controls-2026-12-25.json) · [Previous WSL2 measurements](../benchmarks/fs-read-confirmation-2026-12-25.json) · [Reproduce](../../scripts/benchmarks/fs/README.md).
 
-### Synced atomic replacement (2026-12-25)
+### Synced atomic replacement (Linux overlay, 2026-12-25)
+
+The same ten 54-byte replacements were measured twice on Linux x86-64, AMD EPYC 9V74, CPU 2, on the cloud workspace's overlay filesystem. Three warmups and 60 interleaved samples per round; all final bytes checked. Median / p95 in milliseconds:
+
+| Program | First | Repeat | Executable |
+|---|---:|---:|---:|
+| Mikasa (O_SYNC) | 4.4275 / 5.1455 | 4.3373 / 6.6920 | 12.34 KiB |
+| Mikasa (baseline) | 4.4562 / 5.3387 | 4.4424 / 6.6342 | 12.27 KiB |
+| Blood | 4.8694 / 6.5471 | 4.8126 / 6.5080 | 131.48 KiB |
+| Rust | 4.8748 / 6.1937 | 5.0728 / 6.7441 | 4.40 MiB |
+| C | 4.7931 / 5.8466 | 4.6459 / 7.9856 | 15.82 KiB |
+
+Mikasa had the lowest median in both rounds. On Linux x86-64 the native backend uses [full file-integrity synchronized writes (O_SYNC)](https://man7.org/linux/man-pages/man2/open.2.html) for nonempty payloads up to 4 KiB, with explicit fsync for empty and larger payloads. Exclusive temporary creation, synchronization of file data and metadata, close before rename, and atomic replacement remain. Close failures prevent replacement. There is no parent-directory sync, just as in the original comparison. The baseline and rivals call fsync explicitly. This is not a durability or crash-consistency proof, and the cloud overlay result must not be treated as an ext4 or Windows measurement. The historical ext4 results and p95s remain visible.
+
+[First receipt](../benchmarks/fs-write-osync-first-2026-12-25.json) · [Repeat](../benchmarks/fs-write-osync-repeat-2026-12-25.json) · [Reproduce](../../scripts/benchmarks/fs/README.md).
+
+### Historical synced atomic replacement (WSL2 ext4, 2026-12-25)
 
 On WSL2 Ryzen 7 5700G, CPU 2, ext4, each process replaced the same 54-byte file ten times via exclusive temporary file, write, file `fsync`, close and rename. The parent directory was not synced. Process startup is included; compilation and output checking are excluded. Output bytes were verified after every run. Three warmups preceded 30 samples; an independent repeat used 40 samples. Median / p95 in milliseconds:
 

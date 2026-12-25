@@ -1154,8 +1154,8 @@
     "lib-fs": {
       "source": "docs/en/portable-files.md",
       "note": {
-        "en": "Current read tests: same 101 opens, bounded reads and closes of a 4 KiB regular ASCII file, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 interleaved samples after three warmups per round. All output checked byte for byte. SSE2 validates ASCII blocks without skipping UTF-8 checks; the previous implementation is measured in both rounds. A blocking child wait with SIGALRM deadline removes Python timeout-polling overhead equally for every competitor. Old WSL2 reads and four cloud polling controls are retained as history; do not mix hosts or wait methods. C validates ASCII only; this is not the broker-backed Fs class. Synced writes below remain separate WSL2 ext4 measurements, 10 atomic replacements of 54 bytes (30 and 40 samples); APIs differ on errors, modes and durability.",
-        "pt": "Leitura atual: as mesmas 101 aberturas, leituras limitadas e fechamentos de arquivo ASCII regular de 4 KiB, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 amostras intercaladas após três aquecimentos por rodada. Saída conferida byte a byte. SSE2 valida blocos ASCII sem pular a validação UTF-8; a implementação anterior foi medida nas duas rodadas. A espera bloqueante com prazo via SIGALRM elimina a espera artificial do Python igualmente para todos. As leituras WSL2 antigas e quatro rodadas de controle com polling estão preservadas; não misture máquinas ou métodos de espera. C valida apenas ASCII; não representa a classe Fs com serviço hospedado. As escritas sincronizadas abaixo continuam sendo medições separadas no ext4 do WSL2: 10 substituições atômicas de 54 bytes (30 e 40 amostras); APIs diferem em erros, permissões e durabilidade."
+        "en": "Current read tests: same 101 opens, bounded reads and closes of a 4 KiB regular ASCII file, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 interleaved samples after three warmups per round. All output checked byte for byte. SSE2 validates ASCII blocks without skipping UTF-8 checks; the previous implementation is measured in both rounds. A blocking child wait with SIGALRM deadline removes Python timeout-polling overhead equally for every competitor. Old WSL2 reads and four cloud polling controls are retained as history; do not mix hosts or wait methods. C validates ASCII only; this is not the broker-backed Fs class. Current synced write tests use the same 10 atomic replacements of 54 bytes on the Linux cloud overlay filesystem, two independent 60-sample rounds. Mikasa uses full file-integrity O_SYNC for nonempty small writes; baseline and rivals issue fsync. All verify final bytes; no parent-directory sync. Earlier WSL2 ext4 write measurements are preserved in history. Do not generalize across filesystems; APIs differ on errors, modes and durability.",
+        "pt": "Leitura atual: as mesmas 101 aberturas, leituras limitadas e fechamentos de arquivo ASCII regular de 4 KiB, Linux x86-64 AMD EPYC 9V74, CPU 2, 60 amostras intercaladas após três aquecimentos por rodada. Saída conferida byte a byte. SSE2 valida blocos ASCII sem pular a validação UTF-8; a implementação anterior foi medida nas duas rodadas. A espera bloqueante com prazo via SIGALRM elimina a espera artificial do Python igualmente para todos. As leituras WSL2 antigas e quatro rodadas de controle com polling estão preservadas; não misture máquinas ou métodos de espera. C valida apenas ASCII; não representa a classe Fs com serviço hospedado. A escrita sincronizada atual usa as mesmas 10 substituições atômicas de 54 bytes no sistema de arquivos overlay Linux da nuvem, em duas rodadas de 60 amostras. Mikasa usa O_SYNC de integridade integral para escritas pequenas não vazias; a versão anterior e os concorrentes usam fsync. Todos conferem os bytes finais, sem sincronização do diretório pai. As medições anteriores no ext4 do WSL2 estão preservadas no histórico. Não generalize entre sistemas de arquivos; APIs diferem em erros, permissões e durabilidade."
       },
       "cards": [
         {
@@ -1257,6 +1257,104 @@
           ]
         },
         {
+          "id": "fs-write-osync-first",
+          "title": {
+            "en": "Synced replacement · 10 operations (Linux overlay)",
+            "pt": "Substituição sincronizada · 10 operações (Linux overlay)"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 4.427493,
+              "p95": 5.14554,
+              "binary_size_bytes": 12637
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 4.869434,
+              "p95": 6.547121,
+              "binary_size_bytes": 134640
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 4.8748395,
+              "p95": 6.193658,
+              "binary_size_bytes": 4618288
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 4.793104,
+              "p95": 5.846645,
+              "binary_size_bytes": 16200
+            },
+            {
+              "label": {
+                "en": "Mikasa · baseline",
+                "pt": "Mikasa · anterior"
+              },
+              "tool": "mikasa",
+              "value": 4.4562365,
+              "p95": 5.338651,
+              "binary_size_bytes": 12562
+            }
+          ]
+        },
+        {
+          "id": "fs-write-osync-repeat",
+          "title": {
+            "en": "Synced replacement · repeat (Linux overlay)",
+            "pt": "Substituição sincronizada · repetição (Linux overlay)"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 4.3372625,
+              "p95": 6.692029,
+              "binary_size_bytes": 12637
+            },
+            {
+              "label": "Blood",
+              "tool": "blood",
+              "value": 4.812571,
+              "p95": 6.508002,
+              "binary_size_bytes": 134640
+            },
+            {
+              "label": "Rust",
+              "tool": "rust",
+              "value": 5.07285,
+              "p95": 6.744138,
+              "binary_size_bytes": 4618288
+            },
+            {
+              "label": "C",
+              "tool": "c",
+              "value": 4.645918,
+              "p95": 7.985562,
+              "binary_size_bytes": 16200
+            },
+            {
+              "label": {
+                "en": "Mikasa · baseline",
+                "pt": "Mikasa · anterior"
+              },
+              "tool": "mikasa",
+              "value": 4.442366,
+              "p95": 6.634222,
+              "binary_size_bytes": 12562
+            }
+          ]
+        },
+        {
           "id": "fs-read-bounded",
           "title": {
             "en": "Bounded read · 101 operations",
@@ -1333,7 +1431,8 @@
               "p95": 30.338705,
               "binary_size_bytes": 16216
             }
-          ]
+          ],
+          "historical": true
         },
         {
           "id": "fs-write-synced-repeat",
@@ -1372,7 +1471,8 @@
               "p95": 25.78133,
               "binary_size_bytes": 16216
             }
-          ]
+          ],
+          "historical": true
         },
         {
           "id": "fs-write-size",
@@ -1403,7 +1503,8 @@
               "tool": "c",
               "value": 16216
             }
-          ]
+          ],
+          "historical": true
         },
         {
           "id": "fs-read-size",

@@ -251,3 +251,50 @@ func main() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn atomic_write_checks_empty_small_and_large_payloads_and_preserves_collisions() {
+    let project = Project::with(WRITE);
+    for (index, length) in [0, 1, 4095, 4096, 4097, 8192].into_iter().enumerate() {
+        let payload = "a".repeat(length);
+        let source = format!(
+            r#"import {{ write_text_atomic }} from fs
+func main() {{
+    match write_text_atomic("fixture/z.txt", "{payload}") {{
+        Ok(_) => {{ println("wrote") }},
+        Err(code) => {{ println(code) }},
+    }}
+}}
+"#
+        );
+        assert_native_ok(&project, &source, &format!("write-{index}.exe"), "wrote\n");
+        assert_eq!(
+            fs::read(project.0.join("fixture/z.txt")).unwrap(),
+            payload.as_bytes()
+        );
+        assert!(!project.0.join("fixture/z.txt.mikasa-tmp").exists());
+    }
+
+    fs::write(project.0.join("fixture/z.txt"), "original").unwrap();
+    fs::write(project.0.join("fixture/z.txt.mikasa-tmp"), "other writer").unwrap();
+    assert_native_ok(
+        &project,
+        WRITE,
+        "collision.exe",
+        "temporary_name_exhausted\n",
+    );
+    assert_eq!(
+        fs::read(project.0.join("fixture/z.txt")).unwrap(),
+        b"original"
+    );
+    assert_eq!(
+        fs::read(project.0.join("fixture/z.txt.mikasa-tmp")).unwrap(),
+        b"other writer"
+    );
+
+    let directory = WRITE.replace("fixture/z.txt", "fixture");
+    assert_native_ok(&project, &directory, "rename-failure.exe", "io_error\n");
+    assert!(project.0.join("fixture").is_dir());
+    assert!(!project.0.join("fixture.mikasa-tmp").exists());
+}

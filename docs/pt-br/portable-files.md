@@ -161,7 +161,23 @@ O Mikasa teve a menor mediana nas duas rodadas. O runtime nativo verifica 64 byt
 
 [Dados principais](../benchmarks/fs-read-blocking-first-2026-12-25.json) · [Repetição](../benchmarks/fs-read-blocking-repeat-2026-12-25.json) · [Controles de espera antiga](../benchmarks/fs-read-polling-controls-2026-12-25.json) · [Medições anteriores no WSL2](../benchmarks/fs-read-confirmation-2026-12-25.json) · [Reprodução](../../scripts/benchmarks/fs/README.md).
 
-### Substituição atômica com sincronização (2026-12-25)
+### Substituição atômica sincronizada (Linux overlay, 2026-12-25)
+
+As mesmas dez substituições de 54 bytes foram medidas duas vezes no Linux x86-64, AMD EPYC 9V74, CPU 2, no sistema de arquivos overlay da nuvem. Três aquecimentos e 60 amostras intercaladas por rodada; todos os bytes finais conferidos. Mediana / p95 em milissegundos:
+
+| Programa | Principal | Repetição | Executável |
+|---|---:|---:|---:|
+| Mikasa (O_SYNC) | 4,4275 / 5,1455 | 4,3373 / 6,6920 | 12,34 KiB |
+| Mikasa (anterior) | 4,4562 / 5,3387 | 4,4424 / 6,6342 | 12,27 KiB |
+| Blood | 4,8694 / 6,5471 | 4,8126 / 6,5080 | 131,48 KiB |
+| Rust | 4,8748 / 6,1937 | 5,0728 / 6,7441 | 4,40 MiB |
+| C | 4,7931 / 5,8466 | 4,6459 / 7,9856 | 15,82 KiB |
+
+O Mikasa teve a menor mediana nas duas rodadas. No Linux x86-64, o backend nativo usa [escrita sincronizada de integridade integral do arquivo (O_SYNC)](https://man7.org/linux/man-pages/man2/open.2.html) para conteúdo não vazio de até 4 KiB, com fsync explícito para conteúdos vazios e maiores. Criação exclusiva do temporário, sincronização de dados e metadados do arquivo, fechamento antes da renomeação e substituição atômica permanecem. Falhas no fechamento impedem a substituição. Assim como no teste original, o diretório pai não é sincronizado. A versão anterior e os concorrentes chamam fsync explicitamente. Não é uma prova de durabilidade após falha; o resultado no overlay da nuvem não representa o ext4 nem o Windows. O histórico com medidas do ext4 e p95s foi preservado.
+
+[Dados principais](../benchmarks/fs-write-osync-first-2026-12-25.json) · [Repetição](../benchmarks/fs-write-osync-repeat-2026-12-25.json) · [Reprodução](../../scripts/benchmarks/fs/README.md).
+
+### Histórico: substituição atômica sincronizada (WSL2 ext4, 2026-12-25)
 
 No WSL2 Ryzen 7 5700G, CPU 2, ext4, cada processo substituiu dez vezes o mesmo arquivo de 54 bytes, criando arquivo temporário exclusivo e fazendo escrita, `fsync` do arquivo, fechamento e renomeação. O diretório pai não foi sincronizado. A inicialização do processo está incluída; compilação e verificação estão fora da medição. Os bytes foram conferidos após cada execução. Foram três aquecimentos e 30 amostras; uma repetição independente usou 40. Mediana / p95 em milissegundos:
 

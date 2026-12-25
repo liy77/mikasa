@@ -76,3 +76,30 @@ python3 -B scripts/benchmarks/fs/test_runner.py
 Do not mix the historical WSL2 numbers with the newer Linux cloud host or
 combine polling and blocking-wait results. Executable sizes in the raw
 reports are exact bytes; the site formats them as KiB/MiB when appropriate.
+
+### Linux small synchronized write (2026-12-25)
+
+For direct native Linux x86-64, nonempty payloads of 1–4096 bytes now use
+`O_SYNC` (full file integrity, including associated metadata); empty and
+larger payloads still call `fsync` explicitly. This eliminates a separate
+syscall on the small successful path, not synchronization. The temporary
+file is exclusive, close errors prevent rename, and failed creations cannot
+unlink a temp file owned by another writer. The parent directory is not
+synced, as before. See [Linux open(2)](https://man7.org/linux/man-pages/man2/open.2.html).
+
+The write runner uses the same blocking child wait and timeout guard as the
+read runner. Use a real filesystem directory with sufficient space, not a
+tmpfs if making a persistent filesystem comparison:
+
+```sh
+taskset -c 2 python3 scripts/benchmarks/fs/write_runner.py \
+  --astra /path/to/current/astra --blood /path/to/blood \
+  --baseline /path/to/previous/write-executable --samples 60 \
+  --work-dir /path/to/existing/linux/directory --out fs-write.json
+```
+
+[First overlay run](../../../docs/benchmarks/fs-write-osync-first-2026-12-25.json)
+and [repeat](../../../docs/benchmarks/fs-write-osync-repeat-2026-12-25.json)
+record exact executable sizes, hashes and every sample. The older WSL2 ext4
+receipts remain separate; results on an overlay filesystem are not a claim
+about physical-storage latency, crash consistency or WSL2 performance.

@@ -10,7 +10,6 @@ import platform
 import random
 import shutil
 import statistics
-import subprocess
 import tempfile
 import time
 
@@ -21,11 +20,8 @@ DATA = b'Mikasa filesystem benchmark: atomic file replacement.\n'
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def run(args, cwd, env):
-    result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=120)
-    if result.returncode:
-        raise RuntimeError(f'{args}: exit {result.returncode}: {result.stderr.decode(errors="replace")}')
-    return result
+# Use the same blocking wait and deadline as the read comparison.
+from runner import run
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -33,6 +29,8 @@ def main():
     parser.add_argument('--blood', required=True)
     parser.add_argument('--rustc', default='rustc')
     parser.add_argument('--cc', default='cc')
+    parser.add_argument('--baseline', type=Path, help='previous Mikasa executable for a matched comparison')
+    parser.add_argument('--mikasa-sync-mode', choices=('osync-small', 'fsync'), default='osync-small', help='record the actual native synchronization implementation')
     parser.add_argument('--samples', type=int, default=20)
     parser.add_argument('--warmup', type=int, default=3)
     parser.add_argument('--work-dir', type=Path, help='existing filesystem directory for fixtures and executables')
@@ -60,10 +58,14 @@ def main():
         }
         for name in NAMES:
             run(commands[name], project if name == 'blood' else root, env)
-        samples = {name: [] for name in NAMES}
+        names = list(NAMES)
+        if args.baseline:
+            shutil.copy2(args.baseline.resolve(strict=True), root / 'baseline')
+            names.append('baseline')
+        samples = {name: [] for name in names}
         rng = random.Random(20261225)
         for iteration in range(args.warmup + args.samples):
-            order = list(NAMES)
+            order = list(names)
             rng.shuffle(order)
             for name in order:
                 start = time.perf_counter_ns()
@@ -71,10 +73,12 @@ def main():
                 elapsed = (time.perf_counter_ns() - start) / 1e6
                 if result.stdout != b'ok\n' or result.stderr or (root / 'output.txt').read_bytes() != DATA:
                     raise RuntimeError(f'{name}: output differs or stderr is not empty')
-                if (root / 'staged.tmp').exists(): raise RuntimeError(f'{name}: stale temporary file')
+                if (root / 'staged.tmp').exists() or (root / 'output.txt.mikasa-tmp').exists(): raise RuntimeError(f'{name}: stale temporary file')
                 if iteration >= args.warmup: samples[name].append(elapsed)
         receipt = {
-            'description': f'10 sequential atomic replacements of a {len(DATA)}-byte file; exclusive sibling temp, write, file fsync, close and rename; no parent directory fsync. Process wall time includes startup; compilation and verification are excluded.',
+            'description': f'10 sequential atomic replacements of a {len(DATA)}-byte file; exclusive sibling temp, write, full file-integrity synchronization, close and rename; no parent directory fsync. Process wall time includes startup; compilation and verification are excluded.',
+            'process_wait': 'blocking pipe drain and waitpid; SIGALRM enforces 120-second subprocess deadline without polling',
+            'mikasa_sync_mode': args.mikasa_sync_mode,
             'limitations': 'Successful isolated writes only. Mikasa uses its library with generated temp names, mode 0600 and a single write; other programs implement the operations directly with a fixed temp name. Blood uses mode 0644, Rust uses 0666 and C uses 0600, all subject to umask. Differences in collision handling, partial writes, cleanup, error handling and durability guarantees preclude full API equivalence.',
             'platform': platform.platform(),
             'filesystem_magic': run(['stat', '-f', '-c', '%T', str(root)], root, env).stdout.decode().strip(),
@@ -84,7 +88,7 @@ def main():
             'payload_bytes': len(DATA), 'payload_sha256': hashlib.sha256(DATA).hexdigest(),
             'source_sha256': {name: sha(HERE / ('write.' + ext)) for name, ext in zip(NAMES, ('mika','blood','rs','c'))},
             'versions': {name: {'description': run([exe, '--help' if name == 'mikasa' else '--version'], root, env).stdout.decode(errors='replace').strip().splitlines()[0], 'sha256': sha(Path(exe))} for name, exe in tools.items()},
-            'executables': {name: {'size': (root / name).stat().st_size, 'sha256': sha(root / name)} for name in NAMES},
+            'executables': {name: {'size': (root / name).stat().st_size, 'sha256': sha(root / name)} for name in names},
             'commands': {name: [Path(arg).name if arg.startswith('/') else arg for arg in command] for name, command in commands.items()},
             'timings': {name: {'median_ms': statistics.median(values), 'p95_ms': sorted(values)[math.ceil(.95*len(values))-1], 'samples_ms': values} for name, values in samples.items()},
         }

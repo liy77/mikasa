@@ -255,3 +255,33 @@ test('current FS read results match both complete receipts and retain earlier me
  assert.match(current,/Binário: 12,47 KiB/);
  assert.match(history,/3,11 ms/);
 });
+
+test('latest atomic replacement cards use verified overlay receipts, preserving ext4 history',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name+'.json',import.meta.url),'utf8'));
+ const data=await read('library-recorded');
+ const cards=data.libraries['lib-fs'].cards;
+ for(const phase of ['first','repeat']){
+  const raw=await read('fs-write-osync-'+phase+'-2026-12-25');
+  const card=cards.find(c=>c.id==='fs-write-osync-'+phase);
+  assert.equal(raw.payload_bytes,54);
+  assert.equal(raw.samples,60);
+  assert.equal(raw.filesystem_type,'overlay');
+  assert.equal(raw.mikasa_sync_mode,'osync-small');
+  assert.match(raw.process_wait,/blocking pipe drain/);
+  assert.equal(card.historical,undefined);
+  for(const [index,result] of card.results.entries()){
+   const tool=index===4?'baseline':result.tool;
+   assert.equal(result.value,raw.timings[tool].median_ms);
+   assert.equal(result.p95,raw.timings[tool].p95_ms);
+   assert.equal(result.binary_size_bytes,raw.executables[tool].size);
+  }
+  assert.ok(card.results.slice(1).every(r=>card.results[0].value<r.value));
+ }
+ assert.ok(cards.find(c=>c.id==='fs-write-synced-repeat').historical);
+ const html=renderRecordedLibraryBenchmark(data,'lib-fs',true);
+ const [current,history]=html.split('<details class="cli-bench-method" data-benchmark-history>');
+ assert.match(current,/Substituição sincronizada · repetição \(Linux overlay\)/);
+ assert.match(current,/Binário: 12,34 KiB/);
+ assert.match(history,/22,075 ms|22,08 ms/);
+});

@@ -650,6 +650,10 @@ impl Files {
     fn linux_write(&self, c: &mut Code) {
         let fail_path = c.label();
         let io = c.label();
+        let create_failed = c.label();
+        let open_flags_ready = c.label();
+        let explicit_sync = c.label();
+        let close_temp = c.label();
         let too_big = c.label();
         let busy = c.label();
         c.emit(&[0x8b, 0x11, 0x48, 0x81, 0xfa]);
@@ -658,7 +662,7 @@ impl Files {
         c.emit(&[0x51, 0x50]);
         self.copy_path(c, fail_path);
         c.emit(&[0x58, 0x59, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0x0c, 0x24]);
-        c.emit(&[0x48, 0xc7, 0x44, 0x24, 0x10, 0, 0, 0, 0]);
+        c.emit(&[0x48, 0xc7, 0x44, 0x24, 0x10, 0xff, 0xff, 0xff, 0xff]);
         self.base(c);
         c.emit(&[0x48, 0x89, 0x44, 0x24, 0x08]);
         self.linux_temp_path(c);
@@ -666,14 +670,22 @@ impl Files {
         c.emit(&[0xbf, 0x9c, 0xff, 0xff, 0xff]);
         c.emit(&[0x48, 0x8b, 0x74, 0x24, 0x08, 0x48, 0x81, 0xc6]);
         c.emit(&TEMP.to_le_bytes());
-        c.emit(&[
-            0xba, 0xc1, 0x00, 0x08, 0x00, 0x41, 0xba, 0x80, 0x01, 0x00, 0x00,
-        ]);
+        // A nonempty small write can complete file-integrity synchronization
+        // in the write syscall itself (Linux O_SYNC, not O_DSYNC). Empty
+        // files and larger writes still take the original explicit fsync path.
+        c.emit(&[0xba, 0xc1, 0x00, 0x08, 0x00]); // edx = exclusive create flags
+        c.emit(&[0x48, 0x8b, 0x04, 0x24, 0x8b, 0x00, 0x85, 0xc0]);
+        c.branch(Cond::Equal, open_flags_ready);
+        c.emit(&[0x3d, 0x00, 0x10, 0x00, 0x00]);
+        c.branch(Cond::Above, open_flags_ready);
+        c.emit(&[0x81, 0xca, 0x00, 0x10, 0x10, 0x00]); // or edx, O_SYNC (0x101000)
+        c.bind(open_flags_ready);
+        c.emit(&[0x41, 0xba, 0x80, 0x01, 0x00, 0x00]); // mode 0600
         c.emit(&[0xb8, 0x01, 0x01, 0x00, 0x00, 0x0f, 0x05]);
         c.emit(&[0x48, 0x83, 0xf8, 0xef]); // -EEXIST
         c.branch(Cond::Equal, busy);
         c.emit(&[0x48, 0x85, 0xc0]);
-        c.branch(Cond::Negative, io);
+        c.branch(Cond::Negative, create_failed);
         c.emit(&[0x48, 0x89, 0x44, 0x24, 0x10]);
         c.emit(&[
             0x48, 0x8b, 0x0c, 0x24, 0x8b, 0x11, 0x48, 0x89, 0x54, 0x24, 0x18,
@@ -682,14 +694,27 @@ impl Files {
         c.emit(&[0xb8, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x05]);
         c.emit(&[0x48, 0x3b, 0x44, 0x24, 0x18]);
         c.branch(Cond::NotEqual, io);
+        // The returned byte count equals the requested length. A successful
+        // nonempty O_SYNC write has already synchronized data AND metadata.
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::Equal, explicit_sync);
+        c.emit(&[0x48, 0x3d, 0x00, 0x10, 0x00, 0x00]);
+        c.branch(Cond::BelowEqual, close_temp);
+        c.bind(explicit_sync);
         c.emit(&[
             0x48, 0x8b, 0x7c, 0x24, 0x10, 0xb8, 0x4a, 0x00, 0x00, 0x00, 0x0f, 0x05,
         ]); // fsync
         c.emit(&[0x48, 0x85, 0xc0]);
         c.branch(Cond::Negative, io);
+        c.bind(close_temp);
         c.emit(&[
             0x48, 0x8b, 0x7c, 0x24, 0x10, 0xb8, 0x03, 0x00, 0x00, 0x00, 0x0f, 0x05,
         ]);
+        // Linux closes the descriptor even if close reports an I/O error.
+        // Never rename on close failure or close that descriptor twice.
+        c.emit(&[0x48, 0xc7, 0x44, 0x24, 0x10, 0xff, 0xff, 0xff, 0xff]);
+        c.emit(&[0x48, 0x85, 0xc0]);
+        c.branch(Cond::Negative, io);
         // renameat(AT_FDCWD, temp, AT_FDCWD, path)
         c.emit(&[0xbf, 0x9c, 0xff, 0xff, 0xff]);
         c.emit(&[0x48, 0x8b, 0x74, 0x24, 0x08, 0x48, 0x81, 0xc6]);
@@ -710,8 +735,12 @@ impl Files {
         self.fail(c, 4);
         c.bind(too_big);
         self.fail(c, 7);
+        c.bind(create_failed);
+        // No temporary file was created by us; do not unlink someone else’s.
+        c.emit(&[0x48, 0x83, 0xc4, 0x28]);
+        self.fail(c, 3);
         c.bind(io);
-        c.emit(&[0x48, 0x83, 0x7c, 0x24, 0x10, 0x00]);
+        c.emit(&[0x48, 0x83, 0x7c, 0x24, 0x10, 0xff]);
         let closed = c.label();
         c.branch(Cond::Equal, closed);
         c.emit(&[
