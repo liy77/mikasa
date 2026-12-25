@@ -63,6 +63,21 @@ impl SystemState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
+        if (1400..=1429).contains(&op) {
+            let result = if matches!(op, 1407 | 1408 | 1428 | 1429) {
+                if args[2..] != [0, 0] {
+                    Err(INVALID)
+                } else {
+                    crate::system_platform::text(op)
+                        .and_then(|bytes| output(bank, args[0], args[1], &bytes))
+                }
+            } else if args != [0; 4] {
+                Err(INVALID)
+            } else {
+                crate::system_platform::scalar(op)
+            };
+            return Ok(result.unwrap_or_else(|code| code));
+        }
         if (713..=735).contains(&op) {
             return Ok(self
                 .advanced
@@ -124,6 +139,24 @@ mod tests {
 
     fn call(s: &mut SystemState, op: i64, args: [i64; 4], bank: &mut [u8]) -> i64 {
         s.invoke(op, args, bank).unwrap()
+    }
+
+    #[test]
+    fn platform_abi_rejects_reserved_arguments_and_never_writes_on_error() {
+        let mut s = SystemState::default();
+        let mut bank = [0x55; 16];
+        assert_eq!(call(&mut s, 1400, [1, 0, 0, 0], &mut bank), INVALID);
+        assert_eq!(call(&mut s, 1407, [0, 16, 1, 0], &mut bank), INVALID);
+        assert_eq!(call(&mut s, 1408, [0, 16, 0, 1], &mut bank), INVALID);
+        assert_eq!(bank, [0x55; 16]);
+        if !cfg!(target_os = "macos") {
+            assert_eq!(call(&mut s, 1407, [0, 16, 0, 0], &mut bank), -11);
+            assert_eq!(bank, [0x55; 16]);
+        }
+        if !cfg!(target_os = "ios") {
+            assert_eq!(call(&mut s, 1408, [0, 16, 0, 0], &mut bank), -11);
+            assert_eq!(bank, [0x55; 16]);
+        }
     }
 
     #[test]

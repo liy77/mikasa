@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "base_revision": "5d79c82+coalesced-candidate",
+  "scope": "Derived Linux x86-64 host-tool frontend, grep route executes directly without launching compiler core. Not a standalone AOT image or full SDK. Static CRT profile is explicitly distinct from default dynamic frontend.",
+  "build": "CARGO_PROFILE_COMPACT_SDK_LTO=thin RUSTFLAGS=\"-C target-feature=+crt-static\" cargo build --locked --offline --profile compact-sdk -p mikasa-frontend --target x86_64-unknown-linux-gnu -j4; compact-sdk inherits release and strips symbols. Explicit target keeps build host proc macros dynamic.",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22), LLVM 23.1.8, x86_64-unknown-linux-gnu",
+  "compiled_source_sha256": {
+    "crates/mikasa-tools/src/text.rs": "f6a3ece9b772ff0e0f724bac415e1ee2bb3223da1ec58cca692fae86985cd45d",
+    "crates/mikasa-tools/src/grep_sparse.rs": "fc9be1019ef4a4dfdccf8438653f102f0dc7c181e1413982d0e0991ccf6542c7"
+  },
+  "final_source_after_format_and_tests_sha256": {
+    "crates/mikasa-tools/src/text.rs": "68cf9b656d4cc34fa1b6721aaf416f15546b27256322e2e6ad2bbc34ea4b9e17",
+    "crates/mikasa-tools/src/grep_sparse.rs": "d629cd6689172de4ad45fe9799765c8f12267e2f3f7a309ddb32258cca34abb4"
+  },
+  "patch_sha256": "17a700f0adfb5787680e9645d348c72f961e097f6670aa31c84beeccafedf2b5",
+  "runner_sha256": "a213999be2d79b922e31b2409bbcf81684837f86e848c3542d1d69462dc39364",
+  "receipts": {
+    "grep-compact-partition-experiment-2026-12-25.json": "109e9dd8eff87facb784c4d8641c55c65b566671947cd12fb4c818706946584f",
+    "grep-compact-adaptive-dynamic-2026-12-25.json": "cf22157f7d6a4ec10aa59bbc73523ace9e76d9837e4b7cf559e99e11126be389",
+    "grep-compact-lazy-experiment-2026-12-25.json": "12194d4c607de4281aa3b2066a74b916bbd515f578b474eb31d1ac902f51530c",
+    "grep-compact-static-crt-experiment-2026-12-25.json": "4eef779b3b129c1848b57bb7c649ae564ae7f8175d10ac4a0637445d0c343a82",
+    "grep-compact-static-scout-first-2026-12-25.json": "80e3c87b6b8e85881b136ad502f4a6ba69f82f4aa4cfed17a0736bed6ff1277b",
+    "grep-compact-static-scout-repeat-2026-12-25.json": "4a3cb94490d631ddb41d320ccc492828094a966ec1150275e5fb2d9e86ea6b81"
+  },
+  "selected": [
+    "grep-compact-static-scout-first-2026-12-25.json",
+    "grep-compact-static-scout-repeat-2026-12-25.json"
+  ],
+  "results": {
+    "grep-compact-partition-experiment-2026-12-25.json": {
+      "wins_vs_both": 7,
+      "wins_vs_blood": 9,
+      "wins_vs_baseline": 6,
+      "losses_vs_at_least_one": [
+        "small-sparse",
+        "small-no-match",
+        "sparse",
+        "no-match",
+        "shift-to-dense",
+        "shift-to-sparse"
+      ],
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "bf62f0f616f91c9fc9511b0d2c25806845d0cdc9db1322652b63edcbf0c1afb7",
+        "binary_size_bytes": 3222848
+      }
+    },
+    "grep-compact-adaptive-dynamic-2026-12-25.json": {
+      "wins_vs_both": 11,
+      "wins_vs_blood": 13,
+      "wins_vs_baseline": 7,
+      "losses_vs_at_least_one": [
+        "small-sparse",
+        "small-no-match"
+      ],
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "d7ab9f8cd67eb91696338e74ae9a62062dd68e5e8810bbae05f511dce117aaf8",
+        "binary_size_bytes": 3222272
+      }
+    },
+    "grep-compact-lazy-experiment-2026-12-25.json": {
+      "wins_vs_both": 10,
+      "wins_vs_blood": 12,
+      "wins_vs_baseline": 7,
+      "losses_vs_at_least_one": [
+        "small-sparse",
+        "small-no-match",
+        "variable-length"
+      ],
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "04d2c46ba6c64732f9caa7ddee6b0c3b1622bdc16ef83f6614406b345a66e369",
+        "binary_size_bytes": 3221920
+      }
+    },
+    "grep-compact-static-crt-experiment-2026-12-25.json": {
+      "wins_vs_both": 12,
+      "wins_vs_blood": 12,
+      "wins_vs_baseline": 13,
+      "losses_vs_at_least_one": [
+        "large-no-match"
+      ],
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "34813ce6ca7a3195b9d99003c5b1ded3c10ba771236aebd15cec3de52d775eab",
+        "binary_size_bytes": 4148176
+      }
+    },
+    "grep-compact-static-scout-first-2026-12-25.json": {
+      "wins_vs_both": 11,
+      "wins_vs_blood": 11,
+      "wins_vs_baseline": 13,
+      "losses_vs_at_least_one": [
+        "large-mixed",
+        "large-no-match"
+      ],
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "4d5a679d75b776a006f8f42d58d5e5630375f2375028d465bbd77c971691c4e1",
+        "binary_size_bytes": 4148240
+      }
+    },
+    "grep-compact-static-scout-repeat-2026-12-25.json": {
+      "wins_vs_both": 12,
+      "wins_vs_blood": 12,
+      "wins_vs_baseline": 11,
+      "losses_vs_at_least_one": [
+        "large-no-match"
+      ],
+      "candidate_binary": {
+        "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+        "binary_sha256": "4d5a679d75b776a006f8f42d58d5e5630375f2375028d465bbd77c971691c4e1",
+        "binary_size_bytes": 4148240
+      }
+    }
+  },
+  "methodology_note": "Same exact rival binaries, seed, verified output and exit status; 30 samples each for two selected runs. 15/20 sample experiments retained, unconditional partition and allocation experiments rejected. Static CRT avoids dynamic loader startup at cost of larger frontend; candidate remains smaller than both rivals. Cloud shared scheduling/noisy results, not controlled Windows measurements. No universal win claim.",
+  "candidate_binary": {
+    "version": "mikasa v0.26.12 (build 2026-12-25, commit b182110)",
+    "binary_sha256": "4d5a679d75b776a006f8f42d58d5e5630375f2375028d465bbd77c971691c4e1",
+    "binary_size_bytes": 4148240
+  },
+  "competitors": {
+    "bgrep": {
+      "version": "bgrep 0.1.9",
+      "binary_sha256": "6136bd55dc6ff473388241ff0c4adbd2a6dc852f89e6a38fc9e0ce95c330359c",
+      "binary_size_bytes": 4451248
+    },
+    "ripgrep": {
+      "version": "ripgrep 15.1.0 (rev af60c2de9d)",
+      "binary_sha256": "ebeaf56f8a25e102e9419933423738b3a2a613a444fd749d695e15eba53f71f2",
+      "binary_size_bytes": 5445512
+    }
+  },
+  "sibling_core": {
+    "core_sha256": "0c1c38697aa1a9d10ad694817f030da21ce3632b0937012e07cff506b3b5184f",
+    "core_size_bytes": 47975376,
+    "scope": "only directly executed grep frontend measured; compiler core is a separate sibling for other commands"
+  },
+  "profile": "linux-static-crt",
+  "baseline_binary": {
+    "sha256": "efba14c991d951963e1a76e9d44c49f368c45441665652c061268daecbc5abea",
+    "size_bytes": 3202024
+  },
+  "source_base_revision": "5d79c82aca4716dc5ba7b66215923a86f1918b10+coalesced-candidate",
+  "integration_base_revision": "284d9b1"
+}

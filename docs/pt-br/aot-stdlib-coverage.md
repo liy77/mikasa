@@ -24,7 +24,7 @@ genéricos, ponteiros ou ABI.
 | @thread, @mpsc, @sync, @atomic | [Threads, canais, sincronização e atômicos nomeados x64](concurrency.md) nativos diretos; tipos Rust arbitrários e enum Ordering permanecem no perfil Rust. |
 | @process | [Comandos e processos hospedados](native-process.md) com operações explícitas. |
 | @net | [Rede nativa](native_services_net.md); serviços do host e outro subconjunto de sockets independentes. |
-| @os, @arch | APIs hospedadas [System](native_services_system.md) e [CPU](native-cpu.md); nomes associados a metadados/capacidades reais, não syscalls arbitrárias. |
+| @system, @os, @arch | [System](native_services_system.md), [classes por plataforma](system-platform-classes.md) e [CPU](native-cpu.md) hospedados. Trinta consultas ABI específicas de alvo executam chamadas reais do host, não syscalls arbitrárias. |
 | @mem, @ptr, @alloc | [Layout e vetores lógicos de bytes verificados](native-memory.md) independentes; não expõem endereços de máquina nem alocadores globais. |
 | @rc, @cell, @borrow | [Ownership i64 gerenciado e empréstimos verificados](native-shared-int.md) hospedados; não equivalem a Rc genérico e lifetimes arbitrários do Rust. |
 | @cmp, @num, @convert | [Operações escalares portáteis verificadas](stdlib-numeric.md). |

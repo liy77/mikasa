@@ -28,6 +28,7 @@ cargo build --release -p mikasa-lsp
 | Setting | Default | What it does |
 |---------|---------|--------------|
 | `mikasa.serverPath` | `mikasa-lsp` | Executable to launch as the LSP server. |
+| `mikasa.diagnosticTarget` | `{}` | Preview another target for conditional diagnostics, e.g. `{"os":"windows","arch":"x86_64","backend":"native"}`. Reload the VS Code window after changes. Does not change builds. |
 | `mikasa.trace.server` | `off` | LSP message tracing — `off` / `messages` / `verbose`. |
 | `mikasa.runtime` | `astra` | `astra` interprets; `mikasa` runs direct native AOT (Linux/Windows x86-64); `rust` explicitly uses the Rust transpiler. |
 | `mikasa.astraPath` | `astra` | Path to the Astra interpreter. |

@@ -38,7 +38,36 @@ Linux → Windows seleciona a implementação Windows durante o build.
 O transpiler `mikasa build --backend rust` usa o alvo efetivo do build Rust, incluindo
 `--target`. Para dependências com configuração Cargo personalizada que
 não aponta para um único alvo, especifique um alvo suportado explicitamente.
-Os diagnósticos do editor usam o alvo da máquina local e o backend `rust`.
+Os diagnósticos do editor usam, por padrão, o alvo da máquina local e o
+backend `rust`. Para visualizar outro alvo, o cliente LSP pode enviar este
+objeto em `initialize.initializationOptions` (reinicie o servidor após alterar):
+
+```json
+{"mikasaTarget":{"os":"windows","arch":"x86_64","backend":"native"}}
+```
+
+No VS Code, configure `mikasa.diagnosticTarget` com o objeto interno e recarregue a janela.
+
+O servidor usa o alvo informado nos diagnósticos condicionais, inclusive
+na análise de macros/comptime; isso **não** altera o alvo de compilação
+nem a implantação. Exportações específicas de sistema de `@system`
+mostram o SO suportado no autocomplete e no hover; o autocomplete também
+informa se o SO selecionado suporta a exportação. O editor avisa sobre
+chamadas diretas a funções importadas por nome (inclusive com alias) que não
+são suportadas no alvo. O import em si é permitido. Itens desativados por
+`#[config]` não geram o aviso. Chamadas reais continuam retornando
+Unsupported (-11) quando o serviço não é suportado nesse SO.
+
+No Astra, o editor reconhece o teste direto `if system_abi_id() == 1` (ou
+`!=`), incluindo alias importado, para suprimir avisos em ramos sabidamente
+inativos no SO selecionado. Também reconhece chamadas diretas às consultas
+`System::isWindows()`, `isMacOS()`, `isIOS()`, `isAndroid()`, `isLinux()` e
+`Win32::supported()` (ou equivalentes das classes de plataforma), incluindo
+negação e alias. Métodos estáticos fora do SO suportado geram aviso de -11
+ou retorno de texto vazio, conforme a API real. Os IDs são Windows=1, macOS=2, iOS=3, Android=4,
+Linux=5. Isso não é uma análise geral de fluxo, nem prova de segurança, nem
+garantia de backend disponível. Para seleção em tempo de compilação use
+`#[config(target_os = "windows")]` no import e na declaração que o utiliza.
 
 ```sh
 astra run examples/mikasa/config/main.mika

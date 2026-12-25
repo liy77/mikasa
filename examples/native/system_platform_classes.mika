@@ -1,0 +1,99 @@
+import { System, Win32, MacOS, IOS, Android, Linux } from @system
+import { Buffer } from @buffer
+func main() {
+    id = System::abiId()
+    println(id >= 1 && id <= 5)
+    println(System::pointerBits() == 32 || System::pointerBits() == 64)
+    println(System::pageSize() > 0)
+    println(System::threadId() > 0)
+    println(System::isWindows() == Win32::supported())
+    println(System::isMacOS() == MacOS::supported())
+    println(System::isIOS() == IOS::supported())
+    println(System::isAndroid() == Android::supported())
+    println(System::isLinux() == Linux::supported())
+    if Win32::supported() {
+        println(Win32::allocationGranularity() >= System::pageSize())
+        println(Win32::processorArchitecture() >= 0)
+        println(Win32::tickCountMillis() >= 0)
+        println(Win32::qpcFrequency() > 0)
+        println(Win32::qpcTicks() >= 0)
+        println(Win32::totalPhysicalMemory() > 0)
+        println(Win32::availablePhysicalMemory() >= 0)
+    } else {
+        println(Win32::allocationGranularity() == -11)
+        println(Win32::processorArchitecture() == -11)
+        println(Win32::tickCountMillis() == -11)
+        println(Win32::qpcFrequency() == -11)
+        println(Win32::qpcTicks() == -11)
+        println(Win32::totalPhysicalMemory() == -11)
+        println(Win32::availablePhysicalMemory() == -11)
+    }
+    if Linux::supported() {
+        println(Linux::uid() >= 0)
+        println(Linux::gid() >= 0)
+        println(Linux::effectiveUid() >= 0)
+        println(Linux::effectiveGid() >= 0)
+        println(Linux::bootTimeNanos() > 0)
+        println(Linux::load1mMilli() >= 0)
+        println(Linux::load5mMilli() >= 0)
+        println(Linux::load15mMilli() >= 0)
+    } else {
+        println(Linux::uid() == -11)
+        println(Linux::gid() == -11)
+        println(Linux::effectiveUid() == -11)
+        println(Linux::effectiveGid() == -11)
+        println(Linux::bootTimeNanos() == -11)
+        println(Linux::load1mMilli() == -11)
+        println(Linux::load5mMilli() == -11)
+        println(Linux::load15mMilli() == -11)
+    }
+    out = Buffer::alloc(256)
+    if MacOS::supported() {
+        println(MacOS::machine() != "")
+        println(MacOS::machineInto(out) > 0)
+        println(MacOS::physicalMemory() > 0)
+        println(MacOS::logicalCpuCount() > 0)
+        println(MacOS::physicalCpuCount() > 0)
+        println(MacOS::uptimeRawNanos() > 0)
+    } else {
+        println(MacOS::machine() == "")
+        println(MacOS::machineInto(out) == -11)
+        println(MacOS::physicalMemory() == -11)
+        println(MacOS::logicalCpuCount() == -11)
+        println(MacOS::physicalCpuCount() == -11)
+        println(MacOS::uptimeRawNanos() == -11)
+    }
+    if IOS::supported() {
+        println(IOS::machine() != "")
+        println(IOS::machineInto(out) > 0)
+        println(IOS::physicalMemory() > 0)
+        println(IOS::logicalCpuCount() > 0)
+        println(IOS::physicalCpuCount() > 0)
+        println(IOS::uptimeRawNanos() > 0)
+    } else {
+        println(IOS::machine() == "")
+        println(IOS::machineInto(out) == -11)
+        println(IOS::physicalMemory() == -11)
+        println(IOS::logicalCpuCount() == -11)
+        println(IOS::physicalCpuCount() == -11)
+        println(IOS::uptimeRawNanos() == -11)
+    }
+    if Android::supported() {
+        println(Android::sdkInt() > 0)
+        println(Android::bootTimeNanos() > 0)
+        println(Android::uid() >= 0)
+        println(Android::release() != "")
+        println(Android::releaseInto(out) > 0)
+        println(Android::abi() != "")
+        println(Android::abiInto(out) > 0)
+    } else {
+        println(Android::sdkInt() == -11)
+        println(Android::bootTimeNanos() == -11)
+        println(Android::uid() == -11)
+        println(Android::release() == "")
+        println(Android::releaseInto(out) == -11)
+        println(Android::abi() == "")
+        println(Android::abiInto(out) == -11)
+    }
+    out.free()
+}

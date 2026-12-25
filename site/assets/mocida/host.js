@@ -581,3 +581,32 @@ export async function mount(root, source, {painters={},onSignals,documentFlow=fa
     view.remove();
   }
 }
+
+// Present a bounded worker-computed form, with no WASM execution on this thread.
+export function presentSimpleForm(root, initial, send, onSignals) {
+  const view=make('div',initial.dark?'mui dark':'mui');
+  view.dataset.simpleForm=''; view.dataset.renderer='css';
+  if(initial.background)view.style.background='rgb('+initial.background.slice(0,3).join(',')+')';
+  const fallback=make('div','paint');view.append(fallback);
+  const controls=initial.nodes.map((c,i)=>{
+    const el=control(c,(value,content='')=>send(i,value,content));
+    if(el){
+      el.dataset.index=i;
+      if(c.kind===2)el.classList.add('painted');
+      if([5,32].includes(c.kind))el.maxLength=1024;
+      const previous=initial.nodes[i-1];
+      if([4,5,7,32].includes(c.kind)&&previous?.kind===1)el.setAttribute('aria-label',previous.text);
+      view.append(el);
+    }
+    return el;
+  });
+  root.replaceChildren(view);
+  function render(frame){
+    view.style.width=px(frame.width);view.style.height=px(frame.height);
+    frame.nodes.forEach((c,i)=>sync(controls[i],c,()=>{}));
+    paintFallback(fallback,paintBoxes(frame));
+    onSignals?.(frame.signals);
+  }
+  render(initial);
+  return {render,destroy(){view.remove()}};
+}

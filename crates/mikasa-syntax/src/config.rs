@@ -46,6 +46,122 @@ impl<'a> ConfigTarget<'a> {
     }
 }
 
+/// Target availability of the OS-specific @system service exports.
+///
+/// These operations are legal to import on other targets, but OS-specific
+/// calls return Unsupported (-11). The editor offers an advisory warning at known call sites,
+/// not a compiler error. The ABI id and pointer width are portable metadata.
+pub fn system_export_targets(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "system_page_size" | "system_thread_id" => {
+            Some(&["windows", "macos", "ios", "android", "linux"])
+        }
+        "win32_allocation_granularity"
+        | "win32_processor_architecture"
+        | "win32_tick_count_ms"
+        | "win32_qpc_ticks"
+        | "win32_qpc_frequency"
+        | "win32_total_physical_memory"
+        | "win32_available_physical_memory" => Some(&["windows"]),
+        "macos_machine_into" => Some(&["macos"]),
+        "ios_machine_into" => Some(&["ios"]),
+        "apple_physical_memory"
+        | "apple_logical_cpu_count"
+        | "apple_physical_cpu_count"
+        | "apple_uptime_raw_ns" => Some(&["macos", "ios"]),
+        "android_sdk_int"
+        | "android_boottime_ns"
+        | "android_uid"
+        | "android_release_into"
+        | "android_abi_into" => Some(&["android"]),
+        "linux_uid"
+        | "linux_gid"
+        | "linux_effective_uid"
+        | "linux_effective_gid"
+        | "linux_boottime_ns"
+        | "linux_load_1m_milli"
+        | "linux_load_5m_milli"
+        | "linux_load_15m_milli" => Some(&["linux"]),
+        _ => None,
+    }
+}
+
+/// OS-specific static methods of the actual managed System facades.
+/// Availability queries are deliberately absent: they work on any supported
+/// host. macOS and iOS class methods explicitly gate their individual OS,
+/// although the underlying Apple scalar raw services support both.
+pub fn system_method_targets(class: &str, method: &str) -> Option<&'static [&'static str]> {
+    match (class, method) {
+        ("System", "pageSize" | "threadId") => {
+            Some(&["windows", "macos", "ios", "android", "linux"])
+        }
+        (
+            "Win32",
+            "allocationGranularity"
+            | "processorArchitecture"
+            | "tickCountMillis"
+            | "qpcTicks"
+            | "qpcFrequency"
+            | "totalPhysicalMemory"
+            | "availablePhysicalMemory",
+        ) => Some(&["windows"]),
+        (
+            "Linux",
+            "uid" | "gid" | "effectiveUid" | "effectiveGid" | "bootTimeNanos" | "load1mMilli"
+            | "load5mMilli" | "load15mMilli",
+        ) => Some(&["linux"]),
+        (
+            "MacOS",
+            "machine" | "machineInto" | "physicalMemory" | "logicalCpuCount" | "physicalCpuCount"
+            | "uptimeRawNanos",
+        ) => Some(&["macos"]),
+        (
+            "IOS",
+            "machine" | "machineInto" | "physicalMemory" | "logicalCpuCount" | "physicalCpuCount"
+            | "uptimeRawNanos",
+        ) => Some(&["ios"]),
+        (
+            "Android",
+            "sdkInt" | "bootTimeNanos" | "uid" | "release" | "releaseInto" | "abi" | "abiInto",
+        ) => Some(&["android"]),
+        _ => None,
+    }
+}
+
+pub fn system_method_unsupported(class: &str, method: &str) -> &'static str {
+    match (class, method) {
+        ("MacOS" | "IOS", "machine") | ("Android", "release" | "abi") => {
+            "an empty string (use the Into method for status)"
+        }
+        _ => "Unsupported (-11)",
+    }
+}
+
+/// Expected ABI id for the real platform availability predicates.
+pub fn system_method_predicate(class: &str, method: &str) -> Option<i64> {
+    match (class, method) {
+        ("System", "isWindows") | ("Win32", "supported") => Some(1),
+        ("System", "isMacOS") | ("MacOS", "supported") => Some(2),
+        ("System", "isIOS") | ("IOS", "supported") => Some(3),
+        ("System", "isAndroid") | ("Android", "supported") => Some(4),
+        ("System", "isLinux") | ("Linux", "supported") => Some(5),
+        _ => None,
+    }
+}
+
+/// Stable native system ABI IDs; absent for unspecific/other editor targets.
+/// This describes the selected OS, not the machine that runs the LSP.
+pub fn system_abi_id_for_target(os: &str) -> Option<i64> {
+    match os {
+        "windows" => Some(1),
+        "macos" => Some(2),
+        "ios" => Some(3),
+        "android" => Some(4),
+        "linux" => Some(5),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct ConfigError {
     pub span: Span,

@@ -15,7 +15,10 @@
 
 use mikasa_syntax::ast::{AstNode, ClassMember, Param, Span};
 use mikasa_syntax::capabilities::strip_declarations;
-use mikasa_syntax::config::{filter_source, ConfigTarget};
+use mikasa_syntax::config::{
+    filter_source, system_export_targets, system_method_predicate, system_method_targets,
+    system_method_unsupported, ConfigTarget,
+};
 use mikasa_syntax::tokenizer::tokenizer::Tokenizer;
 use mikasa_syntax::{builtin_catalog, builtin_imports};
 use once_cell::sync::Lazy;
@@ -36,6 +39,7 @@ pub struct Backend {
     docs: DocumentMap,
     analysis_slots: Arc<Semaphore>,
     document_events: Arc<AsyncMutex<()>>,
+    target: std::sync::RwLock<ConfigTarget<'static>>,
 }
 
 impl Backend {
@@ -49,6 +53,7 @@ impl Backend {
                     .clamp(1, 4),
             )),
             document_events: Arc::new(AsyncMutex::new(())),
+            target: std::sync::RwLock::new(ConfigTarget::host("rust")),
         }
     }
 
@@ -64,6 +69,7 @@ impl Backend {
         let client = self.client.clone();
         let slots = self.analysis_slots.clone();
         let document_events = self.document_events.clone();
+        let target = *self.target.read().unwrap();
         tokio::spawn(async move {
             // Let already-ready edits update the Rope before starting. No
             // timer is added to a single edit: superseded work is discarded
@@ -84,9 +90,10 @@ impl Backend {
                 };
                 let work = snapshot.clone();
                 let dir = dir.clone();
-                let result =
-                    tokio::task::spawn_blocking(move || source_diagnostics(&work, dir.as_deref()))
-                        .await;
+                let result = tokio::task::spawn_blocking(move || {
+                    source_diagnostics_for_target(&work, dir.as_deref(), target)
+                })
+                .await;
                 drop(permit);
                 if let Ok(diagnostics) = result {
                     // Mutations and the check+publish step share a gate.
@@ -116,8 +123,17 @@ impl Backend {
     }
 }
 
+#[cfg(test)]
 fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
-    let selected = match filter_source(doc.source(), ConfigTarget::host("rust")) {
+    source_diagnostics_for_target(doc, dir, ConfigTarget::host("rust"))
+}
+
+fn source_diagnostics_for_target(
+    doc: &Document,
+    dir: Option<&Path>,
+    target: ConfigTarget<'_>,
+) -> Vec<Diagnostic> {
+    let selected = match filter_source(doc.source(), target) {
         Ok(selected) => selected,
         Err(error) => {
             return vec![Diagnostic {
@@ -167,11 +183,11 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
     let macro_expansion = mikasa_syntax::macros::expand_source(&without_needs).ok();
     let macro_selected = macro_expansion
         .as_ref()
-        .and_then(|expanded| filter_source(&expanded.source, ConfigTarget::host("rust")).ok());
+        .and_then(|expanded| filter_source(&expanded.source, target).ok());
     let comptime_expansion = macro_selected
         .as_ref()
         .and_then(|selected| mikasa_syntax::comptime::lower_source_mapped(selected).ok());
-    let prog = mikasa_syntax::program::parse_diagnostics(&without_needs);
+    let prog = mikasa_syntax::program::parse_diagnostics_for_target(&without_needs, target);
     if without_needs.contains("macro")
         || without_needs.contains("comptime")
         || prog.items.iter().any(|item| {
@@ -200,7 +216,7 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
             }
         }
     }
-    for d in mikasa_syntax::analyze::analyze_program(&prog) {
+    for d in mikasa_syntax::analyze::analyze_program_for_target(&prog, target) {
         let severity = match d.severity {
             mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
             mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
@@ -301,7 +317,10 @@ async fn blocking_cache<T: Send + 'static>(
 
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
-    async fn initialize(&self, _: InitializeParams) -> Result<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+        let target = editor_target(params.initialization_options.as_ref())
+            .map_err(tower_lsp::jsonrpc::Error::invalid_params)?;
+        *self.target.write().unwrap() = target;
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "mikasa-lsp".to_string(),
@@ -829,7 +848,8 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        if let Some(items) = import_completions(&doc, pos) {
+        let target = *self.target.read().unwrap();
+        if let Some(items) = import_completions(&doc, pos, target) {
             return Ok(Some(CompletionResponse::Array(items)));
         }
 
@@ -860,7 +880,7 @@ impl LanguageServer for Backend {
         // should offer `new(...)` plus any user-defined static methods
         // (methods whose first param isn't `self`).
         if let Some(class_name) = receiver_before_colons(&doc.text, pos) {
-            if let Some(items) = static_members_of(&doc, &class_name) {
+            if let Some(items) = static_members_of(&doc, &class_name, target) {
                 return Ok(Some(CompletionResponse::Array(items)));
             }
         }
@@ -966,7 +986,9 @@ impl LanguageServer for Backend {
                 for (export, local) in bindings {
                     if let Some(symbol) = lib.symbols.get(export) {
                         if !items.iter().any(|item| item.label == local) {
-                            items.push(aliased_symbol_completion(&imp.module, symbol, local));
+                            let mut item = aliased_symbol_completion(&imp.module, symbol, local);
+                            describe_target_completion(&mut item, &imp.module, export, target);
+                            items.push(item);
                         }
                     }
                 }
@@ -1188,12 +1210,94 @@ fn imported_symbol<'a>(
     None
 }
 
+// Explicit LSP target preview; this does not change compiler invocation.
+// Each accepted OS/family/arch matches ConfigTarget spellings.
+fn editor_target(
+    options: Option<&serde_json::Value>,
+) -> std::result::Result<ConfigTarget<'static>, String> {
+    let Some(value) = options.and_then(|v| v.get("mikasaTarget")) else {
+        return Ok(ConfigTarget::host("rust"));
+    };
+    let host = ConfigTarget::host("rust");
+    if !value.is_object() {
+        return Err("mikasaTarget must be an object".into());
+    }
+    let field = |key: &str, default: &'static str, values: &'static [&'static str]| match value
+        .get(key)
+    {
+        None => Ok(default),
+        Some(v) => v
+            .as_str()
+            .and_then(|s| values.iter().copied().find(|&allowed| s == allowed))
+            .ok_or_else(|| format!("invalid mikasaTarget.{key}; expected {}", values.join(", "))),
+    };
+    let os = field(
+        "os",
+        host.os,
+        &[
+            "windows", "macos", "ios", "android", "linux", "freebsd", "unknown",
+        ],
+    )?;
+    let arch = field(
+        "arch",
+        host.arch,
+        &[
+            "x86", "x86_64", "aarch64", "arm", "riscv64", "wasm32", "wasm64",
+        ],
+    )?;
+    let family = match os {
+        "windows" => "windows",
+        "unknown" if arch.starts_with("wasm") => "wasm",
+        "unknown" => "unknown",
+        _ if os == host.os => host.family,
+        _ => "unix",
+    };
+    let backend = field("backend", host.backend, &["rust", "vm", "native", "jit"])?;
+    Ok(ConfigTarget::new(os, arch, family, backend))
+}
+
+fn system_targets(module: &str, name: &str) -> Option<&'static [&'static str]> {
+    (builtin_imports::bundled_module(module) == Some("native_system"))
+        .then(|| system_export_targets(name))
+        .flatten()
+}
+
+fn describe_target_completion(
+    item: &mut CompletionItem,
+    module: &str,
+    export: &str,
+    target: ConfigTarget<'_>,
+) {
+    let Some(targets) = system_targets(module, export) else {
+        return;
+    };
+    describe_target_presence(item, targets, target);
+}
+
+fn describe_target_presence(item: &mut CompletionItem, targets: &[&str], target: ConfigTarget<'_>) {
+    let supported = targets.contains(&target.os);
+    let detail = item.detail.get_or_insert_with(String::new);
+    detail.push_str(if supported {
+        " — available on selected OS "
+    } else {
+        " — unsupported on selected OS "
+    });
+    detail.push_str(target.os);
+    // Keep all exports visible so a user writing a guarded implementation for
+    // another target can discover its APIs. Prioritize the selected OS.
+    if !supported {
+        item.sort_text = Some(format!("~{}", item.label));
+    }
+}
+
 fn symbol_markdown(module: &str, symbol: &builtin_catalog::Symbol) -> String {
     let lang = if symbol.rust { "rust" } else { "mikasa" };
     format!(
         "```{lang}\n{}\n```\n\nFrom `{module}`. {}\n\n{}",
         symbol.signature,
-        symbol.description,
+        format!("{}{}", symbol.description, system_targets(module, &symbol.name).map_or(String::new(), |targets| format!(
+            "\n\nSupported host OS: {}. Unsupported (-11) on others. Hosted native service; not an arbitrary platform syscall.",
+            targets.join(", ")))) ,
         builtin_catalog::documentation(module)
     )
 }
@@ -1220,7 +1324,10 @@ fn symbol_completion(module: &str, symbol: &builtin_catalog::Symbol, call: bool)
                 CompletionItemKind::REFERENCE
             },
         ),
-        detail: Some(symbol.signature.clone()),
+        detail: Some(system_targets(module, &symbol.name).map_or_else(
+            || symbol.signature.clone(),
+            |targets| format!("{} — {}", symbol.signature, targets.join(", ")),
+        )),
         documentation: Some(Documentation::MarkupContent(MarkupContent {
             kind: MarkupKind::Markdown,
             value: symbol_markdown(module, symbol),
@@ -1302,7 +1409,11 @@ fn wrapper_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionIt
     Some(items)
 }
 
-fn import_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
+fn import_completions(
+    doc: &Document,
+    pos: Position,
+    target: ConfigTarget<'_>,
+) -> Option<Vec<CompletionItem>> {
     let byte = position_to_byte(&doc.text, pos)?;
     let input = doc.source();
     let start = input[..byte].rfind('\n').map_or(0, |p| p + 1);
@@ -1317,7 +1428,16 @@ fn import_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionIte
                 return Some(
                     lib.symbols
                         .values()
-                        .map(|symbol| symbol_completion(&imp.module, symbol, false))
+                        .map(|symbol| {
+                            let mut item = symbol_completion(&imp.module, symbol, false);
+                            describe_target_completion(
+                                &mut item,
+                                &imp.module,
+                                &symbol.name,
+                                target,
+                            );
+                            item
+                        })
                         .collect(),
                 );
             }
@@ -1741,13 +1861,45 @@ fn related_managed_class<'a>(
     None
 }
 
+fn managed_system_targets(module: &str, ty: &str, method: &str) -> Option<&'static [&'static str]> {
+    (builtin_imports::bundled_module(module) == Some("native_system"))
+        .then(|| system_method_targets(ty, method))
+        .flatten()
+}
+
+fn canonical_managed_type<'a>(
+    module: &str,
+    class: &builtin_catalog::ManagedClass,
+    fallback: &'a str,
+) -> &'a str {
+    builtin_catalog::get(module)
+        .and_then(|lib| {
+            lib.classes.iter().find_map(|(name, candidate)| {
+                std::ptr::eq(candidate, class).then_some(name.as_str())
+            })
+        })
+        .unwrap_or(fallback)
+}
+
 fn managed_method_markdown(
     module: &str,
     ty: &str,
     method: &builtin_catalog::ManagedMethod,
 ) -> String {
+    let mut availability = String::new();
+    if let Some(targets) = managed_system_targets(module, ty, &method.name) {
+        availability = format!(
+            "\n\nSupported host OS: {}. Returns {} on others.",
+            targets.join(", "),
+            system_method_unsupported(ty, &method.name)
+        );
+    } else if builtin_imports::bundled_module(module) == Some("native_system") {
+        if let Some(id) = system_method_predicate(ty, &method.name) {
+            availability = format!("\n\nAvailability predicate: true when the actual host ABI id is {id}. This method is callable on other supported hosts.");
+        }
+    }
     format!(
-        "```mikasa\n{}\n```\n\nOn `{ty}` from `{module}`.\n\n{}",
+        "```mikasa\n{}\n```\n\nOn `{ty}` from `{module}`.{availability}\n\n{}",
         method.signature,
         builtin_catalog::documentation(module)
     )
@@ -1971,19 +2123,34 @@ fn managed_member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hov
         return None;
     }
     Some(markdown_hover(
-        managed_method_markdown(module, &ty, method),
+        managed_method_markdown(module, canonical_managed_type(module, class, &ty), method),
         None,
     ))
 }
 
-fn static_members_of(doc: &Document, class_name: &str) -> Option<Vec<CompletionItem>> {
+fn static_members_of(
+    doc: &Document,
+    class_name: &str,
+    target: ConfigTarget<'_>,
+) -> Option<Vec<CompletionItem>> {
     if let Some((module, class)) = imported_managed_class(doc, class_name) {
+        let export = canonical_managed_type(module, class, class_name);
         return Some(
             class
                 .methods
                 .values()
                 .filter(|method| method.is_static)
-                .map(|method| managed_method_completion(module, class_name, method))
+                .map(|method| {
+                    let mut item = managed_method_completion(module, export, method);
+                    if let Some(targets) = managed_system_targets(module, export, &method.name) {
+                        if let Some(detail) = item.detail.as_mut() {
+                            detail.push_str(" — ");
+                            detail.push_str(&targets.join(", "));
+                        }
+                        describe_target_presence(&mut item, targets, target);
+                    }
+                    item
+                })
                 .collect(),
         );
     }
@@ -3163,5 +3330,172 @@ mod config_diagnostics_tests {
             .expect("export diagnostic");
         assert_eq!(error.range.start.line, 1);
         assert_eq!(error.severity, Some(DiagnosticSeverity::ERROR));
+    }
+}
+
+#[cfg(test)]
+mod system_target_tests {
+    use super::*;
+    #[test]
+    fn editor_target_selects_cross_target_and_preserves_default() {
+        assert_eq!(editor_target(None).unwrap(), ConfigTarget::host("rust"));
+        let options =
+            serde_json::json!({"mikasaTarget":{"os":"ios","arch":"aarch64","backend":"vm"}});
+        assert_eq!(
+            editor_target(Some(&options)).unwrap(),
+            ConfigTarget::new("ios", "aarch64", "unix", "vm")
+        );
+        assert!(editor_target(Some(&serde_json::json!({"mikasaTarget":{"os":"bad"}}))).is_err());
+    }
+    #[test]
+    fn system_catalog_and_editor_availability_match() {
+        let lib = builtin_catalog::get("@system").unwrap();
+        for name in [
+            "system_page_size",
+            "system_thread_id",
+            "win32_allocation_granularity",
+            "win32_processor_architecture",
+            "win32_tick_count_ms",
+            "macos_machine_into",
+            "ios_machine_into",
+            "android_sdk_int",
+            "linux_uid",
+            "linux_gid",
+            "win32_qpc_ticks",
+            "win32_qpc_frequency",
+            "win32_total_physical_memory",
+            "win32_available_physical_memory",
+            "linux_effective_uid",
+            "linux_effective_gid",
+            "linux_boottime_ns",
+            "linux_load_1m_milli",
+            "linux_load_5m_milli",
+            "linux_load_15m_milli",
+            "apple_physical_memory",
+            "apple_logical_cpu_count",
+            "apple_physical_cpu_count",
+            "apple_uptime_raw_ns",
+            "android_boottime_ns",
+            "android_uid",
+            "android_release_into",
+            "android_abi_into",
+        ] {
+            let symbol = lib
+                .symbols
+                .get(name)
+                .unwrap_or_else(|| panic!("missing service export {name}"));
+            let targets = system_targets("@system", name).unwrap();
+            let mut completion = symbol_completion("@system", symbol, false);
+            describe_target_completion(
+                &mut completion,
+                "@system",
+                name,
+                ConfigTarget::new("windows", "x86_64", "windows", "native"),
+            );
+            let detail = completion.detail.unwrap();
+            assert!(detail.contains(&targets.join(", ")));
+            assert!(detail.contains(if targets.contains(&"windows") {
+                "available on selected OS windows"
+            } else {
+                "unsupported on selected OS windows"
+            }));
+            let hover = symbol_markdown("@system", symbol);
+            assert!(hover.contains(&targets.join(", ")));
+            assert!(hover.contains("Unsupported (-11)"));
+        }
+    }
+    #[test]
+    fn system_facade_static_guard_and_completion() {
+        let source = concat!(
+            "import { System as Host, Win32 as Win, MacOS as Mac, IOS, Linux, Android } from @system\n",
+            "func main() {\n",
+            "  if Host::isWindows() { println(Win::qpcTicks()) }\n",
+            "  if !Win::supported() { println(Linux::uid()) }\n",
+            "  if Host::abiId() != 2 { println(Mac::machine()) }\n",
+            "  println(IOS::physicalMemory())\n",
+            "  println(Android::release())\n",
+            "}\n"
+        );
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///facade.mika").unwrap();
+        let doc = docs.open(uri, source.into(), 1);
+        let linux = ConfigTarget::new("linux", "x86_64", "unix", "native");
+        let warnings = source_diagnostics_for_target(&doc, None, linux);
+        let wrong: Vec<_> = warnings
+            .iter()
+            .filter(|d| d.message.contains("selected target is linux"))
+            .map(|d| (d.range.start.line, d.message.as_str()))
+            .collect();
+        assert_eq!(
+            wrong.iter().map(|(line, _)| *line).collect::<Vec<_>>(),
+            vec![4, 5, 6],
+            "{warnings:?}"
+        );
+        assert!(wrong[0].1.contains("empty string"));
+        assert!(wrong[1].1.contains("Unsupported (-11)"));
+        assert!(wrong[2].1.contains("empty string"));
+        let items = static_members_of(&doc, "Win", linux).expect("Win32 alias class");
+        let qpc = items.iter().find(|item| item.label == "qpcTicks").unwrap();
+        assert!(qpc
+            .detail
+            .as_ref()
+            .unwrap()
+            .contains("unsupported on selected OS linux"));
+        let supported = items.iter().find(|item| item.label == "supported").unwrap();
+        assert!(!supported.detail.as_ref().unwrap().contains("unsupported"));
+        let lib = builtin_catalog::get("@system").unwrap();
+        for class_name in ["Win32", "Linux", "MacOS", "IOS", "Android"] {
+            let class = lib.classes.get(class_name).unwrap();
+            for (name, method) in &class.methods {
+                if name == "supported" {
+                    continue;
+                }
+                let targets = system_method_targets(class_name, name)
+                    .unwrap_or_else(|| panic!("missing target metadata {class_name}::{name}"));
+                let hover = managed_method_markdown("@system", class_name, method);
+                assert!(hover.contains(&targets.join(", ")));
+            }
+        }
+    }
+    #[test]
+    fn system_calls_are_target_checked_and_runtime_guarded() {
+        assert_eq!(system_targets("@os", "linux_uid"), Some(&["linux"][..]));
+        assert_eq!(
+            system_targets("@system", "apple_physical_memory"),
+            Some(&["macos", "ios"][..])
+        );
+        assert_eq!(system_targets("@math", "linux_uid"), None);
+        let source = concat!(
+            "#[config(target_os = \"linux\")]\nimport { linux_uid as uid } from @system\n",
+            "import { system_abi_id as abi, win32_tick_count_ms as tick } from @os\n",
+            "func main() {\n",
+            "  if abi() == 1 { println(tick()) }\n",
+            "  println(tick())\n",
+            "}\n",
+            "func shadow(abi: int) { if abi == 1 { println(tick()) } }\n",
+            "#[config(target_os = \"linux\")]\nfunc a() { println(uid()) }\n"
+        );
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///system.mika").unwrap();
+        let doc = docs.open(uri, source.into(), 1);
+        let linux = source_diagnostics_for_target(
+            &doc,
+            None,
+            ConfigTarget::new("linux", "x86_64", "unix", "native"),
+        );
+        let lines: Vec<_> = linux
+            .iter()
+            .filter(|d| d.message.contains("selected target is linux"))
+            .map(|d| d.range.start.line)
+            .collect();
+        assert_eq!(lines, vec![5, 7], "{linux:?}");
+        let windows = source_diagnostics_for_target(
+            &doc,
+            None,
+            ConfigTarget::new("windows", "x86_64", "windows", "native"),
+        );
+        assert!(!windows
+            .iter()
+            .any(|d| d.message.contains("selected target is windows")));
     }
 }

@@ -23,7 +23,7 @@ Rust trait, generic, pointer, or ABI compatibility.
 | @thread, @mpsc, @sync, @atomic | [Direct x64 named threads, channels, synchronization and atomics](concurrency.md); arbitrary Rust types and Ordering enum remain Rust-backed. |
 | @process | [Hosted process and command API](native-process.md) with explicit process operations. |
 | @net | [Native networking](native_services_net.md); host services and separate standalone socket subset. |
-| @os, @arch | Hosted [System](native_services_system.md) and [CPU](native-cpu.md) APIs. These names map to actual host metadata/capabilities, not arbitrary platform syscalls. |
+| @system, @os, @arch | Hosted [System](native_services_system.md), [platform classes](system-platform-classes.md) and [CPU](native-cpu.md). Thirty target-gated ABI queries are real host calls, not arbitrary platform syscalls. |
 | @mem, @ptr, @alloc | [Standalone, checked memory layout and logical byte vectors](native-memory.md); not raw machine addresses or global allocators. |
 | @rc, @cell, @borrow | [Hosted managed i64 ownership and checked borrow leases](native-shared-int.md); no arbitrary generic Rc or Rust lifetime equivalence. |
 | @cmp, @num, @convert | [Portable checked scalar operations](stdlib-numeric.md). |

@@ -11,7 +11,7 @@ astra jit main.mika
 astra native-services main.mika
 ```
 
-## Complete API (opcodes 700–712)
+## Core API (opcodes 700–712)
 
 | Opcode | Signature (returns `int`) | Success |
 |---|---|---|
@@ -211,3 +211,71 @@ func main() {
     snapshot.free()
 }
 ```
+
+## Native host ABI (opcodes 1400–1411)
+
+These read-only bindings call the target operating system through typed host
+adapters, not a guest-supplied raw pointer or arbitrary syscall number. A
+platform-specific function on the wrong host returns `-11`. The service
+executes in the actual **host broker**; a cross-target PE/ELF or WSL guest
+does not change the broker's OS or pointer width. Branch on `system_abi_id()`
+before selecting target-specific functions.
+
+| Opcode | Function | Host | Result |
+|---|---|---|---|
+| 1400 | `system_abi_id()` | all | 1 Windows, 2 macOS, 3 iOS, 4 Android, 5 Linux, 0 other |
+| 1401 | `system_pointer_bits()` | all | Host pointer width (bits) |
+| 1402 | `system_page_size()` | five above | Win32 GetNativeSystemInfo or POSIX sysconf page size, bytes |
+| 1403 | `system_thread_id()` | five above | OS identifier of calling broker thread; not guest task ID |
+| 1404 | `win32_allocation_granularity()` | Windows | Allocation granularity in bytes |
+| 1405 | `win32_processor_architecture()` | Windows | Native SYSTEM_INFO processor architecture code; e.g. 0 x86, 9 AMD64, 12 ARM64 |
+| 1406 | `win32_tick_count_ms()` | Windows | GetTickCount64 uptime milliseconds, not wall time |
+| 1407 | `macos_machine_into(offset, capacity)` | macOS | uname machine UTF-8 bytes, count returned |
+| 1408 | `ios_machine_into(offset, capacity)` | iOS | uname machine UTF-8 bytes, count returned |
+| 1409 | `android_sdk_int()` | Android | Android SDK integer from the read-only build property |
+| 1410 | `linux_uid()` | Linux | Real UID of current host process |
+| 1411 | `linux_gid()` | Linux | Real GID of current host process |
+
+`-1` invalid arguments or buffer range, `-5` OS error, `-6` insufficient
+capacity, `-9` overflow, `-10` invalid encoding, `-11` unsupported host.
+Errors do not write partial output. Machine strings have no trailing NUL.
+These are a bounded initial ABI surface, not unrestricted Win32, Darwin,
+iOS, Android NDK or Linux APIs. Mobile adapters are target-gated; this does
+not establish a complete mobile Astra build, standalone AOT backend or
+mobile distribution. Standalone AOT does not implement these service calls.
+
+See [the same-source ABI example](../../examples/native/system_abi.mika).
+
+### Advanced native hardware, clocks and kernel information (1412–1429)
+
+| Opcode | Function | Host | Value |
+|---|---|---|---|
+| 1412 | `win32_qpc_ticks()` | Windows | QueryPerformanceCounter raw ticks |
+| 1413 | `win32_qpc_frequency()` | Windows | QueryPerformanceFrequency ticks per second |
+| 1414 | `win32_total_physical_memory()` | Windows | GlobalMemoryStatusEx total physical bytes |
+| 1415 | `win32_available_physical_memory()` | Windows | GlobalMemoryStatusEx available physical bytes |
+| 1416 | `linux_effective_uid()` | Linux | Effective UID |
+| 1417 | `linux_effective_gid()` | Linux | Effective GID |
+| 1418 | `linux_boottime_ns()` | Linux | CLOCK_BOOTTIME ns, includes suspend |
+| 1419–1421 | `linux_load_1m_milli()`, `linux_load_5m_milli()`, `linux_load_15m_milli()` | Linux | getloadavg values × 1000, rounded |
+| 1422 | `apple_physical_memory()` | macOS/iOS | sysctl hw.memsize, bytes |
+| 1423 | `apple_logical_cpu_count()` | macOS/iOS | sysctl hw.logicalcpu |
+| 1424 | `apple_physical_cpu_count()` | macOS/iOS | sysctl hw.physicalcpu |
+| 1425 | `apple_uptime_raw_ns()` | macOS/iOS | CLOCK_UPTIME_RAW ns |
+| 1426 | `android_boottime_ns()` | Android | CLOCK_BOOTTIME ns, includes suspend |
+| 1427 | `android_uid()` | Android | Real UID of the host process |
+| 1428 | `android_release_into(offset, capacity)` | Android | Android release version property; UTF-8 byte count |
+| 1429 | `android_abi_into(offset, capacity)` | Android | Primary device ABI property; UTF-8 byte count |
+
+QPC ticks are a monotonic counter, not nanoseconds; use the frequency for
+conversion and take differences rather than assuming a Unix-epoch origin.
+Linux load averages describe runnable/uninterruptible tasks, not CPU usage
+percentages. CPU and memory numbers describe the host OS view and may not
+reflect container limits or guest budgets. Darwin sysctls are read-only,
+size-checked and may be unavailable under target/device restrictions.
+Android property output is bounded by the platform legacy property buffer;
+absent or too-long values return an error instead of a truncated success.
+The Android ABI string is the device's primary ABI property, not the
+architecture of the running process.
+
+[Advanced shared ABI example](../../examples/native/system_abi_advanced.mika).

@@ -44,6 +44,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: 'file', language: 'mikasa' }],
+    initializationOptions: { mikasaTarget: config.get('diagnosticTarget', {}) },
     synchronize: {
       fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{mika,crs}'),
     },

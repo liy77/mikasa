@@ -77,23 +77,73 @@ cd scripts
 python3 -B -m unittest test_bench_native_cli -v
 ```
 
-## Current compact grep frontend (Linux overlay)
+## Current compact grep frontend (Linux tmpfs)
 
-The native host-tool frontend uses the real Mikasa grep engine without loading
-its sibling compiler core. The tested executable was **3.05 MiB** (3,202,024
-bytes), smaller than the exact Blood bgrep and ripgrep executables below.
-The separate compiler core was 47,975,376 bytes and was not timed. The frontend
-is not the whole SDK or a freestanding Mikasa-generated AOT program.
+The selected Linux x86-64 **static C runtime (static CRT)** frontend runs the
+real Mikasa grep engine without launching the sibling compiler. Its stripped
+executable size is **3.96 MiB** (4,148,240 bytes), smaller than Blood bgrep
+(**4.25 MiB**) and ripgrep (**5.19 MiB**). The separate compiler core is
+47,975,376 bytes and was not measured. This is not the installed SDK size
+or a freestanding Mikasa-generated AOT program.
 
-Two randomized, interleaved rounds of 30 samples on the cloud Linux x86-64
-overlay filesystem verified exact output and exit status on all 13 workloads.
-Mikasa beat both rivals in 6/13 and 8/13 median comparisons. The coalesced
-record-copy optimization and changed block size preserve CRLF, arbitrary bytes
-and unterminated-line behavior; the two rounds do not establish a general
-speedup over the preceding frontend. Losses and rejected experiments remain
-recorded. This is not comparable to the earlier WSL2 measurements.
+Two 30-sample interleaved runs on a Linux tmpfs benchmark workspace verified the exact output and exit status
+for all 13 workloads. Mikasa had the lowest median in **11/13** in the first
+round and **12/13** in the repeat. Large mixed files improved from 21.665 ms
+for the prior frontend to 16.556 ms in the repeat (Blood 20.472 ms; ripgrep
+35.328 ms). Variable records took 8.356 ms (Blood 10.057 ms; ripgrep 11.383 ms).
+The remaining repeat loss was large no-match: Mikasa 10.176 ms, Blood
+10.170 ms, ripgrep 15.804 ms. Blood was faster by 0.006 ms; the measured
+loss is retained. Shared-host scheduling varies; no universal win is claimed.
 
-[First round](benchmarks/grep-compact-coalesced-first-2026-12-25.json) · [Repeat](benchmarks/grep-compact-coalesced-repeat-2026-12-25.json) · [Build, hashes and rejected experiments](benchmarks/grep-compact-provenance-2026-12-25.json).
+On Unix, medium-to-large regular files with moderate observed output density
+can use disjoint record-aligned positional reads across up to eight workers.
+Each worker stages at most 8 MiB of output; overlong records, changed file
+metadata, read/allocation errors, or limits decline before any staged output
+is published and fall back to the streaming scanner. Output order, CRLF,
+arbitrary bytes and unterminated final records remain unchanged. Small scans
+avoid thread-capacity discovery, and the large sparse scout starts earlier
+with larger read buffers. These are general scan strategies, not rules based
+on benchmark input names. The static CRT profile separately reduces startup
+cost at the expense of a larger executable than the dynamic frontend.
+
+[First round](benchmarks/grep-compact-static-scout-first-2026-12-25.json) ·
+[Repeat](benchmarks/grep-compact-static-scout-repeat-2026-12-25.json) ·
+[Build, hashes, all experiments](benchmarks/grep-compact-optimization-round2-provenance-2026-12-25.json).
+
+### Don't trust? Test yourself
+
+On a Linux x86-64 build host with a GNU C toolchain and the pinned Rust/submodule
+dependencies, build the selected frontend using the named profile. The
+explicit target keeps host proc macros dynamic:
+
+```sh
+CARGO_PROFILE_COMPACT_SDK_LTO=thin RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo build --locked --profile compact-sdk -p mikasa-frontend \
+    --target x86_64-unknown-linux-gnu
+```
+
+Use the built frontend as `mikasa` and place a compatible compiler core next
+to it under the SDK's `mikasa-core` name for the runner's version probe. The
+grep measurement does not launch that core. Retain a separately built
+reference frontend when supplying the baseline, and use the exact rival
+executables listed above. Run the [full variation harness](https://github.com/liy77/mikasa/blob/main/scripts/bench_native_grep_variants.py)
+with `--samples 30 --warmup 3` and a fresh output filename. See
+[all benchmark scripts](https://github.com/liy77/mikasa/tree/main/scripts/benchmarks).
+New hosts produce new measurements, not replacements for the recorded raw
+samples.
+
+### Historical / reference-only dynamic frontends
+
+The smaller dynamic frontend from the earlier coalesced release measured
+3.05 MiB (3,202,024 bytes) on overlayfs and won 6/13 and 8/13 median comparisons in two
+rounds. Its [first round](benchmarks/grep-compact-coalesced-first-2026-12-25.json),
+[repeat](benchmarks/grep-compact-coalesced-repeat-2026-12-25.json), and
+[provenance](benchmarks/grep-compact-provenance-2026-12-25.json) remain accessible.
+The new adaptive dynamic experiment on tmpfs was 3.07 MiB and won 11/13 against both
+rivals and 13/13 against Blood alone in its recorded 20-sample run
+([receipt](benchmarks/grep-compact-adaptive-dynamic-2026-12-25.json)).
+Dynamic and static CRT measurements are distinct profiles; do not directly
+compare tmpfs to historical overlayfs or WSL2 timings.
 
 ## Verified executable sizes
 

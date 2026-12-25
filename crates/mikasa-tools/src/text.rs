@@ -429,6 +429,10 @@ fn literal_regular_file(
         return None;
     }
     #[cfg(unix)]
+    if let Some(result) = grep_sparse::parallel_regular(file, finder, out) {
+        return Some(result);
+    }
+    #[cfg(unix)]
     let scout = (metadata.len() >= PIPE_MIN_FILE)
         .then(|| file.try_clone().ok())
         .flatten();
@@ -472,14 +476,24 @@ fn literal_stream(
     scout: Option<&File>,
 ) -> Option<io::Result<bool>> {
     let size = known_size.unwrap_or(RAW_LITERAL_BLOCK as u64);
-    let block = (size.saturating_add(1).min(RAW_LITERAL_BLOCK as u64) as usize).max(4096);
+    let max_block = if size < PIPE_MIN_FILE {
+        128 * 1024
+    } else {
+        RAW_LITERAL_BLOCK
+    };
+    let block = (size.saturating_add(1).min(max_block as u64) as usize).max(4096);
     let mut work = GrepWork::new(block)?;
     let mut pending = Vec::new();
-    pending.try_reserve_exact(block).ok()?;
-    let max_threads = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .saturating_sub(1)
-        .min(PIPE_WORKERS);
+    // Ordinary pending records are short. Avoid allocating one additional
+    // full read slot before the first byte of input.
+    let max_threads = if size >= PIPE_MIN_FILE {
+        std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .saturating_sub(1)
+            .min(PIPE_WORKERS)
+    } else {
+        0
+    };
     let mut parallel_allowed =
         known_size.is_some_and(|size| size >= PIPE_MIN_FILE) && max_threads >= 2;
     let mut sessions = 0;
@@ -518,7 +532,16 @@ fn literal_stream(
                     } else {
                         sparse_bytes = sparse_bytes.saturating_add(work.length);
                     }
-                    if sparse_bytes >= SCOUT_SAMPLE && size >= PIPE_MIN_FILE && max_threads >= 2 {
+                    // Once a full large-file block is observed with very
+                    // low selection density, start the positional scout
+                    // sooner. Medium inputs retain the longer sample so
+                    // short bursts do not trigger unnecessary workers.
+                    let scout_sample = if size >= PIPE_LARGE_FILE {
+                        RAW_LITERAL_BLOCK.saturating_sub(4096)
+                    } else {
+                        SCOUT_SAMPLE
+                    };
+                    if sparse_bytes >= scout_sample && size >= PIPE_MIN_FILE && max_threads >= 2 {
                         if let Some(scout) = scouter.take() {
                             if let Some(result) =
                                 grep_sparse::scout(scout, pending.len(), finder, out)

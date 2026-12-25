@@ -5,7 +5,11 @@
 //! fields, and unknown external symbols are ignored rather than spammed.
 
 use crate::ast::Span;
-use crate::expr::{Block, Expr, ExprKind, Pattern, Stmt};
+use crate::config::{
+    system_abi_id_for_target, system_export_targets, system_method_predicate,
+    system_method_targets, system_method_unsupported, ConfigTarget,
+};
+use crate::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, UnOp};
 use crate::program::{ClassMember, ImportKind, Item, Program};
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +29,23 @@ pub struct AnalysisDiagnostic {
 
 /// Walk a [`Program`] and return unused / undefined local diagnostics.
 pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
+    analyze_program_inner(prog, None)
+}
+
+/// Advisory target-specific diagnostics for resolved named system calls.
+/// This is not a proof of arbitrary runtime guards or a full type checker.
+pub fn analyze_program_for_target(
+    prog: &Program,
+    target: ConfigTarget<'_>,
+) -> Vec<AnalysisDiagnostic> {
+    let system = SystemContext::new(prog, target);
+    analyze_program_inner(prog, Some(&system))
+}
+
+fn analyze_program_inner(
+    prog: &Program,
+    system: Option<&SystemContext>,
+) -> Vec<AnalysisDiagnostic> {
     let mut out = Vec::new();
     let mut globals = HashSet::new();
     seed_globals(prog, &mut globals);
@@ -32,14 +53,14 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
     for item in &prog.items {
         match item {
             Item::Function { params, body, .. } | Item::GenericFunction { params, body, .. } => {
-                analyze_fn(params, body, &globals, &mut out);
+                analyze_fn(params, body, &globals, &mut out, system);
             }
             Item::Class { members, .. } => {
                 for m in members {
                     match m {
                         ClassMember::Method { params, body, .. }
                         | ClassMember::Constructor { params, body, .. } => {
-                            analyze_fn(params, body, &globals, &mut out);
+                            analyze_fn(params, body, &globals, &mut out, system);
                         }
                         ClassMember::Field(_) => {}
                     }
@@ -48,12 +69,12 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
             Item::Impl { items, .. } => {
                 for nested in items {
                     if let Item::Function { params, body, .. } = nested {
-                        analyze_fn(params, body, &globals, &mut out);
+                        analyze_fn(params, body, &globals, &mut out, system);
                     }
                 }
             }
             Item::Test { seed, body, .. } => {
-                let mut scope = Scope::new();
+                let mut scope = Scope::new(system);
                 if let Some(seed) = seed {
                     scope.bind(seed.clone(), body.span, false);
                 }
@@ -66,7 +87,7 @@ pub fn analyze_program(prog: &Program) -> Vec<AnalysisDiagnostic> {
                 scope.flush_unused(&mut out);
             }
             Item::Stmt(stmt) => {
-                let mut scope = Scope::new();
+                let mut scope = Scope::new(system);
                 walk_stmt(stmt, &mut scope, &globals, &mut out);
                 scope.flush_unused(&mut out);
             }
@@ -140,8 +161,9 @@ fn analyze_fn(
     body: &Block,
     globals: &HashSet<String>,
     out: &mut Vec<AnalysisDiagnostic>,
+    system: Option<&SystemContext>,
 ) {
-    let mut scope = Scope::new();
+    let mut scope = Scope::new(system);
     for p in params {
         if p.name != "self" && p.name != "_" {
             scope.bind(p.name.clone(), p.span, p.name.starts_with('_'));
@@ -151,19 +173,201 @@ fn analyze_fn(
     scope.flush_unused(out);
 }
 
+/// Only explicitly named imports are resolved here. Ambiguous names are
+/// omitted, including conflicting declarations and duplicate imports.
+/// Locally shadowed bindings are checked by the existing Scope walker.
+struct SystemContext {
+    os: String,
+    abi: Option<i64>,
+    names: HashMap<String, String>,
+}
+
+impl SystemContext {
+    fn new(prog: &Program, target: ConfigTarget<'_>) -> Self {
+        let mut names = HashMap::new();
+        let mut seen = HashSet::new();
+        let mut duplicates = HashSet::new();
+        let mut record = |local: &str, export: Option<&str>| {
+            if !seen.insert(local.to_owned()) {
+                duplicates.insert(local.to_owned());
+            }
+            if let Some(export) = export {
+                names.insert(local.to_owned(), export.to_owned());
+            }
+        };
+        for item in &prog.items {
+            match item {
+                Item::Import { path, kind, .. } => {
+                    let system =
+                        crate::builtin_imports::bundled_module(path) == Some("native_system");
+                    match kind {
+                        ImportKind::Items(items) => {
+                            for name in items {
+                                record(name, system.then_some(name.as_str()));
+                            }
+                        }
+                        ImportKind::AliasedItems(items) => {
+                            for binding in items {
+                                record(binding.local(), system.then_some(binding.name.as_str()));
+                            }
+                        }
+                        ImportKind::Alias(name) => record(name, None),
+                        // A glob doesn't supply a proven explicit binding.
+                        ImportKind::Glob | ImportKind::File => {}
+                    }
+                }
+                Item::Function { name, .. }
+                | Item::GenericFunction { name, .. }
+                | Item::TypeAlias { name, .. }
+                | Item::Class { name, .. }
+                | Item::Struct { name, .. }
+                | Item::Enum { name, .. }
+                | Item::Trait { name, .. } => record(name, None),
+                Item::InvariantStruct(spec) => record(&spec.name, None),
+                Item::Stmt(Stmt::Let { name, .. }) => record(name, None),
+                _ => {}
+            }
+        }
+        names.retain(|name, _| !duplicates.contains(name));
+        Self {
+            os: target.os.to_owned(),
+            // Only actual Astra service profiles promise ABI-id semantics.
+            abi: if matches!(target.backend, "vm" | "native" | "jit") {
+                system_abi_id_for_target(target.os)
+            } else {
+                None
+            },
+            names,
+        }
+    }
+}
+
 struct Binding {
     span: Span,
     used: bool,
 }
 
-struct Scope {
+struct Scope<'a> {
     frames: Vec<HashMap<String, Binding>>,
+    system: Option<&'a SystemContext>,
+    // An ABI-id predicate can prove one immediate branch unreachable for
+    // the selected target. Ordinary diagnostics still run inside it.
+    inactive_system_branch: bool,
 }
 
-impl Scope {
-    fn new() -> Self {
+impl<'a> Scope<'a> {
+    fn new(system: Option<&'a SystemContext>) -> Self {
         Self {
             frames: vec![HashMap::new()],
+            system,
+            inactive_system_branch: false,
+        }
+    }
+
+    fn system_export(&self, callee: &Expr) -> Option<&str> {
+        let ExprKind::Ident(name) = &callee.kind else {
+            return None;
+        };
+        if self.is_bound(name) {
+            return None;
+        }
+        self.system?.names.get(name).map(String::as_str)
+    }
+
+    fn system_method<'b>(&'b self, callee: &'b Expr) -> Option<(&'b str, &'b str)> {
+        let ExprKind::Path { segments } = &callee.kind else {
+            return None;
+        };
+        let [local, method] = segments.as_slice() else {
+            return None;
+        };
+        if self.is_bound(local) {
+            return None;
+        }
+        let class = self.system?.names.get(local)?;
+        // Return method name with the lifetime of callee below, but the
+        // class name belongs to the immutable resolved import map.
+        // Both are only used within the current traversal call.
+        Some((class, method))
+    }
+
+    fn abi_guard(&self, cond: &Expr) -> Option<bool> {
+        if let ExprKind::Unary {
+            op: UnOp::Not,
+            expr,
+        } = &cond.kind
+        {
+            return self.abi_guard(expr).map(|value| !value);
+        }
+        if let ExprKind::Call {
+            callee,
+            args,
+            turbofish,
+        } = &cond.kind
+        {
+            if args.is_empty() && turbofish.is_none() {
+                let (class, method) = self.system_method(callee)?;
+                return Some(self.system?.abi? == system_method_predicate(class, method)?);
+            }
+            return None;
+        }
+        let ExprKind::Binary { op, lhs, rhs } = &cond.kind else {
+            return None;
+        };
+        if !matches!(op, BinOp::Eq | BinOp::Ne) {
+            return None;
+        }
+        let is_abi = |expr: &Expr| {
+            let ExprKind::Call {
+                callee,
+                args,
+                turbofish,
+            } = &expr.kind
+            else {
+                return false;
+            };
+            args.is_empty()
+                && turbofish.is_none()
+                && (self.system_export(callee) == Some("system_abi_id")
+                    || self.system_method(callee) == Some(("System", "abiId")))
+        };
+        let id = match (&lhs.kind, &rhs.kind) {
+            (_, ExprKind::Literal(Literal::Int(id))) if is_abi(lhs) => *id,
+            (ExprKind::Literal(Literal::Int(id)), _) if is_abi(rhs) => *id,
+            _ => return None,
+        };
+        let eq = self.system?.abi? == id;
+        Some(if *op == BinOp::Eq { eq } else { !eq })
+    }
+
+    fn check_system_call(&self, callee: &Expr, out: &mut Vec<AnalysisDiagnostic>) {
+        if self.inactive_system_branch {
+            return;
+        }
+        let (name, targets, unsupported) = if let Some(export) = self.system_export(callee) {
+            let Some(targets) = system_export_targets(export) else {
+                return;
+            };
+            (export.to_owned(), targets, "Unsupported (-11)")
+        } else if let Some((class, method)) = self.system_method(callee) {
+            let Some(targets) = system_method_targets(class, method) else {
+                return;
+            };
+            (
+                format!("{class}::{method}"),
+                targets,
+                system_method_unsupported(class, method),
+            )
+        } else {
+            return;
+        };
+        let os = &self.system.expect("resolved system export").os;
+        if !targets.contains(&os.as_str()) {
+            out.push(AnalysisDiagnostic {
+                span: callee.span,
+                message: format!("`{name}` is supported on {}; selected target is {os}. If reached, this call returns {unsupported}. Use #[config] or a runtime ABI check.", targets.join(", ")),
+                severity: Severity::Warning,
+            });
         }
     }
 
@@ -275,10 +479,19 @@ fn walk_stmt(
             if let Some(pat) = let_pattern {
                 bind_pattern(pat, scope, cond.span);
             }
+            let previous = scope.inactive_system_branch;
+            let known = if let_pattern.is_none() {
+                scope.abi_guard(cond)
+            } else {
+                None
+            };
+            scope.inactive_system_branch = previous || known == Some(false);
             walk_block(then, scope, globals, out);
+            scope.inactive_system_branch = previous || known == Some(true);
             if let Some(e) = els {
                 walk_stmt(e, scope, globals, out);
             }
+            scope.inactive_system_branch = previous;
         }
         Stmt::While {
             cond,
@@ -434,6 +647,7 @@ fn walk_expr(
             walk_expr(els, scope, globals, out);
         }
         ExprKind::Call { callee, args, .. } => {
+            scope.check_system_call(callee, out);
             walk_expr(callee, scope, globals, out);
             for a in args {
                 walk_expr(a, scope, globals, out);
@@ -474,10 +688,15 @@ fn walk_expr(
         ExprKind::Block(b) => walk_block(b, scope, globals, out),
         ExprKind::If { cond, then, els } => {
             walk_expr(cond, scope, globals, out);
+            let previous = scope.inactive_system_branch;
+            let known = scope.abi_guard(cond);
+            scope.inactive_system_branch = previous || known == Some(false);
             walk_expr(then, scope, globals, out);
+            scope.inactive_system_branch = previous || known == Some(true);
             if let Some(e) = els {
                 walk_expr(e, scope, globals, out);
             }
+            scope.inactive_system_branch = previous;
         }
         ExprKind::Match { scrutinee, arms } => {
             walk_expr(scrutinee, scope, globals, out);

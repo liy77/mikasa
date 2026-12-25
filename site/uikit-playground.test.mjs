@@ -110,7 +110,7 @@ test('staging embeds accessible, localized playground in the dedicated guides',a
   try{
     for(const path of ['docs/native-uikit','docs/pt-br/native-uikit','assets/mocida'])await mkdir(join(stage,path),{recursive:true});
     for(const path of ['docs/native-uikit/index.html','docs/pt-br/native-uikit/index.html'])await writeFile(join(stage,path),'<html><head></head><article><h1>UIKit</h1></article></html>');
-    for(const path of ['uikit-playground.js','uikit-playground-compiler.js','uikit-playground.css','mocida/mui_web.wasm'])await writeFile(join(stage,'assets',path),'fixture');
+    for(const path of ['uikit-playground.js','uikit-playground-compiler.js','uikit-playground-client.js','uikit-playground-worker.js','uikit-playground-runtime.js','uikit-playground-highlight.js','uikit-playground.css','mocida/mui_web.wasm'])await writeFile(join(stage,'assets',path),'fixture');
     await renderUIKitPlayground(stage);
     for(const [locale,phrase] of [['','Live @uikit playground'],['pt-br/','Playground @uikit ao vivo']]){
       const html=await readFile(join(stage,'docs',locale,'native-uikit','index.html'),'utf8');
@@ -121,4 +121,60 @@ test('staging embeds accessible, localized playground in the dedicated guides',a
       assert.match(html,/assets\/uikit-playground.css/);
     }
   }finally{await rm(stage,{recursive:true,force:true})}
+});
+
+test('bounded worker runtime executes real WASM and rejects invalid events',async()=>{
+  const {createRuntime,capWasm,MAX_WASM_PAGES}=await import('./assets/uikit-playground-runtime.js');
+  const r=await createRuntime(examples('en')[0].code,new Uint8Array(wasm));
+  const idx=r.frame.nodes.findIndex(n=>n.kind===5);
+  assert.equal(r.event(idx,0,'Ana').nodes[idx].text,'Ana');
+  assert.throws(()=>r.event(idx,0,'a'.repeat(4097)),/oversized/);
+  assert.throws(()=>r.event(999,0,''),/invalid/i);
+  await assert.rejects(createRuntime('x'.repeat(16385),new Uint8Array(wasm)),UIKitSyntaxError);
+  const capped=capWasm(new Uint8Array(wasm));
+  let instance;
+  await createModule({noInitialRun:true,instantiateWasm(imports,receive){
+    WebAssembly.instantiate(capped,imports).then(result=>{instance=result.instance;receive(result.instance,result.module)});return {};
+  }});
+  const memory=Object.values(instance.exports).find(x=>x instanceof WebAssembly.Memory);
+  assert.ok(memory);
+  memory.grow(MAX_WASM_PAGES-memory.buffer.byteLength/65536);
+  assert.equal(memory.buffer.byteLength,64*1024*1024);
+  assert.throws(()=>memory.grow(1),RangeError);
+});
+test('syntax highlight preserves source text and never interprets HTML',async()=>{
+  const {highlightSource}=await import('./assets/uikit-playground-highlight.js');
+  const source='import { Window } from @uikit // hello\napp.text("<script>",16,true)';
+  const segments=highlightSource(source);
+  assert.equal(segments.map(x=>x[1]).join(''),source);
+  assert.ok(segments.some(([c,s])=>c==='string'&&s==='"<script>"'));
+  assert.ok(segments.some(([c])=>c==='keyword'));assert.ok(segments.some(([c])=>c==='number'));
+});
+
+test('worker client enforces the startup deadline and terminates stale work',async t=>{
+  const {isolatedPreview}=await import('./assets/uikit-playground-client.js');
+  const original=globalThis.Worker;
+  const workers=[];
+  class WorkerFixture {
+    constructor(){workers.push(this);this.terminated=false}
+    postMessage(message){this.last=message}
+    terminate(){this.terminated=true}
+  }
+  globalThis.Worker=WorkerFixture;
+  t.after(()=>{if(original===undefined)delete globalThis.Worker;else globalThis.Worker=original});
+  t.mock.timers.enable({apis:['setTimeout']});
+  let failure;
+  const preview=isolatedPreview(error=>{failure=error});
+  const pending=preview.mount('source');
+  const rejected=assert.rejects(pending,/time limit/i);
+  t.mock.timers.tick(15000);
+  await rejected;
+  assert.equal(workers.length,1);
+  assert.equal(workers[0].terminated,true);
+  assert.equal(failure.code,'timeout');
+  const replacement=isolatedPreview();
+  const canceled=assert.rejects(replacement.mount('replacement'),/canceled/i);
+  replacement.destroy();
+  await canceled;
+  assert.equal(workers[1].terminated,true);
 });

@@ -114,3 +114,37 @@ func int system_refresh() { return native_service(729,0,0,0,0) }
 func int system_process_resident_memory() { return native_service(734,0,0,0,0) }
 
 func int system_process_virtual_memory() { return native_service(735,0,0,0,0) }
+
+// Read-only host OS ABI queries. Wrong target returns -11.
+func int system_abi_id() { return native_service(1400,0,0,0,0) }
+func int system_pointer_bits() { return native_service(1401,0,0,0,0) }
+func int system_page_size() { return native_service(1402,0,0,0,0) }
+func int system_thread_id() { return native_service(1403,0,0,0,0) }
+func int win32_allocation_granularity() { return native_service(1404,0,0,0,0) }
+func int win32_processor_architecture() { return native_service(1405,0,0,0,0) }
+func int win32_tick_count_ms() { return native_service(1406,0,0,0,0) }
+func int macos_machine_into(offset: int, capacity: int) { return native_service(1407,offset,capacity,0,0) }
+func int ios_machine_into(offset: int, capacity: int) { return native_service(1408,offset,capacity,0,0) }
+func int android_sdk_int() { return native_service(1409,0,0,0,0) }
+func int linux_uid() { return native_service(1410,0,0,0,0) }
+func int linux_gid() { return native_service(1411,0,0,0,0) }
+
+// Advanced target-specific read-only ABI queries.
+func int win32_qpc_ticks() { return native_service(1412,0,0,0,0) }
+func int win32_qpc_frequency() { return native_service(1413,0,0,0,0) }
+func int win32_total_physical_memory() { return native_service(1414,0,0,0,0) }
+func int win32_available_physical_memory() { return native_service(1415,0,0,0,0) }
+func int linux_effective_uid() { return native_service(1416,0,0,0,0) }
+func int linux_effective_gid() { return native_service(1417,0,0,0,0) }
+func int linux_boottime_ns() { return native_service(1418,0,0,0,0) }
+func int linux_load_1m_milli() { return native_service(1419,0,0,0,0) }
+func int linux_load_5m_milli() { return native_service(1420,0,0,0,0) }
+func int linux_load_15m_milli() { return native_service(1421,0,0,0,0) }
+func int apple_physical_memory() { return native_service(1422,0,0,0,0) }
+func int apple_logical_cpu_count() { return native_service(1423,0,0,0,0) }
+func int apple_physical_cpu_count() { return native_service(1424,0,0,0,0) }
+func int apple_uptime_raw_ns() { return native_service(1425,0,0,0,0) }
+func int android_boottime_ns() { return native_service(1426,0,0,0,0) }
+func int android_uid() { return native_service(1427,0,0,0,0) }
+func int android_release_into(offset: int, capacity: int) { return native_service(1428,offset,capacity,0,0) }
+func int android_abi_into(offset: int, capacity: int) { return native_service(1429,offset,capacity,0,0) }

@@ -7,6 +7,8 @@ um renderer desktop nativo Mocida compatível. A ponte usa IPC tipado,
 não um ponteiro bruto de outro processo nem um valor de evento em cache.
 Precise mantém sua API SignalBridge separada, vinculada ao Rust.
 
+O código-fonte do host compatível está disponível como [patch reproduzível](../../scripts/mocida-signal-host-b83b1a7.patch) para o commit Mocida `b83b1a7ae4b973cfda47fc1c95d65b347896753b`. Ainda não está na main do Mocida nem em um renderer publicado. Em um checkout limpo correspondente, verifique e aplique com `git apply --check` e `git apply`. Siga as instruções de build da biblioteca nativa e compile o binário `mui-signal-host` com `--features standalone-native`. A aplicação do patch e a checagem de tipos Rust passaram; ainda falta executar a GUI desktop vinculada.
+
 Compile o binário dedicado **mui-signal-host** do checkout Mocida
 correspondente com a biblioteca desktop nativa (feature standalone-native).
 Defina MUI_SIGNAL_HOST_BIN para esse executável confiável, ou coloque-o ao

@@ -25,7 +25,36 @@ This neither installs libraries nor opens a DLL or .so directly. It selects amon
 | `backend = "vm"`, `backend = "native"`, `backend = "rust"` | Astra VM, Astra machine-code backend, or Mikasa transpiler. |
 | `all(...)`, `any(...)`, `not(...)` | AND, OR, negation. Negation takes exactly one condition. |
 
-The VM uses the platform running Astra. Bytecode builds with `astra build` record the selection in the .ast contents; moving the file does not reevaluate conditions. With `astra build --native`, selection follows --target or the host default. A Linux-to-Windows build selects the Windows implementation at build time. The `mikasa build --backend rust` transpiler uses the effective Rust build target, including --target. For dependencies with custom Cargo configuration that does not identify a single target, specify a supported target explicitly. Editor diagnostics use the local machine's target and the rust backend.
+The VM uses the platform running Astra. Bytecode builds with `astra build` record the selection in the .ast contents; moving the file does not reevaluate conditions. With `astra build --native`, selection follows --target or the host default. A Linux-to-Windows build selects the Windows implementation at build time. The `mikasa build --backend rust` transpiler uses the effective Rust build target, including --target. For dependencies with custom Cargo configuration that does not identify a single target, specify a supported target explicitly. Editor diagnostics default to the local machine and the Rust backend.
+To preview another target, an LSP client can send this object as
+`initialize.initializationOptions` (restart the server after changing it):
+
+```json
+{"mikasaTarget":{"os":"windows","arch":"x86_64","backend":"native"}}
+```
+
+In VS Code, set `mikasa.diagnosticTarget` to the inner object and reload the window.
+
+The server uses the specified target for conditional diagnostics, including
+nested macro/comptime analysis; this is **not** a compiler or deployment
+switch. OS-specific `@system` exports show their supported OS in hover and completion;
+completion also identifies whether the selected OS supports the export.
+The editor warns at direct call sites for explicitly named imports (including
+aliases) that are unsupported on the selected OS. Imports themselves are
+legal. Disabled items do not generate that warning. The actual host service
+remains responsible for returning Unsupported (-11) on unsupported OSes.
+
+For Astra service profiles the editor recognizes a direct
+`if system_abi_id() == 1` (or `!=`) test, including an imported alias, and
+suppresses target warnings in a branch proven inactive for the preview OS.
+It also recognizes direct `System::isWindows()`, `isMacOS()`, `isIOS()`,
+`isAndroid()`, `isLinux()` and platform-class `supported()` predicates,
+including negation and imported aliases. Unsupported static methods warn
+about the actual status -11 or empty string for text convenience methods.
+The ABI IDs are Windows=1, macOS=2, iOS=3, Android=4, Linux=5. This is not
+general control-flow analysis, a safety proof, or a promise of backend
+availability. For compile-time selection, use
+`#[config(target_os = "windows")]` on the import and its calling declaration.
 
 ```sh
 astra run examples/mikasa/config/main.mika

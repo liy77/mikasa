@@ -22,6 +22,7 @@ export const guides=[
   {key:'aot-stdlib-coverage', file:'aot-stdlib-coverage.md', en:'AOT standard library coverage', pt:'Cobertura da biblioteca padrão no AOT', after:'stdlib-reference'},
   {key:'native-uikit-signal', file:'native-uikit-signal.md', en:'UIKit SignalBridge (native IPC)', pt:'SignalBridge do UIKit (IPC nativo)', after:'stdlib-reference'},
   {key:'concurrency', file:'concurrency.md', en:'Native threads and sync', pt:'Threads nativas e sync', after:'stdlib-reference'},
+  {key:'system-platform-classes', file:'system-platform-classes.md', en:'System platform classes', pt:'Classes de plataforma do sistema', after:'stdlib-reference'},
   {key:'native-time', file:'native-time.md', en:'Native time', pt:'Tempo nativo', after:'stdlib-reference'},
   {key:'native-collections', file:'native-collections.md', en:'Native generic collections', pt:'Coleções genéricas nativas', after:'stdlib-reference'},
   {key:'native-services', file:'native-services.md', en:'Shared native services', pt:'Serviços nativos compartilhados', after:'stdlib-reference'},

@@ -2,7 +2,8 @@
 func str __mika_system_text(op: int) {
     out = Buffer::alloc(32768)
     at = __mika_buffer_base(out,32768)
-    n = native_service(op,at,32768,0,0)
+    mut n = native_service(op,at,32768,0,0)
+    if n < 0 { n = 0 }
     _status = native_service(754,out.handle,n,0,0)
     value = out.toString()
     _released_out = native_service(753,out.handle,0,0,0)
@@ -57,6 +58,17 @@ func int __mika_system_into(op: int, output: Buffer) {
 class System {
     reserved: int
 
+    // ABI identity describes the running host/broker, not a PE/ELF target alias.
+    static int abiId() { return native_service(1400,0,0,0,0) }
+    static int pointerBits() { return native_service(1401,0,0,0,0) }
+    static int pageSize() { return native_service(1402,0,0,0,0) }
+    static int threadId() { return native_service(1403,0,0,0,0) }
+    static bool isWindows() { return native_service(1400,0,0,0,0) == 1 }
+    static bool isMacOS() { return native_service(1400,0,0,0,0) == 2 }
+    static bool isIOS() { return native_service(1400,0,0,0,0) == 3 }
+    static bool isAndroid() { return native_service(1400,0,0,0,0) == 4 }
+    static bool isLinux() { return native_service(1400,0,0,0,0) == 5 }
+
     static int wallNanos() { return native_service(700,0,0,0,0) }
     static int wallMillis() { return native_service(701,0,0,0,0) }
     static int monotonicNanos() { return native_service(702,0,0,0,0) }
@@ -96,4 +108,71 @@ class System {
     static int disksInto(output: Buffer) { return __mika_system_into(731,output) }
     static int networksInto(output: Buffer) { return __mika_system_into(732,output) }
     static int cpusInto(output: Buffer) { return __mika_system_into(733,output) }
+}
+
+// Named platform facades. Wrong-platform scalar/Into operations return -11.
+// Text convenience methods return empty on error; use the corresponding
+// Into method for a definite status. No OS handles or pointers escape.
+func int __mika_system_platform_scalar(abi: int, op: int) {
+    if native_service(1400,0,0,0,0) != abi { return -11 }
+    return native_service(op,0,0,0,0)
+}
+
+class Win32 {
+    reserved: int
+    static bool supported() { return native_service(1400,0,0,0,0) == 1 }
+    static int allocationGranularity() { return native_service(1404,0,0,0,0) }
+    static int processorArchitecture() { return native_service(1405,0,0,0,0) }
+    static int tickCountMillis() { return native_service(1406,0,0,0,0) }
+    static int qpcTicks() { return native_service(1412,0,0,0,0) }
+    static int qpcFrequency() { return native_service(1413,0,0,0,0) }
+    static int totalPhysicalMemory() { return native_service(1414,0,0,0,0) }
+    static int availablePhysicalMemory() { return native_service(1415,0,0,0,0) }
+}
+
+class Linux {
+    reserved: int
+    static bool supported() { return native_service(1400,0,0,0,0) == 5 }
+    static int uid() { return native_service(1410,0,0,0,0) }
+    static int gid() { return native_service(1411,0,0,0,0) }
+    static int effectiveUid() { return native_service(1416,0,0,0,0) }
+    static int effectiveGid() { return native_service(1417,0,0,0,0) }
+    static int bootTimeNanos() { return native_service(1418,0,0,0,0) }
+    static int load1mMilli() { return native_service(1419,0,0,0,0) }
+    static int load5mMilli() { return native_service(1420,0,0,0,0) }
+    static int load15mMilli() { return native_service(1421,0,0,0,0) }
+}
+
+class MacOS {
+    reserved: int
+    static bool supported() { return native_service(1400,0,0,0,0) == 2 }
+    static str machine() { return __mika_system_text(1407) }
+    static int machineInto(output: Buffer) { return __mika_system_into(1407,output) }
+    static int physicalMemory() { return __mika_system_platform_scalar(2,1422) }
+    static int logicalCpuCount() { return __mika_system_platform_scalar(2,1423) }
+    static int physicalCpuCount() { return __mika_system_platform_scalar(2,1424) }
+    static int uptimeRawNanos() { return __mika_system_platform_scalar(2,1425) }
+}
+
+class IOS {
+    reserved: int
+    static bool supported() { return native_service(1400,0,0,0,0) == 3 }
+    static str machine() { return __mika_system_text(1408) }
+    static int machineInto(output: Buffer) { return __mika_system_into(1408,output) }
+    static int physicalMemory() { return __mika_system_platform_scalar(3,1422) }
+    static int logicalCpuCount() { return __mika_system_platform_scalar(3,1423) }
+    static int physicalCpuCount() { return __mika_system_platform_scalar(3,1424) }
+    static int uptimeRawNanos() { return __mika_system_platform_scalar(3,1425) }
+}
+
+class Android {
+    reserved: int
+    static bool supported() { return native_service(1400,0,0,0,0) == 4 }
+    static int sdkInt() { return native_service(1409,0,0,0,0) }
+    static int bootTimeNanos() { return native_service(1426,0,0,0,0) }
+    static int uid() { return native_service(1427,0,0,0,0) }
+    static str release() { return __mika_system_text(1428) }
+    static int releaseInto(output: Buffer) { return __mika_system_into(1428,output) }
+    static str abi() { return __mika_system_text(1429) }
+    static int abiInto(output: Buffer) { return __mika_system_into(1429,output) }
 }

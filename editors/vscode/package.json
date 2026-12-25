@@ -137,6 +137,26 @@
           "default": "mikasa-lsp",
           "description": "Path to the mikasa-lsp executable. Defaults to PATH lookup."
         },
+        "mikasa.diagnosticTarget": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": false,
+          "properties": {
+            "os": {
+              "type": "string",
+              "enum": ["windows", "macos", "ios", "android", "linux", "freebsd", "unknown"]
+            },
+            "arch": {
+              "type": "string",
+              "enum": ["x86", "x86_64", "aarch64", "arm", "riscv64", "wasm32", "wasm64"]
+            },
+            "backend": {
+              "type": "string",
+              "enum": ["rust", "vm", "native", "jit"]
+            }
+          },
+          "description": "Preview compile-time target diagnostics. Omitted fields use the host and Rust backend. This does not alter builds or execution. Reload the VS Code window after changes."
+        },
         "mikasa.trace.server": {
           "type": "string",
           "enum": ["off", "messages", "verbose"],

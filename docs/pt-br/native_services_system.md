@@ -11,7 +11,7 @@ astra jit main.mika
 astra native-services main.mika
 ```
 
-## API completa (operações 700–712)
+## API básica (operações 700–712)
 
 | Operação | Assinatura (retorna `int`) | Sucesso |
 |---|---|---|
@@ -213,3 +213,72 @@ func main() {
     snapshot.free()
 }
 ```
+
+## ABI nativa do host (opcodes 1400–1411)
+
+Estas funções somente de leitura usam adaptadores tipados do sistema
+operacional, sem ponteiros enviados pelo programa ou syscalls arbitrárias.
+Em outro host, operações específicas retornam `-11`. O serviço roda no
+**processo anfitrião real**; um PE/ELF de outro alvo ou um guest WSL não
+muda o sistema ou a largura dos ponteiros do anfitrião. Consulte
+`system_abi_id()` antes de selecionar as funções específicas.
+
+| Opcode | Função | Host | Resultado |
+|---|---|---|---|
+| 1400 | `system_abi_id()` | todos | 1 Windows, 2 macOS, 3 iOS, 4 Android, 5 Linux, 0 outro |
+| 1401 | `system_pointer_bits()` | todos | Largura do ponteiro do host em bits |
+| 1402 | `system_page_size()` | cinco acima | GetNativeSystemInfo Win32 ou sysconf POSIX, em bytes |
+| 1403 | `system_thread_id()` | cinco acima | Identificador da thread real do anfitrião, não da tarefa guest |
+| 1404 | `win32_allocation_granularity()` | Windows | Granularidade de alocação em bytes |
+| 1405 | `win32_processor_architecture()` | Windows | Código SYSTEM_INFO da arquitetura; por exemplo 0 x86, 9 AMD64, 12 ARM64 |
+| 1406 | `win32_tick_count_ms()` | Windows | Milissegundos de atividade GetTickCount64, não hora de calendário |
+| 1407 | `macos_machine_into(offset, capacity)` | macOS | Bytes UTF-8 do campo machine de uname; retorna quantidade |
+| 1408 | `ios_machine_into(offset, capacity)` | iOS | Bytes UTF-8 do campo machine de uname; retorna quantidade |
+| 1409 | `android_sdk_int()` | Android | Inteiro SDK da propriedade de build somente de leitura |
+| 1410 | `linux_uid()` | Linux | UID real do processo anfitrião |
+| 1411 | `linux_gid()` | Linux | GID real do processo anfitrião |
+
+`-1` argumentos/faixa inválidos, `-5` erro do SO, `-6` capacidade
+insuficiente, `-9` overflow, `-10` codificação inválida, `-11` host
+incompatível. Erros não escrevem resultados parciais. Strings machine
+não incluem NUL final. É uma primeira superfície de ABI limitada,
+não acesso irrestrito ao Win32, Darwin, iOS, Android NDK ou Linux.
+Os adaptadores móveis são condicionados ao alvo de compilação; isto não
+comprova build Astra móvel completo, backend AOT independente nem
+distribuição móvel. AOT independente não implementa estes serviços.
+
+Veja [o exemplo de ABI com a mesma fonte](../../examples/native/system_abi.mika).
+
+### Hardware, relógios e informações nativas avançadas (1412–1429)
+
+| Opcode | Função | Host | Valor |
+|---|---|---|---|
+| 1412 | `win32_qpc_ticks()` | Windows | Ticks brutos de QueryPerformanceCounter |
+| 1413 | `win32_qpc_frequency()` | Windows | Ticks por segundo de QueryPerformanceFrequency |
+| 1414 | `win32_total_physical_memory()` | Windows | Memória física total em bytes via GlobalMemoryStatusEx |
+| 1415 | `win32_available_physical_memory()` | Windows | Memória física disponível em bytes via GlobalMemoryStatusEx |
+| 1416 | `linux_effective_uid()` | Linux | UID efetivo |
+| 1417 | `linux_effective_gid()` | Linux | GID efetivo |
+| 1418 | `linux_boottime_ns()` | Linux | CLOCK_BOOTTIME em ns, incluindo suspensão |
+| 1419–1421 | `linux_load_1m_milli()`, `linux_load_5m_milli()`, `linux_load_15m_milli()` | Linux | getloadavg × 1000, arredondado |
+| 1422 | `apple_physical_memory()` | macOS/iOS | sysctl hw.memsize, bytes |
+| 1423 | `apple_logical_cpu_count()` | macOS/iOS | sysctl hw.logicalcpu |
+| 1424 | `apple_physical_cpu_count()` | macOS/iOS | sysctl hw.physicalcpu |
+| 1425 | `apple_uptime_raw_ns()` | macOS/iOS | CLOCK_UPTIME_RAW em ns |
+| 1426 | `android_boottime_ns()` | Android | CLOCK_BOOTTIME em ns, incluindo suspensão |
+| 1427 | `android_uid()` | Android | UID real do processo anfitrião |
+| 1428 | `android_release_into(offset, capacity)` | Android | Propriedade da versão Android; quantidade de bytes UTF-8 |
+| 1429 | `android_abi_into(offset, capacity)` | Android | Propriedade da ABI primária do dispositivo; quantidade de bytes UTF-8 |
+
+Os ticks QPC formam um contador monotônico, não nanossegundos; use
+a frequência para conversão e diferenças, sem presumir uma origem Unix.
+A carga Linux descreve tarefas executáveis/ininterruptíveis, não porcentagem
+de CPU. CPU e memória refletem a perspectiva do SO anfitrião, não
+necessariamente limites do container ou orçamento guest. As sysctls Darwin
+são de leitura e têm o tamanho verificado; podem não existir por restrição
+do alvo/dispositivo. As propriedades Android são limitadas ao buffer de
+propriedades legado da plataforma; valores ausentes ou grandes retornam
+erro, sem sucesso truncado. A string da ABI Android descreve a ABI
+primária do dispositivo, não necessariamente a arquitetura do processo.
+
+[Exemplo avançado com a mesma fonte](../../examples/native/system_abi_advanced.mika).

@@ -265,6 +265,15 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
 
 /// Parse the ordinary language with exact source byte spans for diagnostics.
 pub fn parse_diagnostics(source: &str) -> Program {
+    parse_diagnostics_for_target(source, crate::config::ConfigTarget::host("rust"))
+}
+
+/// Target-aware diagnostics for editor cross-target previews. This preserves
+/// the same compiler config filtering and source mapping.
+pub fn parse_diagnostics_for_target(
+    source: &str,
+    target: crate::config::ConfigTarget<'_>,
+) -> Program {
     let expansion = match crate::macros::expand_source(source) {
         Ok(expansion) => expansion,
         Err(error) => {
@@ -281,7 +290,7 @@ pub fn parse_diagnostics(source: &str) -> Program {
     // Comptime diagnostics use exactly the same bounded evaluation as the
     // compiler. Target attributes emitted by macros remain byte-masked.
     let configured = if expansion.source.contains("comptime") {
-        crate::config::filter_source(&expansion.source, crate::config::ConfigTarget::host("rust"))
+        crate::config::filter_source(&expansion.source, target)
     } else {
         Ok(std::borrow::Cow::Borrowed(expansion.source.as_ref()))
     };

@@ -1,0 +1,60 @@
+import { system_abi_id, win32_qpc_ticks, win32_qpc_frequency, win32_total_physical_memory, win32_available_physical_memory, linux_effective_uid, linux_effective_gid, linux_boottime_ns, linux_load_1m_milli, linux_load_5m_milli, linux_load_15m_milli, apple_physical_memory, apple_logical_cpu_count, apple_physical_cpu_count, apple_uptime_raw_ns, android_boottime_ns, android_uid, android_release_into, android_abi_into } from @system
+
+func main() {
+    abi = system_abi_id()
+    println(abi)
+    if abi == 1 {
+        before = win32_qpc_ticks()
+        println(before >= 0)
+        println(win32_qpc_ticks() >= before)
+        println(win32_qpc_frequency() > 0)
+        println(win32_total_physical_memory() > 0)
+        println(win32_available_physical_memory() >= 0)
+    } else {
+        println(win32_qpc_ticks() == -11)
+        println(win32_qpc_ticks() == -11)
+        println(win32_qpc_frequency() == -11)
+        println(win32_total_physical_memory() == -11)
+        println(win32_available_physical_memory() == -11)
+    }
+    if abi == 5 {
+        println(linux_effective_uid() >= 0)
+        println(linux_effective_gid() >= 0)
+        before = linux_boottime_ns()
+        println(before > 0)
+        println(linux_boottime_ns() >= before)
+        println(linux_load_1m_milli() >= 0)
+        println(linux_load_5m_milli() >= 0)
+        println(linux_load_15m_milli() >= 0)
+    } else {
+        println(linux_effective_uid() == -11)
+        println(linux_effective_gid() == -11)
+        println(linux_boottime_ns() == -11)
+        println(linux_boottime_ns() == -11)
+        println(linux_load_1m_milli() == -11)
+        println(linux_load_5m_milli() == -11)
+        println(linux_load_15m_milli() == -11)
+    }
+    if abi == 2 || abi == 3 {
+        println(apple_physical_memory() > 0)
+        println(apple_logical_cpu_count() > 0)
+        println(apple_physical_cpu_count() > 0)
+        println(apple_uptime_raw_ns() > 0)
+    } else {
+        println(apple_physical_memory() == -11)
+        println(apple_logical_cpu_count() == -11)
+        println(apple_physical_cpu_count() == -11)
+        println(apple_uptime_raw_ns() == -11)
+    }
+    if abi == 4 {
+        println(android_boottime_ns() > 0)
+        println(android_uid() >= 0)
+        println(android_release_into(0,128) > 0)
+        println(android_abi_into(128,128) > 0)
+    } else {
+        println(android_boottime_ns() == -11)
+        println(android_uid() == -11)
+        println(android_release_into(0,128) == -11)
+        println(android_abi_into(128,128) == -11)
+    }
+}

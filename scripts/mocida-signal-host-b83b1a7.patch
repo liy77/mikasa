@@ -1,0 +1,636 @@
+--- a/mocida-rs/mui-dev/Cargo.toml
++++ b/mocida-rs/mui-dev/Cargo.toml
+@@ -17,6 +17,11 @@
+ versailles-agent = ["dep:windows", "dep:windows-core", "dep:serde_json", "mui-runtime/desktop-glass"]
+
+ [[bin]]
++name = "mui-signal-host"
++path = "src/bin/mui-signal-host.rs"
++required-features = ["standalone-native"]
++
++[[bin]]
+ name = "mui-native"
+ path = "src/bin/mui-native.rs"
+ required-features = ["standalone-native"]
+--- /dev/null
++++ b/mocida-rs/mui-dev/src/bin/mui-signal-host.rs
+@@ -0,0 +1,42 @@
++//! Dedicated native desktop child for Mikasa's versioned signal IPC.
++//! No SDL fallback, no user-specific host modules, no arbitrary commands.
++use mui_runtime::native::{self, Options, Outcome};
++use std::{path::PathBuf, process::ExitCode};
++
++fn run() -> Result<(), String> {
++    let mut args = std::env::args_os().skip(1);
++    if args.next().as_deref() != Some(std::ffi::OsStr::new("--signal-bridge-v1")) {
++        return Err("usage: mui-signal-host --signal-bridge-v1 <document>".into());
++    }
++    let path = PathBuf::from(args.next().ok_or("missing document")?);
++    if args.next().is_some() {
++        return Err("extra arguments".into());
++    }
++    if path.with_file_name("app.bundle").is_file() {
++        return Err("app.bundle requires another host".into());
++    }
++    let source = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
++    mui_runtime::validate_source(&source)?;
++    let doc = mui_syntax::parse(&source);
++    let entry = mui_runtime::entry_view(&doc).ok_or("missing entry view")?;
++    let cfg = mui_runtime::window_config(&doc, &entry.name);
++    let options = Options {
++        base_dir: path.parent(),
++        ..Options::default()
++    };
++    // Only the main OS UI thread runs callbacks. IPC is checked data, not code.
++    match unsafe { native::try_run_signal_bridge(&doc, &cfg, options) }? {
++        Outcome::Closed { .. } => Ok(()),
++        Outcome::Unsupported(reason) => Err(format!("native UI unsupported: {reason}")),
++        Outcome::Reload(_) => Err("unexpected reload".into()),
++    }
++}
++fn main() -> ExitCode {
++    match run() {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(e) => {
++            eprintln!("mui-signal-host: {e}");
++            ExitCode::FAILURE
++        }
++    }
++}
+--- a/mocida-rs/mui-runtime/src/native.rs
++++ b/mocida-rs/mui-runtime/src/native.rs
+@@ -16,13 +16,13 @@
+ use std::ffi::{c_char, c_void, CStr, CString};
+ use std::panic::{catch_unwind, AssertUnwindSafe};
+ use std::path::Path;
+-pub mod program;
+-pub mod script;
+ mod assets;
+ mod canvases;
+ mod composed;
+ #[cfg(all(windows, feature = "desktop-glass"))]
+ pub mod desktop_glass;
++pub mod program;
++pub mod script;
+ #[cfg(feature = "webgpu")]
+ pub mod web;
+ pub use canvases::{remove_canvas_painter, set_canvas_painter, CanvasPainter};
+@@ -42,6 +42,7 @@
+ mod regions;
+ #[cfg(any(feature = "native-scene3d", feature = "webgpu"))]
+ mod scene;
++mod signal_ipc;
+ pub use assets::image_dimensions;
+ use assets::Assets;
+ use indicators::progress_value;
+@@ -313,6 +314,33 @@
+     Ok((length.max(minimum), find_prop(el, axis).is_none()))
+ }
+
++fn bridge_signal_initial(name: &str, expr: &Expr) -> Option<i32> {
++    let suffix = name.strip_prefix("mika_bridge_")?;
++    let id: u16 = suffix.parse().ok()?;
++    if !(1..=256).contains(&id) || suffix != id.to_string() {
++        return None;
++    }
++    let ExprKind::Call { callee, args, .. } = &expr.kind else {
++        return None;
++    };
++    if args.len() != 1 || !matches!(&callee.kind, ExprKind::Ident(name) if name == "signal") {
++        return None;
++    }
++    match &args[0].kind {
++        ExprKind::Literal(Literal::Int(n)) => i32::try_from(*n).ok(),
++        ExprKind::Unary {
++            op: mikasa_syntax::expr::UnOp::Neg,
++            expr,
++        } => match &expr.kind {
++            ExprKind::Literal(Literal::Int(n)) => {
++                n.checked_neg().and_then(|n| i32::try_from(n).ok())
++            }
++            _ => None,
++        },
++        _ => None,
++    }
++}
++
+ fn metric(el: &Element, name: &str, default: i32, lower: i32, upper: i32) -> Result<i32, String> {
+     let Some(prop) = find_prop(el, name) else {
+         return Ok(default);
+@@ -559,13 +587,26 @@
+             {
+                 return Err(format!("duplicate or platform signal: {name}"));
+             }
+-            if !matches!(&e.kind, ExprKind::Call { args, .. } if args.len() == 1 &&
++            // The dedicated bridge exposes strict signed i32 initializers only.
++            // Negative literals parse as unary minus in Mikasa; do not rely on
++            // the ordinary signal initializer's historical truncating cast.
++            let bridge_initial = if name.starts_with("mika_bridge_") {
++                Some(
++                    bridge_signal_initial(name, e)
++                        .ok_or_else(|| format!("invalid bridge i32 signal {name}"))?,
++                )
++            } else {
++                None
++            };
++            if bridge_initial.is_none()
++                && !matches!(&e.kind, ExprKind::Call { args, .. } if args.len() == 1 &&
+                 (matches!(args[0].kind, ExprKind::Literal(_)) ||
+                     matches!(&args[0].kind, ExprKind::Ident(name) if form.parameters.contains(name))))
+             {
+                 return Err(format!("{name} needs a literal signal initializer"));
+             }
+-            let initial = if let Some(v) = signal_init_int(e, &form.env) {
++            let initial = if let Some(v) = bridge_initial.or_else(|| signal_init_int(e, &form.env))
++            {
+                 form.integers.insert(name.clone());
+                 v.to_string()
+             } else {
+@@ -2058,6 +2099,51 @@
+     }
+ }
+
++impl Form<'_> {
++    fn signal_bridge_request(
++        &mut self,
++        request: signal_ipc::Request,
++    ) -> Result<(i32, i32, bool), &'static str> {
++        let name = format!("mika_bridge_{}", request.id());
++        // Only explicitly declared integer signals in the bridge namespace
++        // can be accessed. Never create an unnamed signal or coerce text.
++        let current = self
++            .env
++            .get(&name)
++            .filter(|_| self.integers.contains(&name))
++            .and_then(|v| v.parse::<i32>().ok());
++        match (current, request) {
++            (None, _) => Ok((-2, 0, false)),
++            (Some(v), signal_ipc::Request::Get { .. }) => Ok((0, v, false)),
++            (Some(_), signal_ipc::Request::Set { value, .. }) => {
++                if self
++                    .slots
++                    .iter()
++                    .zip(&self.controls)
++                    .any(|(slot, control)| {
++                        matches!(&slot.binding, Binding::Number(n) if n == &name)
++                            && !(control.minimum..=control.maximum).contains(&value)
++                    })
++                {
++                    return Ok((-3, 0, false));
++                }
++                self.update(name.clone(), value.to_string())?;
++                // ACK the actual state after both model and native control
++                // descriptors have been updated, not the request payload.
++                let actual = self
++                    .env
++                    .get(&name)
++                    .and_then(|v| v.parse::<i32>().ok())
++                    .ok_or("bridge signal lost after update")?;
++                if actual != value {
++                    return Err("bridge signal update mismatch");
++                }
++                Ok((0, actual, true))
++            }
++        }
++    }
++}
++
+ /// Live signal access for native desktop hosts during `on_tick`.
+ pub struct SignalBridge<'a> {
+     env: &'a mut Env,
+@@ -2115,6 +2201,7 @@
+     events: usize,
+     failed: bool,
+     reload: bool,
++    signal_pipe: Option<signal_ipc::Pipe>,
+ }
+
+ impl Session<'_, '_> {
+@@ -2177,6 +2264,11 @@
+             ready(compiled_backend());
+         }
+         let _ = session.run_tick();
++        if let Some(pipe) = &mut session.signal_pipe {
++            if pipe.ready(compiled_backend()).is_err() {
++                session.failed = true;
++            }
++        }
+     }))
+     .is_err()
+     {
+@@ -2186,16 +2278,44 @@
+
+ unsafe extern "C" fn on_poll(p: *mut c_void) -> i32 {
+     let session = unsafe { &mut *p.cast::<Session<'_, '_>>() };
+-    if catch_unwind(AssertUnwindSafe(|| {
++    let result = catch_unwind(AssertUnwindSafe(|| {
+         if let Some(poll) = &mut session.options.on_poll {
+             session.reload = poll();
+         }
+-    }))
+-    .is_err()
+-    {
+-        session.failed = true;
++        if let Some(pipe) = &mut session.signal_pipe {
++            let request = match pipe.request() {
++                Ok(Some(req)) => req,
++                Ok(None) => return false,
++                Err(_) => {
++                    session.failed = true;
++                    return false;
++                }
++            };
++            let seq = request.seq();
++            let (status, value, redraw) = match session.form.signal_bridge_request(request) {
++                Ok(reply) => reply,
++                // Do not leave a partially updated native form alive.
++                Err(_) => {
++                    session.failed = true;
++                    (-1, 0, false)
++                }
++            };
++            if pipe.reply(seq, status, value).is_err() {
++                session.failed = true;
++            }
++            return redraw;
++        }
++        false
++    }));
++    match result {
++        Err(_) => {
++            session.failed = true;
++            1
++        }
++        Ok(_) if session.failed || session.reload => 1,
++        Ok(true) => 3, // UI_NATIVE_SIGNAL_REDRAW; native hosts sync controls.
++        _ => 0,
+     }
+-    i32::from(session.failed || session.reload)
+ }
+
+ /// Validate an in-memory form without allowing filesystem resources.
+@@ -2279,6 +2399,30 @@
+     cfg: &WindowConfig,
+     options: Options<'_>,
+ ) -> Result<Outcome, String> {
++    unsafe { try_run_inner(doc, cfg, options, None) }
++}
++
++/// Dedicated IPC-enabled native renderer. Requests are handled on the OS UI
++/// thread and ACKs report the real form signal; there is no SDL fallback.
++/// # Safety
++/// Same requirements as try_run. Stdout is used by the protocol.
++pub unsafe fn try_run_signal_bridge(
++    doc: &Document,
++    cfg: &WindowConfig,
++    options: Options<'_>,
++) -> Result<Outcome, String> {
++    if options.probe || options.on_poll.is_some() || options.on_tick.is_some() {
++        return Err("signal bridge requires an ordinary native renderer session".into());
++    }
++    unsafe { try_run_inner(doc, cfg, options, Some(signal_ipc::Pipe::open())) }
++}
++
++unsafe fn try_run_inner(
++    doc: &Document,
++    cfg: &WindowConfig,
++    options: Options<'_>,
++    signal_pipe: Option<signal_ipc::Pipe>,
++) -> Result<Outcome, String> {
+     let backend = compiled_backend();
+     if backend == "none" {
+         return Ok(Outcome::Unsupported("native host not built".into()));
+@@ -2329,6 +2473,7 @@
+         events: 0,
+         failed: false,
+         reload: false,
++        signal_pipe,
+     };
+     let mut view = session.form.view(cfg);
+     view.title = title.as_ptr();
+@@ -2336,7 +2481,7 @@
+     view.userData = (&mut session as *mut Session<'_, '_>).cast();
+     view.onEvent = Some(on_event);
+     view.onLayout = Some(on_layout);
+-    if session.options.on_poll.is_some() {
++    if session.options.on_poll.is_some() || session.signal_pipe.is_some() {
+         view.onPoll = Some(on_poll);
+     }
+     // SAFETY: every pointer refers to a stable allocation or a local kept
+@@ -2648,6 +2793,85 @@
+     }
+
+     #[test]
++    fn bridge_updates_real_form_and_reads_user_slider_events() {
++        use signal_ipc::Request;
++        let doc = mui_syntax::parse(
++            r#"App() {
++            name: "Signal transport"
++            width: 400
++            height: 300
++            mainContent: UIKitRoot
++        }
++        view UIKitRoot() {
++            mut mika_bridge_1 = signal(4)
++            mut mika_bridge_2 = signal(-2147483648)
++            VStack(width: Window.width, height: Window.height, alignment: stretch, spacing: 12, padding: 16) {
++                Text("${mika_bridge_1}")
++                Slider(bind: mika_bridge_1,min: -8,max: 8)
++                Text("${mika_bridge_2}")
++            }
++        }"#,
++        );
++        let cfg = crate::window_config(&doc, "UIKitRoot");
++        let mut form = Form::prepare(&doc, &cfg).unwrap();
++        let slider = form
++            .controls
++            .iter()
++            .position(|c| c.kind == ffi::UI_NATIVE_SLIDER.0 as i32)
++            .unwrap();
++        assert_eq!(
++            form.signal_bridge_request(Request::Get { seq: 1, id: 1 })
++                .unwrap(),
++            (0, 4, false)
++        );
++        assert_eq!(
++            form.signal_bridge_request(Request::Set {
++                seq: 2,
++                id: 1,
++                value: -8
++            })
++            .unwrap(),
++            (0, -8, true)
++        );
++        assert_eq!(form.controls[slider].value, -8);
++        assert_eq!(
++            form.signal_bridge_request(Request::Set {
++                seq: 3,
++                id: 1,
++                value: 9
++            })
++            .unwrap(),
++            (-3, 0, false)
++        );
++        assert_eq!(form.controls[slider].value, -8);
++        form.event(slider, 7, "").unwrap();
++        assert_eq!(
++            form.signal_bridge_request(Request::Get { seq: 4, id: 1 })
++                .unwrap(),
++            (0, 7, false)
++        );
++        assert_eq!(
++            form.signal_bridge_request(Request::Get { seq: 5, id: 2 })
++                .unwrap(),
++            (0, i32::MIN, false)
++        );
++        assert_eq!(
++            form.signal_bridge_request(Request::Set {
++                seq: 6,
++                id: 2,
++                value: i32::MAX
++            })
++            .unwrap(),
++            (0, i32::MAX, true)
++        );
++        assert_eq!(
++            form.signal_bridge_request(Request::Get { seq: 7, id: 3 })
++                .unwrap(),
++            (-2, 0, false)
++        );
++    }
++
++    #[test]
+     fn form_uses_existing_signal_and_text_rules_without_sdl() {
+         let doc = mui_syntax::parse(SOURCE);
+         assert!(doc.errors.is_empty(), "{:?}", doc.errors);
+--- /dev/null
++++ b/mocida-rs/mui-runtime/src/native/signal_ipc.rs
+@@ -0,0 +1,135 @@
++//! Versioned, bounded stdin/stdout protocol for the native renderer only.
++//! Request IDs are separate from signal IDs. The UI thread alone accesses Form.
++use std::{
++    io::{self, BufRead, BufReader, Read, Write},
++    sync::mpsc::{self, Receiver, TryRecvError},
++    thread,
++};
++
++pub(super) enum Request {
++    Get { seq: i64, id: u16 },
++    Set { seq: i64, id: u16, value: i32 },
++}
++impl Request {
++    pub(super) fn seq(&self) -> i64 {
++        match self {
++            Self::Get { seq, .. } | Self::Set { seq, .. } => *seq,
++        }
++    }
++    pub(super) fn id(&self) -> u16 {
++        match self {
++            Self::Get { id, .. } | Self::Set { id, .. } => *id,
++        }
++    }
++}
++fn parse(line: &str) -> Option<Request> {
++    let mut parts = line.split_ascii_whitespace();
++    let operation = parts.next()?;
++    let seq: i64 = parts.next()?.parse().ok()?;
++    let id: u16 = parts.next()?.parse().ok()?;
++    if seq <= 0 || !(1..=256).contains(&id) {
++        return None;
++    }
++    let request = match operation {
++        "GET" => Request::Get { seq, id },
++        "SET" => Request::Set {
++            seq,
++            id,
++            value: parts.next()?.parse().ok()?,
++        },
++        _ => return None,
++    };
++    if parts.next().is_some() {
++        return None;
++    }
++    Some(request)
++}
++pub(super) struct Pipe {
++    rx: Receiver<Request>,
++    last_seq: i64,
++    announced: bool,
++}
++impl Pipe {
++    pub(super) fn open() -> Self {
++        let (tx, rx) = mpsc::sync_channel(1);
++        thread::spawn(move || {
++            let mut input = BufReader::new(io::stdin().lock());
++            loop {
++                let mut line = Vec::with_capacity(128);
++                let Ok(n) = (&mut input).take(129).read_until(b'\n', &mut line) else {
++                    break;
++                };
++                if n == 0 || n > 128 || line.last() != Some(&b'\n') {
++                    break;
++                }
++                let Some(req) = std::str::from_utf8(&line).ok().and_then(parse) else {
++                    break;
++                };
++                if tx.send(req).is_err() {
++                    break;
++                }
++            }
++        });
++        Self {
++            rx,
++            last_seq: 0,
++            announced: false,
++        }
++    }
++    pub(super) fn ready(&mut self, backend: &str) -> io::Result<()> {
++        if !self.announced {
++            let mut out = io::stdout().lock();
++            writeln!(out, "__MIKASA_SIGNAL_READY__:1:{backend}")?;
++            out.flush()?;
++            self.announced = true;
++        }
++        Ok(())
++    }
++    pub(super) fn request(&mut self) -> Result<Option<Request>, ()> {
++        match self.rx.try_recv() {
++            Ok(req) if req.seq() > self.last_seq => {
++                self.last_seq = req.seq();
++                Ok(Some(req))
++            }
++            Ok(_) | Err(TryRecvError::Disconnected) => Err(()),
++            Err(TryRecvError::Empty) => Ok(None),
++        }
++    }
++    pub(super) fn reply(&mut self, seq: i64, status: i32, value: i32) -> io::Result<()> {
++        let mut out = io::stdout().lock();
++        writeln!(out, "__MIKASA_SIGNAL_REPLY__:1:{seq}:{status}:{value}")?;
++        out.flush()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn exact_integer_protocol_only() {
++        assert!(matches!(
++            parse("GET 1 256"),
++            Some(Request::Get { seq: 1, id: 256 })
++        ));
++        assert!(matches!(
++            parse("SET 2 1 -2147483648"),
++            Some(Request::Set {
++                seq: 2,
++                id: 1,
++                value: i32::MIN
++            })
++        ));
++        for invalid in [
++            "GET 0 1",
++            "GET 1 257",
++            "GET 1 0",
++            "GET 1 1 more",
++            "SET 1 1 2147483648",
++            "SET 1 1 x",
++            "SET 1 1",
++            "EVAL 1 1",
++        ] {
++            assert!(parse(invalid).is_none(), "{invalid}");
++        }
++    }
++}
+--- /dev/null
++++ b/mocida/docs/NATIVE_SIGNAL_IPC.md
+@@ -0,0 +1,25 @@
++# Native integer signal IPC version 1
++
++The dedicated mui-signal-host binary (--features standalone-native) accepts
++--signal-bridge-v1 PATH. Build it against the corresponding native Mocida
++library. It does not use the SDL control protocol or the Windows
++application-specific host. The document must be eligible for native preflight.
++
++After the native controls mount, stdout emits:
++__MIKASA_SIGNAL_READY__:1:win32 (or gtk3/appkit).
++
++Stdin accepts ASCII lines GET seq id or SET seq id i32. Request sequence
++numbers must increase, IDs are 1..256, and lines are capped at 128 bytes.
++The only readable/writable values are declared integer signals named
++mika_bridge_ID. Invalid indexes and non-integer signals are rejected.
++Slider bounds are enforced before mutation.
++
++Stdout replies __MIKASA_SIGNAL_REPLY__:1:seq:status:value. Status 0 means the
++actual native form signal was read or updated, -2 unknown signal, -3 bounds,
++-1 failure. A false status has value zero. Writes use Form::update on the
++UI thread and return the native signal redraw code to synchronize controls
++without closing/reloading the window. The normal poll callback semantics
++are unchanged for other native applications.
++
++The binary is a trusted child of the application. Do not point at an
++untrusted executable; the protocol is not an authentication mechanism.
+--- a/mocida/src/headers/uikit/native.h
++++ b/mocida/src/headers/uikit/native.h
+@@ -92,7 +92,7 @@
+  * root Canvas to opt into keyboard and close notifications on slot 0.
+  * KEY reports "virtual-key,ctrl,shift", CHAR one decimal UTF-16 unit.
+  * CLOSE asks the host to return nonzero to accept a close request. */
+-enum { UI_NATIVE_CANVAS_KEYS = 1, UI_NATIVE_CANVAS_REDRAW = 2, UI_NATIVE_CANVAS_KEY = 12,
++enum { UI_NATIVE_CANVAS_KEYS = 1, UI_NATIVE_CANVAS_REDRAW = 2, UI_NATIVE_SIGNAL_REDRAW = 3, UI_NATIVE_CANVAS_KEY = 12,
+        UI_NATIVE_CANVAS_CHAR = 13, UI_NATIVE_CANVAS_CLOSE = 14 };
+
+ enum {
+@@ -259,7 +259,8 @@
+     void (*onLayout)(void *userData, int32_t width, int32_t height);
+     /* Optional file watcher: return nonzero to close for a reload.
+      * Win32 composed Canvas with UI_NATIVE_CANVAS_KEYS may return
+-     * UI_NATIVE_CANVAS_REDRAW to repaint after an external update. */
++     * UI_NATIVE_CANVAS_REDRAW to repaint after an external update.
++     * UI_NATIVE_SIGNAL_REDRAW synchronizes live controls on every desktop host. */
+     int (*onPoll)(void *userData);
+     /* Assets are immutable for the duration of a run. No system install. */
+     const UINativeFont *fonts;
+--- a/mocida/src/native/appkit.mm
++++ b/mocida/src/native/appkit.mm
+@@ -1564,7 +1564,11 @@
+
+ - (void)poll:(NSTimer *)timer {
+     (void)timer;
+-    if (!_closing && _spec->onPoll(_spec->userData)) [self stop];
++    if (!_closing) {
++        int result = _spec->onPoll(_spec->userData);
++        if (result == UI_NATIVE_SIGNAL_REDRAW) [self syncControls];
++        else if (result) [self stop];
++    }
+ }
+
+ - (void)windowDidBecomeKey:(NSNotification *)notification {
+--- a/mocida/src/native/gtk.c
++++ b/mocida/src/native/gtk.c
+@@ -1256,7 +1256,11 @@
+
+ static gboolean poll_watcher(gpointer data) {
+     NativeGtk *host = data;
+-    if (!host->closing && host->view->onPoll(host->view->userData)) request_close(host);
++    if (!host->closing) {
++        int result = host->view->onPoll(host->view->userData);
++        if (result == UI_NATIVE_SIGNAL_REDRAW) sync_controls(host);
++        else if (result) request_close(host);
++    }
+     return G_SOURCE_CONTINUE; /* unregistered synchronously after the loop */
+ }
+
+--- a/mocida/src/native/win32.c
++++ b/mocida/src/native/win32.c
+@@ -1595,8 +1595,9 @@
+         if (wp == 3 && h->surfaceAttached && !IsIconic(window) && !resize_surface(h)) h->failed = 1;
+         if (wp == WATCH_TIMER && h->view->onPoll && !h->syncing) {
+             int result = h->view->onPoll(h->view->userData);
+-            if (result == UI_NATIVE_CANVAS_REDRAW && composed_view(h) &&
+-                h->view->controls[0].maximum == UI_NATIVE_CANVAS_KEYS) sync_controls(h);
++            if (result == UI_NATIVE_SIGNAL_REDRAW ||
++                (result == UI_NATIVE_CANVAS_REDRAW && composed_view(h) &&
++                 h->view->controls[0].maximum == UI_NATIVE_CANVAS_KEYS)) sync_controls(h);
+             else if (result) h->done = 1;
+         }
+         return 0;

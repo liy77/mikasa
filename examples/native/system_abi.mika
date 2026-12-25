@@ -1,0 +1,31 @@
+import { system_abi_id, system_pointer_bits, system_page_size, system_thread_id, win32_allocation_granularity, win32_processor_architecture, win32_tick_count_ms, macos_machine_into, ios_machine_into, android_sdk_int, linux_uid, linux_gid } from @system
+
+func main() {
+    abi = system_abi_id()
+    println(abi)
+    println(system_pointer_bits() == 64 || system_pointer_bits() == 32)
+    println(system_page_size() > 0)
+    println(system_thread_id() > 0)
+    if abi == 1 {
+        println(win32_allocation_granularity() >= system_page_size())
+        println(win32_processor_architecture() >= 0)
+        println(win32_tick_count_ms() >= 0)
+    } else {
+        println(win32_allocation_granularity() == -11)
+        println(win32_processor_architecture() == -11)
+        println(win32_tick_count_ms() == -11)
+    }
+    if abi == 2 { println(macos_machine_into(0,128) > 0) }
+    else { println(macos_machine_into(0,128) == -11) }
+    if abi == 3 { println(ios_machine_into(0,128) > 0) }
+    else { println(ios_machine_into(0,128) == -11) }
+    if abi == 4 { println(android_sdk_int() > 0) }
+    else { println(android_sdk_int() == -11) }
+    if abi == 5 {
+        println(linux_uid() >= 0)
+        println(linux_gid() >= 0)
+    } else {
+        println(linux_uid() == -11)
+        println(linux_gid() == -11)
+    }
+}

@@ -270,39 +270,65 @@ function renderGrepTable(rows,pt,caption,sdk=false){
 
 // A separate, current compact host-tool frontend measurement. Never
 // mix its cloud timing or frontend size with the full compiler/WSL2 receipts.
-const compactProvenanceFile='grep-compact-provenance-2026-12-25.json';
+const compactProvenanceFile='grep-compact-optimization-round2-provenance-2026-12-25.json';
+const legacyCompactProvenanceFile='grep-compact-provenance-2026-12-25.json';
 const compactTools=['mikasa','bgrep','ripgrep'];
+function compactIdentity(provenance){
+ const candidate=provenance?.candidate_binary;
+ return {
+  staticCrt:provenance?.profile==='linux-static-crt',
+  candidateSha:candidate?.sha256??candidate?.binary_sha256,
+  candidateSize:candidate?.size_bytes??candidate?.binary_size_bytes,
+  coreSha:provenance?.core_sha256??provenance?.sibling_core?.core_sha256,
+  coreSize:provenance?.core_size_bytes??provenance?.sibling_core?.core_size_bytes,
+ };
+}
 export function validateCompactGrep(provenance,rounds){
- if(provenance?.schema_version!==1||!Array.isArray(provenance.selected)||provenance.selected.length!==2||rounds?.length!==2||!hash.test(provenance.candidate_binary?.sha256??'')||!validSize(provenance.candidate_binary?.size_bytes)||!hash.test(provenance.core_sha256??'')||!validSize(provenance.core_size_bytes))throw Error('Invalid compact grep provenance');
+ const profile=compactIdentity(provenance);
+ if(provenance?.schema_version!==1||!Array.isArray(provenance.selected)||provenance.selected.length!==2||rounds?.length!==2||!hash.test(profile.candidateSha??'')||!validSize(profile.candidateSize)||!hash.test(profile.coreSha??'')||!validSize(profile.coreSize))throw Error('Invalid compact grep provenance');
+ if(profile.staticCrt&&(!provenance.build?.includes('+crt-static')||!provenance.build?.includes('--target x86_64-unknown-linux-gnu')))throw Error('Missing static CRT build provenance');
  const ids=[...originalVariantIds,...additionalVariantIds];
  for(const r of rounds){
-  if(r?.schema_version!==1||!Number.isSafeInteger(r.methodology?.samples)||r.methodology.samples<1||!r.methodology.process_wait?.startsWith('blocking')||r.baseline_mikasa_revision!==provenance.base_revision||r.methodology.derived_frontend?.core_sha256!==provenance.core_sha256||r.methodology.derived_frontend?.core_size_bytes!==provenance.core_size_bytes||r.tools?.mikasa?.binary_sha256!==provenance.candidate_binary.sha256||r.tools?.mikasa?.binary_size_bytes!==provenance.candidate_binary.size_bytes||r.workloads?.length!==ids.length||new Set(r.workloads.map(w=>w.id)).size!==ids.length)throw Error('Invalid compact grep receipt');
+  if(r?.schema_version!==1||!Number.isSafeInteger(r.methodology?.samples)||r.methodology.samples<1||!r.methodology.process_wait?.startsWith('blocking')||r.baseline_mikasa_revision!==provenance.base_revision||r.methodology.derived_frontend?.core_sha256!==profile.coreSha||r.methodology.derived_frontend?.core_size_bytes!==profile.coreSize||r.tools?.mikasa?.binary_sha256!==profile.candidateSha||r.tools?.mikasa?.binary_size_bytes!==profile.candidateSize||r.workloads?.length!==ids.length||new Set(r.workloads.map(w=>w.id)).size!==ids.length)throw Error('Invalid compact grep receipt');
   for(const tool of [...compactTools,'baseline_mikasa']){const v=r.tools?.[tool];if(!hash.test(v?.binary_sha256??'')||!validSize(v?.binary_size_bytes))throw Error('Missing compact executable size: '+tool);}
   if(r.tools.baseline_mikasa.binary_sha256!==provenance.baseline_binary?.sha256||r.tools.baseline_mikasa.binary_size_bytes!==provenance.baseline_binary?.size_bytes)throw Error('Compact baseline identity mismatch');
+  if(profile.staticCrt)for(const tool of ['bgrep','ripgrep'])if(r.tools[tool].binary_sha256!==provenance.competitors?.[tool]?.binary_sha256||r.tools[tool].binary_size_bytes!==provenance.competitors?.[tool]?.binary_size_bytes)throw Error('Compact rival identity mismatch '+tool);
   for(const w of r.workloads){
    if(!ids.includes(w.id)||!hash.test(w.input_sha256)||!hash.test(w.output_sha256)||!validSize(w.input_bytes)||!Number.isSafeInteger(w.matches)||w.matches<0||w.exit_status!==(w.matches===0?1:0))throw Error('Invalid compact grep fixture');
    for(const tool of [...compactTools,'baseline_mikasa'])checkedTiming(w.results?.[tool],r.methodology.samples);
   }
  }
+ if(rounds[0].environment?.filesystem!==rounds[1].environment?.filesystem)throw Error('Compact grep filesystem changed between rounds');
  for(const tool of [...compactTools,'baseline_mikasa'])if(rounds[0].tools[tool].binary_sha256!==rounds[1].tools[tool].binary_sha256||rounds[0].tools[tool].binary_size_bytes!==rounds[1].tools[tool].binary_size_bytes)throw Error('Compact grep binary identity changed');
  for(const w of rounds[0].workloads){const same=rounds[1].workloads.find(v=>v.id===w.id);if(!same||w.input_sha256!==same.input_sha256||w.output_sha256!==same.output_sha256||w.exit_status!==same.exit_status||w.matches!==same.matches||w.input_bytes!==same.input_bytes)throw Error('Compact grep fixture changed between rounds');}
  return {provenance,rounds};
 }
-async function loadCompactGrep(dir){
- let provenance;try{provenance=JSON.parse(await readFile(join(dir,compactProvenanceFile),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
+async function readCompactGrep(dir,filename){
+ let provenance;try{provenance=JSON.parse(await readFile(join(dir,filename),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
  const rounds=await Promise.all(provenance.selected.map(async name=>{const bytes=await readFile(join(dir,name));if(createHash('sha256').update(bytes).digest('hex')!==provenance.receipts?.[name])throw Error('Compact receipt hash mismatch '+name);return JSON.parse(bytes.toString('utf8'));}));
  return validateCompactGrep(provenance,rounds);
 }
+async function loadCompactGrep(dir){
+ const current=await readCompactGrep(dir,compactProvenanceFile);
+ const history=await readCompactGrep(dir,legacyCompactProvenanceFile);
+ return current?{...current,history}:history;
+}
 const compactWins=r=>r.workloads.filter(w=>w.results.mikasa.median_ms<Math.min(w.results.bgrep.median_ms,w.results.ripgrep.median_ms)).length;
 const compactResults=r=>r.workloads.map(w=>({label:variantTitles[w.id]?.[0]??w.id,meta:formatBytes(w.input_bytes),results:Object.fromEntries(compactTools.map(tool=>[tool,{...w.results[tool],binary_size_bytes:r.tools[tool].binary_size_bytes}]))}));
-export function renderCompactGrep(compact,pt=false,library=false){
+export function renderCompactGrep(compact,pt=false,library=false,historical=false){
  if(!compact)return '';
  const {provenance,rounds}=validateCompactGrep(compact.provenance,compact.rounds);
- const sizes=rounds[0].tools;
- const summary=pt?'Frontend compacto de grep no Linux x86-64 (overlay). Menor mediana que Blood e ripgrep em '+compactWins(rounds[0])+'/13 na primeira rodada e '+compactWins(rounds[1])+'/13 na segunda. Saída e status conferidos em todos os casos. Não demonstramos ganho universal.':'Compact grep frontend on Linux x86-64 (overlay). Lower median than Blood and ripgrep in '+compactWins(rounds[0])+'/13 cases in round one and '+compactWins(rounds[1])+'/13 in round two. Every output and exit status was verified. These are not universal wins.';
- const scope=pt?'O grep usa o frontend de '+formatBytes(sizes.mikasa.binary_size_bytes,true)+', menor que Blood ('+formatBytes(sizes.bgrep.binary_size_bytes,true)+') e ripgrep ('+formatBytes(sizes.ripgrep.binary_size_bytes,true)+'). O compilador associado, não usado na medição do grep, tem '+formatBytes(provenance.core_size_bytes,true)+'. Não é o SDK inteiro nem um executável AOT independente.':'Grep uses the '+formatBytes(sizes.mikasa.binary_size_bytes)+' frontend, smaller than Blood ('+formatBytes(sizes.bgrep.binary_size_bytes)+') and ripgrep ('+formatBytes(sizes.ripgrep.binary_size_bytes)+'). The separate compiler core, not timed here, is '+formatBytes(provenance.core_size_bytes)+'. This is not the complete SDK or a freestanding AOT executable.';
+ const profile=compactIdentity(provenance),sizes=rounds[0].tools,filesystem=rounds[0].environment?.filesystem??'unknown';
+ const summary=pt?'Frontend compacto de grep no Linux x86-64 ('+filesystem+'). Menor mediana que Blood e ripgrep em '+compactWins(rounds[0])+'/13 na primeira rodada e '+compactWins(rounds[1])+'/13 na segunda. Saída e status conferidos em todos os casos. Não demonstramos ganho universal.':'Compact grep frontend on Linux x86-64 ('+filesystem+'). Lower median than Blood and ripgrep in '+compactWins(rounds[0])+'/13 cases in round one and '+compactWins(rounds[1])+'/13 in round two. Every output and exit status was verified. These are not universal wins.';
+ const profileNote=profile.staticCrt?(pt?'Perfil Linux com runtime C vinculado estaticamente (CRT estática), otimizações de partições e leitura esparsa. O frontend dinâmico é um perfil diferente, não misturado nestas tabelas.':'Linux static C runtime (static CRT) profile, with partition and sparse-read optimizations. The dynamic frontend is a separate profile, not mixed into these tables.'):'';
+ const scope=pt?'O grep usa o frontend de '+formatBytes(sizes.mikasa.binary_size_bytes,true)+', menor que Blood ('+formatBytes(sizes.bgrep.binary_size_bytes,true)+') e ripgrep ('+formatBytes(sizes.ripgrep.binary_size_bytes,true)+'). O compilador associado, não usado na medição do grep, tem '+formatBytes(profile.coreSize,true)+'. Não é o SDK inteiro nem um executável AOT independente.':'Grep uses the '+formatBytes(sizes.mikasa.binary_size_bytes)+' frontend, smaller than Blood ('+formatBytes(sizes.bgrep.binary_size_bytes)+') and ripgrep ('+formatBytes(sizes.ripgrep.binary_size_bytes)+'). The separate compiler core, not timed here, is '+formatBytes(profile.coreSize)+'. This is not the complete SDK or a freestanding AOT executable.';
+ const lastNoMatch=rounds[1].workloads.find(w=>w.id==='large-no-match'),delta=lastNoMatch.results.mikasa.median_ms-lastNoMatch.results.bgrep.median_ms;
+ const closeLoss=profile.staticCrt&&delta>0?(pt?'Na repetição, Blood teve mediana '+delta.toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})+' ms menor no arquivo grande sem correspondências. Essa diferença é uma perda medida, não uma vitória.':'In the repeat, Blood had a '+delta.toLocaleString('en-US',{minimumFractionDigits:3,maximumFractionDigits:3})+' ms lower median for the large no-match input. That measured difference is a loss, not a win.'):'';
  const tables=rounds.map((r,i)=>{const rows=compactResults(r).map((w,j)=>({...w,label:variantTitles[r.workloads[j].id]?.[pt?1:0]??r.workloads[j].id,meta:formatBytes(r.workloads[j].input_bytes,pt)+' · '+Number(r.workloads[j].matches).toLocaleString(pt?'pt-BR':'en-US')+(pt?' linhas':' matches')}));return renderGrepTable(rows,pt,(pt?'Rodada ':'Round ')+(i+1)+' · '+r.methodology.samples+(pt?' amostras; mediana e p95':' samples; median and p95'),'compact');}).join('');
- return '<section id="compact-grep" class="cli-bench-content" data-compact-grep><h2'+(library?' id="library-benchmark"':'')+'>'+(pt?'Grep compacto — medição atual':'Compact grep — current measurement')+'</h2><p>'+esc(summary)+'</p><p>'+esc(scope)+'</p>'+tables+'<p class="cli-bench-note">'+provenance.selected.map((name,i)=>'<a href="'+grepVerificationSource+esc(name)+'">'+(pt?'Dados da rodada ':'Round ')+(i+1)+(pt?'':' receipt')+'</a>').join(' · ')+' · <a href="'+grepVerificationSource+compactProvenanceFile+'">'+(pt?'Proveniência, alternativas rejeitadas e hashes':'Provenance, rejected alternatives and hashes')+'</a></p></section>';
+ const filename=profile.staticCrt?compactProvenanceFile:legacyCompactProvenanceFile;
+ const title=historical?(pt?'Frontend dinâmico — referência histórica':'Dynamic frontend — historical reference'):(pt?'Grep compacto — medição atual':'Compact grep — current measurement');
+ const section='<section id="'+(historical?'compact-grep-legacy':'compact-grep')+'" class="cli-bench-content" data-compact-grep><h2'+(library&&!historical?' id="library-benchmark"':'')+'>'+title+'</h2><p>'+esc(summary)+'</p>'+(profileNote?'<p>'+esc(profileNote)+'</p>':'')+'<p>'+esc(scope)+'</p>'+(closeLoss?'<p class="cli-bench-note">'+esc(closeLoss)+'</p>':'')+tables+'<p class="cli-bench-note">'+provenance.selected.map((name,i)=>'<a href="'+grepVerificationSource+esc(name)+'">'+(pt?'Dados da rodada ':'Round ')+(i+1)+(pt?'':' receipt')+'</a>').join(' · ')+' · <a href="'+grepVerificationSource+filename+'">'+(pt?'Proveniência, alternativas rejeitadas e hashes':'Provenance, rejected alternatives and hashes')+'</a></p></section>';
+ return section+(!historical&&compact.history?'<details class="cli-bench-method"><summary>'+(pt?'Frontend dinâmico: somente referência histórica':'Dynamic frontend: historical reference only')+'</summary>'+renderCompactGrep(compact.history,pt,false,true)+'</details>':'');
 }
 const historicalGrep=(inner,pt)=>inner?'<details class="cli-bench-method"><summary>'+(pt?'Histórico: outros perfis e rodadas de grep':'History: other grep profiles and rounds')+'</summary>'+inner+'</details>':'';
 

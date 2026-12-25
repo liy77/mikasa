@@ -78,3 +78,13 @@
 @media(prefers-reduced-motion:reduce) {
   .uikit-playground .uikit-preview-root .mui .spinner {animation:none}
 }
+.uikit-playground .uikit-code {position:relative;border:1px solid #405371;border-radius:12px;background:#111827;overflow:hidden}
+.uikit-playground .uikit-code [data-uikit-highlight],.uikit-playground .uikit-code textarea {
+  margin:0;padding:14px;border:0;box-sizing:border-box;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  white-space:pre;tab-size:4;letter-spacing:normal
+}
+.uikit-playground .uikit-code [data-uikit-highlight] {position:absolute;inset:0;overflow:hidden;pointer-events:none;color:#e4ecfc;background:transparent;max-width:none;border-radius:0}
+.uikit-playground .uikit-code textarea {position:relative;color:transparent;caret-color:#f8fafc;background:transparent;overflow:auto}
+.uikit-playground .uikit-code textarea::selection {color:transparent;background:#6086d770}
+.uikit-token-keyword{color:#c4a5ff}.uikit-token-module{color:#67e8f9}.uikit-token-string{color:#a7f3a0}.uikit-token-number{color:#fdba74}.uikit-token-method{color:#93c5fd}.uikit-token-comment{color:#a0aec0}
+@media(forced-colors:active){.uikit-playground .uikit-code [data-uikit-highlight]{display:none}.uikit-playground .uikit-code textarea{color:CanvasText;caret-color:CanvasText;background:Canvas}}

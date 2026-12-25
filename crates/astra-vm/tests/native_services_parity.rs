@@ -464,3 +464,35 @@ fn event_emitters_fan_out_and_keep_independent_subscriptions() {
         );
     }
 }
+
+#[test]
+fn platform_abi_queries_use_real_host_and_reject_other_platforms() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/system_abi.mika");
+    let abi = if cfg!(windows) { 1 } else { 5 };
+    let expected = format!("{abi}\n{}", "true\n".repeat(11));
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id);
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            expected
+        );
+    }
+}
+
+#[test]
+fn advanced_platform_abi_queries_use_real_host_and_reject_other_platforms() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/system_abi_advanced.mika");
+    let abi = if cfg!(windows) { 1 } else { 5 };
+    let expected = format!("{abi}\n{}", "true\n".repeat(20));
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id);
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            expected
+        );
+    }
+}

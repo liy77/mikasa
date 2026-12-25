@@ -11,7 +11,7 @@ use std::{
 };
 
 const READ_BLOCK: usize = 128 * 1024;
-const LARGE_READ_BLOCK: usize = 512 * 1024;
+const LARGE_READ_BLOCK: usize = 1024 * 1024;
 const LARGE_FILE: u64 = 64 * 1024 * 1024;
 const CANDIDATES: usize = 128;
 const MAX_RECORD: u64 = 1024 * 1024;
@@ -198,10 +198,247 @@ pub(super) fn scout(
     Some(out.write_all(&staged).map(|_| matched))
 }
 
+// For a stable, medium-to-large regular file, divide the input into disjoint
+// complete-record ranges. Positional reads avoid passing each buffer through
+// channels and a coordinator. Bound both record and staged output sizes;
+// decline without moving the cursor or publishing output on any failure.
+const PARTITION_MIN: u64 = 16 * 1024 * 1024;
+const PARTITION_BLOCK: usize = 512 * 1024;
+const PARTITION_OUTPUT: usize = 8 * 1024 * 1024;
+
+fn after_record(file: &File, mut at: u64, end: u64) -> Option<u64> {
+    use std::cmp::min;
+    if at == 0 || at == end {
+        return Some(at);
+    }
+    let mut previous = [0];
+    file.read_exact_at(&mut previous, at - 1).ok()?;
+    if previous[0] == b'\n' {
+        return Some(at);
+    }
+    let limit = min(end, at.saturating_add(MAX_RECORD));
+    let mut buffer = [0; 4096];
+    while at < limit {
+        let count = min(limit - at, buffer.len() as u64) as usize;
+        file.read_exact_at(&mut buffer[..count], at).ok()?;
+        if let Some(n) = memchr(b'\n', &buffer[..count]) {
+            return Some(at + n as u64 + 1);
+        }
+        at += count as u64;
+    }
+    (at == end).then_some(end)
+}
+
+struct RangeReader<'a> {
+    file: &'a File,
+    at: u64,
+    end: u64,
+}
+impl io::Read for RangeReader<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = (self.end - self.at).min(out.len() as u64) as usize;
+        if n == 0 {
+            return Ok(0);
+        }
+        self.file.read_exact_at(&mut out[..n], self.at)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+fn partition(
+    file: &File,
+    start: u64,
+    end: u64,
+    finder: &memmem::Finder<'_>,
+    abort: &AtomicBool,
+) -> Option<Vec<u8>> {
+    use super::{read_grep_chunk, GrepNext, GrepWork};
+    let mut range = RangeReader {
+        file,
+        at: start,
+        end,
+    };
+    let mut pending = Vec::new();
+    let mut work = GrepWork::new(PARTITION_BLOCK)?;
+    let mut output = Vec::new();
+    loop {
+        if abort.load(Ordering::Relaxed) {
+            return None;
+        }
+        match read_grep_chunk(&mut range, &mut pending, work).ok()? {
+            GrepNext::End => return Some(output),
+            GrepNext::LongRecord(_) => return None,
+            GrepNext::Ready(mut next, last) => {
+                next.scan(finder);
+                if output.len().checked_add(next.output.len())? > PARTITION_OUTPUT {
+                    return None;
+                }
+                output.try_reserve(next.output.len()).ok()?;
+                output.extend_from_slice(&next.output);
+                if last {
+                    return Some(output);
+                }
+                work = next;
+            }
+        }
+    }
+}
+
+pub(super) fn parallel_regular(
+    file: &File,
+    finder: &memmem::Finder<'_>,
+    out: &mut BufWriter<impl Write>,
+) -> Option<io::Result<bool>> {
+    let before = file.metadata().ok()?;
+    let size = before.len();
+    if size < PARTITION_MIN || size > 256 * 1024 * 1024 {
+        return None;
+    }
+    let cores = std::thread::available_parallelism().ok()?.get().min(8);
+    if cores < 3 {
+        return None;
+    }
+    let mut shared = file;
+    let start = shared.stream_position().ok()?;
+    let remaining = size.checked_sub(start)?;
+    if remaining < PARTITION_MIN {
+        return None;
+    }
+    // Sample a bounded prefix with the same record scanner. Moderate
+    // selection density benefits from independent ordered partitions;
+    // very dense or sparse input keeps the streaming pipeline/scout,
+    // which avoids staging unnecessary output. No sample is emitted.
+    let mut sample = super::GrepWork::new(64 * 1024)?;
+    file.read_exact_at(&mut sample.input, start).ok()?;
+    sample.length = memrchr(b'\n', &sample.input)? + 1;
+    sample.scan(finder);
+    if sample.output.len() < sample.length / 32 || sample.output.len() > sample.length * 3 / 4 {
+        return None;
+    }
+    // Compute every boundary once. Repeated boundaries (e.g. very long
+    // records) legitimately produce empty ranges.
+    let mut boundaries = Vec::with_capacity(cores + 1);
+    boundaries.push(start);
+    for i in 1..cores {
+        let at = start + (remaining as u128 * i as u128 / cores as u128) as u64;
+        boundaries.push(after_record(file, at, size)?);
+    }
+    boundaries.push(size);
+    if boundaries.windows(2).any(|pair| pair[0] > pair[1]) {
+        return None;
+    }
+    let abort = AtomicBool::new(false);
+    let staged = std::thread::scope(|scope| {
+        let mut jobs = Vec::with_capacity(cores);
+        let abort = &abort;
+        for bounds in boundaries.windows(2) {
+            let (start, end) = (bounds[0], bounds[1]);
+            match std::thread::Builder::new().spawn_scoped(scope, move || {
+                let result = partition(file, start, end, finder, abort);
+                if result.is_none() {
+                    abort.store(true, Ordering::Relaxed);
+                }
+                result
+            }) {
+                Ok(job) => jobs.push(job),
+                Err(_) => {
+                    abort.store(true, Ordering::Relaxed);
+                    return None;
+                }
+            }
+        }
+        let mut staged = Vec::with_capacity(cores);
+        for job in jobs {
+            staged.push(job.join().ok()??);
+        }
+        Some(staged)
+    })?;
+    if !unchanged(&before, &file.metadata().ok()?) {
+        return None;
+    }
+    // The full regular file was searched. Preserve stream cursor semantics
+    // even though the individual workers used positional reads.
+    shared.seek(io::SeekFrom::Start(size)).ok()?;
+    let selected = staged.iter().any(|bytes| !bytes.is_empty());
+    Some((|| {
+        for bytes in staged {
+            out.write_all(&bytes)?;
+        }
+        Ok(selected)
+    })())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{BufReader, SeekFrom};
+    #[test]
+    fn ordered_partitions_match_serial_binary_records_and_decline_overlong_input() {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        if cores < 3 {
+            return;
+        }
+        let path =
+            std::env::temp_dir().join(format!("mikasa-grep-partitions-{}", std::process::id()));
+        struct Remove(std::path::PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _remove = Remove(path.clone());
+        let mut data = Vec::new();
+        let mut expected = Vec::new();
+        // Unequal byte lengths put selected and unselected records across
+        // both partition and read-block boundaries. Include NUL, non-UTF8,
+        // multiple occurrences per line, CRLF and a final bare CR.
+        for index in 0..300_000 {
+            let selected = index % 5 == 0;
+            let start = data.len();
+            data.extend_from_slice(if selected {
+                b"MATCH MATCH"
+            } else {
+                b"other bytes"
+            });
+            data.extend_from_slice(&[0, 255]);
+            data.resize(data.len() + 20 + index % 57, b'x');
+            if selected {
+                expected.extend_from_slice(&data[start..]);
+                expected.push(b'\n');
+            }
+            if index % 3 == 0 {
+                data.push(b'\r');
+            }
+            data.push(b'\n');
+        }
+        data.extend_from_slice(b"MATCH final\r");
+        expected.extend_from_slice(b"MATCH final\r\n");
+        assert!(data.len() as u64 >= PARTITION_MIN);
+        std::fs::write(&path, &data).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let mut out = BufWriter::new(Vec::new());
+        let finder = memmem::Finder::new("MATCH");
+        assert!(parallel_regular(&file, &finder, &mut out).unwrap().unwrap());
+        assert_eq!(file.stream_position().unwrap(), data.len() as u64);
+        assert_eq!(out.into_inner().unwrap(), expected);
+
+        // A range too long for the worker must decline, without modifying
+        // the sequential reader or emitting partial output.
+        let mut data = b"MATCH\nother\n".repeat(200_000);
+        data.extend(std::iter::repeat_n(b'x', PARTITION_BLOCK * 2));
+        data.push(b'\n');
+        data.extend(b"other bytes\n".repeat(1_400_000));
+        std::fs::write(&path, &data).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let mut out = BufWriter::new(Vec::new());
+        let abort = AtomicBool::new(false);
+        assert!(partition(&file, 0, data.len() as u64, &finder, &abort).is_none());
+        assert!(parallel_regular(&file, &finder, &mut out).is_none());
+        assert!(out.into_inner().unwrap().is_empty());
+        assert_eq!(file.stream_position().unwrap(), 0);
+    }
+
     #[test]
     fn large_read_block_preserves_matches_at_block_boundaries() {
         let path =

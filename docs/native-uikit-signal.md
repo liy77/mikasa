@@ -7,6 +7,8 @@ of a compatible Mocida native desktop renderer. The bridge is a typed IPC
 connection, not a raw pointer to another process and not a cached event value.
 Precise retains its separate linked Rust SignalBridge API.
 
+The compatible host source is available as a [reproducible patch](../scripts/mocida-signal-host-b83b1a7.patch) for Mocida commit `b83b1a7ae4b973cfda47fc1c95d65b347896753b`. It is not yet in the upstream Mocida main or a released renderer. In a matching clean Mocida checkout, verify and apply it using `git apply --check` and `git apply`. Follow the native library build instructions of that checkout and build the `mui-signal-host` binary with `--features standalone-native`. The patch passes source application and Rust type checking; real linked desktop execution remains unverified.
+
 Build the matching Mocida checkout's dedicated **mui-signal-host** binary
 with its native desktop library (standalone-native feature). Set
 MUI_SIGNAL_HOST_BIN to that trusted renderer executable, or place it next
