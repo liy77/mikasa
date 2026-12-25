@@ -231,8 +231,10 @@ try {
   await renderEffectPlayground(stage);
   await highlightDocs(stage);
   await renderWebBrand(stage);
-  if (hasViews) compilePages(stage);
-  execFileSync(python, [join(source, 'document', 'search_index.py'), stage], { stdio: 'inherit' });
+  if (hasViews) {
+    compilePages(stage);
+    execFileSync(python, [join(source, 'document', 'search_index.py'), stage], { stdio: 'inherit' });
+  }
   await stampAssetGraph(stage);
   await writeFile(join(stage, '.nojekyll'), '');
   const { pages, checked, paths } = await htmlLinks(stage);
