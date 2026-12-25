@@ -391,3 +391,11 @@ test('paired diagnostic validates exact profiles and never ranks the SDK against
  const invalid=structuredClone(runs);invalid[0].data.tools.baseline_mikasa.binary_sha256='e'.repeat(64);assert.throws(()=>validatePairedGrepDiagnostics(provenance,manifest,invalid),/Invalid paired grep receipt/);
  const wrong=structuredClone(runs);wrong[0].data.workloads[0].results.mikasa.median_ms=0.001;assert.throws(()=>validatePairedGrepDiagnostics(provenance,manifest,wrong),/aggregates/);
 });
+
+test('latest full ordinary and installed SDK pair remains distinct from compact-only results',async()=>{
+ const {readFile}=await import('node:fs/promises'),{validatePairedGrepDiagnostics,renderPairedGrepDiagnostics}=await import('./cli-benchmarks.mjs');
+ const read=async name=>JSON.parse(await readFile(new URL('../docs/benchmarks/'+name,import.meta.url),'utf8'));
+ const filename='grep-paired-73a72e6-provenance.json',provenance=await read(filename),manifest=await read(provenance.build.sdk_manifest),runs=await Promise.all(provenance.runs.map(async r=>({...r,data:await read(r.file),entry:await read(r.startup)})));
+ const paired={...validatePairedGrepDiagnostics(provenance,manifest,runs),filename,current:true};
+ for(const pt of [false,true]){const html=renderPairedGrepDiagnostics(paired,pt);assert.match(html,/id="paired-grep-current"/);assert.doesNotMatch(html,/id="paired-grep-experiment"/);assert.ok(html.includes(pt?'convencional 4/13 contra Blood':'standalone 4/13 vs Blood'));assert.ok(html.includes(pt?'SDK 12/13 contra Blood':'SDK 12/13 vs Blood'));assert.equal([...html.matchAll(/data-paired-profile=/g)].length,2);assert.ok(html.includes(filename));}
+});

@@ -144,3 +144,23 @@ Os comprovantes CLI originais não registravam todos os tamanhos. A [evidência 
 | GNU awk 5.3.2-1ubuntu1 | 897.616 | 876,58 KiB |
 
 O frontend CLI compacto e o compilador Mikasa completo são artefatos diferentes. Compare **o executável realmente cronometrado em cada linha**; um frontend menor não significa que o compilador completo ou todo o SDK possua esse tamanho.
+
+## Executável convencional e SDK completo: teste pareado
+
+A revisão 73a72e6 foi compilada no perfil release convencional e empacotada
+como SDK completo, com o núcleo idêntico ao binário convencional. No WSL2,
+40 amostras por cenário intercalaram os executáveis e os mesmos competidores,
+conferindo saída e status antes e depois. Houve compilação externa no Windows
+durante a rodada; não é uma medição isolada.
+
+O executável convencional venceu Blood e ripgrep em 4/13 medianas; o SDK
+integral venceu ambos em 12/13. Em 82,8 MB sem correspondências, as medianas
+foram 11,38 ms (convencional), 10,09 ms (SDK) e 9,15 ms (Blood). Arquivo
+vazio: 4,72 ms, 2,71 ms e 3,02 ms respectivamente. O teste vazio inclui
+inicialização, abertura, fechamento e saída, não só o tempo de busca.
+Os resultados compactos estáticos medidos em outro ambiente não representam
+o compilador completo.
+
+- [Recibo completo pareado](../benchmarks/grep-paired-73a72e6-first.json)
+- [Proveniência e hashes](../benchmarks/grep-paired-73a72e6-provenance.json)
+- [Diagnóstico anterior de inicialização, A/B e RELR (experimentos)](../benchmarks/grep-paired-49662dc-provenance.json)

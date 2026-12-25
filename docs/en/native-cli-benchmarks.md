@@ -174,3 +174,23 @@ The original CLI receipts did not record all executable sizes. The [verified siz
 | GNU awk 5.3.2-1ubuntu1 | 897,616 | 876.58 KiB |
 
 A compact CLI frontend and the full Mikasa compiler are different artifacts. Compare the **actual executable timed in each row**; a smaller frontend does not make the compiler core or entire SDK that size.
+
+## Standalone executable and complete SDK: paired test
+
+Revision 73a72e6 was built with the regular release profile and as a complete
+SDK whose pinned core is identical to the standalone binary. On WSL2,
+40 samples per workload interleaved both profiles with the same rivals,
+verifying output and status before and after timing. An external Windows
+compilation overlapped this round; it was not isolated.
+
+The standalone executable led Blood and ripgrep in 4/13 medians; the full
+SDK led both in 12/13. On the 82.8 MB no-match file, medians were 11.38 ms
+(standalone), 10.09 ms (SDK), and 9.15 ms (Blood). Empty file: 4.72 ms,
+2.71 ms and 3.02 ms respectively. The empty-file test includes process
+startup, file open/close and shutdown, not only scanning.
+Static compact-frontend measurements on a different host do not measure
+the full compiler.
+
+- [Full paired receipt](../benchmarks/grep-paired-73a72e6-first.json)
+- [Provenance and hashes](../benchmarks/grep-paired-73a72e6-provenance.json)
+- [Earlier startup, A/B and RELR diagnostics (experiments)](../benchmarks/grep-paired-49662dc-provenance.json)
