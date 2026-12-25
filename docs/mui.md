@@ -52,6 +52,7 @@ view AstraApp() {
 - `align: stretch` is **not** valid. To pin to the left in a stretching column, set an explicit `width:` and `justify: start`.
 - Resizing is **host-driven**: poll `UIApp_GetWidthG/HeightG` and rebuild.
 - `Button` colors must be **literals**. `if/else` in `background:` or `textColor:` falls back to blue. Prefer two buttons with literal colors.
+- A child `if` branch accepts `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&`, `||` and parentheses, such as `if account == 1 && step != 0 { … }`.
 - `Input`/`TextField` are single-line; use `TextArea` for multiple lines.
 - `renderer: vulkan` fails on macOS; omit it to use Metal.
 

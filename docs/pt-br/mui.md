@@ -60,6 +60,8 @@ view AstraApp() {
 - Resize é **host-driven**: poll `UIApp_GetWidthG/HeightG` e rebuild.
 - `Button` color é **literal-only** — `if/else` em `background:`/`textColor:`
   cai no azul default. Preferir dois botões com cores literais.
+- Um `if` entre filhos aceita `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&`, `||`
+  e parênteses, por exemplo `if account == 1 && step != 0 { … }`.
 - `Input`/`TextField` = single-line; multi-line → `TextArea`.
 - `renderer: vulkan` falha no macOS — omitir (Metal).
 
