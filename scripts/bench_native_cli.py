@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Reproducible, byte-checked end-to-end CLI comparison (Python 3.10+).
+
+Run on an idle host, with release builds of all tools on PATH:
+    python3 scripts/bench_native_cli.py --mikasa target/release/mikasa --output native-cli.json
+See docs/native-cli-benchmarks.md for protocol and equivalent operations.
+"""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import random
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+
+TOOL_LABELS = {
+    "mikasa": "Mikasa", "jq": "jq", "bjq": "Blood bjq", "ripgrep": "ripgrep",
+    "bgrep": "Blood bgrep", "gawk": "GNU awk", "bawk": "Blood bawk",
+}
+TOOL_BINARIES = {**{tool: tool for tool in TOOL_LABELS}, "ripgrep": "rg"}
+WORKLOADS = {
+    "json-project": ("JSONL field projection", "events.jsonl", "messages.txt", {
+        "mikasa": ["jq", "-r", ".message"], "jq": ["-r", ".message"], "bjq": ["-r", ".message"],
+    }),
+    "json-select": ("JSONL filter and projection", "events.jsonl", "warnings.txt", {
+        tool: (["jq"] if tool == "mikasa" else []) + ["-r", 'select(.level == "WARN") | .message']
+        for tool in ("mikasa", "jq", "bjq")
+    }),
+    "literal-search": ("Literal search in one log file", "messages.txt", "warnings.txt", {
+        "mikasa": ["grep", "-F", "WARN"], "ripgrep": ["-F", "WARN"], "bgrep": ["-F", "WARN"],
+    }),
+    "awk-fields": ("Simple delimiter field extraction", "fields.txt", "second.txt", {
+        tool: (["awk"] if tool == "mikasa" else []) + ["-F", ",", "{print $2}"]
+        for tool in ("mikasa", "gawk", "bawk")
+    }),
+}
+
+
+def digest(path):
+    with path.open("rb") as f:
+        h = hashlib.sha256()
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+        return h.hexdigest()
+
+
+def fixture(dirpath, rows):
+    """One source of truth for input and expected output; no competitor creates it."""
+    names = ("events.jsonl", "messages.txt", "warnings.txt", "fields.txt", "second.txt")
+    import contextlib
+    with contextlib.ExitStack() as stack:
+        event, message, warning, fields, second = (stack.enter_context((dirpath / n).open("wb")) for n in names)
+        for i in range(1, rows + 1):
+            level = "WARN" if i % 4 == 0 else "INFO"
+            detail = ("decode", "São Paulo", 'quote="ok"', "path=\\data")[i % 4]
+            text = f"{level} event-{i:08d} source=unit-07 subsystem=ingest operation={detail}"
+            event.write((json.dumps({"message": text, "level": level, "index": i, "tags": ["demo", "stream"]}, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+            record = (text + "\n").encode()
+            message.write(record)
+            if level == "WARN":
+                warning.write(record)
+            # Literal separator, not CSV quoting. Place empty fields and Unicode in the workload.
+            column = (f"{i * 7919 % 100000}", "", "東京", "two words")[i % 4]
+            fields.write((f"row-{i},{column},fixed,{level}\n").encode())
+            second.write((column + "\n").encode())
+
+
+def invoke(executable, args, cwd, env, stdout, timeout):
+    started = time.perf_counter_ns()
+    process = subprocess.run([executable, *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                             stdout=stdout, stderr=subprocess.PIPE, timeout=timeout, check=False)
+    elapsed = (time.perf_counter_ns() - started) / 1e6
+    if process.returncode:
+        raise RuntimeError(f"exit {process.returncode}: {process.stderr.decode(errors='replace').strip()[:500]}")
+    return elapsed
+
+
+def verify(executable, args, cwd, env, timeout, expected_sha, expected_size):
+    with tempfile.TemporaryDirectory(prefix="verify-", dir=cwd) as check_dir:
+        output = Path(check_dir) / "output.bin"
+        with output.open("wb") as f:
+            invoke(executable, args, cwd, env, f, timeout)
+        actual_sha, actual_size = digest(output), output.stat().st_size
+        if actual_sha != expected_sha or actual_size != expected_size:
+            raise RuntimeError(f"output mismatch: {actual_size} bytes, sha256={actual_sha}; expected {expected_size} bytes, sha256={expected_sha}")
+        return actual_sha
+
+
+def finite_p95(samples):
+    return sorted(samples)[math.ceil(len(samples) * .95) - 1]
+
+
+def environment(path):
+    cpu = platform.processor() or platform.machine()
+    ram = None
+    filesystem = None
+    if platform.system() == "Linux":
+        cpuinfo = Path("/proc/cpuinfo").read_text()
+        cpu = next((line.split(":", 1)[1].strip() for line in cpuinfo.splitlines() if line.startswith("model name")), cpu)
+        meminfo = Path("/proc/meminfo").read_text()
+        total = next((int(line.split()[1]) for line in meminfo.splitlines() if line.startswith("MemTotal:")), None)
+        ram = total * 1024 if total is not None else None
+        try:
+            filesystem = subprocess.check_output(["stat", "-f", "-c", "%T", str(path)], text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return {"platform": platform.platform(), "cpu": cpu, "logical_cpus": os.cpu_count(),
+            "ram_bytes": ram, "filesystem": filesystem, "locale": "C"}
+
+
+def git_revision():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent.parent,
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for tool, default in TOOL_BINARIES.items():
+        parser.add_argument("--" + tool, default=default, help=f"path/name of {TOOL_LABELS[tool]} executable")
+    parser.add_argument("--mikasa-label", default="Mikasa", help="label for a historical binary (e.g. Astra baseline)")
+    parser.add_argument("--revision", default=None, help="source commit of measured Mikasa binary (default: current repository HEAD)")
+    parser.add_argument("--rows", type=int, default=400000)
+    parser.add_argument("--samples", type=int, default=20)
+    parser.add_argument("--warmup", type=int, default=3)
+    parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--seed", type=int, default=20261224)
+    parser.add_argument("--workload", choices=WORKLOADS, action="append", help="subset; repeat for multiple workloads")
+    parser.add_argument("--output", type=Path, help="write JSON receipt to this path; omit for stdout")
+    parser.add_argument("--workspace", type=Path, help="parent directory for temporary data; default system temp")
+    args = parser.parse_args()
+    if not (4 <= args.rows <= 2_000_000 and 1 <= args.samples <= 1000 and 0 <= args.warmup <= 100 and 0 < args.timeout <= 3600):
+        parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
+    return args
+
+
+def main():
+    args = options()
+    tool_paths = {tool: shutil.which(getattr(args, tool)) for tool in TOOL_BINARIES}
+    tool_paths = {tool: str(Path(path).resolve()) if path else None for tool, path in tool_paths.items()}
+    if not tool_paths["mikasa"]:
+        raise SystemExit("Mikasa executable not found; pass --mikasa /path/to/release/mikasa")
+    # Disable user CLI config/color and locale differences, but preserve dynamic linker setup.
+    env = dict(os.environ)
+    env.pop("RIPGREP_CONFIG_PATH", None)
+    env.update(LC_ALL="C", NO_COLOR="1", CLICOLOR="0", TERM="dumb")
+    labels = {**TOOL_LABELS, "mikasa": args.mikasa_label}
+    tools = {}
+    for tool, path in tool_paths.items():
+        if path is None:
+            continue
+        try:
+            p = subprocess.run([path, "--version"], env=env, capture_output=True, timeout=min(args.timeout, 30))
+            lines = (p.stdout + p.stderr).decode(errors="replace").strip().splitlines()
+            version = lines[0] if p.returncode == 0 and lines else "unavailable (--version not supported)"
+        except (OSError, subprocess.TimeoutExpired):
+            version = "unavailable (--version failed)"
+        tools[tool] = {"version": version, "binary_sha256": digest(Path(path))}
+    report = {"schema_version": 1, "recorded_at": datetime.now(timezone.utc).isoformat(),
+              "mikasa_revision": args.revision or git_revision(),
+              "methodology": {"rows": args.rows, "samples": args.samples, "warmup": args.warmup,
+                              "seed": args.seed, "description": "Wall time includes process startup, read, transform and stdout writes to the null device. Warm-cache, randomized interleaved sequential runs. Nearest-rank p95. Byte-identical expected stdout checked before and after each workload."},
+              "workloads": []}
+    rng = random.Random(args.seed)
+    with tempfile.TemporaryDirectory(prefix="mikasa-cli-benchmark-", dir=args.workspace) as tmp:
+        cwd = Path(tmp)
+        report["environment"] = environment(cwd)
+        fixture(cwd, args.rows)
+        for wid in args.workload or WORKLOADS:
+            name, infile, outfile, specs = WORKLOADS[wid]
+            expected_size, expected_sha = (cwd / outfile).stat().st_size, digest(cwd / outfile)
+            nbytes = (cwd / infile).stat().st_size
+            workload = {"id": wid, "name": name, "input_bytes": nbytes, "input_sha256": digest(cwd / infile),
+                        "expected_output_bytes": expected_size, "expected_output_sha256": expected_sha, "results": []}
+            report["workloads"].append(workload)
+            active = {}
+            for tool, command in specs.items():
+                argv = command + [infile]
+                result = {"tool": tool, "label": labels[tool], "version": "not installed", "argv": [Path(getattr(args, tool)).name, *argv]}
+                workload["results"].append(result)
+                executable = tool_paths[tool]
+                if executable is None:
+                    result.update(status="skipped", reason="executable not found")
+                    continue
+                result.update(tools[tool])
+                try:
+                    result["output_sha256"] = verify(executable, argv, cwd, env, args.timeout, expected_sha, expected_size)
+                    active[tool] = (executable, argv, result, [])
+                except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+                    result.update(status="error", reason=str(e))
+            for n in range(args.warmup + args.samples):
+                order = list(active)
+                rng.shuffle(order)
+                for tool in order:
+                    executable, argv, result, samples = active[tool]
+                    try:
+                        elapsed = invoke(executable, argv, cwd, env, subprocess.DEVNULL, args.timeout)
+                        if n >= args.warmup:
+                            samples.append(elapsed)
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+                        result.update(status="error", reason=str(e))
+                        del active[tool]
+            for executable, argv, result, samples in active.values():
+                try:
+                    verify(executable, argv, cwd, env, args.timeout, expected_sha, expected_size)
+                    median = statistics.median(samples)
+                    result.update(status="ok", median_ms=median, p95_ms=finite_p95(samples), samples_ms=samples,
+                                  mib_per_second=nbytes / (2**20) / (median / 1000))
+                except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+                    result.update(status="error", reason=str(e))
+    output = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        args.output.write_text(output, encoding="utf-8")
+    else:
+        print(output, end="")
+    return int(any(r["tool"] == "mikasa" and r["status"] != "ok" for w in report["workloads"] for r in w["results"]))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
