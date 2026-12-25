@@ -24,10 +24,17 @@
 //!
 //! $env
 //!     MOCIDA_STATIC = "1"
+//!     MOCIDA_INCLUDE_DIR = "../mocida/src/headers"
 //!
 //! $dependencies
 //!     serde_json = "1"
+//!
+//! $windows_dependencies
+//!     windows-core = "0.62"
 //! ```
+//!
+//! `$env` values starting with `./` or `../` are relative to the project, and variables already
+//! set in the environment are left alone. `CFORGE_ONLINE=1` overrides `offline = true`.
 
 use crate::transpiler::cache::write_if_changed;
 use serde_json::Value;
@@ -203,6 +210,13 @@ fn manifest(project_dir: &Path, rust_dir: &Path, props: &Value, main: &str) -> R
         .to_toml()
         .replace("path = \"src/main.rs\"", &format!("path = \"src/{}\"", slash(&main_rs)));
 
+    if let Some(deps) = props["windows_dependencies"].as_object() {
+        toml.push_str("\n[target.'cfg(windows)'.dependencies]\n");
+        for (name, spec) in deps {
+            toml.push_str(&format!("{name} = {}\n", toml_value(spec)));
+        }
+    }
+
     let features = strings(&props["features"]);
     if !features.is_empty() {
         toml.push_str("\n[features]\n");
@@ -252,12 +266,21 @@ pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, S
     });
     let mut cmd = std::process::Command::new("cargo");
     cmd.arg("build").arg("--profile").arg(&profile).current_dir(rust_dir);
+    // Values set in the calling environment win, so CI can point at its own checkouts.
+    let project_dir = rust_dir.parent().and_then(Path::parent).unwrap_or(rust_dir);
     for (key, value) in props["env"].as_object().into_iter().flatten() {
-        if let Some(value) = value.as_str() {
+        if let (Some(value), None) = (value.as_str(), std::env::var_os(key)) {
+            let value = if value.starts_with("./") || value.starts_with("../") {
+                let p = project_dir.join(value);
+                slash(&p.canonicalize().unwrap_or(p))
+            } else {
+                value.to_string()
+            };
             cmd.env(key, value);
         }
     }
-    if std::env::var("CFORGE_OFFLINE").as_deref() == Ok("1") || props["offline"].as_bool() == Some(true) {
+    let online = std::env::var("CFORGE_ONLINE").as_deref() == Ok("1");
+    if std::env::var("CFORGE_OFFLINE").as_deref() == Ok("1") || (props["offline"].as_bool() == Some(true) && !online) {
         cmd.arg("--offline");
     }
     let status = cmd.status().map_err(|e| format!("cargo: {e}"))?;
