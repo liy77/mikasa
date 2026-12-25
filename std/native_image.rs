@@ -110,7 +110,7 @@ impl Images {
         self.reserve(len)?;
         self.insert(RgbaImage::from_pixel(w, h, color(rgba)?))
     }
-    pub(crate) fn from_rgba(&mut self, w: i64, h: i64, bytes: &[u8]) -> Result<i64, i64> {
+    pub(crate) fn import_rgba(&mut self, w: i64, h: i64, bytes: &[u8]) -> Result<i64, i64> {
         let (w, h, len) = dimensions(w, h)?;
         if len != bytes.len() {
             return Err(INVALID);
@@ -139,6 +139,10 @@ impl Images {
     }
     pub(crate) fn open(&mut self, path: &Path) -> Result<i64, i64> {
         checked_path(path)?;
+        // Reject devices/directories/pipes before opening a path. Recheck the opened file too.
+        if !std::fs::metadata(path).map_err(|_| IO_ERROR)?.is_file() {
+            return Err(INVALID);
+        }
         let file = File::open(path).map_err(|_| IO_ERROR)?;
         let meta = file.metadata().map_err(|_| IO_ERROR)?;
         if !meta.is_file() {
@@ -295,6 +299,12 @@ impl Images {
     }
     pub(crate) fn save(&self, id: i64, path: &Path, format: i64) -> Result<i64, i64> {
         checked_path(path)?;
+        match std::fs::metadata(path) {
+            Ok(meta) if !meta.is_file() => return Err(INVALID),
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err(IO_ERROR),
+        }
         let bytes = self.encode(id, format)?;
         // Encode first, so parameter or codec errors never truncate an existing file.
         let mut file = File::create(path).map_err(|_| IO_ERROR)?;

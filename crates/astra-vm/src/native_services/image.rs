@@ -58,7 +58,7 @@ impl Images {
             1012 => self.length(a[0]),
             1013 => self.close(a[0]),
             1014 => self.status(a[0]),
-            1015 => self.from_rgba(a[0], a[1], &bank[range(bank, a[2], a[3])?]),
+            1015 => self.import_rgba(a[0], a[1], &bank[range(bank, a[2], a[3])?]),
             1016 => {
                 let r = range(bank, a[2], a[3])?;
                 self.read_rgba(a[0], coord(a[1])?, &mut bank[r])
