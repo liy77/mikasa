@@ -45,12 +45,15 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::modPow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | Buffer próprio big-endian com `base^exponent mod modulus`, no tamanho do módulo |
 | `Crypto::pbkdf2Sha256(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer` | Buffer próprio com a chave PBKDF2-HMAC-SHA256 de `length` bytes |
 | `Crypto::aesCtr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | Buffer próprio com a saída AES-256-CTR (cifra e decifra) |
+| `Crypto::aesCbcEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-CBC com padding PKCS#7 |
+| `Crypto::aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e remove o padding; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
 | `Binary::base64DecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
 | `Binary::zlibCompressInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes zlib portátil nível 1 ou status negativo |
 | `Binary::zlibDecompressInto(input: Buffer, output: Buffer) -> int` | bytes zlib descompactados estritamente ou status negativo |
+| `Binary::zlibDecompressRangeInto(input: Buffer, offset: int, output: Buffer) -> int` | bytes descompactados a partir de `offset` (até o tamanho da saída); 0 depois do fim, então qualquer tamanho de resultado pode ser lido em partes |
 | `Binary::gunzipInto(input: Buffer, output: Buffer) -> int` | bytes decodificados de gzip (RFC 1952) ou status negativo |
 
 Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o chamador deve liberar. Os utilitários Into gravam apenas no Buffer de saída existente e mantêm sua capacidade; trunque após sucesso quando necessário. Entradas pertencem ao chamador. O wrapper gerenciado HMAC `hmac_sha256_into(key,message,output)` também está disponível diretamente. As regras de erros e capacidade abaixo continuam válidas; falhas de alocação e handles de Buffer inválidos são diagnósticos de execução. Hashes e HMAC não são criptografia de dados nem hash de senha. Para níveis de compactação selecionáveis e DEFLATE bruto, veja as [classes Zlib/Deflate](native_services_zlib_fast.md).
@@ -71,6 +74,9 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 509 | `zlib_decompress(offset: int, length: int, output: int, capacity: int) -> int` | bytes descompactados |
 | 521 | `pbkdf2_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
 | 522 | `aes_ctr(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
+| 523 | `aes_cbc_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho com padding |
+| 524 | `aes_cbc_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do texto claro |
+| 525 | `zlib_decompress_range(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes descompactados escritos a partir do offset |
 | 510 | `x25519(descriptor: int, length: int, output: int, capacity: int) -> int` | 32 bytes do segredo compartilhado |
 | 511 | `aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados + 16 bytes |
 | 512 | `aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados − 16 bytes |
@@ -84,6 +90,9 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 520 | `gunzip(offset: int, length: int, output: int, capacity: int) -> int` | bytes descompactados |
 | 521 | `pbkdf2_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
 | 522 | `aes_ctr(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados |
+| 523 | `aes_cbc_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho com padding |
+| 524 | `aes_cbc_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do texto claro |
+| 525 | `zlib_decompress_range(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes descompactados escritos a partir do offset |
 
 Exceto para geração aleatória, HMAC e as operações com descritor 510–515, 517–519 e 521–522, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
 
@@ -120,6 +129,8 @@ As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(
 | 519 `mod_pow` | base, exponent, modulus | Inteiros sem sinal big-endian; o módulo precisa ser ímpar (RSA, Diffie-Hellman) e ter até 1024 bytes. O resultado é preenchido à esquerda até o tamanho do módulo. |
 | 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | De 1 a 10.000.000 iterações; preenche todo o intervalo de saída (1..1024 bytes). |
 | 522 `aes_ctr` | key (32), iv (16), data | AES-256 em modo CTR com contador big-endian de 128 bits começando em `iv`. Qualquer tamanho de dados; a mesma chamada cifra e decifra. |
+| 523 / 524 `aes_cbc_encrypt` / `aes_cbc_decrypt` | key (32), iv (16), data | AES-256-CBC com padding PKCS#7 (mensagens Signal, mídia do WhatsApp). Decifrar exige blocos inteiros de 16 bytes e padding válido; o intervalo de saída pode ser o próprio intervalo dos dados. |
+| 525 `zlib_decompress_range` | dados zlib, offset (8 bytes, little-endian) | Descompacta e guarda só a saída a partir de `offset`, até a capacidade da saída; 0 depois do fim. Lê em partes um resultado maior que o pool de Buffer de 512 KiB: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
 
 SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `modPow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 

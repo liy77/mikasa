@@ -212,6 +212,47 @@ func Buffer aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) {
     return __mika_data_desc(522,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(iv,v_n),v_n,__mika_buffer_base(data,d_n),d_n]),d_n)
 }
 
+func Buffer aes_cbc_encrypt_buffer(key: Buffer, iv: Buffer, plain: Buffer) {
+    k_n = __mika_buffer_size(key)
+    v_n = __mika_buffer_size(iv)
+    d_n = __mika_buffer_size(plain)
+    return __mika_data_desc(523,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(iv,v_n),v_n,__mika_buffer_base(plain,d_n),d_n]),(d_n/16+1)*16)
+}
+
+// Decrypts `data` into itself and removes the PKCS#7 padding. Returns the
+// plaintext length, or a negative error (bad length or padding) leaving `data` as is.
+func int aes_cbc_decrypt_in_place(key: Buffer, iv: Buffer, data: Buffer) {
+    k_n = __mika_buffer_size(key)
+    v_n = __mika_buffer_size(iv)
+    d_n = __mika_buffer_size(data)
+    d_at = __mika_buffer_base(data,d_n)
+    desc = __mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(iv,v_n),v_n,d_at,d_n])
+    desc_n = __mika_buffer_size(desc)
+    desc_at = __mika_buffer_base(desc,desc_n)
+    n = native_service(524,desc_at,desc_n,d_at,d_n)
+    _released = native_service(753,desc.handle,0,0,0)
+    if n >= 0 {
+        _status = native_service(754,data.handle,n,0,0)
+    }
+    return n
+}
+
+// Inflates zlib `input` and writes the output bytes from `skip` on into `output`;
+// returns how many were written (0 past the end). Reads results of any size in pieces.
+func int zlib_decompress_range_into(input: Buffer, skip: int, output: Buffer) {
+    i_n = __mika_buffer_size(input)
+    o_n = __mika_buffer_size(output)
+    o_at = __mika_buffer_base(output,o_n)
+    at = __mika_buffer_words([skip])
+    desc = __mika_buffer_words([__mika_buffer_base(input,i_n),i_n,__mika_buffer_base(at,8),8])
+    desc_n = __mika_buffer_size(desc)
+    desc_at = __mika_buffer_base(desc,desc_n)
+    n = native_service(525,desc_at,desc_n,o_at,o_n)
+    _released = native_service(753,desc.handle,0,0,0)
+    _released_at = native_service(753,at.handle,0,0,0)
+    return n
+}
+
 func int gunzip_into(input: Buffer, output: Buffer) {
     input_n = __mika_buffer_size(input)
     input_at = __mika_buffer_base(input,input_n)
@@ -267,6 +308,12 @@ class Crypto {
     static Buffer aesCtr(key: Buffer, iv: Buffer, data: Buffer) {
         return aes_ctr_buffer(key,iv,data)
     }
+    static Buffer aesCbcEncrypt(key: Buffer, iv: Buffer, plain: Buffer) {
+        return aes_cbc_encrypt_buffer(key,iv,plain)
+    }
+    static int aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) {
+        return aes_cbc_decrypt_in_place(key,iv,data)
+    }
 }
 
 class Binary {
@@ -284,6 +331,9 @@ class Binary {
     }
     static int zlibDecompressInto(input: Buffer, output: Buffer) {
         return zlib_decompress_into(input,output)
+    }
+    static int zlibDecompressRangeInto(input: Buffer, skip: int, output: Buffer) {
+        return zlib_decompress_range_into(input,skip,output)
     }
     static int gunzipInto(input: Buffer, output: Buffer) {
         return gunzip_into(input,output)

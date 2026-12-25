@@ -173,6 +173,63 @@ fn aes_ctr(key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// AES-256-CBC with PKCS#7 padding (Signal messages, WhatsApp media): `iv` is
+/// 16 bytes. Decryption fails on a bad length or bad padding.
+fn aes_cbc(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::cipher::{
+        DecryptionContext, EncryptionContext, PaddedBlockDecryptingKey, PaddedBlockEncryptingKey,
+        UnboundCipherKey, AES_256,
+    };
+    let iv: [u8; 16] = iv.try_into().ok()?;
+    let unbound = UnboundCipherKey::new(&AES_256, key).ok()?;
+    let mut out = data.to_vec();
+    if encrypt {
+        let k = PaddedBlockEncryptingKey::cbc_pkcs7(unbound).ok()?;
+        k.less_safe_encrypt(&mut out, EncryptionContext::Iv128(iv.into()))
+            .ok()?;
+        return Some(out);
+    }
+    if data.is_empty() || !data.len().is_multiple_of(16) {
+        return None;
+    }
+    let k = PaddedBlockDecryptingKey::cbc_pkcs7(unbound).ok()?;
+    let n = k
+        .decrypt(&mut out, DecryptionContext::Iv128(iv.into()))
+        .ok()?
+        .len();
+    out.truncate(n);
+    Some(out)
+}
+
+/// Inflates zlib `input` and keeps only output bytes `skip..skip + cap`, so a
+/// result larger than the Buffer pool can be read in pieces. Empty past the end.
+fn zlib_range(input: &[u8], skip: usize, cap: usize) -> Result<Vec<u8>, i64> {
+    use miniz_oxide::inflate::stream::{inflate, InflateState};
+    use miniz_oxide::{DataFormat, MZFlush, MZStatus};
+    let mut state = InflateState::new_boxed(DataFormat::Zlib);
+    let mut scratch = vec![0u8; 65536];
+    let (mut at, mut produced) = (0usize, 0usize);
+    let mut out = Vec::with_capacity(cap.min(1 << 20));
+    loop {
+        let r = inflate(&mut state, &input[at..], &mut scratch, MZFlush::None);
+        at += r.bytes_consumed;
+        let chunk = &scratch[..r.bytes_written];
+        let start = skip.saturating_sub(produced).min(chunk.len());
+        let take = (chunk.len() - start).min(cap - out.len());
+        out.extend_from_slice(&chunk[start..start + take]);
+        produced += chunk.len();
+        if out.len() == cap {
+            return Ok(out);
+        }
+        match r.status {
+            Ok(MZStatus::StreamEnd) => return Ok(out),
+            Ok(_) if r.bytes_written == 0 && r.bytes_consumed == 0 => return Err(BAD_DATA),
+            Ok(_) => {}
+            Err(_) => return Err(BAD_DATA),
+        }
+    }
+}
+
 /// `base^exp mod m` on big-endian unsigned integers with an odd modulus
 /// (RSA and Diffie-Hellman). Montgomery multiplication over 32-bit limbs;
 /// the result is left-padded to the modulus length.
@@ -445,7 +502,10 @@ fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
 /// encrypt/decrypt [key, iv, data]; 519 modpow [base, exponent, odd modulus]
 /// -> modulus-length big-endian bytes. 521 PBKDF2-HMAC-SHA256 [password, salt,
 /// 4-byte big-endian iterations] fills the output range; 522 AES-256-CTR
-/// [key, 16-byte counter block, data] -> data-length bytes.
+/// [key, 16-byte counter block, data] -> data-length bytes. 523/524 AES-256-CBC
+/// PKCS#7 encrypt/decrypt [key, 16-byte iv, data]; the output may overlap data.
+/// 525 zlib range [zlib data, 8-byte little-endian skip] -> up to capacity
+/// inflated bytes starting at skip; 0 past the end.
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     if op == 502 {
         if args[2] != 0 || args[3] != 0 {
@@ -615,6 +675,27 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             match aes_ctr(&key, &iv, &data) {
                 Some(v) => v,
                 None => return Ok(BAD_DATA),
+            }
+        }
+        523 | 524 => {
+            let Some([key, iv, data]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match aes_cbc(op == 523, &key, &iv, &data) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        525 => {
+            let Some([data, skip]) = descriptor::<2>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let Ok(skip) = <[u8; 8]>::try_from(skip.as_slice()).map(u64::from_le_bytes) else {
+                return Ok(BAD_DATA);
+            };
+            match zlib_range(&data, skip as usize, dest.len()) {
+                Ok(v) => v,
+                Err(code) => return Ok(code),
             }
         }
         _ => return Err("native data: unknown operation".into()),
@@ -797,6 +878,48 @@ mod tests {
         assert_eq!(invoke(515, [1600, n, 0, 0], &mut bank).unwrap(), 1);
         bank[1341] = b'X';
         assert_eq!(invoke(515, [1600, n, 0, 0], &mut bank).unwrap(), 0);
+    }
+
+    #[test]
+    fn zlib_range_reads_large_output_in_pieces() {
+        let plain: Vec<u8> = (0..300_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let packed = crate::zlib_bytes::zlib_compress_bytes(plain.clone()).unwrap();
+        let mut joined = Vec::new();
+        loop {
+            let piece = zlib_range(&packed, joined.len(), 65536).unwrap();
+            if piece.is_empty() {
+                break;
+            }
+            joined.extend_from_slice(&piece);
+        }
+        assert_eq!(joined, plain);
+        assert_eq!(zlib_range(&packed, 299_990, 100).unwrap(), plain[299_990..]);
+        assert_eq!(zlib_range(b"not zlib", 0, 16), Err(BAD_DATA));
+    }
+
+    /// NIST SP 800-38A F.2.5 first block, then PKCS#7 round trip in place.
+    #[test]
+    fn aes_cbc_vector_and_in_place_decrypt() {
+        let key = unhex(b"603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4").unwrap();
+        let iv = unhex(b"000102030405060708090a0b0c0d0e0f").unwrap();
+        let plain = unhex(b"6bc1bee22e409f96e93d7e117393172a").unwrap();
+        let sealed = aes_cbc(true, &key, &iv, &plain).unwrap();
+        assert_eq!(sealed.len(), 32);
+        assert_eq!(sealed[..16], unhex(b"f58c4c04d6e5f1ba779eabfb5f7bfbd6").unwrap()[..]);
+        let mut bank = vec![0u8; 512];
+        bank[..32].copy_from_slice(&key);
+        bank[32..48].copy_from_slice(&iv);
+        bank[64..96].copy_from_slice(&sealed);
+        let words: Vec<u8> = [0i64, 32, 32, 16, 64, 32].iter().flat_map(|w| w.to_le_bytes()).collect();
+        bank[200..248].copy_from_slice(&words);
+        assert_eq!(invoke(524, [200, 48, 64, 32], &mut bank).unwrap(), 16);
+        assert_eq!(bank[64..80], plain[..]);
+        bank[64..96].copy_from_slice(&{
+            let mut s = sealed.clone();
+            s[31] ^= 1;
+            s
+        });
+        assert_eq!(invoke(524, [200, 48, 64, 32], &mut bank).unwrap(), BAD_DATA);
     }
 
     /// libsignal (WhatsApp phones) does not negate the key; it stores the Edwards
