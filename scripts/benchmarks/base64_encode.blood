@@ -1,0 +1,6 @@
+namespace bench
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.sys.Fs.read_regular_bounded("input", 33554432)?
+    let encoded = std.enc.base64_str(input.view_of(), std.enc.Base64.Standard)
+    std.sys.Stdio.write_out(encoded)?
+}

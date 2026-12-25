@@ -1,0 +1,162 @@
+{
+  "suite": "16 MiB canonical standard Base64, regular-file input, end-to-end wall time, stdout discarded",
+  "mikasa_revision": "f49a8dba420231450c8aecba4e69769ed6b0250b",
+  "blood_version": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+  "samples": 20,
+  "warmup": 3,
+  "environment": {
+    "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+    "affinity": [
+      2
+    ]
+  },
+  "input_bytes": 16777216,
+  "encoded_bytes": 22369624,
+  "input_sha256": "a8628b266b3883506eff1e107b3b7c315e90333d13cf2d8f31fbae60283beff3",
+  "encoded_sha256": "aa3df32b8099ab302a1a846a1ab83908f12b123585921a795aad0521b3c26cf5",
+  "executables": {
+    "mikasa": {
+      "name": "mikasa-base64-final",
+      "bytes": 11279,
+      "sha256": "b49ad8d8cc865e03bb10947c28cd48b8edf79aa92c6b196b4991cf9786855f34"
+    },
+    "blood_encode": {
+      "name": "blood-base64-encode",
+      "bytes": 228744,
+      "sha256": "13bd4b5cf98a1740c699ce11ac6ab799a7193bf8d96c3b2cf43d03391c62cc9b"
+    },
+    "blood_decode": {
+      "name": "blood-base64-decode",
+      "bytes": 228744,
+      "sha256": "422cb124f778e35baecf1514695f92bff83b40faf3f4e9d720a792d17445bb25"
+    }
+  },
+  "operations": {
+    "encode": {
+      "mikasa": {
+        "median_ms": 8.486,
+        "p95_ms": 10.5844,
+        "samples_ms": [
+          8.566261,
+          9.430242,
+          8.326754,
+          8.488234,
+          8.043165,
+          10.584435,
+          9.846641,
+          8.755222,
+          9.33082,
+          8.730881,
+          11.538191,
+          8.185065,
+          8.114323,
+          9.958991,
+          8.189414,
+          8.483824,
+          8.376154,
+          8.011646,
+          8.163575,
+          8.482
+        ]
+      },
+      "blood": {
+        "median_ms": 28.3972,
+        "p95_ms": 38.2203,
+        "samples_ms": [
+          28.299388,
+          45.704494,
+          30.34266,
+          28.839046,
+          30.27468,
+          26.431015,
+          29.208562,
+          26.901974,
+          38.220287,
+          28.539678,
+          30.458609,
+          27.634118,
+          27.580525,
+          28.093278,
+          26.055247,
+          26.056978,
+          26.068338,
+          28.494927,
+          26.805365,
+          35.192832
+        ]
+      }
+    },
+    "decode": {
+      "mikasa": {
+        "median_ms": 15.4197,
+        "p95_ms": 17.4861,
+        "samples_ms": [
+          14.856406,
+          14.878039,
+          15.763412,
+          15.932592,
+          15.503305,
+          17.004967,
+          15.347105,
+          15.432464,
+          16.486729,
+          16.316632,
+          15.642496,
+          14.580778,
+          14.988907,
+          14.591576,
+          14.746357,
+          15.100805,
+          24.453732,
+          14.948386,
+          15.406841,
+          17.486138
+        ]
+      },
+      "blood": {
+        "median_ms": 27.8226,
+        "p95_ms": 30.6075,
+        "samples_ms": [
+          26.845182,
+          28.772727,
+          30.607518,
+          29.953681,
+          26.583315,
+          28.147798,
+          28.170458,
+          28.047229,
+          30.781008,
+          27.597896,
+          27.478262,
+          29.454393,
+          26.964664,
+          26.017098,
+          26.677352,
+          27.001357,
+          28.47695,
+          26.964254,
+          28.418788,
+          26.393326
+        ]
+      }
+    }
+  },
+  "build_provenance": {
+    "mikasa_command": "astra build --native --target linux-x86_64 examples/native/base64.mika -o mikasa-base64-final",
+    "blood_command": "BLOOD_OBJ_CACHE=0 blood build --release --opt 3 --lto off -o blood-base64-PHASE",
+    "blood_package": "Package { name: \"base64-benchmark\", entry: \"bench.main\" }",
+    "source_sha256": {
+      "mikasa_example": "b0101befb96dc80fc2bc490c265ed2cf16c60455ba634535ed8d78642a9a4853",
+      "mikasa_library": "b05dc0211b2dd711e663c5767ab3cff5036689a5cad0082db1f31b06f5854fd6",
+      "blood_encode": "b357e8d1e9cea70f33993158b157da611b984e1062ce7750cea31bcc459462b9",
+      "blood_decode": "a62a1775c4e265af30a7b74f4b5ac404dbb096c0188cc73a667618a2bce565d5"
+    },
+    "reproduced_binary_sha256": {
+      "blood_encode": "13bd4b5cf98a1740c699ce11ac6ab799a7193bf8d96c3b2cf43d03391c62cc9b",
+      "blood_decode": "422cb124f778e35baecf1514695f92bff83b40faf3f4e9d720a792d17445bb25"
+    },
+    "note": "Both measured Blood executable hashes were reproduced using the tracked matching sources and documented release command. Mikasa ELF matches the previously published checked-pair binary."
+  },
+  "equivalence": "Canonical valid standard Base64, byte-exact before and after each randomized timing round set. Mikasa streams bounded blocks; Blood reads whole input and uses its allocating library API. No claim of invalid input parity or universal speed."
+}

@@ -235,8 +235,8 @@
     "lib-native-base64": {
       "source": "docs/en/mikasa-native-base64.md",
       "note": {
-        "en": "Recorded historical end-to-end encode/decode on Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; seven samples after warmup. Output checked byte for byte; tools include I/O and startup. New paired WSL2 Ryzen 7 5700G measurements below use uutils coreutils 0.8.0 (not GNU), 11 samples and 3 warmups, deterministic 16 MiB file, output /dev/null. Separate machines; do not compare across generations. The latest checked-pair results use GNU coreutils 9.7, 30 samples, three warmups and executables on the Linux filesystem; 40 independent samples confirm the same ordering. Small files can regress versus the previous Mikasa version.",
-        "pt": "Medição histórica da codificação/decodificação completa em Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; sete amostras após aquecimento. Saída conferida byte a byte, com E/S e inicialização. Novas medições pareadas WSL2 Ryzen 7 5700G abaixo usam uutils coreutils 0.8.0 (não GNU), 11 amostras e três aquecimentos, arquivo determinístico de 16 MiB, saída /dev/null. Máquinas diferentes; não compare gerações. Os resultados mais recentes com pares verificados usam GNU coreutils 9.7, 30 amostras, três aquecimentos e executáveis no sistema de arquivos Linux; 40 amostras independentes confirmam a mesma ordem. Arquivos pequenos podem ter regressão frente à versão anterior do Mikasa."
+        "en": "Recorded historical end-to-end encode/decode on Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; seven samples after warmup. Output checked byte for byte; tools include I/O and startup. New paired WSL2 Ryzen 7 5700G measurements below use uutils coreutils 0.8.0 (not GNU), 11 samples and 3 warmups, deterministic 16 MiB file, output /dev/null. Separate machines; do not compare across generations. The latest checked-pair results use GNU coreutils 9.7, 30 samples, three warmups and executables on the Linux filesystem; 40 independent samples confirm the same ordering. Small files can regress versus the previous Mikasa version. Separate paired Blood 0.0.22 check: 20 samples and 3 warmups per operation per round, same WSL2 CPU 2 and a 16 MiB input. Mikasa streams; Blood reads the whole file and uses its allocating library functions. Both produce the same valid canonical bytes; binary size is the executable alone, not installed dependencies. The repeat preserved both median wins. No claim of superiority for all inputs or of identical invalid-input handling.",
+        "pt": "Medição histórica da codificação/decodificação completa em Linux x86-64, EPYC 9V74 CPU 8, GNU coreutils 9.7, 16 MiB; sete amostras após aquecimento. Saída conferida byte a byte, com E/S e inicialização. Novas medições pareadas WSL2 Ryzen 7 5700G abaixo usam uutils coreutils 0.8.0 (não GNU), 11 amostras e três aquecimentos, arquivo determinístico de 16 MiB, saída /dev/null. Máquinas diferentes; não compare gerações. Os resultados mais recentes com pares verificados usam GNU coreutils 9.7, 30 amostras, três aquecimentos e executáveis no sistema de arquivos Linux; 40 amostras independentes confirmam a mesma ordem. Arquivos pequenos podem ter regressão frente à versão anterior do Mikasa. Comparação separada com Blood 0.0.22: 20 amostras e três aquecimentos por operação por rodada, na mesma CPU 2 do WSL2 e entrada de 16 MiB. Mikasa usa fluxo em blocos; Blood lê o arquivo inteiro e usa a API que aloca a saída. Os bytes canônicos válidos coincidem; o tamanho considera apenas o executável, não dependências instaladas. As duas menores medianas se repetiram. Não implica vitória em todas as entradas nem validação idêntica de entradas inválidas."
       },
       "cards": [
         {
@@ -444,6 +444,78 @@
               "tool": "gnu",
               "value": 29.0691,
               "p95": 37.8975
+            }
+          ]
+        },
+        {
+          "id": "encode-blood",
+          "title": {
+            "en": "Encode — Blood paired WSL2 (16 MiB)",
+            "pt": "Codificação — comparação Blood WSL2 (16 MiB)"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 9.5656,
+              "p95": 12.3473
+            },
+            {
+              "label": "Blood 0.0.22",
+              "tool": "blood",
+              "value": 30.6784,
+              "p95": 39.1092
+            }
+          ]
+        },
+        {
+          "id": "decode-blood",
+          "title": {
+            "en": "Decode — Blood paired WSL2 (16 MiB)",
+            "pt": "Decodificação — comparação Blood WSL2 (16 MiB)"
+          },
+          "unit": "ms",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa",
+              "tool": "mikasa",
+              "value": 15.9888,
+              "p95": 22.0614
+            },
+            {
+              "label": "Blood 0.0.22",
+              "tool": "blood",
+              "value": 32.1107,
+              "p95": 38.1504
+            }
+          ]
+        },
+        {
+          "id": "base64-binary-size-blood",
+          "title": {
+            "en": "Generated ELF size — Base64",
+            "pt": "Tamanho do ELF gerado — Base64"
+          },
+          "unit": "bytes",
+          "better": "lower",
+          "results": [
+            {
+              "label": "Mikasa (encode + decode)",
+              "tool": "mikasa",
+              "value": 11279
+            },
+            {
+              "label": "Blood (encode)",
+              "tool": "blood",
+              "value": 228744
+            },
+            {
+              "label": "Blood (decode)",
+              "tool": "blood",
+              "value": 228744
             }
           ]
         }

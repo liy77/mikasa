@@ -51,3 +51,16 @@ The earlier GNU comparison remains historical. The new decoder processes two com
 | decode | 75.803 / 87.554 | 54.981 / 70.124 | 82.576 / 105.888 |
 
 Median decoding time fell 27.5% versus the previous version. Encoding still trails the reference; no new GNU comparison was made in this run. Binary outputs and invalid-input rejections were checked. [base64-native-ab-2026-12-25.json](benchmarks/base64-native-ab-2026-12-25.json).
+
+### Blood library comparison (2026-12-25)
+
+On WSL2 x86-64 (Ryzen 7 5700G, CPU 2), the same deterministic 16 MiB input was processed by the checked-pair Mikasa ELF and release-built Blood 0.0.22 programs using its standard library. Each operation used 20 timed samples after three warmups in randomized order; exact bytes were independently checked before and after each round. Times are end-to-end medians in ms, with output discarded during timing.
+
+| Operation | Mikasa (round 1 / 2) | Blood (round 1 / 2) |
+| --- | ---: | ---: |
+| Encode | 9.5656 / 8.4860 | 30.6784 / 28.3972 |
+| Decode | 15.9888 / 15.4197 | 32.1107 / 27.8226 |
+
+The Mikasa ELF implements both operations in **11,279 bytes**; the separately compiled Blood ELF files each occupy **228,744 bytes** (about 20.3× the Mikasa size). These are executable file sizes, not installed dependency size or peak RAM. Mikasa streams bounded blocks; Blood's programs read the entire file and call its allocating `base64_str` and `base64_decode_vec` APIs. This compares complete valid-file processing, not identical internal algorithms or malformed-input policies, and does not establish a universal speed advantage.
+
+Reproduce with [the comparison harness](../scripts/benchmarks/base64_blood.py), the [encode](../scripts/benchmarks/base64_encode.blood) and [decode](../scripts/benchmarks/base64_decode.blood) fixtures and their build recipe in the [first receipt](benchmarks/base64-blood-first-2026-12-25.json). The [repeat receipt](benchmarks/base64-blood-repeat-2026-12-25.json) retains every sample. The measured Blood binaries were rebuilt from these fixtures and both SHA-256 hashes matched.

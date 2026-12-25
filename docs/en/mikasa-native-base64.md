@@ -78,3 +78,16 @@ The native encoder and decoder now use checked pair tables for large blocks; str
 | decode | 51.9577 / 57.2551 | 15.3121 / 17.8670 | 28.6330 / 37.2683 |
 
 A separate 40-sample repeat preserves the ordering. Output was checked byte-for-byte, and invalid inputs were tested against the previous executable. These measurements do not guarantee a win for all input sizes or machines: the small-file pilot shows a modest regression versus the previous Mikasa in some sizes. [Raw results](../benchmarks/base64-pairs-2026-12-25.json), [repeat](../benchmarks/base64-pairs-confirmation-2026-12-25.json), [small files](../benchmarks/base64-pairs-small-2026-12-25.json). Reproduce with `scripts/benchmarks/base64_ab.py`.
+
+### Blood library comparison (2026-12-25)
+
+On WSL2 x86-64 (Ryzen 7 5700G, CPU 2), the same deterministic 16 MiB input was processed by the checked-pair Mikasa ELF and release-built Blood 0.0.22 programs using its standard library. Each operation used 20 timed samples after three warmups in randomized order; exact bytes were independently checked before and after each round. Times are end-to-end medians in ms, with output discarded during timing.
+
+| Operation | Mikasa (round 1 / 2) | Blood (round 1 / 2) |
+| --- | ---: | ---: |
+| Encode | 9.5656 / 8.4860 | 30.6784 / 28.3972 |
+| Decode | 15.9888 / 15.4197 | 32.1107 / 27.8226 |
+
+The Mikasa ELF implements both operations in **11,279 bytes**; the separately compiled Blood ELF files each occupy **228,744 bytes** (about 20.3× the Mikasa size). These are executable file sizes, not installed dependency size or peak RAM. Mikasa streams bounded blocks; Blood's programs read the entire file and call its allocating `base64_str` and `base64_decode_vec` APIs. This compares complete valid-file processing, not identical internal algorithms or malformed-input policies, and does not establish a universal speed advantage.
+
+Reproduce with [the comparison harness](../../scripts/benchmarks/base64_blood.py), the [encode](../../scripts/benchmarks/base64_encode.blood) and [decode](../../scripts/benchmarks/base64_decode.blood) fixtures and their build recipe in the [first receipt](../benchmarks/base64-blood-first-2026-12-25.json). The [repeat receipt](../benchmarks/base64-blood-repeat-2026-12-25.json) retains every sample. The measured Blood binaries were rebuilt from these fixtures and both SHA-256 hashes matched.

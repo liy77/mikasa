@@ -111,3 +111,16 @@ O codificador e o decodificador nativos agora usam tabelas de pares verificadas 
 | decodificar | 51.9577 / 57.2551 | 15.3121 / 17.8670 | 28.6330 / 37.2683 |
 
 Uma repetição independente com 40 amostras manteve a ordem. As saídas foram verificadas byte a byte e entradas inválidas foram comparadas com o executável anterior. Essas medições não garantem vitória em todos os tamanhos ou máquinas: o teste exploratório de arquivos pequenos mostra alguma regressão frente ao Mikasa anterior em certos tamanhos. [Dados completos](../benchmarks/base64-pairs-2026-12-25.json), [repetição](../benchmarks/base64-pairs-confirmation-2026-12-25.json), [arquivos pequenos](../benchmarks/base64-pairs-small-2026-12-25.json). Reproduza com `scripts/benchmarks/base64_ab.py`.
+
+### Comparação com a biblioteca do Blood (2026-12-25)
+
+No WSL2 x86-64 (Ryzen 7 5700G, CPU 2), a mesma entrada determinística de 16 MiB foi processada pelo ELF de pares verificados do Mikasa e pelos programas Blood 0.0.22 compilados em release com sua biblioteca padrão. Cada operação usou 20 amostras após três aquecimentos, em ordem aleatória; a saída foi conferida byte a byte antes e depois de cada rodada. Medianas em ms, incluindo inicialização e E/S, com descarte da saída durante a medição.
+
+| Operação | Mikasa (rodadas 1 / 2) | Blood (rodadas 1 / 2) |
+| --- | ---: | ---: |
+| Codificar | 9,5656 / 8,4860 | 30,6784 / 28,3972 |
+| Decodificar | 15,9888 / 15,4197 | 32,1107 / 27,8226 |
+
+O ELF Mikasa implementa as duas operações em **11.279 bytes**; os ELF Blood compilados separadamente têm **228.744 bytes** cada (cerca de 20,3 vezes o tamanho do Mikasa). São tamanhos dos executáveis, não das dependências instaladas nem da memória de pico. O Mikasa processa blocos em fluxo; os programas Blood leem o arquivo inteiro e usam as APIs que alocam a saída, `base64_str` e `base64_decode_vec`. A comparação cobre o processamento completo de arquivos válidos, não algoritmos internos ou políticas de entradas inválidas idênticos, e não garante vitória universal.
+
+Reproduza com [o script](../../scripts/benchmarks/base64_blood.py), as fontes de [codificação](../../scripts/benchmarks/base64_encode.blood) e [decodificação](../../scripts/benchmarks/base64_decode.blood) e a receita de compilação no [primeiro resultado](../benchmarks/base64-blood-first-2026-12-25.json). A [repetição](../benchmarks/base64-blood-repeat-2026-12-25.json) preserva todas as amostras. Os dois executáveis Blood foram recompilados dessas fontes e seus hashes SHA-256 coincidiram.
